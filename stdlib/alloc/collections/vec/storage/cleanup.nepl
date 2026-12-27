@@ -1,12 +1,30 @@
 //: # vec/storage/cleanup
-//: `Vec` backing storage cleanup
+//: [領域/りょういき]の[所有権/しょゆうけん]だけを[消費/しょうひ]する[内部/ないぶ][処理/しょり]を[定義/ていぎ]する。
+//: `Vec` [全体/ぜんたい]の[解放/かいほう]には、[初期化/しょきか][済/ず]みの[要素/ようそ]を[破棄/はき]する `free` を[使用/しよう]する。
 //:
-//: ### [目的/もくてき]
-//: - storage state に[応/おう]じた backing buffer [解放/かいほう]だけを[所有/しょゆう]します。
-//:
-//: ### [注意/ちゅうい]
-//: - backing buffer の[解放/かいほう]は typed owner-consuming `dealloc_region` を[通/とお]します。
-//: - storage-only release は Resource IR の owner proof boundary として扱います。
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec i32 vec_empty
+//:     let allocated %Vec i32 unwrap_ok with_capacity 2
+//:     assert_eq 0 cap &empty
+//:     assert_eq 2 cap &allocated
+//:     free empty
+//:     free allocated
+//:     let next %Vec i32 unwrap_ok filled 2 9
+//:     let x unwrap get &next 1
+//:     free next
+//:     x
+//: ```
 
 #indent 4
 
@@ -17,16 +35,27 @@
 #import "../types" as *
 
 //: ## vec_free_storage
-//: storage state に[応/おう]じて backing buffer を[解放/かいほう]する
+//: `VecStorage::Owned` は `dealloc_region` で[解放/かいほう]する。`VecStorage::Empty` は[確保/かくほ][領域/りょういき]を[持/も]たない。
+//: `RegionToken` を[保持/ほじ]するのは `Owned` だけである。
+//: [要素/ようそ]ごとの `Drop` は[実行/じっこう]しないため、[要素型/ようそがた]に `Copy` を[要求/ようきゅう]する。
+//: `alloc/collections/vec` はこの[内部/ないぶ][関数/かんすう]を[再公開/さいこうかい]しない。
 //:
-//: ### [目的/もくてき]
-//: - `VecStorage::Empty` は owner payload を[持/も]たないため、free obligation はありません。
-//: - `VecStorage::Owned(region)` だけが owner-consuming `dealloc_region` へ進みます。
-//: - `Empty` と `RegionToken` を同時に渡す形を型から[排除/はいじょ]し、cleanup helper に stdlib 固有の相関仮定を[持/も]たせません。
-//:
-//: ### [注意/ちゅうい]
-//: - この helper は storage-only dealloc であり、要素ごとの Drop は[実行/じっこう]しません。そのため `OwnedBuffer .T` と initialized prefix traversal が[入/はい]るまでは `.T: Copy` に[限定/げんてい]します。
-//: - non-Copy 要素の drop traversal は collection cleanup issue の対象として分けます。
+//: neplg2:test[compile_fail]
+//: diag_code: resolve.identifier.undefined
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let storage %VecStorage i32 VecStorage::Empty
+//:     vec_free_storage storage
+//:     0
+//: ```
 pub fn vec_free_storage <.T: Copy> %fn VecStorage .T unit \storage:
     match storage:
         VecStorage::Empty:

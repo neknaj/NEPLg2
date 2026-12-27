@@ -1,20 +1,32 @@
 //: # vec/mutation
-//: `Vec` の owner-consuming mutation / cleanup helper facade
+//: `push`、`pop`、`drop_last`、`clear` は `Vec` の[所有権/しょゆうけん]を[受/う]け[取/と]り、[更新/こうしん]した `Vec` を[返/かえ]す。
+//: [格納/かくのう]に[失敗/しっぱい]した[場合/ばあい]は[入力/にゅうりょく]と[未格納/みかくのう]の[要素/ようそ]を[回収/かいしゅう]できる。
+//: `clear` は[容量/ようりょう]を[保持/ほじ]し、`free` は[確保/かくほ]した[領域/りょういき]も[解放/かいほう]する。
 //:
-//: ### [目的/もくてき]
-//: - push/replace/pop/cleanup を[責務/せきむ]別 submodule へ[分離/ぶんり]します。
-//: - この file は public re-export だけを[持/も]ち、direct raw allocation は `mutation/push` に[閉/と]じます。
-//:
-//: ### [実装/じっそう]
-//: - `mutation/push` は grow と末尾[追加/ついか]を[所有/しょゆう]します。
-//: - `mutation/replace` は借用 Vec への in-place [置換/ちかん]を[所有/しょゆう]します。
-//: - `mutation/pop` は owner を[返/かえ]す末尾[取/と]り[出/だ]しを[所有/しょゆう]します。
-//: - `mutation/cleanup` は clear/free を[所有/しょゆう]します。
-//: - `cleanup` は `.T: Copy` では state-only traversal、`.T: Drop` では actual `Drop::drop` traversal を使います。
-//: - raw storage から payload を[読/よ]み[出/だ]して caller に[返/かえ]す mutation や、失敗時に item owner を[戻/もど]す必要がある mutation は、initialized cell の moved [状態/じょうたい]を API 型に出すまで `.T: Copy` [境界/きょうかい]で[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - `as @merge` により `#import "alloc/collections/vec/mutation" as m` の qualified API も[維持/いじ]します。
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 2
+//:         |> push 1 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:     replace &v 0 8
+//:     let next drop_last v
+//:     assert_eq 1 len &next
+//:     assert_eq 2 cap &next
+//:     let x unwrap get &next 0
+//:     free next
+//:     x
+//: ```
 
 #indent 4
 

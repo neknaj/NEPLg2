@@ -5,8 +5,8 @@ const { loadCompilerFromCandidates } = require("./compiler_loader.js");
 const { candidateDistDirs } = require("./util_paths.js");
 
 type Compiler = {
-    compile_source_with_vfs_and_profile(
-        path: string, source: string, files: Record<string, string>, profile: string,
+    compile_source_with_vfs_and_profile_test_mode(
+        path: string, source: string, files: Record<string, string>, profile: string, testMode: boolean,
     ): Uint8Array<ArrayBuffer>;
 };
 
@@ -16,8 +16,8 @@ before(async () => {
     compiler = new api.CompilerSession();
 });
 
-function compile(source: string, files: Record<string, string> = {}): WebAssembly.Module {
-    const wasm = compiler.compile_source_with_vfs_and_profile("/virtual/entry.nepl", source, files, "release");
+function compile(source: string, files: Record<string, string> = {}, testMode = false): WebAssembly.Module {
+    const wasm = compiler.compile_source_with_vfs_and_profile_test_mode("/virtual/entry.nepl", source, files, "release", testMode);
     return new WebAssembly.Module(wasm);
 }
 

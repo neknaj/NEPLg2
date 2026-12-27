@@ -1,9 +1,24 @@
-//: # btreemap/api/create
-//: `BTreeMap` の構築 API
+//: [空/から]のマップを[構築/こうちく]し、[確保/かくほ]した[配列/はいれつ]の[所有権/しょゆうけん]を[呼/よ]び[出/だ]し[側/がわ]へ[渡/わた]す。
 //:
-//: ### [目的/もくてき]
-//: - 空の sorted-array map storage を確保し、初期 owner を返します。
-//: - allocation failure は `Diag` として返し、trap にしません。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreemap" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %BTreeMap i32 i32 unwrap_ok new
+//:     assert not contains &empty 19
+//:     let one unwrap_ok insert empty 19 190
+//:     let found contains &one 19
+//:     free one
+//:     if found 1 0
+//: ```
 
 #indent 4
 
@@ -15,14 +30,15 @@
 #import "core/math" as *
 
 //: ## new
-//: [空/から]の `BTreeMap .K .V` を[作/つく]る
+//: [初期/しょき][容量/ようりょう] 8 の[空/から]のマップを[返/かえ]す。[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `Diag` を[返/かえ]す。
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:

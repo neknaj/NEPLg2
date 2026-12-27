@@ -25,7 +25,7 @@ for (const name of ['btreemap', 'btreeset']) {
     assert.doesNotMatch(root, /\bfn\s+/);
     assert.doesNotMatch(api, /\bfn\s+/);
     assert.match(api, /pub #import "\.\/api\/observer" as @merge/);
-    for (const part of ['types', 'api', 'alias']) {
+    for (const part of ['types', 'api']) {
         assert.ok(root.includes('pub #import "./' + name + '/' + part + '" as @merge'));
     }
 }
@@ -57,7 +57,17 @@ assert.ok(pipeSetSection, 'pipe_collections must keep a BTreeSet pipe fixture');
 assert.doesNotMatch(pipeSetSection[0], /\b(?:new|insert|remove)<i32>/, 'pipe BTreeSet fixture must rely on expected type or receiver evidence instead of explicit producer or mutator postfixes');
 
 const costFixture = fs.readFileSync(path.join(repoRoot, 'tests/stdlib/btree_array_cost.n.md'), 'utf8');
-assert.doesNotMatch(costFixture, /\bsorted_array_(?:map|set)_(?:len|get|contains)(?:<[^>]+>)?\s+(?:m|s)\b/, 'btree_array_cost must not call sorted-array BTree observers by value');
-assert.match(costFixture, /\bsorted_array_(?:map|set)_(?:len|get|contains)(?:<[^>]+>)?\s+&(?:m|s)\b/, 'btree_array_cost must exercise borrowed sorted-array observer aliases');
+for (const kind of ['map', 'set']) {
+    const name = 'sorted_array_' + kind;
+    const path = 'alloc/collections/btree' + kind;
+    assert.ok(costFixture.includes('#import "' + path + '" as ' + name));
+    assert.ok(costFixture.includes(name + '::new'));
+    assert.ok(costFixture.includes(name + '::insert'));
+    assert.ok(costFixture.includes(name + '::free'));
+}
+assert.match(costFixture, /\bsorted_array_map::get\s+&m\b/);
+assert.match(costFixture, /\bsorted_array_set::contains\s+&s\b/);
+assert.doesNotMatch(costFixture, /\bsorted_array_(?:map|set)::(?:len|get|contains)\s+(?:m|s)\b/);
+assert.doesNotMatch(costFixture, /\bsorted_array_(?:map|set)_(?:new|insert|len|get|contains|free)\b/);
 
 console.log('btree borrowed observer regression passed');

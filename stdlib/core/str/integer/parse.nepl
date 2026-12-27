@@ -467,7 +467,7 @@ pub fn parse %fn NumberText Result i64 IntegerParseError \digits:
 //:     let digits NumberText "前10000000000000001後" 3 20 false
 //:     let parsed %Result u128 IntegerParseError parse 16 digits
 //:     let wide unwrap_ok parsed
-//:     wrap_i64_to_i32 wide.hi
+//:     wrap wide.hi
 //: ```
 pub fn parse %fn i32 fn NumberText Result u128 IntegerParseError \radix\digits:
     parse_magnitude radix digits true
@@ -489,7 +489,7 @@ pub fn parse %fn i32 fn NumberText Result u128 IntegerParseError \radix\digits:
 //:     let digits NumberText "前18446744073709551617後" 3 23 false
 //:     let parsed %Result u128 IntegerParseError parse digits
 //:     let wide unwrap_ok parsed
-//:     wrap_i64_to_i32 wide.lo
+//:     wrap wide.lo
 //: ```
 pub fn parse %fn NumberText Result u128 IntegerParseError \digits:
     parse 10 digits

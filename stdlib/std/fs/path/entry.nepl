@@ -17,23 +17,32 @@
 #import "std/fs/constants" as *
 #import "std/fs/error" as *
 
-//: fs_str_lt: directory entry の安定順を決める byte 辞書順比較
+//: `fs_str_lt a b` は UTF-8 のバイト列を辞書順で比較し、`a` が先の場合に真を返す。
+//: 先頭から短い方の長さまでを比較し、全バイトが一致すれば長い方を後に置く。
+//: ロケールに依存せず、Unicode 正規化は行わない。短い方のバイト数を m とすると、
+//: 比較の時間は O(m)、追加領域は O(1) である。
 //:
-//: 目的:
-//: - host の `readdir` 順に依存しないよう、`fs_read_dir` の結果を byte 順で並べ替えます。
-//:
-//: 実装(アルゴリズム):
-//: - 2 つの str を先頭から byte 比較し、共通 prefix の場合は短い方を小さいとみなします。
-//:
-//: 注意(重要):
-//: - locale や Unicode 正規化は扱わず、filesystem discovery 用の安定順だけを提供します。
-//:
-//: 計算量:
-//: - 短い方の長さ m に対して O(m)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//:| #import "std/fs/path/entry" as *
+//: fn main %fn void i32 \void:
+//:     assert fs_str_lt "" "a"
+//:     assert fs_str_lt "あ" "あい"
+//:     assert fs_str_lt "あ" "い"
+//:     assert not fs_str_lt "同" "同"
+//:     assert not fs_str_lt "い" "あ"
+//:     0
+//: ```
 pub fn fs_str_lt %fn str fn str bool \a\b:
     let la %i32 len a
     let lb %i32 len b
-    let n %i32 if lt la lb then la else lb
+    let n %i32 min la lb
     let mut i %i32 0
     let mut done %bool false
     let mut answer %bool false
@@ -113,14 +122,36 @@ pub fn fs_sort_strings_raw_errno %impure fn &Vec str Result unit i32 \entries:
         then Result::Ok unit
         else Result::Err sort_error
 
-//: fs_sort_strings: Vec str を in-place に安定した byte 順へ並べる
+//: `fs_sort_strings entries` はディレクトリの項目名を UTF-8 の辞書順で安定に整列する。
+//: `entries` を借用し、要素を同じ領域内で移動する。成功時は `Ok unit`、
+//: 内部の添字が範囲外の場合は `SortEntries` の `FsError` を返す。
+//: 項目数を n、最長の名前のバイト数を m とすると、比較回数は最大 n(n−1)/2 回、
+//: 時間は O(n²(m+1))、追加領域は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - directory entry の sort failure を `FsError` として[返/かえ]し、通常 public API で raw errno を primary error にしないようにします。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
 //:| #import "std/fs/path/entry" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec str unwrap_ok v::new
+//:     let entries unwrap_ok v::push entries "あい"
+//:     let entries unwrap_ok v::push entries "あ"
+//:     let entries unwrap_ok v::push entries "a"
+//:     unwrap_ok fs_sort_strings &entries
+//:     assert_eq "a" unwrap v::get &entries 0
+//:     assert_eq "あ" unwrap v::get &entries 1
+//:     assert_eq "あい" unwrap v::get &entries 2
+//:     v::free entries
+//:     0
 //: ```
 pub fn fs_sort_strings %impure fn &Vec str Result unit FsError \entries:
     match fs_sort_strings_raw_errno entries:

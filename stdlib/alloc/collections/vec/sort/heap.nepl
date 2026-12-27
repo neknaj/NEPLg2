@@ -1,8 +1,37 @@
-//: heap: heap sort implementation
+//: ヒープを[構築/こうちく]して `Vec` を[昇順/しょうじゅん]に[整列/せいれつ]する。
+//: [要素/ようそ]の[順序/じゅんじょ]を `Ord` で[比較/ひかく]できることを[前提/ぜんてい]とする。[同順位/どうじゅんい]の[要素/ようそ]の[相対/そうたい][順序/じゅんじょ]は[保証/ほしょう]しない。
 //:
-//: [目的/もくてき]:
-//: - max-heap 構築と sift-down による in-place heap sort を所有します。
-//: - 追加領域 O(1) の sort が必要な呼び出し側に提供します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 9 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:     assert not is_sorted &v
+//:     unwrap_ok sort_heap &v
+//:     assert is_sorted &v
+//:     assert_eq 5 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 4 unwrap get &v 3
+//:     assert_eq 9 unwrap get &v 4
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 
 #indent 4
 
@@ -76,20 +105,35 @@ fn sort_heap_sift_down_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 im
                     set root swap_idx;
                     unit
 
-//: sort_heap: heap sort で `Vec` を in-place 整列する
+//: `sort_heap` は[借用/しゃくよう]した `Vec` から[最大/さいだい]ヒープを[構築/こうちく]する。
+//: [最大値/さいだいち]を[未整列/みせいれつ][区間/くかん]の[末尾/まつび]へ[移動/いどう]し、[残/のこ]りの[区間/くかん]でヒープを[再構成/さいこうせい]する。
+//: [記憶/きおく][領域/りょういき]や[要素数/ようそすう]の[検査/けんさ]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
+//: [最悪/さいあく][時間/じかん][計算量/けいさんりょう]は O(n log n)、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 追加 allocation なしで O(n log n) の最悪計算量を持つ昇順 sort を提供します。
-//:
-//: [実装/じっそう]:
-//: - まず max-heap を構築し、最大値を末尾へ交換して heap 範囲を縮めます。
-//:
-//: [注意/ちゅうい]:
-//: - stable ではありません。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n log n)、追加領域 O(1)
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 5 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:     unwrap_ok sort_heap &v
+//:     assert is_sorted &v
+//:     assert_eq 2 len &v
+//:     assert_eq 2 unwrap get &v 0
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort_heap <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -124,6 +168,35 @@ pub fn sort_heap <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
 //: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_heap` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
 //: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
 //:   `into_owner` または `with_error` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let xs %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     let v unwrap_ok sort_heap xs
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 1 unwrap get &v 1
+//:     assert_eq 3 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_heap <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
     match sort_heap &v:
         Result::Ok _: Result::Ok v

@@ -1,12 +1,6 @@
-//: # math/i64/compare
-//: i64 の比較演算を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - i64 の等値・符号付き比較・符号なし比較を算術や bitwise 演算から分けて管理します。
-//: - `core/math/i64` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - signed / unsigned の比較 API を明確に分け、呼び出し側がどちらの順序を使うかを関数名で選びます。
+//: # `i64` の比較
+//: `lt`、`le`、`gt`、`ge`、`min`、`max` は符号付きの順序を使う。末尾に `_u` の付く関数は同じビット列を符号なし整数として比較する。
+//: 例えば −1 は符号付きの比較で 0 より小さく、符号なしの比較で最大値 2^64 − 1 となる。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -22,19 +16,9 @@
 
 #indent 4
 
-//: eq: i64 の等値比較
-//:
-//: [目的/もくてき]:
-//: - 2つの i64 が等しいかを判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.eq` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 比較はビット列が一致するかで判定されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+#import "core/traits/copy/primitive" as *
+
+//: `eq` は 2 つの `i64` の全ビットが一致するときに真を返す。計算量は O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -68,19 +52,19 @@ pub fn eq %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: ne: i64 の非等値比較
+//: `ne a b` は `a` と `b` のビット列が異なると真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの i64 が異なるかを判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.ne` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - `eq` の否定と同値です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if ne (%i64 cast -1) (%i64 cast 0) 0 1
+//: ```
 pub fn ne %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -96,19 +80,19 @@ pub fn ne %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: lt: i64 の符号付き小なり比較
+//: `lt a b` は 2 つの `i64` を符号付き整数として比較し、`a` が `b` より小さいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号付き整数として `a < b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.lt_s` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 負数を含む順序関係を使うときはこちらを使います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if lt (%i64 cast -1) (%i64 cast 0) 0 1
+//: ```
 pub fn lt %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -124,19 +108,19 @@ pub fn lt %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: lt_u: i64 の符号なし小なり比較
+//: `lt_u a b` は 2 つの `i64` を符号なし整数として比較し、`a` が `b` より小さいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号なし整数として `a < b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.lt_u` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 上位ビットが立っている値は大きな正数として扱われます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if lt_u (%i64 cast -1) (%i64 cast 0) 1 0
+//: ```
 pub fn lt_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -152,19 +136,19 @@ pub fn lt_u %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: le: i64 の符号付き以下比較
+//: `le a b` は 2 つの `i64` を符号付き整数として比較し、`a` が `b` 以下であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号付き整数として `a <= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.le_s` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - `lt` と `eq` の和集合と同じ真理値になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if le (%i64 cast -1) (%i64 cast -1) 0 1
+//: ```
 pub fn le %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -180,19 +164,19 @@ pub fn le %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: le_u: i64 の符号なし以下比較
+//: `le_u a b` は 2 つの `i64` を符号なし整数として比較し、`a` が `b` 以下であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号なし整数として `a <= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.le_u` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 符号付き比較とは結果が異なる場合があります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if le_u (%i64 cast -1) (%i64 cast 0) 1 0
+//: ```
 pub fn le_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -208,19 +192,19 @@ pub fn le_u %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: gt: i64 の符号付き大なり比較
+//: `gt a b` は 2 つの `i64` を符号付き整数として比較し、`a` が `b` より大きいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号付き整数として `a > b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.gt_s` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 負数を含む大小比較に使用します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if gt (%i64 cast -1) (%i64 cast 0) 1 0
+//: ```
 pub fn gt %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -236,19 +220,19 @@ pub fn gt %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: gt_u: i64 の符号なし大なり比較
+//: `gt_u a b` は 2 つの `i64` を符号なし整数として比較し、`a` が `b` より大きいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号なし整数として `a > b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.gt_u` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 上位ビットが立つ値は大きい値として判定されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if gt_u (%i64 cast -1) (%i64 cast 0) 0 1
+//: ```
 pub fn gt_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -264,19 +248,19 @@ pub fn gt_u %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: ge: i64 の符号付き以上比較
+//: `ge a b` は 2 つの `i64` を符号付き整数として比較し、`a` が `b` 以上であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号付き整数として `a >= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.ge_s` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - `gt` または `eq` が真なら真になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if ge (%i64 cast -1) (%i64 cast -1) 0 1
+//: ```
 pub fn ge %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -292,19 +276,19 @@ pub fn ge %fn i64 fn i64 bool \a\b:
             ret i32 %1
         }
 
-//: ge_u: i64 の符号なし以上比較
+//: `ge_u a b` は 2 つの `i64` を符号なし整数として比較し、`a` が `b` 以上であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 を符号なし整数として `a >= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.ge_u` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - `gt_u` または `eq` が真なら真になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     if ge_u (%i64 cast 0) (%i64 cast -1) 1 0
+//: ```
 pub fn ge_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -319,3 +303,41 @@ pub fn ge_u %fn i64 fn i64 bool \a\b:
             %1 = zext i1 %0 to i32
             ret i32 %1
         }
+
+//: `min a b` は 2 個の `i64` のうち小さい方を返す。符号付き比較を 1 回行い、選んだ値の全 64 ビットを返す。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -19
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %i64 cast 7
+//:     let b %i64 cast -19
+//:     cast (min a b)
+//: ```
+pub fn min %fn i64 fn i64 i64 \a\b:
+    if lt b a b a
+
+//: `max a b` は 2 個の `i64` のうち大きい方を返す。符号付き比較を 1 回行い、選んだ値の全 64 ビットを返す。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %i64 cast 7
+//:     let b %i64 cast -19
+//:     cast (max a b)
+//: ```
+pub fn max %fn i64 fn i64 i64 \a\b:
+    if lt a b b a

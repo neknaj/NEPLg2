@@ -2,6 +2,39 @@
 //: `Copy` 型の要素を複製し、新しい `Vec` を生成する。
 //: `try_clone` は入力を借用して全要素を複製する。
 //: `take_while` と `drop_while` は入力を消費し、述語で定まる範囲を複製する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:     let x unwrap_ok try_clone &v
+//:     let left unwrap_ok take_while x @odd
+//:     let right unwrap_ok drop_while v @odd
+//:     assert_eq 2 len &left
+//:     assert_eq 2 len &right
+//:     assert_eq 3 unwrap get &left 1
+//:     assert_eq 2 unwrap get &right 0
+//:     let last unwrap get &right 1
+//:     free left
+//:     free right
+//:     last
+//: ```
 
 #indent 4
 
@@ -29,9 +62,9 @@ fn prefix_len <.T: Copy> %fn &Vec .T fn i32 fn fn .T bool i32 \v\len0\p:
     while and active lt i len0:
         do:
             match vec_get::get v i:
-                Option::Some item:
+                Option::Some element:
                     if:
-                        cond p item
+                        cond p element
                         then:
                             set i add i 1
                         else:
@@ -50,8 +83,8 @@ fn write_range <.T: Copy> %impure fn &Vec .T impure fn MemPtr .T impure fn i32 i
     while and valid lt i item_count:
         do:
             match vec_get::get src add src_from i:
-                Option::Some item:
-                    store add mem_ptr_addr out_data mul i size_of %.T item
+                Option::Some element:
+                    store add mem_ptr_addr out_data mul i size_of %.T element
                 Option::None:
                     set valid false
             set i add i 1

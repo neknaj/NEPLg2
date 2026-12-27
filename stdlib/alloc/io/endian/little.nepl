@@ -1,0 +1,198 @@
+#indent 4
+
+//: # リトルエンディアンの[固定長整数/こていちょうせいすう]
+//:
+//: ### [契約/けいやく]
+//: i32 の 32 ビットを[下位/かい]から 8 ビットずつ 4 バイトに[分/わ]ける。[符号/ふごう]ビットも[保存/ほぞん]する。
+//: [読/よ]み[出/だ]しの[位置/いち]は[先頭/せんとう]からのバイト[数/すう]であり、4 の[倍数/ばいすう]に[限/かぎ]らない。
+//: [値/あたい]の[範囲/はんい]やファイルの[形式/けいしき]に[関/かん]する[制約/せいやく]は[利用側/りようがわ]が[検査/けんさ]する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: [論理/ろんり]シフトとビット[演算/えんざん]を[用/もち]いる。[実行環境/じっこうかんきょう]のメモリ[配置/はいち]やアラインメントに[依存/いぞん]しない。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec, VecPushError }
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/bytebuilder" as *
+#import "core/cast" as *
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: ## assemble
+//: [検査済/けんさず]みの 4 バイトを[下位/かい]から[順/じゅん]に[受/う]け[取/と]り、[対応/たいおう]する i32 を[返/かえ]す。
+//: [各/かく]バイトを 0、8、16、24 ビット[左/ひだり]に[移/うつ]す。[時間/じかん]と[追加領域/ついかりょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: -2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     little::assemble (%u8 cast 1) (%u8 cast 0) (%u8 cast 0) (%u8 cast 128)
+//: ```
+pub fn assemble %fn u8 fn u8 fn u8 fn u8 i32 \a\b\c\d:
+    let lo or (%i32 cast a) (shl (%i32 cast b) 8)
+    let hi or (shl (%i32 cast c) 16) (shl (%i32 cast d) 24)
+    or lo hi
+
+//: [一/ひと]つでも[読/よ]み[出/だ]せないバイトがあれば[値/あたい]を[返/かえ]さない。
+fn combine %fn Option u8 fn Option u8 fn Option u8 fn Option u8 Option i32 \a\b\c\d:
+    match a:
+        Option::None: none
+        Option::Some first:
+            match b:
+                Option::None: none
+                Option::Some second:
+                    match c:
+                        Option::None: none
+                        Option::Some third:
+                            match d:
+                                Option::None: none
+                                Option::Some last: some assemble first second third last
+
+//: [添字/そえじ]で[取得/しゅとく]した 0～255 の[整数/せいすう]を 1 バイトとして[扱/あつか]う。
+fn at %fn &ByteBuf fn i32 Option u8 \bytes\offset:
+    match io_bytebuf_byte_at bytes offset:
+        Option::None: none
+        Option::Some value: some (%u8 cast value)
+
+//: ## read
+//: バッファを[借用/しゃくよう]し、offset から 4 バイトを[読/よ]んで[値/あたい]を[返/かえ]す。
+//: [負/ふ]の[位置/いち]または[残/のこ]り 4 バイト[未満/みまん]なら `None` を[返/かえ]す。[位置/いち]を[加算/かさん]する[前/まえ]に
+//: [範囲/はんい]を[検査/けんさ]する。[時間/じかん]と[追加領域/ついかりょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 67305985
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let bytes unwrap_ok from_str "X\x01\x02\x03\x04"
+//:     let value little::read &bytes 1
+//:     io_bytebuf_free bytes
+//:     unwrap value
+//: ```
+pub fn read %fn &ByteBuf fn i32 Option i32 \bytes\offset:
+    if or (lt offset 0) (gt offset (sub (io_bytebuf_len bytes) 4)):
+        then: none
+        else:
+            combine (at bytes offset) (at bytes (add offset 1)) (at bytes (add offset 2)) (at bytes (add offset 3))
+
+//: ## read
+//: [配列/はいれつ]の offset から 4 [要素/ようそ]を[借用/しゃくよう]して[読/よ]む。[負/ふ]の[位置/いち]または[要素/ようそ]が
+//: [不足/ふそく]する[場合/ばあい]は `None` を[返/かえ]す。[時間/じかん]と[追加領域/ついかりょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes %Vec u8 unwrap_ok v::new
+//:     let missing is_none (little::read &bytes 2147483647)
+//:     v::free bytes
+//:     if missing 1 0
+//: ```
+pub fn read %fn &Vec u8 fn i32 Option i32 \bytes\offset:
+    if or (lt offset 0) (gt offset (sub (v::len bytes) 4)):
+        then: none
+        else:
+            combine (v::get bytes offset) (v::get bytes (add offset 1)) (v::get bytes (add offset 2)) (v::get bytes (add offset 3))
+
+//: 0、8、16、24 ビット[右/みぎ]に[移/うつ]した[後/あと]、[下位/かい] 8 ビットを[取/と]り[出/だ]す。
+fn part %fn i32 fn i32 i32 \value\shift:
+    and (shr_u value shift) 255
+
+//: ## append
+//: [末尾/まつび]に 4 バイトを[追加/ついか]する。[成功時/せいこうじ]は[更新後/こうしんご]のバッファを[返/かえ]す。
+//: [失敗時/しっぱいじ]は[書/か]き[込/こ]み[中/ちゅう]のバッファを `ByteBuilderError` に[保持/ほじ]する。
+//: [先/さき]に 4 バイト[分/ぶん]を[予約/よやく]する。[空/あ]きがあれば O(1)、[再確保/さいかくほ]では[長/なが]さ n に[対/たい]し
+//: [時間/じかん]と[一時領域/いちじりょういき]は O(n) である。
+//:
+//: neplg2:test
+//: ret: -32769
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let out unwrap_ok little::append byte_builder_empty -32769
+//:     let bytes unwrap_ok byte_builder_finish out
+//:     let value unwrap little::read &bytes 0
+//:     io_bytebuf_free bytes
+//:     value
+//: ```
+pub fn append %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
+    let mut result byte_builder_reserve builder 4
+    let mut shift 0
+    while lt shift 32:
+        do:
+            match result:
+                Result::Ok bytes:
+                    set result byte_builder_push_u8 bytes (part value shift)
+                    set shift add shift 8
+                Result::Err error:
+                    set result Result::Err error
+                    set shift 32
+    result
+
+//: [先行/せんこう]する[追加/ついか]に[成功/せいこう]したときだけ[次/つぎ]のバイトを[追加/ついか]する。
+fn push_part %impure fn Result Vec u8 VecPushError u8 impure fn i32 Result Vec u8 VecPushError u8 \result\value:
+    match result:
+        Result::Ok out: v::push out (%u8 cast value)
+        Result::Err error: Result::Err error
+
+//: ## append
+//: [末尾/まつび]に 4 [要素/ようそ]を[追加/ついか]する。[成功時/せいこうじ]は[更新後/こうしんご]の[配列/はいれつ]を[返/かえ]す。
+//: [失敗時/しっぱいじ]は[追加済/ついかず]みの[要素/ようそ]を[含/ふく]む[配列/はいれつ]と[追加/ついか]できなかった 1 バイトを
+//: `VecPushError` に[保持/ほじ]する。[空/あ]きがあれば O(1)、[再確保/さいかくほ]では[長/なが]さ n に[対/たい]し
+//: [時間/じかん]と[一時領域/いちじりょういき]は O(n) である。
+//:
+//: neplg2:test
+//: ret: 66051
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes %Vec u8 unwrap_ok v::new
+//:     match little::append bytes 66051:
+//:         Result::Ok out:
+//:             let value unwrap little::read &out 0
+//:             v::free out
+//:             value
+//:         Result::Err error:
+//:             v::free v::into_owner error
+//:             0
+//: ```
+pub fn append %impure fn Vec u8 impure fn i32 Result Vec u8 VecPushError u8 \bytes\value:
+    let first v::push bytes (%u8 cast (part value 0))
+    let second push_part first (part value 8)
+    let third push_part second (part value 16)
+    push_part third (part value 24)

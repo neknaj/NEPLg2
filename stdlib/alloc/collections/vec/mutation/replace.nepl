@@ -1,8 +1,32 @@
 //: # vec/mutation/replace
-//: `Vec` の in-place [置換/ちかん]
+//: `replace &v idx element` は `Copy` [型/がた]の[要素/ようそ]を[更新/こうしん]する。[添字/そえじ]が[範囲外/はんいがい]のときは[変更/へんこう]せず `unit` を[返/かえ]す。
+//: `replace v idx element` は `Vec` の[所有権/しょゆうけん]を[受/う]け[取/と]る。[成功/せいこう][時/じ]は[更新後/こうしんご]の `Vec`、[失敗/しっぱい][時/じ]は[元/もと]の `Vec` と[未格納/みかくのう]の[要素/ようそ]を[返/かえ]す。
 //:
-//: ### [目的/もくてき]
-//: - 借用 `Vec` の[範囲/はんい][検査/けんさ]と element write をこの module に[閉/と]じます。
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:     replace &v -1 5
+//:     replace &v 2 6
+//:     assert_eq 3 unwrap get &v 0
+//:     assert_eq 4 unwrap get &v 1
+//:     replace &v 1 7
+//:     let x unwrap get &v 1
+//:     free v
+//:     x
+//: ```
 
 #indent 4
 
@@ -10,6 +34,7 @@
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 #import "core/math/i32" as *
+#import "core/math/bool" as *
 #import "core/result" as *
 #import "core/field" as field
 #import "core/traits/drop" as *
@@ -18,164 +43,322 @@
 #import "core/field" as *
 
 //: ## replace_initialized
-//: `Copy` 型の初期化済み要素を読み出し、同じ位置に `item` を格納する。
+//: `Copy` 型の初期化済み要素を読み出し、同じ位置に `element` を格納する。
 //: `collection_slot_replace_drop_old` により、Resource IR は置換後も同じ位置を初期化済みとして扱う。
-fn replace_initialized <.T: Copy> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
+fn replace_initialized <.T: Copy> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\element:
     let data %MemPtr .T region_ptr storage
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
     let _old %.T load raw
-    store raw item
+    store raw element
     #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
 
 //: ## replace_initialized
-//: `Drop` 型の初期化済み要素を読み出し、`Drop::drop` を 1 回呼び出してから `item` を格納する。
+//: `Drop` 型の初期化済み要素を読み出し、`Drop::drop` を 1 回呼び出してから `element` を格納する。
 //: `collection_slot_replace_drop_old` により、Resource IR は元の要素の破棄と新しい要素の格納を確認する。
-fn replace_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
+fn replace_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\element:
     let data %MemPtr .T region_ptr storage
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
     let old %.T load raw
     Drop::drop &old
-    store raw item
+    store raw element
     #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
 
-//: ## replace
-//: [要素/ようそ]を[上書/うわが]きする（[範囲外/はんいがい]は[無視/むし]）
-//:
-//: ### [目的/もくてき]
-//: - `idx` が[範囲内/はんいない]なら[指定/してい]した[要素/ようそ]へ[置/お]き[換/か]えます。
-//:
-//: ### [実装/じっそう]
-//: - `idx` を[検査/けんさ]し、[妥当/だとう]な[場合/ばあい]だけ typed `store` を[行/おこな]います。
-//:
-//: ### [注意/ちゅうい]
-//: - [範囲外/はんいがい]では[失敗/しっぱい]を[返/かえ]さず、[何/なに]も[変更/へんこう]しません。
-//: - 現行の borrowed `replace` は `.T: Copy` 専用です。non-Copy payload では失敗時の `item` owner と成功時の old owner cleanup を API 型で表す必要があるため、owner-consuming `replace_drop_old` を使います。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1)
-//:
-//: ### [使用例/しようれい]
-//:
-//: neplg2:test
-//: ```neplg2
-//:| #entry main
-//:| #target std
-//:| #import "alloc/collections/vec" as *
-//:| #import "core/option" as *
-//:| #import "core/result" as *
-//: fn main %impure fn void i32 \void:
-//:     let v0 %Vec i32 unwrap_ok new;
-//:     let v1 %Vec i32 unwrap_ok push v0 1;
-//:     replace &v1 0 5;
-//:     free v1;
-//:     0
-//: ```
-pub fn replace <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T unit \v\idx\item:
-    let v_buffer %&OwnedBuffer .T field::get_ref v "buffer"
-    let v_len %i32 *field::get_ref v_buffer "len"
-    let v_storage %&VecStorage .T field::get_ref v_buffer "storage"
-    match storage_invariant v_buffer:
-        VecStorageInvariant::Invalid _reason:
-            unit
+//: `Copy` [型/がた]の[要素/ようそ]を[更新/こうしん]したときだけ `true` を[返/かえ]す。[借用/しゃくよう]と[所有/しょゆう]の[両方/りょうほう]の `replace` で[使用/しよう]する。
+fn write_if_present <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T bool \v\idx\element:
+    let buffer %&OwnedBuffer .T field::get_ref v "buffer"
+    match storage_invariant buffer:
+        VecStorageInvariant::Invalid _: false
         VecStorageInvariant::Valid:
-            if:
-                lt idx 0
-                then unit
+            let n *field::get_ref buffer "len"
+            if or (lt idx 0) (le n idx):
+                then false
                 else:
-                    if:
-                        le v_len idx
-                        then unit
-                        else:
-                            match v_storage:
-                                VecStorage::Empty:
-                                    unit
-                                VecStorage::Owned region:
-                                    let byte_off %i32 mul idx size_of %.T
-                                    replace_initialized region byte_off item
+                    let storage %&VecStorage .T field::get_ref buffer "storage"
+                    match storage:
+                        VecStorage::Empty: false
+                        VecStorage::Owned region:
+                            let byte_off mul idx size_of %.T
+                            replace_initialized region byte_off element
+                            true
 
-//: ## replace_drop_old
-//: Drop payload の[要素/ようそ]を[置換/ちかん]し、旧[要素/ようそ]を drop する
-//:
-//: ### [目的/もくてき]
-//: - `Vec .T` owner と new `item` owner を[消費/しょうひ]し、範囲内なら old slot を drop して new item を store した `Vec .T` owner を[返/かえ]します。
-//: - [失敗/しっぱい]時は `VecReplaceError .T` に元の `Vec` とまだ挿入されていない `item` を[戻/もど]します。
-//:
-//: ### [注意/ちゅうい]
-//: - `.T: Drop` 専用です。old value を caller に返す `replace_return_old` は、old owner を返す API 型と accessors を別途設計してから追加します。
-//: - borrowed `replace`（`.T: Copy`）と異なり、範囲外や invariant failure を silently no-op にしません。non-Copy owner の[行方/ゆくえ]を型で追うため、`Result` で[明示/めいじ]します。
+//: ## replace
+//: `Vec` を[借用/しゃくよう]し、[添字/そえじ]と[領域/りょういき]が[有効/ゆうこう]なら `element` を[書/か]き[込/こ]む。
+//: [範囲外/はんいがい]の[添字/そえじ]では[値/あたい]を[変更/へんこう]しない。[時間/じかん][計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:     replace &v 0 8
+//:     let x unwrap get &v 0
+//:     free v
+//:     x
+//: ```
+pub fn replace <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T unit \v\idx\element:
+    let _ write_if_present v idx element
+    unit
+
+//: ## replace
+//: `Copy` [型/がた]の[要素/ようそ]を[更新/こうしん]し、[変更後/へんこうご]の `Vec` を[返/かえ]す。
+//: [添字/そえじ]または[領域/りょういき]が[無効/むこう]なら `VecReplaceError` に[入力/にゅうりょく]と `StdErrorKind::InvalidOperation` を[格納/かくのう]する。
+//: [再確保/さいかくほ]は[行/おこな]わず、[時間/じかん][計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 8 |> unwrap_ok
+//:     let next v |> replace 0 6 |> unwrap_ok
+//:     assert_eq 6 unwrap get &next 0
+//:     let failed unwrap_err replace next 2 1
+//:     let invalid match error_kind &failed:
+//:         StdErrorKind::InvalidOperation: true
+//:         _: false
+//:     assert invalid
+//:     let recovered into_owner failed
+//:     assert_eq 6 unwrap get &recovered 0
+//:     let x unwrap get &recovered 1
+//:     free recovered
+//:     x
+//: ```
+pub fn replace <.T: Copy> %impure fn Vec .T impure fn i32 impure fn .T Result Vec .T VecReplaceError .T \v\idx\element:
+    if write_if_present &v idx element:
+        then Result::Ok v
+        else Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+
+//: ## replace
+//: `Drop` [型/がた]の[要素/ようそ]は[置換/ちかん]の[直前/ちょくぜん]に `Drop::drop` で 1 [回/かい]だけ[破棄/はき]する。
+//: [検査/けんさ]に[失敗/しっぱい]すると、[元/もと]の `Vec` と[未格納/みかくのう]の[要素/ようそ]を[破棄/はき]せずに `VecReplaceError` で[返/かえ]す。
+//: [破棄/はき]の[処理/しょり]を[除/のぞ]く[時間/じかん][計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "1|32"
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #no_prelude
 //:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
 //:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
 //:| #import "core/traits/drop" as *
-//: struct DropPayload:
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
 //:     value %i32
-//: impl Drop for DropPayload:
-//:     fn drop %impure fn &DropPayload unit \_self:
-//:         unit
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 1)
-//:     let v2 %Vec DropPayload unwrap_ok replace_drop_old v1 0 (DropPayload 2)
-//:     free v2
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 1) |> unwrap_ok
+//:         |> push (Item 2) |> unwrap_ok
+//:     let next v |> replace 0 (Item 3) |> unwrap_ok
+//:     print "|"
+//:     free next
 //:     0
 //: ```
-pub fn replace_drop_old <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T Result Vec .T VecReplaceError .T \v\idx\item:
-    let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
-    let v_len %i32 *field::get_ref v_buffer_ref "len"
-    let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
-    let v_cap %i32 *field::get_ref v_buffer_ref "cap"
-    let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref
-    let v_buffer %OwnedBuffer .T field::get v "buffer"
-    let v_storage %VecStorage .T field::get v_buffer "storage"
-    match v_invariant:
-        VecStorageInvariant::Invalid _reason:
-            Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+pub fn replace <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T Result Vec .T VecReplaceError .T \v\idx\element:
+    let buffer %&OwnedBuffer .T field::get_ref &v "buffer"
+    match storage_invariant buffer:
+        VecStorageInvariant::Invalid _:
+            Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
-            if:
-                lt idx 0
-                then:
-                    Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+            let n *field::get_ref buffer "len"
+            if or (lt idx 0) (le n idx):
+                then Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
                 else:
-                    if:
-                        le v_len idx
-                        then:
-                            Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
-                        else:
-                            match v_storage:
-                                VecStorage::Empty:
-                                    Result::Err VecReplaceError (VecReplaceRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
-                                VecStorage::Owned v_region:
-                                    let byte_off %i32 mul idx size_of %.T
-                                    replace_initialized &v_region byte_off item
-                                    Result::Ok Vec (OwnedBuffer v_len v_len v_cap (VecStorage::Owned v_region))
+                    let storage %&VecStorage .T field::get_ref buffer "storage"
+                    match storage:
+                        VecStorage::Empty:
+                            Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+                        VecStorage::Owned region:
+                            let byte_off mul idx size_of %.T
+                            replace_initialized region byte_off element
+                            Result::Ok v
 
 //: ## error_kind
 //: 置換時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "9|6"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
+//: fn recover %impure fn Vec Item impure fn Item i32 \next\rejected:
+//:     assert_eq 1 len &next
+//:     assert_eq 9 *field::get_ref &rejected "value"
+//:     Drop::drop &rejected
+//:     print "|"
+//:     free next
+//:     0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 6) |> unwrap_ok
+//:     let failure unwrap_err replace v -1 (Item 9)
+//:     let invalid match error_kind &failure:
+//:         StdErrorKind::InvalidOperation: true
+//:         _: false
+//:     assert invalid
+//:     with_rejected (into_rejected failure) @recover
+//: ```
 pub fn error_kind <.T> %fn &VecReplaceError .T StdErrorKind \e:
     *field::get_ref e "error"
 
 //: ## into_rejected
 //: 置換に失敗した `Vec` と未格納の要素の所有権をまとめて返す。原因が必要な場合は事前に `error_kind &e` を呼び出す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "|9|6"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
+//: fn recover %impure fn Vec Item impure fn Item i32 \next\rejected:
+//:     assert_eq 1 len &next
+//:     assert_eq 9 *field::get_ref &rejected "value"
+//:     Drop::drop &rejected
+//:     print "|"
+//:     free next
+//:     0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 6) |> unwrap_ok
+//:     let failure unwrap_err replace v 1 (Item 9)
+//:     let both %VecReplaceRejected Item into_rejected failure
+//:     print "|"
+//:     with_rejected both @recover
+//: ```
 pub fn into_rejected <.T> %fn VecReplaceError .T VecReplaceRejected .T \e:
     field::get e "rejected"
 
 //: ## with_rejected
 //: 置換に失敗した `Vec` と未格納の要素を、この順でコールバックへ移す。
 //: コールバックは両方の値の所有権を引き継ぐ。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "57"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
+//: fn append_item %impure fn Vec Item impure fn Item Vec Item \items\extra:
+//:     unwrap_ok push items extra
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 5) |> unwrap_ok
+//:     let e unwrap_err replace v 4 (Item 7)
+//:     let updated e |> into_rejected |> with_rejected @append_item
+//:     assert_eq 2 len &updated
+//:     free updated
+//:     0
+//: ```
 pub fn with_rejected <.T,.R> %impure fn VecReplaceRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
     let vec %Vec .T field::get rejected "vec"
-    let item %.T field::get rejected "item"
-    callback vec item
+    let element %.T field::get rejected "item"
+    callback vec element
 
 //: ## into_owner
 //: 置換前の `Vec` を返す。未格納の要素を破棄できる `Copy` 型に限定する。
 //: 未格納の要素も必要な場合は `into_rejected` と `with_rejected` を用いる。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 4 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:     let rejected unwrap_err replace v -1 6
+//:     let previous into_owner rejected
+//:     assert_eq 2 len &previous
+//:     assert_eq 4 unwrap get &previous 0
+//:     let x unwrap get &previous 1
+//:     free previous
+//:     x
+//: ```
 pub fn into_owner <.T: Copy> %fn VecReplaceError .T Vec .T \e:
     let rejected %VecReplaceRejected .T into_rejected e
     field::get rejected "vec"

@@ -479,8 +479,8 @@ pub fn selfhost_module_order_build %impure fn &SelfhostModuleGraph impure fn &Se
                                     set error some SelfhostModuleOrderErrorKind::OutOfMemory
                                     v::into_owner e
                             let popped v::pop active
-                            set pending v::vec_pop_item &popped
-                            set active v::vec_pop_vec popped
+                            set pending v::item &popped
+                            set active v::into_owner popped
     v::free active
     match error:
         Option::Some e:

@@ -12,13 +12,17 @@ const header = String.raw`#entry main
 #import "core/result" as *
 #import "std/io" as *
 #import "std/streamio" as *
+#import "std/streamio/writer/state" as { StreamWriterErrorKind, StreamWriterTargetKind }
+#import "alloc/io/bytebuilder" as *
+#import "core/math" as *
+#import "core/option" as *
 
 fn main %impure fn void i32 \void:
     let bytes unwrap_ok from_str "あ"
 `;
 
-function check(body: string, requests: number[]) {
-    const module = compile(header + body, allocatorFiles());
+function check(body: string, requests: number[], failAt = 0, input = "あ") {
+    const module = compile(header.replace('"あ"', JSON.stringify(input)) + body, allocatorFiles());
     const writes: number[] = [];
     const wasi: WebAssembly.ModuleImports = {};
     for (const { module: name, name: field } of WebAssembly.Module.imports(module)) {
@@ -27,12 +31,14 @@ function check(body: string, requests: number[]) {
         }
     }
     wasi.fd_write = (fd: number) => { writes.push(fd); return 29; };
-    const observed = observe(module, 0, 0, { wasi_snapshot_preview1: wasi });
+    const observed = observe(module, 0, failAt, { wasi_snapshot_preview1: wasi });
     assert.equal(observed.result, 17);
     assert.deepEqual(writes, requests);
     assert.ok(observed.requests.length > 0);
     assert.equal(observed.live.size, 0);
-    assert.equal(observed.frees, observed.requests.length);
+    if (failAt > 0) assert.equal(observed.requests.length, failAt, "失敗後にバッファを再確保した");
+    assert.equal(observed.frees, observed.requests.length - (failAt > 0 ? 1 : 0));
+    return observed.requests;
 }
 
 for (const input of ["open bytes", "(ReadStream::Bytes bytes)"]) {
@@ -58,5 +64,77 @@ for (const [target, requests] of [
             Result::Err _:
                 17
 `, [...requests]);
+    });
+}
+
+// 要求の順は入力 3 バイト、出力バッファ 4096 バイト、WASI の iovec と書き込み量の領域 12 バイトである。
+for (const [target, reason, fds, failAt, expected] of [
+    ["Fs", "UnsupportedTarget", [], 0, [3]],
+    ["Stdio", "BufferAllocFailed", [], 2, [3, 4096]],
+    ["Stdio", "WriteFailed", [], 3, [3, 4096, 12]],
+    ["Stdio", "WriteFailed", [1], 0, [3, 4096, 12]],
+    ["Stderr", "WriteFailed", [2], 0, [3, 4096, 12]],
+] as const) {
+    test(`${reason} の後で評価済みの ByteBuf と出力先を解放する ${target} failAt=${failAt}`, () => {
+        const sizes = check(`    let sent:
+        open WriteStream::${target}
+        |> write "先頭"
+        |> flush
+        |> writeln bytes
+        |> close
+    match sent:
+        Result::Ok _: 1
+        Result::Err e:
+            match kind &e:
+                StreamWriterErrorKind::${reason}:
+                    discard e
+                    17
+                _:
+                    discard e
+                    2
+`, [...fds], failAt);
+        assert.deepEqual(sizes, expected);
+    });
+}
+
+test("初期化で領域を確保できない場合は回収する出力先がない", () => {
+    const sizes = check(`    match close write (open WriteStream::Stdio) bytes:
+        Result::Ok _: 1
+        Result::Err e:
+            match recover e:
+                Option::None: 17
+                Option::Some w:
+                    discard w
+                    2
+`, [], 2);
+    assert.deepEqual(sizes, [3, 4096]);
+});
+
+for (const [operation, size, pending] of [
+    ['write (write (open WriteStream::Stderr) "先頭") bytes', 4097, 6],
+    ["writeln (open WriteStream::Stderr) bytes", 4096, 4096],
+] as const) {
+    test(`再確保に失敗したら追記済みの ${pending} バイトを回収し、入力と出力先を解放する`, () => {
+        const sizes = check(`    match close ${operation}:
+        Result::Ok _: 1
+        Result::Err e:
+            match kind &e:
+                StreamWriterErrorKind::AppendFailed:
+                    match recover e:
+                        Option::None: 2
+                        Option::Some w:
+                            let destination target &w
+                            let count len buffer &w
+                            discard w
+                            match destination:
+                                StreamWriterTargetKind::Stderr:
+                                    if eq count ${pending} 17 4
+                                StreamWriterTargetKind::Stdout: 5
+                _:
+                    discard e
+                    3
+`, [], 3, "x".repeat(size));
+        assert.deepEqual(sizes.slice(0, 2), [size, 4096]);
+        assert.ok(sizes[2] >= 4097);
     });
 }

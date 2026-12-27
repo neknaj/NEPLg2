@@ -1,6 +1,32 @@
 //: # vec/transform/filter/partition/build
 //: `Copy` 型の要素を述語に従って 2 群に分け、それぞれを入力と同じ順に格納する。
 //: いずれかの出力の生成に失敗した場合は確保済みの出力領域を解放し、入力の所有権を返す。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:     let parts unwrap_ok partition v @odd
+//:     assert is_empty rest &parts
+//:     assert_eq 2 len matched &parts
+//:     let first unwrap get (matched &parts) 0
+//:     free parts
+//:     first
+//: ```
 
 #indent 4
 
@@ -33,14 +59,14 @@ fn write_partition <.T: Copy> %impure fn &Vec .T impure fn fn .T bool impure fn 
     while and valid lt read_i src_len:
         do:
             match vec_get::get v read_i:
-                Option::Some item:
+                Option::Some element:
                     if:
-                        cond p item
+                        cond p element
                         then:
                             if:
                                 lt left_i left_len
                                 then:
-                                    store add mem_ptr_addr left_data mul left_i size_of %.T item
+                                    store add mem_ptr_addr left_data mul left_i size_of %.T element
                                     set left_i add left_i 1
                                 else:
                                     set valid false
@@ -48,7 +74,7 @@ fn write_partition <.T: Copy> %impure fn &Vec .T impure fn fn .T bool impure fn 
                             if:
                                 lt right_i right_len
                                 then:
-                                    store add mem_ptr_addr right_data mul right_i size_of %.T item
+                                    store add mem_ptr_addr right_data mul right_i size_of %.T element
                                     set right_i add right_i 1
                                 else:
                                     set valid false

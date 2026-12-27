@@ -1,6 +1,20 @@
 //: # core/math/i32/decimal
 //: i32 の[十進表記/じっしんひょうき]を[文字列/もじれつ]に[変換/へんかん]せずに[調/しら]べる。
 //: [符号付/ふごうつ]きの[商/しょう]と[余/あま]りを[使/つか]うため、[最小値/さいしょうち]の[絶対値/ぜったいち]を i32 に[格納/かくのう]する[必要/ひつよう]がない。
+//:
+//: neplg2:test
+//: ret: 56
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/decimal" as *
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let value -2147483648
+//:     if eq (len value) 11 (last_digit value) 0
+//: ```
 
 #indent 4
 

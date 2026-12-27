@@ -1,13 +1,10 @@
 //: # streamio/writer/append
-//: `StreamWriter` へ値を byte 列として追記する helper 群の public facade
-//:
-//: ### [目的/もくてき]
-//: - writer state の flush/buffer 管理から、文字列・ByteBuf・数値 format の責務を分離します。
-//: - text、ByteBuf、整数、浮動小数の append 実装を submodule に分け、root は import path の入口だけを持ちます。
+//: [文字列/もじれつ]、バイト[列/れつ]、[数値/すうち]を[追記/ついき]する `append` の[定義/ていぎ]をまとめる。
+//: [型/かた]ごとの[処理/しょり]は[各/かく]モジュールで[行/おこな]う。すべての[操作/そうさ]は[出力先/しゅつりょくさき]を[第/だい] 1 [引数/ひきすう]に[取/と]る。
 
 #indent 4
 
-pub #import "std/streamio/writer/append/text" as *
-pub #import "std/streamio/writer/append/bytebuf" as *
-pub #import "std/streamio/writer/append/integer" as *
-pub #import "std/streamio/writer/append/float" as *
+pub #import "std/streamio/writer/append/text" as @merge
+pub #import "std/streamio/writer/append/bytebuf" as @merge
+pub #import "std/streamio/writer/append/integer" as @merge
+pub #import "std/streamio/writer/append/float" as @merge

@@ -4,6 +4,31 @@
 //: ### [目的/もくてき]
 //: - owner を[消費/しょうひ]し、要素と次の owner を named struct で[返/かえ]す `pop` を[所有/しょゆう]します。
 //: - slot lifecycle を変更するため、Copy payload の path も含めて mutation API は `impure fn` として表します。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 2 |> unwrap_ok
+//:         |> push 9 |> unwrap_ok
+//:     let p pop v
+//:     assert_eq 9 unwrap item &p
+//:     let rest into_owner p
+//:     assert_eq 1 len &rest
+//:     let first unwrap get &rest 0
+//:     free rest
+//:     first
+//: ```
 
 #indent 4
 
@@ -34,6 +59,31 @@ fn vec_pop_move_out_initialized_slot <.T> %impure fn &RegionToken .T impure fn i
 //: `Copy` 型と `Drop` 型に共通する `pop` の実装である。
 //: `VecStorageInvariant` で長さ、初期化済み要素数、容量、領域の整合性を確認する。
 //: 要素がある場合は末尾の値を取り出し、長さと初期化済み要素数をそれぞれ 1 減らす。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 2
+//:     let result pop v
+//:     assert is_none item &result
+//:     let rest into_owner result
+//:     assert_eq 0 len &rest
+//:     assert_eq 2 cap &rest
+//:     let again unwrap_ok push rest 5
+//:     let value unwrap get &again 0
+//:     free again
+//:     value
+//: ```
 fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
@@ -57,8 +107,8 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
                             VecPop vec_storage::vec_empty none
                         VecStorage::Owned v_region:
                             let byte_off %i32 mul next_len size_of %.T
-                            let item %.T vec_pop_move_out_initialized_slot &v_region byte_off
-                            VecPop (Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))) some item
+                            let element %.T vec_pop_move_out_initialized_slot &v_region byte_off
+                            VecPop (Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))) some element
 
 //: ## pop
 //: [末尾/まつび][要素/ようそ]を[取/と]り[出/だ]す
@@ -73,8 +123,8 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //: ### [注意/ちゅうい]
 //: - [返/かえ]り[値/あたい]は `VecPop .T` です。
 //: - [確保/かくほ]も[解放/かいほう]も[行/おこな]わないため O(1) です。
-//: - `.T: Copy` では `vec_pop_item` / `vec_pop_vec` で従来どおり値を読むことができます。
-//: - `.T: Drop` payload では `vec_pop_with` を使い、更新後の `Vec` owner と `Option .T` owner を同じ callback で同時に回収します。
+//: - `.T: Copy` では `item` / `into_owner` で従来どおり値を読むことができます。
+//: - `.T: Drop` payload では `with_item` を使い、更新後の `Vec` owner と `Option .T` owner を同じ callback で同時に回収します。
 //:
 //: ### [計算量/けいさんりょう]
 //: - O(1)
@@ -92,7 +142,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 unwrap_ok push v0 4;
 //:     let p pop v1;
-//:     let next %Vec i32 vec_pop_vec p;
+//:     let next %Vec i32 into_owner p;
 //:     free next;
 //:     0
 //: ```
@@ -111,9 +161,9 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //: impl Drop for DropPayload:
 //:     fn drop %impure fn &DropPayload unit \_self:
 //:         unit
-//: fn finish %impure fn Vec DropPayload impure fn Option DropPayload i32 \next\item:
+//: fn finish %impure fn Vec DropPayload impure fn Option DropPayload i32 \next\element:
 //:     let len_ok %bool eq len &next 0
-//:     match item:
+//:     match element:
 //:         Option::Some value:
 //:             Drop::drop &value
 //:             free next
@@ -125,7 +175,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //:     let v0 %Vec DropPayload unwrap_ok new
 //:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 4)
 //:     let p %VecPop DropPayload pop v1
-//:     vec_pop_with p @finish
+//:     with_item p @finish
 //: ```
 //:
 //: neplg2:test[compile_fail]
@@ -142,7 +192,7 @@ fn vec_pop_storage_checked <.T> %impure fn Vec .T VecPop .T \v:
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec NonCopyPayload vec_empty
 //:     let p pop v0
-//:     vec_pop_with p @ignore_plain
+//:     with_item p @ignore_plain
 //:     0
 //: ```
 pub fn pop <.T: Copy> %impure fn Vec .T VecPop .T \v:
@@ -156,7 +206,48 @@ pub fn pop <.T: Copy> %impure fn Vec .T VecPop .T \v:
 //: - `Drop::drop` は `pop` 内では行いません。caller が `Option::Some value` を match して使うか drop し、更新後の `Vec` owner も同じ control-flow で処理します。
 //:
 //: ### [注意/ちゅうい]
-//: - `vec_pop_vec`（`.T: Copy`）は item owner を捨てる accessor なので、Drop payload では使えません。`vec_pop_with`（`.T`, `.R`）を使います。
+//: - `into_owner`（`.T: Copy`）は item owner を捨てる accessor なので、Drop payload では使えません。`with_item`（`.T`, `.R`）を使います。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "|7|3"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
+//: fn finish %impure fn Vec Item impure fn Option Item i32 \next\last:
+//:     assert_eq 1 len &next
+//:     match last:
+//:         Option::Some x:
+//:             Drop::drop &x
+//:             print "|"
+//:             free next
+//:             0
+//:         Option::None:
+//:             free next
+//:             1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 3) |> unwrap_ok
+//:         |> push (Item 7) |> unwrap_ok
+//:     let result pop v
+//:     print "|"
+//:     with_item result @finish
+//: ```
 pub fn pop <.T: Drop> %impure fn Vec .T VecPop .T \v:
     vec_pop_storage_checked v
 
@@ -249,6 +340,31 @@ pub fn drop_last <.T: Drop> %impure fn Vec .T Vec .T \v:
 
 //: ## drop_last_checked
 //: `Copy` 型の末尾要素を削除し、容量を維持する。空の場合は元の `Vec` を返す。計算量は O(1) である。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 1
+//:         |> push 3 |> unwrap_ok
+//:     let empty drop_last drop_last v
+//:     assert_eq 0 len &empty
+//:     assert_eq 1 cap &empty
+//:     let next unwrap_ok push empty 9
+//:     assert_eq 1 len &next
+//:     let value unwrap get &next 0
+//:     free next
+//:     value
+//: ```
 fn drop_last_checked <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
@@ -278,6 +394,38 @@ fn drop_last_checked <.T: Copy> %impure fn Vec .T Vec .T \v:
 //: ## drop_last_checked
 //: `Drop` 型の末尾要素を破棄し、容量を維持する。空の場合は元の `Vec` を返す。
 //: 要素の破棄を除く計算量は O(1) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "58"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \element:
+//:         *field::get_ref element "value" |> print
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok with_capacity 1
+//:         |> push (Item 5) |> unwrap_ok
+//:     let empty drop_last v
+//:     assert_eq 0 len &empty
+//:     assert_eq 1 cap &empty
+//:     let next unwrap_ok push empty (Item 8)
+//:     free next
+//:     0
+//: ```
 fn drop_last_checked <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"

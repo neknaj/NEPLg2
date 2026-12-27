@@ -1,20 +1,9 @@
 #indent 4
 
-#import "core/traits/copy/primitive" as *
-
-//: # result
-//: [成功/せいこう](Ok) と [失敗/しっぱい](Err) を[表/あらわ]す[基本型/きほんがた]と helper
-//:
-//: ### [目的/もくてき]
-//: - [処理/しょり]の[成功/せいこう] / [失敗/しっぱい]を[値/あたい]として[明示的/めいじてき]に[扱/あつか]うための `Result` と[基本操作/きほんそうさ]を[提供/ていきょう]します。
-//: - reboot [後/ご]の stdlib で「[安全/あんぜん] API は `Result` / `Outcome` を[返/かえ]す」という[方針/ほうしん]を[支/ささ]える[最小基盤/さいしょうきばん]です。
-//:
-//: ### [注意/ちゅうい]
-//: - `unwrap_ok` / `unwrap_err` は[便宜上/べんぎじょう][残/のこ]している unsafe helper であり、[通常/つうじょう]は `match` や `unwrap_or` を[優先/ゆうせん]してください。
-//: - doctest では trap [依存/いぞん]の `should_panic` を[使/つか]わず、[安全/あんぜん]な[分岐/ぶんき]を `std/test` report と `exit_code:` で[確認/かくにん]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [基本操作/きほんそうさ]はすべて O(1) です。
+//: # 成功値と失敗理由
+//: `Result .T .E` は成功値を `Ok`、失敗理由を `Err` に保持する。どちらも `match` で取り出せる。
+//: 成功時の値の変換には `map`、失敗理由の変換には `map_err`、失敗し得る処理の合成には `and_then` を使う。
+//: 判定には定数時間を要する。変換に要する時間には、引数として渡した関数の実行時間が加わる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -39,16 +28,49 @@
 //:     test_report_exit_code shown
 //: ```
 //:
+//: `Result i32 i32` の失敗理由に文字列を渡すと、型引数 `.E` の制約が衝突する。
+//:
 //: neplg2:test[compile_fail]
-//: diag_codes: type.annotation.mismatch, type.return.mismatch
+//: diag_code: type.generic_constraint.conflict
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "core/result" as *
-//: // 型が合わない Err を入れているのでコンパイルエラーを期待
-//: fn main %impure fn void unit \void:
-//:     let r %i32 "text";
+//: fn main %fn void i32 \void:
+//:     let r %Result i32 i32 Result::Err "text"
+//:     0
+//: ```
+//:
+//: 失敗理由の型が確定した値に対して、その型と異なる注釈を記すと型検査が失敗する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.annotation.mismatch
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let r %Result i32 str err "text"
+//:     let other %Result i32 i32 r
+//:     0
+//: ```
+//:
+//: 関数の戻り値でも成功値と失敗理由の両方の型が一致する必要がある。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.return.mismatch
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn read %fn void Result i32 i32 \void:
+//:     let r %Result i32 str err "text"
 //:     r
+//: fn main %fn void i32 \void:
+//:     unwrap_or read 0
 //: ```
 //:
 //: neplg2:test[stdio, normalize_newlines]
@@ -60,17 +82,15 @@
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
+//:| #import "core/str" as *
 //: fn inc %fn i32 i32 \x:
 //:     add x 1
-//:
-//: fn strlen %fn str i32 \s:
-//:     4
 //:
 //: fn main %impure fn void i32 \void:
 //:     let r0 %Result i32 str ok 9;
 //:     let r1 %Result i32 str err "oops";
-//:     let a %Result i32 str map r0 inc;
-//:     let b %Result i32 i32 map_err r1 strlen;
+//:     let a %Result i32 str r0 |> map @inc;
+//:     let b %Result i32 i32 r1 |> map_err @len;
 //:     let report:
 //:         test_report_new "core_result_map"
 //:         |> test_report_push assert_eq "map ok" 10 unwrap_ok a
@@ -96,8 +116,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let r0 %Result i32 str ok 3;
 //:     let r1 %Result i32 str ok -1;
-//:     let a %Result i32 str and_then r0 positive_double;
-//:     let b %Result i32 str and_then r1 positive_double;
+//:     let a %Result i32 str r0 |> and_then @positive_double;
+//:     let b %Result i32 str r1 |> and_then @positive_double;
 //:     let report:
 //:         test_report_new "core_result_and_then"
 //:         |> test_report_push assert_eq "positive double" 6 unwrap_ok a
@@ -106,19 +126,23 @@
 //:     test_report_exit_code shown
 //: ```
 
+#import "core/traits/copy/primitive" as *
 
-//: StdErrorKind: stdlib [全体/ぜんたい]で[共有/きょうゆう]する[軽量/けいりょう]な[失敗/しっぱい][分類/ぶんるい]
+//: `StdErrorKind` は標準ライブラリの失敗を分類する。値は `Copy` を実装しており、診断用の文字列は `std_error_kind_str` で取得できる。
 //:
-//: 目的:
-//: - `Result .T .E` の `.E` として[使/つか]う[標準/ひょうじゅん] error kind を[定義/ていぎ]します。
-//: - richer な `Diag` とは[分離/ぶんり]し、`core` / `alloc` / `std` が[循環/じゅんかん]せずに[共有/きょうゆう]できるようにします。
-//:
-//: 注意(重要):
-//: - [詳細/しょうさい]な[背景/はいけい]や[位置/いち]は `alloc/diag/error` の `Diag` [側/がわ]で[補/おぎな]います。
-//: - reboot [方針/ほうしん]では、[通常/つうじょう]の stdlib API は `Result .T StdErrorKind` を[基本/きほん]にします。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failed %Result i32 StdErrorKind err StdErrorKind::InvalidUtf8
+//:     match unwrap_err failed:
+//:         StdErrorKind::InvalidUtf8: 0
+//:         _: 1
+//: ```
 pub enum StdErrorKind:
     Failure
     OutOfMemory
@@ -141,19 +165,21 @@ impl Copy for StdErrorKind:
     fn copy_mark %fn StdErrorKind StdErrorKind \x:
         x
 
-//: Result: 成功(Ok)か失敗(Err)を表す
+//: `Result .T .E` は成功時に `.T`、失敗時に `.E` を 1 個保持する。型引数の順序は成功値、失敗理由の順である。
 //:
-//: 目的:
-//: - 成功値 .T と失敗値 .E を区別して保持します。
-//:
-//: 実装(アルゴリズム):
-//: - enum の 2 変種で表現します。
-//:
-//: 注意(重要):
-//: - Ok/Err は payload を保持します。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let checked %Result i32 str Result::Ok 0
+//:     match checked:
+//:         Result::Ok value: value
+//:         Result::Err _: 1
+//: ```
 pub enum Result<.T, .E>:
     Ok %.T
     Err %.E
@@ -177,7 +203,7 @@ pub enum Result<.T, .E>:
 //: ```
 //:
 //: neplg2:test
-//: ret: 0
+//: ret: 1
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -192,7 +218,7 @@ pub enum Result<.T, .E>:
 //:     let r %Result LocalToken str Result::Ok (LocalToken 1)
 //:     let a r
 //:     let token unwrap_ok a
-//:     0
+//:     token.value
 //: ```
 //:
 //: neplg2:test[compile_fail]
@@ -240,51 +266,52 @@ impl<.T: Copy, .E: Copy> Copy for Result<.T, .E>:
     fn copy_mark %fn Result .T .E Result .T .E \x:
         x
 
-//: ok: 成功値を包む
+//: `ok value` は `value` を `Result::Ok` に格納する。失敗理由の型は文脈または型注釈で指定する。
 //:
-//: 目的:
-//: - v を Ok として返します。
-//:
-//: 実装(アルゴリズム):
-//: - Result::Ok を構築します。
-//:
-//: 注意(重要):
-//: - .E は文脈で決まります。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result i32 str ok 9
+//:     value |> unwrap_or -1
+//: ```
 pub fn ok <.T, .E> %fn .T Result .T .E \v:
     Result::Ok v
 
-//: err: 失敗値を包む
+//: `err reason` は `reason` を `Result::Err` に格納する。成功値の型は文脈または型注釈で指定する。
 //:
-//: 目的:
-//: - e を Err として返します。
-//:
-//: 実装(アルゴリズム):
-//: - Result::Err を構築します。
-//:
-//: 注意(重要):
-//: - .T は文脈で決まります。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 17
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let value %Result str i32 err 17
+//:     unwrap_err value
+//: ```
 pub fn err <.T, .E> %fn .E Result .T .E \e:
     Result::Err e
 
-//: is_ok: 成功か判定する
+//: `is_ok` は成功時に真を返す。引数を値で受け取るため、`Copy` を実装しない値は移動する。
 //:
-//: 目的:
-//: - Ok なら true、Err なら false を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Ok/Err を分岐します。
-//:
-//: 注意(重要):
-//: - 値そのものは取り出しません。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result bool i32 err 0
+//:     let success %Result bool i32 ok false
+//:     if is_ok failure 1 (if is_ok success 0 2)
+//: ```
 pub fn is_ok <.T, .E> %fn Result .T .E bool \r:
     match r:
         Result::Ok v:
@@ -292,19 +319,20 @@ pub fn is_ok <.T, .E> %fn Result .T .E bool \r:
         Result::Err e:
             false
 
-//: is_err: 失敗か判定する
+//: `is_err` は失敗時に真を返す。引数を値で受け取るため、`Copy` を実装しない値は移動する。
 //:
-//: 目的:
-//: - Err なら true、Ok なら false を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Ok/Err を分岐します。
-//:
-//: 注意(重要):
-//: - is_ok の否定です。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result bool i32 err 0
+//:     let success %Result bool i32 ok false
+//:     if is_err success 1 (if is_err failure 0 2)
+//: ```
 pub fn is_err <.T, .E> %fn Result .T .E bool \r:
     match r:
         Result::Ok v:
@@ -312,19 +340,19 @@ pub fn is_err <.T, .E> %fn Result .T .E bool \r:
         Result::Err e:
             true
 
-//: unwrap_ok: Ok の中身を取り出す（Err は到達不能）
+//: `unwrap_ok` は成功値を取り出す。`Err` ならトラップを生じる。失敗する可能性がある処理には `match` を使う。
 //:
-//: 目的:
-//: - Ok(v) なら v を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で分岐し、Err は unreachable を呼びます。
-//:
-//: 注意(重要):
-//: - Err の可能性がある場合は is_ok や unwrap_or を使ってください。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: -9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let success %Result i32 str ok -9
+//:     unwrap_ok success
+//: ```
 pub fn unwrap_ok <.T, .E> %fn Result .T .E .T \r:
     match r:
         Result::Ok v:
@@ -332,13 +360,8 @@ pub fn unwrap_ok <.T, .E> %fn Result .T .E .T \r:
         Result::Err e:
             #intrinsic "unreachable" <> ()
 
-//: ## uwok
-//: `unwrap_ok` の[短縮名/たんしゅくめい]
+//: `uwok` は `unwrap_ok` の短縮名である。`Err` ならトラップを生じる。
 //:
-//: ### [目的/もくてき]
-//: - pipe [記法/きほう]で `Result` を[連続/れんぞく]して[処理/しょり]するときに、`unwrap_ok` より[短/みじか]く[書/か]けるようにします。
-//:
-//: ### [使用例/しようれい]
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "test_report name=\"core_result_uwok\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"uwok alias\" expected=\"1\" actual=\"1\" message=\"\"\n"
@@ -355,30 +378,21 @@ pub fn unwrap_ok <.T, .E> %fn Result .T .E .T \r:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-//:
-//: ### [実装/じっそう]
-//: - `unwrap_ok` への[別名/べつめい]です。
-//:
-//: ### [注意/ちゅうい]
-//: - [左側/ひだりがわ]の `Result .T .E` から `.T` が[推論/すいろん]できる[場面/ばめん]では、ふつうは[型注釈/かたちゅうしゃく]は[不要/ふよう]です。
-//:
-//: ### [計算量/けいさんりょう]
-//: - `unwrap_ok` と[同/おな]じです。
 pub fn uwok unwrap_ok;
 
-//: unwrap_err: Err の中身を取り出す（Ok は到達不能）
+//: `unwrap_err` は失敗理由を取り出す。`Ok` ならトラップを生じる。失敗の検査が必要なときは `match` を使う。
 //:
-//: 目的:
-//: - Err(e) なら e を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で分岐し、Ok は unreachable を呼びます。
-//:
-//: 注意(重要):
-//: - Ok の可能性がある場合は is_err や map_err を使ってください。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result bool i32 err 4
+//:     unwrap_err failure
+//: ```
 pub fn unwrap_err <.T, .E> %fn Result .T .E .E \r:
     match r:
         Result::Err e:
@@ -386,35 +400,34 @@ pub fn unwrap_err <.T, .E> %fn Result .T .E .E \r:
         Result::Ok v:
             #intrinsic "unreachable" <> ()
 
-//: ## uwerr
-//: `unwrap_err` の[短縮名/たんしゅくめい]
+//: `uwerr` は `unwrap_err` の短縮名である。`Ok` ならトラップを生じる。
 //:
-//: ### [目的/もくてき]
-//: - `Result::Err` の[中身/なかみ]を pipe [記法/きほう]でも[短/みじか]く[取/と]り[出/だ]せるようにします。
-//:
-//: ### [実装/じっそう]
-//: - `unwrap_err` への[別名/べつめい]です。
-//:
-//: ### [注意/ちゅうい]
-//: - `Result::Ok` を[渡/わた]すと `unwrap_err` と[同/おな]じく[到達不能/とうたつふのう]になります。
-//:
-//: ### [計算量/けいさんりょう]
-//: - `unwrap_err` と[同/おな]じです。
+//: neplg2:test
+//: ret: 31
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result str i32 err 31
+//:     failure |> uwerr
+//: ```
 pub fn uwerr unwrap_err;
 
-//: unwrap_or: 失敗時のデフォルトを返す
+//: `unwrap_or result fallback` は成功値を取り出し、失敗時は `fallback` を返す。引数の式は両方とも呼び出し前に評価する。
 //:
-//: 目的:
-//: - Ok(v) なら v、Err なら default を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で分岐します。
-//:
-//: 注意(重要):
-//: - default は eager に評価されます。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result i32 str err "empty"
+//:     failure |> unwrap_or 8
+//: ```
 pub fn unwrap_or <.T, .E> %fn Result .T .E fn .T .T \r\default:
     match r:
         Result::Ok v:
@@ -422,16 +435,19 @@ pub fn unwrap_or <.T, .E> %fn Result .T .E fn .T .T \r\default:
         Result::Err e:
             default
 
-//: std_error_kind_str: `StdErrorKind` を[文字列/もじれつ]へ[変換/へんかん]する
+//: `std_error_kind_str` は失敗の種類を示す固定の識別子を返す。文字列を動的に確保しない。
 //:
-//: 目的:
-//: - [軽量/けいりょう] error kind を test / doc / `Diag` [表示/ひょうじ]で[比較/ひかく]しやすい[短/みじか]い[名前/なまえ]へ[変換/へんかん]します。
-//:
-//: 注意(重要):
-//: - [返/かえ]す[文字列/もじれつ]は stable な[識別子/しきべつし]であり、[人間/にんげん]向け[本文/ほんぶん]ではありません。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/traits/eq" as *
+//: fn main %fn void i32 \void:
+//:     if eq (std_error_kind_str StdErrorKind::OutOfMemory) "OutOfMemory" 0 1
+//: ```
 pub fn std_error_kind_str %fn StdErrorKind str \kind:
     match kind:
         StdErrorKind::Failure:
@@ -457,19 +473,23 @@ pub fn std_error_kind_str %fn StdErrorKind str \kind:
         StdErrorKind::Other:
             "Other"
 
-//: map: Ok の値に関数を適用する
+//: `map` は成功した場合だけ純粋関数を呼び、結果を `Ok` に格納する。失敗理由は変換せずに返す。
 //:
-//: 目的:
-//: - Ok(v) なら f(v) を Ok で返し、Err はそのまま返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Ok/Err を分岐し、Ok のときのみ f を適用します。
-//:
-//: 注意(重要):
-//: - f は純粋関数を想定します。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 19
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/math/i32/arith" as *
+//: fn double %fn i32 i32 \x:
+//:     mul x 2
+//: fn main %fn void i32 \void:
+//:     let failure %Result i32 i32 err 19
+//:     let mapped failure |> map @double
+//:     unwrap_err mapped
+//: ```
 pub fn map <.T, .U, .E> %fn Result .T .E fn fn .T .U Result .U .E \r\f:
     match r:
         Result::Ok v:
@@ -477,19 +497,20 @@ pub fn map <.T, .U, .E> %fn Result .T .E fn fn .T .U Result .U .E \r\f:
         Result::Err e:
             err e
 
-//: map_err: Err の値に関数を適用する
+//: `map_err` は失敗理由だけを純粋関数で変換する。成功値はそのまま返す。
 //:
-//: 目的:
-//: - Err(e) なら f(e) を Err で返し、Ok はそのまま返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Ok/Err を分岐し、Err のときのみ f を適用します。
-//:
-//: 注意(重要):
-//: - f は純粋関数を想定します。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/str" as *
+//: fn main %fn void i32 \void:
+//:     let failure %Result i32 str err "未入力"
+//:     failure |> map_err @len |> unwrap_err
+//: ```
 pub fn map_err <.T, .E, .F> %fn Result .T .E fn fn .E .F Result .T .F \r\f:
     match r:
         Result::Ok v:
@@ -497,19 +518,22 @@ pub fn map_err <.T, .E, .F> %fn Result .T .E fn fn .E .F Result .T .F \r\f:
         Result::Err e:
             err (f e)
 
-//: and_then: Ok の値を次の Result 計算へつなぐ
+//: `and_then` は `Ok` の値に `Result` を返す関数を適用する。`Err` では後続の処理を実行せず、失敗理由を保持する。
 //:
-//: 目的:
-//: - Ok(v) なら f(v) をそのまま返し、Err はそのまま返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Ok/Err を分岐し、Ok のときのみ Result を返す関数を呼びます。
-//:
-//: 注意(重要):
-//: - `map` が `a -> b` を受けるのに対し、`and_then` は `a -> Result .b .e` を受けます。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 23
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/math/i32/compare" as *
+//: fn positive %fn i32 Result i32 i32 \x:
+//:     if gt x 0 (ok x) (err 23)
+//: fn main %fn void i32 \void:
+//:     let input %Result i32 i32 ok 0
+//:     input |> and_then @positive |> unwrap_err
+//: ```
 pub fn and_then <.T, .U, .E> %fn Result .T .E fn fn .T Result .U .E Result .U .E \r\f:
     match r:
         Result::Ok v:

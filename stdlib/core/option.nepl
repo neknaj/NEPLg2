@@ -1,20 +1,9 @@
 #indent 4
 
-#import "core/traits/copy/primitive" as *
-
-//: # option
-//: [値/あたい]の[有無/うむ]を[表/あらわ]す[基本型/きほんがた]と helper
-//:
-//: ### [目的/もくてき]
-//: - [存在/そんざい]する[値/あたい] (`Some`) と[不在/ふざい] (`None`) を[明示的/めいじてき]に[扱/あつか]う `Option` と[基本操作/きほんそうさ]を[提供/ていきょう]します。
-//: - reboot [後/ご]の stdlib で「[単純/たんじゅん]な[欠如/けつじょ]は `Option`、[失敗理由/しっぱいりゆう]つきは `Result`」という[責務分離/せきむぶんり]を[支/ささ]える[最小基盤/さいしょうきばん]です。
-//:
-//: ### [注意/ちゅうい]
-//: - `unwrap` は[便宜上/べんぎじょう][残/のこ]している unsafe helper であり、[通常/つうじょう]は `match` や `unwrap_or` を[優先/ゆうせん]してください。
-//: - doctest では trap [依存/いぞん]の `should_panic` を[使/つか]わず、[安全/あんぜん]な[分岐/ぶんき]を `std/test` report と `exit_code:` で[確認/かくにん]します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [基本操作/きほんそうさ]はすべて O(1) です。
+//: # 値の有無
+//: `Option .T` は値の存在を `Some`、不在を `None` で表す。失敗理由も保持する場合は `core/result` の `Result` を使う。
+//: `match` は両方の場合を個別に扱う。値が存在する場合だけ処理を行うには `map` または `and_then` を使う。
+//: 判定には定数時間を要する。変換に要する時間には、引数として渡した関数の実行時間が加わる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -49,17 +38,15 @@
 //:     add x 1
 //:
 //: fn main %impure fn void i32 \void:
-//:     let some0 %Option i32 some 9;
-//:     let some1 %Option i32 some 9;
+//:     let present some 9;
 //:     let empty %Option i32 none;
-//:     let a0 %Option i32 map some0 inc;
-//:     let a1 %Option i32 map some1 inc;
-//:     let b %Option i32 map empty inc;
+//:     let mapped present |> map @inc;
+//:     let b empty |> map @inc;
 //:     let report:
 //:         test_report_new "core_option_map"
-//:         |> test_report_push assert "some map result" is_some a0
+//:         |> test_report_push assert "some map result" is_some mapped
 //:         |> test_report_push assert "none map result" is_none b
-//:         |> test_report_push assert_eq "mapped value" 10 unwrap a1
+//:         |> test_report_push assert_eq "mapped value" 10 unwrap mapped
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -81,8 +68,8 @@
 //: fn main %impure fn void i32 \void:
 //:     let input %Option i32 some 3;
 //:     let negative %Option i32 some -1;
-//:     let a %Option i32 and_then input positive_double;
-//:     let b %Option i32 and_then negative positive_double;
+//:     let a %Option i32 input |> and_then @positive_double;
+//:     let b %Option i32 negative |> and_then @positive_double;
 //:     let report:
 //:         test_report_new "core_option_and_then"
 //:         |> test_report_push assert_eq "positive double" 6 unwrap a
@@ -91,32 +78,29 @@
 //:     test_report_exit_code shown
 //: ```
 
+#import "core/traits/copy/primitive" as *
 
-
-//: Option: 値がある(Some)か無い(None)かを表す
+//: `Option .T` は `Some` に値を 1 個保持し、`None` には値を保持しない。`.T` が `Copy` のときに限り、暗黙の複製を許す。
 //:
-//: 目的:
-//: - 失敗・欠損を明示するための共通型です。
-//:
-//: 実装(アルゴリズム):
-//: - enum の 2 変種で表現します。
-//:
-//: 注意(重要):
-//: - Some は payload を保持します。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let zero %Option i32 Option::Some 0
+//:     match zero:
+//:         Option::Some n: n
+//:         Option::None: 1
+//: ```
 pub enum Option<.T>:
     None
     Some %.T
 
-//: Option Copy: payload が Copy なら Option も Copy として扱う
-//:
-//: 目的:
-//: - `Option i32` や `Option str` のような軽量値を shared reference から安全に読み取れるようにします。
-//:
-//: 注意:
-//: - `.T` が Copy でない場合は shallow copy を避けるため、この impl は使えません。
+//: `.T` が `Copy` の場合は、共有参照から `Option .T` 全体を複製できる。
+//: どちらの変種についても、追加の領域を動的に確保しない。
 impl<.T: Copy> Clone for Option<.T>:
     fn clone %fn &Option .T Option .T \x:
         *x
@@ -125,51 +109,49 @@ impl<.T: Copy> Copy for Option<.T>:
     fn copy_mark %fn Option .T Option .T \x:
         x
 
-//: none: None を作る
+//: `none` は `Option::None` を返す。要素の型は戻り値の型または呼び出し側の注釈で決まる。
 //:
-//: 目的:
-//: - 値が無いことを表す Option を返します。
-//:
-//: 実装(アルゴリズム):
-//: - Option::None を返すだけです。
-//:
-//: 注意(重要):
-//: - 型引数 .T は文脈で決まります。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 37
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let absent %Option i32 none
+//:     unwrap_or absent 37
+//: ```
 pub fn none <.T> %fn void Option .T \void:
     Option::None
 
-//: some: 値を包んで返す
+//: `some value` は `value` を `Option::Some` に格納する。引数から要素の型を推論する。
 //:
-//: 目的:
-//: - v を Some に包んで返します。
-//:
-//: 実装(アルゴリズム):
-//: - Option::Some を構築します。
-//:
-//: 注意(重要):
-//: - v の型が .T になります。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 23
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     some 23 |> unwrap_or 0
+//: ```
 pub fn some <.T> %fn .T Option .T \v:
     Option::Some v
 
-//: is_some: 値があるか判定する
+//: `is_some` は `Some` の場合に真を返す。引数を値で受け取るため、`Copy` を実装しない値は移動する。
 //:
-//: 目的:
-//: - Some なら true、None なら false を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Some/None を分岐します。
-//:
-//: 注意(重要):
-//: - 値そのものは取り出しません。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     if is_some (some false) 0 1
+//: ```
 pub fn is_some <.T> %fn Option .T bool \o:
     match o:
         Option::Some v:
@@ -177,19 +159,19 @@ pub fn is_some <.T> %fn Option .T bool \o:
         Option::None:
             false
 
-//: is_none: 値が無いか判定する
+//: `is_none` は `None` の場合に真を返す。`Some 0` や `Some false` は値が存在する。
 //:
-//: 目的:
-//: - None なら true、Some なら false を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Some/None を分岐します。
-//:
-//: 注意(重要):
-//: - is_some の否定です。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let missing %Option bool none
+//:     if is_none missing (if is_none (some false) 1 0) 2
+//: ```
 pub fn is_none <.T> %fn Option .T bool \o:
     match o:
         Option::Some v:
@@ -197,19 +179,18 @@ pub fn is_none <.T> %fn Option .T bool \o:
         Option::None:
             true
 
-//: unwrap: Some の中身を取り出す（None は到達不能）
+//: `unwrap` は `Some` の値を取り出す。`None` の場合はトラップを生じる。値の存在が未確定なら `match` または `unwrap_or` を用いる。
 //:
-//: 目的:
-//: - Some(v) なら v を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で分岐し、None は unreachable を呼びます。
-//:
-//: 注意(重要):
-//: - None の可能性がある場合は is_some や unwrap_or を使ってください。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: -7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     unwrap (some -7)
+//: ```
 pub fn unwrap <.T> %fn Option .T .T \o:
     match o:
         Option::Some v:
@@ -217,19 +198,22 @@ pub fn unwrap <.T> %fn Option .T .T \o:
         Option::None:
             #intrinsic "unreachable" <> ()
 
-//: unwrap_or: デフォルト値を返す
+//: `unwrap_or value fallback` は `Some` の値を取り出し、`None` なら `fallback` を返す。引数の式は両方とも呼び出し前に評価する。
 //:
-//: 目的:
-//: - Some(v) なら v、None なら default を返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で分岐します。
-//:
-//: 注意(重要):
-//: - default は eager に評価されます。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 17
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/math/i32/arith" as *
+//: fn main %fn void i32 \void:
+//:     let missing %Option i32 none
+//:     let present %Result i32 str ok 12
+//:     add (missing |> unwrap_or 5) (present |> unwrap_or 9)
+//: ```
 pub fn unwrap_or <.T> %fn Option .T fn .T .T \o\default:
     match o:
         Option::Some v:
@@ -237,19 +221,21 @@ pub fn unwrap_or <.T> %fn Option .T fn .T .T \o\default:
         Option::None:
             default
 
-//: map: 値がある時だけ関数を適用する
+//: `map` は `Some` の値に純粋関数を一度適用し、結果を `Some` で包む。`None` では関数を呼ばない。
 //:
-//: 目的:
-//: - Some(v) なら f(v) を Some として返し、None はそのまま返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Some/None を分岐し、Some のときのみ f を適用します。
-//:
-//: 注意(重要):
-//: - f は純粋関数を想定します。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 12
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//:| #import "core/math/i32/arith" as *
+//: fn twice %fn i32 i32 \x:
+//:     mul x 2
+//: fn main %fn void i32 \void:
+//:     some 6 |> map @twice |> unwrap_or 0
+//: ```
 pub fn map <.T,.U> %fn Option .T fn fn .T .U Option .U \o\f:
     match o:
         Option::Some v:
@@ -257,19 +243,21 @@ pub fn map <.T,.U> %fn Option .T fn fn .T .U Option .U \o\f:
         Option::None:
             none
 
-//: and_then: 値がある時だけ Option を返す関数へつなぐ
+//: `and_then` は `Some` にだけ関数を適用する。関数が返した `Option` をそのまま返すため、戻り値の型は入れ子にならない。
 //:
-//: 目的:
-//: - Some(v) なら f(v) をそのまま返し、None はそのまま返します。
-//:
-//: 実装(アルゴリズム):
-//: - match で Some/None を分岐し、Some のときのみ Option を返す関数を呼びます。
-//:
-//: 注意(重要):
-//: - `map` が `a -> b` を受けるのに対し、`and_then` は `a -> Option .b` を受けます。
-//:
-//: 計算量:
-//: - O(1)
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//:| #import "core/math/i32/compare" as *
+//: fn nonnegative %fn i32 Option i32 \x:
+//:     if lt x 0 none (some x)
+//: fn main %fn void i32 \void:
+//:     some -1 |> and_then @nonnegative |> unwrap_or 5
+//: ```
 pub fn and_then <.T,.U> %fn Option .T fn fn .T Option .U Option .U \o\f:
     match o:
         Option::Some v:

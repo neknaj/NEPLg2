@@ -68,7 +68,7 @@ fn extension_start %fn i32 fn i32 i32 \heap\total:
     if or (lt heap 0) (gt heap 2147483640):
         then 0
         else:
-            let start align8 (if lt heap 8 8 heap)
+            let start align8 (max heap 8)
             if gt total (sub 2147483640 start) 0 start
 
 //: alloc_raw: ヒープから領域を確保する（生ポインタAPI）
@@ -89,17 +89,23 @@ fn extension_start %fn i32 fn i32 i32 \heap\total:
 //: - 空きブロック数を n とすると、最悪 O(n) である。
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "core/mem/allocator" as *
 //:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/eq" as *
 //: fn main %impure fn void i32 \void:
 //:     match alloc 2147483633:
-//:         Result::Err _:
+//:         Result::Err reason:
+//:             assert_eq "mem.alloc failed" reason
 //:             1
-//:         Result::Ok _p:
-//:             #intrinsic "unreachable" <> ()
+//:         Result::Ok ptr:
+//:             let _ dealloc ptr 2147483633
+//:             0
 //: ```
 pub fn alloc_raw %fn i32 i32 \size:
     if:
@@ -248,7 +254,7 @@ pub fn realloc_raw %fn i32 fn i32 fn i32 i32 \ptr\old_size\new_size:
                         then:
                             0
                         else:
-                            let copy_bytes %i32 if lt new_size old_size new_size old_size
+                            let copy_bytes %i32 min new_size old_size
                             mem_copy new_ptr ptr copy_bytes
                             dealloc_raw ptr old_size
                             new_ptr

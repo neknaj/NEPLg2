@@ -1,9 +1,21 @@
-//: # btreemap/types
-//: `BTreeMap` の型定義
+//: `BTreeMap` の[所有者/しょゆうしゃ]と[挿入/そうにゅう][失敗/しっぱい][時/じ]の[診断/しんだん]を[定義/ていぎ]する。
+//: [検索/けんさく]と[診断/しんだん]の[取得/しゅとく]は[借用/しゃくよう]で[行/おこな]う。[更新/こうしん]、[解放/かいほう]、[失敗/しっぱい][時/じ]の[回収/かいしゅう]は[所有権/しょゆうけん]を[移動/いどう]する。
 //:
-//: ### [目的/もくてき]
-//: - public API が共有する map 本体と backing storage の型を定義します。
-//: - key/value storage invariant を 1 [箇所/かしょ]で確認できるようにします。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %BTreeMap i32 i32 unwrap_ok new
+//:     let updated unwrap_ok insert empty 3 31
+//:     let present contains &updated 3
+//:     free updated
+//:     if present 1 0
+//: ```
 
 #indent 4
 
@@ -13,43 +25,60 @@
 #import "alloc/collections/vec" as vec
 #import "alloc/collections/vec" as { Vec }
 
-//: ## BTreeMapStorage
-//: [順序付き/じゅんじょつき] map の backing storage
+//: `BTreeMapStorage` はキーと[値/あたい]を[格納/かくのう]する[同/おな]じ[長/なが]さの 2 [本/ほん]の[配列/はいれつ]を[所有/しょゆう]する。
+//: [各/かく][配列/はいれつ]の[長/なが]さは[容量/ようりょう]に[等/ひと]しい。[使用/しよう][中/ちゅう]の[区間/くかん] `[0, len)` は `Some`、[未使用/みしよう]の[区間/くかん] `[len, cap)` は `None` とする。
 //:
-//: ### [目的/もくてき]
-//: - key 配列と value 配列の owner を 1 [値/あたい]として[保持/ほじ]します。
-//:
-//: ### [不変条件/ふへんじょうけん]
-//: - `keys.len == values.len == cap`
-//: - `0 <= i < len` の slot は key/value とも `Some`
-//: - `len <= i < cap` の slot は key/value とも `None`
+//: neplg2:test
+//: ret: 50
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "core/result" as *
+//:| #import "alloc/collections/btreemap/storage" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let storage %BTreeMapStorage i32 i32 unwrap_ok allocate 2
+//:     store_key &storage 0 some 5
+//:     store_value &storage 0 some 50
+//:     assert is_none key_at &storage 1
+//:     let observed unwrap value_at &storage 0
+//:     free storage
+//:     observed
+//: ```
 pub struct BTreeMapStorage<.K,.V>:
     keys %Vec Option .K
     values %Vec Option .V
 
-//: ## BTreeMap
-//: [順序付き/じゅんじょつき] key/value [配列/はいれつ]の[本体/ほんたい]
+//: `BTreeMap .K .V` は[要素数/ようそすう]、[容量/ようりょう]、[整列済/せいれつず]みの[配列/はいれつ]を[保持/ほじ]する。
+//: [同順位/どうじゅんい]のキーは 1 [個/こ]に[限/かぎ]る。[重複/ちょうふく]するキーの[挿入/そうにゅう]では[値/あたい]だけを[更新/こうしん]する。
 //:
-//: ### [目的/もくてき]
-//: - key と value の[整列済/せいれつず]み[配列/はいれつ]を 1 [値/あたい]として[保持/ほじ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [本物/ほんもの]の B-tree node [分割/ぶんかつ]は[持/も]たず、lower_bound と shift で[動/うご]く[単純/たんじゅん][実装/じっそう]です。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeMap i32 i32:
+//:         unwrap_ok new
+//:         |> insert 3 31 |> unwrap_ok
+//:         |> insert 3 32 |> unwrap_ok
+//:     let n len &items
+//:     free items
+//:     n
+//: ```
 pub struct BTreeMap<.K,.V>:
     len %i32
     cap %i32
     storage %BTreeMapStorage .K .V
 
-//: ## BTreeMapInsertError
-//: `insert` が[失敗/しっぱい]したときの owner [返却/へんきゃく]つき error
-//:
-//: ### [目的/もくてき]
-//: - `insert` は map owner を[消費/しょうひ]する fallible update です。
-//: - キーの比較または配列の拡張に失敗した場合も、元の所有者を回収できる。
-//:
-//: ### [注意/ちゅうい]
-//: - `Result::Err` を[受/う]け[取/と]った caller は `into_owner` で owner を[取/と]り[出/だ]し、[不要/ふよう]なら `free` します。
-//: - `diag` は `Diag` の Copy [値/あたい]で、owner を[動/うご]かさず `diagnostic` から[確認/かくにん]できます。
+//: `BTreeMapInsertError` は[挿入/そうにゅう]に[失敗/しっぱい]した[理由/りゆう]と[元/もと]のマップを[保持/ほじ]する。
+//: `diagnostic` で[診断/しんだん]を[確認/かくにん]し、`into_owner` でマップを[取得/しゅとく]する。
 //:
 //: neplg2:test[compile_fail]
 //: diag_codes: type.owner_aggregate.constructor_restricted
@@ -69,9 +98,54 @@ pub struct BTreeMapInsertError<.K,.V>:
     diag %Diag
 
 //: 挿入失敗の診断を返す。元の所有者はエラー内に保持する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//:| #import "alloc/diag/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %BTreeMap f32 i32 unwrap_ok new
+//:     let failed unwrap_err insert empty (bitcast 0x7fc00000) 31
+//:     let d diagnostic &failed
+//:     let recovered into_owner failed
+//:     free recovered
+//:     match diag_std_error_kind &d:
+//:         Option::Some kind:
+//:             match kind:
+//:                 StdErrorKind::InvalidOperation: 1
+//:                 _: 0
+//:         Option::None: 0
+//: ```
 pub fn diagnostic <.K,.V> %fn &BTreeMapInsertError .K .V Diag \e:
     *field::get_ref e "diag"
 
 //: 挿入失敗のエラーから元の所有者を取り出す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeMap f32 i32:
+//:         unwrap_ok new
+//:         |> insert 3.0 31 |> unwrap_ok
+//:     let failed unwrap_err insert items (bitcast 0x7fc00000) 31
+//:     let original into_owner failed
+//:     let present contains &original 3.0
+//:     free original
+//:     if present 1 0
+//: ```
 pub fn into_owner <.K: Copy,.V: Copy> %fn BTreeMapInsertError .K .V BTreeMap .K .V \e:
     field::get e "owner"

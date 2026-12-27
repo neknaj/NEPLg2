@@ -98,7 +98,7 @@ assert.doesNotMatch(vecCode, /\bfn\s+data_ptr\b/, "Vec must not expose a raw i32
 
 assert.match(vecCode, /fn\s+get\s+<\.T:\s*Copy>\s+<\(&Vec<\.T>,i32\)->Option<\.T>>\s+\(v,\s*idx\):/, "Vec.get must borrow the owner and require Copy");
 assert.doesNotMatch(vecCode, /fn\s+get\s+<\.T>\s+<\(Vec<\.T>,i32\)->Option<\.T>>/, "Vec.get must not consume the owner");
-assert.match(vecCode, /fn\s+replace\s+<\.T:\s*Copy>\s+<\(&Vec<\.T>,i32,\.T\)\*>unit>\s+\(v,\s*idx,\s*item\):/, "Vec.replace must borrow the owner and require Copy");
+assert.match(vecCode, /fn\s+replace\s+<\.T:\s*Copy>\s+<\(&Vec<\.T>,i32,\.T\)\*>unit>\s+\(v,\s*idx,\s*element\):/, "Vec.replace must borrow the owner and require Copy");
 assert.doesNotMatch(vecCode, /fn\s+replace\s+<\.T>\s+<\(Vec<\.T>,i32,\.T\)->\(\)>/, "Vec.replace must not consume the owner");
 
 const queryCode = vecRelPaths.filter(name => name.includes('/vec/query/'))
@@ -116,9 +116,9 @@ assert.match(vecCode, /fn\s+borrow_at_predicate_or\s+<\.T>\s+<\(&Vec<\.T>,i32,\(
 
 assert.match(vecCode, /struct\s+VecPop<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*item\s+<Option<\.T>>/, "Vec.pop must return a named owner-bearing result");
 assert.match(vecCode, /fn\s+pop\s+<\.T:\s*Copy>\s+<\(Vec<\.T>\)\*>VecPop<\.T>>[\s\S]*fn\s+pop\s+<\.T:\s*Drop>\s+<\(Vec<\.T>\)\*>VecPop<\.T>>/, "Vec.pop must expose Copy and Drop owner-consuming impure overloads after move-out cell state is proven");
-assert.match(vecCode, /fn\s+vec_pop_with\s+<\.T,\.R>\s+<\(VecPop<\.T>,\(Vec<\.T>,Option<\.T>\)\*>\.R\)\*>\.R>/, "Vec.pop Drop recovery must pass the Vec and popped Option owners to the same callback");
-assert.match(vecCode, /fn\s+vec_pop_item\s+<\.T:\s*Copy>\s+<\(&VecPop<\.T>\)->Option<\.T>>/, "Vec.pop item observer must remain Copy-only because it copies the Option payload");
-assert.match(vecCode, /fn\s+vec_pop_vec\s+<\.T:\s*Copy>\s+<\(VecPop<\.T>\)->Vec<\.T>>/, "Vec.pop Vec-only accessor must remain Copy-only because it discards the popped Option owner");
+assert.match(vecCode, /fn\s+with_item\s+<\.T,\.R>\s+<\(VecPop<\.T>,\(Vec<\.T>,Option<\.T>\)\*>\.R\)\*>\.R>/, "Vec.pop Drop recovery must pass the Vec and popped Option owners to the same callback");
+assert.match(vecCode, /fn\s+item\s+<\.T:\s*Copy>\s+<\(&VecPop<\.T>\)->Option<\.T>>/, "Vec.pop item observer must remain Copy-only because it copies the Option payload");
+assert.match(vecCode, /fn\s+into_owner\s+<\.T:\s*Copy>\s+<\(VecPop<\.T>\)->Vec<\.T>>/, "Vec.pop Vec-only accessor must remain Copy-only because it discards the popped Option owner");
 assert.doesNotMatch(vecCode, /fn\s+pop\s+<\.T>\s+<\(Vec<\.T>\)->VecPop<\.T>>/, "Vec.pop must not accept payloads that are neither Copy nor Drop");
 assert.match(vecCode, /struct\s+VecPartition<\.T>:[\s\S]*matched\s+<Vec<\.T>>[\s\S]*rest\s+<Vec<\.T>>/, "Vec.partition must return named owner-bearing fields");
 assert.match(vecCode, /struct\s+VecTransformError<\.T>:[\s\S]*vec\s+<Vec<\.T>>[\s\S]*error\s+<StdErrorKind>/, "Vec transform failures must return the consumed input owner");

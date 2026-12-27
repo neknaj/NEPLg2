@@ -203,7 +203,7 @@ function assertByteBuilderOwnerBoundary(code) {
 
     assert.doesNotMatch(
         code,
-        /\bfn\s+byte_builder_(?:reserve|push_u8|push_ascii|push_char_utf8|push_str|push_str_slice|push_leb_u32|finish)\s+%fn[^\n]*Result\s+(?:ByteBuilder|ByteBuf)\s+StdErrorKind/,
+        /\bfn\s+byte_builder_(?:reserve|push_u8|push_ascii|push_char_utf8|push_str|push_str_slice|finish)\s+%fn[^\n]*Result\s+(?:ByteBuilder|ByteBuf)\s+StdErrorKind/,
         'ByteBuilder owner-consuming fallible APIs must not return bare StdErrorKind errors',
     );
 
@@ -212,6 +212,16 @@ function assertByteBuilderOwnerBoundary(code) {
         /\bbyte_builder_with_len\s+reserved\s+add\s+len0\b/,
         'ByteBuilder append paths must update len through the owner-preserving helper',
     );
+}
+
+function assertLeb128OwnerBoundary(code) {
+    for (const type of ['i32', 'u32']) {
+        const width = new RegExp(`\\bpub\\s+fn\\s+len\\s+%fn\\s+${type}\\s+i32\\b`);
+        const append = new RegExp(`\\bpub\\s+fn\\s+append\\s+%fn\\s+ByteBuilder\\s+fn\\s+${type}\\s+Result\\s+ByteBuilder\\s+ByteBuilderError\\b`);
+        assert.match(code, width, `LEB128 must expose the encoded length for ${type}`);
+        assert.match(code, append, `LEB128 append must return the builder on either outcome for ${type}`);
+    }
+    assert.doesNotMatch(code, /#import\s+"(?:std|platforms|core\/mem)(?:\/|")|#extern\b/, 'LEB128 must use ByteBuilder without host or raw memory access');
 }
 
 function assertStringBuilderOwnerBoundary(code) {
@@ -291,5 +301,6 @@ function assertStringBuilderOwnerBoundary(code) {
 module.exports = {
     stripNeplComments,
     assertByteBuilderOwnerBoundary,
+    assertLeb128OwnerBoundary,
     assertStringBuilderOwnerBoundary,
 };

@@ -24,6 +24,17 @@
 //: - [第/だい] 1 [引数/ひきすう]が `false` でも[第/だい] 2 [引数/ひきすう]を[評価/ひょうか]する。
 //: - [添字/そえじ]の[検査/けんさ][後/ご]に[要素/ようそ]を[読/よ]むなど、[評価/ひょうか]に[条件/じょうけん]がある[場合/ばあい]は `if` を[使用/しよう]する。
 //: - Wasm は `i32.and`、LLVM は `and i32` を[使用/しよう]する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     if and true false 1 (if and true true 0 2)
+//: ```
 pub fn and %fn bool fn bool bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -44,6 +55,17 @@ pub fn and %fn bool fn bool bool \a\b:
 //: - [第/だい] 1 [引数/ひきすう]が `true` でも[第/だい] 2 [引数/ひきすう]を[評価/ひょうか]する。
 //: - [添字/そえじ]の[検査/けんさ][後/ご]に[要素/ようそ]を[読/よ]むなど、[評価/ひょうか]に[条件/じょうけん]がある[場合/ばあい]は `if` を[使用/しよう]する。
 //: - Wasm は `i32.or`、LLVM は `or i32` を[使用/しよう]する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     if or false false 1 (if or false true 0 2)
+//: ```
 pub fn or %fn bool fn bool bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -59,19 +81,18 @@ pub fn or %fn bool fn bool bool \a\b:
         }
 
 
-//: not: bool の否定
+//: `not` は真偽値を反転する。Wasm と LLVM では 0 と 1 を入れ替える。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - bool の `!a` を計算します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.eqz`、llvm は `icmp eq` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - bool は 0/1 前提です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     if not true 1 (if not false 0 2)
+//: ```
 pub fn not %fn bool bool \a:
     #if[target=wasm]
     #wasm:
@@ -89,10 +110,32 @@ pub fn not %fn bool bool \a:
 //: ## eq
 //: [二/ふた]つの[真偽値/しんぎち]が[一致/いっち]するかを[判定/はんてい]する。
 //: `a` が[真/しん]なら `b` を、[偽/ぎ]なら `b` の[否定/ひてい]を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     if eq false false (if eq false true 2 0) 1
+//: ```
 pub fn eq %fn bool fn bool bool \a\b:
     if a then b else not b
 
 //: ## ne
 //: [二/ふた]つの[真偽値/しんぎち]が[異/こと]なるかを[判定/はんてい]する。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     if ne true false (if ne false false 2 0) 1
+//: ```
 pub fn ne %fn bool fn bool bool \a\b:
     not eq a b

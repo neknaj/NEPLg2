@@ -1,11 +1,51 @@
 //: # BTreeSet の配列操作
 //: 有効な要素は先頭から連続して格納し、未使用の位置は `Option::None` とする。
 //: 配列は `Vec` が所有する。参照を使った読み書きと、所有権を引き継ぐ拡張および解放を区別する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"btreeset_capacity_doc\" count=3 failed=0\nassertion index=0 status=ok kind=bool label=\"negative capacity\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"capacity exceeds byte limit\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"zero capacity has no key\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "alloc/collections/btreeset/types" as *
+//:| #import "alloc/collections/btreeset/storage" as *
+//:| #import "alloc/diag/error" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn rejected %impure fn i32 bool \n:
+//:     match %Result BTreeSetStorage i32 Diag allocate n:
+//:         Result::Ok storage:
+//:             free storage
+//:             false
+//:         Result::Err d:
+//:             match diag_std_error_kind &d:
+//:                 Option::Some kind:
+//:                     match kind:
+//:                         StdErrorKind::CapacityExceeded: true
+//:                         _: false
+//:                 Option::None: false
+//: fn main %impure fn void i32 \void:
+//:     let negative rejected -1
+//:     let oversized rejected 2147483647
+//:     let empty %BTreeSetStorage i32 unwrap_ok allocate 0
+//:     let absent is_none key_at &empty 0
+//:     free empty
+//:     let report:
+//:         test_report_new "btreeset_capacity_doc"
+//:         |> test_report_push assert "negative capacity" negative
+//:         |> test_report_push assert "capacity exceeds byte limit" oversized
+//:         |> test_report_push assert "zero capacity has no key" absent
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
 
 #indent 4
 
 #import "core/option" as *
 #import "core/result" as *
+#import "core/mem/layout" as *
 #import "core/field" as field
 #import "core/traits/copy" as *
 #import "alloc/diag/error" as *
@@ -176,21 +216,27 @@ pub fn store_key <.T: Copy> %impure fn &BTreeSetStorage .T impure fn i32 impure 
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
-//: stdout: "test_report name=\"btreeset_free_storage_doc\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"free completes\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: stdout: "test_report name=\"btreeset_free_storage_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"independent storage keeps its key\" expected=\"29\" actual=\"29\" message=\"\"\n"
 //: ```neplg2
 //:| #entry main
 //:| #target std
 //:| #import "std/test" as *
-//:| #import "alloc/collections/btreeset" as *
+//:| #import "alloc/collections/btreeset/types" as *
 //:| #import "alloc/collections/btreeset/storage" as *
 //:| #import "alloc/diag/error" as *
+//:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let storage %BTreeSetStorage i32 unwrap_ok allocate 1
-//:     free storage
+//:     let first %BTreeSetStorage i32 unwrap_ok allocate 1
+//:     let second %BTreeSetStorage i32 unwrap_ok allocate 1
+//:     store_key &first 0 some 11
+//:     store_key &second 0 some 29
+//:     free first
+//:     let retained unwrap key_at &second 0
+//:     free second
 //:     let report:
 //:         test_report_new "btreeset_free_storage_doc"
-//:         |> test_report_push assert "free completes" true
+//:         |> test_report_push assert_eq "independent storage keeps its key" 29 retained
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -198,7 +244,7 @@ pub fn free <.T: Copy> %impure fn BTreeSetStorage .T unit \storage:
     vec::free field::get storage "keys"
 
 //: 長さ `cap` の配列を確保して `Option::None` で初期化する。時間計算量と空間計算量は O(cap) である。
-//: 容量は 0 以上とし、確保に失敗した場合は `OutOfMemory` を返す。
+//: 容量が負または配列が確保可能なバイト数の上限を超える場合は `CapacityExceeded`、領域の確保に失敗した場合は `OutOfMemory` を返す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -232,12 +278,16 @@ pub fn free <.T: Copy> %impure fn BTreeSetStorage .T unit \storage:
 //:     test_report_exit_code shown
 //: ```
 pub fn allocate <.T: Copy> %impure fn i32 Result BTreeSetStorage .T Diag \cap:
-    match %Result Vec Option .T StdErrorKind vec::filled cap none:
-        Result::Err _: diag_err diag_out_of_memory
-        Result::Ok keys: Result::Ok BTreeSetStorage keys
+    if:
+        slots::capacity_fits cap (size_of %Option .T)
+        then:
+            match %Result Vec Option .T StdErrorKind vec::filled cap none:
+                Result::Err _: diag_err diag_out_of_memory
+                Result::Ok keys: Result::Ok BTreeSetStorage keys
+        else diag_err diag_capacity_exceeded
 
 //: 先頭から `len0` 個の有効な要素を同じ位置に複製する。両配列には `len0` 以上の容量を要求する。
-//: 未使用の位置を検出した場合は複製先を更新しない。時間計算量は O(len0)、追加領域は O(1) である。
+//: 未使用の位置では複製先の同じ位置にある値を保持する。時間計算量は O(len0)、追加領域は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0

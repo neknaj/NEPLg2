@@ -1,53 +1,72 @@
-#indent 4
-
-//: copy/primitive: `Copy` / `Clone` の primitive capability
-//:
-//: [目的/もくてき]:
-//: - compiler [内部/ないぶ]の[固定表/こていひょう]に[頼/たよ]らず、`.nepl` の trait [宣言/せんげん]と impl で primitive [型/かた]の copy/clone [能力/のうりょく]を[定義/ていぎ]します。
-//: - default prelude から[読/よ]まれるため、heap allocator や pointer wrapper を import しない[軽量/けいりょう]な[境界/きょうかい]にします。
-//:
-//: [注意/ちゅうい]:
-//: - `MemPtr .T` など stdlib [型/がた]の impl は、この file ではなく上位 facade の `core/traits/copy` 側に[置/お]きます。
-//: - `i128` / `u128` は `core/math/int128/types` が[所有/しょゆう]する struct なので、Copy / Clone impl もその[型/かた]の module に[置/お]きます。
-//: - prelude は[全/すべ]ての program で[暗黙/あんもく]に[読/よ]まれるため、ここへ heavy module を import してはいけません。
-//:
-//: [計算量/けいさんりょう]:
-//: - trait [宣言/せんげん]と primitive impl の[登録/とうろく]だけなので O(1) です。
+//: # プリミティブ型の複製と再利用
+//: `Clone` は借用した値から複製を構成する。`Copy` は元の値を引き続き使用できることを表す。
+//: プリミティブ型の実装は領域の確保を必要としない。各操作の時間と追加領域は O(1) である。
+//: `MemPtr` の実装は `core/traits/copy`、`i128` と `u128` の実装は `core/math/int128/types` に置く。
 //:
 //: neplg2:test
+//: ret: 0
 //: ```neplg2
 //:| #entry main
-//:| #target wasm
+//:| #target core
+//:| #indent 4
 //:| #no_prelude
 //:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i32" as *
 //: fn main %fn void i32 \void:
-//:     let x %i32 1
+//:     let x %i32 21
 //:     let y %i32 Clone::clone &x
-//:     y
+//:     if eq (add x y) 42 0 1
 //: ```
 
-//: Clone: [明示的/めいじてき]な[複製/ふくせい] capability
+#indent 4
+
+//: `Clone::clone &x` は `x` を借用して同じ型の値を返す。
+//: 所有する領域を複製する場合と、参照先を共有する場合がある。複製後の共有関係は型ごとの実装で定義する。
 //:
-//: [目的/もくてき]:
-//: - `Clone::clone &x` の[形/かたち]で、[元/もと]の[値/あたい]を[消費/しょうひ]せずに[明示的/めいじてき]に[複製/ふくせい]できる[能力/のうりょく]を[表/あらわ]します。
-//:
-//: [注意/ちゅうい]:
-//: - `Clone` が[独立/どくりつ]した[複製/ふくせい]か、[共有/きょうゆう]を[増/ふ]やす[複製/ふくせい]かは、各 impl の[意味/いみ]に[従/したが]います。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i32/compare" as *
+//: fn duplicate <.T: Clone> %fn &.T .T \x:
+//:     Clone::clone x
+//: fn main %fn void i32 \void:
+//:     let original %i32 -3
+//:     let copy duplicate &original
+//:     if eq copy original 0 1
+//: ```
 trait Clone:
     #capability clone
+    //: 値を借用し、同じ型の複製を返す。
     fn clone %fn &Self Self \x:
         *x
 
-//: Copy: [暗黙的/あんもくてき]な[再利用/さいりよう]を[許可/きょか]する capability
+//: `Copy` を実装する型では、値を引数に渡した後も同じ変数を参照できる。
+//: 独占的な所有権を持つ値を暗黙に複製すると、同じ資源の解放が重複する。こうした型に `Copy` を実装してはならない。
 //:
-//: [目的/もくてき]:
-//: - `Copy` を[持/も]つ[型/かた]が、move ではなく copy として[扱/あつか]えることを[示/しめ]します。
-//:
-//: [注意/ちゅうい]:
-//: - `Copy` は `Clone` より[強/つよ]い[制約/せいやく]です。
-//: - [所有権/しょゆうけん]のある[資源/しげん]を[持/も]つ[型/かた]には impl しない[前提/ぜんてい]です。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i32/compare" as *
+//: fn keep <.T: Copy> %fn .T .T \value:
+//:     value
+//: fn main %fn void i32 \void:
+//:     let x %i32 35
+//:     let y keep x
+//:     if eq x y 0 1
+//: ```
 trait Copy:
     #capability copy
+    //: 暗黙に複製できる値を同じ型で返す。
     fn copy_mark %fn Self Self \x:
         x
 

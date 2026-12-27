@@ -1,26 +1,83 @@
-//: # drop
-//: [所有権/しょゆうけん]が[終/お]わるときの[後始末/あとしまつ] capability
+//: # 資源を所有する値の破棄
+//: `Drop` は値の破棄に伴う資源の解放を定義する。スコープの終了時にまだ所有している値について、コンパイラが `drop` の呼び出しを挿入する。
+//: すでに別の変数に移動した値を、移動元で再び破棄することはない。処理時間と追加領域は実装に依存する。
 //:
-//: ### [目的/もくてき]
-//: - `Vec` や stream handle のような[所有資源/しょゆうしげん]を[持/も]つ[型/かた]が、[寿命/じゅみょう][終了時/しゅうりょうじ]に[実行/じっこう]すべき[後始末/あとしまつ]を `.nepl` [上/じょう]で[宣言/せんげん]できるようにします。
-//: - compiler が[特定型/とくていがた]の free/close を[ハードコード/はーどこーど]せず、trait capability と impl [定義/ていぎ]から auto drop を[構成/こうせい]できるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - `Drop` は copy/clone capability ではありません。[所有権/しょゆうけん]を[持/も]つ[値/あたい]にだけ impl する[想定/そうてい]です。
-//: - `drop` は[同/おな]じ[値/あたい]に 2 [回/かい][以上/いじょう][実行/じっこう]してはいけません。
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "end"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/traits/drop" as *
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Guard:
+//:     label %str
+//: impl Drop for Guard:
+//:     fn drop %impure fn &Guard unit \self:
+//:         *field::get_ref self "label" |> print
+//: fn main %impure fn void i32 \void:
+//:     let initial Guard "end";
+//:     let moved initial;
+//:     0
+//: ```
 
 #indent 4
 
-//: ## Drop
-//: [所有値/しょゆうち]の[終端処理/しゅうたんしょり]
+//: `drop` は破棄する値を参照として受け取り、領域の解放やファイルの終了処理を行う。
+//: 同じ値の解放処理を 2 回実行してはならない。ここでは内側の値が分岐を抜けるときに、外側の値が関数を抜けるときに破棄される。
 //:
-//: ### [目的/もくてき]
-//: - [値/あたい]が[生存域/せいぞんいき]を[抜/ぬ]けるときに[必要/ひつよう]な free / close / release を trait method として[宣言/せんげん]します。
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "innerouter"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/traits/drop" as *
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Guard:
+//:     label %str
+//: impl Drop for Guard:
+//:     fn drop %impure fn &Guard unit \self:
+//:         *field::get_ref self "label" |> print
+//: fn main %impure fn void i32 \void:
+//:     let outer Guard "outer";
+//:     let result %i32 if true:
+//:         then:
+//:             let inner Guard "inner";
+//:             0
+//:         else: 1
+//:     result
+//: ```
 //:
-//: ### [注意/ちゅうい]
-//: - destructor は[値渡/あたいわた]しではなく[参照/さんしょう]で[受/う]けます。raw wasm [経路/けいろ]でも[複合値/ふくごうち]を ABI にそのまま[流/なが]さず、drop glue が local / stack slot の[番地/ばんち]を[渡/わた]せるようにするためです。
-//: - [明示呼/めいじよ]びと auto drop の[両方/りょうほう]が[走/はし]ると double free になるため、compiler [側/がわ]の move/drop [規則/きそく]と[整合/せいごう]している[必要/ひつよう]があります。
+//: 明示的に破棄する場合は `Drop::drop &owner` と記し、所有者を直接指定する。
+//: 借用を変数に保存してから破棄処理に渡すと、所有者のスコープ終了時にも破棄処理が実行されるため、型検査で拒否する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.drop.requires_owner
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/traits/drop" as *
+//: struct Guard:
+//:     value %i32
+//: impl Drop for Guard:
+//:     fn drop %impure fn &Guard unit \self:
+//:         unit
+//: fn main %impure fn void i32 \void:
+//:     let owner Guard 42
+//:     let borrowed &owner
+//:     Drop::drop borrowed;
+//:     0
+//: ```
 trait Drop:
     #capability drop
+    //: 値を参照で受け取り、その値が所有する資源を解放する。
     fn drop %impure fn &Self unit \self:
         unit

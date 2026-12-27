@@ -357,11 +357,16 @@ fn pipe_stream_writer_nested_ascribed_call_argument() {
 #import "std/streamio" as *
 
 fn main <()*>i32> ():
-    unwrap_ok open WriteStream::Stdio
-    |> writeln <i64> cast 2
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> writeln %i64 cast 2
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 "#;
     let code = run_main_wasi_i32(src);
     assert_eq!(code, 0);

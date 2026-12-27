@@ -1,28 +1,16 @@
 //: # vec
-//: [連続/れんぞく]メモリを[用/もち]いる[可変長/かへんちょう][配列/はいれつ] facade
+//: `Vec .T` は[要素/ようそ]を[連続/れんぞく]した[領域/りょういき]に[格納/かくのう]する[可変長/かへんちょう][配列/はいれつ]である。
+//: `push` で[容量/ようりょう]を[超/こ]えると[領域/りょういき]を[再確保/さいかくほ]する。[再確保/さいかくほ]の[後/あと]は[以前/いぜん]の[番地/ばんち]を[使用/しよう]できない。
 //:
-//: ### [目的/もくてき]
-//: - `Vec .T` を[提供/ていきょう]し、`push` / `filled` / `get` / `pop` / `replace` などの[基本/きほん][操作/そうさ]を[共通/きょうつう] API として[使/つか]えるようにします。
-//: - `alloc/collections` の[他/ほか]の[構造/こうぞう]が[依存/いそん]する[基礎/きそ][配列/はいれつ]として[機能/きのう]します。
-//:
-//: ### [実装/じっそう]
-//: - 実装本体は `vec/types`、`vec/storage`、`vec/access`、`vec/mutation`、`vec/query`、`vec/transform`、`vec/sort` が所有します。
-//: - この root file は safe public re-export だけを持つ facade です。`as @merge` により `#import "alloc/collections/vec" as v` の qualified API も維持します。
-//: - unchecked raw element helper は public module として[公開/こうかい]せず、検査済み `Vec` 操作の private helper に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - `get` / `pop` は[存在/そんざい]しない[位置/いち]を `Option::None` で[返/かえ]します。
-//: - `replace` は[範囲外/はんいがい]では[失敗/しっぱい]にせず、[何/なに]も[変更/へんこう]しません。
-//: - `new` / `with_capacity` / `push` / `pop` / `drop_last` / `clear` / `free` は `.T: Drop` payload でも使えます。`push` は payload 非依存の `VecStorageInvariant` と private slot initialize proof で tail slot へ[移動/いどう]し、`pop` は private move-out proof と `vec_pop_with` により更新後 `Vec` owner と removed `Option .T` owner を同時に[回収/かいしゅう]できるようにします。`drop_last` と Drop 版 cleanup は source-level `Drop::drop` と Resource IR proof により removed / initialized slot を[閉/と]じます。
-//: - `push` の failure surface は `VecPushRejected .T` で `Vec` と rejected item を同時に[返/かえ]します。`pop` の result surface は `VecPop .T` と `vec_pop_with`（`.T`, `.R`）で `Vec` と item option を同じ callback に[渡/わた]します。成功時も失敗時も item owner の[行方/ゆくえ]が API 型と Resource IR proof に[残/のこ]るため、Copy raw-access proof へ[依存/いぞん]しません。
-//: - `get`、`vec_pop_item`、`vec_pop_vec`、`sort` と値渡しの[述語/じゅつご]には `Copy` が必要である。
-//: - `count`、`any`、`all` は述語の引数型で値渡しと借用を選択する。`find_index` は要素を借用して位置を返す。
-//: - unchecked raw element helper は root facade から再公開しません。
-//: - [再確保/さいかくほ]が[起/お]きると[内部/ないぶ]バッファの[番地/ばんち]は[変/か]わりえます。
+//: ### [所有権/しょゆうけん]
+//: - `get` と `item` は[値/あたい]を[複製/ふくせい]するため `Copy` が[必要/ひつよう]である。
+//: - `pop` の[結果/けっか]は `VecPop` である。`with_item` は[残/のこ]りの `Vec` と[末尾/まつび]の `Option .T` を[同時/どうじ]に[渡/わた]す。
+//: - `replace &v index item` は[範囲外/はんいがい]で[変更/へんこう]しない。`replace v index item` は[失敗/しっぱい][時/じ]に[元/もと]の `Vec` と[未格納/みかくのう]の[要素/ようそ]を[返/かえ]す。
+//: - `count`、`any`、`all` は[述語/じゅつご]の[引数型/ひきすうがた]から[値渡/あたいわた]しと[借用/しゃくよう]を[選択/せんたく]する。`find_index` は[要素/ようそ]を[借用/しゃくよう]して[位置/いち]を[返/かえ]す。
 //:
 //: ### [計算量/けいさんりょう]
-//: - `get` / `replace` / `len` / `cap` / `is_empty` は O(1) です。
-//: - `push` は[償却/しょうきゃく] O(1)、[拡張/かくちょう][発生時/はっせいじ]の[最悪/さいあく][時間/じかん][計算量/けいさんりょう]は O(n) です。
+//: - `get` / `replace` / `len` / `cap` / `is_empty` は[要素/ようそ]の[破棄/はき]にかかる[時間/じかん]を[除/のぞ]き O(1) である。
+//: - `push` は[償却/しょうきゃく] O(1)、[拡張/かくちょう][発生時/はっせいじ]の[最悪/さいあく][時間/じかん][計算量/けいさんりょう]は O(n) である。
 //:
 //: ### [使用例/しようれい]
 //:

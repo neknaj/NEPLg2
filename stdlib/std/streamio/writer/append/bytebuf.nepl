@@ -5,53 +5,50 @@
 
 #import "alloc/io" as *
 #import "alloc/io/bytebuilder" as *
-#import "core/option" as *
 #import "core/result" as *
 #import "std/streamio/writer/state" as *
 #import "core/field" as *
 
-//: ## stream_writer_bytebuf_byte_at
-//: `bytes` を[借用/しゃくよう]し、`idx` が[範囲内/はんいない]なら[指定位置/していいち]の 1 バイトを[返/かえ]す。[範囲外/はんいがい]なら `Option::None` を[返/かえ]す。
-pub fn stream_writer_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \bytes\idx:
-    io_bytebuf_byte_at bytes idx
-
-//: ## append_bytebuf_result
+//: ## append
 //: `byte_builder_push_bytebuf` に `bytes` の[所有権/しょゆうけん]を[移/うつ]し、バイト[列/れつ]を[追記/ついき]する。
 //: [失敗時/しっぱいじ]は[返却/へんきゃく]された `ByteBuf` を[解放/かいほう]し、`StreamWriterError` に[出力先/しゅつりょくさき]とバッファを[格納/かくのう]する。
 //:
 //: neplg2:test
-//: stdout: "abc"
+//: ret: 0
+//: stdout: "文字列"
 //: ```neplg2
 //:| #entry main
-//:| #indent 4
 //:| #target std
-//:| #import "std/streamio/writer" as *
 //:| #import "core/result" as *
+//:| #import "std/iotarget" as *
+//:| #import "std/streamio/writer" as *
 //:| #import "alloc/io" as *
-//:| #import "std/streamio/writer/append/bytebuf" as *
-//: fn main %impure fn void unit \void:
-//:     let w unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout
-//:     let bytes unwrap_ok from_str "abc"
-//:     close unwrap_ok append_bytebuf_result w bytes
+//:| #import "std/streamio/writer/append/bytebuf" as ops
+//: fn main %impure fn void i32 \void:
+//:     match from_str "文字列":
+//:         Result::Err _: 2
+//:         Result::Ok bytes:
+//:             let sent:
+//:                 match open WriteStream::Stdio:
+//:                     Result::Ok w: close ops::append w bytes
+//:                     Result::Err e:
+//:                         io_bytebuf_free bytes
+//:                         Result::Err e
+//:             match sent:
+//:                 Result::Ok _: 0
+//:                 Result::Err e:
+//:                     discard e
+//:                     1
 //: ```
-pub fn append_bytebuf_result %impure fn StreamWriter impure fn ByteBuf Result StreamWriter StreamWriterError \w\bytes:
-    let target %StreamWriterTargetKind *get_ref &w "target";
-    let builder %ByteBuilder get w "builder";
+pub fn append %impure fn StreamWriter impure fn ByteBuf Result StreamWriter StreamWriterError \w\bytes:
+    let destination target &w
+    let builder into_buffer w
     match byte_builder_push_bytebuf builder bytes:
         Result::Ok next_builder:
-            Result::Ok StreamWriter next_builder target
+            Result::Ok from_buffer next_builder destination
         Result::Err e:
             let returned %ByteBuilder get e "builder";
             let returned_bytes %ByteBuf get e "bytes";
             io_bytebuf_free returned_bytes
-            let failed %StreamWriter StreamWriter returned target
-            Result::Err stream_writer_error_with_writer failed StreamWriterErrorKind::AppendFailed
-
-//: ## append_bytebuf_impl
-//: `append_bytebuf_result` の[成功時/せいこうじ]は[戻/もど]り[値/ち]を、[失敗時/しっぱいじ]は[回収/かいしゅう]した `StreamWriter` を[返/かえ]す。
-pub fn append_bytebuf_impl %impure fn StreamWriter impure fn ByteBuf StreamWriter \w\bytes:
-    match append_bytebuf_result w bytes:
-        Result::Ok next:
-            next
-        Result::Err e:
-            stream_writer_error_recover_or_empty e
+            let failed %StreamWriter from_buffer returned destination
+            Result::Err StreamWriterError::AppendFailed failed

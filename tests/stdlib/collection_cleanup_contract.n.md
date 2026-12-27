@@ -271,7 +271,7 @@ fn main %fn void i32 \void:
     0
 ```
 
-## vec_pop_vec_rejects_non_copy_payload
+## into_owner_rejects_non_copy_payload
 
 neplg2:test[compile_fail]
 diag_code: type.trait_bound.unsatisfied
@@ -286,7 +286,7 @@ struct CleanupPayload:
     value %i32
 
 fn recover_vec_from_pop %fn VecPop CleanupPayload Vec CleanupPayload \p:
-    vec_pop_vec p
+    into_owner p
 
 fn main %fn void i32 \void:
     0

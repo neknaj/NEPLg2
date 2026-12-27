@@ -20,6 +20,17 @@
 
 //: shl は a を[左/ひだり]へシフトし、[下位/かい]の[空/あ]いたビットを 0 で[埋/う]める。
 //: b の[下位/かい] 5 ビットで[移動/いどう][量/りょう]を[決/き]める。[計算/けいさん][量/りょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     shl 3 33
+//: ```
 pub fn shl %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -37,6 +48,17 @@ pub fn shl %fn i32 fn i32 i32 \a\b:
 
 //: shr_s は a を[右/みぎ]へシフトし、[上位/じょうい]の[空/あ]いたビットに[符号/ふごう]ビットを[複製/ふくせい]する。
 //: b の[下位/かい] 5 ビットで[移動/いどう][量/りょう]を[決/き]める。[計算/けいさん][量/りょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: -5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     shr_s -9 1
+//: ```
 pub fn shr_s %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -54,6 +76,17 @@ pub fn shr_s %fn i32 fn i32 i32 \a\b:
 
 //: shr_u は a を[右/みぎ]へシフトし、[上位/じょうい]の[空/あ]いたビットを 0 で[埋/う]める。
 //: b の[下位/かい] 5 ビットで[移動/いどう][量/りょう]を[決/き]める。[計算/けいさん][量/りょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     shr_u -1 -1
+//: ```
 pub fn shr_u %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -71,6 +104,17 @@ pub fn shr_u %fn i32 fn i32 i32 \a\b:
 
 //: rotl は a のビット[列/れつ]を[左/ひだり]へ[回転/かいてん]し、[上位/じょうい]からあふれたビットを[下位/かい]へ[移/うつ]す。
 //: b の[下位/かい] 5 ビットで[移動/いどう][量/りょう]を[決/き]める。[計算/けいさん][量/りょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: -3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     rotl -2 1
+//: ```
 pub fn rotl %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -88,6 +132,17 @@ pub fn rotl %fn i32 fn i32 i32 \a\b:
 
 //: rotr は a のビット[列/れつ]を[右/みぎ]へ[回転/かいてん]し、[下位/かい]からあふれたビットを[上位/じょうい]へ[移/うつ]す。
 //: b の[下位/かい] 5 ビットで[移動/いどう][量/りょう]を[決/き]める。[計算/けいさん][量/りょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     rotr 2 -1
+//: ```
 pub fn rotr %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:

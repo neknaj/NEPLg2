@@ -1,8 +1,35 @@
-//: selection: selection 系の simple in-place sort algorithm
+//: [選択/せんたく]ソートで `Vec` を[昇順/しょうじゅん]に[整列/せいれつ]する。[同順位/どうじゅんい]の[要素/ようそ]の[相対/そうたい][順序/じゅんじょ]は[保証/ほしょう]しない。
+//: [各/かく][要素/ようそ]は `Ord` で[比較/ひかく]できるものとする。[記憶/きおく][領域/りょういき]の[検査/けんさ]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - 未整列 suffix から選んだ要素を確定位置へ置く selection sort を提供します。
-//: - 交換回数が高々 O(n) で済む simple sort を他の隣接交換系から分離します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     assert not is_sorted &v
+//:     unwrap_ok sort_selection &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 3 unwrap get &v 1
+//:     assert_eq 4 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 
 #indent 4
 
@@ -17,20 +44,35 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_selection: selection sort で in-place 整列する
+//: `sort_selection` は[未整列/みせいれつ][区間/くかん]で[最小値/さいしょうち]を[探索/たんさく]し、[先頭/せんとう]の[要素/ようそ]と[交換/こうかん]する。
+//: [比較/ひかく][回数/かいすう]は n(n - 1) / 2、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 未整列 suffix から最小要素を選び、先頭へ交換しながら昇順にします。
-//:
-//: [実装/じっそう]:
-//: - 各位置 `i` について `[i, n)` の最小 index を探し、`i` と交換します。
-//:
-//: [注意/ちゅうい]:
-//: - 交換で equal element の相対順が崩れるため stable ではありません。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 比較 O(n^2)、追加領域 O(1)
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 8 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 6 |> unwrap_ok
+//:     unwrap_ok sort_selection &v
+//:     assert is_sorted &v
+//:     assert_eq 3 len &v
+//:     assert_eq 2 unwrap get &v 0
+//:     assert_eq 8 unwrap get &v 2
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort_selection <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:

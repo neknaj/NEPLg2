@@ -12,6 +12,7 @@ fn kpread_to_stdio_stdout_i32() {
 #target wasi
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "std/stdio" as *
 #import "core/result" as *
@@ -44,10 +45,10 @@ fn stdio_stdin_to_kpwrite_stdout() {
 
 fn main <()*>()> ():
     let line <str> read_line;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> write w0 line;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 write w0 line;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"hello world\n");
     assert_eq!(out, "hello world");
@@ -65,6 +66,7 @@ fn kpread_to_kpwrite_prefixsum_i32() {
 #import "core/option" as *
 #import "alloc/collections/vec" as *
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 
 fn main <()*>()> ():
@@ -97,7 +99,7 @@ fn main <()*>()> ():
                     #intrinsic "unreachable" <> ()
             set i add i 1;
 
-    let mut w <StreamWriter> unwrap_ok open WriteStream::Stdio;
+    let mut w open WriteStream::Stdio;
     let mut k <i32> 0;
     while lt k q:
         do:
@@ -121,7 +123,7 @@ fn main <()*>()> ():
             set k add k 1;
 
     set w flush w;
-    close w;
+    unwrap_ok close w;
     close sc;
     free<i32> pref;
 "#;
@@ -140,6 +142,7 @@ fn kpread_to_kpwrite_i64_dp() {
 #import "core/result" as *
 #import "core/cast" as *
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 
 fn ways <(i32)*>i64> (n):
@@ -162,10 +165,10 @@ fn main <()*>()> ():
     let n <i32> read &sc;
     let ans <i64> ways n;
     close sc;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 ans;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 ans;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"6\n");
     assert_eq!(out, "13\n");
@@ -185,10 +188,10 @@ fn kpwrite_i64_stdout_no_input() {
 
 fn main <()*>()> ():
     let v <i64> cast 13;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 v;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 v;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"");
     assert_eq!(out, "13\n");
@@ -206,12 +209,12 @@ fn kpwrite_i32_lines_no_input() {
 #import "core/result" as *
 
 fn main <()*>()> ():
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 6;
-    let w2 <StreamWriter> writeln w1 14;
-    let w3 <StreamWriter> writeln w2 15;
-    let w4 <StreamWriter> flush w3;
-    close w4;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 6;
+    let w2 writeln w1 14;
+    let w3 writeln w2 15;
+    let w4 flush w3;
+    unwrap_ok close w4;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"");
     assert_eq!(out, "6\n14\n15\n");
@@ -231,10 +234,10 @@ fn kpwrite_f64_stdout_no_input() {
 
 fn main <()*>()> ():
     let v <f64> cast 1;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 v;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 v;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"");
     assert_eq!(out, "1.000000\n");
@@ -254,10 +257,10 @@ fn kpwrite_f32_stdout_no_input() {
 
 fn main <()*>()> ():
     let v <f32> cast 1;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 v;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 v;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"");
     assert_eq!(out, "1.000000\n");
@@ -271,6 +274,7 @@ fn kpread_scanner_functional() {
 #target wasi
 
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -280,12 +284,12 @@ fn main <()*>()> ():
     let b <i32> read &sc;
     let c <i32> read &sc;
     close sc;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 a;
-    let w2 <StreamWriter> writeln w1 b;
-    let w3 <StreamWriter> writeln w2 c;
-    let w4 <StreamWriter> flush w3;
-    close w4;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 a;
+    let w2 writeln w1 b;
+    let w3 writeln w2 c;
+    let w4 flush w3;
+    unwrap_ok close w4;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"10 20 30\n");
     assert_eq!(out, "10\n20\n30\n");
@@ -300,6 +304,7 @@ fn kpread_scanner_read_bytes() {
 
 #import "core/math" as *
 #import "std/streamio" as *
+#import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 #import "core/result" as *
 
@@ -309,10 +314,10 @@ fn main <()*>()> ():
     let b <i32> read &sc;
     close sc;
     let sum <i32> add a b;
-    let w0 <StreamWriter> unwrap_ok open WriteStream::Stdio;
-    let w1 <StreamWriter> writeln w0 sum;
-    let w2 <StreamWriter> flush w1;
-    close w2;
+    let w0 open WriteStream::Stdio;
+    let w1 writeln w0 sum;
+    let w2 flush w1;
+    unwrap_ok close w2;
 "#;
     let out = run_main_capture_stdout_with_stdin(src, b"10 20 30\n");
     assert_eq!(out, "30\n");

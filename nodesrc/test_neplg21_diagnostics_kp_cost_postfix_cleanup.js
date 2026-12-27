@@ -10,8 +10,8 @@ const fixtures = [
     {
         relPath: 'tests/stdlib/btree_array_cost.n.md',
         forbiddenPatterns: [
-            ['sorted array BTreeMap helper postfix', /\bsorted_array_map_(?:new|insert|len|get|free)<[^>\r\n]+>/],
-            ['sorted array BTreeSet helper postfix', /\bsorted_array_set_(?:new|insert|len|contains|free)<[^>\r\n]+>/],
+            ['sorted array BTreeMap helper postfix', /\bsorted_array_map::(?:new|insert|len|get|free)<[^>\r\n]+>/],
+            ['sorted array BTreeSet helper postfix', /\bsorted_array_set::(?:new|insert|len|contains|free)<[^>\r\n]+>/],
         ],
     },
     {

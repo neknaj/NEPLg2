@@ -16,6 +16,12 @@ NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebA
 
 型だけで符号の解釈が決まらない演算は `div_s` と `div_u` のように区別する。`u8` には符号なしの商、剰余、大小比較がある。[Wasm と LLVM の検査](../../tests/stdlib/u8_overload.n.md)では全 65,536 組の結果を `i32` の演算と照合する。[Wasm の独立した検査](../../nodesrc/test_u8_overload.cts)では JavaScript で期待値を計算し、除数が 0 の全 256 組について商と剰余の両方でトラップを確認する。
 
+## 最小値と最大値
+
+[`core/math`](../../stdlib/core/math.nepl) の `min a b` と `max a b` は、同じ型の 2 値から小さい方と大きい方をそれぞれ選び、引数と同じ型で返す。`i32`、`i64`、`i128` は符号付き、`u8`、`u32`、`u64`、`u128` は符号なしの順序に従う。整数の差を取らないため、最大値と最小値を比較しても桁あふれは生じない。128 ビット整数では上位 64 ビットが等しい場合に下位 64 ビットを符号なしで比較する。
+
+`i32` の −1 を [`cast`](../../stdlib/core/cast/signedness.nepl) で `u32` に変換すると、全ビットが保持され、値は 4,294,967,295 になる。同じ幅でも符号の有無が異なる 2 値には、呼び出し側で比較に用いる型を指定する。[引数型と関数値の検査](../../tests/stdlib/math_extrema.n.md)では、境界値を両方の引数の位置に置き、`Ord` の順序とも照合する。
+
 ## 等値、同順位、比較不能の区別
 
 等値の判定には [`eq` と `ne`](../../stdlib/core/traits/eq.nepl)、大小の判定には [`lt`、`le`、`gt`、`ge`](../../stdlib/core/traits/ord.nepl) を用いる。基本型と利用者定義型で同じ関数名を使用する。例えば `a |> lt b` は、`a` と `b` が `i32` なら整数を比較し、型パラメータ `.T: Ord` の値なら `Ord::lt` を呼ぶ。`u8` の `Ord` 実装は符号なしで比較する。
@@ -68,9 +74,25 @@ NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebA
 
 [LLVM の `srem`](https://releases.llvm.org/21.1.0/docs/LangRef.html#srem-instruction) は商が表現範囲を超える場合にも未定義動作を生じる。除数が −1 なら、すべての被除数で余りは 0 になる。このため [i32](../../stdlib/core/math/i32/arith.nepl) と [i64](../../stdlib/core/math/i64/arith.nepl) の `rem_s` は、この場合だけ除数を 1 に置き換えてから `srem` を実行する。ゼロ除算は [u8](../../stdlib/core/math/u8/arith.nepl) を含めて演算の前に検査する。
 
+## 変換元と変換先の型でオーバーロードを選択する
+
+[`cast`](../../stdlib/core/cast.nepl) は値の型と期待する戻り値の型から変換を選択する。例えば `let exact %f64 cast 16777217` は値を正確に保持する。`let rounded %f32 cast 16777217` は `16777216` に丸める。変換先が一意に決まらない場合は、変数または式に型を明記する。
+
+同じ入出力型に複数の演算がある場合、[`core/math/convert`](../../stdlib/core/math/convert.nepl) は符号や飽和の規則を名前で区別する。整数のビット幅と浮動小数点数の精度は型で指定する。
+
+| 操作 | 関数 | 例 |
+|---|---|---|
+| 符号拡張とゼロ拡張 | `extend_s`、`extend_u` | `-1` を `i32` から `i64` に拡張すると、それぞれ −1 と 4294967295 になる。 |
+| 下位ビットの抽出 | `wrap` | `i64` の 4294967295 の下位 32 ビットを `i32` として読むと −1 になる。 |
+| 整数から浮動小数点数への変換 | `convert_s`、`convert_u` | `let x %f64 convert_u -1` は 4294967295 を返す。 |
+| 浮動小数点数の精度の変更 | `promote`、`demote` | `promote 1.25` は `f64` の 1.25 を返す。 |
+| ビット列の再解釈 | `bitcast` | `bitcast 1065353216` は `f32` の 1.0 を返す。 |
+
+[`core/math/int128`](../../stdlib/core/math/int128.nepl) を併用すると、`i64` から `i128` への符号拡張と `u128` へのゼロ拡張にも、それぞれ `extend_s` と `extend_u` を使用できる。[変換の検査](../../tests/compiler/numeric_conversion.n.md)では、直接呼び出し、パイプ、型を指定した関数値の選択を比較する。
+
 ## 整数の表現範囲に収まるかどうかは小数部を除いた値で決まる
 
-通常変換 `trunc_s_*` と `trunc_u_*` は、有限の入力を 0 方向に丸めた整数が変換先で表現できる場合にその整数を返す。NaN、無限大、表現範囲外の値ではトラップが発生する。対して飽和変換 `trunc_sat_*` は NaN を 0 に変換し、範囲を超える入力を最小値または最大値に制限する。
+通常変換 `trunc_s` と `trunc_u` は、有限の入力を 0 方向に丸めた整数が変換先で表現できる場合にその整数を返す。NaN、無限大、表現範囲外の値ではトラップが発生する。飽和変換 `trunc_sat_s` と `trunc_sat_u` は NaN を 0 に変換し、範囲を超える入力を最小値または最大値に制限する。
 
 | 変換先 | 通常変換が受理する実数 x の範囲 | 境界付近で受理する例 |
 |---|---|---|
@@ -79,7 +101,7 @@ NEPL の標準ライブラリは、整数演算と数値変換の境界で [WebA
 
 [LLVM の `fptosi`](https://releases.llvm.org/21.1.0/docs/LangRef.html#fptosi-to-instruction) が受け取れる入力に限って命令を実行するため、下限と上限を浮動小数点数のまま比較する。順序付き比較を用いると、NaN はこの条件を満たさない。`f32` から `i32` への変換では、−2147483649 と −2147483648 の間に表現可能な `f32` がない。この場合は下限を「−2147483648 以上」として比較できる。`f64` から `i32` への変換には「−2147483649 より大きい」という条件が必要になる。
 
-[32 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i32.nepl)のうち `trunc_s_f32_to_i32` と [cast](../../stdlib/core/cast.nepl) は、組み込み命令 `f32_to_i32` の[同じ検査](../../nepl-core/src/codegen_llvm/scalar_intrinsic.rs)を通る。[64 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i64.nepl)も入力の精度に応じて下限を比較する。
+[32 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i32.nepl)のうち `f32` から `i32` への `trunc_s` と [`cast`](../../stdlib/core/cast.nepl) は、組み込み命令 `f32_to_i32` の[同じ検査](../../nepl-core/src/codegen_llvm/scalar_intrinsic.rs)を通る。[64 ビットへの変換](../../stdlib/core/math/convert/float/float_to_i64.nepl)も入力の精度に応じて下限を比較する。
 
 ## 型検査で選んだ演算を LLVM に引き渡す
 
@@ -93,7 +115,7 @@ LLVM は `llvm.floor.f64` を libm の `floor` 呼び出しに変換する場合
 
 `nearest` は最も近い整数を浮動小数点数として返す。中間値では偶数を選ぶため、`2.5` は `2.0`、`3.5` は `4.0` になる。[llvm.nearbyint](https://llvm.org/docs/LangRef.html#llvm-nearbyint-intrinsic) は LLVM が前提とする既定の浮動小数点環境でこの規則に従う。Windows の Clang 21.1.0 では、`llvm.roundeven` の呼び出しを含む例は `roundeven` と `roundevenf` を解決できずリンクに失敗した。
 
-`min` と `max` はいずれかの引数が NaN なら NaN を返す。`-0.0` と `+0.0` の比較では、[llvm.minimum](https://llvm.org/docs/LangRef.html#llvm-minimum-intrinsic) は `-0.0`、[llvm.maximum](https://llvm.org/docs/LangRef.html#llvm-maximum-intrinsic) は `+0.0` を選ぶ。両者は等値比較で一致するため、試験では `copysign` で符号を 1 に転写して区別する。
+`f32` と `f64` の `min` と `max` はいずれかの引数が NaN なら NaN を返す。`-0.0` と `+0.0` の比較では、[llvm.minimum](https://llvm.org/docs/LangRef.html#llvm-minimum-intrinsic) は `-0.0`、[llvm.maximum](https://llvm.org/docs/LangRef.html#llvm-maximum-intrinsic) は `+0.0` を選ぶ。両者は等値比較で一致するため、試験では `copysign` で符号を 1 に転写して区別する。
 
 ## 正常終了とトラップを区別する
 

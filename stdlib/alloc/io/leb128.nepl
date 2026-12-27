@@ -1,0 +1,153 @@
+#indent 4
+
+//: # LEB128 の整数符号化
+//:
+//: ## [契約/けいやく]
+//: `i32` は符号付き、`u32` は符号なしで、値を表現できる最短のバイト列を生成する。
+//: `len` はその長さを返す。`append` は `ByteBuilder` の末尾に同じバイト数を追加する。
+//: `cast` で `i32` を `u32` に変換すると、32 ビットの並びを保持したまま符号を除いて解釈する。
+//: 例えば `-1` は符号付きで `7f`、符号なしで `ff ff ff ff 0f` になる。
+//:
+//: ## [実装/じっそう]
+//: 先に長さを求めて領域を確保し、下位から 7 ビットずつ書き込む。バイト列を別の領域に複製しない。
+//:
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/leb128" as leb
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits %u32 cast -1
+//:     let output %ByteBuilder:
+//:         byte_builder_empty
+//:         |> leb::append -1 |> unwrap_ok
+//:         |> leb::append bits |> unwrap_ok
+//:     let size len &output
+//:     byte_builder_free output
+//:     size
+//: ```
+
+#import "core/cast" as *
+#import "core/math/i32" as *
+#import "core/math/i64/bitwise/shift" as wide
+#import "core/math/convert/width" as *
+#import "core/result" as *
+#import "alloc/io/bytebuilder" as { ByteBuilder, ByteBuilderError, byte_builder_push_u8, byte_builder_reserve }
+
+//: 符号付き LEB128 の[長/なが]さを 1 から 5 の範囲で返す。
+//: 負数は全ビットを反転し、最上位の 1 までのビット数に符号 1 ビットを加える。
+//: 7 ビット単位で切り上げる。時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/leb128" as leb
+//: fn main %fn void i32 \void:
+//:     leb::len -65
+//: ```
+pub fn len %fn i32 i32 \value:
+    let magnitude xor value (shr_s value 31)
+    let bits sub 32 (clz magnitude)
+    add 1 (div_s bits 7)
+
+//: 符号なし LEB128 の[長/なが]さを 1 から 5 の範囲で返す。
+//: 最下位ビットを 1 にしてから有効なビット数を求め、0 にも 1 バイトを割り当てる。
+//: 時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/leb128" as leb
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let value %u32 cast -1
+//:     leb::len value
+//: ```
+pub fn len %fn u32 i32 \value:
+    let pattern %i32 cast value
+    let bits sub 32 (clz (or pattern 1))
+    div_s (add bits 6) 7
+
+//: [符号拡張/ふごうかくちょう]またはゼロ拡張した整数の下位 7 ビットを順に出力する。
+//: `remaining` は未出力のバイト数で、1 から 5 である。最後のバイトだけ継続ビットを 0 にする。
+//: 書き込みに失敗した時点で、所有者を含むエラーを返す。
+fn write %fn ByteBuilder fn i64 fn i32 Result ByteBuilder ByteBuilderError \builder\value\remaining:
+    let low and (wrap value) 127
+    if eq remaining 1:
+        then: byte_builder_push_u8 builder low
+        else:
+            match byte_builder_push_u8 builder (or low 128):
+                Result::Err error: Result::Err error
+                Result::Ok next: write next (wide::shr_s value (extend_s 7)) (sub remaining 1)
+
+//: [必要/ひつよう]な全バイトを予約してから書き込む。確保失敗時は値の途中まで書き込むことを防ぐ。
+fn encode %fn ByteBuilder fn i64 fn i32 Result ByteBuilder ByteBuilderError \builder\value\size:
+    match byte_builder_reserve builder size:
+        Result::Err error: Result::Err error
+        Result::Ok reserved: write reserved value size
+
+//: 符号付き整数を末尾に追加する。`Ok` は更新した所有者を返す。
+//: 長さが上限を超える場合と確保に失敗した場合、`Err` は追加前の内容を保持する。
+//: `byte_builder_error_builder` で回収するか、`byte_builder_error_free` で解放する。
+//: 符号化は最大 5 ステップである。長さ n の領域に対し、再確保時は時間・追加領域ともに O(n)、それ以外は O(1) である。
+//:
+//: neplg2:test
+//: ret: 127
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/leb128" as leb
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let built unwrap_ok leb::append byte_builder_empty -1
+//:     let bytes unwrap_ok byte_builder_finish built
+//:     let first unwrap io_bytebuf_byte_at &bytes 0
+//:     io_bytebuf_free bytes
+//:     first
+//: ```
+pub fn append %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
+    encode builder (extend_s value) (len value)
+
+//: 符号なし整数を末尾に追加する。`Ok` は更新した所有者を返す。
+//: 容量不足で拡張できない場合は `Err` に追加前の所有者と原因を格納する。
+//: `byte_builder_error_kind` は原因を参照する。所有者の回収と解放の規則は符号付きの場合と共通である。
+//: 符号化は最大 5 ステップである。再確保時は既存の長さに比例する時間と追加領域を要する。
+//:
+//: neplg2:test
+//: ret: 229
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/leb128" as leb
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let value %u32 cast 624485
+//:     let built unwrap_ok leb::append byte_builder_empty value
+//:     let bytes unwrap_ok byte_builder_finish built
+//:     let first unwrap io_bytebuf_byte_at &bytes 0
+//:     io_bytebuf_free bytes
+//:     first
+//: ```
+pub fn append %fn ByteBuilder fn u32 Result ByteBuilder ByteBuilderError \builder\value:
+    let pattern %i32 cast value
+    encode builder (extend_u pattern) (len value)

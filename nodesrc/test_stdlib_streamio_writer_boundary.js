@@ -6,7 +6,6 @@ const path = require('node:path');
 const {
     stripNeplComments,
     fnSignaturePattern,
-    structFieldPattern,
 } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -44,228 +43,99 @@ assert.match(
     'std/streamio.nepl must re-export the writer submodule',
 );
 
-for (const pattern of [
-    /\bstruct\s+StreamWriter\b/,
-    /\benum\s+StreamWriterTargetKind\b/,
-    /\bfn\s+stream_writer_new\b/,
-    /\bfn\s+stream_writer_close_impl\b/,
-    /\bfn\s+drain_result\b/,
-    /\bfn\s+append_str_impl\b/,
-]) {
-    assert.doesNotMatch(
-        facadeCode,
-        pattern,
-        'std/streamio.nepl facade must not keep writer implementation bodies',
-    );
+assert.doesNotMatch(facadeCode, /^\s*(?:pub\s+)?(?:linear\s+)?(?:struct|enum|trait|impl|fn)\s/m,
+    'std/streamio must keep writer implementation bodies inside its submodules');
+assert.match(rootCode, /pub\s+#import\s+"std\/streamio\/writer\/state"\s+as\s+\*/,
+    'writer must expose the state and recovery API');
+assert.match(rootCode, /#import\s+"std\/streamio\/writer\/append"\s+as\s+buffer_ops\b/,
+    'writer must use a qualified append module');
+for (const moduleName of ['text', 'bytebuf', 'integer', 'float']) {
+    assert.match(appendCode, new RegExp(`pub\\s+#import\\s+"std/streamio/writer/append/${moduleName}"\\s+as\\s+@merge\\b`),
+        `append must merge the ${moduleName} overloads`);
 }
-
-assert.match(
-    rootCode,
-    /#import\s+"std\/streamio\/writer\/state"\s+as\s+\*/,
-    'streamio/writer root must import the writer state submodule',
-);
-
-assert.match(
-    rootCode,
-    /#import\s+"std\/streamio\/writer\/append"\s+as\s+\*/,
-    'streamio/writer root must import the writer append submodule',
-);
-
-assert.match(
-    appendCode,
-    /pub\s+#import\s+"std\/streamio\/writer\/append\/text"\s+as\s+\*/,
-    'streamio/writer/append facade must re-export text append helpers',
-);
-assert.match(
-    appendCode,
-    /pub\s+#import\s+"std\/streamio\/writer\/append\/bytebuf"\s+as\s+\*/,
-    'streamio/writer/append facade must re-export ByteBuf append helpers',
-);
-assert.match(
-    appendCode,
-    /pub\s+#import\s+"std\/streamio\/writer\/append\/integer"\s+as\s+\*/,
-    'streamio/writer/append facade must re-export integer append helpers',
-);
-assert.match(
-    appendCode,
-    /pub\s+#import\s+"std\/streamio\/writer\/append\/float"\s+as\s+\*/,
-    'streamio/writer/append facade must re-export float append helpers',
-);
-
-assert.doesNotMatch(
-    appendCode,
-    /^\s*(struct|trait|impl|fn)\s/m,
-    'streamio/writer/append facade must not keep implementation bodies',
-);
+assert.doesNotMatch(appendCode, /^\s*(?:pub\s+)?(?:linear\s+)?(?:struct|enum|trait|impl|fn)\s/m,
+    'append must remain a facade');
+assert.doesNotMatch(rootCode, /^(?:pub\s+)?(?:linear\s+)?(?:(?:struct|enum)\s+StreamWriter|fn\s+(?:new|drain|append|push_byte|reserve)\b)/m,
+    'the root must delegate state and formatting to their own modules');
 
 for (const pattern of [
-    /\bstruct\s+StreamWriter\b/,
-    /\benum\s+StreamWriterTargetKind\b/,
-    /\bfn\s+stream_writer_new\b/,
-    /\bfn\s+stream_writer_close_impl\b/,
-    /\bfn\s+drain_impl\b/,
-    /\bfn\s+drain_result\b/,
-    /\bfn\s+append_str_impl\b/,
-    /\bfn\s+append_i32_impl\b/,
-]) {
-    assert.doesNotMatch(
-        rootCode,
-        pattern,
-        'streamio/writer root must keep only public open/trait/write/flush/close API bodies',
-    );
-}
-
-assert.doesNotMatch(
-    code,
-    /\bfn\s+stream_writer_header_ptr\b/,
-    'StreamWriter must not reintroduce a RegionToken header pointer helper',
-);
-
-assert.doesNotMatch(
-    code,
-    /\bfn\s+stream_writer_header_region\b/,
-    'StreamWriter must not reintroduce a raw header region',
-);
-
-assert.doesNotMatch(
-    code,
-    /\bfn\s+stream_writer_(header_off|load_header|store_header|load_header_ptr|load_target_kind|target_kind_code|target_kind_from_code)\b/,
-    'StreamWriter must not reintroduce raw header state helpers or numeric target code helpers',
-);
-
-assert.match(
-    stateCode,
-    new RegExp(`struct\\s+StreamWriter:[\\s\\S]*${structFieldPattern('builder', 'ByteBuilder')}[\\s\\S]*${structFieldPattern('target', 'StreamWriterTargetKind')}`),
-    'StreamWriter state module must keep ByteBuilder ownership and target enum as visible struct fields',
-);
-
-assert.doesNotMatch(
-    stateCode,
-    /^\s+(?:buf|cap|write_len)\s+</m,
-    'StreamWriter must not keep direct MemPtr/cap/write_len owner fields after ByteBuilder migration',
-);
-
-const writerNewMatch = stateCode.match(/(?:pub\s+)?fn\s+stream_writer_new\b([\s\S]*?)\n(?:pub\s+)?fn\s+stream_writer_close_impl\b/);
-assert.ok(writerNewMatch, 'stream_writer_new body must be found');
-assert.match(
-    writerNewMatch[1],
-    /\bmatch\s+byte_builder_with_capacity\s+4096:[\s\S]*Result::Ok\s+StreamWriter\s+builder\s+target\s*$/m,
-    'stream_writer_new must allocate through ByteBuilder and return the builder owner as a StreamWriter field',
-);
-
-assert.match(
-    stateCode,
-    new RegExp(fnSignaturePattern('stream_writer_close_impl', ['StreamWriter'], 'unit', { effect: 'impure' })),
-    'writer state module must own the StreamWriter cleanup implementation helper',
-);
-
-assert.doesNotMatch(
-    stateCode,
-    new RegExp(fnSignaturePattern('close', ['StreamWriter'], 'unit', { effect: 'impure' })),
-    'writer state module must not own the public common-name close overload',
-);
-
-assert.match(
-    rootCode,
-    new RegExp(`${fnSignaturePattern('close_result', ['StreamWriter'], 'Result unit StreamWriterError', { effect: 'impure' })}[\\s\\S]*drain_result\\s+w[\\s\\S]*stream_writer_close_impl\\s+flushed`),
-    'streamio/writer root must expose owner-consuming close_result that flushes before cleanup',
-);
-
-const drainMatch = stateCode.match(/(?:pub\s+)?fn\s+drain_result\b([\s\S]*?)\n(?:pub\s+)?fn\s+drain_impl\b/);
-assert.ok(drainMatch, 'drain_result body must be found');
-assert.match(
-    drainMatch[1],
-    /\bmatch\s+target:\s*[\s\S]*StreamWriterTargetKind::Stdout:[\s\S]*StreamWriterTargetKind::Stderr:/,
-    'drain_result must branch on StreamWriterTargetKind enum arms',
-);
-assert.match(
-    drainMatch[1],
-    /\bdrain\s+builder\s+fd\b/,
-    'the shared write loop must consume the builder so a retry can resume after a short write',
-);
-assert.match(
-    drainMatch[1],
-    /\bbyte_builder_error_builder\b/,
-    'a failed drain must recover the unwritten bytes',
-);
-assert.doesNotMatch(
-    drainMatch[1],
-    /\bbyte_builder_data_ptr_ref\b/,
-    'stream writers must not reconstruct addresses outside std/io/write',
-);
-assert.doesNotMatch(
-    drainMatch[1],
+    /\bfn\s+stream_writer_\w+/,
+    /\bfn\s+(?:append|write|writeln|flush|close|drain|reserve|push_byte)_\w+/,
+    /\bfn\s+\w+_(?:result|impl)\b/,
+    /\b(?:MemPtr|RegionToken|byte_builder_data_ptr_ref|string_data_ptr|mem_ptr_add|load_u8|store_u8)\b/,
     /\bstdio_write_(?:stderr_)?mem(?:_result)?\b/,
-    'drain_result must not call public raw MemPtr span write helpers',
-);
-assert.doesNotMatch(
-    drainMatch[1],
-    /\beq\s+target(_kind)?\s+[01]\b/,
-    'drain_result must not branch on numeric target kind codes',
-);
+    /\b(?:eq|ne)\s+(?:target(?:_kind)?|destination)\s+[01]\b/,
+    /\bimpl\s+(?:Copy|Clone)\s+for\s+StreamWriter(?:Error)?\b/,
+]) {
+    assert.doesNotMatch(code, pattern,
+        'writer must use owned buffers, typed destinations, and overloaded operations');
+}
+assert.match(stateCode, /pub\s+linear\s+enum\s+StreamWriter:\s+Stdout\s+%ByteBuilder\s+Stderr\s+%ByteBuilder\b/,
+    'each destination must carry its own ByteBuilder');
+assert.match(stateCode, /pub\s+linear\s+enum\s+StreamWriterError:\s+UnsupportedTarget\s+BufferAllocFailed\s+WriteFailed\s+%StreamWriter\s+AppendFailed\s+%StreamWriter\s+InvalidInput\s+%StreamWriter\b/,
+    'all failures after opening must carry the original writer');
+assert.doesNotMatch(stateCode, /^\s+(?:buf|cap|write_len)\s+[<%]/m,
+    'the writer must not duplicate ByteBuilder fields');
 
-const writerOpenMatch = rootCode.match(new RegExp(`${fnSignaturePattern('open', ['WriteStream'], 'Result StreamWriter StreamWriterError', { effect: 'impure' })}([\\s\\S]*?)\\n(?:pub\\s+)?trait\\s+StreamWritable\\b`));
-assert.ok(writerOpenMatch, 'WriteStream open body must be found');
-assert.doesNotMatch(
-    writerOpenMatch[1],
-    /\blet\s+raw_res\b/,
-    'WriteStream open must not keep the owning writer result in an intermediate raw local',
-);
+// 宣言単位で切り分け、同名の別のオーバーロードによる誤一致を防ぐ。
+function operation(source, name, params, result, effect = 'impure') {
+    const signature = new RegExp(`^${fnSignaturePattern(name, params, result, { effect, public: true })}\\s`);
+    const matches = source.split(/\r?\n(?=\S)/).filter(body => signature.test(body));
+    assert.equal(matches.length, 1, `expected one public ${name}(${params.join(', ')})`);
+    return matches[0];
+}
 
-const appendStrMatch = appendTextCode.match(/(?:pub\s+)?fn\s+append_str_result\b([\s\S]*?)\n(?:pub\s+)?fn\s+append_str_impl\b/);
-assert.ok(appendStrMatch, 'append_str_result body must be found');
-assert.match(
-    appendStrMatch[1],
-    /\bbyte_builder_push_str\s+builder\s+s\b/,
-    'append_str_result must use the ByteBuilder string append boundary instead of raw data loads',
-);
-assert.doesNotMatch(
-    appendStrMatch[1],
-    /\bload_u8\s+mem_ptr_add\s+src\s+i\b/,
-    'append_str_result must not directly load from string_data_ptr',
-);
+const writerResult = 'Result StreamWriter StreamWriterError';
+const open = operation(rootCode, 'open', ['WriteStream'], writerResult);
+assert.doesNotMatch(open, /\blet\s+raw_res\b/, 'open must not retain an intermediate owner');
+assert.match(open, /WriteStream::Stdio:\s+new\s+StreamWriterTargetKind::Stdout\s+WriteStream::Stderr:\s+new\s+StreamWriterTargetKind::Stderr\s+WriteStream::Fs:\s+Result::Err\s+StreamWriterError::UnsupportedTarget/);
+assert.match(operation(stateCode, 'new', ['StreamWriterTargetKind'], writerResult),
+    /match\s+byte_builder_with_capacity\s+4096:\s+Result::Ok\s+builder:\s+Result::Ok\s+from_buffer\s+builder\s+destination\s+Result::Err\s+_:\s+Result::Err\s+StreamWriterError::BufferAllocFailed/,
+    'allocation errors must propagate without constructing an empty writer');
+assert.match(operation(stateCode, 'discard', ['StreamWriter'], 'unit'), /into_buffer\s+\|>\s+byte_builder_free/);
+assert.doesNotMatch(stateCode, /\bfn\s+close\b/, 'only the root closes writers');
+assert.match(operation(rootCode, 'close', ['StreamWriter'], 'Result unit StreamWriterError'),
+    /match\s+flush\s+w:\s+Result::Ok\s+flushed:\s+discard\s+flushed\s+Result::Ok\s+unit\s+Result::Err\s+e:\s+Result::Err\s+e/,
+    'close must release only a successfully drained writer');
+const flush = operation(stateCode, 'flush', ['StreamWriter'], writerResult);
+assert.match(flush, /let\s+destination\s+target\s+&w\s+let\s+builder\s+into_buffer\s+w/);
+assert.match(flush, /match\s+destination:\s+StreamWriterTargetKind::Stdout:\s+1\s+StreamWriterTargetKind::Stderr:\s+2/);
+assert.match(flush, /match\s+drain\s+builder\s+fd:\s+Result::Ok\s+empty:\s+Result::Ok\s+from_buffer\s+empty\s+destination\s+Result::Err\s+e:\s+let\s+pending\s+from_buffer\s+byte_builder_error_builder\s+e\s+destination\s+Result::Err\s+StreamWriterError::WriteFailed\s+pending/,
+    'drain must return only the unwritten bytes on the original destination');
+const recover = operation(stateCode, 'recover', ['StreamWriterError'], 'Option StreamWriter', 'pure');
+for (const reason of ['UnsupportedTarget', 'BufferAllocFailed']) {
+    assert.match(recover, new RegExp(`StreamWriterError::${reason}:\\s+Option::None`));
+}
+for (const reason of ['WriteFailed', 'AppendFailed', 'InvalidInput']) {
+    assert.match(recover, new RegExp(`StreamWriterError::${reason}\\s+w:\\s+Option::Some\\s+w\\b`));
+}
+assert.doesNotMatch(recover, /\b(?:new|from_buffer|byte_builder_empty)\b/);
 
-const appendByteBufMatch = appendByteBufCode.match(/(?:pub\s+)?fn\s+append_bytebuf_result\b([\s\S]*?)\n(?:pub\s+)?fn\s+append_bytebuf_impl\b/);
-assert.ok(appendByteBufMatch, 'append_bytebuf_result body must be found');
-assert.match(
-    appendByteBufMatch[1],
+for (const name of ['write', 'writeln']) {
+    const signatures = rootCode.split(/\r?\n/).filter(line => line.startsWith(`pub fn ${name} `));
+    assert.equal(signatures.length, 3, 'a writer, a previous result with Copy input, and one with an owned ByteBuf');
+    for (const line of signatures) {
+        assert.match(line, /%impure\s+fn\s+(?:Result\s+StreamWriter\s+StreamWriterError|StreamWriter)\s+impure\s+fn\s+(?:\.T|ByteBuf)\s+Result\s+StreamWriter\s+StreamWriterError\b/,
+            'the first argument must be the writer or its result');
+    }
+}
+assert.match(operation(appendTextCode, 'append', ['StreamWriter', 'str'], writerResult),
+    /\bbyte_builder_push_str\s+builder\s+s\b/);
+assert.match(operation(appendByteBufCode, 'append', ['StreamWriter', 'ByteBuf'], writerResult),
     /\bbyte_builder_push_bytebuf\s+builder\s+bytes\b[\s\S]*\bio_bytebuf_free\s+returned_bytes\b/,
-    'append_bytebuf_result must use the ByteBuilder ByteBuf boundary and close rejected input bytes on failure',
-);
-assert.doesNotMatch(
-    appendByteBufMatch[1],
-    /\bload_u8\s+mem_ptr_add\s+src\s+i\b/,
-    'append_bytebuf_result must not directly load from the ByteBuf pointer',
-);
-
-assert.doesNotMatch(
-    appendTextCode,
-    /\bByteBuf\b/,
-    'text append module must not own ByteBuf behavior',
-);
-
-assert.doesNotMatch(
-    appendByteBufCode,
-    /\bappend_i32_impl\b/,
-    'ByteBuf append module must not own numeric formatting behavior',
-);
-
-assert.match(
-    appendIntegerCode,
-    /fn\s+append_i32_impl\b[\s\S]*fn\s+append_i64_impl\b/,
-    'integer append module must own signed and unsigned integer formatting helpers',
-);
-
-assert.doesNotMatch(
-    appendIntegerCode,
-    /\bappend_f64_impl\b/,
-    'integer append module must not own floating-point formatting behavior',
-);
-
-assert.match(
-    appendFloatCode,
-    /#import\s+"std\/streamio\/writer\/append\/integer"\s+as\s+\*[\s\S]*fn\s+append_f64_fixed_result\b[\s\S]*append_u64_result/,
-    'float append module must reuse integer append result API for the integral part',
-);
+    'the ByteBuf append boundary must free rejected input');
+assert.doesNotMatch(appendTextCode, /\bByteBuf\b/);
+assert.doesNotMatch(appendByteBufCode, /\b(?:i32|i64|u32|u64|f32|f64)\b/);
+assert.doesNotMatch(appendIntegerCode, /\b(?:f32|f64)\b/);
+for (const type of ['i32', 'i64', 'u32', 'u64']) {
+    assert.match(operation(appendIntegerCode, 'append', ['StreamWriter', type], writerResult), /\bdigits\b/);
+}
+for (const type of ['f32', 'f64']) {
+    assert.match(operation(appendFloatCode, 'append', ['StreamWriter', type], writerResult), /\bfixed\s+w\s+v\s+6\b/);
+}
+assert.match(appendFloatCode, /#import\s+"std\/streamio\/writer\/append\/integer"\s+as\s+integer\b/);
+assert.match(operation(appendFloatCode, 'fixed', ['StreamWriter', 'f64', 'i32'], writerResult),
+    /\bmatch\s+integer::append\s+first_writer\s+whole:/,
+    'float formatting must reuse checked integer append for the integral part');
 
 console.log('stdlib streamio writer boundary regression passed');

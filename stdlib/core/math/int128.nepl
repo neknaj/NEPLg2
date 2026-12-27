@@ -1,14 +1,8 @@
-//: # math/int128
-//: u128/i128 相当の整数 API を再 export する core math facade
-//:
-//: [目的/もくてき]:
-//: - 128-bit 相当整数の型定義、u128 演算、i128 演算を submodule に分け、責務が root file に戻らないようにします。
-//: - `core/math` facade からも同じ公開 API を利用できるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - 実装本体は `int128/types`、`int128/u128`、`int128/i128` が所有します。
+//: 128 ビット[整数/せいすう]の[型/かた]と[演算/えんざん]を[提供/ていきょう]する。
+//: `extend_s` は `i64` を `i128` に[符号/ふごう][拡張/かくちょう]する。`extend_u` は `i64` のビット[列/れつ]を `u128` にゼロ[拡張/かくちょう]する。
 //:
 //: neplg2:test
+//: ret: 7
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -16,9 +10,9 @@
 //:| #import "core/math/convert/width" as *
 //:| #import "core/math/int128" as *
 //: fn main %fn void i32 \void:
-//:     let v %i128 to_i128 extend_s_i32_to_i64 7;
+//:     let v %i128 extend_s extend_s 7;
 //:     let lo %i64 get v "lo";
-//:     wrap_i64_to_i32 lo
+//:     wrap lo
 //: ```
 
 #indent 4

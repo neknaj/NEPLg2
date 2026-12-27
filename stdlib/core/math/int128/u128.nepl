@@ -18,10 +18,10 @@
 //:| #import "core/math/int128/types" as *
 //:| #import "core/math/int128/u128" as *
 //: fn main %fn void i32 \void:
-//:     let a %u128 to_u128 extend_s_i32_to_i64 40;
-//:     let b %u128 to_u128 extend_s_i32_to_i64 2;
+//:     let a %u128 extend_u extend_s 40;
+//:     let b %u128 extend_u extend_s 2;
 //:     let c %u128 add a b;
-//:     wrap_i64_to_i32 get c "lo"
+//:     wrap get c "lo"
 //: ```
 
 #indent 4
@@ -43,13 +43,13 @@
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value %u128 new (extend_s_i32_to_i64 42) (extend_s_i32_to_i64 0)
-//:     wrap_i64_to_i32 value.hi
+//:     let value %u128 new (extend_s 42) (extend_s 0)
+//:     wrap value.hi
 //: ```
 pub fn new %fn i64 fn i64 u128 \hi\lo:
     u128 hi lo
 
-//: to_u128: u64 値から u128 値を作る
+//: extend_u: u64 値から u128 値を作る
 //:
 //: neplg2:test
 //: ret: 0
@@ -61,11 +61,11 @@ pub fn new %fn i64 fn i64 u128 \hi\lo:
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value to_u128 (extend_s_i32_to_i64 -1)
-//:     wrap_i64_to_i32 value.hi
+//:     let value extend_u (extend_s -1)
+//:     wrap value.hi
 //: ```
-pub fn to_u128 %fn i64 u128 \v:
-    u128 extend_s_i32_to_i64 0 v
+pub fn extend_u %fn i64 u128 \v:
+    u128 extend_s 0 v
 
 //: add: u128 の加算（mod 2^128）
 //:
@@ -79,11 +79,11 @@ pub fn to_u128 %fn i64 u128 \v:
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let zero extend_s_i32_to_i64 0
-//:     let one extend_s_i32_to_i64 1
-//:     let all extend_s_i32_to_i64 -1
+//:     let zero extend_s 0
+//:     let one extend_s 1
+//:     let all extend_s -1
 //:     let sum add (u128 zero all) (u128 zero one)
-//:     wrap_i64_to_i32 sum.hi
+//:     wrap sum.hi
 //: ```
 pub fn add %fn u128 fn u128 u128 \a\b:
     let a_hi %i64 get a "hi";
@@ -92,8 +92,8 @@ pub fn add %fn u128 fn u128 u128 \a\b:
     let b_lo %i64 get b "lo";
     let lo %i64 add a_lo b_lo;
     let carry %i64 if lt_u lo a_lo:
-        then extend_s_i32_to_i64 1
-        else extend_s_i32_to_i64 0
+        then extend_s 1
+        else extend_s 0
     let hi0 %i64 add a_hi b_hi;
     let hi %i64 add hi0 carry;
     u128 hi lo
@@ -110,10 +110,10 @@ pub fn add %fn u128 fn u128 u128 \a\b:
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let zero extend_s_i32_to_i64 0
-//:     let one extend_s_i32_to_i64 1
+//:     let zero extend_s 0
+//:     let one extend_s 1
 //:     let diff sub (u128 zero zero) (u128 zero one)
-//:     wrap_i64_to_i32 diff.hi
+//:     wrap diff.hi
 //: ```
 pub fn sub %fn u128 fn u128 u128 \a\b:
     let a_hi %i64 get a "hi";
@@ -122,8 +122,8 @@ pub fn sub %fn u128 fn u128 u128 \a\b:
     let b_lo %i64 get b "lo";
     let lo %i64 sub a_lo b_lo;
     let borrow %i64 if lt_u a_lo b_lo:
-        then extend_s_i32_to_i64 1
-        else extend_s_i32_to_i64 0
+        then extend_s 1
+        else extend_s 0
     let hi0 %i64 sub a_hi b_hi;
     let hi %i64 sub hi0 borrow;
     u128 hi lo
@@ -140,8 +140,8 @@ pub fn sub %fn u128 fn u128 u128 \a\b:
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let zero extend_s_i32_to_i64 0
-//:     let all extend_s_i32_to_i64 -1
+//:     let zero extend_s 0
+//:     let all extend_s -1
 //:     if lt (u128 all zero) (u128 zero zero) 1 0
 //: ```
 pub fn lt %fn u128 fn u128 bool \a\b:
@@ -174,17 +174,17 @@ pub fn lt %fn u128 fn u128 bool \a\b:
 //:| #import "core/math/i64" as *
 //:| #import "core/math/int128" as *
 //: fn main %fn void i32 \void:
-//:     let all extend_s_i32_to_i64 -1
+//:     let all extend_s -1
 //:     let square mul_wide all all
-//:     let one extend_s_i32_to_i64 1
-//:     let minus_two extend_s_i32_to_i64 -2
+//:     let one extend_s 1
+//:     let minus_two extend_s -2
 //:     if eq square.lo one:
 //:         then: if eq square.hi minus_two 0 1
 //:         else: 2
 //: ```
 pub fn mul_wide %fn i64 fn i64 u128 \a\b:
-    let mask32 %i64 extend_u_i32_to_i64 -1;
-    let sh32 %i64 extend_s_i32_to_i64 32;
+    let mask32 %i64 extend_u -1;
+    let sh32 %i64 extend_s 32;
 
     let a0 %i64 and a mask32;
     let a1 %i64 shr_u a sh32;
@@ -198,14 +198,14 @@ pub fn mul_wide %fn i64 fn i64 u128 \a\b:
 
     let mid %i64 add p1 p2;
     let carry_mid %i64 if lt_u mid p1:
-        then extend_s_i32_to_i64 1
-        else extend_s_i32_to_i64 0
+        then extend_s 1
+        else extend_s 0
 
     let lo_add %i64 shl mid sh32;
     let lo %i64 add p0 lo_add;
     let carry_lo %i64 if lt_u lo p0:
-        then extend_s_i32_to_i64 1
-        else extend_s_i32_to_i64 0
+        then extend_s 1
+        else extend_s 0
 
     let mid_hi %i64 shr_u mid sh32;
     let hi0 %i64 add p3 mid_hi;
@@ -213,3 +213,47 @@ pub fn mul_wide %fn i64 fn i64 u128 \a\b:
     let hi1 %i64 add hi0 carry_hi;
     let hi %i64 add hi1 carry_lo;
     u128 hi lo
+
+//: `min a b` は 2 個の `u128` のうち小さい方を返す。上位 64 ビットを符号なしで比較し、等しいときに限り下位 64 ビットを符号なしで比較する。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/int128" as *
+//:| #import "core/field" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let zero %i64 cast 0
+//:     let ones %i64 cast -1
+//:     let result min (u128 ones zero) (u128 zero ones)
+//:     let high %i64 get result "hi"
+//:     cast high
+//: ```
+pub fn min %fn u128 fn u128 u128 \a\b:
+    if lt b a b a
+
+//: `max a b` は 2 個の `u128` のうち大きい方を返す。上位 64 ビットを符号なしで比較し、等しいときに限り下位 64 ビットを符号なしで比較する。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/int128" as *
+//:| #import "core/field" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let zero %i64 cast 0
+//:     let ones %i64 cast -1
+//:     let result max (u128 ones zero) (u128 zero ones)
+//:     let high %i64 get result "hi"
+//:     cast high
+//: ```
+pub fn max %fn u128 fn u128 u128 \a\b:
+    if lt a b b a

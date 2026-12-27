@@ -3,6 +3,36 @@
 //: `map` は要素の型を変換し、`filter` と `partition` は述語で要素を分類する。
 //: `take_while` と `drop_while` は述語を満たす接頭部の長さに基づいて複製範囲を決定する。
 //: `try_clone` は入力を借用し、`Copy` 型の要素をすべて複製する。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn square %fn i32 i32 \x:
+//:     mul x x
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 1 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:     let result v |> filter @odd |> unwrap_ok |> map @square |> unwrap_ok
+//:     assert_eq 2 len &result
+//:     assert_eq 1 unwrap get &result 0
+//:     let second unwrap get &result 1
+//:     free result
+//:     second
+//: ```
 
 #indent 4
 

@@ -3369,8 +3369,8 @@ diag_code: resource.cell.moved
 fn main %impure fn void i32 \void:
     let w %StreamWriter WriteStream::Stdio |> open |> unwrap_ok
     let w2 w
-    close w2
-    close w
+    unwrap_ok close w2
+    unwrap_ok close w
     0
 ```
 

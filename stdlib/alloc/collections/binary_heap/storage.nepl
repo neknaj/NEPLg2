@@ -17,13 +17,9 @@
 #import "./types" as *
 #import "core/field" as *
 
-//: ## heap_normalize_capacity
-//: initial capacity を heap storage が[扱/あつか]える[最小/さいしょう]値へ[丸/まる]める
-//:
-//: ### [契約/けいやく]
-//: - `cap < 1` のとき 1 を返します。
-//: - `cap >= 1` のとき `cap` をそのまま返します。
-//: - 時間計算量は O(1)、追加の空間計算量は O(1) です。
+//: `heap_normalize_capacity cap` はヒープの初期容量を 1 以上に正規化する。
+//: `max cap 1` により、未使用の状態でも最初の 1 要素を格納できる容量を求める。
+//: 領域の確保は行わない。計算時間と追加領域は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -42,7 +38,7 @@
 //:     test_report_exit_code shown
 //: ```
 pub fn heap_normalize_capacity %fn i32 i32 \cap:
-    if lt cap 1 1 cap
+    max cap 1
 
 //: ## heap_item_at
 //: `Vec Option .T` storage から live slot の[値/あたい]を[借用/しゃくよう][読/よ]みする

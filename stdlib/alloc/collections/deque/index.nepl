@@ -28,7 +28,7 @@
 //:     test_report_exit_code shown
 //: ```
 pub fn deque_normalize_capacity %fn i32 i32 \cap:
-    if lt cap 1 1 cap
+    max cap 1
 
 //: deque_prev_index: circular buffer の[前/まえ]の index を[返/かえ]す
 //:

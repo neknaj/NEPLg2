@@ -1,0 +1,90 @@
+//: # 同じ幅の整数の符号変換
+//: `cast` は `i32` と `u32`、`i64` と `u64` の間で全ビットを保持し、符号の解釈だけを変える。
+//: 幅が n ビットで最上位ビットが 1 のとき、符号なしの値は符号付きの値より 2^n 大きい。
+//: 各変換の計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast/signedness" as *
+//: fn main %fn void i32 \void:
+//:     let high %u32 cast -2147483648
+//:     cast high
+//: ```
+
+#indent 4
+
+//: cast は i32 を u32 に[変換/へんかん]する。
+//: ビット[列/れつ]を[保/たも]ち、[符号/ふごう]の[解釈/かいしゃく]を[変/か]える。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits %u32 cast -1
+//:     cast bits
+//: ```
+pub fn cast %fn i32 u32 \v:
+    #intrinsic "i32_to_u32" <> (v)
+
+//: cast は u32 を i32 に[変換/へんかん]する。
+//: ビット[列/れつ]を[保/たも]ち、[符号/ふごう]の[解釈/かいしゃく]を[変/か]える。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let bits %u32 cast -2147483648
+//:     cast bits
+//: ```
+pub fn cast %fn u32 i32 \v:
+    #intrinsic "u32_to_i32" <> (v)
+
+//: cast は i64 を u64 に[変換/へんかん]する。
+//: ビット[列/れつ]を[保/たも]ち、[符号/ふごう]の[解釈/かいしゃく]を[変/か]える。
+//:
+//: neplg2:test
+//: ret: -5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let signed %i64 cast -5
+//:     let bits %u64 cast signed
+//:     let restored %i64 cast bits
+//:     cast restored
+//: ```
+pub fn cast %fn i64 u64 \v:
+    #intrinsic "i64_to_u64" <> (v)
+
+//: cast は u64 を i64 に[変換/へんかん]する。
+//: ビット[列/れつ]を[保/たも]ち、[符号/ふごう]の[解釈/かいしゃく]を[変/か]える。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/bitwise" as *
+//: fn main %fn void i32 \void:
+//:     let bits %u64 cast (%i64 cast -1)
+//:     let signed %i64 cast bits
+//:     cast (shr_u signed (%i64 cast 32))
+//: ```
+pub fn cast %fn u64 i64 \v:
+    #intrinsic "u64_to_i64" <> (v)

@@ -1,6 +1,32 @@
 //: # vec/transform/filter/partition/view
 //: `VecPartition` が保持する 2 本の `Vec` を借用、分解、解放する。
-//: `matched` と `rest` は参照を返す。2 本の所有権を同時に受け取る場合は `vec_partition_with` を用いる。
+//: `matched` と `rest` は参照を返す。2 本の所有権を同時に受け取る場合は `with_parts` を用いる。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 2 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 8 |> unwrap_ok
+//:     let parts unwrap_ok partition v @odd
+//:     assert is_empty matched &parts
+//:     let n len rest &parts
+//:     free parts
+//:     n
+//: ```
 
 #indent 4
 
@@ -116,7 +142,7 @@ pub fn matched <.T> %fn &VecPartition .T &Vec .T \parts:
 pub fn rest <.T> %fn &VecPartition .T &Vec .T \parts:
     field::get_ref parts "rest"
 
-//: ## vec_partition_from_parts
+//: ## from_parts
 //: 2 本の `Vec` の所有権を `VecPartition` に移す。
 //: `left` は `matched`、`right` は `rest` の参照先となる。要素の複製や領域の再確保は生じない。
 //:
@@ -135,15 +161,15 @@ pub fn rest <.T> %fn &VecPartition .T &Vec .T \parts:
 //: fn main %impure fn void i32 \void:
 //:     let left %Vec i32 vec_empty
 //:     let right %Vec i32 vec_empty
-//:     let parts %VecPartition i32 vec_partition_from_parts left right
-//:     vec_partition_with parts @finish_partition
+//:     let parts %VecPartition i32 from_parts left right
+//:     with_parts parts @finish_partition
 //: ```
-pub fn vec_partition_from_parts <.T> %fn Vec .T fn Vec .T VecPartition .T \left\right:
+pub fn from_parts <.T> %fn Vec .T fn Vec .T VecPartition .T \left\right:
     VecPartition left right
 
-//: ## vec_partition_with
+//: ## with_parts
 //: `matched` と `rest` の順で 2 本の `Vec` の所有権をコールバックに移す。
-//: `VecPartition` の構築には `partition` または `vec_partition_from_parts` を用いる。
+//: `VecPartition` の構築には `partition` または `from_parts` を用いる。
 //:
 //: neplg2:test[compile_fail]
 //: diag_code: type.owner_aggregate.constructor_restricted
@@ -162,9 +188,9 @@ pub fn vec_partition_from_parts <.T> %fn Vec .T fn Vec .T VecPartition .T \left\
 //:     let left %Vec i32 vec_empty
 //:     let right %Vec i32 vec_empty
 //:     let parts %VecPartition i32 VecPartition left right
-//:     vec_partition_with parts @finish_partition
+//:     with_parts parts @finish_partition
 //: ```
-pub fn vec_partition_with <.T,.R> %impure fn VecPartition .T impure fn impure fn Vec .T impure fn Vec .T .R .R \parts\callback:
+pub fn with_parts <.T,.R> %impure fn VecPartition .T impure fn impure fn Vec .T impure fn Vec .T .R .R \parts\callback:
     let left %Vec .T field::get parts "matched"
     let right %Vec .T field::get parts "rest"
     callback left right
@@ -201,6 +227,41 @@ pub fn free <.T: Copy> %impure fn VecPartition .T unit \parts:
 //: ## free
 //: `Drop` 型の要素を保持する `VecPartition` を消費し、格納されている要素を 1 回ずつ破棄して領域を解放する。
 //: 要素の破棄を除く計算量は 2 本の `Vec` に含まれる要素の総数に比例する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "352"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \self:
+//:         *field::get_ref self "value" |> print
+//: fn main %impure fn void i32 \void:
+//:     let left %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 3) |> unwrap_ok
+//:         |> push (Item 5) |> unwrap_ok
+//:     let right %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 2) |> unwrap_ok
+//:     let parts from_parts left right
+//:     assert_eq 2 len matched &parts
+//:     assert_eq 1 len rest &parts
+//:     free parts
+//:     0
+//: ```
 pub fn free <.T: Drop> %impure fn VecPartition .T unit \parts:
     let left %Vec .T field::get parts "matched"
     let right %Vec .T field::get parts "rest"

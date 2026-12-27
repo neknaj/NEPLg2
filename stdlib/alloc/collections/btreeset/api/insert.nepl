@@ -1,5 +1,27 @@
-//: # BTreeSet への挿入
-//: キーの順序を検査し、新しい位置が必要な場合に限って配列を拡張する。
+//: # `BTreeSet` への[挿入/そうにゅう]
+//: キーの[順序/じゅんじょ]を[検査/けんさ]し、[新/あたら]しい[位置/いち]が[必要/ひつよう]な[場合/ばあい]に[限/かぎ]って[配列/はいれつ]を[拡張/かくちょう]する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreeset" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeSet i32:
+//:         unwrap_ok new
+//:         |> insert 2 |> unwrap_ok
+//:         |> insert 2 |> unwrap_ok
+//:     assert_eq 1 len &items
+//:     let result if contains &items 2 1 0
+//:     free items
+//:     result
+//: ```
 
 #indent 4
 
@@ -16,6 +38,31 @@
 
 //: 空きがある配列で、探索済みの位置以降を末尾から一つずつ移動する。
 //: `0 <= idx <= len < cap` を前提とし、移動回数は `len - idx` である。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreeset" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeSet i32:
+//:         unwrap_ok new
+//:         |> insert 2 |> unwrap_ok
+//:         |> insert 8 |> unwrap_ok
+//:         |> insert 5 |> unwrap_ok
+//:     assert contains &items 2
+//:     assert contains &items 5
+//:     assert contains &items 8
+//:     let count len &items
+//:     free items
+//:     count
+//: ```
 fn insert_vacant <.T: Copy> %impure fn BTreeSet .T impure fn i32 impure fn .T BTreeSet .T \owner\idx\key:
     let len0 *field::get_ref &owner "len"
     let cap *field::get_ref &owner "cap"
@@ -31,18 +78,19 @@ fn insert_vacant <.T: Copy> %impure fn BTreeSet .T impure fn i32 impure fn .T BT
 //: 既存のキーは O(log n) で処理し、新しいキーの挿入は最悪 O(n) である。
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreeset" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let s %BTreeSet i32:
 //:         unwrap_ok new
-//:         |> insert 7 |> uwok
-//:         |> insert 3 |> uwok
+//:         |> insert 7 |> unwrap_ok
+//:         |> insert 3 |> unwrap_ok
 //:     let observed_len %i32 len &s
 //:     let ok %bool eq observed_len 2
 //:     free s

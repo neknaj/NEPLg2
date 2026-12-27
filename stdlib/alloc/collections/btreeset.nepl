@@ -1,17 +1,29 @@
-//: # btreeset
-//: [順序付き/じゅんじょつき] set の public facade
+//: # `BTreeSet`
+//: キーを[重複/ちょうふく]なく[整列/せいれつ][済/ず]みの[配列/はいれつ]に[保持/ほじ]する。
+//: キーには `Ord` と `Copy` を[要求/ようきゅう]する。
+//: [要素/ようそ][数/すう]を n とすると、[二分探索/にぶんたんさく]は O(log n)、[新規/しんき][挿入/そうにゅう]と[削除/さくじょ]は[最悪/さいあく] O(n) である。
+//: `sorted_array_set` は[利用/りよう][側/がわ]で[指定/してい]するモジュールの[別名/べつめい]である。
 //:
-//: ### [目的/もくてき]
-//: - `BTreeSet .T` と sorted-array set alias を既存 import path から公開します。
-//: - 型定義、storage 操作、検索、public API、alias を submodule に分け、root file へ実装本体を戻さない構成にします。
-//:
-//: ### [注意/ちゅうい]
-//: - [名前/なまえ]は `BTreeSet` ですが、[実体/じったい]は[整列済/せいれつず]み key [配列/はいれつ]です。
-//: - `.T` は `Copy` を[要求/ようきゅう]します。現行 stdlib には set payload の drop traversal がまだ無いため、非 Copy payload は[扱/あつか]いません。
-//: - `len` / `contains` は set を[借用/しゃくよう]して[観測/かんそく]します。
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as sorted_array_set
+//:| #import "alloc/collections/btreeset" as { BTreeSet }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let c %BTreeSet i32:
+//:         unwrap_ok sorted_array_set::new
+//:         |> sorted_array_set::insert 7 |> unwrap_ok
+//:         |> sorted_array_set::insert 2 |> unwrap_ok
+//:     let answer sorted_array_set::len &c
+//:     sorted_array_set::free c
+//:     answer
+//: ```
 
 #indent 4
 
 pub #import "./btreeset/types" as @merge
 pub #import "./btreeset/api" as @merge
-pub #import "./btreeset/alias" as @merge

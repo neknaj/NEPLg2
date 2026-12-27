@@ -1,179 +1,105 @@
 //: # streamio/writer/append/float
-//: `StreamWriter` へ浮動小数値を固定小数点文字列として追記する helper
-//:
-//: ### [目的/もくてき]
-//: - 浮動小数の固定小数点 format を整数 append から分離します。
-//: - `Result` 版では各 byte append の失敗を `StreamWriterError` として返します。
+//: [浮動小数点数/ふどうしょうすうてんすう]を[固定小数点/こていしょうすうてん]で[追記/ついき]する。
+//: [整数部/せいすうぶ]は[整数/せいすう]の[処理/しょり]を[共用/きょうよう]し、[指定/してい]した[桁数/けたすう]を[超/こ]えた[小数部/しょうすうぶ]を[切/き]り[捨/す]てる。
 
 #indent 4
 
+#import "core/cast" as *
 #import "core/math" as *
-#import "core/math/convert/float" as *
 #import "core/result" as *
-#import "std/streamio/convert" as *
-#import "std/streamio/writer/append/integer" as *
+#import "std/streamio/writer/append/integer" as integer
 #import "std/streamio/writer/state" as *
 
-//: ## append_f64_fraction_digits_result
-//: 小数部 digit を指定桁数だけ追記する
+//: ## fraction
+//: [小数部/しょうすうぶ]を 10 [倍/ばい]し、[整数部/せいすうぶ]を 1 [桁/けた][書/か]いて[残/のこ]りの[小数部/しょうすうぶ]を[求/もと]める。
+//: [追記/ついき]に[失敗/しっぱい]したら[以後/いご]の[処理/しょり]を[中止/ちゅうし]する。p [桁/けた]で O(p) を[要/よう]する。
+fn fraction %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWriter StreamWriterError \w\frac\precision:
+    let ten %f64 cast 10
+    let mut rest frac
+    let mut left precision
+    let mut written %Result StreamWriter StreamWriterError Result::Ok w
+    while gt left 0:
+        do:
+            match written:
+                Result::Err e:
+                    set written Result::Err e
+                    set left 0
+                Result::Ok current:
+                    let scaled mul rest ten
+                    let digit %i32 cast scaled
+                    set written push_byte current add '0' digit
+                    set rest sub scaled (%f64 cast digit)
+                    set left sub left 1
+    written
+
+//: ## fixed
+//: f64 を[指定/してい]した[桁数/けたすう]で[追記/ついき]する。0 [桁/けた]なら[小数点/しょうすうてん]を[付/つ]けない。
+//: [負/ふ]の[桁数/けたすう]、NaN、[無限大/むげんだい]、[絶対値/ぜったいち]が 2^63 [以上/いじょう]の[値/あたい]は、
+//: [整数/せいすう]に[変換/へんかん]する[前/まえ]に `InvalidInput` を[返/かえ]す。バッファは[変化/へんか]しない。
 //:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
+//: stdout: "-1.25"
 //: ```neplg2
-//:| #import "core/math/convert/float" as *
+//:| #entry main
+//:| #target std
+//:| #import "core/cast" as *
 //:| #import "core/result" as *
+//:| #import "std/iotarget" as *
 //:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok append_f64_fraction_digits_result w convert_s_i32_to_f64 0 2 0;
-//:| close next;
+//:| #import "std/streamio/writer/append/float" as digits
+//: fn main %impure fn void i32 \void:
+//:     let sent:
+//:         match open WriteStream::Stdio:
+//:             Result::Ok w: close digits::fixed w (%f64 cast -1.25) 2
+//:             Result::Err e: Result::Err e
+//:     match sent:
+//:         Result::Ok _: 0
+//:         Result::Err e:
+//:             discard e
+//:             1
 //: ```
-fn append_f64_fraction_digits_result %impure fn StreamWriter impure fn f64 impure fn i32 impure fn i32 Result StreamWriter StreamWriterError \w\frac\precision\i:
-    if:
-        ge i precision
+pub fn fixed %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
+    let minimum %i64 shl (%i64 cast 1) (%i64 cast 63)
+    let limit %f64 neg (%f64 cast minimum)
+    let x abs v
+    if and ge precision 0 lt x limit:
         then:
-            Result::Ok w
+            let first %Result StreamWriter StreamWriterError:
+                if lt v (%f64 cast 0):
+                    then: push_byte w 45
+                    else: Result::Ok w
+            match first:
+                Result::Err e:
+                    Result::Err e
+                Result::Ok first_writer:
+                    let whole %i64 cast x
+                    match integer::append first_writer whole:
+                        Result::Err e:
+                            Result::Err e
+                        Result::Ok next:
+                            if eq precision 0:
+                                then: Result::Ok next
+                                else:
+                                    match push_byte next 46:
+                                        Result::Err e:
+                                            Result::Err e
+                                        Result::Ok dotted:
+                                            fraction dotted (sub x (%f64 cast whole)) precision
         else:
-            let ten %f64 convert_s_i32_to_f64 10;
-            let frac10 %f64 mul frac ten;
-            let digit %i32 trunc_s_f64_to_i32 frac10;
-            match push_u8_result w add '0' digit:
-                Result::Err e:
-                    Result::Err e
-                Result::Ok next:
-                    let digit_f %f64 convert_s_i32_to_f64 digit;
-                    let next_frac %f64 sub frac10 digit_f;
-                    append_f64_fraction_digits_result next next_frac precision add i 1
+            Result::Err StreamWriterError::InvalidInput w
 
-//: ## append_f64_fixed_result
-//: `f64` を[固定/こてい][小数点/しょうすうてん]で[追記/ついき]する
-//:
-//: ### [注意/ちゅうい]
-//: - `NaN` / `inf` は[未対応/みたいおう]です。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/math/convert/float" as *
-//:| #import "core/result" as *
-//:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok append_f64_fixed_result w convert_s_i32_to_f64 1 2;
-//:| close next;
-//: ```
-pub fn append_f64_fixed_result %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
-    let mut x %f64 v;
-    let zero %f64 convert_s_i32_to_f64 0;
-    let is_neg %bool lt x zero;
-    let first %Result StreamWriter StreamWriterError:
-        if:
-            is_neg
-            then:
-                let nx %f64 neg x;
-                set x nx;
-                push_u8_result w 45
-            else:
-                Result::Ok w
-    match first:
-        Result::Err e:
-            Result::Err e
-        Result::Ok w0:
-            let int_part %i64 trunc_s_f64_to_i64 x;
-            let int_u %u64 streamio_i64_to_u64_bits int_part;
-            match append_u64_result w0 int_u:
-                Result::Err e:
-                    Result::Err e
-                Result::Ok w1:
-                    if:
-                        le precision 0
-                        then:
-                            Result::Ok w1
-                        else:
-                            match push_u8_result w1 46:
-                                Result::Err e:
-                                    Result::Err e
-                                Result::Ok w2:
-                                    let int_as_f64 %f64 convert_s_i64_to_f64 int_part;
-                                    let frac %f64 sub x int_as_f64;
-                                    append_f64_fraction_digits_result w2 frac precision 0
+//: ## fixed
+//: f32 を f64 に[拡張/かくちょう]し、[指定/してい]した[桁数/けたすう]で[追記/ついき]する。
+pub fn fixed %impure fn StreamWriter impure fn f32 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
+    fixed w (%f64 cast v) precision
 
-//: ## append_f64_fixed_impl
-//: `append_f64_fixed_result` の互換 facade
-pub fn append_f64_fixed_impl %impure fn StreamWriter impure fn f64 impure fn i32 StreamWriter \w\v\precision:
-    match append_f64_fixed_result w v precision:
-        Result::Ok next:
-            next
-        Result::Err e:
-            stream_writer_error_recover_or_empty e
+//: ## append
+//: f64 の[小数部/しょうすうぶ]を 6 [桁/けた]で[追記/ついき]する。
+pub fn append %impure fn StreamWriter impure fn f64 Result StreamWriter StreamWriterError \w\v:
+    fixed w v 6
 
-//: ## append_f64_result
-//: `f64` を[小数点以下/しょうすうてんいか] 6 [桁/けた]で[追記/ついき]する
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/math/convert/float" as *
-//:| #import "core/result" as *
-//:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let next %StreamWriter unwrap_ok append_f64_result w convert_s_i32_to_f64 1;
-//:| close next;
-//: ```
-pub fn append_f64_result %impure fn StreamWriter impure fn f64 Result StreamWriter StreamWriterError \w\v:
-    append_f64_fixed_result w v 6
-
-//: ## append_f64_impl
-//: `append_f64_result` の互換 facade
-pub fn append_f64_impl %impure fn StreamWriter impure fn f64 StreamWriter \w\v:
-    match append_f64_result w v:
-        Result::Ok next:
-            next
-        Result::Err e:
-            stream_writer_error_recover_or_empty e
-
-//: ## append_f32_fixed_result
-//: `f32` を[固定/こてい][小数点/しょうすうてん]で[追記/ついき]する
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/math/convert/float" as *
-//:| #import "core/result" as *
-//:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let v %f32 demote_f64_to_f32 convert_s_i32_to_f64 1;
-//:| let next %StreamWriter unwrap_ok append_f32_fixed_result w v 2;
-//:| close next;
-//: ```
-pub fn append_f32_fixed_result %impure fn StreamWriter impure fn f32 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
-    let v64 %f64 promote_f32_to_f64 v;
-    append_f64_fixed_result w v64 precision
-
-//: ## append_f32_fixed_impl
-//: `append_f32_fixed_result` の互換 facade
-pub fn append_f32_fixed_impl %impure fn StreamWriter impure fn f32 impure fn i32 StreamWriter \w\v\precision:
-    match append_f32_fixed_result w v precision:
-        Result::Ok next:
-            next
-        Result::Err e:
-            stream_writer_error_recover_or_empty e
-
-//: ## append_f32_result
-//: `f32` を[小数点以下/しょうすうてんいか] 6 [桁/けた]で[追記/ついき]する
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/math/convert/float" as *
-//:| #import "core/result" as *
-//:| #import "std/streamio/writer" as *
-//:| let w %StreamWriter unwrap_ok stream_writer_new StreamWriterTargetKind::Stdout;
-//:| let v %f32 demote_f64_to_f32 convert_s_i32_to_f64 1;
-//:| let next %StreamWriter unwrap_ok append_f32_result w v;
-//:| close next;
-//: ```
-pub fn append_f32_result %impure fn StreamWriter impure fn f32 Result StreamWriter StreamWriterError \w\v:
-    append_f32_fixed_result w v 6
-
-//: ## append_f32_impl
-//: `append_f32_result` の互換 facade
-pub fn append_f32_impl %impure fn StreamWriter impure fn f32 StreamWriter \w\v:
-    match append_f32_result w v:
-        Result::Ok next:
-            next
-        Result::Err e:
-            stream_writer_error_recover_or_empty e
+//: ## append
+//: f32 の[小数部/しょうすうぶ]を 6 [桁/けた]で[追記/ついき]する。
+pub fn append %impure fn StreamWriter impure fn f32 Result StreamWriter StreamWriterError \w\v:
+    fixed w v 6

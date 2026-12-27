@@ -449,7 +449,7 @@ fn selfhost_type_project_function %impure fn SelfhostTypeArena impure fn i32 imp
 
 //: [型/かた][式/しき]の[推論/すいろん][変数/へんすう]を[出現/しゅつげん][順/じゅん]に TypeArena へ[登録/とうろく]する。
 //: [同/おな]じ[番号/ばんごう]の[再/さい][出現/しゅつげん]は[同/おな]じ[変数/へんすう]を[指/さ]す。[欠番/けつばん]と[負/ふ]の[番号/ばんごう]を[拒否/きょひ]し、[失敗/しっぱい][時/じ]は arena を[解放/かいほう]する。
-fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTypeTree Result SelfhostTypeArena SelfhostTypeProjectError \arena\tree:
+fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTypeTree impure fn Option &Vec SelfhostTypeId Result SelfhostTypeArena SelfhostTypeProjectError \arena\tree\bindings:
     let n selfhost_resolved_type_tree_node_len tree
     let mut pos 0
     let mut count 0
@@ -479,7 +479,18 @@ fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTyp
                                             eq label.index count
                                             then:
                                                 set count add count 1
-                                                match selfhost_type_arena_add_fresh_inference_variable out:
+                                                let allocation match bindings:
+                                                    Option::None: selfhost_type_arena_add_fresh_inference_variable out
+                                                    Option::Some types:
+                                                        let resolved match v::get types label.index:
+                                                            Option::None: none
+                                                            Option::Some ty: selfhost_type_arena_get_record &out ty
+                                                        match resolved:
+                                                            Option::Some record: selfhost_type_arena_push_record out record
+                                                            Option::None:
+                                                                selfhost_type_arena_free out
+                                                                Result::Err StdErrorKind::InvalidOperation
+                                                match allocation:
                                                     Result::Ok allocation: Result::Ok selfhost_type_arena_alloc_into_arena allocation
                                                     Result::Err e: Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) label.span
                                             else: Result::Ok out
@@ -853,7 +864,7 @@ pub fn selfhost_type_project_root_into_arena %impure fn SelfhostTypeArena impure
     let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree root
     let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id root
     let base selfhost_type_arena_len &arena
-    match prepare_inference arena tree:
+    match prepare_inference arena tree none:
         Result::Err e: Result::Err e
         Result::Ok ready: selfhost_type_project_node ready base tree root_id
 
@@ -884,6 +895,16 @@ pub fn selfhost_type_project_root_with_constructors_into_arena %impure fn Selfho
     let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree root
     let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id root
     let base selfhost_type_arena_len &arena
-    match prepare_inference arena tree:
+    match prepare_inference arena tree none:
+        Result::Err e: Result::Err e
+        Result::Ok ready: selfhost_type_project_node_with_constructors ready source constructors base tree root_id
+
+//: 関数本体の型を投影する際に、型ラベルの出現順に確定した型を参照する。
+//: 各型は投影先のアリーナに属する。型ラベルの番号と表の位置が対応しない場合は投影を中止する。
+pub fn project_with_labels %impure fn SelfhostTypeArena impure fn &str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostResolvedTypeTreeRoot impure fn &Vec SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostTypeProjectError \arena\source\constructors\root\bindings:
+    let tree selfhost_resolved_type_tree_root_tree root
+    let root_id selfhost_resolved_type_tree_root_id root
+    let base selfhost_type_arena_len &arena
+    match prepare_inference arena tree (some bindings):
         Result::Err e: Result::Err e
         Result::Ok ready: selfhost_type_project_node_with_constructors ready source constructors base tree root_id

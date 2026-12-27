@@ -7,6 +7,30 @@
 //: ### [注意/ちゅうい]
 //: - この module は typed `alloc_region` / `RegionToken` based grow を[使/つか]い、raw address を free owner として[扱/あつか]いません。
 //: - grow と slot initialization は backing storage を変更するため、Copy/Drop payload のどちらでも `impure fn` として表します。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 1
+//:         |> push 7 |> unwrap_ok
+//:         |> push 9 |> unwrap_ok
+//:     assert_eq 2 len &v
+//:     assert ge (cap &v) 2
+//:     assert_eq 7 unwrap get &v 0
+//:     let x unwrap get &v 1
+//:     free v
+//:     x
+//: ```
 
 #indent 4
 
@@ -22,20 +46,20 @@
 #import "core/field" as *
 
 //: ## vec_push_slot_store_initialized
-//: `item` を未初期化の位置に格納し、Resource IR に初期化の完了を記録する。
+//: `element` を未初期化の位置に格納し、Resource IR に初期化の完了を記録する。
 //: 呼び出し元は `VecStorageInvariant` と拡張後の容量に基づき、`byte_off` が示す範囲とアラインメントを確認する。
-fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\item:
+fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\element:
     let data %MemPtr .T region_ptr storage
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    store raw item
+    store raw element
     #intrinsic "collection_slot_initialize_empty" <.T> (storage, byte_off)
 
 //: ## push
 //: [末尾/まつび]に[要素/ようそ]を[追加/ついか]する
 //:
 //: ### [目的/もくてき]
-//: - `item` を[末尾/まつび]へ[追加/ついか]し、[必要/ひつよう]なら[再確保/さいかくほ]した `Vec .T` を[返/かえ]します。
+//: - `element` を[末尾/まつび]へ[追加/ついか]し、[必要/ひつよう]なら[再確保/さいかくほ]した `Vec .T` を[返/かえ]します。
 //:
 //: ### [実装/じっそう]
 //: - `len` / `cap` は `&v.buffer` から Copy field として[読/よ]み、`storage` owner は `OwnedBuffer` から[取/と]り[出/だ]して[戻/もど]り[値/ち]または grow cleanup へ[移動/いどう]します。
@@ -43,10 +67,10 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //: - [空/から][容量/ようりょう] 0 の `Vec` に対しては 1 [要素分/ようそぶん]から[開始/かいし]します。
 //:
 //: ### [注意/ちゅうい]
-//: - [返/かえ]り[値/あたい]は `Result (Vec .T) (VecPushError .T)` です。`Err` の[場合/ばあい]も `Vec` owner と[挿入/そうにゅう]されなかった `item` owner が `VecPushError.rejected` に[戻/もど]るため、caller が cleanup、再試行、item recovery を[選/えら]べます。
+//: - [返/かえ]り[値/あたい]は `Result (Vec .T) (VecPushError .T)` です。`Err` の[場合/ばあい]も `Vec` owner と[挿入/そうにゅう]されなかった `element` owner が `VecPushError.rejected` に[戻/もど]るため、caller が cleanup、再試行、element recovery を[選/えら]べます。
 //: - [再確保/さいかくほ]が[起/お]きると[内部/ないぶ]バッファ[番地/ばんち]は[変/か]わります。
 //: - `push` は `.T: Copy` と `.T: Drop` の overload を[持/も]ちます。いずれも payload 非依存の `VecStorageInvariant` と private slot initialize helper に[接続/せつぞく]し、Copy raw-access proof へ[依存/いぞん]しません。
-//: - [容量/ようりょう][拡張/かくちょう]に[失敗/しっぱい]した[場合/ばあい]、旧 buffer と `item` は[解放/かいほう]せず `VecPushError.rejected` に[戻/もど]します。`push` の API 型が owner の[行方/ゆくえ]を[表/あらわ]すため、実装 discipline に[依存/いぞん]しません。
+//: - [容量/ようりょう][拡張/かくちょう]に[失敗/しっぱい]した[場合/ばあい]、旧 buffer と `element` は[解放/かいほう]せず `VecPushError.rejected` に[戻/もど]します。`push` の API 型が owner の[行方/ゆくえ]を[表/あらわ]すため、実装 discipline に[依存/いぞん]しません。
 //:
 //: ### [計算量/けいさんりょう]
 //: - [償却/しょうきゃく] O(1)
@@ -127,6 +151,42 @@ pub fn error_kind <.T> %fn &VecPushError .T StdErrorKind \e:
 
 //: ## into_rejected
 //: 追加に失敗した `Vec` と未格納の要素の所有権をまとめて返す。原因が必要な場合は事前に `error_kind &e` を呼び出す。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn recover_growth %impure fn Vec i32 impure fn i32 i32 \original\unused:
+//:     assert_eq 1 len &original
+//:     assert_eq 1 cap &original
+//:     assert_eq 2 unwrap get &original 0
+//:     assert_eq 7 unused
+//:     free original
+//:     unused |> add 2
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 1
+//:         |> push 2 |> unwrap_ok
+//:     match push v 7:
+//:         Result::Ok out:
+//:             assert_eq 2 len &out
+//:             let last unwrap get &out 1
+//:             free out
+//:             last
+//:         Result::Err e:
+//:             let failed match error_kind &e:
+//:                 StdErrorKind::OutOfMemory: true
+//:                 _: false
+//:             assert failed
+//:             into_rejected e |> with_rejected @recover_growth
+//: ```
 pub fn into_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
     field::get e "rejected"
 
@@ -150,8 +210,8 @@ pub fn into_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
 //:     Drop::drop &rejected
 //:     free returned
 //:     1
-//: fn push_or_recover %impure fn Vec DropPayload impure fn DropPayload i32 \items\item:
-//:     match push items item:
+//: fn push_or_recover %impure fn Vec DropPayload impure fn DropPayload i32 \items\element:
+//:     match push items element:
 //:         Result::Ok out:
 //:             free out
 //:             0
@@ -164,12 +224,35 @@ pub fn into_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
 //: ```
 pub fn with_rejected <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
     let vec %Vec .T field::get rejected "vec"
-    let item %.T field::get rejected "item"
-    callback vec item
+    let element %.T field::get rejected "item"
+    callback vec element
 
 //: ## into_owner
 //: 追加前の `Vec` を返す。未格納の要素を破棄できる `Copy` 型に限定する。
 //: 未格納の要素も必要な場合は `into_rejected` と `with_rejected` を用いる。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.trait_bound.unsatisfied
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn recover %fn VecPushError Item Vec Item \e:
+//:     into_owner e
+//: fn main %impure fn void i32 \void:
+//:     0
+//: ```
 pub fn into_owner <.T: Copy> %fn VecPushError .T Vec .T \e:
     let rejected %VecPushRejected .T into_rejected e
     field::get rejected "vec"
@@ -268,9 +351,34 @@ fn vec_realloc_region_or_keep <.T> %impure fn RegionToken .T impure fn i32 Resul
 //: ## vec_push_storage_checked
 //: `Copy` 型と `Drop` 型に共通する `push` の実装である。
 //: 長さと格納領域の整合性を検査し、要素数を 1 増やした結果が正であることを確認する。
-//: 必要に応じて領域を拡張し、拡張前の長さから求めた位置に `item` を格納する。
-//: 失敗時は元の `Vec` と `item` の所有権を `VecPushRejected` に格納して返す。
-fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
+//: 必要に応じて領域を拡張し、拡張前の長さから求めた位置に `element` を格納する。
+//: 失敗時は元の `Vec` と `element` の所有権を `VecPushRejected` に格納して返す。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 0
+//:     assert_eq 0 cap &v
+//:     let grown unwrap_ok push v 41
+//:     let next unwrap_ok push grown 42
+//:     assert_eq 2 len &next
+//:     assert ge (cap &next) 2
+//:     assert_eq 41 unwrap get &next 0
+//:     let last unwrap get &next 1
+//:     free next
+//:     last
+//: ```
+fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\element:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_len %i32 *field::get_ref v_buffer_ref "len"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
@@ -280,13 +388,13 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::InvalidOperation
+            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
             let next_len %i32 add v_len 1
             if:
                 le next_len 0
                 then:
-                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) StdErrorKind::CapacityExceeded
+                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) StdErrorKind::CapacityExceeded
                 else:
                     let byte_off %i32 mul v_len size_of %.T
                     if:
@@ -294,7 +402,7 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
                         then:
                             match next_capacity v_cap size_of %.T:
                                 Result::Err grow_error:
-                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) item) grow_error
+                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) grow_error
                                 Result::Ok grown_cap:
                                     match v_storage:
                                         VecStorage::Empty:
@@ -303,35 +411,35 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
                                                 then:
                                                     match %Result RegionToken .T str alloc_region grown_cap:
                                                         Result::Ok grown_region:
-                                                            vec_push_slot_store_initialized &grown_region byte_off item
+                                                            vec_push_slot_store_initialized &grown_region byte_off element
                                                             Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
                                                         Result::Err _e:
-                                                            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::OutOfMemory
+                                                            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::OutOfMemory
                                                 else:
-                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
+                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::InvalidOperation
                                         VecStorage::Owned v_region:
                                             match vec_realloc_region_or_keep v_region grown_cap:
                                                 Result::Ok grown_region:
-                                                    vec_push_slot_store_initialized &grown_region byte_off item
+                                                    vec_push_slot_store_initialized &grown_region byte_off element
                                                     Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
                                                 Result::Err e:
                                                     let error %StdErrorKind vec_realloc_region_error_kind &e
                                                     let old_region %RegionToken .T field::get e "region"
-                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap (VecStorage::Owned old_region))) item) error
+                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap (VecStorage::Owned old_region))) element) error
                         else:
                             match v_storage:
                                 VecStorage::Empty:
-                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) item) StdErrorKind::InvalidOperation
+                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::InvalidOperation
                                 VecStorage::Owned v_region:
-                                    vec_push_slot_store_initialized &v_region byte_off item
+                                    vec_push_slot_store_initialized &v_region byte_off element
                                     Result::Ok Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))
 
 //: ## push
 //: Copy payload を `Vec` の末尾へ追加する
 //:
 //: ### [契約/けいやく]
-//: - `item` を `v` の末尾 slot へ追加し、成功時は `Result::Ok next_vec` を返します。
-//: - 失敗時は `Result::Err VecPushError` を返し、消費した `Vec` owner と rejected `item` は `VecPushRejected .T` として同じ error payload に残します。
+//: - `element` を `v` の末尾 slot へ追加し、成功時は `Result::Ok next_vec` を返します。
+//: - 失敗時は `Result::Err VecPushError` を返し、消費した `Vec` owner と rejected `element` は `VecPushRejected .T` として同じ error payload に残します。
 //: - capacity が不足するときは allocator payload 上限を確認してから grow し、旧 storage owner を raw address ではなく typed `RegionToken .T` として移動します。
 //: - `.T: Copy` overload は Copy payload を扱いますが、public 本体は raw pointer 操作を開かず、payload 非依存の `VecStorageInvariant` と private slot initialization helper に委譲します。
 //:
@@ -367,15 +475,15 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
-    vec_push_storage_checked v item
+pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\element:
+    vec_push_storage_checked v element
 
 //: ## push
 //: Drop payload を `Vec` の末尾へ owner として追加する
 //:
 //: ### [契約/けいやく]
-//: - `.T: Drop` payload を Copy せず、`item` owner を末尾 slot へ移動します。
-//: - 成功時は更新後 `Vec` owner を `Result::Ok` で返し、失敗時は `VecPushError.rejected` に入力 `Vec` owner と rejected `item` owner を同時に返します。
+//: - `.T: Drop` payload を Copy せず、`element` owner を末尾 slot へ移動します。
+//: - 成功時は更新後 `Vec` owner を `Result::Ok` で返し、失敗時は `VecPushError.rejected` に入力 `Vec` owner と rejected `element` owner を同時に返します。
 //: - caller は `into_rejected` と `with_rejected` により、cleanup、再試行、診断変換を owner loss なしで実装できます。
 //: - raw store と slot initialization marker は private helper に閉じ、public overload は `VecStorageInvariant` による metadata / storage proof を前提にします。
 //:
@@ -409,5 +517,5 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn push <.T: Drop> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\item:
-    vec_push_storage_checked v item
+pub fn push <.T: Drop> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \v\element:
+    vec_push_storage_checked v element

@@ -1,9 +1,31 @@
-//: # btreemap/api
-//: `BTreeMap` public 操作の facade
+//: `BTreeMap` の[構築/こうちく]、[検索/けんさく]、[更新/こうしん]、[解放/かいほう]を[提供/ていきょう]する。
+//: `insert` は[成功/せいこう]した[場合/ばあい]に[更新/こうしん][後/ご]のマップを[返/かえ]す。[失敗/しっぱい]した[場合/ばあい]は `into_owner` で[元/もと]のマップを[回収/かいしゅう]できる。
 //:
-//: ### [目的/もくてき]
-//: - `new` / `insert` / `get` / `contains` / `remove` / `len` / `clear` / `free` の public path を維持します。
-//: - 構築、借用 observer、挿入、削除、cleanup を submodule に分け、API file に実装本体を戻さない構成にします。
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreemap" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeMap i32 i32:
+//:         unwrap_ok new
+//:         |> insert 5 50 |> unwrap_ok
+//:         |> insert 2 20 |> unwrap_ok
+//:         |> insert 8 80 |> unwrap_ok
+//:         |> remove 5
+//:     assert not contains &items 5
+//:     assert contains &items 2
+//:     assert contains &items 8
+//:     let count len &items
+//:     free items
+//:     count
+//: ```
 
 #indent 4
 #import "core/field" as *

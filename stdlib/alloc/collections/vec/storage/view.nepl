@@ -1,8 +1,26 @@
 //: # vec/storage/view
-//: `Vec` empty storage constructor helper
+//: [領域/りょういき]を[確保/かくほ]せずに[要素数/ようそすう]と[容量/ようりょう]が 0 の `Vec` を[生成/せいせい]する。[最初/さいしょ]の `push` で[格納/かくのう][領域/りょういき]を[確保/かくほ]する。
 //:
-//: ### [目的/もくてき]
-//: - allocation を[持/も]たない empty storage の構築を[所有/しょゆう]します。
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec i32 vec_empty
+//:     assert_eq 0 cap &empty
+//:     let v unwrap_ok push empty 7
+//:     assert gt (cap &v) 0
+//:     let x unwrap get &v 0
+//:     free v
+//:     x
+//: ```
 
 #indent 4
 

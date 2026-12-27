@@ -1,9 +1,29 @@
-//: # btreeset/api/cleanup
-//: `BTreeSet` owner の cleanup API
+//: 集合が[所有/しょゆう]する[配列/はいれつ]を[解放/かいほう]する。
+//: [個別/こべつ]に[構築/こうちく]した集合は[独立/どくりつ]した[領域/りょういき]を[所有/しょゆう]する。
 //:
-//: ### [目的/もくてき]
-//: - set owner から internal storage owner を取り出し、storage helper で閉じます。
-//: - cleanup を observer / mutation から分離します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreeset" as *
+//: fn main %impure fn void i32 \void:
+//:     let first %BTreeSet i32:
+//:         unwrap_ok new
+//:         |> insert 2 |> unwrap_ok
+//:     let second %BTreeSet i32:
+//:         unwrap_ok new
+//:         |> insert 8 |> unwrap_ok
+//:     free first
+//:     let kept contains &second 8
+//:     free second
+//:     if kept 1 0
+//: ```
 
 #indent 4
 
@@ -13,20 +33,21 @@
 #import "../storage" as *
 #import "core/field" as *
 
-//: ## free
-//: Copy-only [内部/ないぶ] storage を[解放/かいほう]する
+//: `free` は集合の[所有権/しょゆうけん]を[受/う]け[取/と]り、[配列/はいれつ]を[解放/かいほう]する。
+//: [解放/かいほう]した集合への[参照/さんしょう]は[型検査/かたけんさ]で[拒否/きょひ]される。
 //:
-//: neplg2:test
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreeset" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let s %BTreeSet i32 unwrap_ok new;
-//:     free s;
-//:     0
+//:     let items %BTreeSet i32 unwrap_ok new
+//:     free items
+//:     len &items
 //: ```
 pub fn free <.T: Copy> %impure fn BTreeSet .T unit \set0:
     let storage %BTreeSetStorage .T field::get set0 "storage"

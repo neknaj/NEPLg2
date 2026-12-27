@@ -71,7 +71,7 @@ pub fn buffer_present_diff %impure fn i32 unit \b:
                         else:
                             let lc %i32 len c;
                             let lp %i32 len p;
-                            let minlen %i32 if lt lc lp lc lp;
+                            let minlen %i32 min lc lp;
                             let mut d %i32 0;
                             let mut found %bool false;
                             while and lt d minlen not found:

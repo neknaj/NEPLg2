@@ -146,21 +146,30 @@ function writerOperation(source, signature) {
     return matches[0];
 }
 
-const closeResult = writerOperation(writerCode, /^(?:pub\s+)?fn\s+close_result\s+<\(StreamWriter\)\*>Result<unit,StreamWriterError>>/);
-const release = closeResult.match(/match\s+drain_result\s+w:[\s\S]*Result::Ok\s+flushed:\s+(\w+)\s+flushed/);
-assert.ok(release, 'close_result must release a writer only after a successful drain');
-const stateCleanup = writerOperation(writerStateCode, new RegExp(`^(?:pub\\s+)?fn\\s+${release[1]}\\s+<\\(StreamWriter\\)\\*>unit>`));
-assert.match(stateCleanup, /\bbyte_builder_free\b/, 'discarding a writer must free its builder');
+const close = writerOperation(writerCode, /^pub\s+fn\s+close\s+<\(StreamWriter\)\*>Result<unit,StreamWriterError>>/);
+assert.match(close, /match\s+flush\s+w:\s+Result::Ok\s+flushed:\s+discard\s+flushed\s+Result::Ok\s+unit\s+Result::Err\s+e:\s+Result::Err\s+e/,
+    'close must release a writer only after a successful flush and return the original error');
+const stateCleanup = writerOperation(writerStateCode, /^pub\s+fn\s+discard\s+<\(StreamWriter\)\*>unit>/);
+assert.match(stateCleanup, /\binto_buffer\s+\|>\s+byte_builder_free\b/, 'discarding a writer must free its builder');
 assert.match(
-    writerOperation(writerCode, /^(?:pub\s+)?fn\s+close\s+<\(StreamWriter\)\*>unit>/),
-    /match\s+close_result\s+w:/,
-    'closing a writer must delegate to close_result',
+    writerOperation(writerStateCode, /^pub\s+fn\s+discard\s+<\(StreamWriterError\)\*>unit>/),
+    /match\s+recover\s+e:\s+Option::Some\s+w:\s+discard\s+w\s+Option::None:\s+unit/,
+    'discard must free exactly the recovered writer, when present',
 );
-assert.doesNotMatch(
-    writerStateCode,
-    /\bfn\s+close\s+<\(StreamWriter\)\*>unit>/,
-    `${writerStateRelPath} must not expose the public common-name close overload`,
-);
+assert.doesNotMatch(writerStateCode, /\bfn\s+close\b/, 'only the public writer module may close a writer');
+assert.doesNotMatch(writerStateCode, /byte_builder_empty|recover_or_empty/, 'recovery must not create a fresh target');
+for (const operation of ['write', 'flush', 'close']) {
+    const result = operation === 'close' ? 'unit' : 'StreamWriter';
+    const input = operation === 'write' ? ',\\.T' : '';
+    const forward = writerOperation(writerCode, new RegExp(
+        `^pub\\s+fn\\s+${operation}\\s+(?:<\\.T: StreamWritable&Copy>\\s+)?<\\(Result<StreamWriter,StreamWriterError>${input}\\)\\*>Result<${result},StreamWriterError>>`,
+    ));
+    assert.match(forward, /match\s+previous:\s+Result::Ok\s+w:[\s\S]*Result::Err\s+e:\s+Result::Err\s+e/,
+        `${operation} must preserve an earlier failure without another write`);
+}
+const pendingBytes = writerOperation(writerCode, /^pub\s+fn\s+write\s+<\(Result<StreamWriter,StreamWriterError>,ByteBuf\)\*>Result<StreamWriter,StreamWriterError>>/);
+assert.match(pendingBytes, /Result::Ok\s+w:\s+buffer_ops::append\s+w\s+bytes\s+Result::Err\s+e:\s+io_bytebuf_free\s+bytes\s+Result::Err\s+e/,
+    'an already evaluated input buffer must be released on an earlier failure');
 assert.match(
     writerAppendCode,
     /pub\s+#import\s+"std\/streamio\/writer\/append\/text"\s+as\s+(?:\*|@merge)/,
@@ -240,30 +249,34 @@ assert.match(
     'scanner_from_bytes must keep the ByteBuf owner in StreamScanner and allocate only cursor storage separately',
 );
 
-const pushByte = writerOperation(writerStateCode, /^(?:pub\s+)?fn\s+push_u8_result\s+<\(StreamWriter,i32\)\*>Result<StreamWriter,StreamWriterError>>/);
+const pushByte = writerOperation(writerStateCode, /^pub\s+fn\s+push_byte\s+<\(StreamWriter,i32\)\*>Result<StreamWriter,StreamWriterError>>/);
 assert.match(
     pushByte,
-    /reserve_result\s+w\s+1[\s\S]*match\s+byte_builder_push_u8\s+builder\s+b:[\s\S]*Result::Ok\s+next_builder:\s+Result::Ok\s+\w+\s+next_builder\s+\w+\s+Result::Err\s+e:[\s\S]*byte_builder_error_builder\s+e[\s\S]*stream_writer_error_with_writer\s+failed\s+StreamWriterErrorKind::AppendFailed/,
-    'push_u8_result must reserve one byte, advance the builder, and return the writer on failure',
+    /match\s+byte_builder_push_u8\s+builder\s+b:[\s\S]*Result::Ok\s+next_builder:\s+Result::Ok\s+from_buffer\s+next_builder\s+destination\s+Result::Err\s+e:[\s\S]*byte_builder_error_builder\s+e[\s\S]*StreamWriterError::AppendFailed\s+failed/,
+    'byte append must keep the destination and recover the builder on failure',
 );
+const builderAppend = legacyTypeSyntaxView(fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/io/bytebuilder/append.nepl'), 'utf8'));
 assert.match(
-    writerOperation(writerStateCode, /^(?:pub\s+)?fn\s+push_u8_impl\s+<\(StreamWriter,i32\)\*>StreamWriter>/),
-    /match\s+push_u8_result\s+w\s+b:/,
-    'byte append must delegate to the checked operation',
+    writerOperation(builderAppend, /^pub\s+fn\s+byte_builder_push_u8\b/),
+    /match\s+byte_builder_reserve\s+builder\s+1:[\s\S]*Result::Ok\s+reserved:[\s\S]*store_u8/,
+    'the byte builder must reserve space before storing a byte',
 );
 for (const [source, input, transfer] of [
     [writerAppendTextCode, 'str', /match\s+byte_builder_push_str\s+builder\s+s:[\s\S]*Result::Err\s+e:[\s\S]*byte_builder_error_builder\s+e/],
     [writerAppendByteBufCode, 'ByteBuf', /match\s+byte_builder_push_bytebuf\s+builder\s+bytes:[\s\S]*Result::Err\s+e:[\s\S]*get\s+e\s+"builder"[\s\S]*get\s+e\s+"bytes"[\s\S]*io_bytebuf_free\s+returned_bytes/],
 ]) {
-    const checked = writerOperation(source, new RegExp(`^(?:pub\\s+)?fn\\s+\\w+\\s+<\\(StreamWriter,${input}\\)\\*>Result<StreamWriter,StreamWriterError>>[^\\n]*\\n[\\s\\S]*?\\bmatch\\s+byte_builder_push_`));
+    const checked = writerOperation(source, new RegExp(`^pub\\s+fn\\s+append\\s+<\\(StreamWriter,${input}\\)\\*>Result<StreamWriter,StreamWriterError>>`));
     assert.match(checked, transfer, `append must transfer ${input} and recover rejected input`);
-    assert.match(checked, /stream_writer_error_with_writer\s+failed\s+StreamWriterErrorKind::AppendFailed/, 'append failure must preserve the writer');
-    const checkedName = checked.match(/\bfn\s+(\w+)/)[1];
-    const wrapper = writerOperation(source, new RegExp(`^(?:pub\\s+)?fn\\s+\\w+\\s+<\\(StreamWriter,${input}\\)\\*>StreamWriter>[^\\n]*\\n\\s*match\\s+${checkedName}\\s+w\\s+\\w+:`));
-    assert.match(wrapper, /Result::Ok\s+\w+:[\s\S]*Result::Err\s+\w+:/, `${input} append must handle both results`);
+    assert.match(checked, /from_buffer\s+returned\s+destination\s+Result::Err\s+StreamWriterError::AppendFailed\s+failed/,
+        'append failure must preserve the writer and its original destination');
 }
 
-assert.doesNotMatch(code, /store_u8\s+mem_ptr_add\s+buf\s+off/, 'numeric writer helpers must not bypass push_u8_impl with direct buffer stores');
-assert.match(code, /fn\s+append_u64_digits_result\s+<\(StreamWriter,i64\)\*>Result<StreamWriter,StreamWriterError>>[\s\S]*push_u8_result/, 'numeric writer helpers must funnel digits through push_u8_result');
+assert.doesNotMatch(code, /store_u8\s+mem_ptr_add\s+buf\s+off/, 'numeric writers must use the checked byte builder');
+for (const type of ['i32', 'i64']) {
+    const digits = writerOperation(writerAppendIntegerCode, new RegExp(`^fn\\s+digits\\s+<\\(StreamWriter,${type}\\)\\*>Result<StreamWriter,StreamWriterError>>`));
+    assert.match(digits, /match\s+digits\s+w\s+div_u[\s\S]*Result::Err\s+e:\s+Result::Err\s+e[\s\S]*push_byte/,
+        'integer formatting must propagate errors and use checked byte appends');
+}
+assert.match(writerOperation(writerAppendFloatCode, /^fn\s+fraction\b/), /push_byte/, 'fractional digits must use checked byte appends');
 
 console.log('stdlib streamio unsafe unwrap regression passed');

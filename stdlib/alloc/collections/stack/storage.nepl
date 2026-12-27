@@ -22,9 +22,25 @@
 #import "alloc/collections/vec/storage/fill" as vec_fill
 #import "core/field" as *
 
-//: stack_normalize_capacity: 1 [以上/いじょう]の capacity に[正規化/せいきか]する
+//: `stack_normalize_capacity cap` は初期容量を 1 以上に正規化する。
+//: `max cap 1` を返す。領域の確保は行わない。時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/test" as *
+//:| #import "alloc/collections/stack/storage" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq 1 stack_normalize_capacity -2147483648
+//:     assert_eq 1 stack_normalize_capacity 0
+//:     assert_eq 8 stack_normalize_capacity 8
+//:     0
+//: ```
 pub fn stack_normalize_capacity %fn i32 i32 \cap:
-    if lt cap 1 1 cap
+    max cap 1
 
 //: stack_item_at: slot の `Option .T` を[読/よ]み[出/だ]す
 pub fn stack_item_at <.T: Copy> %fn &Vec Option .T fn i32 Option .T \items\idx:

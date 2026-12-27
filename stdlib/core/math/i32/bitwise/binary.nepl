@@ -1,11 +1,5 @@
-//: # math/i32/bitwise/binary
-//: i32 の AND / OR / XOR を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - i32 の binary bitwise 演算を shift / count 系から分けて管理します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力は i32 のビット列として扱い、符号は区別しません。
+//: # `i32` のビット演算
+//: `and`、`or`、`xor` は 32 ビットの各位置で独立に論理演算を行う。符号ビットも他のビットと同じ規則に従う。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -21,19 +15,18 @@
 
 #indent 4
 
-//: and: i32 のビット AND
+//: `and` は 2 つの `i32` を比較し、両方の入力で 1 のビットだけを残す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 と i32 の各ビットに対して AND を取り、両方が 1 のビットだけを残します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.and`、llvm は `and i32` を使って同じ結果を返します。
-//:
-//: [注意/ちゅうい]:
-//: - ビット演算なので符号は区別しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 51
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/binary" as *
+//: fn main %fn void i32 \void:
+//:     and 0xF3 0x3F
+//: ```
 pub fn and %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -48,19 +41,18 @@ pub fn and %fn i32 fn i32 i32 \a\b:
             ret i32 %0
         }
 
-//: or: i32 のビット OR
+//: `or` は 2 つの `i32` を比較し、少なくとも一方の入力で 1 のビットを残す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 と i32 の各ビットに対して OR を取り、どちらかが 1 のビットを立てます。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.or`、llvm は `or i32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - ビット演算なので符号は区別しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 243
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/binary" as *
+//: fn main %fn void i32 \void:
+//:     or 0xF0 0x33
+//: ```
 pub fn or %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -75,19 +67,18 @@ pub fn or %fn i32 fn i32 i32 \a\b:
             ret i32 %0
         }
 
-//: xor: i32 のビット XOR
+//: `xor` は 2 つの `i32` を比較し、ビットが異なる位置に 1 を設定する。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 と i32 の各ビットに対して XOR を取り、異なるビットだけを 1 にします。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.xor`、llvm は `xor i32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - ビット演算なので符号は区別しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 204
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/binary" as *
+//: fn main %fn void i32 \void:
+//:     xor 0xF3 0x3F
+//: ```
 pub fn xor %fn i32 fn i32 i32 \a\b:
     #if[target=wasm]
     #wasm:

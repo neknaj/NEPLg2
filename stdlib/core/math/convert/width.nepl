@@ -1,11 +1,5 @@
-//: # math/convert/width
-//: 整数幅の拡張と切り詰めを提供する core math conversion submodule
-//:
-//: [目的/もくてき]:
-//: - i32/i64 間の符号拡張・ゼロ拡張・切り詰めを低水準命令単位で提供します。
-//:
-//: [注意/ちゅうい]:
-//: - `wrap_i64_to_i32` は上位 32 bit を破棄します。範囲検査ではありません。
+//: [整数/せいすう]の[符号/ふごう][拡張/かくちょう]、ゼロ[拡張/かくちょう]、[切/き]り[詰/つ]めを[扱/あつか]う。
+//: `extend_s` と `extend_u` は[同/おな]じ `i32` の[引数/ひきすう]に[対/たい]して[上位/じょうい]ビットの[値/あたい]を[変/か]える。`wrap` は[上位/じょうい] 32 ビットを[破棄/はき]する。
 //:
 //: neplg2:test
 //: ret: 7
@@ -14,24 +8,12 @@
 //:| #target core
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     wrap_i64_to_i32 extend_s_i32_to_i64 7
+//:     wrap extend_s 7
 //: ```
 
 #indent 4
-//: extend8_s_i32: i8 相当値の符号拡張
-//:
-//: [目的/もくてき]:
-//: - i32 下位 8 bit を符号付き値として i32 へ拡張します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.extend8_s` を使います。
-//: - llvm は `shl 24` 後に `ashr 24` で符号拡張します。
-//:
-//: [注意/ちゅうい]:
-//: - 上位 24 bit は入力の符号に応じて埋められます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `extend8_s` は[下位/かい] 8 ビットを[符号/ふごう][付/つ]き[整数/せいすう]と[解釈/かいしゃく]する。[下位/かい]から 8 [番目/ばんめ]のビットを[上位/じょうい] 24 ビットに[複製/ふくせい]する。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ret: -128
@@ -41,36 +23,24 @@
 //:| #indent 4
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     extend8_s_i32 384
+//:     extend8_s 384
 //: ```
-pub fn extend8_s_i32 %fn i32 i32 \a:
+pub fn extend8_s %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.extend8_s
     #if[target=llvm]
     #llvmir:
-        define i32 @extend8_s_i32(i32 %a) {
+        define i32 @extend8_s(i32 %a) {
         entry:
             %shl = shl i32 %a, 24
             %0 = ashr i32 %shl, 24
             ret i32 %0
         }
 
-//: extend16_s_i32: i16 相当値の符号拡張
-//:
-//: [目的/もくてき]:
-//: - i32 下位 16 bit を符号付き値として i32 へ拡張します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.extend16_s` を使います。
-//: - llvm は `shl 16` 後に `ashr 16` で符号拡張します。
-//:
-//: [注意/ちゅうい]:
-//: - 上位 16 bit は入力の符号に応じて埋められます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `extend16_s` は[下位/かい] 16 ビットを[符号/ふごう][付/つ]き[整数/せいすう]と[解釈/かいしゃく]する。[下位/かい]から 16 [番目/ばんめ]のビットを[上位/じょうい] 16 ビットに[複製/ふくせい]する。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ret: -32768
@@ -80,35 +50,24 @@ pub fn extend8_s_i32 %fn i32 i32 \a:
 //:| #indent 4
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     extend16_s_i32 98304
+//:     extend16_s 98304
 //: ```
-pub fn extend16_s_i32 %fn i32 i32 \a:
+pub fn extend16_s %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.extend16_s
     #if[target=llvm]
     #llvmir:
-        define i32 @extend16_s_i32(i32 %a) {
+        define i32 @extend16_s(i32 %a) {
         entry:
             %shl = shl i32 %a, 16
             %0 = ashr i32 %shl, 16
             ret i32 %0
         }
 
-//: extend_s_i32_to_i64: i32 を符号拡張して i64 へ変換する
-//:
-//: [目的/もくてき]:
-//: - i32 の符号を保ったまま i64 に拡張します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.extend_i32_s`、llvm は `sext i32 to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 負値は上位ビットが 1 で埋められます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `extend_s` は`i32` の[符号/ふごう]ビットを[上位/じょうい] 32 ビットに[複製/ふくせい]し、[同/おな]じ[値/あたい]の `i64` を[返/かえ]す。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ret: -1
@@ -121,37 +80,26 @@ pub fn extend16_s_i32 %fn i32 i32 \a:
 //:| #import "core/cast" as *
 //:| #import "core/test" as *
 //: fn main %fn void i32 \void:
-//:     let v extend_s_i32_to_i64 -1
-//:     assert lt v (extend_s_i32_to_i64 0)
-//:     assert eq (extend_s_i32_to_i64 123) (%i64 cast 123)
-//:     wrap_i64_to_i32 (shr_u v (extend_s_i32_to_i64 32))
+//:     let v extend_s -1
+//:     assert lt v (extend_s 0)
+//:     assert eq (extend_s 123) (%i64 cast 123)
+//:     wrap (shr_u v (extend_s 32))
 //: ```
-pub fn extend_s_i32_to_i64 %fn i32 i64 \a:
+pub fn extend_s %fn i32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.extend_i32_s
     #if[target=llvm]
     #llvmir:
-        define i64 @extend_s_i32_to_i64(i32 %a) {
+        define i64 @extend_s(i32 %a) {
         entry:
             %0 = sext i32 %a to i64
             ret i64 %0
         }
 
-//: extend_u_i32_to_i64: i32 をゼロ拡張して i64 へ変換する
-//:
-//: [目的/もくてき]:
-//: - i32 を符号なし値として i64 に拡張します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i64.extend_i32_u`、llvm は `zext i32 to i64` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 32-bit 上位は必ず 0 になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `extend_u` は`i32` の[上位/じょうい]に 0 を 32 ビット[補/おぎな]い、`i64` を[返/かえ]す。`-1` の[場合/ばあい]は 4294967295 になる。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ret: 0
@@ -164,37 +112,26 @@ pub fn extend_s_i32_to_i64 %fn i32 i64 \a:
 //:| #import "core/cast" as *
 //:| #import "core/test" as *
 //: fn main %fn void i32 \void:
-//:     let v extend_u_i32_to_i64 -1
-//:     assert gt_u v (extend_s_i32_to_i64 0)
-//:     assert eq (extend_u_i32_to_i64 1) (%i64 cast 1)
-//:     wrap_i64_to_i32 (shr_u v (extend_s_i32_to_i64 32))
+//:     let v extend_u -1
+//:     assert gt_u v (extend_s 0)
+//:     assert eq (extend_u 1) (%i64 cast 1)
+//:     wrap (shr_u v (extend_s 32))
 //: ```
-pub fn extend_u_i32_to_i64 %fn i32 i64 \a:
+pub fn extend_u %fn i32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.extend_i32_u
     #if[target=llvm]
     #llvmir:
-        define i64 @extend_u_i32_to_i64(i32 %a) {
+        define i64 @extend_u(i32 %a) {
         entry:
             %0 = zext i32 %a to i64
             ret i64 %0
         }
 
-//: wrap_i64_to_i32: i64 を i32 へ切り詰める
-//:
-//: [目的/もくてき]:
-//: - i64 の下位 32 bit を取り出して i32 として返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.wrap_i64`、llvm は `trunc i64 to i32` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 上位 32 bit は破棄されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `wrap` は`i64` の[下位/かい] 32 ビットを `i32` として[返/かえ]す。[値/あたい]が `i32` の[範囲/はんい]に[収/おさ]まるかどうかは[検査/けんさ]しない。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ret: 7
@@ -205,17 +142,17 @@ pub fn extend_u_i32_to_i64 %fn i32 i64 \a:
 //:| #import "core/math/convert/width" as *
 //:| #import "core/math/i64" as *
 //: fn main %fn void i32 \void:
-//:     let high shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 32)
-//:     wrap_i64_to_i32 (add high (extend_s_i32_to_i64 7))
+//:     let high shl (extend_s 1) (extend_s 32)
+//:     wrap (add high (extend_s 7))
 //: ```
-pub fn wrap_i64_to_i32 %fn i64 i32 \a:
+pub fn wrap %fn i64 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.wrap_i64
     #if[target=llvm]
     #llvmir:
-        define i32 @wrap_i64_to_i32(i64 %a) {
+        define i32 @wrap(i64 %a) {
         entry:
             %0 = trunc i64 %a to i32
             ret i32 %0

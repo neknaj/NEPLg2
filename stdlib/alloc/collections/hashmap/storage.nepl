@@ -44,7 +44,7 @@ pub fn hashmap_storage_values <.K,.V: Copy> %fn &HashMapStorage .K .V &Vec Optio
 //:     if eq hashmap_normalize_capacity 2 4 0 1
 //: ```
 pub fn hashmap_normalize_capacity %fn i32 i32 \requested:
-    if lt requested 4 4 requested
+    max requested 4
 
 //: hashmap_load_limit: grow / rehash の[閾値/しきいち]を[計算/けいさん]する
 //:

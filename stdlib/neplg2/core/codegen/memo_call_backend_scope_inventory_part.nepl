@@ -6175,7 +6175,7 @@ fn contains %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrVar
 
 //: `u32` の最大[値/あたい]を `i64` として[返/かえ]す。元の[値/あたい]の全 32 ビットをゼロ拡張し、`i32` の正の[範囲/はんい]を超えるリテラルの[変換/へんかん]を避ける。
 fn selfhost_memo_call_backend_private_cache_resource_ir_max_u32 %fn void i64 \void:
-    extend_u_i32_to_i64 (sub 0 1)
+    extend_u (sub 0 1)
 
 //: `i64` で受け取ったファイル番号、ソース[位置/いち]、非公開[領域/りょういき]の[識別子/しきべつし]が `u32` に収まるか[判定/はんてい]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 %fn i64 bool \value:

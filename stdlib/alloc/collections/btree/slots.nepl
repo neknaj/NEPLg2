@@ -1,31 +1,151 @@
 //: # 整列済み配列の要素と容量
 //: `BTreeMap` と `BTreeSet` は、使用中の範囲を `Option::Some` で初期化し、後続の未使用部分を `Option::None` とする。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 2
+//:     vec::replace &items 1 some 8
+//:     slots::shift_right &items 1 2
+//:     vec::replace &items 1 some 5
+//:     let middle unwrap slots::get &items 1
+//:     assert_eq 8 unwrap slots::get &items 2
+//:     vec::free items
+//:     middle
+//: ```
 
 #indent 4
 
 #import "alloc/collections/vec" as vec
 #import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
+#import "core/mem/layout" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 
 //: [添字/そえじ]に対応する要素を複製する。範囲外と未使用の位置では `Option::None` を返す。
 //: 計算量は O(1) であり、配列の所有権は呼び出し元が保持する。
+//:
+//: neplg2:test
+//: ret: 19
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 2 none
+//:     vec::replace &items 0 some 19
+//:     assert is_none slots::get &items -1
+//:     assert is_none slots::get &items 1
+//:     assert is_none slots::get &items 2
+//:     let first unwrap slots::get &items 0
+//:     vec::free items
+//:     first
+//: ```
 pub fn get <.T: Copy> %fn &Vec Option .T fn i32 Option .T \items\idx:
     match vec::get items idx:
         Option::Some entry: entry
         Option::None: none
 
+//: `cap` [個/こ]の[要素/ようそ]を 1 [個/こ]の[領域/りょういき]に[格納/かくのう]できるか、[必要/ひつよう]なバイト[数/すう]の[上限/じょうげん]から[判定/はんてい]する。
+//: [容量/ようりょう]は 0 [以上/いじょう]、[要素/ようそ]の[幅/はば]は 1 バイト[以上/いじょう]とする。
+//: [乗算/じょうざん]の[前/まえ]に[上限/じょうげん]を[幅/はば]で[割/わ]るため、[桁/けた]あふれは[生/しょう]じない。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     assert capacity_fits 0 8
+//:     assert not capacity_fits -1 8
+//:     assert not capacity_fits 1 0
+//:     assert capacity_fits 268435454 8
+//:     if capacity_fits 268435455 8 0 1
+//: ```
+pub fn capacity_fits %fn i32 fn i32 bool \cap\stride:
+    if or (lt cap 0) (le stride 0):
+        then false
+        else le cap (div_s max_alloc_payload_bytes stride)
+
 //: 容量 0 では最初の 1 要素を確保し、それ以降は容量を 2 倍にする。
 //: 負の容量と 2 倍した値が i32 の範囲を超える場合は、乗算前に拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq 1 unwrap_ok slots::next_capacity 0
+//:     assert_eq 2147483646 unwrap_ok slots::next_capacity 1073741823
+//:     let rejected unwrap_err slots::next_capacity 1073741824
+//:     match rejected:
+//:         StdErrorKind::CapacityExceeded: 1
+//:         _: 0
+//: ```
 pub fn next_capacity %fn i32 Result i32 StdErrorKind \cap:
     if or (lt cap 0) (gt cap 1073741823):
         then Result::Err StdErrorKind::CapacityExceeded
         else Result::Ok if eq cap 0 then 1 else mul cap 2
 
 //: 使用中の要素を添字順に複製する。両配列に長さ `len0` 以上の領域を要求する。
-//: 未使用の位置を検出した場合は複製先を更新しない。計算量は O(len0)、追加領域は O(1) である。
+//: 未使用の位置では、複製先の同じ位置にある値を保持する。計算量は O(len0)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let src %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &src 0 some 17
+//:     vec::replace &src 2 some 32
+//:     let dst %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &dst 0 some 1
+//:     vec::replace &dst 1 some 9
+//:     vec::replace &dst 2 some 4
+//:     slots::copy_live_slots &src &dst 3
+//:     vec::free src
+//:     assert_eq 17 unwrap slots::get &dst 0
+//:     assert_eq 32 unwrap slots::get &dst 2
+//:     let retained unwrap slots::get &dst 1
+//:     vec::free dst
+//:     retained
+//: ```
 pub fn copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec Option .T impure fn i32 unit \src\dst\len0:
     let mut i 0
     while lt i len0:
@@ -37,6 +157,31 @@ pub fn copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec Optio
 
 //: 範囲 `[start, end)` の各要素を `None` に戻す。範囲は配列内に限る。
 //: 対象の要素数を n とすると計算量は O(n)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 1
+//:     vec::replace &items 1 some 3
+//:     vec::replace &items 2 some 5
+//:     slots::clear_slots &items 1 2
+//:     assert_eq 1 unwrap slots::get &items 0
+//:     assert is_none slots::get &items 1
+//:     let last unwrap slots::get &items 2
+//:     vec::free items
+//:     last
+//: ```
 pub fn clear_slots <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn i32 unit \items\start\end:
     let mut i start
     while lt i end:
@@ -46,6 +191,32 @@ pub fn clear_slots <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn 
 
 //: 挿入位置から末尾までの要素を後方へ一つずつ移動する。`0 <= idx <= len0 < cap` を前提とする。
 //: 移動先の上書きを防ぐため末尾から走査する。計算量は O(len0 − idx)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 4 none
+//:     vec::replace &items 0 some 3
+//:     vec::replace &items 1 some 5
+//:     vec::replace &items 2 some 8
+//:     slots::shift_right &items 0 3
+//:     vec::replace &items 0 some 1
+//:     assert_eq 3 unwrap slots::get &items 1
+//:     assert_eq 5 unwrap slots::get &items 2
+//:     let last unwrap slots::get &items 3
+//:     vec::free items
+//:     last
+//: ```
 pub fn shift_right <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn i32 unit \items\idx\len0:
     let mut i len0
     while gt i idx:
@@ -56,6 +227,31 @@ pub fn shift_right <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn 
 
 //: 削除位置より後の要素を前方へ一つずつ移動し、末尾を `None` に戻す。
 //: `0 <= idx < len0 <= cap` を前提とし、計算量は O(len0 − idx)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 1
+//:     vec::replace &items 1 some 3
+//:     vec::replace &items 2 some 6
+//:     slots::shift_left_after_remove &items 1 3
+//:     assert_eq 1 unwrap slots::get &items 0
+//:     assert is_none slots::get &items 2
+//:     let moved unwrap slots::get &items 1
+//:     vec::free items
+//:     moved
+//: ```
 pub fn shift_left_after_remove <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn i32 unit \items\idx\len0:
     let last sub len0 1
     let mut i idx

@@ -14,7 +14,7 @@
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     let above unwrap_ok to_f32 "1.00000005960464477539062500000001"
-//:     reinterpret_f32_to_i32 above
+//:     bitcast above
 //: ```
 
 #indent 4
@@ -37,7 +37,7 @@
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "0.0123"))
+//:     bitcast (unwrap_ok (to_f32 "0.0123"))
 //: ```
 struct DecimalDigits:
     source %str
@@ -64,7 +64,7 @@ impl Copy for DecimalDigits:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     wrap_i64_to_i32 (reinterpret_f64_to_i64 (unwrap_ok (to_f64 "4.9406564584124654e-324")))
+//:     wrap (bitcast (unwrap_ok (to_f64 "4.9406564584124654e-324")))
 //: ```
 fn power_5_224 %fn i32 str \n:
     match n:
@@ -87,7 +87,7 @@ fn power_5_224 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "1.17549435e-38"))
+//:     bitcast (unwrap_ok (to_f32 "1.17549435e-38"))
 //: ```
 fn power_5_16 %fn i32 str \n:
     match n:
@@ -119,8 +119,8 @@ fn power_5_16 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "1.7976931348623157e308"))
-//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//:     let bits bitcast (unwrap_ok (to_f64 "1.7976931348623157e308"))
+//:     wrap (shr_u bits (%i64 cast 32))
 //: ```
 fn power_2_320 %fn i32 str \n:
     match n:
@@ -142,7 +142,7 @@ fn power_2_320 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "3.4028234663852886e38"))
+//:     bitcast (unwrap_ok (to_f32 "3.4028234663852886e38"))
 //: ```
 fn power_2_32 %fn i32 str \n:
     match n:
@@ -170,8 +170,8 @@ fn power_2_32 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "1.23456789012345678901234567890123456789e-201"))
-//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//:     let bits bitcast (unwrap_ok (to_f64 "1.23456789012345678901234567890123456789e-201"))
+//:     wrap (shr_u bits (%i64 cast 32))
 //: ```
 fn constant_block %fn str fn i32 i64 \source\index:
     let end sub (len source) (mul index 8)
@@ -197,7 +197,7 @@ fn constant_block %fn str fn i32 i64 \source\index:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "0000.0000000000000000000000000000000000000001"))
+//:     bitcast (unwrap_ok (to_f32 "0000.0000000000000000000000000000000000000001"))
 //: ```
 fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
     let mut offset sub (sub digits.order 8) position
@@ -236,7 +236,7 @@ fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "1.000000059604644775390625"))
+//:     bitcast (unwrap_ok (to_f32 "1.000000059604644775390625"))
 //: ```
 fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
     let negative lt k 0
@@ -307,7 +307,7 @@ fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "16777217"))
+//:     bitcast (unwrap_ok (to_f32 "16777217"))
 //: ```
 fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\width\bias:
     let one %i64 cast 1
@@ -332,7 +332,7 @@ fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\wid
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     reinterpret_f32_to_i32 (unwrap_ok (to_f32 "16777219"))
+//:     bitcast (unwrap_ok (to_f32 "16777219"))
 //: ```
 fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\width\bias:
     let zero %i64 cast 0
@@ -383,8 +383,8 @@ fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\widt
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "12345678901234567e100"))
-//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//:     let bits bitcast (unwrap_ok (to_f64 "12345678901234567e100"))
+//:     wrap (shr_u bits (%i64 cast 32))
 //: ```
 fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
     let zero %i64 cast 0
@@ -395,7 +395,7 @@ fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
     let mut value %f64 cast mantissa
     while gt remaining 0:
         do:
-            let count if gt remaining 22 22 remaining
+            let count min remaining 22
             let mut scale %f64 cast 1
             let mut j 0
             while lt j count:
@@ -421,8 +421,8 @@ fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits reinterpret_f64_to_i64 (unwrap_ok (to_f64 "9007199254740993"))
-//:     wrap_i64_to_i32 (shr_u bits (%i64 cast 32))
+//:     let bits bitcast (unwrap_ok (to_f64 "9007199254740993"))
+//:     wrap (shr_u bits (%i64 cast 32))
 //: ```
 fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\mantissa\power\exact\single:
     let zero %i64 cast 0
@@ -443,12 +443,12 @@ fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\man
                             let scale %f32 cast (scale_decimal one magnitude)
                             cast (if lt power zero (div v scale) (mul v scale))
                         else:
-                            let bits %i64 cast (reinterpret_f32_to_i32 (%f32 cast estimated))
-                            let nearest rounded_bits digits bits 23 127
-                            cast (reinterpret_i32_to_f32 (%i32 cast nearest))
+                            let bits %i64 cast (bitcast (%f32 cast estimated))
+                            let rounded rounded_bits digits bits 23 127
+                            cast (bitcast (%i32 cast rounded))
                 else:
                     if direct:
                         then: estimated
                         else:
-                            let bits reinterpret_f64_to_i64 estimated
-                            reinterpret_i64_to_f64 (rounded_bits digits bits 52 1023)
+                            let bits bitcast estimated
+                            bitcast (rounded_bits digits bits 52 1023)

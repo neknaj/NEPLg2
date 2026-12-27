@@ -1,11 +1,36 @@
-//: merge/api: stable merge sort public API
+//: マージソートで `Vec` を[昇順/しょうじゅん]に[整列/せいれつ]する。[同順位/どうじゅんい]の[要素/ようそ]は[入力/にゅうりょく][時/じ]の[順序/じゅんじょ]を[保/たも]つ。
+//: [各/かく][要素/ようそ]は `Ord` で[比較/ひかく]できるものとする。`-0.0` と `+0.0` は[同順位/どうじゅんい]のため、[符号/ふごう]ビットで[順序/じゅんじょ]を[確認/かくにん]できる。
 //:
-//: [目的/もくてき]:
-//: - `sort_merge` の public API と scratch buffer allocation を所有します。
-//: - allocation failure は `StdErrorKind::OutOfMemory` として返します。
-//:
-//: [注意/ちゅうい]:
-//: - scratch buffer は `RegionToken` owner として持ち、`MemPtr` は sort 用の non-owning view としてだけ使います。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let negative_zero %f32 bitcast -0x80000000
+//:     let v %Vec f32:
+//:         unwrap_ok new
+//:         |> push 1.0 |> unwrap_ok
+//:         |> push negative_zero |> unwrap_ok
+//:         |> push 0.0 |> unwrap_ok
+//:     unwrap_ok sort_merge &v
+//:     assert is_sorted &v
+//:     let first %i32 bitcast unwrap get &v 0
+//:     let second %i32 bitcast unwrap get &v 1
+//:     assert_eq -0x80000000 first
+//:     assert_eq 0 second
+//:     assert_eq 1.0 unwrap get &v 2
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 
 #indent 4
 
@@ -125,41 +150,40 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
 
             unit
 
-//: ## sort_merge
-//: `Vec .T` を merge sort で破壊的に整列する
+//: `sort_merge` は[借用/しゃくよう]した `Vec` を[整列/せいれつ]する。[長/なが]さが 2 [以上/いじょう]のとき[要素数/ようそすう]に[等/ひと]しい[作業/さぎょう][領域/りょういき]を[確保/かくほ]する。
+//: [左右/さゆう]の[列/れつ]の[先頭/せんとう]が[同順位/どうじゅんい]なら[左/ひだり]の[要素/ようそ]を[先/さき]に[採用/さいよう]する。
+//: [作業/さぎょう][領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]すると[入力/にゅうりょく]を[維持/いじ]したまま `StdErrorKind::OutOfMemory` を[返/かえ]す。
+//: [領域/りょういき]の[検査/けんさ]または[解放/かいほう]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
+//: [時間/じかん][計算量/けいさんりょう]は O(n log n)、[追加/ついか][領域/りょういき]は O(n) である。
 //:
-//: ### [目的/もくてき]
-//: - 安定な O(n log n) sort として `Vec .T` を昇順へ並べ替えます。
-//:
-//: ### [使用例/しようれい]
 //: neplg2:test
+//: ret: 7
 //: ```neplg2
 //:| #entry main
-//:| #target std
-//:| #import "std/test" as *
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/vec" as *
-//:| #import "alloc/collections/vec/sort" as *
+//:| #import "core/math" as *
 //:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec i32:
 //:         unwrap_ok new
-//:         |> push 3 |> uwok
-//:         |> push 1 |> uwok
-//:         |> push 2 |> uwok
-//:     match sort_merge &v:
-//:         Result::Ok _:
-//:             free v
-//:             0
-//:         Result::Err _:
-//:             free v
-//:             1
+//:         |> push 9 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_merge &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 4 unwrap get &v 1
+//:     assert_eq 9 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
 //: ```
-//:
-//: ### [実装/じっそう]
-//: - `Vec` の `data` view と `.T` 配列 1 本分の作業 buffer を使い、buffer owner は `alloc_region .T` / `dealloc_region .T` で閉じます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 時間計算量は O(n log n)、追加空間計算量は O(n) です。
 pub fn sort_merge <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -193,6 +217,37 @@ pub fn sort_merge <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
 //: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_merge` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
 //: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
 //:   `into_owner` または `with_error` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let xs %Vec i32:
+//:         unwrap_ok new
+//:         |> push 9 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:     let v unwrap_ok sort_merge xs
+//:     assert is_sorted &v
+//:     assert_eq 5 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 3 unwrap get &v 1
+//:     assert_eq 7 unwrap get &v 3
+//:     assert_eq 9 unwrap get &v 4
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_merge <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
     match sort_merge &v:
         Result::Ok _: Result::Ok v

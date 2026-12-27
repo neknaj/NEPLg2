@@ -1,20 +1,35 @@
 //: # vec/query
-//: `Vec` の borrowed query facade
+//: `contains` は `Eq` で[値/あたい]の[有無/うむ]を[検査/けんさ]する。
+//: `get` と `find` は[要素/ようそ]の[値/あたい]を[返/かえ]し、`find_index` は[条件/じょうけん]を[満/み]たす[最初/さいしょ]の[位置/いち]を[返/かえ]す。
+//: `count`、`any`、`all` は[述語/じゅつご]の[引数/ひきすう]の[型/かた]から、[値渡/あたいわた]しと[借用/しゃくよう]を[選択/せんたく]する。
+//: `fold` と `reduce` は[先頭/せんとう]から[順/じゅん]に[値/あたい]を[集約/しゅうやく]する。
 //:
-//: ### [目的/もくてき]
-//: - root `Vec` module から get/count/fold/reduce/find/any/all を[分離/ぶんり]します。
-//: - この file は public re-export だけを[持/も]ち、query 実装本体は責務別 submodule が[所有/しょゆう]します。
-//: - `count`、`any`、`all` は述語が `.T` を受け取る場合は値渡し、`&.T` を受け取る場合は借用を選択する。
-//:
-//: ### [実装/じっそう]
-//: - `query/get` は index lookup を[所有/しょゆう]します。
-//: - `query/aggregate` は count/fold/reduce と borrowed count の[集約/しゅうやく]処理を[所有/しょゆう]します。
-//: - `query/predicate` は find/any/all と borrowed predicate scan を[所有/しょゆう]します。
-//: - `as @merge` により `#import "alloc/collections/vec/query" as q` の qualified API も[維持/いじ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - raw storage の読み取りは、範囲検査を所有する submodule の private helper に[閉/と]じます。
-//: - `get`、`find`、`reduce` は要素を値で返すため `Copy` が必要である。`find_index` は要素を借用し、最初に条件を満たす位置を返す。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec/query" as q
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 4 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     assert_eq 7 unwrap q::find &v @odd
+//:     assert_eq 2 q::count &v @odd
+//:     let last unwrap q::get &v 2
+//:     free v
+//:     last
+//: ```
 
 #indent 4
 #import "core/field" as *

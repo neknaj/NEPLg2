@@ -361,7 +361,7 @@ for (const symbol of [
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `FunctionValue contract must retain ${symbol}`);
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_max_u32"),
-    /extend_u_i32_to_i64 \(sub 0 1\)/,
+    /extend_u \(sub 0 1\)/,
     "the largest u32 must be constructed by zero extension",
 );
 assertOrdered(

@@ -26,8 +26,8 @@ fn check_diagnostic %fn Diag unit \d:
     assert invalid
 
 fn main %impure fn void i32 \void:
-    let nan reinterpret_i32_to_f32 0x7fc00000
-    let valid reinterpret_i32_to_f32 0x3f800000
+    let nan bitcast 0x7fc00000
+    let valid bitcast 0x3f800000
     let empty %BTreeMap f32 i32 unwrap_ok new
     let first unwrap_err insert empty nan 13
     check_diagnostic diagnostic &first
@@ -74,8 +74,8 @@ fn check_diagnostic %fn Diag unit \d:
     assert invalid
 
 fn main %impure fn void i32 \void:
-    let nan promote_f32_to_f64 reinterpret_i32_to_f32 0x7fc00000
-    let valid promote_f32_to_f64 reinterpret_i32_to_f32 0x3f800000
+    let nan promote bitcast 0x7fc00000
+    let valid promote bitcast 0x3f800000
     let empty %BTreeSet f64 unwrap_ok new
     let first unwrap_err insert empty nan
     check_diagnostic diagnostic &first

@@ -1,4 +1,29 @@
 //: `is_sorted` は[隣接/りんせつ]する[要素/ようそ]を `Ord` で[比較/ひかく]し、`Vec` が[昇順/しょうじゅん]に[整列/せいれつ]しているかを[判定/はんてい]する。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:     assert is_sorted &v
+//:     let w unwrap_ok push v 4
+//:     assert not is_sorted &w
+//:     let n len &w
+//:     free w
+//:     n
+//: ```
 
 #indent 4
 
@@ -12,6 +37,31 @@
 //: [隣接/りんせつ]する[各/かく][組/くみ]で `le a b` が[真/しん]のときに `true` を[返/かえ]す。
 //: [比較不能/ひかくふのう]な[組/くみ]がある[場合/ばあい]や[要素/ようそ]を[取得/しゅとく]できない[場合/ばあい]は `false` を[返/かえ]す。
 //: [同/おな]じ[値/あたい]が[連続/れんぞく]する[場合/ばあい]も[昇順/しょうじゅん]に[含/ふく]める。[最悪/さいあく][時間/じかん][計算量/けいさんりょう]は O(n)、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let nan %f32 bitcast 0x7fc00000
+//:     let empty %Vec f32 unwrap_ok new
+//:     assert is_sorted &empty
+//:     let single unwrap_ok push empty nan
+//:     assert is_sorted &single
+//:     let pair unwrap_ok push single 0.0
+//:     assert not is_sorted &pair
+//:     let n len &pair
+//:     free pair
+//:     n
+//: ```
 pub fn is_sorted <.T: Ord&Copy> %fn &Vec .T bool \v:
     let n %i32 len v
     if:

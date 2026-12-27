@@ -1,20 +1,19 @@
-//: math: core/math.nepl に関する機能を提供するライブラリ
+//: # 数値の演算と比較
+//: 整数、浮動小数点数、真偽値の演算と数値変換を提供する。関数は引数の型から選択する。
+//: `min a b` と `max a b` は同じ型の値を 2 個受け取り、それぞれ小さい方と大きい方を返す。
+//: 整数は型に応じた符号付きまたは符号なしの順序に従う。浮動小数点数では NaN を伝播し、
+//: 正負の 0 に対して `min` は −0、`max` は +0 を返す。
+//: いずれも計算時間と追加領域は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - このモジュールの公開 API を提供します。
-//: - 実装の変更時に最小限の doctest 実行経路を維持します。
-//: - `as @merge` により `#import "core/math" as math` の qualified API でも再 export 先の関数を参照できます。
-//:
-//: [注意/ちゅうい]:
-//: - 利用時は各関数の「目的」「注意」「計算量」を確認してください。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 100
 //: ```neplg2
 //:| #entry main
 //:| #target core
-//:| fn main %impure fn void i32 \void:
-//:     unit
-//:     0
+//:| #no_prelude
+//:| #import "core/math" as math
+//: fn main %fn void i32 \void:
+//:     math::max 0 (math::min 100 135)
 //: ```
 
 #indent 4
@@ -26,3 +25,4 @@ pub #import "./math/convert" as @merge
 pub #import "./math/u8" as @merge
 pub #import "./math/bool" as @merge
 pub #import "./math/int128" as @merge
+pub #import "./math/unsigned" as @merge

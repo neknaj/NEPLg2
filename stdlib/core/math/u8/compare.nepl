@@ -22,6 +22,8 @@
 
 #indent 4
 
+#import "core/traits/copy/primitive" as *
+
 //: eq: u8 の等値比較
 //:
 //: [目的/もくてき]:
@@ -35,6 +37,20 @@
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 255
+//:     let b %u8 cast 255
+//:     if eq a b 0 1
+//: ```
 pub fn eq %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -63,6 +79,20 @@ pub fn eq %fn u8 fn u8 bool \a\b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 0
+//:     let b %u8 cast 255
+//:     if ne a b 0 1
+//: ```
 pub fn ne %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -91,6 +121,20 @@ pub fn ne %fn u8 fn u8 bool \a\b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 127
+//:     let b %u8 cast 128
+//:     if lt_u a b 0 1
+//: ```
 pub fn lt_u %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -119,6 +163,20 @@ pub fn lt_u %fn u8 fn u8 bool \a\b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 128
+//:     let b %u8 cast 128
+//:     if le_u a b 0 1
+//: ```
 pub fn le_u %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -147,6 +205,20 @@ pub fn le_u %fn u8 fn u8 bool \a\b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 128
+//:     let b %u8 cast 127
+//:     if gt_u a b 0 1
+//: ```
 pub fn gt_u %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -175,6 +247,20 @@ pub fn gt_u %fn u8 fn u8 bool \a\b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 127
+//:     let b %u8 cast 128
+//:     if ge_u a b 1 0
+//: ```
 pub fn ge_u %fn u8 fn u8 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -189,3 +275,41 @@ pub fn ge_u %fn u8 fn u8 bool \a\b:
             %0 = zext i1 %cmp to i32
             ret i32 %0
         }
+
+//: `min a b` は 2 個の `u8` のうち小さい方を返す。0 から 255 までの値を符号なしで比較する。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 127
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 255
+//:     let b %u8 cast 127
+//:     cast (min a b)
+//: ```
+pub fn min %fn u8 fn u8 u8 \a\b:
+    if lt_u b a b a
+
+//: `max a b` は 2 個の `u8` のうち大きい方を返す。0 から 255 までの値を符号なしで比較する。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 255
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/compare" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 255
+//:     let b %u8 cast 127
+//:     cast (max a b)
+//: ```
+pub fn max %fn u8 fn u8 u8 \a\b:
+    if lt_u a b b a

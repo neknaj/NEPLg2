@@ -1,14 +1,32 @@
 //: # vec/types
-//: `Vec` の型定義
+//: `Vec` は `OwnedBuffer` に[長/なが]さ、[初期化済/しょきかず]みの[要素数/ようそすう]、[容量/ようりょう]と[領域/りょういき]の[所有権/しょゆうけん]を[保持/ほじ]する。
+//: `pop` が[返/かえ]す `VecPop` は[残/のこ]りの `Vec` と[末尾/まつび]の[要素/ようそ]を[保持/ほじ]する。
+//: [追加/ついか]や[置換/ちかん]が[失敗/しっぱい]したときは[元/もと]の `Vec` と[未格納/みかくのう]の[要素/ようそ]を[回収/かいしゅう]できる。
 //:
-//: ### [目的/もくてき]
-//: - `VecStorage`、`OwnedBuffer`、`Vec`、`VecPushRejected`、`VecPushError`、`VecReplaceRejected`、`VecReplaceError`、`VecTransformError`、`VecPop`、`VecPartition` を root 実装から[分離/ぶんり]します。
-//: - storage owner state と backing allocation owner を同じ enum に[保持/ほじ]し、null pointer sentinel や分離 owner field を public owner state に[戻/もど]さないための型境界を[明確/めいかく]にします。
-//:
-//: ### [注意/ちゅうい]
-//: - `OwnedBuffer .T` は backing storage owner と len / initialized_len / cap metadata を[束/たば]ねます。shallow copy せず、owner を move して[扱/あつか]います。
-//: - `Vec .T` は public collection facade で、storage owner は `OwnedBuffer .T` field に[委譲/いじょう]します。
-//: - backing storage の free obligation は `VecStorage .T` の `Owned(RegionToken .T)` に[集約/しゅうやく]し、`MemPtr .T` は参照から得る data view としてだけ[扱/あつか]います。
+//: neplg2:test
+//: ret: 6
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 2 |> unwrap_ok
+//:         |> push 6 |> unwrap_ok
+//:     let popped %VecPop i32 pop v
+//:     let x unwrap item &popped
+//:     let remaining into_owner popped
+//:     assert_eq 1 len &remaining
+//:     assert_eq 2 unwrap get &remaining 0
+//:     free remaining
+//:     x
+//: ```
 
 #indent 4
 
@@ -54,12 +72,13 @@ pub enum VecStorage<.T>:
 //: ### [実装/じっそう]
 //: - `len` は public `Vec` API から[観測/かんそく]できる live element [長/なが]さです。
 //: - `initialized_len` は storage 先頭から[何件/なんけん]が初期化済み cell として drop / move state の対象になるかを[表/あらわ]す prefix [長/なが]です。
-//: - `.T: Copy` の mutation API と `.T: Drop` の `push` / `pop` / `replace_drop_old` は、private lifecycle proof を通して `len == initialized_len` を[保/たも]ちます。`.T: Drop` の `clear` / `free` は initialized prefix を actual Drop traversal で[閉/と]じてから `initialized_len` を 0 にします。
+//: - `push`、`pop`、`replace` は `len == initialized_len` を[保/たも]つ。`clear` と `free` は[初期化済/しょきかず]みの[要素/ようそ]を[先頭/せんとう]から[破棄/はき]する。
 //: - `cap` は backing storage の[容量/ようりょう]です。
 //: - `storage` は `VecStorage .T` で、allocation がない `Empty` と free obligation を持つ `Owned(region)` を enum として[分/わ]けます。
 //:
 //: ### [注意/ちゅうい]
-//: - `new` / `with_capacity` / `push` / `pop` / `replace_drop_old` / `drop_last` / `clear` / `free` は `.T: Drop` payload でも使えます。`get`、borrowed `replace`、値渡し query、transform / sort は payload copy-out や owner-preserving transform design が未完成なので引き続き `.T: Copy` に[限定/げんてい]します。scalar / index だけを[返/かえ]す `*_ref` query は `BorrowRead` proof により `.T: Copy` を[要求/ようきゅう]しません。
+//: - `get` と[借用/しゃくよう]による `replace` は `Copy` を[要求/ようきゅう]する。`Drop` [型/がた]の[置換/ちかん]には、`Vec` の[所有権/しょゆうけん]を[渡/わた]す `replace` を[使/つか]う。
+//: - `find_index` は[要素/ようそ]を[借用/しゃくよう]する。`count`、`any`、`all` は[述語/じゅつご]が `&.T` を[受/う]け[取/と]るとき、[要素/ようそ]の[複製/ふくせい]を[必要/ひつよう]としない。
 //: - non-Copy payload を[扱/あつか]う API は、`VecPushRejected .T`、`VecReplaceRejected .T`、`VecPop .T` と eliminator callback により、`Vec` owner と item owner を同じ型境界で[回収/かいしゅう]できる形にします。
 //:
 //: neplg2:test[compile_fail]
@@ -136,36 +155,226 @@ pub struct Vec<.T>:
 
 //: ## VecPushRejected
 //: 追加前の `Vec` と、格納されなかった要素を保持する。`with_rejected` で両方を同時に取り出す。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.owner_aggregate.constructor_restricted
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok new
+//:     let _ %VecPushRejected i32 VecPushRejected v 2
+//:     0
+//: ```
 pub struct VecPushRejected<.T>:
     vec %Vec .T
     item %.T
 
 //: ## VecPushError
 //: `push` の失敗時に `VecPushRejected` と原因を保持する。`error_kind` は原因を借用して読み、`into_rejected` は両方の値の所有権を返す。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec i32 vec_empty
+//:     match push empty 9:
+//:         Result::Ok out:
+//:             let value unwrap get &out 0
+//:             free out
+//:             value
+//:         Result::Err e:
+//:             let failed match error_kind &e:
+//:                 StdErrorKind::OutOfMemory: true
+//:                 _: false
+//:             assert failed
+//:             let returned into_owner e
+//:             assert is_empty &returned
+//:             let c cap &returned
+//:             free returned
+//:             c
+//: ```
 pub struct VecPushError<.T>:
     rejected %VecPushRejected .T
     error %StdErrorKind
 
 //: ## VecReplaceRejected
 //: 置換前の `Vec` と、格納されなかった要素を保持する。`with_rejected` で両方を同時に取り出す。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "3|8"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \item:
+//:         *field::get_ref item "value" |> print
+//: fn release %impure fn Vec Item impure fn Item i32 \original\unused:
+//:     free original
+//:     print "|"
+//:     Drop::drop &unused
+//:     0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 3) |> unwrap_ok
+//:     let failure unwrap_err replace v 1 (Item 8)
+//:     let both %VecReplaceRejected Item into_rejected failure
+//:     with_rejected both @release
+//: ```
 pub struct VecReplaceRejected<.T>:
     vec %Vec .T
     item %.T
 
 //: ## VecReplaceError
-//: `replace_drop_old` の失敗時に `VecReplaceRejected` と原因を保持する。範囲外の位置を指定した場合、元の `Vec` の要素は変化しない。
+//: `replace` の失敗時に `VecReplaceRejected` と原因を保持する。範囲外の位置を指定した場合、元の `Vec` の要素は変化しない。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "4|2"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \item:
+//:         *field::get_ref item "value" |> print
+//: fn keep_original %impure fn Vec Item impure fn Item Vec Item \v\unused:
+//:     Drop::drop &unused
+//:     v
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 2) |> unwrap_ok
+//:     let e %VecReplaceError Item unwrap_err replace v -1 (Item 4)
+//:     let invalid match error_kind &e:
+//:         StdErrorKind::InvalidOperation: true
+//:         _: false
+//:     assert invalid
+//:     let original into_rejected e |> with_rejected @keep_original
+//:     print "|"
+//:     free original
+//:     0
+//: ```
 pub struct VecReplaceError<.T>:
     rejected %VecReplaceRejected .T
     error %StdErrorKind
 
 //: ## VecTransformError
 //: 変換に失敗した `Vec` と原因を保持する。`with_error` は `Vec` と原因を同時に渡す。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn recover_partition %impure fn Vec i32 impure fn StdErrorKind i32 \original\reason:
+//:     let failed match reason:
+//:         StdErrorKind::OutOfMemory: true
+//:         _: false
+//:     assert failed
+//:     assert_eq 3 unwrap get &original 0
+//:     assert_eq 4 unwrap get &original 1
+//:     let n len &original
+//:     free original
+//:     n
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 2
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:     match partition v @odd:
+//:         Result::Ok parts:
+//:             assert_eq 3 unwrap get (matched &parts) 0
+//:             let last unwrap get (rest &parts) 0
+//:             free parts
+//:             last
+//:         Result::Err e:
+//:             with_error e @recover_partition
+//: ```
 pub struct VecTransformError<.T>:
     vec %Vec .T
     error %StdErrorKind
 
 //: ## error_kind
 //: 変換時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+//:
+//: neplg2:test
+//: ret: 81
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn square %fn i32 i32 \x:
+//:     mul x x
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 1
+//:         |> push 9 |> unwrap_ok
+//:     match map v @square:
+//:         Result::Ok out:
+//:             let x unwrap get &out 0
+//:             free out
+//:             x
+//:         Result::Err e:
+//:             let failed match error_kind &e:
+//:                 StdErrorKind::OutOfMemory: true
+//:                 _: false
+//:             assert failed
+//:             let original into_owner e
+//:             let x unwrap get &original 0
+//:             free original
+//:             x
+//: ```
 pub fn error_kind <.T> %fn &VecTransformError .T StdErrorKind \e:
     *field::get_ref e "error"
 
@@ -204,23 +413,132 @@ pub fn with_error <.T,.R> %impure fn VecTransformError .T impure fn impure fn Ve
 //: ## into_owner
 //: 変換に失敗した `Vec` を返す。要素型には `Copy` が必要である。
 //: `Drop` 型の要素を保持する場合は `with_error` で所有権を回収する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.trait_bound.unsatisfied
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn recover %fn VecTransformError Item Vec Item \e:
+//:     into_owner e
+//: fn main %impure fn void i32 \void:
+//:     0
+//: ```
 pub fn into_owner <.T: Copy> %fn VecTransformError .T Vec .T \e:
     field::get e "vec"
 
 //: ## VecSortError
 //: 整列に失敗した `Vec` と原因を保持する。作業領域の解放に失敗した場合も、呼び出し元は `Vec` の所有権を回収できる。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.owner_aggregate.constructor_restricted
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok new
+//:     let _ %VecSortError i32 VecSortError v StdErrorKind::OutOfMemory
+//:     0
+//: ```
 pub struct VecSortError<.T>:
     vec %Vec .T
     error %StdErrorKind
 
 //: ## error_kind
 //: 整列時のエラーを借用して原因を `StdErrorKind` として返す。所有権は `e` に残る。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 2
+//:         |> push 6 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:     match sort_merge v:
+//:         Result::Ok sorted:
+//:             let x unwrap get &sorted 0
+//:             free sorted
+//:             x
+//:         Result::Err e:
+//:             let failed match error_kind &e:
+//:                 StdErrorKind::OutOfMemory: true
+//:                 _: false
+//:             assert failed
+//:             let original into_owner e
+//:             let x unwrap get &original 0
+//:             free original
+//:             x
+//: ```
 pub fn error_kind <.T> %fn &VecSortError .T StdErrorKind \e:
     *field::get_ref e "error"
 
 //: ## with_error
 //: 整列に失敗した `Vec` と `StdErrorKind` をコールバックへ渡す。
 //: 要素型に `Copy` を要求しない。コールバックは `Vec` の所有権を引き継ぐ。
+//:
+//: neplg2:test
+//: ret: 8
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn recover_sort %impure fn Vec i32 impure fn StdErrorKind i32 \original\reason:
+//:     let failed match reason:
+//:         StdErrorKind::OutOfMemory: true
+//:         _: false
+//:     assert failed
+//:     assert_eq 8 unwrap get &original 0
+//:     assert_eq 5 unwrap get &original 1
+//:     let x unwrap get &original 2
+//:     free original
+//:     x
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 3
+//:         |> push 8 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     match sort_merge v:
+//:         Result::Ok sorted:
+//:             assert is_sorted &sorted
+//:             let x unwrap get &sorted 2
+//:             free sorted
+//:             x
+//:         Result::Err e:
+//:             with_error e @recover_sort
+//: ```
 pub fn with_error <.T,.R> %impure fn VecSortError .T impure fn impure fn Vec .T impure fn StdErrorKind .R .R \e\callback:
     let vec %Vec .T field::get e "vec"
     let error %StdErrorKind field::get e "error"
@@ -229,16 +547,35 @@ pub fn with_error <.T,.R> %impure fn VecSortError .T impure fn impure fn Vec .T 
 //: ## into_owner
 //: 整列に失敗した `Vec` を返す。要素型には `Copy` が必要である。
 //: 整列が完了した後に作業領域の解放に失敗した場合、要素の順序は入力時と異なることがある。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: type.trait_bound.unsatisfied
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn recover %fn VecSortError Item Vec Item \e:
+//:     into_owner e
+//: fn main %impure fn void i32 \void:
+//:     0
+//: ```
 pub fn into_owner <.T: Copy> %fn VecSortError .T Vec .T \e:
     field::get e "vec"
 
 //: ## VecPop
-//: `pop` の結果を名前付き field で返す構造です。
-//:
-//: ### [目的/もくてき]
-//: - `.Pair` の数値 field ではなく、`vec` と `item` を名前付き field として Resource IR に渡します。
-//: - 返却された `vec` owner を呼び出し側が明示的に回収できます。
-//: - Drop payload では `vec_pop_with`（`.T`, `.R`）を使い、更新後 `Vec .T` owner と popped `Option .T` owner を同じ callback に[渡/わた]します。
+//: `pop` は[更新後/こうしんご]の `Vec` と[末尾/まつび]の[要素/ようそ]を[返/かえ]す。[空/から]の `Vec` では[要素/ようそ]が `Option::None` となる。
+//: `item` は[要素/ようそ]を[複製/ふくせい]し、`into_owner` は[残/のこ]りの `Vec` を[返/かえ]す。`Drop` [型/がた]では `with_item` で[両方/りょうほう]を[受/う]け[取/と]る。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -253,10 +590,10 @@ pub fn into_owner <.T: Copy> %fn VecSortError .T Vec .T \e:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 unwrap_ok push v0 4;
 //:     let p %VecPop i32 pop v1;
-//:     let item %Option i32 vec_pop_item &p;
-//:     let next %Vec i32 vec_pop_vec p;
+//:     let last %Option i32 item &p;
+//:     let next %Vec i32 into_owner p;
 //:     free next;
-//:     match item:
+//:     match last:
 //:         Option::Some x:
 //:             if eq x 4 0 1
 //:         Option::None:
@@ -266,12 +603,9 @@ pub struct VecPop<.T>:
     vec %Vec .T
     item %Option .T
 
-//: ## vec_pop_item
-//: `pop` の[結果/けっか]から、[取/と]り[出/だ]した[値/あたい]を owner を[動/うご]かさずに[読/よ]む
-//:
-//: ### [目的/もくてき]
-//: - `VecPop` は[更新後/こうしんご]の `Vec` owner を[含/ふく]むため、caller が field を直接 projection しないようにします。
-//: - `item` は `Option .T` として[複製/ふくせい]して[読/よ]むだけなので `.T: Copy` に[限定/げんてい]します。
+//: ## item
+//: `VecPop` を[借用/しゃくよう]し、[取/と]り[出/だ]した[末尾/まつび]の[要素/ようそ]を `Option .T` として[複製/ふくせい]する。
+//: `Vec` の[所有権/しょゆうけん]は `VecPop` に[残/のこ]る。[要素型/ようそがた]に `Copy` を[要求/ようきゅう]する。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -286,27 +620,21 @@ pub struct VecPop<.T>:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 unwrap_ok push v0 8;
 //:     let p %VecPop i32 pop v1;
-//:     let item %Option i32 vec_pop_item &p;
-//:     let next %Vec i32 vec_pop_vec p;
+//:     let last %Option i32 item &p;
+//:     let next %Vec i32 into_owner p;
 //:     free next;
-//:     match item:
+//:     match last:
 //:         Option::Some x:
 //:             if eq x 8 0 1
 //:         Option::None:
 //:             1
 //: ```
-pub fn vec_pop_item <.T: Copy> %fn &VecPop .T Option .T \p:
+pub fn item <.T: Copy> %fn &VecPop .T Option .T \p:
     *field::get_ref p "item"
 
-//: ## vec_pop_vec
-//: `pop` の[結果/けっか]から、[更新後/こうしんご]の `Vec` owner を[取/と]り[出/だ]す
-//:
-//: ### [目的/もくてき]
-//: - `VecPop` を[消費/しょうひ]し、次に[使/つか]う `Vec` owner だけを[移動/いどう]します。
-//: - owner を[含/ふく]む field projection は `Vec` 実装境界に[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - `VecPop` には[取/と]り[出/だ]した `Option .T` も[含/ふく]まれます。この accessor はその item を[返/かえ]さずに[捨/す]てるため、`.T: Copy` に[限定/げんてい]します。Drop payload では `vec_pop_with`（`.T`, `.R`）を[使/つか]います。
+//: ## into_owner
+//: `VecPop` を[消費/しょうひ]し、[末尾/まつび]の[要素/ようそ]を[取/と]り[出/だ]した[後/あと]の `Vec` を[返/かえ]す。
+//: [要素/ようそ]を[破棄/はき]してもよい `Copy` [型/がた]に[限/かぎ]る。[末尾/まつび]の[値/あたい]を[使用/しよう]しない[場合/ばあい]は `drop_last` を[利用/りよう]できる。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -320,26 +648,43 @@ pub fn vec_pop_item <.T: Copy> %fn &VecPop .T Option .T \p:
 //:     let v0 %Vec i32 unwrap_ok new;
 //:     let v1 %Vec i32 unwrap_ok push v0 9;
 //:     let p %VecPop i32 pop v1;
-//:     let next %Vec i32 vec_pop_vec p;
+//:     let next %Vec i32 into_owner p;
 //:     let observed_len %i32 len &next;
 //:     let ok %bool eq observed_len 0;
 //:     free next;
 //:     if ok 0 1
 //: ```
-pub fn vec_pop_vec <.T: Copy> %fn VecPop .T Vec .T \p:
+pub fn into_owner <.T: Copy> %fn VecPop .T Vec .T \p:
     field::get p "vec"
 
-//: ## vec_pop_with
-//: `pop` の[結果/けっか]から、[更新後/こうしんご]の `Vec` owner と popped `Option .T` owner を同じ callback に[渡/わた]す
+//: ## with_item
+//: `VecPop` の[所有権/しょゆうけん]を[受/う]け[取/と]り、[残/のこ]りの `Vec` と[末尾/まつび]の `Option .T` を[順/じゅん]にコールバックに[渡/わた]す。
+//: [要素/ようそ]を[複製/ふくせい]しないため、`Drop` を[実装/じっそう]した[要素/ようそ]にも[適用/てきよう]できる。
 //:
-//: ### [目的/もくてき]
-//: - `VecPop .T` は owner-backed aggregate なので、non-Copy payload では `vec` だけ、または `item` だけを単独で[取/と]り[出/だ]す accessor を[提供/ていきょう]しません。
-//: - この eliminator が `Vec` owner と `Option .T` owner を同じ callback に[渡/わた]し、caller が両方を同じ control-flow で cleanup / retry / 返却できます。
-//: - `.T: Copy` でも使えますが、主な目的は `.T: Drop` payload の owner recovery を型で[見/み]える形にすることです。
-pub fn vec_pop_with <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impure fn Option .T .R .R \p\callback:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn check_empty %impure fn Vec i32 impure fn Option i32 i32 \rest\last:
+//:     assert is_none last
+//:     let n len &rest
+//:     free rest
+//:     n
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 vec_empty
+//:     pop v |> with_item @check_empty
+//: ```
+pub fn with_item <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impure fn Option .T .R .R \p\callback:
     let vec %Vec .T field::get p "vec"
-    let item %Option .T field::get p "item"
-    callback vec item
+    let popped %Option .T field::get p "item"
+    callback vec popped
 
 //: ## VecPartition
 //: `partition` が返す 2 本の `Vec` を保持する。`matched` は述語を満たす要素、`rest` は残りの要素の列を借用する。

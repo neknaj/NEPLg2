@@ -97,7 +97,7 @@ pub fn string_builder_data_ptr_ref %fn &StringBuilder MemPtr u8 \sb:
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match string_builder_new_result unit:
+//:     match string_builder_new_result:
 //:         Result::Err _e:
 //:             1
 //:         Result::Ok b0:

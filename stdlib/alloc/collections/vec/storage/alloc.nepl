@@ -2,6 +2,28 @@
 //: `Vec` の[要素/ようそ]を[格納/かくのう]する[領域/りょういき]を[確保/かくほ]する。
 //: `new` と `with_capacity` は[要素型/ようそがた]の[制約/せいやく]を[確認/かくにん]し、[共通/きょうつう]の[確保/かくほ][処理/しょり]を[使用/しよう]する。
 //: `VecStorage::Owned` が[領域/りょういき]の[所有権/しょゆうけん]を[保持/ほじ]する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     match %Result Vec i32 StdErrorKind with_capacity -1:
+//:         Result::Err reason:
+//:             match reason:
+//:                 StdErrorKind::InvalidOperation: 1
+//:                 _: 0
+//:         Result::Ok v:
+//:             free v
+//:             0
+//: ```
 
 #indent 4
 
@@ -29,9 +51,57 @@ fn allocate <.T> %fn i32 Result Vec .T StdErrorKind \requested_cap:
                     Result::Err StdErrorKind::OutOfMemory
 
 //: `Copy` [型/がた]の[要素/ようそ]を[格納/かくのう]する[空/から]の `Vec` を[生成/せいせい]する。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec/storage/alloc" as storage
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok storage::vec_alloc_empty 0
+//:     assert is_empty &v
+//:     assert_eq 0 cap &v
+//:     let data unwrap_ok push v 42
+//:     let result unwrap get &data 0
+//:     free data
+//:     result
+//: ```
 pub fn vec_alloc_empty <.T: Copy> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     allocate requested_cap
 
 //: `Drop` [型/がた]の[要素/ようそ]を[格納/かくのう]する[空/から]の `Vec` を[生成/せいせい]する。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec/storage/alloc" as storage
+//:| #import "core/traits/drop" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item unwrap_ok storage::vec_alloc_empty 3
+//:     assert is_empty &v
+//:     let c cap &v
+//:     free v
+//:     c
+//: ```
 pub fn vec_alloc_empty <.T: Drop> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     allocate requested_cap

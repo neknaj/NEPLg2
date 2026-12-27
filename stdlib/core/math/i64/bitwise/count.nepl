@@ -1,11 +1,6 @@
-//: # math/i64/bitwise/count
-//: i64 の bit count 系 intrinsic を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - `clz` / `ctz` / `popcnt` を binary bitwise / shift から分けて管理します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 の場合も wasm / llvm intrinsic の規約に従います。
+//: # `i64` のビット数の計算
+//: `clz` と `ctz` は上位側または下位側で連続する 0 の個数を、`popcnt` は 1 の総数を返す。
+//: 戻り値の型は `i64` で、範囲は 0 から 64 までである。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -26,19 +21,20 @@
 
 #indent 4
 
-//: clz: 先頭ゼロビット数の計算
+//: `clz` は `i64` の最上位から連続する 0 の個数を返す。入力が 0 の場合は 64 を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 の先頭側に連続する 0 bit の個数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.clz` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 のときは 64 を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/count" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (clz (%i64 cast 0)) (%i64 cast 64) 0 1
+//: ```
 pub fn clz %fn i64 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -53,19 +49,20 @@ pub fn clz %fn i64 i64 \a:
             ret i64 %0
         }
 
-//: ctz: 末尾ゼロビット数の計算
+//: `ctz` は `i64` の最下位から連続する 0 の個数を返す。入力が 0 の場合は 64 を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 の末尾側に連続する 0 bit の個数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.ctz` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 のときは 64 を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/count" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (ctz (%i64 cast 0)) (%i64 cast 64) 0 1
+//: ```
 pub fn ctz %fn i64 i64 \a:
     #if[target=wasm]
     #wasm:
@@ -80,19 +77,20 @@ pub fn ctz %fn i64 i64 \a:
             ret i64 %0
         }
 
-//: popcnt: 1 ビット数の計算
+//: `popcnt` は `i64` のビット列に含まれる 1 の個数を返す。−1 の全ビットは 1 である。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i64 に立っている 1 bit の個数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.popcnt` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - ハミング重み（population count）として利用できます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/count" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (popcnt (%i64 cast -1)) (%i64 cast 64) 0 1
+//: ```
 pub fn popcnt %fn i64 i64 \a:
     #if[target=wasm]
     #wasm:

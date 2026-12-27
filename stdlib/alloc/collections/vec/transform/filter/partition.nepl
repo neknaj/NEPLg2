@@ -1,12 +1,37 @@
 //: # vec/transform/filter/partition
-//: `Vec.partition` API facade
+//: `partition` は[述語/じゅつご]を[満/み]たす[要素/ようそ]と、それ[以外/いがい]の[要素/ようそ]を[別々/べつべつ]の `Vec` に[格納/かくのう]する。
+//: `matched` と `rest` は[各/かく][群/ぐん]を[借用/しゃくよう]する。`free` は[両方/りょうほう]を[解放/かいほう]する。
 //:
-//: ### [目的/もくてき]
-//: - `partition` 本体と `VecPartition` observer / cleanup を re-export します。
-//: - raw storage write を持つ構築処理と、raw memory を直接触らない観測・解放 API を分けます。
-//:
-//: ### [注意/ちゅうい]
-//: - この file は facade です。実装本体と raw memory operation は submodule に置きます。
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 2 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:     let parts unwrap_ok partition v @odd
+//:     assert_eq 2 len matched &parts
+//:     assert_eq 2 len rest &parts
+//:     assert_eq 7 unwrap get (matched &parts) 0
+//:     assert_eq 5 unwrap get (matched &parts) 1
+//:     assert_eq 2 unwrap get (rest &parts) 0
+//:     let last unwrap get (rest &parts) 1
+//:     free parts
+//:     last
+//: ```
 
 #indent 4
 

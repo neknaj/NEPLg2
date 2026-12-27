@@ -62,8 +62,8 @@ pub fn tail <.T: Copy> %impure fn List .T Option List .T \lst:
             none
         else:
             let popped %VecPop .T vec::pop items
-            let item %Option .T vec::vec_pop_item &popped
-            let next_items %Vec .T vec::vec_pop_vec popped
+            let item %Option .T vec::item &popped
+            let next_items %Vec .T vec::into_owner popped
             match item:
                 Option::Some _head:
                     some List next_items

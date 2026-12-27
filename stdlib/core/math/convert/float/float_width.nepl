@@ -1,14 +1,8 @@
-//: # math/convert/float/float_width
-//: f32 / f64 間の幅変換を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - f32 から f64 への promote と f64 から f32 への demote を、整数変換や truncation から分けて管理します。
-//: - `core/math/convert/float` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - promote は情報を保ちますが、demote は丸めと精度低下を伴う場合があります。
+//: `f32` と `f64` の[相互/そうご][変換/へんかん]を[扱/あつか]う。
+//: `promote` は[仮数/かすう]と[指数/しすう]の[幅/はば]を[広/ひろ]げる。`demote` は `f32` の[精度/せいど]に[丸/まる]める。
 //:
 //: neplg2:test
+//: ret: 7
 //: ```neplg2
 //:| #entry main
 //:| #target core
@@ -16,57 +10,59 @@
 //:| #import "core/math/convert/float/float_to_i32" as *
 //:| #import "core/math/convert/float/float_width" as *
 //: fn main %fn void i32 \void:
-//:     trunc_s_f32_to_i32 demote_f64_to_f32 promote_f32_to_f64 convert_s_i32_to_f32 7
+//:     trunc_s (demote (promote (%f32 convert_s 7)))
 //: ```
 
 #indent 4
-//: promote_f32_to_f64: f32 を f64 へ拡張変換
+//: `promote` は `f32` を `f64` に[拡張/かくちょう]する。
+//: [有限/ゆうげん]の[値/あたい]を[正確/せいかく]に[表現/ひょうげん]できる。[計算量/けいさんりょう]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - f32 値を精度の高い f64 へ拡張します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f64.promote_f32`、llvm は `fpext float to double` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 値は厳密に保持されます（f32 から f64 への拡張で情報は失われません）。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn promote_f32_to_f64 %fn f32 f64 \a:
+//: neplg2:test
+//: ret: -4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let x promote -4.75
+//:     trunc_s x
+//: ```
+pub fn promote %fn f32 f64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         f64.promote_f32
     #if[target=llvm]
     #llvmir:
-        define double @promote_f32_to_f64(float %a) {
+        define double @promote(float %a) {
         entry:
             %0 = fpext float %a to double
             ret double %0
         }
 
-//: demote_f64_to_f32: f64 を f32 へ縮小変換
+//: `demote` は `f64` を `f32` に[丸/まる]める。
+//: [絶対値/ぜったいち]が[大/おお]きい[値/あたい]は[無限大/むげんだい]に、0 に[近/ちか]い[値/あたい]は[符号/ふごう][付/つ]きの 0 になることがある。[計算量/けいさんりょう]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - f64 値を f32 へ縮小します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.demote_f64`、llvm は `fptrunc double to float` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 精度は失われる可能性があります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn demote_f64_to_f32 %fn f64 f32 \a:
+//: neplg2:test
+//: ret: 16777216
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let x %f64 convert_s 16777217
+//:     trunc_s (demote x)
+//: ```
+pub fn demote %fn f64 f32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         f32.demote_f64
     #if[target=llvm]
     #llvmir:
-        define float @demote_f64_to_f32(double %a) {
+        define float @demote(double %a) {
         entry:
             %0 = fptrunc double %a to float
             ret float %0

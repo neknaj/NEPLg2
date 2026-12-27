@@ -664,9 +664,9 @@ fn ordered %impure fn f32 impure fn f32 bool \a\b:
     result
 
 fn main %impure fn void i32 \void:
-    let nan reinterpret_i32_to_f32 0x7fc00000
-    let p reinterpret_i32_to_f32 0
-    let n reinterpret_i32_to_f32 -2147483648
+    let nan bitcast 0x7fc00000
+    let p bitcast 0
+    let n bitcast -2147483648
     assert not ordered nan p
     assert not ordered p nan
     assert not ordered nan nan

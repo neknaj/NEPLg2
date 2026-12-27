@@ -565,3 +565,33 @@ pub fn selfhost_type_arena_function_result %fn &SelfhostTypeArena fn SelfhostTyp
                     some function.result
         Option::None:
             none
+
+//: 内側の型パラメータを導入する前に、外側で定義したパラメータの相対的な深さを一段増やす。
+//: 引数、結果型、変数の型が保持する TypeId は維持する。外側と独立したアリーナを受け取り、成功時に所有権を返す。
+//: アリーナの記録数に比例する時間と定数の補助領域を要する。
+pub fn enter_binder %impure fn SelfhostTypeArena Result SelfhostTypeArena StdErrorKind \arena:
+    let records %&Vec SelfhostTypeRecord field::get_ref &arena "records"
+    let count v::len records
+    let mut index 0
+    let mut valid true
+    while and valid lt index count:
+        do:
+            match v::get records index:
+                Option::None: set valid false
+                Option::Some record:
+                    match record:
+                        SelfhostTypeRecord::Parameter parameter:
+                            let binding selfhost_type_parameter_record_binding parameter
+                            let depth binding.binder_depth
+                            if or (lt depth 0) (eq depth 2147483647):
+                                then: set valid false
+                                else:
+                                    let nested SelfhostTypeParameterBinding (add depth 1) binding.parameter_index
+                                    v::replace records index (selfhost_type_record_parameter nested)
+                        _: unit
+            set index add index 1
+    if valid:
+        then: Result::Ok arena
+        else:
+            selfhost_type_arena_free arena
+            Result::Err StdErrorKind::InvalidOperation

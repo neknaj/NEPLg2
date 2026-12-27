@@ -140,7 +140,7 @@ pub fn u128_is_zero %fn u128 bool \v:
 //:| #import "core/math/int128" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let raw u128_from_i128_bits (to_i128 (%i64 cast -1))
+//:     let raw u128_from_i128_bits (extend_s (%i64 cast -1))
 //:     u128_get_bit raw 127
 //: ```
 pub fn u128_from_i128_bits %fn i128 u128 \v:
@@ -191,7 +191,7 @@ pub fn i128_from_u128_bits %fn u128 i128 \v:
 //:| #import "core/math/int128" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if i128_is_negative (to_i128 (%i64 cast 0)) 1 0
+//:     if i128_is_negative (extend_s (%i64 cast 0)) 1 0
 //: ```
 pub fn i128_is_negative %fn i128 bool \v:
     lt get v "hi" %i64 cast 0
@@ -220,7 +220,7 @@ pub fn i128_is_negative %fn i128 bool \v:
 //:| #import "core/math/int128" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let result i128_neg (to_i128 (%i64 cast -17))
+//:     let result i128_neg (extend_s (%i64 cast -17))
 //:     cast result.lo
 //: ```
 pub fn i128_neg %fn i128 i128 \v:
@@ -351,7 +351,7 @@ pub fn u128_set_bit %fn u128 fn i32 u128 \v\idx:
 //:     if u128_is_zero (u128_add_small u128_max 1) 1 0
 //: ```
 pub fn u128_add_small %fn u128 fn i32 u128 \v\digit:
-    add v to_u128 %i64 cast digit
+    add v extend_u %i64 cast digit
 
 //: ## u128_mul_small
 //: `u128` の[値/あたい]に非負の[整数/せいすう] `factor` を掛け、積の下位 128 ビットを[返/かえ]す。
@@ -400,12 +400,12 @@ pub fn u128_divrem_small %fn u128 fn i32 U128DivRem \v\radix:
     let divisor %i64 cast radix
     if eq v.hi (%i64 cast 0):
         then:
-            let quotient to_u128 (div_u v.lo divisor)
+            let quotient extend_u (div_u v.lo divisor)
             let remainder %i32 cast (rem_u v.lo divisor)
             U128DivRem quotient remainder
         else:
             let shift %i64 cast 32
-            let mask extend_u_i32_to_i64 -1
+            let mask extend_u -1
             let high div_u v.hi divisor
             let rem_high rem_u v.hi divisor
             let middle or (shl rem_high shift) (shr_u v.lo shift)

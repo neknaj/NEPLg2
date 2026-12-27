@@ -6,6 +6,7 @@ const path = require('node:path');
 const {
     stripNeplComments,
     assertByteBuilderOwnerBoundary,
+    assertLeb128OwnerBoundary,
     assertStringBuilderOwnerBoundary,
 } = require('./source_policy/stdlib_builder_owner');
 
@@ -51,6 +52,7 @@ assert.match(ioByteBuilderFacadeSrc, /pub\s+#import\s+"\.\/bytebuilder\/append"\
 assert.match(ioByteBuilderFacadeSrc, /pub\s+#import\s+"\.\/bytebuilder\/build"\s+as\s+@merge/, 'alloc/io/bytebuilder facade must merge build APIs');
 assert.doesNotMatch(ioByteBuilderFacadeCode, /\b(?:fn|struct|enum)\s+/, 'alloc/io/bytebuilder facade must not own implementation bodies');
 assertByteBuilderOwnerBoundary(ioByteBuilderCode);
+assertLeb128OwnerBoundary(stripNeplComments(fs.readFileSync(path.join(repoRoot, 'stdlib/alloc/io/leb128.nepl'), 'utf8')));
 assert.match(stringRootCode, /pub\s+#import\s+"\.\/string\/builder"\s+as\s+\*/, 'alloc/string root must re-export StringBuilder APIs');
 assert.doesNotMatch(stringRootCode, /struct\s+StringBuilder:/, 'alloc/string root must not own StringBuilder storage state');
 assert.doesNotMatch(stringRootCode, /fn\s+string_builder_reserve_result\b/, 'alloc/string root must not own StringBuilder grow logic');

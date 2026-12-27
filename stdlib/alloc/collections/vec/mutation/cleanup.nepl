@@ -1,9 +1,32 @@
 //: # vec/mutation/cleanup
-//: `Vec` の clear/free
+//: `clear` と `free` は[初期化/しょきか][済/ず]みの[要素/ようそ]を[先頭/せんとう]から[順/じゅん]に[破棄/はき]する。
+//: `Drop` を[実装/じっそう]する[要素/ようそ]に[対/たい]しては、[各/かく][要素/ようそ]の `Drop::drop` を 1 [回/かい]ずつ[呼/よ]び[出/だ]す。
 //:
-//: ### [目的/もくてき]
-//: - owner cleanup と length reset をまとめ、initialized prefix と storage dealloc の Resource IR lifecycle proof をこの implementation 境界に[閉/と]じます。
-//: - cleanup は slot lifecycle または allocator state を変更するため、Copy payload の path も含めて `impure fn` として表します。
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 4
+//:         |> push 5 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:     let empty clear v
+//:     assert is_empty &empty
+//:     assert_eq 4 cap &empty
+//:     assert is_none get &empty 0
+//:     let next unwrap_ok push empty 9
+//:     let first unwrap get &next 0
+//:     free next
+//:     first
+//: ```
 
 #indent 4
 
@@ -120,6 +143,40 @@ pub fn clear <.T: Copy> %impure fn Vec .T Vec .T \v:
 //: ### [注意/ちゅうい]
 //: - destructor を[呼/よ]ぶため impure です。
 //: - storage 自体は[保持/ほじ]し、再利用できる[空/から] `Vec` を[返/かえ]します。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "12|3"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \item:
+//:         *field::get_ref item "value" |> print
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok with_capacity 4
+//:         |> push (Item 1) |> unwrap_ok
+//:         |> push (Item 2) |> unwrap_ok
+//:     let empty clear v
+//:     assert is_empty &empty
+//:     assert_eq 4 cap &empty
+//:     print "|"
+//:     let next unwrap_ok push empty (Item 3)
+//:     free next
+//:     0
+//: ```
 pub fn clear <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
@@ -201,6 +258,37 @@ pub fn free <.T: Copy> %impure fn Vec .T unit \v:
 //: ### [注意/ちゅうい]
 //: - destructor を[呼/よ]ぶため impure です。
 //: - payload が `Copy` でも `Drop` でもない型は、この overload でも Copy overload でも[受/う]け[付/つ]けません。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "46"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \item:
+//:         *field::get_ref item "value" |> print
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok with_capacity 5
+//:         |> push (Item 4) |> unwrap_ok
+//:         |> push (Item 6) |> unwrap_ok
+//:     assert_eq 2 len &v
+//:     assert_eq 5 cap &v
+//:     free v
+//:     0
+//: ```
 pub fn free <.T: Drop> %impure fn Vec .T unit \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"

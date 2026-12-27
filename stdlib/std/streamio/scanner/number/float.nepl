@@ -70,9 +70,9 @@ pub fn scan_f64_result %impure fn &StreamScanner Result f64 StreamScannerError \
                                                     set p add p 1;
                                                 else:
                                                     unit;
-                            let mut val %f64 convert_s_i32_to_f64 0;
+                            let mut val %f64 convert_s 0;
                             let mut any_digit %i32 0;
-                            let ten %f64 convert_s_i32_to_f64 10;
+                            let ten %f64 convert_s 10;
                             let mut done_int %i32 0;
                             while eq done_int 0:
                                 if:
@@ -87,7 +87,7 @@ pub fn scan_f64_result %impure fn &StreamScanner Result f64 StreamScannerError \
                                                 if:
                                                     stream_scanner_is_ascii_digit byte
                                                     then:
-                                                        let d %f64 convert_s_i32_to_f64 stream_scanner_digit_value byte;
+                                                        let d %f64 convert_s stream_scanner_digit_value byte;
                                                         set val add mul val ten d;
                                                         set p add p 1;
                                                         set any_digit 1;
@@ -116,7 +116,7 @@ pub fn scan_f64_result %impure fn &StreamScanner Result f64 StreamScannerError \
                                 and eq failed 0 eq has_dot 1
                                 then:
                                     set p add p 1;
-                                    let one %f64 convert_s_i32_to_f64 1;
+                                    let one %f64 convert_s 1;
                                     let mut place %f64 div one ten;
                                     let mut done_frac %i32 0;
                                     while eq done_frac 0:
@@ -132,7 +132,7 @@ pub fn scan_f64_result %impure fn &StreamScanner Result f64 StreamScannerError \
                                                         if:
                                                             stream_scanner_is_ascii_digit byte
                                                             then:
-                                                                let d %f64 convert_s_i32_to_f64 stream_scanner_digit_value byte;
+                                                                let d %f64 convert_s stream_scanner_digit_value byte;
                                                                 set val add val mul d place;
                                                                 set place div place ten;
                                                                 set p add p 1;
@@ -266,7 +266,7 @@ pub fn scan_f64_impl %impure fn &StreamScanner f64 \sc:
         Result::Ok value:
             value
         Result::Err _e:
-            convert_s_i32_to_f64 0
+            convert_s 0
 
 //: ## scan_f32_result
 //: [次/つぎ]の token を `f32` として[読/よ]む
@@ -287,7 +287,7 @@ pub fn scan_f64_impl %impure fn &StreamScanner f64 \sc:
 pub fn scan_f32_result %impure fn &StreamScanner Result f32 StreamScannerError \sc:
     match scan_f64_result sc:
         Result::Ok value:
-            Result::Ok demote_f64_to_f32 value
+            Result::Ok demote value
         Result::Err e:
             Result::Err e
 
@@ -298,4 +298,4 @@ pub fn scan_f32_impl %impure fn &StreamScanner f32 \sc:
         Result::Ok value:
             value
         Result::Err _e:
-            demote_f64_to_f32 convert_s_i32_to_f64 0
+            demote (%f64 convert_s 0)

@@ -38,7 +38,7 @@ pub struct SelfhostInferenceVariableId:
 //: - 永続 artifact へ出すときは、この binding を関数や型定義の stable binder identity と組み合わせます。この struct 単体は「どの binder の中か」という文脈なしでは module-global identity ではありません。
 //:
 //: [現状/げんじょう]:
-//: - 現在の type resolver projection は単一 binder environment を深さ 0 として投影します。nested generic binder が入った段階で、呼び出し側が適切な `binder_depth` を渡す境界へ拡張します。
+//: - 型解決器は現在の宣言に属する型パラメータを深さ 0 として投影する。局所関数が新しい型パラメータを導入すると、`enter_binder` が複製したアリーナ内で外側のパラメータの深さを一段増やす。
 pub struct SelfhostTypeParameterBinding:
     binder_depth %i32
     parameter_index %i32

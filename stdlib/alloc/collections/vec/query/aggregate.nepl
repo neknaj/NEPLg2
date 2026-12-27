@@ -8,6 +8,28 @@
 //: ### [注意/ちゅうい]
 //: - 要素の読み取りは `get`（`.T: Copy`）を[通/とお]し、raw load の結果を callback に直接[渡/わた]しません。
 //: - `count` は述語の引数が `.T` の場合は値を複製し、`&.T` の場合は述語の実行中だけ要素を借用する。
+//:
+//: neplg2:test
+//: ret: 12
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec i32 vec_empty
+//:     assert is_none reduce &empty @add
+//:     assert_eq 5 fold &empty 5 @add
+//:     let v empty |> push 3 |> unwrap_ok |> push 4 |> unwrap_ok
+//:     assert_eq 7 unwrap reduce &v @add
+//:     let total fold &v 5 @add
+//:     free v
+//:     total
+//: ```
 
 #indent 4
 
@@ -57,8 +79,8 @@ pub fn count <.T: Copy> %fn &Vec .T fn fn .T bool i32 \v\p:
             while lt i src_len:
                 do:
                     match vec_get::get v i:
-                        Option::Some item:
-                            if cond p item:
+                        Option::Some element:
+                            if cond p element:
                                 then set out add out 1
                                 else unit
                         Option::None:
@@ -84,8 +106,8 @@ pub fn count <.T: Copy> %fn &Vec .T fn fn .T bool i32 \v\p:
 //: impl Drop for DropPayload:
 //:     fn drop %impure fn &DropPayload unit \_self:
 //:         unit
-//: fn is_even_payload %fn &DropPayload bool \item:
-//:     eq rem_s *field::get_ref item "value" 2 0
+//: fn is_even_payload %fn &DropPayload bool \element:
+//:     eq rem_s *field::get_ref element "value" 2 0
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
 //:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 2)
@@ -118,7 +140,7 @@ pub fn count <.T> %fn &Vec .T fn fn &.T bool i32 \v\p:
 //: - `xs |> fold init f` の[形/かたち]で、[初期値/しょきち] `init` から[始/はじ]めて[全要素/ぜんようそ]を 1 つの[値/あたい]へ[集約/しゅうやく]します。
 //:
 //: ### [実装/じっそう]
-//: - 0 [番目/ばんめ]から `len - 1` まで[順番/じゅんばん]に `f acc item` を[適用/てきよう]し、[更新後/こうしんご]の acc を[次/つぎ]へ[渡/わた]します。
+//: - 0 [番目/ばんめ]から `len - 1` まで[順番/じゅんばん]に `f acc element` を[適用/てきよう]し、[更新後/こうしんご]の acc を[次/つぎ]へ[渡/わた]します。
 //:
 //: ### [注意/ちゅうい]
 //: - [空/から] `Vec` では `init` をそのまま[返/かえ]します。
@@ -160,8 +182,8 @@ pub fn fold <.T: Copy,.U> %fn &Vec .T fn .U fn fn .U fn .T .U .U \v\acc\f:
             while lt i src_len:
                 do:
                     match vec_get::get v i:
-                        Option::Some item:
-                            set out f out item
+                        Option::Some element:
+                            set out f out element
                         Option::None:
                             unit
                     set i add i 1
@@ -228,8 +250,8 @@ pub fn reduce <.T: Copy> %fn &Vec .T fn fn .T fn .T .T Option .T \v\f:
                             while lt i src_len:
                                 do:
                                     match vec_get::get v i:
-                                        Option::Some item:
-                                            set out f out item
+                                        Option::Some element:
+                                            set out f out element
                                         Option::None:
                                             unit
                                     set i add i 1

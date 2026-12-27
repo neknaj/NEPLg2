@@ -1,4 +1,5 @@
 //: # Ord
+//: `i32`、`i64`、`i128` は符号付き、`u8`、`u32`、`u64`、`u128` は符号なしの順序に従う。
 //: [大小関係/だいしょうかんけい]を `Ord::lt` と `Ord::le` で[定義/ていぎ]し、[整列/せいれつ]と[二分探索/にぶんたんさく]に[使用/しよう]する。
 //: [総称/そうしょう][関数/かんすう]では `lt`、`le`、`gt`、`ge` が `Ord` の[実装/じっそう]を[参照/さんしょう]する。
 //: [各/かく][比較/ひかく]では[対応/たいおう]するメソッドを 1 [回/かい][呼/よ]び[出/だ]す。
@@ -18,7 +19,7 @@
 #indent 4
 
 #import "core/math" as math
-#import "core/math" as { i128 }
+#import "core/math" as { i128, u128 }
 
 //: `Ord::lt a b` は `a` が `b` より[小/ちい]さい[場合/ばあい]に[真/しん]を[返/かえ]す。
 //: [整列/せいれつ]と[探索/たんさく]には[推移律/すいいりつ]を[満/み]たす[順序/じゅんじょ]が[必要/ひつよう]である。
@@ -167,6 +168,24 @@ impl Ord for i128:
     fn lt %fn i128 fn i128 bool \a\b:
         math::lt a b
     fn le %fn i128 fn i128 bool \a\b:
+        math::not math::lt b a
+
+impl Ord for u32:
+    fn lt %fn u32 fn u32 bool \a\b:
+        math::lt a b
+    fn le %fn u32 fn u32 bool \a\b:
+        math::not math::lt b a
+
+impl Ord for u64:
+    fn lt %fn u64 fn u64 bool \a\b:
+        math::lt a b
+    fn le %fn u64 fn u64 bool \a\b:
+        math::not math::lt b a
+
+impl Ord for u128:
+    fn lt %fn u128 fn u128 bool \a\b:
+        math::lt a b
+    fn le %fn u128 fn u128 bool \a\b:
         math::not math::lt b a
 
 impl Ord for f32:

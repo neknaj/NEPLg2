@@ -1,0 +1,34 @@
+//: # [未送信分/みそうしんぶん]から[出力/しゅつりょく]を[再開/さいかい]する
+//: [出力先/しゅつりょくさき]への[書/か]き[込/こ]みに[失敗/しっぱい]した[場合/ばあい]だけ、[一度/いちど][再試行/さいしこう]する。
+//: [再試行/さいしこう]にも[失敗/しっぱい]したら、[未送信分/みそうしんぶん]を[破棄/はき]し、0 [以外/いがい]を[返/かえ]す。
+#entry main
+#indent 4
+#target std
+
+#import "core/result" as *
+#import "std/iotarget" as *
+#import "std/streamio/writer" as *
+
+fn main %impure fn void i32 \void:
+    let sent:
+        open WriteStream::Stdio
+        |> write "AあB"
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            match e:
+                StreamWriterError::WriteFailed pending:
+                    match close pending:
+                        Result::Ok _: 0
+                        Result::Err last:
+                            discard last
+                            2
+                StreamWriterError::AppendFailed pending:
+                    discard pending
+                    1
+                StreamWriterError::InvalidInput pending:
+                    discard pending
+                    1
+                StreamWriterError::UnsupportedTarget: 1
+                StreamWriterError::BufferAllocFailed: 1

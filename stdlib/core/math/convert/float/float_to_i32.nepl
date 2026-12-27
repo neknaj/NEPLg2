@@ -11,28 +11,51 @@
 //:| #import "core/math/convert/float/int_to_float" as *
 //:| #import "core/math/convert/float/float_to_i32" as *
 //: fn main %fn void i32 \void:
-//:     trunc_s_f32_to_i32 convert_s_i32_to_f32 9
+//:     let number %f32 convert_s 9
+//:     trunc_s number
 //: ```
 
 #indent 4
-//: trunc_s_f32_to_i32 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_s は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^31 から 2^31 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_s_f32_to_i32 %fn f32 i32 \a:
+//:
+//: neplg2:test
+//: ret: -3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     trunc_s -3.75
+//: ```
+pub fn trunc_s %fn f32 i32 \a:
     #intrinsic "f32_to_i32" <> (a)
 
-//: trunc_u_f32_to_i32 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_u は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^32 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_u_f32_to_i32 %fn f32 i32 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     trunc_u -0.75
+//: ```
+pub fn trunc_u %fn f32 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_f32_u
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_u_f32_to_i32(float %a) {
+        define i32 @trunc_u(float %a) {
         entry:
             %lower = fcmp ogt float %a, -1.0
             %upper = fcmp olt float %a, 4294967296.0
@@ -46,50 +69,85 @@ pub fn trunc_u_f32_to_i32 %fn f32 i32 \a:
             ret i32 %0
         }
 
-//: trunc_sat_s_f32_to_i32 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_s は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^31、[上限/じょうげん]を[上回/うわまわ]ると 2^31 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_s_f32_to_i32 %fn f32 i32 \a:
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     trunc_sat_s (div 1.0 0.0)
+//: ```
+pub fn trunc_sat_s %fn f32 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_sat_f32_s
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_sat_s_f32_to_i32(float %a) {
+        define i32 @trunc_sat_s(float %a) {
         entry:
             %0 = call i32 @llvm.fptosi.sat.i32.f32(float %a)
             ret i32 %0
         }
 
-//: trunc_sat_u_f32_to_i32 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_u は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^32 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_u_f32_to_i32 %fn f32 i32 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     trunc_sat_u (div 0.0 0.0)
+//: ```
+pub fn trunc_sat_u %fn f32 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_sat_f32_u
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_sat_u_f32_to_i32(float %a) {
+        define i32 @trunc_sat_u(float %a) {
         entry:
             %0 = call i32 @llvm.fptoui.sat.i32.f32(float %a)
             ret i32 %0
         }
 
-//: trunc_s_f64_to_i32 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_s は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^31 から 2^31 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: −2147483648.75 は −2147483648 に[変換/へんかん]できる。−2147483649 は[範囲/はんい][外/がい]である。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_s_f64_to_i32 %fn f64 i32 \a:
+//:
+//: neplg2:test
+//: ret: -3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     trunc_s (promote -3.75)
+//: ```
+pub fn trunc_s %fn f64 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_f64_s
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_s_f64_to_i32(double %a) {
+        define i32 @trunc_s(double %a) {
         entry:
             %lower = fcmp ogt double %a, -2147483649.0
             %upper = fcmp olt double %a, 2147483648.0
@@ -103,18 +161,29 @@ pub fn trunc_s_f64_to_i32 %fn f64 i32 \a:
             ret i32 %0
         }
 
-//: trunc_u_f64_to_i32 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_u は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^32 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_u_f64_to_i32 %fn f64 i32 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     trunc_u (promote -0.75)
+//: ```
+pub fn trunc_u %fn f64 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_f64_u
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_u_f64_to_i32(double %a) {
+        define i32 @trunc_u(double %a) {
         entry:
             %lower = fcmp ogt double %a, -1.0
             %upper = fcmp olt double %a, 4294967296.0
@@ -128,33 +197,57 @@ pub fn trunc_u_f64_to_i32 %fn f64 i32 \a:
             ret i32 %0
         }
 
-//: trunc_sat_s_f64_to_i32 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_s は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^31、[上限/じょうげん]を[上回/うわまわ]ると 2^31 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_s_f64_to_i32 %fn f64 i32 \a:
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     trunc_sat_s (promote (div 1.0 0.0))
+//: ```
+pub fn trunc_sat_s %fn f64 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_sat_f64_s
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_sat_s_f64_to_i32(double %a) {
+        define i32 @trunc_sat_s(double %a) {
         entry:
             %0 = call i32 @llvm.fptosi.sat.i32.f64(double %a)
             ret i32 %0
         }
 
-//: trunc_sat_u_f64_to_i32 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_u は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^32 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_u_f64_to_i32 %fn f64 i32 \a:
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     trunc_sat_u (promote (div 1.0 0.0))
+//: ```
+pub fn trunc_sat_u %fn f64 i32 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i32.trunc_sat_f64_u
     #if[target=llvm]
     #llvmir:
-        define i32 @trunc_sat_u_f64_to_i32(double %a) {
+        define i32 @trunc_sat_u(double %a) {
         entry:
             %0 = call i32 @llvm.fptoui.sat.i32.f64(double %a)
             ret i32 %0

@@ -1,8 +1,36 @@
-//: insertion: insertion 系の simple in-place sort algorithms
+//: [整列/せいれつ][済/ず]みの[区間/くかん]に[要素/ようそ]を 1 [個/こ]ずつ[挿入/そうにゅう]する。[同順位/どうじゅんい]の[要素/ようそ]は[相対/そうたい][順序/じゅんじょ]を[保/たも]つ。
+//: [各/かく][要素/ようそ]は `Ord` で[比較/ひかく]できるものとする。[記憶/きおく][領域/りょういき]の[検査/けんさ]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - 隣接移動で局所的な逆転を解消する insertion / gnome sort を提供します。
-//: - ほぼ整列済みの入力で不要な交換を抑えやすい stable sort をまとめます。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let negative_zero %f32 bitcast -0x80000000
+//:     let v %Vec f32:
+//:         unwrap_ok new
+//:         |> push 1.0 |> unwrap_ok
+//:         |> push negative_zero |> unwrap_ok
+//:         |> push 0.0 |> unwrap_ok
+//:     unwrap_ok sort_insertion &v
+//:     assert is_sorted &v
+//:     let first %i32 bitcast unwrap get &v 0
+//:     let second %i32 bitcast unwrap get &v 1
+//:     assert_eq -0x80000000 first
+//:     assert_eq 0 second
+//:     assert_eq 1.0 unwrap get &v 2
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 
 #indent 4
 
@@ -17,20 +45,37 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_insertion: insertion sort で in-place 整列する
+//: `sort_insertion` は[挿入/そうにゅう]する[値/あたい]より[大/おお]きい[要素/ようそ]を[右/みぎ]に 1 [個/こ]ずつ[移動/いどう]し、[空/あ]いた[位置/いち]に[値/あたい]を[格納/かくのう]する。
+//: [逆転/ぎゃくてん]した[組/くみ]が k [個/こ]なら[時間/じかん][計算量/けいさんりょう]は O(n + k)、[最悪/さいあく] O(n²)、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 小さい `Vec` やほぼ整列済みの入力を単純な in-place algorithm で昇順にします。
-//:
-//: [実装/じっそう]:
-//: - 左側を整列済み prefix とみなし、現在要素を左へずらしながら挿入位置へ移動します。
-//:
-//: [注意/ちゅうい]:
-//: - 追加 allocation はありません。実装上は equal element を追い越さないため stable です。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 平均 / 最悪 O(n^2)、ほぼ整列済みでは O(n) に近づきます。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:     unwrap_ok sort_insertion &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 4 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -68,22 +113,71 @@ pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind
                                     set i add i 1;
                             Result::Ok unit
 
-//: sort_gnome: gnome sort で in-place 整列する
+//: `sort_gnome` は[隣接/りんせつ]する[要素/ようそ]を[比較/ひかく]し、[交換/こうかん]した[場合/ばあい]は 1 [組/くみ][前/まえ]から[比較/ひかく]を[再開/さいかい]する。
+//: [整列/せいれつ][済/ず]みなら O(n)、[最悪/さいあく] O(n²)、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 隣接要素を見ながら、逆順 pair を交換して左へ戻る単純な insertion 系 sort を提供します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_gnome &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 3 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 //:
-//: [実装/じっそう]:
-//: - [隣接/りんせつ]する 2 [要素/ようそ]を[比較/ひかく]し、[逆順/ぎゃくじゅん]なら[交換/こうかん]する。
-//: - [先頭/せんとう]の 2 [要素/ようそ]を[交換/こうかん]した[直後/ちょくご]は[順序/じゅんじょ]が[確定/かくてい]するため、[次/つぎ]の[組/くみ]へ[進/すす]む。
-//: - [右側/みぎがわ]の[添字/そえじ]は 1 [以上/いじょう]に[保/たも]ち、[先頭/せんとう]の[要素/ようそ]を[越/こ]えて[左/ひだり]へ[移動/いどう]しない。
+//: `lt` で[逆転/ぎゃくてん]を[確認/かくにん]できる[組/くみ]だけを[交換/こうかん]する。`NaN` を[含/ふく]む[列/れつ]は[整列/せいれつ][順/じゅん]を[保証/ほしょう]しない。
 //:
-//: [注意/ちゅうい]:
-//: - equal element は `le` で通過するため stable です。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 平均 / 最悪 O(n^2)
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let a %f32 bitcast 0x7fc00001
+//:     let b %f32 bitcast 0x7fc00002
+//:     let v %Vec f32:
+//:         unwrap_ok new
+//:         |> push a |> unwrap_ok
+//:         |> push b |> unwrap_ok
+//:         |> push 1.0 |> unwrap_ok
+//:     unwrap_ok sort_gnome &v
+//:     assert not is_sorted &v
+//:     let first %i32 bitcast unwrap get &v 0
+//:     let second %i32 bitcast unwrap get &v 1
+//:     assert_eq 0x7fc00001 first
+//:     assert_eq 0x7fc00002 second
+//:     assert_eq 1.0 unwrap get &v 2
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 pub fn sort_gnome <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -106,10 +200,10 @@ pub fn sort_gnome <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
                                     let j sub i 1
                                     let a %.T load add mem_ptr_addr data mul i size_of %.T
                                     let b %.T load add mem_ptr_addr data mul j size_of %.T
-                                    if le b a:
-                                        then set i add i 1
-                                        else:
+                                    if lt a b:
+                                        then:
                                             store add mem_ptr_addr data mul i size_of %.T b
                                             store add mem_ptr_addr data mul j size_of %.T a
                                             set i if eq j 0 2 j
+                                        else set i add i 1
                             Result::Ok unit

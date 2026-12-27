@@ -1,0 +1,138 @@
+//: # 32 ビットと 64 ビットの符号なし整数の比較
+//: `u32` と `u64` に対し、最上位ビットを含むすべての桁を値の一部として比較する。
+//: 同じ幅の符号付き整数との変換には `core/cast` の `cast` を用いる。各操作の計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast/signedness" as *
+//: fn main %fn void i32 \void:
+//:     let a %u32 cast -1
+//:     let b %u32 cast 1
+//:     cast (min a b)
+//: ```
+
+#indent 4
+
+#import "core/math/i32/compare" as cmp32
+#import "core/math/i64/compare" as cmp64
+#import "core/cast/signedness" as *
+#import "core/traits/copy/primitive" as *
+
+//: `lt a b` は `u32` の `a` が `b` より小さいときに真を返す。各値を同じ幅のビット列として `lt_u` に渡す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u32 cast -1
+//:     let b %u32 cast 0
+//:     if lt b a 0 1
+//: ```
+pub fn lt %fn u32 fn u32 bool \a\b:
+    cmp32::lt_u (cast a) (cast b)
+
+//: `min a b` は 2 個の `u32` のうち小さい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u32 cast -1
+//:     let b %u32 cast 0
+//:     cast (min a b)
+//: ```
+pub fn min %fn u32 fn u32 u32 \a\b:
+    if lt b a b a
+
+//: `max a b` は 2 個の `u32` のうち大きい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u32 cast -1
+//:     let b %u32 cast 0
+//:     cast (max a b)
+//: ```
+pub fn max %fn u32 fn u32 u32 \a\b:
+    if lt a b b a
+
+//: `lt a b` は `u64` の `a` が `b` より小さいときに真を返す。各値を同じ幅のビット列として `lt_u` に渡す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u64 cast (%i64 cast -1)
+//:     let b %u64 cast (%i64 cast 0)
+//:     if lt b a 0 1
+//: ```
+pub fn lt %fn u64 fn u64 bool \a\b:
+    cmp64::lt_u (cast a) (cast b)
+
+//: `min a b` は 2 個の `u64` のうち小さい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u64 cast (%i64 cast -1)
+//:     let b %u64 cast (%i64 cast 0)
+//:     let bits %i64 cast (min a b)
+//:     cast bits
+//: ```
+pub fn min %fn u64 fn u64 u64 \a\b:
+    if lt b a b a
+
+//: `max a b` は 2 個の `u64` のうち大きい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u64 cast (%i64 cast -1)
+//:     let b %u64 cast (%i64 cast 0)
+//:     let bits %i64 cast (max a b)
+//:     cast bits
+//: ```
+pub fn max %fn u64 fn u64 u64 \a\b:
+    if lt a b b a

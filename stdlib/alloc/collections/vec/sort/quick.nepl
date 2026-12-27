@@ -1,5 +1,35 @@
 //: `Vec` の[内部/ないぶ]で 3 [分割/ぶんかつ]の quick sort を[実行/じっこう]する。
 //: `MemPtr` を[操作/そうさ]する[関数/かんすう]はこのモジュールに[限定/げんてい]する。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 5 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     assert not is_sorted &v
+//:     unwrap_ok sort_quick &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 3 unwrap get &v 1
+//:     assert_eq 5 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 
 #indent 4
 
@@ -105,6 +135,37 @@ fn normalize_monotone <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 bool \da
 //: - [長/なが]さと[容量/ようりょう]を[検査/けんさ]し、[不整合/ふせいごう]があれば `StdErrorKind::InvalidOperation` を[返/かえ]す。
 //: - [同/おな]じキーを[持/も]つ[要素/ようそ]の[順序/じゅんじょ]を[保存/ほぞん]する[場合/ばあい]は `sort_merge` を[使用/しよう]する。
 //: - [単調/たんちょう]な[列/れつ]では O(n)、[平均/へいきん] O(n log n)、[最悪/さいあく] O(n²)。スタックの[使用量/しようりょう]は O(log n) である。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:     unwrap_ok sort_quick &v
+//:     assert is_sorted &v
+//:     assert_eq 5 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 3 unwrap get &v 3
+//:     assert_eq 3 unwrap get &v 4
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_quick <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -131,6 +192,33 @@ pub fn sort_quick <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
 //: - [借用/しゃくよう]した `Vec` に[対/たい]する `sort_quick` と[同/おな]じアルゴリズムと[計算量/けいさんりょう]を[用/もち]いる。
 //: - [失敗/しっぱい][時/じ]は `VecSortError` に[入力/にゅうりょく]の `Vec` とエラーの[種類/しゅるい]を[格納/かくのう]する。
 //:   `into_owner` または `with_error` で[所有権/しょゆうけん]を[回収/かいしゅう]できる。
+//:
+//: neplg2:test
+//: ret: 9
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let xs %Vec i32:
+//:         unwrap_ok new
+//:         |> push 9 |> unwrap_ok
+//:         |> push 9 |> unwrap_ok
+//:         |> push 9 |> unwrap_ok
+//:     let v unwrap_ok sort_quick xs
+//:     assert is_sorted &v
+//:     assert_eq 3 len &v
+//:     assert_eq 9 unwrap get &v 0
+//:     assert_eq 9 unwrap get &v 2
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort_quick <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
     match sort_quick &v:
         Result::Ok _: Result::Ok v
@@ -138,10 +226,58 @@ pub fn sort_quick <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T
 
 //: `sort` は[借用/しゃくよう]した `Vec` の[要素/ようそ]を `sort_quick` で[昇順/しょうじゅん]に[整列/せいれつ]する。
 //: [平均/へいきん] O(n log n)、[最悪/さいあく] O(n²) である。[安定/あんてい]な[整列/せいれつ]には `sort_merge` を[使用/しよう]する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok new
+//:     unwrap_ok sort &v
+//:     assert is_sorted &v
+//:     assert is_none get &v 0
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 pub fn sort <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     sort_quick v
 
 //: `sort` は `Vec` の[所有権/しょゆうけん]を[受/う]け[取/と]り、`sort_quick` と[同/おな]じ[計算量/けいさんりょう]で[整列/せいれつ]する。
 //: [成功/せいこう][時/じ]は `Ok`、[失敗/しっぱい][時/じ]は `VecSortError` に[元/もと]の `Vec` を[格納/かくのう]する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let xs %Vec i32:
+//:         unwrap_ok new
+//:         |> push 5 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:     let v unwrap_ok sort xs
+//:     assert is_sorted &v
+//:     assert_eq 3 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 7 unwrap get &v 2
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort <.T: Ord&Copy> %impure fn Vec .T Result Vec .T VecSortError .T \v:
     sort_quick v

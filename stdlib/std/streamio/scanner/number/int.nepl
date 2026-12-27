@@ -283,7 +283,7 @@ pub fn scan_u64_result %impure fn &StreamScanner Result u64 StreamScannerError \
                                 then:
                                     Result::Err StreamScannerError::MalformedToken
                                 else:
-                                    let mut val %i64 extend_s_i32_to_i64 0;
+                                    let mut val %i64 extend_s 0;
                                     let mut any_digit %i32 0;
                                     let mut done %i32 0;
                                     while eq done 0:
@@ -300,8 +300,8 @@ pub fn scan_u64_result %impure fn &StreamScanner Result u64 StreamScannerError \
                                                             stream_scanner_is_ascii_digit byte
                                                             then:
                                                                 let digit32 %i32 stream_scanner_digit_value byte;
-                                                                let digit %i64 extend_s_i32_to_i64 digit32;
-                                                                let scaled %i64 mul val extend_s_i32_to_i64 10;
+                                                                let digit %i64 extend_s digit32;
+                                                                let scaled %i64 mul val extend_s 10;
                                                                 set val add scaled digit;
                                                                 set p add p 1;
                                                                 set any_digit 1;
@@ -332,7 +332,7 @@ pub fn scan_u64_impl %impure fn &StreamScanner u64 \sc:
         Result::Ok value:
             value
         Result::Err _e:
-            let zero64 %i64 extend_s_i32_to_i64 0;
+            let zero64 %i64 extend_s 0;
             streamio_i64_to_u64_bits zero64
 
 //: ## scan_i64_result
@@ -388,7 +388,7 @@ pub fn scan_i64_result %impure fn &StreamScanner Result i64 StreamScannerError \
                                                     set p add p 1;
                                                 else:
                                                     unit;
-                            let mut val %i64 extend_s_i32_to_i64 0;
+                            let mut val %i64 extend_s 0;
                             let mut any_digit %i32 0;
                             let mut done %i32 0;
                             while eq done 0:
@@ -405,8 +405,8 @@ pub fn scan_i64_result %impure fn &StreamScanner Result i64 StreamScannerError \
                                                     stream_scanner_is_ascii_digit byte
                                                     then:
                                                         let digit32 %i32 stream_scanner_digit_value byte;
-                                                        let digit %i64 extend_s_i32_to_i64 digit32;
-                                                        let scaled %i64 mul val extend_s_i32_to_i64 10;
+                                                        let digit %i64 extend_s digit32;
+                                                        let scaled %i64 mul val extend_s 10;
                                                         set val add scaled digit;
                                                         set p add p 1;
                                                         set any_digit 1;
@@ -431,7 +431,7 @@ pub fn scan_i64_result %impure fn &StreamScanner Result i64 StreamScannerError \
                                                     if:
                                                         eq is_neg 1
                                                         then:
-                                                            Result::Ok sub extend_s_i32_to_i64 0 val
+                                                            Result::Ok sub extend_s 0 val
                                                         else:
                                                             Result::Ok val
 
@@ -442,4 +442,4 @@ pub fn scan_i64_impl %impure fn &StreamScanner i64 \sc:
         Result::Ok value:
             value
         Result::Err _e:
-            extend_s_i32_to_i64 0
+            extend_s 0

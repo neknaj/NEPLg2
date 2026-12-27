@@ -73,12 +73,12 @@ assert.doesNotMatch(
 
 const pushCopyDoc = assertPrecedingReport(
     push,
-    "pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \\v\\item:",
+    "pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \\v\\element:",
     "vec_push_copy_doc",
 );
 const pushDropDoc = assertPrecedingReport(
     push,
-    "pub fn push <.T: Drop> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \\v\\item:",
+    "pub fn push <.T: Drop> %impure fn Vec .T impure fn .T Result Vec .T VecPushError .T \\v\\element:",
     "vec_push_drop_doc",
 );
 for (const snippet of [
@@ -95,7 +95,7 @@ for (const snippet of [
 for (const snippet of [
     ".T: Drop",
     "Copy せず",
-    "rejected `item` owner",
+    "rejected `element` owner",
     "with_rejected",
     "owner loss なし",
     "VecStorageInvariant",

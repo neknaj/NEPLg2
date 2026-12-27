@@ -8,15 +8,24 @@ const repoRoot = path.resolve(__dirname, '..');
 const parsed = parseFile(path.join(repoRoot, 'stdlib', 'core', 'result.nepl'));
 
 const expected = [
-    { index: 0, name: 'core_result_basic', count: 5 },
-    { index: 2, name: 'core_result_map', count: 2 },
-    { index: 3, name: 'core_result_and_then', count: 2 },
-    { index: 6, name: 'core_result_uwok', count: 1 },
+    { name: 'core_result_basic', count: 5 },
+    { name: 'core_result_map', count: 2 },
+    { name: 'core_result_and_then', count: 2 },
+    { name: 'core_result_uwok', count: 1 },
 ];
 
-assert.ok(parsed.doctests.length >= 7, 'core/result must keep its public doc-comment doctests');
-assert.ok(parsed.doctests[1].tags.includes('compile_fail'), 'core/result doctest#2 must remain a compile_fail diagnostic fixture');
-assert.ok(parsed.doctests[5].tags.includes('compile_fail'), 'core/result doctest#6 must remain a compile_fail diagnostic fixture');
+const rejected = parsed.doctests.filter((test) => test.tags.includes('compile_fail'));
+for (const [code, pattern] of [
+    ['type.generic_constraint.conflict', /Result i32 i32 Result::Err "text"/],
+    ['type.annotation.mismatch', /let other %Result i32 i32 r/],
+    ['type.return.mismatch', /fn read %fn void Result i32 i32/],
+    ['resource.cell.moved', /%Result LocalToken str/],
+    ['resource.cell.moved', /%Result i32 LocalToken/],
+]) {
+    const matching = rejected.filter((test) => pattern.test(test.code));
+    assert.equal(matching.length, 1, `missing or duplicate diagnostic example for ${code}`);
+    assert.deepEqual(matching[0].diag_codes, [code]);
+}
 
 const doctestCode = parsed.doctests.map((doctest) => doctest.code).join('\n');
 assert.doesNotMatch(
@@ -25,8 +34,11 @@ assert.doesNotMatch(
     'core/result doctests must use typed locals or result annotations instead of map/map_err/and_then generic postfixes',
 );
 
-for (const { index, name, count } of expected) {
-    const doctest = parsed.doctests[index];
+for (const { name, count } of expected) {
+    const reports = parsed.doctests.filter((test) => test.code.includes(`test_report_new "${name}"`));
+    assert.equal(reports.length, 1, `missing or duplicate report ${name}`);
+    const [doctest] = reports;
+    assert.deepEqual(doctest.tags, ['stdio', 'normalize_newlines']);
     assert.equal(doctest.ret, null, `${name} must not use ret as test-success metadata`);
     assert.equal(doctest.exit_code, 0, `${name} must pin exit_code: 0`);
     assert.match(

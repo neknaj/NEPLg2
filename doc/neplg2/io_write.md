@@ -2,6 +2,38 @@
 
 `StreamWriter` はホストが受理したバイト数を基準に出力を再開する。例えば、`"AあB"` の UTF-8 表現は `41 e3 81 82 42` である。最初の `fd_write` が 2 バイトを受理し、次の呼び出しが失敗した場合、エラーが保持するバッファには `81 82 42` が残る。この 3 バイトだけでは有効な UTF-8 にならないため、未出力分を `str` に変換すると再開位置を失う。
 
+## 出力先とエラーの受け渡し
+
+[書き込み用ストリーム](../../stdlib/std/streamio/writer.nepl)では、`open`、`write`、`writeln`、`flush` が `Result StreamWriter StreamWriterError` を返す。書き込みの第 1 引数には出力先か直前の結果を渡す。文字列、`ByteBuf`、数値は第 2 引数に置く。`close` は未送信分を送り、送信が完了した場合にバッファを解放して `Result::Ok unit` を返す。
+
+```neplg2
+let sent:
+    open WriteStream::Stderr
+    |> write "件数 "
+    |> writeln 42
+    |> close
+match sent:
+    Result::Ok _: 0
+    Result::Err e:
+        discard e
+        1
+```
+
+`StreamWriter` と `StreamWriterError` は線形値である。呼び出し元は受け取った値を使い切るか、次の処理に所有権を移す。出力を取りやめる場合は `discard w` または `discard e` を呼ぶ。結果やエラーを変数に束縛しただけで関数を終了すると、コンパイラが未処理の値を指摘する。
+
+[エラーの種類](../../stdlib/std/streamio/writer/state.nepl)は `kind &e` で確認できる。`recover e` はエラーを消費し、開いた出力先があれば `Option::Some w` を返す。
+
+| エラー | 回収できる内容 |
+| --- | --- |
+| `UnsupportedTarget`、`BufferAllocFailed` | 初期化前に失敗したため `Option::None` を返す。 |
+| `WriteFailed` | 元の出力先と、ホストが受理した末尾の次のバイトから始まる未送信分を保持する。 |
+| `AppendFailed` | 元の出力先と、バッファに追記できた範囲を保持する。数値の一部や改行の直前までを含む場合がある。 |
+| `InvalidInput` | 元の出力先と、要求前から保持していた未送信分を返す。 |
+
+[再試行の例](../../examples/stream_writer_retry.nepl)は `StreamWriterError::WriteFailed pending` から直接出力先を取り出し、`close pending` を一度だけ試みる。送信済みの接頭辞を送る必要はない。追記中の失敗では、出力先を回収しても追記できなかった入力が補われることはない。
+
+パイプでは、最初に失敗した操作のエラーを最後まで渡す。以後の書き込みと送信は行わない。`ByteBuf` は呼び出し時に所有権が移るため、前の操作が失敗していても評価済みのバッファは解放される。後で同じデータを使用する場合は、`match` で前の操作の成功を確認してから `ByteBuf` を渡す。
+
 ## 書き込みの進捗を確定する条件
 
 [`std/io/write`](../../stdlib/std/io/write.nepl) の `write_once` は、ホストが成功を返し、かつ書き込み量が 1 以上、要求量以下の場合に限って、そのバイト数を返す。エラー時は出力欄の値を採用しない。成功時に 0 を返すホストに対しては、同じ範囲を要求し続けることを防ぐため、`WriteError::InvalidCount` を返す。

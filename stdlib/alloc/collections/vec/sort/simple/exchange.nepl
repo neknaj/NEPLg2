@@ -1,8 +1,36 @@
-//: exchange: 隣接交換系の simple in-place sort algorithms
+//: [隣接/りんせつ]する[要素/ようそ]の[順序/じゅんじょ]が[逆転/ぎゃくてん]した[場合/ばあい]に[交換/こうかん]する。[同順位/どうじゅんい]の[要素/ようそ]は[相対/そうたい][順序/じゅんじょ]を[保/たも]つ。
+//: [各/かく][要素/ようそ]は `Ord` で[比較/ひかく]できるものとする。[記憶/きおく][領域/りょういき]の[検査/けんさ]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - bubble / cocktail sort のように隣接交換で境界へ要素を送る algorithms を提供します。
-//: - 安定性と早期終了の扱いを gap 系 sort から分離します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let negative_zero %f32 bitcast -0x80000000
+//:     let v %Vec f32:
+//:         unwrap_ok new
+//:         |> push 1.0 |> unwrap_ok
+//:         |> push negative_zero |> unwrap_ok
+//:         |> push 0.0 |> unwrap_ok
+//:     unwrap_ok sort_bubble &v
+//:     assert is_sorted &v
+//:     let first %i32 bitcast unwrap get &v 0
+//:     let second %i32 bitcast unwrap get &v 1
+//:     assert_eq -0x80000000 first
+//:     assert_eq 0 second
+//:     assert_eq 1.0 unwrap get &v 2
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 
 #indent 4
 
@@ -17,20 +45,35 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_bubble: bubble sort で in-place 整列する
+//: `sort_bubble` は[先頭/せんとう]から[順/じゅん]に[隣接/りんせつ]する[要素/ようそ]を[比較/ひかく]し、[各/かく][走査/そうさ]で[未整列/みせいれつ][区間/くかん]の[末尾/まつび]に[最大値/さいだいち]を[配置/はいち]する。
+//: [比較/ひかく][回数/かいすう]は n(n - 1) / 2、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 隣接交換だけで大きい要素を右端へ送る単純な sort を提供します。
-//:
-//: [実装/じっそう]:
-//: - `[0, end]` を走査し、右要素が左要素より小さい pair を交換して `end` を縮めます。
-//:
-//: [注意/ちゅうい]:
-//: - equal element は交換しないため stable です。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n^2)
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_bubble &v
+//:     assert is_sorted &v
+//:     assert_eq 3 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 3 unwrap get &v 2
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort_bubble <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -66,21 +109,37 @@ pub fn sort_bubble <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v
                                     set end sub end 1;
                             Result::Ok unit
 
-//: sort_cocktail: cocktail shaker sort で in-place 整列する
+//: `sort_cocktail` は[未整列/みせいれつ][区間/くかん]を[往復/おうふく]し、[右端/みぎはし]に[最大値/さいだいち]、[左端/ひだりはし]に[最小値/さいしょうち]を[配置/はいち]する。
+//: [交換/こうかん]が[発生/はっせい]しない[走査/そうさ]で[終了/しゅうりょう]する。[整列/せいれつ][済/ず]みなら O(n)、[最悪/さいあく] O(n²)、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 左右両方向の bubble pass で、小さい要素と大きい要素を同時に端へ寄せます。
-//:
-//: [実装/じっそう]:
-//: - forward pass で最大側を右へ、backward pass で最小側を左へ送ります。
-//: - 交換が起きなければ残り区間は整列済みとして終了します。
-//:
-//: [注意/ちゅうい]:
-//: - equal element は交換しないため stable です。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - 平均 / 最悪 O(n^2)
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_cocktail &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 4 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_cocktail <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:

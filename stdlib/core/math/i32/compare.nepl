@@ -1,12 +1,6 @@
-//: # math/i32/compare
-//: i32 の比較演算を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - i32 の等値・符号付き比較・符号なし比較を算術や bitwise 演算から分けて管理します。
-//: - `core/math/i32` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - signed / unsigned の比較 API を明確に分け、呼び出し側がどちらの順序を使うかを関数名で選びます。
+//: # `i32` の比較
+//: `lt`、`le`、`gt`、`ge`、`min`、`max` は符号付きの順序を使う。末尾に `_u` の付く関数は同じビット列を符号なし整数として比較する。
+//: 例えば −1 は符号付きの比較で 0 より小さく、符号なしの比較で最大値 2^32 − 1 となる。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -21,19 +15,9 @@
 
 #indent 4
 
-//: eq: i32 の等値比較
-//:
-//: [目的/もくてき]:
-//: - 2つの i32 が等しいとき true、異なるとき false を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.eq`、llvm は `icmp eq` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+#import "core/traits/copy/primitive" as *
+
+//: `eq` は 2 つの `i32` の全ビットが一致するときに真を返す。計算量は O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -69,19 +53,18 @@ pub fn eq %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: ne: i32 の非等値比較
+//: `ne a b` は `a` と `b` のビット列が異なると真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの i32 が異なるとき true を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.ne`、llvm は `icmp ne` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if ne -1 0 0 1
+//: ```
 pub fn ne %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -97,19 +80,18 @@ pub fn ne %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: lt: i32 の符号付き小なり比較
+//: `lt a b` は 2 つの `i32` を符号付き整数として比較し、`a` が `b` より小さいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号付き整数として比較し、`a < b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.lt_s`、llvm は `icmp slt` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if lt -1 0 0 1
+//: ```
 pub fn lt %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -125,19 +107,18 @@ pub fn lt %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: lt_u: i32 の符号なし小なり比較
+//: `lt_u a b` は 2 つの `i32` を符号なし整数として比較し、`a` が `b` より小さいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号なし整数として比較し、`a < b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.lt_u`、llvm は `icmp ult` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if lt_u -1 0 1 0
+//: ```
 pub fn lt_u %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -153,19 +134,18 @@ pub fn lt_u %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: le: i32 の符号付き以下比較
+//: `le a b` は 2 つの `i32` を符号付き整数として比較し、`a` が `b` 以下であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号付き整数として比較し、`a <= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.le_s`、llvm は `icmp sle` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if le -1 -1 0 1
+//: ```
 pub fn le %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -181,19 +161,18 @@ pub fn le %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: le_u: i32 の符号なし以下比較
+//: `le_u a b` は 2 つの `i32` を符号なし整数として比較し、`a` が `b` 以下であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号なし整数として比較し、`a <= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.le_u`、llvm は `icmp ule` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if le_u -1 0 1 0
+//: ```
 pub fn le_u %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -209,19 +188,18 @@ pub fn le_u %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: gt: i32 の符号付き大なり比較
+//: `gt a b` は 2 つの `i32` を符号付き整数として比較し、`a` が `b` より大きいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号付き整数として比較し、`a > b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.gt_s`、llvm は `icmp sgt` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if gt -1 0 1 0
+//: ```
 pub fn gt %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -237,19 +215,18 @@ pub fn gt %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: gt_u: i32 の符号なし大なり比較
+//: `gt_u a b` は 2 つの `i32` を符号なし整数として比較し、`a` が `b` より大きいときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号なし整数として比較し、`a > b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.gt_u`、llvm は `icmp ugt` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if gt_u -1 0 0 1
+//: ```
 pub fn gt_u %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -265,19 +242,18 @@ pub fn gt_u %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: ge: i32 の符号付き以上比較
+//: `ge a b` は 2 つの `i32` を符号付き整数として比較し、`a` が `b` 以上であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号付き整数として比較し、`a >= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.ge_s`、llvm は `icmp sge` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if ge -1 -1 0 1
+//: ```
 pub fn ge %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -293,19 +269,18 @@ pub fn ge %fn i32 fn i32 bool \a\b:
             ret i32 %1
         }
 
-//: ge_u: i32 の符号なし以上比較
+//: `ge_u a b` は 2 つの `i32` を符号なし整数として比較し、`a` が `b` 以上であるときに真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 を符号なし整数として比較し、`a >= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.ge_u`、llvm は `icmp uge` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 返り値は bool 型です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     if ge_u 0 -1 1 0
+//: ```
 pub fn ge_u %fn i32 fn i32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -320,3 +295,35 @@ pub fn ge_u %fn i32 fn i32 bool \a\b:
             %1 = zext i1 %0 to i32
             ret i32 %1
         }
+
+//: `min a b` は 2 個の `i32` のうち小さい方を返す。符号付き比較を 1 回行う。差を計算しないため、両端の値でも桁あふれを生じない。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     min 2147483647 -2147483648
+//: ```
+pub fn min %fn i32 fn i32 i32 \a\b:
+    if lt b a b a
+
+//: `max a b` は 2 個の `i32` のうち大きい方を返す。符号付き比較を 1 回行う。差を計算しないため、両端の値でも桁あふれを生じない。
+//: 計算時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     max -2147483648 2147483647
+//: ```
+pub fn max %fn i32 fn i32 i32 \a\b:
+    if lt a b b a

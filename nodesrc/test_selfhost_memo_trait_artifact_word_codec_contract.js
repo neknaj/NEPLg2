@@ -13,6 +13,7 @@ const {
 const repoRoot = path.resolve(__dirname, "..");
 const relPath = "stdlib/neplg2/core/ty/ty/memo_trait_artifact_word_codec.nepl";
 const source = readRepoFile(repoRoot, relPath);
+const little = readRepoFile(repoRoot, "stdlib/alloc/io/endian/little.nepl");
 const facade = readRepoFile(repoRoot, TY_FACADE);
 const codeOnly = source
     .split("\n")
@@ -52,19 +53,25 @@ assert.match(
     /pub enum SelfhostMemoTraitArtifactWordWriteErrorKind:[\s\S]*NegativeWordUnsupported[\s\S]*PushFailed %StdErrorKind/,
     "word codec write errors must split negative words from vector push failures",
 );
+assert.match(source, /^#import "alloc\/io\/endian\/little" as little$/m);
+assert.match(
+    little,
+    /pub fn read %fn &Vec u8 fn i32 Option i32[\s\S]*?or \(lt offset 0\) \(gt offset \(sub \(v::len bytes\) 4\)\)[\s\S]*?v::get bytes \(add offset 3\)/,
+    "the shared little-endian reader must check the available length before adding offsets",
+);
 assert.match(
     source,
-    /pub fn selfhost_memo_trait_artifact_word_codec_word_at_byte_result[\s\S]*or lt byte_offset 0 ge add byte_offset 3 byte_len[\s\S]*WordHighBitUnsupported[\s\S]*Result::Ok add lo hi/,
+    /pub fn selfhost_memo_trait_artifact_word_codec_word_at_byte_result[\s\S]*little::read bytes byte_offset[\s\S]*UnexpectedEnd[\s\S]*lt word 0[\s\S]*WordHighBitUnsupported[\s\S]*Result::Ok word/,
     "byte-offset reader must check four-byte availability, reject high-bit words, and return the reconstructed word",
 );
 assert.match(
     source,
-    /pub fn selfhost_memo_trait_artifact_word_codec_word_at_index_result[\s\S]*lt word_index 0[\s\S]*selfhost_memo_trait_artifact_word_codec_word_at_byte_result bytes mul word_index 4/,
+    /pub fn selfhost_memo_trait_artifact_word_codec_word_at_index_result[\s\S]*lt word_index 0[\s\S]*gt word_index 536870911[\s\S]*selfhost_memo_trait_artifact_word_codec_word_at_byte_result bytes mul word_index 4/,
     "word-index reader must be a thin checked adapter over byte-offset reader",
 );
 assert.match(
     source,
-    /pub fn selfhost_memo_trait_artifact_word_codec_push_word_result[\s\S]*lt word 0[\s\S]*v::free bytes[\s\S]*NegativeWordUnsupported[\s\S]*rem_s word 256[\s\S]*selfhost_memo_trait_artifact_word_codec_push_byte bytes3 b3/,
+    /pub fn selfhost_memo_trait_artifact_word_codec_push_word_result[\s\S]*lt word 0[\s\S]*v::free bytes[\s\S]*NegativeWordUnsupported[\s\S]*little::append bytes word[\s\S]*Result::Ok next[\s\S]*v::error_kind &e[\s\S]*v::free v::into_owner e[\s\S]*PushFailed error/,
     "word writer must close the owner on negative input and append four little-endian bytes on success",
 );
 assert.match(

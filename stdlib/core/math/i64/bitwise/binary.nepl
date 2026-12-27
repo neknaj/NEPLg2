@@ -1,11 +1,5 @@
-//: # math/i64/bitwise/binary
-//: i64 の AND / OR / XOR を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - i64 の binary bitwise 演算を shift / count 系から分けて管理します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力は i64 のビット列として扱い、符号は区別しません。
+//: # `i64` のビット演算
+//: `and`、`or`、`xor` は 64 ビットの各位置で独立に論理演算を行う。符号ビットも他のビットと同じ規則に従う。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -25,19 +19,20 @@
 
 #indent 4
 
-//: and: i64 のビット AND
+//: `and` は 2 つの `i64` を比較し、両方の入力で 1 のビットだけを残す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの i64 の各ビットに AND を適用します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.and` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 演算は整数の符号とは無関係にビット単位で行われます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/binary" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (and (%i64 cast 0xF3) (%i64 cast 0x3F)) (%i64 cast 51) 0 1
+//: ```
 pub fn and %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]
     #wasm:
@@ -52,19 +47,20 @@ pub fn and %fn i64 fn i64 i64 \a\b:
             ret i64 %0
         }
 
-//: or: i64 のビット OR
+//: `or` は 2 つの `i64` を比較し、少なくとも一方の入力で 1 のビットを残す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの i64 の各ビットに OR を適用します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.or` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 真理値 OR ではなく、ビット論理和です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/binary" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (or (%i64 cast 0xF0) (%i64 cast 0x33)) (%i64 cast 243) 0 1
+//: ```
 pub fn or %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]
     #wasm:
@@ -79,19 +75,20 @@ pub fn or %fn i64 fn i64 i64 \a\b:
             ret i64 %0
         }
 
-//: xor: i64 のビット XOR
+//: `xor` は 2 つの `i64` を比較し、ビットが異なる位置に 1 を設定する。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの i64 の各ビットに XOR を適用します。
-//:
-//: [実装/じっそう]:
-//: - wasm 命令 `i64.xor` を直接実行します。
-//:
-//: [注意/ちゅうい]:
-//: - 異なるビットのみ 1 になる排他的論理和です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i64/bitwise/binary" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64/compare" as *
+//: fn main %fn void i32 \void:
+//:     if eq (xor (%i64 cast 0xF3) (%i64 cast 0x3F)) (%i64 cast 204) 0 1
+//: ```
 pub fn xor %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]
     #wasm:

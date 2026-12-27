@@ -1,6 +1,32 @@
 //: # 整列済み配列の二分探索
 //: `BTreeMap` と `BTreeSet` のキーを探索する。キーの同順位は `Ord` の比較から決定する。
 //: 既存のキーは互いに比較可能で、[推移律/すいいりつ]を満たす順序で整列していることを前提とする。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 2
+//:     vec::replace &items 1 some 5
+//:     vec::replace &items 2 some 8
+//:     let position lower_bound &items 6 0 3
+//:     assert not is_at &items 3 position 6
+//:     assert is_at &items 3 position 8
+//:     vec::free items
+//:     position
+//: ```
 
 #indent 4
 
@@ -14,12 +40,55 @@
 
 //: 両方向で `<=` が成り立つ場合に限り、二つのキーを同順位とみなす。
 //: 一方が NaN の場合は偽を返す。比較でキーを再利用するため `Copy` を要求する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let nan bitcast 0x7fc00000
+//:     assert not equivalent nan nan
+//:     if equivalent 0.0 -0.0 1 0
+//: ```
 pub fn equivalent <.T: Ord&Copy> %fn .T fn .T bool \a\b:
     if ord::le a b then ord::le b a else false
 
 //: 区間 `[low, high)` のうち、`key` より小さくない最初の位置を返す。全要素が小さい場合は `high` を返す。
 //: `0 <= low <= high` を前提とする。未使用の位置を検出した場合は、その位置で探索を停止する。
 //: 中央位置は左端に区間長の半分を加えて求める。計算量は O(log n)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 4 none
+//:     vec::replace &items 0 some 1
+//:     vec::replace &items 1 some 3
+//:     vec::replace &items 2 some 3
+//:     vec::replace &items 3 some 5
+//:     assert_eq 1 lower_bound &items 3 0 4
+//:     assert_eq 2 lower_bound &items 3 2 4
+//:     assert_eq 2 lower_bound &items 5 2 2
+//:     let after lower_bound &items 6 0 4
+//:     vec::free items
+//:     after
+//: ```
 pub fn lower_bound <.T: Ord&Copy> %fn &Vec Option .T fn .T fn i32 fn i32 i32 \items\key\low\high:
     let mut left low
     let mut right high
@@ -38,6 +107,32 @@ pub fn lower_bound <.T: Ord&Copy> %fn &Vec Option .T fn .T fn i32 fn i32 i32 \it
 
 //: 使用中の範囲 `[0, len0)` で指定位置のキーと `key` が同順位かを O(1) で判定する。
 //: 負の位置、範囲外、未使用の位置、比較不能な組合せでは偽を返す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 5
+//:     vec::replace &items 1 some 9
+//:     assert not is_at &items 2 -1 5
+//:     assert not is_at &items 2 2 9
+//:     assert not is_at &items 2 0 9
+//:     let present is_at &items 2 1 9
+//:     vec::free items
+//:     if present 1 0
+//: ```
 pub fn is_at <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn i32 fn .T bool \items\len0\idx\key:
     if and (ge idx 0) (lt idx len0):
         then:
@@ -47,6 +142,32 @@ pub fn is_at <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn i32 fn .T bool \items\l
         else false
 
 //: 挿入時の探索結果。既存のキーと新規のキーを区別し、比較不能なキーは更新前に拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 2
+//:     vec::replace &items 1 some 5
+//:     vec::replace &items 2 some 8
+//:     let point insertion_point &items 3 5
+//:     vec::free items
+//:     match point:
+//:         InsertionPoint::Existing index: index
+//:         _: -1
+//: ```
 pub enum InsertionPoint:
     Existing %i32
     Vacant %i32
@@ -55,6 +176,32 @@ pub enum InsertionPoint:
 //: 空の配列でも、自身と比較できないキーは受理しない。
 //: 探索位置の直前は `key` より小さい。直後の要素とは、同順位か小さい場合に限って整列順を保持できる。
 //: 二分探索は一度だけ行い、計算量は O(log n)、追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btree/search" as *
+//:| #import "core/math" as *
+//:| #import "alloc/collections/btree/slots" as slots
+//:| #import "alloc/collections/vec" as vec
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %Vec Option i32 unwrap_ok vec::filled 3 none
+//:     vec::replace &items 0 some 2
+//:     vec::replace &items 1 some 5
+//:     vec::replace &items 2 some 8
+//:     let point insertion_point &items 3 7
+//:     vec::free items
+//:     match point:
+//:         InsertionPoint::Vacant index: index
+//:         _: -1
+//: ```
 pub fn insertion_point <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn .T InsertionPoint \items\len0\key:
     if ord::le key key:
         then:

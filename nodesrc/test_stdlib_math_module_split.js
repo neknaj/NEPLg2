@@ -51,6 +51,7 @@ const u8Module = read("stdlib/core/math/u8.nepl");
 const u8ArithModule = read("stdlib/core/math/u8/arith.nepl");
 const u8CompareModule = read("stdlib/core/math/u8/compare.nepl");
 const boolModule = read("stdlib/core/math/bool.nepl");
+const unsignedModule = read("stdlib/core/math/unsigned.nepl");
 
 assert.match(
     facade,
@@ -393,7 +394,6 @@ for (const [name, signature] of [
     ["div_s", fnTypePattern(["i32", "i32"], "i32")],
     ["div_u", fnTypePattern(["i32", "i32"], "i32")],
     ["rem_s", fnTypePattern(["i32", "i32"], "i32")],
-    ["mod_s", fnTypePattern(["i32", "i32"], "i32")],
     ["rem_u", fnTypePattern(["i32", "i32"], "i32")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
@@ -459,11 +459,11 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["extend8_s_i32", fnTypePattern(["i32"], "i32")],
-    ["extend16_s_i32", fnTypePattern(["i32"], "i32")],
-    ["extend_s_i32_to_i64", fnTypePattern(["i32"], "i64")],
-    ["extend_u_i32_to_i64", fnTypePattern(["i32"], "i64")],
-    ["wrap_i64_to_i32", fnTypePattern(["i64"], "i32")],
+    ["extend8_s", fnTypePattern(["i32"], "i32")],
+    ["extend16_s", fnTypePattern(["i32"], "i32")],
+    ["extend_s", fnTypePattern(["i32"], "i64")],
+    ["extend_u", fnTypePattern(["i32"], "i64")],
+    ["wrap", fnTypePattern(["i64"], "i32")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertWidthModule, pattern, `core/math/convert/width.nepl must define ${name} ${signature}`);
@@ -472,14 +472,14 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["convert_s_i32_to_f32", fnTypePattern(["i32"], "f32")],
-    ["convert_u_i32_to_f32", fnTypePattern(["i32"], "f32")],
-    ["convert_s_i64_to_f32", fnTypePattern(["i64"], "f32")],
-    ["convert_u_i64_to_f32", fnTypePattern(["i64"], "f32")],
-    ["convert_s_i32_to_f64", fnTypePattern(["i32"], "f64")],
-    ["convert_u_i32_to_f64", fnTypePattern(["i32"], "f64")],
-    ["convert_s_i64_to_f64", fnTypePattern(["i64"], "f64")],
-    ["convert_u_i64_to_f64", fnTypePattern(["i64"], "f64")],
+    ["convert_s", fnTypePattern(["i32"], "f32")],
+    ["convert_u", fnTypePattern(["i32"], "f32")],
+    ["convert_s", fnTypePattern(["i64"], "f32")],
+    ["convert_u", fnTypePattern(["i64"], "f32")],
+    ["convert_s", fnTypePattern(["i32"], "f64")],
+    ["convert_u", fnTypePattern(["i32"], "f64")],
+    ["convert_s", fnTypePattern(["i64"], "f64")],
+    ["convert_u", fnTypePattern(["i64"], "f64")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertFloatIntToFloatModule, pattern, `core/math/convert/float/int_to_float.nepl must define ${name} ${signature}`);
@@ -489,14 +489,14 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["trunc_s_f32_to_i32", fnTypePattern(["f32"], "i32")],
-    ["trunc_u_f32_to_i32", fnTypePattern(["f32"], "i32")],
-    ["trunc_sat_s_f32_to_i32", fnTypePattern(["f32"], "i32")],
-    ["trunc_sat_u_f32_to_i32", fnTypePattern(["f32"], "i32")],
-    ["trunc_s_f64_to_i32", fnTypePattern(["f64"], "i32")],
-    ["trunc_u_f64_to_i32", fnTypePattern(["f64"], "i32")],
-    ["trunc_sat_s_f64_to_i32", fnTypePattern(["f64"], "i32")],
-    ["trunc_sat_u_f64_to_i32", fnTypePattern(["f64"], "i32")],
+    ["trunc_s", fnTypePattern(["f32"], "i32")],
+    ["trunc_u", fnTypePattern(["f32"], "i32")],
+    ["trunc_sat_s", fnTypePattern(["f32"], "i32")],
+    ["trunc_sat_u", fnTypePattern(["f32"], "i32")],
+    ["trunc_s", fnTypePattern(["f64"], "i32")],
+    ["trunc_u", fnTypePattern(["f64"], "i32")],
+    ["trunc_sat_s", fnTypePattern(["f64"], "i32")],
+    ["trunc_sat_u", fnTypePattern(["f64"], "i32")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertFloatToI32Module, pattern, `core/math/convert/float/float_to_i32.nepl must define ${name} ${signature}`);
@@ -506,14 +506,14 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["trunc_s_f32_to_i64", fnTypePattern(["f32"], "i64")],
-    ["trunc_u_f32_to_i64", fnTypePattern(["f32"], "i64")],
-    ["trunc_sat_s_f32_to_i64", fnTypePattern(["f32"], "i64")],
-    ["trunc_sat_u_f32_to_i64", fnTypePattern(["f32"], "i64")],
-    ["trunc_s_f64_to_i64", fnTypePattern(["f64"], "i64")],
-    ["trunc_u_f64_to_i64", fnTypePattern(["f64"], "i64")],
-    ["trunc_sat_s_f64_to_i64", fnTypePattern(["f64"], "i64")],
-    ["trunc_sat_u_f64_to_i64", fnTypePattern(["f64"], "i64")],
+    ["trunc_s", fnTypePattern(["f32"], "i64")],
+    ["trunc_u", fnTypePattern(["f32"], "i64")],
+    ["trunc_sat_s", fnTypePattern(["f32"], "i64")],
+    ["trunc_sat_u", fnTypePattern(["f32"], "i64")],
+    ["trunc_s", fnTypePattern(["f64"], "i64")],
+    ["trunc_u", fnTypePattern(["f64"], "i64")],
+    ["trunc_sat_s", fnTypePattern(["f64"], "i64")],
+    ["trunc_sat_u", fnTypePattern(["f64"], "i64")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertFloatToI64Module, pattern, `core/math/convert/float/float_to_i64.nepl must define ${name} ${signature}`);
@@ -523,8 +523,8 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["promote_f32_to_f64", fnTypePattern(["f32"], "f64")],
-    ["demote_f64_to_f32", fnTypePattern(["f64"], "f32")],
+    ["promote", fnTypePattern(["f32"], "f64")],
+    ["demote", fnTypePattern(["f64"], "f32")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertFloatWidthModule, pattern, `core/math/convert/float/float_width.nepl must define ${name} ${signature}`);
@@ -534,10 +534,10 @@ for (const [name, signature] of [
 }
 
 for (const [name, signature] of [
-    ["reinterpret_i32_to_f32", fnTypePattern(["i32"], "f32")],
-    ["reinterpret_f32_to_i32", fnTypePattern(["f32"], "i32")],
-    ["reinterpret_i64_to_f64", fnTypePattern(["i64"], "f64")],
-    ["reinterpret_f64_to_i64", fnTypePattern(["f64"], "i64")],
+    ["bitcast", fnTypePattern(["i32"], "f32")],
+    ["bitcast", fnTypePattern(["f32"], "i32")],
+    ["bitcast", fnTypePattern(["i64"], "f64")],
+    ["bitcast", fnTypePattern(["f64"], "i64")],
 ]) {
     const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
     assert.match(convertReinterpretModule, pattern, `core/math/convert/reinterpret.nepl must define ${name} ${signature}`);
@@ -545,22 +545,11 @@ for (const [name, signature] of [
     assert.doesNotMatch(facade, pattern, `core/math.nepl must not keep reinterpret helper ${name} ${signature}`);
 }
 
-for (const [name, signature] of [
-    ["extend_s", fnTypePattern(["i32"], "i64")],
-    ["wrap", fnTypePattern(["i64"], "i32")],
-    ["convert_s", fnTypePattern(["i32"], "f64")],
-    ["convert_s", fnTypePattern(["i64"], "f64")],
-    ["convert_s", fnTypePattern(["i64"], "f32")],
-    ["trunc_s", fnTypePattern(["f64"], "i32")],
-    ["trunc_s", fnTypePattern(["f64"], "i64")],
-    ["trunc_s", fnTypePattern(["f32"], "i64")],
-    ["promote", fnTypePattern(["f32"], "f64")],
-    ["demote", fnTypePattern(["f64"], "f32")],
-]) {
-    const pattern = new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m");
-    assert.match(convertModule, pattern, `core/math/convert.nepl must define conversion wrapper ${name} ${signature}`);
-    assert.doesNotMatch(facade, pattern, `core/math.nepl must not keep conversion wrapper ${name} ${signature}`);
-}
+assert.doesNotMatch(
+    convertModule,
+    /^(?:pub\s+)?fn\s+/m,
+    "core/math/convert must re-export conversions without additional forwarding functions",
+);
 
 for (const structName of ["u128", "i128"]) {
     const pattern = new RegExp(`\\bstruct\\s+${structName}\\b`);
@@ -571,7 +560,7 @@ for (const structName of ["u128", "i128"]) {
 
 for (const [name, signature] of [
     ["new", fnTypePattern(["i64", "i64"], "u128")],
-    ["to_u128", fnTypePattern(["i64"], "u128")],
+    ["extend_u", fnTypePattern(["i64"], "u128")],
     ["add", fnTypePattern(["u128", "u128"], "u128")],
     ["sub", fnTypePattern(["u128", "u128"], "u128")],
     ["lt", fnTypePattern(["u128", "u128"], "bool")],
@@ -585,7 +574,7 @@ for (const [name, signature] of [
 
 for (const [name, signature] of [
     ["new", fnTypePattern(["i64", "i64"], "i128")],
-    ["to_i128", fnTypePattern(["i64"], "i128")],
+    ["extend_s", fnTypePattern(["i64"], "i128")],
     ["add", fnTypePattern(["i128", "i128"], "i128")],
     ["sub", fnTypePattern(["i128", "i128"], "i128")],
     ["mul", fnTypePattern(["i128", "i128"], "i128")],
@@ -596,6 +585,20 @@ for (const [name, signature] of [
     assert.doesNotMatch(int128Module, pattern, `core/math/int128.nepl must not keep i128 API ${name} ${signature}`);
     assert.doesNotMatch(facade, pattern, `core/math.nepl must not keep int128 API ${name} ${signature}`);
 }
+
+assert.match(facade, /pub\s+#import\s+"\.\/math\/unsigned"\s+as\s+@merge/);
+for (const [type, module] of [
+    ["i32", i32CompareModule], ["i64", i64CompareModule], ["u8", u8CompareModule],
+    ["u32", unsignedModule], ["u64", unsignedModule],
+    ["i128", int128I128Module], ["u128", int128U128Module],
+]) {
+    const signature = fnTypePattern([type, type], type);
+    for (const name of ["min", "max"]) {
+        assert.match(module, new RegExp(`^pub\\s+fn\\s+${name}\\s+${signature}\\b`, "m"));
+    }
+}
+assert.doesNotMatch(unsignedModule, /^#import\s+"core\/cast"\s+/m);
+assert.match(unsignedModule, /^#import\s+"core\/cast\/signedness"\s+/m);
 
 assert.doesNotMatch(facade, /^#import\s+"core\/field"\s+as\s+\*/m, "core/math.nepl must not depend on core/field after int128 split");
 assert.doesNotMatch(facade, /^(?:pub\s+)?fn\s+/m, "core/math.nepl must remain a facade without function bodies");

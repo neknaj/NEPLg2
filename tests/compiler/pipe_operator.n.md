@@ -366,9 +366,14 @@ stdout: "2\n"
 #import "std/streamio" as *
 
 fn main %impure fn void i32 \void:
-    unwrap_ok open WriteStream::Stdio
-    |> writeln %i64 cast 2
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> writeln %i64 cast 2
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```

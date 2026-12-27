@@ -1,17 +1,31 @@
 //: # vec/access
-//: `Vec` read-only observer facade
+//: `len`、`cap`、`is_empty` は `Vec` を[借用/しゃくよう]し、[要素/ようそ]を[読/よ]み[出/だ]さずに[長/なが]さと[容量/ようりょう]を[調/しら]べる。
+//: `borrow_at_predicate_or` は[指定/してい]した[要素/ようそ]への[参照/さんしょう]を[述語/じゅつご]に[渡/わた]す。
+//: `data_mem_view` は `Copy` を[実装/じっそう]した[型/かた]に[限/かぎ]り、[領域/りょういき]の[状態/じょうたい]と[先頭/せんとう]へのポインタを[返/かえ]す。
 //:
-//: ### [目的/もくてき]
-//: - header observer と data view helper を[責務/せきむ]別 submodule へ[分離/ぶんり]します。
-//: - この file は public re-export だけを[持/も]ち、raw memory capability を[持/も]ちません。
-//:
-//: ### [実装/じっそう]
-//: - `access/header` は `len` / `cap` / `is_empty` を[所有/しょゆう]します。
-//: - `access/data` は typed storage view の `data_mem_view` を[所有/しょゆう]します。
-//: - `access/borrow` は non-Copy payload を copy-out しない scoped borrowed observer を[所有/しょゆう]します。
-//:
-//: ### [注意/ちゅうい]
-//: - `as @merge` により `#import "alloc/collections/vec/access" as a` の qualified API も[維持/いじ]します。
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec/access" as view
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 4
+//:         |> push 7 |> unwrap_ok
+//:         |> push 9 |> unwrap_ok
+//:     assert not view::is_empty &v
+//:     assert_eq 4 view::cap &v
+//:     let n view::len &v
+//:     free v
+//:     n
+//: ```
 
 #indent 4
 

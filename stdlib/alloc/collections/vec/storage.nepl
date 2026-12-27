@@ -1,18 +1,29 @@
 //: # vec/storage
-//: `Vec` storage helper facade
+//: `vec_empty` は[領域/りょういき]を[確保/かくほ]せずに[空/から]の `Vec` を[生成/せいせい]する。`new` は[初期/しょき][容量/ようりょう]を 8 とし、`with_capacity` は[指定/してい]した[容量/ようりょう]を[確保/かくほ]する。
+//: `filled` は `Copy` [型/がた]の[値/あたい]で[全要素/ぜんようそ]を[初期化/しょきか]する。
 //:
-//: ### [目的/もくてき]
-//: - backing storage の view、public constructor、filled construction を[責務/せきむ]別 submodule へ[分離/ぶんり]します。
-//: - この file は public re-export だけを[持/も]ち、direct raw memory operation は用途別 submodule に[閉/と]じます。
-//:
-//: ### [実装/じっそう]
-//: - `storage/view` は empty storage constructor を[所有/しょゆう]します。
-//: - `storage/api` は `new` / `with_capacity` を[所有/しょゆう]し、`.T: Copy` / `.T: Drop` の overload から internal allocation helper へ[委譲/いじょう]します。
-//: - `storage/fill` は同一 Copy 値で[初期化/しょきか]する constructor を[所有/しょゆう]します。
-//: - `storage/alloc` / `storage/cleanup` は implementation module が明示 import する internal helper であり、この public facade からは再公開しません。
-//:
-//: ### [注意/ちゅうい]
-//: - `as @merge` により `#import "alloc/collections/vec/storage" as s` の qualified API も[維持/いじ]します。
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let reserved %Vec i32 unwrap_ok with_capacity 3
+//:     let initialized %Vec i32 unwrap_ok filled 3 5
+//:     assert_eq 0 len &reserved
+//:     assert_eq 3 len &initialized
+//:     assert_eq (cap &reserved) (cap &initialized)
+//:     let last unwrap get &initialized 2
+//:     free reserved
+//:     free initialized
+//:     last
+//: ```
 
 #indent 4
 

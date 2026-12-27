@@ -107,7 +107,7 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_recursive_aggregate_stack_contains[\s\S]*selfhost_memo_trait_recursive_aggregate_visit_type_result[\s\S]*CycleDetected/,
+    /selfhost_memo_trait_recursive_aggregate_visit_type_result[\s\S]*v::contains &stack type_id[\s\S]*CycleDetected/,
     "recursive aggregate traversal must check the ancestry stack and reject in-progress revisits as cycles",
 );
 assert.match(
@@ -132,12 +132,12 @@ assert.match(
 );
 assert.match(
     source,
-    /selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*v::push stack type_id[\s\S]*v::into_owner e[\s\S]*v::free returned[\s\S]*StackPushFailed error/,
+    /selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*v::push stack type_id[\s\S]*v::error_kind &e[\s\S]*v::into_owner e[\s\S]*v::free returned[\s\S]*StackPushFailed error/,
     "stack push failure must preserve StdErrorKind and close the Vec owner returned by failed push",
 );
 assert.match(
     source,
-    /selfhost_memo_trait_recursive_aggregate_visit_known_aggregate_result[\s\S]*selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*selfhost_memo_trait_recursive_aggregate_fields_loop_result[\s\S]*selfhost_memo_trait_recursive_aggregate_pop_stack/,
+    /selfhost_memo_trait_recursive_aggregate_visit_known_aggregate_result[\s\S]*selfhost_memo_trait_recursive_aggregate_push_stack_result[\s\S]*selfhost_memo_trait_recursive_aggregate_fields_loop_result[\s\S]*v::drop_last done_stack/,
     "successful aggregate visits must push before field traversal and pop before returning",
 );
 assert.match(

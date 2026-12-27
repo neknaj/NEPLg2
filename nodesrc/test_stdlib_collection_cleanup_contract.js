@@ -341,11 +341,11 @@ assert.ok(
 );
 assert.ok(
     ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:into_rejected(VecReplaceError)'),
-    'collection owner accessor policy must allow Vec.replace_drop_old rejected owner recovery only when the accessor returns the Vec and rejected item together',
+    'collection owner accessor policy must allow Vec.replace rejected owner recovery only when the accessor returns the Vec and rejected item together',
 );
 assert.ok(
     ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/mutation/replace.nepl:with_rejected(VecReplaceRejected)'),
-    'collection owner accessor policy must allow Vec.replace_drop_old rejected payload elimination only when Vec and rejected item are passed to the same callback',
+    'collection owner accessor policy must allow Vec.replace rejected payload elimination only when Vec and rejected item are passed to the same callback',
 );
 assert.ok(
     ownerPreservingErrorRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:with_error(VecTransformError)'),
@@ -410,15 +410,15 @@ assert.ok(
 );
 
 assert.ok(
-    ownerPreservingPopRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:vec_pop_with'),
+    ownerPreservingPopRecoveryInspected.includes('stdlib/alloc/collections/vec/types.nepl:with_item'),
     'collection pop owner recovery policy must allow Vec.pop only when Vec and Option<T> owners are passed to the same callback',
 );
 assert.ok(
-    ownerPreservingPartitionRecoveryInspected.includes('stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:vec_partition_with'),
+    ownerPreservingPartitionRecoveryInspected.includes('stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:with_parts'),
     'collection partition owner recovery policy must allow VecPartition only when matched and rest Vec owners are passed to the same callback',
 );
 assert.ok(
-    ownerPreservingPartitionConstructorInspected.includes('stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:vec_partition_from_parts'),
+    ownerPreservingPartitionConstructorInspected.includes('stdlib/alloc/collections/vec/transform/filter/partition/view.nepl:from_parts'),
     'collection partition owner constructor policy must allow VecPartition construction only when both Vec owners are consumed into the named aggregate',
 );
 
@@ -428,7 +428,7 @@ assert.ok(
 );
 
 for (const expected of [
-    'stdlib/alloc/collections/vec/types.nepl:vec_pop_vec',
+    'stdlib/alloc/collections/vec/types.nepl:into_owner',
     'stdlib/alloc/collections/stack/api.nepl:stack_pop_stack',
     'stdlib/alloc/collections/queue/types.nepl:queue_pop_queue',
     'stdlib/alloc/collections/deque/api.nepl:deque_pop_deque',
@@ -566,7 +566,7 @@ for (const expected of [
     'stdlib/alloc/collections/vec/query/get.nepl:get',
     'stdlib/alloc/collections/vec/query/aggregate.nepl:reduce',
     'stdlib/alloc/collections/vec/query/predicate.nepl:find',
-    'stdlib/alloc/collections/vec/types.nepl:vec_pop_item',
+    'stdlib/alloc/collections/vec/types.nepl:item',
     'stdlib/alloc/collections/stack/api.nepl:peek',
     'stdlib/alloc/collections/queue/api.nepl:peek',
     'stdlib/alloc/collections/deque/api.nepl:peek_front',
@@ -757,7 +757,7 @@ function classifyOwnerPreservingVecErrorEliminator(typeSignature) {
 }
 
 function classifyOwnerPreservingPopRecovery(name, typeSignature) {
-    if (name !== 'vec_pop_with') {
+    if (name !== 'with_item') {
         return null;
     }
 
@@ -783,7 +783,7 @@ function classifyOwnerPreservingPopRecovery(name, typeSignature) {
 }
 
 function classifyOwnerPreservingPartitionRecovery(name, typeSignature) {
-    if (name !== 'vec_partition_with') {
+    if (name !== 'with_parts') {
         return null;
     }
 
@@ -809,7 +809,7 @@ function classifyOwnerPreservingPartitionRecovery(name, typeSignature) {
 }
 
 function classifyOwnerPreservingPartitionConstructor(name, typeSignature) {
-    if (name !== 'vec_partition_from_parts') {
+    if (name !== 'from_parts') {
         return null;
     }
 
@@ -1107,7 +1107,7 @@ function classifyProofBackedOwnerUpdateSurface(source, section, functionType) {
         return null;
     }
 
-    const delegateMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)(?:<\.\w+>)?\s+v\s+item\b/);
+    const delegateMatch = section.match(/\b([A-Za-z_][A-Za-z0-9_]*)(?:<\.\w+>)?\s+v\s+element\b/);
     if (!delegateMatch) {
         return null;
     }
@@ -1138,16 +1138,18 @@ function classifyProofBackedReplaceDropOldSurface(source, section, functionType)
     if (!hasVecStorageInvariantProof(section, match[1])) {
         return null;
     }
-    if (!/\bVecReplaceRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+item\b/.test(section)) {
+    const rejections = [...section.matchAll(/\bResult::Err\s+VecReplaceError\s+\(VecReplaceRejected\s+v\s+element\)\s+StdErrorKind::InvalidOperation\b/g)];
+    if (rejections.length !== 3 || !/\bResult::Ok\s+v\b/.test(section)) {
         return null;
     }
-
-    const helperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
-        .map((helperMatch) => helperMatch[1]);
-    if (helperNames.length === 0) {
+    if (!/\bif\s+or\s+\(lt\s+idx\s+0\)\s+\(le\s+n\s+idx\)/.test(section)) {
         return null;
     }
-    if (!helperNames.every((helperName) => classifyPrivateCollectionLifecycleProofHelper(source, helperName, 'Drop', 'collection_slot_replace_drop_old'))) {
+    const owned = section.match(/\bVecStorage::Owned\s+(\w+):\s+let\s+byte_off\s+mul\s+idx\s+size_of\s+%\.T\s+(\w+)\s+\1\s+byte_off\s+element\s+Result::Ok\s+v\b/);
+    if (!owned) {
+        return null;
+    }
+    if (!classifyPrivateCollectionLifecycleProofHelper(source, owned[2], 'Drop', 'collection_slot_replace_drop_old')) {
         return null;
     }
 
@@ -1249,7 +1251,7 @@ function classifyProofBackedPopMoveOutSection(source, section, genericName, seen
     if (!hasVecStorageInvariantProof(section, genericName)) {
         return null;
     }
-    if (!/\bVecPop\s+\(Vec\b[\s\S]*\bnone\b[\s\S]*\bVecPop\s+\(Vec\b[\s\S]*\bsome\s+item/.test(section)) {
+    if (!/\bVecPop\s+\(Vec\b[\s\S]*\bnone\b[\s\S]*\bVecPop\s+\(Vec\b[\s\S]*\bsome\s+element/.test(section)) {
         return null;
     }
 
@@ -1325,11 +1327,11 @@ function classifyPrivateProofBackedOwnerUpdateHelper(source, functionName, typeS
     if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
-    if (!/\bVecPushRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+item\b/.test(section)) {
+    if (!/\bVecPushRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+element\b/.test(section)) {
         return null;
     }
 
-    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+item\b/g)]
+    const slotHelperNames = [...section.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s+&[A-Za-z_][A-Za-z0-9_]*\s+byte_off\s+element\b/g)]
         .map((match) => match[1]);
     if (slotHelperNames.length === 0) {
         return null;

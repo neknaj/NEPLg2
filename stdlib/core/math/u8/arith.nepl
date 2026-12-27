@@ -27,6 +27,21 @@
 
 //: add は a と b の[和/わ]の[下位/かい] 8 ビットを[返/かえ]す。
 //: [表現/ひょうげん][範囲/はんい]を[超/こ]えてもトラップは[生/しょう]じない。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/arith" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 250
+//:     let b %u8 cast 10
+//:     let result add a b
+//:     cast result
+//: ```
 pub fn add %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
@@ -46,6 +61,21 @@ pub fn add %fn u8 fn u8 u8 \a\b:
 
 //: sub は a と b の[差/さ]の[下位/かい] 8 ビットを[返/かえ]す。
 //: a から b を[引/ひ]く。[例/れい]として 0 から 1 を[引/ひ]くと 255 になる。
+//:
+//: neplg2:test
+//: ret: 255
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/arith" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 0
+//:     let b %u8 cast 1
+//:     let result sub a b
+//:     cast result
+//: ```
 pub fn sub %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
@@ -65,6 +95,21 @@ pub fn sub %fn u8 fn u8 u8 \a\b:
 
 //: mul は a と b の[積/せき]の[下位/かい] 8 ビットを[返/かえ]す。
 //: [表現/ひょうげん][範囲/はんい]を[超/こ]えてもトラップは[生/しょう]じない。
+//:
+//: neplg2:test
+//: ret: 134
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/arith" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 130
+//:     let b %u8 cast 3
+//:     let result mul a b
+//:     cast result
+//: ```
 pub fn mul %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
@@ -84,6 +129,21 @@ pub fn mul %fn u8 fn u8 u8 \a\b:
 
 //: div_u は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[商/しょう]を 0 [方向/ほうこう]に[丸/まる]めて[返/かえ]す。
 //: b が 0 のときはトラップを[生/しょう]じる。
+//:
+//: neplg2:test
+//: ret: 15
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/arith" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 255
+//:     let b %u8 cast 16
+//:     let result div_u a b
+//:     cast result
+//: ```
 pub fn div_u %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:
@@ -106,6 +166,21 @@ pub fn div_u %fn u8 fn u8 u8 \a\b:
 
 //: rem_u は a と b を[符号/ふごう]なしの[整数/せいすう]として[扱/あつか]い、a を b で[割/わ]った[余/あま]りを[返/かえ]す。
 //: b が 0 のときはトラップを[生/しょう]じる。
+//:
+//: neplg2:test
+//: ret: 10
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/u8/arith" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 250
+//:     let b %u8 cast 16
+//:     let result rem_u a b
+//:     cast result
+//: ```
 pub fn rem_u %fn u8 fn u8 u8 \a\b:
     #if[target=wasm]
     #wasm:

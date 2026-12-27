@@ -3,6 +3,30 @@
 //:
 //: ### [目的/もくてき]
 //: - storage state を `VecStorage` の match 経由に[揃/そろ]え、`Owned` payload の `RegionToken` owner から borrowed data view だけを[取/と]り[出/だ]します。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32 unwrap_ok with_capacity 2
+//:     assert is_empty &v
+//:     let allocated match data_mem_view &v:
+//:         VecDataView::Data _: true
+//:         VecDataView::Empty: false
+//:         VecDataView::Invalid _: false
+//:     assert allocated
+//:     let c cap &v
+//:     free v
+//:     c
+//: ```
 
 #indent 4
 

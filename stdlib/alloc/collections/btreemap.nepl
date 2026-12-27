@@ -1,18 +1,31 @@
-//: # btreemap
-//: [順序付き/じゅんじょつき] map の public facade
+//: # `BTreeMap`
+//: キーと[値/あたい]を[対/つい]にして[整列/せいれつ][済/ず]みの[配列/はいれつ]に[保持/ほじ]する。
+//: キーには `Ord` と `Copy` を[要求/ようきゅう]する。[値/あたい]にも `Copy` が[必要/ひつよう]である。
+//: [要素/ようそ][数/すう]を n とすると、[二分探索/にぶんたんさく]は O(log n)、[新規/しんき][挿入/そうにゅう]と[削除/さくじょ]は[最悪/さいあく] O(n) である。
+//: `sorted_array_map` は[利用/りよう][側/がわ]で[指定/してい]するモジュールの[別名/べつめい]である。
 //:
-//: ### [目的/もくてき]
-//: - `BTreeMap .K .V` と sorted-array map alias を既存 import path から公開します。
-//: - 型定義、storage 操作、検索、public API、alias を submodule に分け、root file へ実装本体を戻さない構成にします。
-//:
-//: ### [注意/ちゅうい]
-//: - [名前/なまえ]は `BTreeMap` ですが、[実体/じったい]は[整列済/せいれつず]み key/value [配列/はいれつ]です。
-//: - `.K` / `.V` は `Copy` を[要求/ようきゅう]します。現行 stdlib には map payload の drop traversal がまだ無いため、非 Copy payload は[扱/あつか]いません。
-//: - `len` / `contains` / `get` は map を[借用/しゃくよう]して[観測/かんそく]します。
+//: neplg2:test
+//: ret: 41
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreemap" as sorted_array_map
+//:| #import "alloc/collections/btreemap" as { BTreeMap }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let c %BTreeMap i32 i32:
+//:         unwrap_ok sorted_array_map::new
+//:         |> sorted_array_map::insert 7 41 |> unwrap_ok
+//:         |> sorted_array_map::insert 2 12 |> unwrap_ok
+//:     let answer unwrap sorted_array_map::get &c 7
+//:     sorted_array_map::free c
+//:     answer
+//: ```
 
 #indent 4
 #import "core/field" as *
 
 pub #import "./btreemap/types" as @merge
 pub #import "./btreemap/api" as @merge
-pub #import "./btreemap/alias" as @merge

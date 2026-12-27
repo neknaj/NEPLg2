@@ -15815,12 +15815,15 @@ fn resource_ir_owner_check_forwards_byte_builder_owner_through_leb32_loop() {
 #indent 4
 #target std
 #import "alloc/io" as *
+#import "alloc/io/leb128" as leb
+#import "core/cast" as *
 #import "core/result" as *
 
 fn main %fn void unit \void:
     match byte_builder_new:
         Result::Ok b0:
-            match byte_builder_push_leb_u32 b0 624485:
+            let value %u32 cast 624485
+            match leb::append b0 value:
                 Result::Ok b1:
                     match byte_builder_finish b1:
                         Result::Ok bytes:
@@ -15979,7 +15982,7 @@ fn make_nonempty <()* >Result<ByteBuf, StdErrorKind>> ():
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
 
 fn main <()* >()> ():
-    match make_nonempty ():
+    match make_nonempty:
         Result::Ok bytes:
             io_bytebuf_free bytes
         Result::Err _e:
@@ -16789,15 +16792,15 @@ fn resource_ir_initialized_check_vec_copy_pop_moves_out_tail_slot() {
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v0 7
-    let v2 <Vec<i32>> unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v1 9
-    let popped <VecPop<i32>> pop<i32> v2
-    let item <Option<i32>> vec_pop_item<i32> &popped
-    let next <Vec<i32>> vec_pop_vec<i32> popped
-    free<i32> next
-    match item:
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new
+    let v1 %Vec i32 unwrap_ok push v0 7
+    let v2 %Vec i32 unwrap_ok push v1 9
+    let popped %VecPop i32 pop v2
+    let last %Option i32 item &popped
+    let next %Vec i32 into_owner popped
+    free next
+    match last:
         Option::Some value:
             value
         Option::None:
@@ -16819,8 +16822,8 @@ fn main <()*>i32> ():
                     || function.starts_with("vec_push_slot_store_initialized__")
                     || function.starts_with("pop__")
                     || function.starts_with("vec_pop_move_out_initialized_slot__")
-                    || function.starts_with("vec_pop_item__")
-                    || function.starts_with("vec_pop_vec__")
+                    || function.starts_with("item__")
+                    || function.starts_with("into_owner__")
                     || function.starts_with("free__")
                     || function.starts_with("release_prefix__")
                     || function.starts_with("vec_cleanup_release_storage__")
@@ -16879,29 +16882,29 @@ fn resource_ir_initialized_check_vec_drop_pop_moves_out_tail_slot_and_recovers_o
 #import "core/traits/drop" as *
 
 struct DropPayload:
-    value <i32>
+    value %i32
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_:
+        unit
 
-fn recover_drop_pop <(Vec<DropPayload>,Option<DropPayload>)*>i32> (next, item):
-    let len_ok <bool> eq len<DropPayload> &next 1
+fn recover_drop_pop %impure fn Vec DropPayload impure fn Option DropPayload i32 \next\item:
+    let len_ok %bool eq len &next 1
     match item:
         Option::Some value:
             Drop::drop &value
-            free<DropPayload> next
+            free next
             if len_ok 0 1
         Option::None:
-            free<DropPayload> next
+            free next
             1
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 (DropPayload 9)
-    let popped <VecPop<DropPayload>> pop<DropPayload> v2
-    vec_pop_with<DropPayload,i32> popped @recover_drop_pop
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new
+    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+    let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 9)
+    let popped %VecPop DropPayload pop v2
+    with_item popped @recover_drop_pop
 "#;
 
     let (module, mut types) = typecheck_resource_source(source);
@@ -16921,7 +16924,7 @@ fn main <()*>i32> ():
                     || function.starts_with("pop__")
                     || function.starts_with("vec_pop_storage_checked__")
                     || function.starts_with("vec_pop_move_out_initialized_slot__")
-                    || function.starts_with("vec_pop_with__")
+                    || function.starts_with("with_item__")
                     || function.starts_with("free__")
                     || function.starts_with("release_prefix__")
                     || function.starts_with("vec_cleanup_release_storage__")
@@ -16984,13 +16987,13 @@ fn main <()*>i32> ():
                 || function.starts_with("pop__")
                 || function.starts_with("vec_pop_storage_checked__")
                 || function.starts_with("vec_pop_move_out_initialized_slot__")
-                || function.starts_with("vec_pop_with__")
+                || function.starts_with("with_item__")
                 || function.starts_with("free__")
         })
         .collect::<Vec<_>>();
     assert!(
         owner_diagnostics.is_empty(),
-        "Vec<DropPayload>.pop recovery must satisfy owner obligations across the vec_pop_with callback boundary: {:#?}\nresource:\n{}",
+        "Vec<DropPayload>.pop recovery must satisfy owner obligations across the with_item callback boundary: {:#?}\nresource:\n{}",
         owner_diagnostics,
         resource.dump_text()
     );
@@ -17171,7 +17174,7 @@ fn main <()*>i32> ():
 }
 
 #[test]
-fn resource_ir_initialized_check_vec_drop_replace_drop_old_closes_old_slot() {
+fn resource_ir_initialized_check_vec_drop_replace_closes_old_slot() {
     let source = r#"
 #entry main
 #indent 4
@@ -17181,17 +17184,17 @@ fn resource_ir_initialized_check_vec_drop_replace_drop_old_closes_old_slot() {
 #import "core/traits/drop" as *
 
 struct DropPayload:
-    value <i32>
+    value %i32
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecReplaceError<DropPayload>> replace_drop_old<DropPayload> v1 0 (DropPayload 9)
-    free<DropPayload> v2
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new
+    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+    let v2 %Vec DropPayload unwrap_ok replace v1 0 (DropPayload 9)
+    free v2
     0
 "#;
 
@@ -17208,7 +17211,7 @@ fn main <()*>i32> ():
                     || function.starts_with("push__")
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
-                    || function.starts_with("replace_drop_old__")
+                    || function.starts_with("replace__")
                     || function.starts_with("replace_initialized__")
                     || function.starts_with("free__")
                     || function.starts_with("release_prefix__")
@@ -17219,7 +17222,7 @@ fn main <()*>i32> ():
         .collect::<Vec<_>>();
     assert!(
         diagnostics.is_empty(),
-        "actual stdlib Vec<DropPayload>.replace_drop_old must drop old slot, store new slot, and preserve free cleanup: {:#?}\nresource:\n{}",
+        "actual stdlib Vec<DropPayload>.replace must drop old slot, store new slot, and preserve free cleanup: {:#?}\nresource:\n{}",
         diagnostics,
         resource.dump_text()
     );
@@ -17245,7 +17248,7 @@ fn main <()*>i32> ():
             .functions
             .iter()
             .all(|function| function.origin_name != "copy_invariant"),
-        "Drop payload replace_drop_old must not route through Copy raw-access invariant:\n{}",
+        "Drop payload replace must not route through Copy raw-access invariant:\n{}",
         resource.dump_text()
     );
     assert!(
@@ -17259,13 +17262,13 @@ fn main <()*>i32> ():
                     .iter()
                     .all(|entry| !matches!(entry.state, CollectionSlotState::Initialized(_)))
             }),
-        "main must not retain initialized Drop payload Vec slots after replace_drop_old/free: {:#?}",
+        "main must not retain initialized Drop payload Vec slots after replace/free: {:#?}",
         report.functions
     );
 }
 
 #[test]
-fn resource_ir_initialized_check_vec_drop_replace_drop_old_failure_recovers_owners() {
+fn resource_ir_initialized_check_vec_drop_replace_failure_recovers_owners() {
     let source = r#"
 #entry main
 #indent 4
@@ -17276,27 +17279,27 @@ fn resource_ir_initialized_check_vec_drop_replace_drop_old_failure_recovers_owne
 #import "core/traits/drop" as *
 
 struct DropPayload:
-    value <i32>
+    value %i32
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_:
+        unit
 
-fn recover_failed_replace <(Vec<DropPayload>,DropPayload)*>i32> (recovered_vec, rejected_item):
+fn recover_failed_replace %impure fn Vec DropPayload impure fn DropPayload i32 \recovered_vec\rejected_item:
     Drop::drop &rejected_item
-    let replace_recovered_ok <bool> eq len<DropPayload> &recovered_vec 1
-    free<DropPayload> recovered_vec
+    let replace_recovered_ok %bool eq len &recovered_vec 1
+    free recovered_vec
     if replace_recovered_ok 0 1
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    match replace_drop_old<DropPayload> v1 4 (DropPayload 9):
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new
+    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+    match replace v1 4 (DropPayload 9):
         Result::Ok v2:
-            free<DropPayload> v2
+            free v2
             1
         Result::Err e:
-            let rejected <VecReplaceRejected<DropPayload>> into_rejected e
+            let rejected %VecReplaceRejected DropPayload into_rejected e
             with_rejected rejected @recover_failed_replace
 "#;
 
@@ -17313,7 +17316,7 @@ fn main <()*>i32> ():
                     || function.starts_with("push__")
                     || function.starts_with("vec_push_storage_checked__")
                     || function.starts_with("vec_push_slot_store_initialized__")
-                    || function.starts_with("replace_drop_old__")
+                    || function.starts_with("replace__")
                     || function.starts_with("into_rejected__")
                     || function.starts_with("free__")
                     || function.starts_with("release_prefix__")
@@ -17324,7 +17327,7 @@ fn main <()*>i32> ():
         .collect::<Vec<_>>();
     assert!(
         diagnostics.is_empty(),
-        "replace_drop_old failure path must recover both Vec and rejected item owners without slot lifecycle refutation: {:#?}\nresource:\n{}",
+        "replace failure path must recover both Vec and rejected item owners without slot lifecycle refutation: {:#?}\nresource:\n{}",
         diagnostics,
         resource.dump_text()
     );
@@ -17339,7 +17342,7 @@ fn main <()*>i32> ():
                     .iter()
                     .all(|entry| !matches!(entry.state, CollectionSlotState::Initialized(_)))
             }),
-        "main must not retain initialized Drop payload Vec slots after failed replace_drop_old recovery/free: {:#?}",
+        "main must not retain initialized Drop payload Vec slots after failed replace recovery/free: {:#?}",
         report.functions
     );
 }

@@ -291,7 +291,7 @@ pub fn format_fixed %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     let x reinterpret_i64_to_f64 (shl (%i64 cast 1086) (%i64 cast 52))
+//:     let x bitcast (shl (%i64 cast 1086) (%i64 cast 52))
 //:     len (format x)
 //: ```
 fn whole_width %fn i64 fn i32 i32 \m\shift:
@@ -323,7 +323,7 @@ fn whole_width %fn i64 fn i32 i32 \m\shift:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     let x reinterpret_i64_to_f64 (shl (%i64 cast 1151) (%i64 cast 52))
+//:     let x bitcast (shl (%i64 cast 1151) (%i64 cast 52))
 //:     if eq (format x) "340282366920938463463374607431768211456" 1 0
 //: ```
 fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
@@ -340,7 +340,7 @@ fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
     let mut rest shift
     while gt rest 0:
         do:
-            let step if gt rest 59 59 rest
+            let step min rest 59
             let factor shl (%i64 cast 1) (%i64 cast step)
             let mut carry zero
             let mut pos width
@@ -492,7 +492,7 @@ pub fn try_format %fn f64 Result str StdErrorKind \x:
                 else:
                     let negative lt x zero
                     let magnitude if negative (sub zero x) x
-                    let bits reinterpret_f64_to_i64 magnitude
+                    let bits bitcast magnitude
                     let hidden shl (%i64 cast 1) (%i64 cast 52)
                     let exponent %i32 cast (div_s bits hidden)
                     if eq exponent 2047:

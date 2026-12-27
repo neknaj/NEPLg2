@@ -2,30 +2,36 @@
 //: ByteBuilder の append 系 API
 //:
 //: [目的/もくてき]:
-//: - byte、ASCII、UTF-8 char、既存 byte buffer、LEB128 integer を builder 末尾へ追加します。
+//: - バイト、ASCII、UTF-8 の文字、既存のバッファを末尾に追加する。整数の LEB128 符号化は `alloc/io/leb128` に定義する。
 //: - capacity grow は `storage`、owner state は `types` に委譲します。
 //:
 //: [注意/ちゅうい]:
 //: - 失敗時は `ByteBuilderError` に入力 builder owner を戻し、caller が cleanup や再試行を選べるようにします。
 //:
 //: neplg2:test
+//: ret: 65
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/io/bytebuilder" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/option" as *
 //:| #import "core/result" as *
-//: fn main %impure fn void i32 \void:
-//:     match byte_builder_new:
-//:         Result::Ok b0:
-//:             match byte_builder_push_ascii b0 'A':
-//:                 Result::Ok b1:
-//:                     byte_builder_free b1
-//:                     1
-//:                 Result::Err e:
-//:                     byte_builder_error_free e
-//:                     0
-//:         Result::Err _:
-//:             0
+//: fn main %fn void i32 \void:
+//:     match byte_builder_push_ascii byte_builder_empty 'A':
+//:         Result::Err error:
+//:             byte_builder_error_free error
+//:             -1
+//:         Result::Ok builder:
+//:             match byte_builder_finish builder:
+//:                 Result::Err error:
+//:                     byte_builder_error_free error
+//:                     -1
+//:                 Result::Ok bytes:
+//:                     let first unwrap io_bytebuf_byte_at &bytes 0
+//:                     io_bytebuf_free bytes
+//:                     first
 //: ```
 
 #indent 4
@@ -379,31 +385,3 @@ pub fn byte_builder_push_bytebuf %fn ByteBuilder fn ByteBuf Result ByteBuilder B
                     let kind %StdErrorKind byte_builder_error_kind &e
                     let returned %ByteBuilder byte_builder_error_builder e
                     Result::Err ByteBuilderByteBufError returned bytes kind
-
-//: byte_builder_push_leb_u32: u32 LEB128 を[追加/ついか]する
-//:
-//: [目的/もくてき]:
-//: - WASM binary の section size、index、integer immediate を unsigned LEB128 で[書/か]き[込/こ]みます。
-//:
-//: [実装/じっそう]:
-//: - 下位 7 bit を[出力/しゅつりょく]し、残りを unsigned shift で 7 bit ずつ[進/すす]めます。
-pub fn byte_builder_push_leb_u32 %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
-    let low %i32 and value 127
-    let rest %i32 shr_u value 7
-    let out %i32:
-        if:
-            eq rest 0
-            then:
-                low
-            else:
-                or low 128
-    match byte_builder_push_u8 builder out:
-        Result::Err e:
-            Result::Err e
-        Result::Ok next:
-            if:
-                eq rest 0
-                then:
-                    Result::Ok next
-                else:
-                    byte_builder_push_leb_u32 next rest

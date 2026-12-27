@@ -1,11 +1,6 @@
-//: # math/i32/bitwise/count
-//: i32 の bit count 系 intrinsic を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - `clz` / `ctz` / `popcnt` を binary bitwise / shift から分けて管理します。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 の場合も wasm / llvm intrinsic の規約に従います。
+//: # `i32` のビット数の計算
+//: `clz` と `ctz` は上位側または下位側で連続する 0 の個数を、`popcnt` は 1 の総数を返す。
+//: 戻り値の型は `i32` で、範囲は 0 から 32 までである。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -21,19 +16,18 @@
 
 #indent 4
 
-//: clz: 先頭ゼロビット数を数える
+//: `clz` は `i32` の最上位から連続する 0 の個数を返す。入力が 0 の場合は 32 を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 の上位側に連続する 0 ビット数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.clz`、llvm は `llvm.ctlz.i32` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 の場合も実行系の規約に沿って定義されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 32
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/count" as *
+//: fn main %fn void i32 \void:
+//:     clz 0
+//: ```
 pub fn clz %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
@@ -48,19 +42,18 @@ pub fn clz %fn i32 i32 \a:
             ret i32 %0
         }
 
-//: ctz: 末尾ゼロビット数を数える
+//: `ctz` は `i32` の最下位から連続する 0 の個数を返す。入力が 0 の場合は 32 を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 の下位側に連続する 0 ビット数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.ctz`、llvm は `llvm.cttz.i32` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 入力が 0 の場合も実行系の規約に沿って定義されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 32
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/count" as *
+//: fn main %fn void i32 \void:
+//:     ctz 0
+//: ```
 pub fn ctz %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:
@@ -75,19 +68,18 @@ pub fn ctz %fn i32 i32 \a:
             ret i32 %0
         }
 
-//: popcnt: 1 ビットの個数を数える
+//: `popcnt` は `i32` のビット列に含まれる 1 の個数を返す。−1 の全ビットは 1 である。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - i32 のビット列に含まれる 1 の個数を返します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `i32.popcnt`、llvm は `llvm.ctpop.i32` intrinsic を使います。
-//:
-//: [注意/ちゅうい]:
-//: - 値の符号には依存しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 32
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/i32/bitwise/count" as *
+//: fn main %fn void i32 \void:
+//:     popcnt -1
+//: ```
 pub fn popcnt %fn i32 i32 \a:
     #if[target=wasm]
     #wasm:

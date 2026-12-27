@@ -15,7 +15,7 @@
 //: - `push_word_result` は入力 `Vec` owner を消費します。負の word は `NegativeWordUnsupported` として入力 owner を閉じ、push 失敗では stdlib vector が返す owner を閉じて `PushFailed(kind)` を返します。
 //:
 //: [現状/げんじょう]:
-//: - この module は FileSystem、path、source text、span、diagnostic text を扱いません。
+//: - 4 バイトの[読/よ]み[書/か]きには `alloc/io/endian/little` を[使/つか]い、[最上位/さいじょうい]ビットが 0 かどうかをこのモジュールで[検査/けんさ]する。
 //: - Phase 1 writer helper は stage0 fixture と serializer 前段用です。`.neplproof` 全体の serializer は後続 slice で、同じ `push_word_result` を使って record payload を並べます。
 //:
 //: [計算量/けいさんりょう]:
@@ -56,8 +56,7 @@
 #import "core/option" as { Option }
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
-#import "core/cast" as *
-#import "core/field" as field
+#import "alloc/io/endian/little" as little
 #import "core/math" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
@@ -117,62 +116,25 @@ impl Copy for SelfhostMemoTraitArtifactWordCodecStage0Summary:
 //: - `byte_offset` は byte 単位です。負数または 4 byte を読めない位置は `UnexpectedEnd` として拒否します。
 //: - decode は schema validation を行いません。caller が magic word、schema version、record count、trailing bytes を検査します。
 pub fn selfhost_memo_trait_artifact_word_codec_word_at_byte_result %fn &Vec u8 fn i32 Result i32 SelfhostMemoTraitArtifactWordReadErrorKind \bytes\byte_offset:
-    let byte_len %i32 v::len bytes
-    if:
-        or lt byte_offset 0 ge add byte_offset 3 byte_len
-        then:
+    match little::read bytes byte_offset:
+        Option::None:
             Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-        else:
-            match v::get bytes byte_offset:
-                Option::Some b0_raw:
-                    match v::get bytes add byte_offset 1:
-                        Option::Some b1_raw:
-                            match v::get bytes add byte_offset 2:
-                                Option::Some b2_raw:
-                                    match v::get bytes add byte_offset 3:
-                                        Option::Some b3_raw:
-                                            let b3 %i32 cast b3_raw
-                                            if:
-                                                gt b3 127
-                                                then:
-                                                    Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
-                                                else:
-                                                    let b0 %i32 cast b0_raw
-                                                    let b1 %i32 cast b1_raw
-                                                    let b2 %i32 cast b2_raw
-                                                    let lo %i32 add b0 mul b1 256
-                                                    let hi %i32 add mul b2 65536 mul b3 16777216
-                                                    Result::Ok add lo hi
-                                        Option::None:
-                                            Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-                                Option::None:
-                                    Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-                        Option::None:
-                            Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-                Option::None:
-                    Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
+        Option::Some word:
+            if lt word 0:
+                then: Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
+                else: Result::Ok word
 
 //: selfhost_memo_trait_artifact_word_codec_word_at_index_result: word index から little-endian word を[読/よ]む
 //:
 //: [契約/けいやく]:
-//: - `word_index` は 4 byte word 単位です。`word_index * 4` が byte offset になります。
+//: - `word_index` は 4 バイト[単位/たんい]の[添字/そえじ]である。[乗算/じょうざん]の[前/まえ]に、バイト[位置/いち]を i32 で[表/あらわ]せるか[調/しら]べる。
 pub fn selfhost_memo_trait_artifact_word_codec_word_at_index_result %fn &Vec u8 fn i32 Result i32 SelfhostMemoTraitArtifactWordReadErrorKind \bytes\word_index:
     if:
-        lt word_index 0
+        or (lt word_index 0) (gt word_index 536870911)
         then:
             Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
         else:
             selfhost_memo_trait_artifact_word_codec_word_at_byte_result bytes mul word_index 4
-
-//: selfhost_memo_trait_artifact_word_codec_push_byte: output bytes に 1 byte を[追加/ついか]する
-fn selfhost_memo_trait_artifact_word_codec_push_byte %impure fn Vec u8 impure fn i32 Result Vec u8 SelfhostMemoTraitArtifactWordWriteErrorKind \bytes\value:
-    match v::push bytes %u8 cast value:
-        Result::Ok next:
-            Result::Ok next
-        Result::Err e:
-            let error %StdErrorKind field::get e "error"
-            v::free v::into_owner e
-            Result::Err SelfhostMemoTraitArtifactWordWriteErrorKind::PushFailed error
 
 //: selfhost_memo_trait_artifact_word_codec_push_word_result: output bytes に little-endian word を[追加/ついか]する
 //:
@@ -186,26 +148,13 @@ pub fn selfhost_memo_trait_artifact_word_codec_push_word_result %impure fn Vec u
             v::free bytes
             Result::Err SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported
         else:
-            let b0 %i32 rem_s word 256
-            let q1 %i32 div_s word 256
-            let b1 %i32 rem_s q1 256
-            let q2 %i32 div_s q1 256
-            let b2 %i32 rem_s q2 256
-            let q3 %i32 div_s q2 256
-            let b3 %i32 rem_s q3 256
-            match selfhost_memo_trait_artifact_word_codec_push_byte bytes b0:
-                Result::Ok bytes1:
-                    match selfhost_memo_trait_artifact_word_codec_push_byte bytes1 b1:
-                        Result::Ok bytes2:
-                            match selfhost_memo_trait_artifact_word_codec_push_byte bytes2 b2:
-                                Result::Ok bytes3:
-                                    selfhost_memo_trait_artifact_word_codec_push_byte bytes3 b3
-                                Result::Err e:
-                                    Result::Err e
-                        Result::Err e:
-                            Result::Err e
+            match little::append bytes word:
+                Result::Ok next:
+                    Result::Ok next
                 Result::Err e:
-                    Result::Err e
+                    let error v::error_kind &e
+                    v::free v::into_owner e
+                    Result::Err SelfhostMemoTraitArtifactWordWriteErrorKind::PushFailed error
 
 //: selfhost_memo_trait_artifact_word_codec_write_error_to_std: write error を stage0 互換の StdErrorKind へ[写/うつ]す
 //:
@@ -294,31 +243,21 @@ fn selfhost_memo_trait_artifact_word_codec_stage0_after_roundtrip %impure fn Vec
     let high_bit_bytes_result %Result Vec u8 StdErrorKind v::new
     match high_bit_bytes_result:
         Result::Ok high_bit_bytes0:
-            match selfhost_memo_trait_artifact_word_codec_push_byte high_bit_bytes0 0:
-                Result::Ok high_bit_bytes1:
-                    match selfhost_memo_trait_artifact_word_codec_push_byte high_bit_bytes1 0:
-                        Result::Ok high_bit_bytes2:
-                            match selfhost_memo_trait_artifact_word_codec_push_byte high_bit_bytes2 0:
-                                Result::Ok high_bit_bytes3:
-                                    match selfhost_memo_trait_artifact_word_codec_push_byte high_bit_bytes3 128:
-                                        Result::Ok high_bit_bytes4:
-                                            let high_bit_word %Result i32 SelfhostMemoTraitArtifactWordReadErrorKind selfhost_memo_trait_artifact_word_codec_word_at_index_result &high_bit_bytes4 0
-                                            v::free high_bit_bytes4
-                                            let negative_bytes_result %Result Vec u8 StdErrorKind v::new
-                                            match negative_bytes_result:
-                                                Result::Ok negative_bytes:
-                                                    let negative_write %Result unit SelfhostMemoTraitArtifactWordWriteErrorKind selfhost_memo_trait_artifact_word_codec_push_word_unit_owned negative_bytes sub 0 1
-                                                    Result::Ok selfhost_memo_trait_artifact_word_codec_stage0_summary_new roundtrip_word unexpected_end high_bit_word negative_write
-                                                Result::Err e:
-                                                    Result::Err e
-                                        Result::Err e:
-                                            Result::Err selfhost_memo_trait_artifact_word_codec_write_error_to_std e
-                                Result::Err e:
-                                    Result::Err selfhost_memo_trait_artifact_word_codec_write_error_to_std e
+            match little::append high_bit_bytes0 -2147483648:
+                Result::Ok high_bit_bytes4:
+                    let high_bit_word %Result i32 SelfhostMemoTraitArtifactWordReadErrorKind selfhost_memo_trait_artifact_word_codec_word_at_index_result &high_bit_bytes4 0
+                    v::free high_bit_bytes4
+                    let negative_bytes_result %Result Vec u8 StdErrorKind v::new
+                    match negative_bytes_result:
+                        Result::Ok negative_bytes:
+                            let negative_write %Result unit SelfhostMemoTraitArtifactWordWriteErrorKind selfhost_memo_trait_artifact_word_codec_push_word_unit_owned negative_bytes sub 0 1
+                            Result::Ok selfhost_memo_trait_artifact_word_codec_stage0_summary_new roundtrip_word unexpected_end high_bit_word negative_write
                         Result::Err e:
-                            Result::Err selfhost_memo_trait_artifact_word_codec_write_error_to_std e
+                            Result::Err e
                 Result::Err e:
-                    Result::Err selfhost_memo_trait_artifact_word_codec_write_error_to_std e
+                    let error v::error_kind &e
+                    v::free v::into_owner e
+                    Result::Err error
         Result::Err e:
             Result::Err e
 

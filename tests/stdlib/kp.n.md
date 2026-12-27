@@ -30,6 +30,7 @@ fn main %impure fn void unit \void:
 ## stdio_stdin_to_stream_writer_stdout
 
 neplg2:test[normalize_newlines]
+ret: 0
 stdin: "hello world\n"
 stdout: "hello world"
 ```neplg2
@@ -42,17 +43,24 @@ stdout: "hello world"
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main %impure fn void unit \void:
+fn main %impure fn void i32 \void:
     let line %str read_line;
-    unwrap_ok open WriteStream::Stdio
-    |> write line
-    |> flush
-    |> close;
+    let sent:
+        open WriteStream::Stdio
+        |> write line
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_to_stream_writer_i32
 
 neplg2:test[normalize_newlines]
+ret: 0
 stdin: "5 3\n1 2 3 4 5\n1 3\n2 5\n1 5\n"
 stdout: "6\n14\n15\n"
 ```neplg2
@@ -68,7 +76,7 @@ stdout: "6\n14\n15\n"
 #import "std/streamio" as *
 #import "std/iotarget" as *
 
-fn main %impure fn void unit \void:
+fn main %impure fn void i32 \void:
     let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
     let n %i32 read &sc;
     let q %i32 read &sc;
@@ -98,7 +106,7 @@ fn main %impure fn void unit \void:
                     #intrinsic "unreachable" <> ()
             set i add i 1;
 
-    let mut w %StreamWriter unwrap_ok open WriteStream::Stdio;
+    let mut w open WriteStream::Stdio;
     let mut k %i32 0;
     while lt k q:
         do:
@@ -121,15 +129,20 @@ fn main %impure fn void unit \void:
             set w writeln w diff;
             set k add k 1;
 
-    set w flush w;
-    close w;
-    close sc;
-    free pref;
+    let sent flush w |> close
+    close sc
+    free pref
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_to_stream_writer_i64
 
 neplg2:test[normalize_newlines]
+ret: 0
 stdin: "6\n"
 stdout: "13\n"
 ```neplg2
@@ -159,20 +172,27 @@ fn ways %impure fn i32 i64 \n:
                     set i add i 1;
             b
 
-fn main %impure fn void unit \void:
+fn main %impure fn void i32 \void:
     let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
     let n %i32 read &sc;
     let ans %i64 ways n;
     close sc;
-    unwrap_ok open WriteStream::Stdio
-    |> writeln ans
-    |> flush
-    |> close;
+    let sent:
+        open WriteStream::Stdio
+        |> writeln ans
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_to_stream_writer_f64
 
 neplg2:test[normalize_newlines]
+ret: 0
 stdin: "3.5 -2.25 1e2\n"
 stdout: "3.500000\n-2.250000\n100.000000\n"
 ```neplg2
@@ -185,23 +205,30 @@ stdout: "3.500000\n-2.250000\n100.000000\n"
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main %impure fn void unit \void:
+fn main %impure fn void i32 \void:
     let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
     let a %f64 read &sc;
     let b %f64 read &sc;
     let c %f64 read &sc;
     close sc;
-    unwrap_ok open WriteStream::Stdio
-    |> writeln a
-    |> writeln b
-    |> writeln c
-    |> flush
-    |> close;
+    let sent:
+        open WriteStream::Stdio
+        |> writeln a
+        |> writeln b
+        |> writeln c
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_to_stream_writer_f32
 
 neplg2:test[normalize_newlines]
+ret: 0
 stdin: "1.25\n"
 stdout: "1.250000\n"
 ```neplg2
@@ -214,14 +241,20 @@ stdout: "1.250000\n"
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main %impure fn void unit \void:
+fn main %impure fn void i32 \void:
     let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
     let v %f32 read &sc;
     close sc;
-    unwrap_ok open WriteStream::Stdio
-    |> writeln v
-    |> flush
-    |> close;
+    let sent:
+        open WriteStream::Stdio
+        |> writeln v
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## kpsearch_unique_and_count

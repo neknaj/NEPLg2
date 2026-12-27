@@ -46,6 +46,19 @@ pub fn add %fn f32 fn f32 f32 \a\b:
 
 //: sub は `a` から `b` を[引/ひ]いた[差/さ]を[返/かえ]す。
 //: Wasm は `f32.sub`、LLVM は `fsub` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value sub 1.5 2.0
+//:     if eq value -0.5 0 1
+//: ```
 pub fn sub %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -62,6 +75,19 @@ pub fn sub %fn f32 fn f32 f32 \a\b:
 
 //: mul は `a` と `b` の[積/せき]を[返/かえ]す。
 //: Wasm は `f32.mul`、LLVM は `fmul` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value mul -1.5 0.25
+//:     if eq value -0.375 0 1
+//: ```
 pub fn mul %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -78,6 +104,19 @@ pub fn mul %fn f32 fn f32 f32 \a\b:
 
 //: div は `a` を `b` で[割/わ]った[商/しょう]を[返/かえ]す。0 [除算/じょざん]では[符号/ふごう][付/つ]きの[無限大/むげんだい]または NaN を[返/かえ]す。
 //: Wasm は `f32.div`、LLVM は `fdiv` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value div -3.0 2.0
+//:     if eq value -1.5 0 1
+//: ```
 pub fn div %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -94,6 +133,19 @@ pub fn div %fn f32 fn f32 f32 \a\b:
 
 //: min は[小/ちい]さい[方/ほう]の[値/あたい]を[返/かえ]す。`-0.0` と `+0.0` には `-0.0` を[返/かえ]す。[引数/ひきすう]に NaN があれば NaN を[返/かえ]す。
 //: Wasm は `f32.min`、LLVM は `llvm.minimum.f32` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value min 0.0 -0.0
+//:     if lt (div 1.0 value) 0.0 0 1
+//: ```
 pub fn min %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -111,6 +163,19 @@ pub fn min %fn f32 fn f32 f32 \a\b:
 
 //: max は[大/おお]きい[方/ほう]の[値/あたい]を[返/かえ]す。`-0.0` と `+0.0` には `+0.0` を[返/かえ]す。[引数/ひきすう]に NaN があれば NaN を[返/かえ]す。
 //: Wasm は `f32.max`、LLVM は `llvm.maximum.f32` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value max -0.0 0.0
+//:     if gt (div 1.0 value) 0.0 0 1
+//: ```
 pub fn max %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:
@@ -128,6 +193,19 @@ pub fn max %fn f32 fn f32 f32 \a\b:
 
 //: copysign は `a` の[符号/ふごう]ビットを `b` の[符号/ふごう]ビットに[置/お]き[換/か]える。`b` が `-0.0` なら[結果/けっか]の[符号/ふごう]は[負/ふ]になる。
 //: Wasm は `f32.copysign`、LLVM は `llvm.copysign.f32` を[使/つか]う。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/f32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let value copysign 3.0 -0.0
+//:     if eq value -3.0 0 1
+//: ```
 pub fn copysign %fn f32 fn f32 f32 \a\b:
     #if[target=wasm]
     #wasm:

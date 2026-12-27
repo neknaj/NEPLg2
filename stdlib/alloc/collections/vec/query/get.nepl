@@ -1,6 +1,30 @@
 //: # vec/query/get
 //: [添字/そえじ]の範囲を確認してから `data_mem_view` で記憶領域の状態を検査する。
 //: 有効な配列の範囲内にある要素に限り、値を 1 回読み取る。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok with_capacity 4
+//:         |> push 7 |> unwrap_ok
+//:         |> push 4 |> unwrap_ok
+//:     assert is_none get &v -1
+//:     assert is_none get &v 2
+//:     assert is_none get &v 2147483647
+//:     let last unwrap get &v 1
+//:     free v
+//:     last
+//: ```
 
 #indent 4
 
@@ -61,5 +85,5 @@ pub fn get <.T: Copy> %fn &Vec .T fn i32 Option .T \v\idx:
                     VecDataView::Invalid _: none
                     VecDataView::Data data:
                         let slot mem_ptr_add data (mul idx size_of %.T)
-                        let item %.T load mem_ptr_addr slot
-                        some item
+                        let element %.T load mem_ptr_addr slot
+                        some element

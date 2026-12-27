@@ -66,3 +66,64 @@ test("49,999 バイトのキーをホスト関数なしで処理し、各経路�
     assert.equal(Buffer.byteLength(text), 49_999);
     verify(text, [0, 1, 2, 25_000, 49_998, 49_999]);
 });
+
+test("ByteBuf の境界、NUL、UTF-8 の継続バイトを照合する", () => {
+    const text = "A\0あ𠮷";
+    const input = Buffer.from(text);
+    const module = compile(String.raw`#entry main
+#target core
+#import "alloc/io/bytebuf" as *
+#import "alloc/hash/fnv1a32" as fnv
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+fn main %fn i32 i32 \index:
+    let bytes unwrap_ok from_str "A\x00あ𠮷"
+    let result if eq index -2:
+        then: fnv::finalize (fnv::update (fnv::update fnv::new 255) &bytes)
+        else:
+            let value byte_at_or &bytes index -17
+            match io_bytebuf_byte_at &bytes index:
+                Option::Some byte: if (eq byte value) byte -18
+                Option::None: if (eq -17 value) -17 -18
+    io_bytebuf_free bytes
+    result
+`);
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    const { main } = new WebAssembly.Instance(module, {}).exports;
+    const run = main as (index: number) => number;
+    for (const index of [-2147483648, -1, input.length, 2147483647]) assert.equal(run(index), -17);
+    for (let i = 0; i < input.length; i++) assert.equal(run(i), input[i]);
+    assert.equal(run(-2), fnv1a32(Buffer.concat([Buffer.of(255), input])));
+});
+
+test("ByteBuf の全バイトを読み、ハッシュの途中状態をバイトごとに確保しない", () => {
+    const module = compile(String.raw`#entry main
+#target core
+#import "alloc/io/bytebuf" as *
+#import "alloc/hash/fnv1a32" as fnv
+#import "core/math/i32" as *
+#import "core/mem" as *
+#import "core/result" as *
+fn main %impure fn i32 i32 \size:
+    let bytes if eq size 0:
+        then: io_bytebuf_empty
+        else:
+            let region unwrap_ok io_bytebuf_alloc_region size
+            unwrap_ok fill_u8 (io_bytebuf_region_ptr &region) size 255
+            io_bytebuf_finish_region region size
+    let hash fnv::finalize (fnv::update fnv::new &bytes)
+    io_bytebuf_free bytes
+    hash
+`);
+    assert.deepEqual(WebAssembly.Module.imports(module), []);
+    for (const size of [0, 1, 65535, 1048576]) {
+        const { main, memory } = new WebAssembly.Instance(module, {}).exports;
+        const bytes = () => (memory as WebAssembly.Memory).buffer.byteLength;
+        const before = bytes();
+        const hash = (main as (size: number) => number)(size);
+        assert.equal(hash, fnv1a32(Buffer.alloc(size, 255)));
+        // 入力本体と、ページ境界の切り上げや管理情報のための 1 ページ分を許容する。
+        assert.ok(bytes() - before <= size + 65536, `size=${size}, growth=${bytes() - before}`);
+    }
+});

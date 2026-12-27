@@ -110,9 +110,9 @@ pub fn new %fn void Fnv1a32 \void:
 //:| #indent 4
 //:| #import "core/hash/fnv1a32" as *
 //: fn main %fn void i32 \void:
-//:     finalize update new 97
+//:     step (finalize new) 97
 //: ```
-fn step %fn i32 fn i32 i32 \hash\byte:
+pub fn step %fn i32 fn i32 i32 \hash\byte:
     mul (xor hash byte) 16777619
 
 //: ## update

@@ -1,9 +1,31 @@
-//: # btreemap/api/observer
-//: `BTreeMap` の借用 observer API
+//: マップを[借用/しゃくよう]し、[要素数/ようそすう]とキーの[有無/うむ]を[調/しら]べる。
+//: [要素数/ようそすう]の[取得/しゅとく]は O(1)、キーの[二分探索/にぶんたんさく]は O(log n) である。
 //:
-//: ### [目的/もくてき]
-//: - `len` / `contains` / `get` を map owner を消費しない read-only API として提供します。
-//: - sorted key storage の lower_bound だけを使い、payload は `Copy` value として返します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreemap" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeMap i32 i32:
+//:         unwrap_ok new
+//:         |> insert 5 50 |> unwrap_ok
+//:         |> insert 2 20 |> unwrap_ok
+//:         |> insert 8 80 |> unwrap_ok
+//:     assert not contains &items 4
+//:     assert contains &items 8
+//:     assert is_none get &items 4
+//:     assert_eq 50 unwrap get &items 5
+//:     let count len &items
+//:     free items
+//:     count
+//: ```
 
 #indent 4
 
@@ -21,21 +43,22 @@
 #import "core/math" as *
 
 //: ## len
-//: map を[移動/いどう]せずに[要素数/ようそすう]を[返/かえ]す
+//: マップを[借用/しゃくよう]し、[要素数/ようそすう]を[返/かえ]す
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let hm %BTreeMap i32 i32:
 //:         unwrap_ok new
-//:         |> insert 3 30 |> uwok
-//:         |> insert 7 70 |> uwok
+//:         |> insert 3 30 |> unwrap_ok
+//:         |> insert 7 70 |> unwrap_ok
 //:     let observed_len %i32 len &hm
 //:     let ok %bool eq observed_len 2
 //:     free hm
@@ -45,19 +68,20 @@ pub fn len <.K,.V> %fn &BTreeMap .K .V i32 \hm:
     *field::get_ref hm "len"
 
 //: ## contains
-//: map を[移動/いどう]せずに key の[存在/そんざい]を[確/たし]かめる
+//: マップを[借用/しゃくよう]し、キーの[有無/うむ]を[確認/かくにん]する。
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let hm %BTreeMap i32 i32:
 //:         unwrap_ok new
-//:         |> insert 7 70 |> uwok
+//:         |> insert 7 70 |> unwrap_ok
 //:     let ok %bool contains &hm 7
 //:     free hm
 //:     if ok 1 0
@@ -70,21 +94,22 @@ pub fn contains <.K: Ord&Copy,.V: Copy> %fn &BTreeMap .K .V fn .K bool \hm\key:
     is_at keys len0 idx key
 
 //: ## get
-//: map を[移動/いどう]せずに key に[対応/たいおう]する Copy value を[返/かえ]す
+//: マップを[借用/しゃくよう]し、キーに[対応/たいおう]する[値/あたい]の[複製/ふくせい]を[返/かえ]す。
 //:
 //: neplg2:test
+//: ret: 1
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/math" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let hm %BTreeMap i32 i32:
 //:         unwrap_ok new
-//:         |> insert 7 70 |> uwok
+//:         |> insert 7 70 |> unwrap_ok
 //:     let ok %bool match get &hm 7:
 //:         Option::Some v:
 //:             eq v 70

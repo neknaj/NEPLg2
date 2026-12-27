@@ -30,7 +30,7 @@ for (const map of [true, false]) {
     const result = "Result " + type + " " + args + " " + type + "InsertError " + args;
     const params = "%impure fn " + type + " " + args;
 
-    verifyFacade(collection, collection, ["types", "api", "alias"]);
+    verifyFacade(collection, collection, ["types", "api"]);
     verifyFacade(collection + "/api", "api", ["create", "observer", "insert", "remove", "cleanup"]);
 
     assert.ok(types.includes("pub struct " + type + "Storage<" + args.replace(" ", ",") + ">:"));
@@ -51,9 +51,10 @@ for (const map of [true, false]) {
     assert.ok(at("api/cleanup").includes("pub fn free " + copy + " " + params + " unit"));
 
     const code = [...shared, types, insert, storage, ...["search", "api/create", "api/observer",
-        "api/remove", "api/cleanup", "alias"].map(at)].join("\n");
+        "api/remove", "api/cleanup"].map(at)].join("\n");
     assert.doesNotMatch(code, /\b(?:unwrap|unwrap_ok|unwrap_err|uwok|uwerr|unreachable)\b/);
     assert.doesNotMatch(code, /\b(?:MemPtr|alloc_raw|dealloc_raw|alloc_ptr|realloc_ptr|load_i32|store_i32|mem_ptr_addr|keys_ptr|values_ptr)\b/);
+    assert.doesNotMatch(code, /\bfn\s+sorted_array_(?:map|set)_/);
     assert.doesNotMatch(code, /\bhdr\s+%i32\b/);
     assert.doesNotMatch(code, /\b(?:btreemap|btreeset)_(?:lower_bound|is_at|key_eq|grow|insert_ready)\b/);
 }

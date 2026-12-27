@@ -1,8 +1,37 @@
-//: gap: gap を使う simple in-place sort algorithms
+//: [離/はな]れた[要素/ようそ]から[比較/ひかく]を[開始/かいし]し、[間隔/かんかく]を 1 まで[縮/ちぢ]める。[同順位/どうじゅんい]の[要素/ようそ]の[相対/そうたい][順序/じゅんじょ]は[保証/ほしょう]しない。
+//: [各/かく][要素/ようそ]は `Ord` で[比較/ひかく]できるものとする。[記憶/きおく][領域/りょういき]の[検査/けんさ]に[失敗/しっぱい]すると `StdErrorKind::InvalidOperation` を[返/かえ]す。
 //:
-//: [目的/もくてき]:
-//: - shell / comb sort のように離れた要素の逆転を先に解消する algorithms を提供します。
-//: - gap の縮小規則を持つ sort を隣接交換系から分離します。
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 4 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 3 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:     assert not is_sorted &v
+//:     unwrap_ok sort_comb &v
+//:     assert is_sorted &v
+//:     assert_eq 5 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 1
+//:     assert_eq 4 unwrap get &v 3
+//:     assert_eq 5 unwrap get &v 4
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 
 #indent 4
 
@@ -17,21 +46,38 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_shell: shell sort で in-place 整列する
+//: `sort_shell` は[一定/いってい][間隔/かんかく]で[抽出/ちゅうしゅつ]した[部分列/ぶぶんれつ]を[挿入/そうにゅう]ソートで[整列/せいれつ]する。
+//: [最初/さいしょ]の[間隔/かんかく]は `n / 2` の[整数/せいすう][部分/ぶぶん]とし、[各/かく][走査/そうさ]の[後/あと]に 2 で[割/わ]る。
+//: [最悪/さいあく][時間/じかん][計算量/けいさんりょう]は O(n²)、[追加/ついか][領域/りょういき]は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - gap insertion sort を繰り返し、単純 insertion sort より少ない移動で広い逆転を先に解消します。
-//:
-//: [実装/じっそう]:
-//: - gap を `n / 2` から始め、各 pass 後に半分へ縮めます。
-//: - 各 gap pass は gap ごとの insertion sort として動きます。
-//:
-//: [注意/ちゅうい]:
-//: - gap 越しの移動で equal element の相対順が崩れるため stable ではありません。
-//: - metadata invariant が壊れている `Vec` は silent no-op にせず、`StdErrorKind::InvalidOperation` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - gap 列に依存します。この実装では最悪 O(n^2)、追加領域 O(1) です。
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 7 |> unwrap_ok
+//:         |> push 5 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_shell &v
+//:     assert is_sorted &v
+//:     assert_eq 4 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 5 unwrap get &v 1
+//:     assert_eq 7 unwrap get &v 3
+//:     let middle unwrap get &v 2
+//:     free v
+//:     middle
+//: ```
 pub fn sort_shell <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:
@@ -80,11 +126,38 @@ fn next_gap %fn i32 i32 \gap:
     let whole mul (div_s gap 13) 10
     let fraction div_s (mul (rem_s gap 13) 10) 13
     let reduced add whole fraction
-    if lt reduced 1 1 reduced
+    max reduced 1
 
 //: `sort_comb` は[比較/ひかく]する[要素/ようそ]の[間隔/かんかく]を[段階的/だんかいてき]に[縮/ちぢ]める。
 //: [間隔/かんかく] 1 で[交換/こうかん]が[発生/はっせい]しなければ[整列/せいれつ]を[終了/しゅうりょう]する。
 //: [安定/あんてい][性/せい]は[保証/ほしょう]しない。[最悪/さいあく] O(n²)、[追加/ついか][領域/りょういき] O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 2 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:         |> push 1 |> unwrap_ok
+//:     unwrap_ok sort_comb &v
+//:     assert is_sorted &v
+//:     assert_eq 3 len &v
+//:     assert_eq 1 unwrap get &v 0
+//:     assert_eq 2 unwrap get &v 2
+//:     let middle unwrap get &v 1
+//:     free v
+//:     middle
+//: ```
 pub fn sort_comb <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
     match copy_invariant v:
         VecCopyInvariant::Invalid _reason:

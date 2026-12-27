@@ -1,13 +1,40 @@
 //: # vec/access/borrow
-//: `Vec` slot の borrowed observer
+//: [要素/ようそ]を `Vec` から[移動/いどう]せずに[述語/じゅつご]を[適用/てきよう]する。[参照/さんしょう]は[呼/よ]び[出/だ]しの[間/あいだ]だけ[有効/ゆうこう]である。
+//: [添字/そえじ]が[範囲外/はんいがい]のときは[述語/じゅつご]を[呼/よ]ばず、[引数/ひきすう]で[指定/してい]した[真偽値/しんぎち]を[返/かえ]す。
 //:
-//: ### [目的/もくてき]
-//: - non-Copy payload を値として[取/と]り[出/だ]さず、`&T` を callback scope の[中/なか]だけで[観測/かんそく]します。
-//: - `VecStorageInvariant` と compiler-owned `BorrowRead` proof を[組/く]み[合/あ]わせ、initialized slot を[保/たも]ったまま observer を[呼/よ]びます。
-//:
-//: ### [注意/ちゅうい]
-//: - `MemPtr .T` や `VecDataView .T` は[返/かえ]しません。borrowed observer は raw pointer view ではなく、Resource IR の borrow / lifetime proof に[接続/せつぞく]する API です。
-//: - `&T` を[返/かえ]す helper は[提供/ていきょう]しません。借用は callback 呼び出しの[間/あいだ]だけ[有効/ゆうこう]です。
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn positive %fn &Item bool \it:
+//:     gt (*field::get_ref it "value") 0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 0) |> unwrap_ok
+//:         |> push (Item 5) |> unwrap_ok
+//:     assert not borrow_at_predicate_or &v 0 @positive true
+//:     assert borrow_at_predicate_or &v 1 @positive false
+//:     assert borrow_at_predicate_or &v -1 @positive true
+//:     assert not borrow_at_predicate_or &v 2 @positive false
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
 
 #indent 4
 

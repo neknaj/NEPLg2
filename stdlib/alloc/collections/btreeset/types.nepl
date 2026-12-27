@@ -1,9 +1,21 @@
-//: # btreeset/types
-//: `BTreeSet` の型定義
+//: `BTreeSet` の[所有者/しょゆうしゃ]と[挿入/そうにゅう][失敗/しっぱい][時/じ]の[診断/しんだん]を[定義/ていぎ]する。
+//: [検索/けんさく]と[診断/しんだん]の[取得/しゅとく]は[借用/しゃくよう]で[行/おこな]う。[更新/こうしん]、[解放/かいほう]、[失敗/しっぱい][時/じ]の[回収/かいしゅう]は[所有権/しょゆうけん]を[移動/いどう]する。
 //:
-//: ### [目的/もくてき]
-//: - public API が共有する set 本体と backing storage の型を定義します。
-//: - storage 操作や検索処理を別 module に分けても、型の不変条件を 1 [箇所/かしょ]で確認できるようにします。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %BTreeSet i32 unwrap_ok new
+//:     let updated unwrap_ok insert empty 3
+//:     let present contains &updated 3
+//:     free updated
+//:     if present 1 0
+//: ```
 
 #indent 4
 
@@ -13,39 +25,58 @@
 #import "alloc/collections/vec" as vec
 #import "alloc/collections/vec" as { Vec }
 
-//: ## BTreeSetStorage
-//: [順序付き/じゅんじょつき] set の backing storage
+//: `BTreeSetStorage` はキーを[格納/かくのう]する[配列/はいれつ]を[所有/しょゆう]する。
+//: [各/かく][配列/はいれつ]の[長/なが]さは[容量/ようりょう]に[等/ひと]しい。[使用/しよう][中/ちゅう]の[区間/くかん] `[0, len)` は `Some`、[未使用/みしよう]の[区間/くかん] `[len, cap)` は `None` とする。
 //:
-//: ### [不変条件/ふへんじょうけん]
-//: - `keys.len == cap`
-//: - `0 <= i < len` の slot は `Some`
-//: - `len <= i < cap` の slot は `None`
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as *
+//:| #import "core/result" as *
+//:| #import "alloc/collections/btreeset/storage" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let storage %BTreeSetStorage i32 unwrap_ok allocate 2
+//:     store_key &storage 0 some 5
+//:     assert is_none key_at &storage 1
+//:     let observed unwrap key_at &storage 0
+//:     free storage
+//:     observed
+//: ```
 pub struct BTreeSetStorage<.T>:
     keys %Vec Option .T
 
-//: ## BTreeSet
-//: [順序付き/じゅんじょつき] key [配列/はいれつ]の[本体/ほんたい]
+//: `BTreeSet .T` は[要素数/ようそすう]、[容量/ようりょう]、[整列済/せいれつず]みの[配列/はいれつ]を[保持/ほじ]する。
+//: [同順位/どうじゅんい]のキーは 1 [個/こ]に[限/かぎ]る。[重複/ちょうふく]するキーの[挿入/そうにゅう]では[元/もと]の[集合/しゅうごう]を[返/かえ]す。
 //:
-//: ### [目的/もくてき]
-//: - key [配列/はいれつ]と[長/なが]さを 1 [値/あたい]として[所有/しょゆう]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [本物/ほんもの]の B-tree node [分割/ぶんかつ]は[持/も]たず、lower_bound と shift による[単純/たんじゅん][実装/じっそう]です。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeSet i32:
+//:         unwrap_ok new
+//:         |> insert 3 |> unwrap_ok
+//:         |> insert 3 |> unwrap_ok
+//:     let n len &items
+//:     free items
+//:     n
+//: ```
 pub struct BTreeSet<.T>:
     len %i32
     cap %i32
     storage %BTreeSetStorage .T
 
-//: ## BTreeSetInsertError
-//: `insert` が[失敗/しっぱい]したときの owner [返却/へんきゃく]つき error
-//:
-//: ### [目的/もくてき]
-//: - `insert` は set owner を[消費/しょうひ]する fallible update です。
-//: - キーの比較または配列の拡張に失敗した場合も、元の所有者を回収できる。
-//:
-//: ### [注意/ちゅうい]
-//: - `Result::Err` を[受/う]け[取/と]った caller は `into_owner` で owner を[取/と]り[出/だ]し、[不要/ふよう]なら `free` します。
-//: - `diag` は `Diag` の Copy [値/あたい]で、owner を[動/うご]かさず `diagnostic` から[確認/かくにん]できます。
+//: `BTreeSetInsertError` は[挿入/そうにゅう]に[失敗/しっぱい]した[理由/りゆう]と[元/もと]の[集合/しゅうごう]を[保持/ほじ]する。
+//: `diagnostic` で[診断/しんだん]を[確認/かくにん]し、`into_owner` で[集合/しゅうごう]を[取得/しゅとく]する。
 //:
 //: neplg2:test[compile_fail]
 //: diag_codes: type.owner_aggregate.constructor_restricted
@@ -65,9 +96,54 @@ pub struct BTreeSetInsertError<.T>:
     diag %Diag
 
 //: 挿入失敗の診断を返す。元の所有者はエラー内に保持する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//:| #import "alloc/diag/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %BTreeSet f32 unwrap_ok new
+//:     let failed unwrap_err insert empty (bitcast 0x7fc00000)
+//:     let d diagnostic &failed
+//:     let recovered into_owner failed
+//:     free recovered
+//:     match diag_std_error_kind &d:
+//:         Option::Some kind:
+//:             match kind:
+//:                 StdErrorKind::InvalidOperation: 1
+//:                 _: 0
+//:         Option::None: 0
+//: ```
 pub fn diagnostic <.T> %fn &BTreeSetInsertError .T Diag \e:
     *field::get_ref e "diag"
 
 //: 挿入失敗のエラーから元の所有者を取り出す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/btreeset" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let items %BTreeSet f32:
+//:         unwrap_ok new
+//:         |> insert 3.0 |> unwrap_ok
+//:     let failed unwrap_err insert items (bitcast 0x7fc00000)
+//:     let original into_owner failed
+//:     let present contains &original 3.0
+//:     free original
+//:     if present 1 0
+//: ```
 pub fn into_owner <.T: Copy> %fn BTreeSetInsertError .T BTreeSet .T \e:
     field::get e "owner"

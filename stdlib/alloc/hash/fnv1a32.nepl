@@ -25,12 +25,11 @@
 pub #import "core/hash/fnv1a32" as *
 #import "alloc/io/bytebuf" as *
 #import "core/math/i32" as *
-#import "core/option" as *
 
 //: ## update
-//: バッファを借用して[先頭/せんとう]から順に[更新/こうしん]する。`io_bytebuf_byte_at` が `None` を[返/かえ]した場合はそれまでの状態を[返/かえ]す。
+//: バッファを借用して[先頭/せんとう]から順に[更新/こうしん]する。`byte_at_or` で[読/よ]めない[位置/いち]に[達/たっ]した[場合/ばあい]はそれまでの状態を[返/かえ]す。
 //: [先頭/せんとう]のバイトが 0 でも処理を継続する。[入力/にゅうりょく]の[所有権/しょゆうけん]は[呼/よ]び[出/だ]し側に残る。
-//: バッファの長さを `n` とすると、計算時間は O(n) であり、再帰[呼/よ]び[出/だ]しを必要としない。
+//: バッファの長さを `n` とすると、計算時間は O(n)、[追加領域/ついかりょういき]は O(1) である。
 //:
 //: neplg2:test
 //: ret: -1214309758
@@ -52,15 +51,15 @@ pub #import "core/hash/fnv1a32" as *
 //:         Result::Err _: 0
 //: ```
 pub fn update %fn Fnv1a32 fn &ByteBuf Fnv1a32 \state\bytes:
-    let mut current state
+    let mut hash finalize state
     let mut index 0
     let end io_bytebuf_len bytes
     while lt index end:
         do:
-            match io_bytebuf_byte_at bytes index:
-                Option::Some byte:
-                    set current update current byte
+            let byte byte_at_or bytes index -1
+            if lt byte 0:
+                then: set index end
+                else:
+                    set hash step hash byte
                     set index add index 1
-                Option::None:
-                    set index end
-    current
+    Fnv1a32 hash

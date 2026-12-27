@@ -12,21 +12,34 @@
 //:| #import "core/math/convert/float/float_to_i64" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     wrap_i64_to_i32 trunc_s_f64_to_i64 convert_s_i32_to_f64 11
+//:     let number %f64 convert_s 11
+//:     wrap (trunc_s number)
 //: ```
 
 #indent 4
-//: trunc_s_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_s は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^63 から 2^63 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_s_f32_to_i64 %fn f32 i64 \a:
+//:
+//: neplg2:test
+//: ret: -3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_s -3.75
+//:     wrap value
+//: ```
+pub fn trunc_s %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_f32_s
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_s_f32_to_i64(float %a) {
+        define i64 @trunc_s(float %a) {
         entry:
             %lower = fcmp oge float %a, -9223372036854775808.0
             %upper = fcmp olt float %a, 9223372036854775808.0
@@ -40,18 +53,30 @@ pub fn trunc_s_f32_to_i64 %fn f32 i64 \a:
             ret i64 %0
         }
 
-//: trunc_u_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_u は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^64 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_u_f32_to_i64 %fn f32 i64 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_u -0.75
+//:     wrap value
+//: ```
+pub fn trunc_u %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_f32_u
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_u_f32_to_i64(float %a) {
+        define i64 @trunc_u(float %a) {
         entry:
             %lower = fcmp ogt float %a, -1.0
             %upper = fcmp olt float %a, 18446744073709551616.0
@@ -65,49 +90,88 @@ pub fn trunc_u_f32_to_i64 %fn f32 i64 \a:
             ret i64 %0
         }
 
-//: trunc_sat_s_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_s は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^63、[上限/じょうげん]を[上回/うわまわ]ると 2^63 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_s_f32_to_i64 %fn f32 i64 \a:
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/i64/bitwise" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_sat_s (div 1.0 0.0)
+//:     wrap (shr_u value (extend_s 32))
+//: ```
+pub fn trunc_sat_s %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_sat_f32_s
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_sat_s_f32_to_i64(float %a) {
+        define i64 @trunc_sat_s(float %a) {
         entry:
             %0 = call i64 @llvm.fptosi.sat.i64.f32(float %a)
             ret i64 %0
         }
 
-//: trunc_sat_u_f32_to_i64 は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_u は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^64 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_u_f32_to_i64 %fn f32 i64 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_sat_u (div 0.0 0.0)
+//:     wrap value
+//: ```
+pub fn trunc_sat_u %fn f32 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_sat_f32_u
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_sat_u_f32_to_i64(float %a) {
+        define i64 @trunc_sat_u(float %a) {
         entry:
             %0 = call i64 @llvm.fptoui.sat.i64.f32(float %a)
             ret i64 %0
         }
 
-//: trunc_s_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_s は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が −2^63 から 2^63 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_s_f64_to_i64 %fn f64 i64 \a:
+//:
+//: neplg2:test
+//: ret: -3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_s (promote -3.75)
+//:     wrap value
+//: ```
+pub fn trunc_s %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_f64_s
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_s_f64_to_i64(double %a) {
+        define i64 @trunc_s(double %a) {
         entry:
             %lower = fcmp oge double %a, -9223372036854775808.0
             %upper = fcmp olt double %a, 9223372036854775808.0
@@ -121,18 +185,30 @@ pub fn trunc_s_f64_to_i64 %fn f64 i64 \a:
             ret i64 %0
         }
 
-//: trunc_u_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_u は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^64 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
 //: −1 より[大/おお]きく 0 [未満/みまん]の[値/あたい]は 0 になる。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_u_f64_to_i64 %fn f64 i64 \a:
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_u (promote -0.75)
+//:     wrap value
+//: ```
+pub fn trunc_u %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_f64_u
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_u_f64_to_i64(double %a) {
+        define i64 @trunc_u(double %a) {
         entry:
             %lower = fcmp ogt double %a, -1.0
             %upper = fcmp olt double %a, 18446744073709551616.0
@@ -146,33 +222,60 @@ pub fn trunc_u_f64_to_i64 %fn f64 i64 \a:
             ret i64 %0
         }
 
-//: trunc_sat_s_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_s は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう][付/つ]き 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると −2^63、[上限/じょうげん]を[上回/うわまわ]ると 2^63 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_s_f64_to_i64 %fn f64 i64 \a:
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//:| #import "core/math/i64/bitwise" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_sat_s (promote (div 1.0 0.0))
+//:     wrap (shr_u value (extend_s 32))
+//: ```
+pub fn trunc_sat_s %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_sat_f64_s
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_sat_s_f64_to_i64(double %a) {
+        define i64 @trunc_sat_s(double %a) {
         entry:
             %0 = call i64 @llvm.fptosi.sat.i64.f64(double %a)
             ret i64 %0
         }
 
-//: trunc_sat_u_f64_to_i64 は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
+//: trunc_sat_u は f64 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 64 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN には 0 を[返/かえ]す。[下限/かげん]を[下回/したまわ]ると 0、[上限/じょうげん]を[上回/うわまわ]ると 2^64 − 1 を[返/かえ]す。
 //: [計算/けいさん][量/りょう]は O(1) である。
-pub fn trunc_sat_u_f64_to_i64 %fn f64 i64 \a:
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/convert" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let value %i64 trunc_sat_u (promote (div 1.0 0.0))
+//:     wrap value
+//: ```
+pub fn trunc_sat_u %fn f64 i64 \a:
     #if[target=wasm]
     #wasm:
         local.get $a
         i64.trunc_sat_f64_u
     #if[target=llvm]
     #llvmir:
-        define i64 @trunc_sat_u_f64_to_i64(double %a) {
+        define i64 @trunc_sat_u(double %a) {
         entry:
             %0 = call i64 @llvm.fptoui.sat.i64.f64(double %a)
             ret i64 %0

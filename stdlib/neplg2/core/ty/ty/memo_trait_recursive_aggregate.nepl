@@ -66,7 +66,7 @@
 
 #import "core/traits/eq" as *
 #import "alloc/collections/vec" as v
-#import "alloc/collections/vec" as { Vec, VecPop }
+#import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -156,10 +156,6 @@ pub fn selfhost_memo_trait_recursive_aggregate_summary_new %fn SelfhostTypeId fn
 fn selfhost_memo_trait_recursive_aggregate_summary_single %fn SelfhostTypeId fn i32 SelfhostMemoTraitRecursiveAggregateSummary \type_id\depth:
     selfhost_memo_trait_recursive_aggregate_summary_new type_id 1 0 depth
 
-//: selfhost_memo_trait_recursive_aggregate_max_i32: 2 つの i32 の大きい方を[返/かえ]す
-fn selfhost_memo_trait_recursive_aggregate_max_i32 %fn i32 fn i32 i32 \a\b:
-    if gt a b a b
-
 //: selfhost_memo_trait_recursive_aggregate_summary_add_field: summary に field edge 1 本を[足/た]す
 fn selfhost_memo_trait_recursive_aggregate_summary_add_field %fn SelfhostMemoTraitRecursiveAggregateSummary SelfhostMemoTraitRecursiveAggregateSummary \summary:
     selfhost_memo_trait_recursive_aggregate_summary_new summary.root summary.aggregate_count add summary.field_count 1 summary.max_depth_seen
@@ -169,7 +165,7 @@ fn selfhost_memo_trait_recursive_aggregate_summary_add_field %fn SelfhostMemoTra
 //: [契約/けいやく]:
 //: - `root` は parent の root を保持します。child root は traversal 内部の到達点であり、public summary の root には使いません。
 fn selfhost_memo_trait_recursive_aggregate_summary_merge_child %fn SelfhostMemoTraitRecursiveAggregateSummary fn SelfhostMemoTraitRecursiveAggregateSummary SelfhostMemoTraitRecursiveAggregateSummary \parent\child:
-    selfhost_memo_trait_recursive_aggregate_summary_new parent.root add parent.aggregate_count child.aggregate_count add parent.field_count child.field_count selfhost_memo_trait_recursive_aggregate_max_i32 parent.max_depth_seen child.max_depth_seen
+    selfhost_memo_trait_recursive_aggregate_summary_new parent.root add parent.aggregate_count child.aggregate_count add parent.field_count child.field_count max parent.max_depth_seen child.max_depth_seen
 
 //: selfhost_memo_trait_recursive_aggregate_summary_is_shape: stage0 用に summary の shape を[確認/かくにん]する
 pub fn selfhost_memo_trait_recursive_aggregate_summary_is_shape %fn Result SelfhostMemoTraitRecursiveAggregateSummary SelfhostMemoTraitRecursiveAggregateErrorKind fn i32 fn i32 fn i32 bool \result\aggregate_count\field_count\max_depth_seen:
@@ -342,28 +338,6 @@ pub fn selfhost_memo_trait_recursive_aggregate_error_kind_eq %fn SelfhostMemoTra
                 SelfhostMemoTraitRecursiveAggregateErrorKind::StackPushFailed b_push:
                     eq a_push b_push
 
-//: selfhost_memo_trait_recursive_aggregate_stack_contains_loop: ancestry stack に type id があるか[調/しら]べる
-fn selfhost_memo_trait_recursive_aggregate_stack_contains_loop %fn &Vec SelfhostTypeId fn SelfhostTypeId fn i32 bool \stack\type_id\idx:
-    if:
-        ge idx v::len stack
-        then:
-            false
-        else:
-            match v::get stack idx:
-                Option::Some current:
-                    if:
-                        eq current type_id
-                        then:
-                            true
-                        else:
-                            selfhost_memo_trait_recursive_aggregate_stack_contains_loop stack type_id add idx 1
-                Option::None:
-                    false
-
-//: selfhost_memo_trait_recursive_aggregate_stack_contains: ancestry stack に type id があるか[返/かえ]す
-fn selfhost_memo_trait_recursive_aggregate_stack_contains %fn &Vec SelfhostTypeId fn SelfhostTypeId bool \stack\type_id:
-    selfhost_memo_trait_recursive_aggregate_stack_contains_loop stack type_id 0
-
 //: selfhost_memo_trait_recursive_aggregate_push_stack_result: stack に現在 type id を[積/つ]む
 //:
 //: [契約/けいやく]:
@@ -373,15 +347,10 @@ fn selfhost_memo_trait_recursive_aggregate_push_stack_result %impure fn Vec Self
         Result::Ok next_stack:
             Result::Ok next_stack
         Result::Err e:
-            let error %StdErrorKind field::get e "error"
+            let error v::error_kind &e
             let returned %Vec SelfhostTypeId v::into_owner e
             v::free returned
             Result::Err SelfhostMemoTraitRecursiveAggregateErrorKind::StackPushFailed error
-
-//: selfhost_memo_trait_recursive_aggregate_pop_stack: current type id を走査し終えた stack を 1 件戻す
-fn selfhost_memo_trait_recursive_aggregate_pop_stack %impure fn Vec SelfhostTypeId Vec SelfhostTypeId \stack:
-    let popped %VecPop SelfhostTypeId v::pop stack
-    v::vec_pop_vec popped
 
 //: selfhost_memo_trait_recursive_aggregate_field_record_at: layout field table から field record を[読/よ]む
 //:
@@ -399,7 +368,7 @@ fn selfhost_memo_trait_recursive_aggregate_visit_type_result %impure fn &Selfhos
             selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::DepthLimitReached
         else:
             if:
-                selfhost_memo_trait_recursive_aggregate_stack_contains &stack type_id
+                v::contains &stack type_id
                 then:
                     selfhost_memo_trait_recursive_aggregate_visit_error_after_free stack SelfhostMemoTraitRecursiveAggregateErrorKind::CycleDetected
                 else:
@@ -436,7 +405,7 @@ fn selfhost_memo_trait_recursive_aggregate_visit_known_aggregate_result %impure 
                                 Result::Ok done:
                                     let done_stack %Vec SelfhostTypeId field::get done "stack"
                                     let done_summary %SelfhostMemoTraitRecursiveAggregateSummary field::get done "summary"
-                                    let restored %Vec SelfhostTypeId selfhost_memo_trait_recursive_aggregate_pop_stack done_stack
+                                    let restored %Vec SelfhostTypeId v::drop_last done_stack
                                     Result::Ok selfhost_memo_trait_recursive_aggregate_visit_ok_new restored done_summary
                                 Result::Err e:
                                     Result::Err e

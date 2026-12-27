@@ -142,3 +142,74 @@ fn main %impure fn void i32 \void:
     free data
     42
 ```
+
+## `contains` は引数型で配列と集合を区別する
+
+neplg2:test
+ret: 3
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as *
+#import "alloc/collections/btreeset" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "core/test" as *
+
+fn main %impure fn void i32 \void:
+    let empty %Vec i32 vec_empty
+    assert not contains &empty 5
+    let values empty |> push 5 |> unwrap_ok |> push 5 |> unwrap_ok
+    let keys %BTreeSet i32:
+        unwrap_ok new
+        |> insert 8 |> unwrap_ok
+    assert (&values |> contains 5)
+    assert not contains &values 8
+    assert contains &keys 8
+    assert not (&keys |> contains 5)
+    let n add (len &values) (len &keys)
+    free keys
+    free values
+    n
+```
+
+## `contains` は構造体の `Eq` 実装を使用する
+
+neplg2:test
+ret: 2
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "core/test" as *
+#import "core/field" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+
+struct Entry:
+    index %i32
+    note %i32
+impl Clone for Entry:
+    fn clone %fn &Entry Entry \v: *v
+impl Copy for Entry:
+    fn copy_mark %fn Entry Entry \v: v
+impl Eq for Entry:
+    fn eq %fn Entry fn Entry bool \a\b:
+        eq a.index b.index
+
+fn main %impure fn void i32 \void:
+    let values %Vec Entry:
+        unwrap_ok new
+        |> push (Entry 1 7) |> unwrap_ok
+        |> push (Entry 2 8) |> unwrap_ok
+    let has %fn &Vec Entry fn Entry bool @contains
+    assert has &values (Entry 2 9)
+    assert not has &values (Entry 3 7)
+    let n len &values
+    free values
+    n
+```

@@ -1,5 +1,34 @@
 //: # vec/transform/map
 //: `Vec` の各要素に純粋関数を適用し、入力順に変換結果を格納する。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn odd %fn i32 bool \x:
+//:     eq rem_s x 2 1
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 3 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 7 |> unwrap_ok
+//:     let flags %Vec bool unwrap_ok map v @odd
+//:     assert_eq 3 len &flags
+//:     assert unwrap get &flags 0
+//:     assert not unwrap get &flags 1
+//:     assert unwrap get &flags 2
+//:     let n len &flags
+//:     free flags
+//:     n
+//: ```
 
 #indent 4
 
@@ -83,8 +112,8 @@ pub fn map <.T: Copy,.U: Copy> %impure fn Vec .T impure fn fn .T .U Result Vec .
                             while and valid lt i src_len:
                                 do:
                                     match vec_get::get &v i:
-                                        Option::Some item:
-                                            let mapped %.U f item
+                                        Option::Some element:
+                                            let mapped %.U f element
                                             store add mem_ptr_addr out_data mul i size_of %.U mapped
                                         Option::None:
                                             set valid false

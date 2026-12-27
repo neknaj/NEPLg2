@@ -197,11 +197,11 @@ fn descending <.T: Ord> %fn .T fn .T bool \a\b:
     a |> ord::ge b
 
 fn main %fn void i32 \void:
-    let x math::reinterpret_i32_to_f32 0x7fc00000
-    let y math::promote_f32_to_f64 x
-    let n math::reinterpret_i32_to_f32 -2147483648
-    let p math::reinterpret_i32_to_f32 0
-    let z math::promote_f32_to_f64 p
+    let x math::bitcast 0x7fc00000
+    let y math::promote x
+    let n math::bitcast -2147483648
+    let p math::bitcast 0
+    let z math::promote p
     assert math::not ord::lt x x
     assert math::not ord::gt x x
     assert math::not ord::le x x

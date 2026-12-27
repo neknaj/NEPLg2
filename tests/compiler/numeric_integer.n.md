@@ -84,11 +84,11 @@ fn require %fn bool unit \ok:
             #intrinsic "unreachable" <> ()
 
 fn main %fn void i32 \void:
-    require eq shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 64) extend_s_i32_to_i64 1
-    require eq shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 65) extend_s_i32_to_i64 2
-    require eq shr_s (extend_s_i32_to_i64 -8) (extend_s_i32_to_i64 66) extend_s_i32_to_i64 -2
-    require eq shr_u (extend_s_i32_to_i64 -1) (extend_s_i32_to_i64 -1) extend_s_i32_to_i64 1
-    require eq rotl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 65) extend_s_i32_to_i64 2
+    require eq shl (extend_s 1) (extend_s 64) extend_s 1
+    require eq shl (extend_s 1) (extend_s 65) extend_s 2
+    require eq shr_s (extend_s -8) (extend_s 66) extend_s -2
+    require eq shr_u (extend_s -1) (extend_s -1) extend_s 1
+    require eq rotl (extend_s 1) (extend_s 65) extend_s 2
     1
 ```
 
@@ -152,8 +152,8 @@ ret: 0
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    let min shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 63)
-    wrap_i64_to_i32 rem_s min extend_s_i32_to_i64 -1
+    let min shl (extend_s 1) (extend_s 63)
+    wrap rem_s min extend_s -1
 ```
 
 ## i64 の商と剰余を符号の有無に従って求める
@@ -177,10 +177,10 @@ fn require %fn bool unit \ok:
             #intrinsic "unreachable" <> ()
 
 fn main %fn void i32 \void:
-    require eq div_s (extend_s_i32_to_i64 -7) (extend_s_i32_to_i64 3) extend_s_i32_to_i64 -2
-    require eq rem_s (extend_s_i32_to_i64 -7) (extend_s_i32_to_i64 3) extend_s_i32_to_i64 -1
-    require eq div_u (extend_s_i32_to_i64 -1) (extend_s_i32_to_i64 -1) extend_s_i32_to_i64 1
-    require eq rem_u (extend_s_i32_to_i64 -1) (extend_s_i32_to_i64 2) extend_s_i32_to_i64 1
+    require eq div_s (extend_s -7) (extend_s 3) extend_s -2
+    require eq rem_s (extend_s -7) (extend_s 3) extend_s -1
+    require eq div_u (extend_s -1) (extend_s -1) extend_s 1
+    require eq rem_u (extend_s -1) (extend_s 2) extend_s 1
     1
 ```
 
@@ -211,8 +211,8 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    let min shl (extend_s_i32_to_i64 1) (extend_s_i32_to_i64 63)
-    wrap_i64_to_i32 div_s min extend_s_i32_to_i64 -1
+    let min shl (extend_s 1) (extend_s 63)
+    wrap div_s min extend_s -1
 ```
 
 ## i32 の div_s は除数が 0 のときに停止する
@@ -283,7 +283,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap_i64_to_i32 div_s (extend_s_i32_to_i64 7) (extend_s_i32_to_i64 0)
+    wrap div_s (extend_s 7) (extend_s 0)
 ```
 
 ## i64 の div_u は除数が 0 のときに停止する
@@ -298,7 +298,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap_i64_to_i32 div_u (extend_s_i32_to_i64 7) (extend_s_i32_to_i64 0)
+    wrap div_u (extend_s 7) (extend_s 0)
 ```
 
 ## i64 の rem_s は除数が 0 のときに停止する
@@ -313,7 +313,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap_i64_to_i32 rem_s (extend_s_i32_to_i64 7) (extend_s_i32_to_i64 0)
+    wrap rem_s (extend_s 7) (extend_s 0)
 ```
 
 ## i64 の rem_u は除数が 0 のときに停止する
@@ -328,7 +328,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap_i64_to_i32 rem_u (extend_s_i32_to_i64 7) (extend_s_i32_to_i64 0)
+    wrap rem_u (extend_s 7) (extend_s 0)
 ```
 
 ## u8 の div_u は除数が 0 のときに停止する

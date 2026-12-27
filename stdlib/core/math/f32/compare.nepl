@@ -1,12 +1,6 @@
-//: # math/f32/compare
-//: f32 の比較演算を提供する submodule
-//:
-//: [目的/もくてき]:
-//: - f32 の等値・大小比較を算術や unary math から分けて管理します。
-//: - `core/math/f32` facade から再 export されるため、通常利用では既存の import path を変えずに使えます。
-//:
-//: [注意/ちゅうい]:
-//: - NaN が関与する比較は backend の IEEE 754 規則に従います。
+//: # `f32` の比較
+//: `+0.0` と `-0.0` は等しい。NaN が一方でも含まれるとき、`ne` は真を返し、他の 5 つの比較は偽を返す。
+//: Wasm と LLVM の両方で IEEE 754 に従う。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -19,19 +13,20 @@
 
 #indent 4
 
-//: eq: f32 の等値比較
+//: `eq` は両引数の値が等しいときに真を返す。符号の異なるゼロは等しい。NaN を含む比較では偽を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの f32 が等しいかを判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.eq`、llvm は `fcmp oeq` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含む比較は false になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if eq 0.0 -0.0 (if eq invalid 1.0 2 0) 1
+//: ```
 pub fn eq %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -47,19 +42,20 @@ pub fn eq %fn f32 fn f32 bool \a\b:
             ret i32 %0
         }
 
-//: ne: f32 の非等値比較
+//: `ne` は両引数の値が異なる場合、または少なくとも一方が NaN の場合に真を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - 2つの f32 が異なるかを判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.ne`、llvm は `fcmp une` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含む比較は true になります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if ne 1.0 1.0 1 (if ne invalid 1.0 0 2)
+//: ```
 pub fn ne %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -75,19 +71,20 @@ pub fn ne %fn f32 fn f32 bool \a\b:
             ret i32 %0
         }
 
-//: lt: f32 の小なり比較
+//: `lt` は第 1 引数が第 2 引数より小さいときに真を返す。NaN を含む比較では偽を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `a < b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.lt`、llvm は `fcmp olt` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含むと false です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if lt -1.0 -0.0 (if lt invalid 1.0 2 0) 1
+//: ```
 pub fn lt %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -103,19 +100,20 @@ pub fn lt %fn f32 fn f32 bool \a\b:
             ret i32 %0
         }
 
-//: le: f32 の以下比較
+//: `le` は第 1 引数が第 2 引数以下のときに真を返す。NaN を含む比較では偽を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `a <= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.le`、llvm は `fcmp ole` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含むと false です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if le -0.0 0.0 (if le invalid 1.0 2 0) 1
+//: ```
 pub fn le %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -131,19 +129,20 @@ pub fn le %fn f32 fn f32 bool \a\b:
             ret i32 %0
         }
 
-//: gt: f32 の大なり比較
+//: `gt` は第 1 引数が第 2 引数より大きいときに真を返す。NaN を含む比較では偽を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `a > b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.gt`、llvm は `fcmp ogt` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含むと false です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if gt -1.0 -2.0 (if gt invalid 1.0 2 0) 1
+//: ```
 pub fn gt %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:
@@ -159,19 +158,20 @@ pub fn gt %fn f32 fn f32 bool \a\b:
             ret i32 %0
         }
 
-//: ge: f32 の以上比較
+//: `ge` は第 1 引数が第 2 引数以上のときに真を返す。NaN を含む比較では偽を返す。計算量は O(1) である。
 //:
-//: [目的/もくてき]:
-//: - `a >= b` を判定します。
-//:
-//: [実装/じっそう]:
-//: - wasm は `f32.ge`、llvm は `fcmp oge` を使います。
-//:
-//: [注意/ちゅうい]:
-//: - NaN を含むと false です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/f32/compare" as *
+//:| #import "core/math/f32/binary" as *
+//: fn main %fn void i32 \void:
+//:     let invalid div 0.0 0.0
+//:     if ge 0.0 -0.0 (if ge invalid 1.0 2 0) 1
+//: ```
 pub fn ge %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
     #wasm:

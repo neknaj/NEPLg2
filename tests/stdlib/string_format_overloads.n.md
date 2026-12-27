@@ -84,10 +84,10 @@ ret: 0
 fn main %fn void i32 \void:
     let zero %f64 cast 0
     let one %f64 cast 1
-    let large reinterpret_i64_to_f64 (shl (%i64 cast 1086) (%i64 cast 52))
+    let large bitcast (shl (%i64 cast 1086) (%i64 cast 52))
     let inf div one zero
     let negative sub zero inf
-    let tiny sub zero (reinterpret_i64_to_f64 (%i64 cast 1))
+    let tiny sub zero (bitcast (%i64 cast 1))
     assert eq "9223372036854775808" (format large)
     assert eq "-9223372036854775808" (format (sub zero large))
     assert eq "inf" (format inf)

@@ -181,14 +181,14 @@ pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T Ve
                             while and valid lt read_i src_len:
                                 do:
                                     match vec_get::get &v read_i:
-                                        Option::Some item:
+                                        Option::Some element:
                                             if:
-                                                cond p item
+                                                cond p element
                                                 then:
                                                     if:
                                                         lt write_i keep_len
                                                         then:
-                                                            store add mem_ptr_addr out_data mul write_i size_of %.T item
+                                                            store add mem_ptr_addr out_data mul write_i size_of %.T element
                                                             set write_i add write_i 1
                                                         else:
                                                             set valid false
@@ -213,6 +213,41 @@ pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T Ve
 //: 入力の長さを `n` とすると、出力の容量は原則として `n` である。空の入力は元の領域を保持したまま返す。
 //: 出力領域を確保できない場合は `VecTransformError .T` に元の `Vec` を格納する。
 //: 各要素の破棄と述語の評価を除く計算量と追加領域は O(n) である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "0|24"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//:| #import "std/stdio" as *
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \self:
+//:         *field::get_ref self "value" |> print
+//: fn positive %fn &Item bool \it:
+//:     gt (*field::get_ref it "value") 0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 2) |> unwrap_ok
+//:         |> push (Item 0) |> unwrap_ok
+//:         |> push (Item 4) |> unwrap_ok
+//:     let kept unwrap_ok filter v @positive
+//:     assert_eq 2 len &kept
+//:     print "|"
+//:     free kept
+//:     0
+//: ```
 pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T VecTransformError .T \v\p:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
     let src_len %i32 *field::get_ref v_buffer_ref "len"

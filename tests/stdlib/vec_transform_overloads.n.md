@@ -80,7 +80,7 @@ fn main %impure fn void i32 \void:
         unwrap_ok with_capacity 1
         |> push (Item 2) |> unwrap_ok
         |> push (Item 3) |> unwrap_ok
-    let parts vec_partition_from_parts left right
+    let parts from_parts left right
     assert_eq 1 len matched &parts
     assert_eq 2 len rest &parts
     assert all (matched &parts) @greater_5

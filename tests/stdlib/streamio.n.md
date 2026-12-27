@@ -14,11 +14,16 @@ stdout: "stream text\n"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    unwrap_ok open WriteStream::Stdio
-    |> write "stream text\n"
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> write "stream text\n"
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stdout_binary_writer_roundtrip
@@ -37,11 +42,16 @@ stdout: "AB\n"
 
 fn main %impure fn void i32 \void:
     let bytes0 %ByteBuf unwrap_ok from_str "AB\n"
-    unwrap_ok open WriteStream::Stdio
-    |> write bytes0
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> write bytes0
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stdout_binary_writer_preserves_nul
@@ -79,12 +89,17 @@ stdout: "sum=42\n"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    unwrap_ok open WriteStream::Stdio
-    |> write "sum="
-    |> writeln 42
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> write "sum="
+        |> writeln 42
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_writer_space_and_i64
@@ -102,13 +117,18 @@ stdout: "1 2\n"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    unwrap_ok open WriteStream::Stdio
-    |> write 1
-    |> write " "
-    |> writeln %i64 cast 2
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> write 1
+        |> write " "
+        |> writeln %i64 cast 2
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stdin_binary_reader_to_stdout
@@ -227,14 +247,19 @@ fn main %impure fn void i32 \void:
     let c %i64 read &sc;
     let d %f64 read &sc;
     close sc;
-    unwrap_ok open output
-    |> writeln a
-    |> writeln b
-    |> writeln c
-    |> writeln d
-    |> flush
-    |> close;
-    0
+    let sent:
+        open output
+        |> writeln a
+        |> writeln b
+        |> writeln c
+        |> writeln d
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_reads_unsigned_numbers
@@ -259,12 +284,17 @@ fn main %impure fn void i32 \void:
     let a %u32 read &sc;
     let b %u64 read &sc;
     close sc;
-    unwrap_ok open output
-    |> writeln a
-    |> writeln b
-    |> flush
-    |> close;
-    0
+    let sent:
+        open output
+        |> writeln a
+        |> writeln b
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanner_skips_bom_and_token
@@ -409,12 +439,12 @@ fn main %impure fn void i32 \void:
     let check:
         match opened:
             Result::Ok w:
-                close w
+                discard w
                 assert "unsupported write target is typed error" false
             Result::Err e:
-                let kind %StreamWriterErrorKind stream_writer_error_kind &e
-                stream_writer_error_free e
-                match kind:
+                let reason kind &e
+                discard e
+                match reason:
                     StreamWriterErrorKind::UnsupportedTarget:
                         assert "unsupported write target is typed error" true
                     _:
@@ -482,11 +512,16 @@ stdout: "CD\n"
 fn main %impure fn void i32 \void:
     let output %WriteStream WriteStream::Stdio
     let bytes0 %ByteBuf unwrap_ok from_str "CD\n"
-    unwrap_ok open output
-    |> write bytes0
-    |> flush
-    |> close;
-    0
+    let sent:
+        open output
+        |> write bytes0
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```
 
 ## stream_scanners_can_coexist
@@ -513,10 +548,15 @@ fn main %impure fn void i32 \void:
     let d %i32 read &right
     close left;
     close right;
-    unwrap_ok open WriteStream::Stdio
-    |> writeln add a b
-    |> writeln add c d
-    |> flush
-    |> close;
-    0
+    let sent:
+        open WriteStream::Stdio
+        |> writeln add a b
+        |> writeln add c d
+        |> flush
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
 ```

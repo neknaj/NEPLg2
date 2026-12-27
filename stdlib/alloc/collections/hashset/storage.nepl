@@ -39,7 +39,7 @@ pub fn hashset_storage_keys <.T: Copy> %fn &HashSetStorage .T &Vec Option .T \st
 //:     if eq hashset_normalize_capacity 2 4 0 1
 //: ```
 pub fn hashset_normalize_capacity %fn i32 i32 \requested:
-    if lt requested 4 4 requested
+    max requested 4
 
 //: hashset_load_limit: grow / rehash の[閾値/しきいち]を[計算/けいさん]する
 //:

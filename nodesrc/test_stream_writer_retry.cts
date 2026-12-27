@@ -1,5 +1,6 @@
 // WASI が通知したバイト数と、次の呼び出しで渡す範囲を照合する。
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
+const fs: typeof import("node:fs") = require("node:fs");
 const path: typeof import("node:path") = require("node:path");
 const { before, test }: typeof import("node:test") = require("node:test");
 const { loadCompilerFromDist } = require("./compiler_loader.js");
@@ -12,25 +13,44 @@ const writer = String.raw`#entry main
 #indent 4
 #target std
 #import "std/streamio/writer" as *
-#import "std/streamio/writer/state" as *
 #import "std/iotarget" as *
 #import "core/result" as *
+#import "core/option" as *
+#import "alloc/io" as *
 
 fn main %impure fn void i32 \void:
-    let w %StreamWriter unwrap_ok open WriteStream::Stdio
-    let pending w |> write "AあB"
-    match close_result pending:
-        Result::Ok _:
-            0
+    let sent:
+        open WriteStream::Stdio
+        |> write "AあB"
+        |> close
+    match sent:
+        Result::Ok _: 0
         Result::Err e:
-            let retry stream_writer_error_recover_or_empty e
-            match close_result retry:
-                Result::Ok _:
-                    1
-                Result::Err last:
-                    stream_writer_error_free last
-                    2
+            match kind &e:
+                StreamWriterErrorKind::WriteFailed:
+                    match recover e:
+                        Option::None: 3
+                        Option::Some retry:
+                            match close retry:
+                                Result::Ok _: 1
+                                Result::Err last:
+                                    discard last
+                                    2
+                _:
+                    discard e
+                    4
 `;
+
+// flush が失敗した場合は、評価済みの bytes も後続の改行も再試行に含めない。
+const chained = writer
+    .replace("    let sent:", '    let bytes unwrap_ok from_str "追加"\n    let sent:')
+    .replace("WriteStream::Stdio", "WriteStream::Stderr")
+    .replace("        |> close", `        |> flush
+        |> writeln bytes
+        |> write "末尾"
+        |> flush
+        |> close`);
+const sample = fs.readFileSync(path.join(__dirname, "../examples/stream_writer_retry.nepl"), "utf8");
 const fileWriter = String.raw`#entry main
 #indent 4
 #target std
@@ -59,7 +79,7 @@ fn main %impure fn void i32 \void:
     let _ unwrap_err stdio_read_line_buffer_result
     file`;
 
-let stdout: Program, stderr: Program, file: Program, input: Program;
+let stdout: Program, stderr: Program, afterFailure: Program, example: Program, file: Program, input: Program;
 
 before(async () => {
     const dist = process.argv[2] ?? process.env.NEPL_DIST ?? path.join(__dirname, "../dist");
@@ -75,6 +95,8 @@ before(async () => {
     }
     stdout = compile(writer);
     stderr = compile(writer.replace("WriteStream::Stdio", "WriteStream::Stderr"));
+    afterFailure = compile(chained);
+    example = compile(sample);
     file = compile(fileWriter);
     input = compile(reader);
 });
@@ -138,6 +160,7 @@ for (const fd of [1, 2]) {
         }
         checkOutput(output, fd, [-29], 1, [5, 5]);
         checkOutput(output, fd, [2, -29, -29], 2, [5, 3, 3], 2);
+        checkOutput(output, fd, [2, -29, 1, -29], 2, [5, 3, 3, 2], 3);
         for (const count of [0, 6, 0xffffffff]) {
             checkOutput(output, fd, [count], 1, [5, 5]);
             checkOutput(output, fd, [2, count], 1, [5, 3, 3]);
@@ -145,6 +168,29 @@ for (const fd of [1, 2]) {
         checkOutput(output, fd, [2, 4], 1, [5, 3, 3]);
     });
 }
+
+test("a failed pipeline preserves only the unacknowledged bytes on stderr", () => {
+    for (let split = 1; split < bytes.length; ++split) {
+        checkOutput(afterFailure, 2, [split, -29], 1, [5, 5 - split, 5 - split]);
+    }
+    checkOutput(afterFailure, 2, [2, -29, -29], 2, [5, 3, 3], 2);
+    const accepted: Buffer[] = [];
+    const result = run(afterFailure, {
+        write({ fd, data }) {
+            assert.equal(fd, 2);
+            accepted.push(Buffer.from(data));
+            return data.length;
+        },
+    });
+    assert.equal(result, 0);
+    assert.deepEqual(accepted, [bytes, Buffer.from("追加\n末尾")]);
+});
+
+test("the example retries a failed close once and reports a second failure", () => {
+    checkOutput(example, 1, [], 0, [5]);
+    checkOutput(example, 1, [2, -29], 0, [5, 3, 3]);
+    checkOutput(example, 1, [2, -29, 1, -29], 2, [5, 3, 3, 2], 3);
+});
 
 test("file writes propagate errno and reject invalid byte counts", () => {
     checkOutput(file, 3, [1, 2, 2], 0, [5, 4, 2]);

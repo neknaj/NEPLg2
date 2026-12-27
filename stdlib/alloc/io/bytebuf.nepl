@@ -294,21 +294,16 @@ pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
                 else:
                     some io_bytebuf_data_ptr_ref buf
 
-//: io_bytebuf_storage_size: `ByteBuf` storage に必要な byte 数を[正規化/せいきか]する
-//:
-//: ### [目的/もくてき]
-//: - 負または 0 の長さを empty storage として扱い、allocation size と payload length の境界を一箇所に[集約/しゅうやく]します。
+//: `io_bytebuf_storage_size byte_len` は `ByteBuf` に必要なバイト数を返す。
 //:
 //: ### [契約/けいやく]
-//: - `byte_len <= 0` なら 0 を[返/かえ]します。
-//: - `byte_len > 0` なら `byte_len` をそのまま[返/かえ]します。
-//: - ここでは allocation を行わず、純粋な size [計算/けいさん]だけを行います。
+//: 0 以上の長さはその値を採用し、負の長さは 0 に正規化する。領域の確保は行わない。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `if` で 0 以下かどうかを[判定/はんてい]します。
+//: `max byte_len 0` により計算する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 時間と追加領域は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -329,12 +324,44 @@ pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
 //:     test_report_exit_code shown
 //: ```
 pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
-    if:
-        le byte_len 0
-        then:
-            0
+    max byte_len 0
+
+//: ## byte_at_or
+//: [借用/しゃくよう]したバッファの index バイト[目/め]を 0〜255 の[整数/せいすう]で[返/かえ]す。
+//: [負/ふ]の[添字/そえじ]、[末尾/まつび][以降/いこう]、[記憶領域/きおくりょういき]の[外/そと]では fallback を[返/かえ]す。
+//: [領域/りょういき]を[借用/しゃくよう]したまま 1 バイトを[読/よ]む。[時間/じかん]と[追加領域/ついかりょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let bytes unwrap_ok from_str "あ"
+//:     let first eq (byte_at_or &bytes 0 -1) 227
+//:     let last eq (byte_at_or &bytes 2 -1) 130
+//:     let before eq (byte_at_or &bytes -1 -17) -17
+//:     let after eq (byte_at_or &bytes 3 318) 318
+//:     io_bytebuf_free bytes
+//:     if and (and first last) (and before after) 1 0
+//: ```
+pub fn byte_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\index\fallback:
+    if or (lt index 0) (ge index (io_bytebuf_len buf)):
+        then: fallback
         else:
-            byte_len
+            let storage %&ByteBufStorage get_ref buf "storage"
+            match storage:
+                ByteBufStorage::Empty: fallback
+                ByteBufStorage::Owned region:
+                    let start region_token_raw_ref region
+                    let bound sub 2147483647 index
+                    if or (ge index *region_token_size_ref region) (or (lt *start 1) (gt *start bound)):
+                        then: fallback
+                        else: load_u8 add *start index
 
 //: io_bytebuf_byte_at: byte index を bounds check して[読/よ]む
 //:
@@ -348,7 +375,7 @@ pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
 //: - buffer owner は消費しません。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - bounds check 後に `io_bytebuf_data_ptr_ref` と `mem_ptr_add` から `load_u8` を呼びます。
+//: - `byte_at_or` に[範囲外/はんいがい]の[値/あたい]として −1 を[渡/わた]し、[失敗時/しっぱいじ]に `Option::None` を[返/かえ]す。
 //:
 //: ### [計算量/けいさんりょう]
 //: - O(1)
@@ -384,13 +411,10 @@ pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
 //:     test_report_exit_code shown
 //: ```
 pub fn io_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \buf\idx:
-    let n %i32 io_bytebuf_len_ref buf
-    if:
-        or lt idx 0 ge idx n
-        then:
-            none
-        else:
-            load_u8 mem_ptr_add io_bytebuf_data_ptr_ref buf idx
+    let byte byte_at_or buf idx -1
+    if lt byte 0:
+        then: Option::None
+        else: Option::Some byte
 
 //: ## eq
 //: [借用/しゃくよう]した 2 [個/こ]の `ByteBuf` をバイト[単位/たんい]で[比較/ひかく]する。

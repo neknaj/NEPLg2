@@ -15,19 +15,30 @@ const forbiddenPhrases = [
     ['move-and-rebind placeholder', '\u518d\u5229\u7528\u6642\u306f\u675f\u7e1b\u3057\u76f4'],
 ];
 
-for (const [label, phrase] of forbiddenPhrases) {
-    assert.equal(src.includes(phrase), false, `${relPath} must not contain generated doc boilerplate: ${label}`);
+function documentedOperations(file, source) {
+    for (const [label, phrase] of forbiddenPhrases) {
+        assert.equal(source.includes(phrase), false, `${file} must not contain generated doc boilerplate: ${label}`);
+    }
+    assert.match(source, /^\/\/: neplg2:test\r?$/m, `${file} needs an executable example`);
+    return source.split(/\r?\n/).filter(line => line.startsWith('//:'))
+        .join('\n').replace(/\[([^\[\]/]+)\/[^\]]+\]/gu, '$1').replace(/`/g, '');
 }
 
-const prose = src.split(/\r?\n/).filter(line => line.startsWith('//:'))
-    .join('\n').replace(/\[([^\[\]/]+)\/[^\]]+\]/gu, '$1');
-for (const [from, to] of [['i32', 'f32'], ['f32', 'i32']]) {
+const prose = documentedOperations(relPath, src);
+const bitsPath = 'stdlib/core/math/convert/reinterpret.nepl';
+const signednessPath = 'stdlib/core/cast/signedness.nepl';
+const bits = documentedOperations(bitsPath, fs.readFileSync(path.join(repoRoot, bitsPath), 'utf8'));
+const signedness = documentedOperations(signednessPath, fs.readFileSync(path.join(repoRoot, signednessPath), 'utf8'));
+for (const [from, to] of [['i32', 'f32'], ['f32', 'i32'], ['i64', 'f64'], ['f64', 'i64']]) {
     assert.ok(prose.includes(`cast は ${from} を ${to} に数値変換する`));
-    assert.ok(prose.includes(`bitcast_${from}_to_${to} は ${from} のビット列を ${to} として再解釈する`));
+    assert.ok(bits.includes(`bitcast は ${from} のビット列を ${to} として解釈する`));
 }
-assert.match(prose, /`true` を 1、`false` を 0/);
+for (const [from, to] of [['i32', 'u32'], ['u32', 'i32'], ['i64', 'u64'], ['u64', 'i64']]) {
+    assert.ok(signedness.includes(`cast は ${from} を ${to} に変換する`));
+}
+assert.match(signedness, /全ビットを保持し、符号の解釈だけを変える/);
+assert.match(prose, /true を 1、false を 0/);
 assert.match(prose, /0xff.+下位 8 ビット/);
 assert.match(prose, /NaN.+範囲外.+トラップ/);
-assert.match(src, /^\/\/: neplg2:test\r?$/m, 'cast needs an executable example');
 
 console.log('stdlib core/cast doc boilerplate regression passed');

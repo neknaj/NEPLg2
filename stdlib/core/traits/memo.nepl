@@ -1,147 +1,185 @@
+//: # `memo_call` のキーと戻り値
+//: `MemoKey` は入力を再び比較するときの等値性とハッシュ値を定義する。`MemoValue` は計算結果を再利用できる値を表す。
+//: キーの比較とハッシュ値は外部の状態に依存してはならない。戻り値からはキャッシュの内部領域を参照できないことが必要である。
+//: 整数、文字、真偽値、`unit` の標準実装では、各操作の時間と追加領域は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/memo" as *
+//: fn main %fn void i32 \void:
+//:     let a %i32 memo_key_hash32_value 12
+//:     let b %i32 memo_key_hash32_value 12
+//:     if memo_key_equal a b 0 1
+//: ```
+
 #indent 4
 
 #import "core/cast" as *
-#import "core/math" as *
+#import "core/math/bool" as boolean
+#import "core/math/i32/compare" as integer
+#import "core/math/u8/compare" as byte
 
-//: memo traits: memo_call が key/value に要求する純粋性 contract
+//: `MemoKey` はキャッシュの検索に使用するキーの比較規則を定義する。
+//: 同じ型の値 `a` と `b` に対して `memo_key_eq a b` が真なら、`memo_key_hash32 a` と `memo_key_hash32 b` は同じ値を返す必要がある。
+//: ハッシュ値の一致だけでは等値性を保証できない。
 //:
-//: [目的/もくてき]:
-//: - `memo_call` の key と value が、通常の `Copy` とは別に満たすべき contract を表します。
-//: - `MemoKey` は cache lookup に必要な同値性と hash が、外部状態や mutation に依存しないことを示します。
-//: - `MemoValue` は cache から返しても内部 storage identity や resource lifecycle を外へ漏らさない値であることを示します。
-//:
-//: [注意/ちゅうい]:
-//: - Phase 1 では primitive scalar と `unit` だけを標準実装として提供します。
-//: - user-defined 型を key/value にする場合は、型の所有者が contract を確認して impl を明示します。
-//: - `str`、reference、raw pointer、owner token、function value は compiler 側の Phase 1 predicate で拒否します。
-//:
-//: [計算量/けいさんりょう]:
-//: - primitive 実装の比較と hash は O(1) です。
-
-//: memo_key_mix32: 32-bit 整数を key 用 hash に混合する
-//:
-//: [目的/もくてき]:
-//: - 小さな整数 key でも bucket 選択の下位 bit へ偏りが出にくいよう、軽量な avalanche 混合を行います。
-fn memo_key_mix32 %fn i32 i32 \x:
-    let x_s16 %i32 shr_u x 16
-    let h1 %i32 xor x x_s16
-    let h2 %i32 mul h1 -2048144789
-    let h2_s13 %i32 shr_u h2 13
-    let h3 %i32 xor h2 h2_s13
-    let h4 %i32 mul h3 -1028477387
-    let h4_s16 %i32 shr_u h4 16
-    xor h4 h4_s16
-
-//: MemoKey: memo cache の key にできる値
-//:
-//: [目的/もくてき]:
-//: - key の同値性と hash が純粋で安定していることを、`Copy` とは別の trait として表します。
-//:
-//: [注意/ちゅうい]:
-//: - `memo_key_eq a b` が true なら、`memo_key_hash32 a` と `memo_key_hash32 b` は同じ値になる必要があります。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/memo" as *
+//: fn main %fn void i32 \void:
+//:     let same MemoKey::memo_key_eq 'あ' 'あ'
+//:     let code MemoKey::memo_key_hash32 'あ'
+//:     if same (if memo_key_equal code 12354 0 1) 2
+//: ```
 trait MemoKey:
+    //: 同じキャッシュ項目のキーとして使用できる 2 値を等しいと判定する。
     fn memo_key_eq %fn Self fn Self bool \a\b:
         false
 
+    //: 等しいキーに同一の 32 ビット値を割り当てる。
     fn memo_key_hash32 %fn Self i32 \self:
         0
 
-//: MemoValue: memo cache から安全に返せる値
+//: `MemoValue` はキャッシュから取り出した値を、計算直後の値と同じ条件で利用できることを表す。
+//: `memo_call` は結果の再利用に `Copy` も要求する。`f32` は値に使用できるが、NaN の比較が反射律を満たさないため標準のキーには使用しない。
 //:
-//: [目的/もくてき]:
-//: - cache 内部 storage への参照や observable identity を外へ漏らさない値であることを示します。
-//:
-//: [注意/ちゅうい]:
-//: - この trait は `Copy` の代替ではありません。`memo_call` Phase 1 では `MemoValue&Copy` を同時に要求します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/memo" as *
+//: fn main %fn void i32 \void:
+//:     let result MemoValue::memo_value_mark false
+//:     if result 1 0
+//: ```
 trait MemoValue:
+    //: キャッシュから再利用できる値を同じ型で返す。
     fn memo_value_mark %fn Self Self \value:
         value
 
-//: memo_key_equal: `MemoKey` trait 経由で key 同士を比較する
+//: `memo_key_equal a b` は `MemoKey::memo_key_eq` を 1 回呼び、同じキャッシュ項目を参照できるか判定する。
+//: キーの比較条件は `MemoKey` の実装で定める。一般の `Eq` と独立に定義できる。
 //:
-//: [目的/もくてき]:
-//: - cache 実装側が具体型の関数名に依存せず、`MemoKey` の同値性を呼び出せる入口にします。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/memo" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let a %u8 cast 255
+//:     let b %u8 cast 0
+//:     if memo_key_equal a b 1 0
+//: ```
 pub fn memo_key_equal <.T: MemoKey> %fn .T fn .T bool \a\b:
     MemoKey::memo_key_eq a b
 
-//: memo_key_hash32_value: `MemoKey` trait 経由で 32-bit hash を得る
+//: `memo_key_hash32_value key` は `MemoKey::memo_key_hash32` を 1 回呼び、キャッシュの検索に使う `i32` を返す。
+//: 標準実装では真偽値を 0 または 1、文字を Unicode スカラー値、`u8` を同じ値の `i32` に変換する。`i32` は入力値を保つ。
 //:
-//: [目的/もくてき]:
-//: - cache 実装側が key 型ごとの hash 実装を trait call として扱えるようにします。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #no_prelude
+//:| #import "core/traits/memo" as *
+//: fn main %fn void i32 \void:
+//:     let sign memo_key_hash32_value -2147483648
+//:     let flag memo_key_hash32_value true
+//:     if memo_key_equal sign -2147483648 (if memo_key_equal flag 1 0 1) 2
+//: ```
 pub fn memo_key_hash32_value <.T: MemoKey> %fn .T i32 \key:
     MemoKey::memo_key_hash32 key
 
 impl MemoKey for unit:
-    // memo_key_eq(unit): `unit` key は常に同じ値として比較する
+    //: `unit` は 1 種類の値を持つ。
     fn memo_key_eq %fn unit fn unit bool \a\b:
         true
 
-    // memo_key_hash32(unit): singleton key の hash を固定値にする
+    //: すべての `unit` に対して 0 を返す。
     fn memo_key_hash32 %fn unit i32 \self:
         0
 
 impl MemoValue for unit:
-    // memo_value_mark(unit): `unit` は内部 identity を持たない値としてそのまま返せる
+    //: `unit` の値を保持する。
     fn memo_value_mark %fn unit unit \value:
         value
 
 impl MemoKey for bool:
-    // memo_key_eq(bool): boolean key を真理値として比較する
+    //: 真偽値を比較する。
     fn memo_key_eq %fn bool fn bool bool \a\b:
-        eq a b
+        boolean::eq a b
 
-    // memo_key_hash32(bool): false/true を 0/1 として hash にする
+    //: 偽を 0、真を 1 に変換する。
     fn memo_key_hash32 %fn bool i32 \self:
         if self 1 0
 
 impl MemoValue for bool:
-    // memo_value_mark(bool): boolean は内部 storage identity を持たない値としてそのまま返せる
+    //: `bool` の値を保持する。
     fn memo_value_mark %fn bool bool \value:
         value
 
 impl MemoKey for char:
-    // memo_key_eq(char): Unicode scalar value を整数表現で比較する
+    //: 文字の Unicode スカラー値を比較する。
     fn memo_key_eq %fn char fn char bool \a\b:
-        eq %i32 cast a %i32 cast b
+        integer::eq (%i32 cast a) (%i32 cast b)
 
-    // memo_key_hash32(char): Unicode scalar value の整数表現を hash にする
+    //: 文字の Unicode スカラー値を返す。
     fn memo_key_hash32 %fn char i32 \self:
         cast self
 
 impl MemoValue for char:
-    // memo_value_mark(char): char は内部 storage identity を持たない値としてそのまま返せる
+    //: `char` の値を保持する。
     fn memo_value_mark %fn char char \value:
         value
 
 impl MemoKey for i32:
-    // memo_key_eq(i32): 32-bit 整数 key を値で比較する
+    //: 符号を含む 32 ビットを比較する。
     fn memo_key_eq %fn i32 fn i32 bool \a\b:
-        eq a b
+        integer::eq a b
 
-    // memo_key_hash32(i32): 32-bit 整数 key の bit pattern を hash の基礎値にする
+    //: 入力の各ビットを保持する。
     fn memo_key_hash32 %fn i32 i32 \self:
         self
 
 impl MemoValue for i32:
-    // memo_value_mark(i32): 32-bit 整数は内部 storage identity を持たない値としてそのまま返せる
+    //: `i32` の値を保持する。
     fn memo_value_mark %fn i32 i32 \value:
         value
 
 impl MemoKey for u8:
-    // memo_key_eq(u8): byte key を整数表現で比較する
+    //: 1 バイトの符号なし整数を比較する。
     fn memo_key_eq %fn u8 fn u8 bool \a\b:
-        eq %i32 cast a %i32 cast b
+        byte::eq a b
 
-    // memo_key_hash32(u8): byte key を i32 に広げて hash にする
+    //: 上位 24 ビットを 0 で埋める。
     fn memo_key_hash32 %fn u8 i32 \self:
         cast self
 
 impl MemoValue for u8:
-    // memo_value_mark(u8): byte は内部 storage identity を持たない値としてそのまま返せる
+    //: `u8` の値を保持する。
     fn memo_value_mark %fn u8 u8 \value:
         value
 
 impl MemoValue for f32:
-    // memo_value_mark(f32): f32 は value としては返せるが、MemoKey は NaN 等の同値性を設計するまで実装しない
+    //: `f32` の値を保持する。
     fn memo_value_mark %fn f32 f32 \value:
         value

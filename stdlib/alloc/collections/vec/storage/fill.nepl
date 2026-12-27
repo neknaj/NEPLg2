@@ -7,6 +7,31 @@
 //: ### [注意/ちゅうい]
 //: - この module は typed `alloc_region` / `store` を[使/つか]うため exact raw-memory boundary です。
 //: - raw store は `RegionToken` owner proof と slot initialization marker の boundary 内に閉じます。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec i32 unwrap_ok filled -1 9
+//:     assert is_empty &empty
+//:     assert_eq 0 cap &empty
+//:     free empty
+//:     let v %Vec i32 unwrap_ok filled 3 9
+//:     replace &v 1 2
+//:     assert_eq 9 unwrap get &v 0
+//:     assert_eq 9 unwrap get &v 2
+//:     let updated unwrap get &v 1
+//:     free v
+//:     updated
+//: ```
 
 #indent 4
 

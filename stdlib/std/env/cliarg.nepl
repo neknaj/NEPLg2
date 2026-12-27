@@ -1,3 +1,28 @@
+//: # コマンドライン引数の取得
+//:
+//: `cliarg_count` はプログラム名を含む引数の個数、`cliarg_get idx` は
+//: 0 から数えて `idx` 番目の引数、`cliarg_program` は先頭の引数を返す。
+//: WASI では `args_sizes_get` と `args_get`、Linux 上の LLVM 版では
+//: `/proc/self/cmdline` を介して読み取る。ホストとのデータ交換と
+//: 一時領域の確保と解放は `std/env/cliarg/raw` が担う。
+//:
+//: neplg2:test
+//: argv: ["日本語", ""]
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/env/cliarg" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq 3 cliarg_count
+//:     assert_eq "日本語" unwrap cliarg_get 1
+//:     assert_eq "" unwrap cliarg_get 2
+//:     assert is_none cliarg_get cliarg_count
+//:     0
+//: ```
+
 #indent 4
 
 #import "core/math" as *
@@ -5,48 +30,9 @@
 #import "core/result" as *
 #import "std/env/cliarg/raw" as cli_raw
 
-//: cliarg: コマンドライン引数取得（WASI / LLVM）
-//:
-//: 目的:
-//: - `cliarg_count` / `cliarg_get` で argv を読み出します。
-//:
-//: 実装(アルゴリズム):
-//: - wasm は WASI `args_sizes_get/args_get` を使います。
-//: - llvm は Linux `/proc/self/cmdline` を syscall で読み、互換 `args_sizes_get/args_get` を実装します。
-//: - NUL 終端の文字列を [len][bytes] 形式の str にコピーします。
-//: - raw out pointer と scratch buffer の処理は `std/env/cliarg/raw` に閉じ、この root facade は public API の失敗時規約だけを持ちます。
-//:
-//: 注意(重要):
-//: - WASI ターゲット専用です（wasm では使用できません）。
-//: - `cliarg_get` / `cliarg_program` は返り値の `str` を新しく確保します。
-//: - 内部の一時バッファは各呼び出し内で解放します。
-//: - argv[0] はプログラム名相当です。
-//:
-//: 計算量:
-//: - 引数取得は O(total_bytes)
-
-//: cliarg_count: 引数の個数を返す
-//:
-//: 目的:
-//: - argc を返します（argv[0] を含みます）。
-//:
-//: 実装(アルゴリズム):
-//: - args_sizes_get で argc を取得します。
-//:
-//: 注意(重要):
-//: - 失敗時は 0 を返します。
-//:
-//: 計算量:
-//: - O(1)
-//: cliarg_count: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `cliarg_count` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `cliarg_count` は `argv[0]` を含む引数の個数を返す。
+//: ホストへの問い合わせまたは一時領域の確保に失敗した場合は 0 を返す。
+//: WASI の問い合わせは 1 回であり、引数の文字列を複製しない。
 //:
 //: neplg2:test
 //: argv: ["alpha", "beta"]
@@ -58,39 +44,19 @@
 //:| #import "std/env/cliarg" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     if eq cliarg_count unit 3 0 1
+//:     if eq cliarg_count 3 0 1
 //: ```
 pub fn cliarg_count %impure fn void i32 \void:
-    match cli_raw::cliarg_count_result unit:
+    match cli_raw::cliarg_count_result:
         Result::Ok argc:
             argc
         Result::Err _:
             0
 
-//: cliarg_get: 指定 index の引数を取得する
-//:
-//: 目的:
-//: - idx が範囲内なら Some(str)、範囲外なら None を返します。
-//:
-//: 実装(アルゴリズム):
-//: - args_sizes_get/args_get を呼び出し、argv を取得します。
-//: - argv[idx] を NUL 終端として読み取り、str にコピーします。
-//:
-//: 注意(重要):
-//: - idx < 0 は None になります。
-//: - 取得ごとにメモリを確保します。
-//:
-//: 計算量:
-//: - O(total_bytes + len)
-//: cliarg_get: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `cliarg_get` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `cliarg_get idx` は `argv[idx]` の文字列を複製して `Some` に格納する。
+//: 負の添字はホストに問い合わせずに棄却する。添字が範囲外の場合と取得に失敗した
+//: 場合は `None` を返す。空の引数は `Some ""` として区別する。
+//: 全引数の終端を含むバイト数を n とすると、取得に要する時間と一時領域は O(n) である。
 //:
 //: neplg2:test
 //: argv: ["alpha", "beta"]
@@ -118,28 +84,9 @@ pub fn cliarg_get %impure fn i32 Option str \idx:
         else:
             cli_raw::cliarg_get_checked idx
 
-//: cliarg_program: argv[0] を返す
-//:
-//: 目的:
-//: - プログラム名相当の引数を返します。
-//:
-//: 実装(アルゴリズム):
-//: - cliarg_get 0 を呼びます。
-//:
-//: 注意(重要):
-//: - 取得に失敗した場合は None です。
-//:
-//: 計算量:
-//: - O(total_bytes + len)
-//: cliarg_program: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `cliarg_program` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `cliarg_program` は `cliarg_get 0` によりプログラム名に相当する文字列を返す。
+//: 先頭の引数が存在しない場合と取得に失敗した場合は `None` を返す。
+//: 名前とパスの形式はホストに依存する。計算量は `cliarg_get` と等しい。
 //:
 //: neplg2:test
 //: argv: ["alpha", "beta"]
@@ -153,7 +100,7 @@ pub fn cliarg_get %impure fn i32 Option str \idx:
 //:| #import "core/option" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     match cliarg_program unit:
+//:     match cliarg_program:
 //:         Option::Some arg:
 //:             if gt len arg 0 0 1
 //:         Option::None:

@@ -2,6 +2,39 @@
 //: [述語/じゅつご]を先頭から順番に評価し、一致の有無、最初の要素またはその位置を返す。
 //: `any` と `all` は、述語の引数型で値渡しと借用を区別する。
 //: 値渡しでは `get` で複製した要素を渡す。借用の場合は `BorrowRead` により参照の有効範囲を述語の実行中に限定する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/traits/drop" as *
+//:| #import "core/field" as field
+//: struct Item:
+//:     value %i32
+//: impl Drop for Item:
+//:     fn drop %impure fn &Item unit \_:
+//:         unit
+//: fn positive %fn &Item bool \it:
+//:     gt (*field::get_ref it "value") 0
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec Item:
+//:         unwrap_ok new
+//:         |> push (Item 0) |> unwrap_ok
+//:         |> push (Item 8) |> unwrap_ok
+//:         |> push (Item 2) |> unwrap_ok
+//:     assert any &v @positive
+//:     assert not all &v @positive
+//:     let first unwrap find_index &v @positive
+//:     free v
+//:     first
+//: ```
 
 #indent 4
 
@@ -9,11 +42,57 @@
 #import "core/option" as *
 #import "core/field" as field
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "../types" as *
 #import "../invariant" as *
 #import "../access/borrow" as vec_borrow
 #import "./get" as vec_get
 #import "core/field" as *
+
+//: ## contains
+//: [先頭/せんとう]から `Eq` による[比較/ひかく]を[行/おこな]い、`value` と[等/ひと]しい[要素/ようそ]があれば `true` を[返/かえ]す。
+//: [空/から]の `Vec` または[格納/かくのう][領域/りょういき]が[不正/ふせい]な `Vec` では `false` を[返/かえ]す。
+//: [比較/ひかく][回数/かいすう]は[最大/さいだい] n [回/かい]、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as *
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let v %Vec i32:
+//:         unwrap_ok new
+//:         |> push 6 |> unwrap_ok
+//:         |> push 2 |> unwrap_ok
+//:         |> push 6 |> unwrap_ok
+//:     assert contains &v 6
+//:     assert contains &v 2
+//:     assert not contains &v 3
+//:     let n len &v
+//:     free v
+//:     n
+//: ```
+pub fn contains <.T: Eq&Copy> %fn &Vec .T fn .T bool \v\value:
+    let buffer %&OwnedBuffer .T field::get_ref v "buffer"
+    match copy_invariant buffer:
+        VecCopyInvariant::Invalid _: false
+        VecCopyInvariant::Valid:
+            let n *field::get_ref buffer "len"
+            let mut found false
+            let mut i 0
+            while and (lt i n) (not found):
+                do:
+                    match vec_get::get v i:
+                        Option::Some current: set found eq current value
+                        Option::None: unit
+                    set i add i 1
+            found
 
 //: ## find
 //: [先頭/せんとう]から[各要素/かくようそ]の[複製/ふくせい]を[述語/じゅつご] `p` に[渡/わた]し、[最初/さいしょ]に[条件/じょうけん]を[満/み]たした[値/あたい]を[返/かえ]す。
@@ -55,11 +134,11 @@ pub fn find <.T: Copy> %fn &Vec .T fn fn .T bool Option .T \v\p:
             while and active lt i src_len:
                 do:
                     match vec_get::get v i:
-                        Option::Some item:
+                        Option::Some element:
                             if:
-                                cond p item
+                                cond p element
                                 then:
-                                    set out some item
+                                    set out some element
                                     set active false
                                 else:
                                     unit
@@ -88,8 +167,8 @@ pub fn find <.T: Copy> %fn &Vec .T fn fn .T bool Option .T \v\p:
 //: impl Drop for DropPayload:
 //:     fn drop %impure fn &DropPayload unit \_self:
 //:         unit
-//: fn is_value_9 %fn &DropPayload bool \item:
-//:     eq *field::get_ref item "value" 9
+//: fn is_value_9 %fn &DropPayload bool \element:
+//:     eq *field::get_ref element "value" 9
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
 //:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
@@ -159,8 +238,8 @@ pub fn any <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
             while and lt i src_len not out:
                 do:
                     match vec_get::get v i:
-                        Option::Some item:
-                            set out p item
+                        Option::Some element:
+                            set out p element
                         Option::None:
                             set out false
                     set i add i 1
@@ -185,8 +264,8 @@ pub fn any <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
 //: impl Drop for DropPayload:
 //:     fn drop %impure fn &DropPayload unit \_self:
 //:         unit
-//: fn is_value_5 %fn &DropPayload bool \item:
-//:     eq *field::get_ref item "value" 5
+//: fn is_value_5 %fn &DropPayload bool \element:
+//:     eq *field::get_ref element "value" 5
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
 //:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 5)
@@ -244,8 +323,8 @@ pub fn all <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
             while and lt i src_len out:
                 do:
                     match vec_get::get v i:
-                        Option::Some item:
-                            set out p item
+                        Option::Some element:
+                            set out p element
                         Option::None:
                             set out false
                     set i add i 1
@@ -270,8 +349,8 @@ pub fn all <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
 //: impl Drop for DropPayload:
 //:     fn drop %impure fn &DropPayload unit \_self:
 //:         unit
-//: fn is_positive %fn &DropPayload bool \item:
-//:     lt 0 *field::get_ref item "value"
+//: fn is_positive %fn &DropPayload bool \element:
+//:     lt 0 *field::get_ref element "value"
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
 //:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 1)

@@ -1,9 +1,29 @@
-//: # btreemap/api/cleanup
-//: `BTreeMap` owner の cleanup API
+//: マップが[所有/しょゆう]する[配列/はいれつ]を[解放/かいほう]する。
+//: [個別/こべつ]に[構築/こうちく]したマップは[独立/どくりつ]した[領域/りょういき]を[所有/しょゆう]する。
 //:
-//: ### [目的/もくてき]
-//: - map owner から internal storage owner を取り出し、storage helper で閉じます。
-//: - cleanup を observer / mutation から分離します。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/btreemap" as *
+//: fn main %impure fn void i32 \void:
+//:     let first %BTreeMap i32 i32:
+//:         unwrap_ok new
+//:         |> insert 2 20 |> unwrap_ok
+//:     let second %BTreeMap i32 i32:
+//:         unwrap_ok new
+//:         |> insert 8 80 |> unwrap_ok
+//:     free first
+//:     let kept contains &second 8
+//:     free second
+//:     if kept 1 0
+//: ```
 
 #indent 4
 
@@ -13,20 +33,21 @@
 #import "../storage" as *
 #import "core/field" as *
 
-//: ## free
-//: Copy-only [内部/ないぶ] storage を[解放/かいほう]する
+//: `free` はマップの[所有権/しょゆうけん]を[受/う]け[取/と]り、[配列/はいれつ]を[解放/かいほう]する。
+//: [解放/かいほう]したマップへの[参照/さんしょう]は[型検査/かたけんさ]で[拒否/きょひ]される。
 //:
-//: neplg2:test
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
 //: ```neplg2
 //:| #entry main
-//:| #target std
+//:| #target core
+//:| #no_prelude
 //:| #import "alloc/collections/btreemap" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     let hm %BTreeMap i32 i32 unwrap_ok new;
-//:     free hm;
-//:     0
+//:     let items %BTreeMap i32 i32 unwrap_ok new
+//:     free items
+//:     len &items
 //: ```
 pub fn free <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V unit \hm:
     let storage %BTreeMapStorage .K .V field::get hm "storage"
