@@ -1,0 +1,7 @@
+#entry update
+#target core
+#import "core/math/i32" as *
+
+//: [現在/げんざい]の[位置/いち]を 2 だけ[進/すす]め、240 を[周期/しゅうき]として[繰/く]り[返/かえ]す。
+fn update %fn i32 i32 \x:
+    x |> add 2 |> rem_s 240

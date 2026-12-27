@@ -308,7 +308,6 @@ export class Shell {
             return 'Unknown neplg2 command.';
         }
 
-        this.terminal.print('Compiling...');
         this.syncCurrentEditorToVfs();
 
         const sourceInput = this.resolveCompileInput(parsed);
@@ -371,6 +370,7 @@ export class Shell {
                 this.persistCompileOutputs(outBase, { wasm: prepared.wasm.slice() });
                 this.terminal.print('Using the checked program from the editor.');
             } else {
+                this.terminal.print('Compiling...');
                 await this.runWorkerProcess(request, {
                     keepWorkerAlive: true,
                     onCompileResult: (outputs) => {

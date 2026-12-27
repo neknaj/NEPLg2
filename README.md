@@ -154,6 +154,12 @@ Web Playground は `web/` にあり、Trunk と TypeScript で構成されてい
 
 NEPLg3 self-host は未着手です。NEPLg3 の資料は現行 NEPLg2.1 実装の authority ではありません。
 
+## 共通のコンパイラ基盤と実行環境
+
+`stdlib/compiler/` に [NEPLg2.1 製のコンパイラ基盤](doc/neplg2/compiler_infrastructure.md)がある。NEPL と逆ポーランド記法の関数を同じ IR に変換し、参照実行器、Wasm、x86、AMD64、Arm、RISC-V の生成器で利用する。命令、ABI、実機での検証範囲は[作業進捗](doc/neplg2/implementation_progress.md)に記載する。
+
+`trunk build` の後、Node.js 24 で `./nepl check --watch examples/compiler/live/update.nepl examples/compiler/live/draw.rpn` を起動する。同じディレクトリの別の端末で `./nepl jit --gui` を実行し、表示された URL を開く。PowerShell では `.\nepl.cmd` を使用する。[差分検査とホットリロード](doc/neplg2/live_execution.md)では、検査に成功した版を次のフレームから適用する。
+
 ## ビルドとテスト
 
 Rust workspace:

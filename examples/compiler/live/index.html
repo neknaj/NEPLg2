@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>関数の実行と更新 · NEPLg2.1</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body data-initial="{{value}}" data-interval="{{interval}}">
+    <main>
+        <header>
+            <div class="brand"><span aria-hidden="true">∿</span> NEPLg2.1</div>
+            <div id="status" role="status">接続中</div>
+        </header>
+        <section class="body">
+            <h1>関数の実行と更新</h1>
+            <div id="files"></div>
+            <dl>
+                <div><dt>状態</dt><dd id="state">—</dd></div>
+                <div><dt>出力</dt><dd id="value">—</dd></div>
+                <div><dt>実行中の版</dt><dd id="revision">—</dd></div>
+                <div><dt>フレーム</dt><dd id="frame">0</dd></div>
+            </dl>
+            <figure>
+                <canvas width="960" height="320" aria-label="直近のフレームごとの出力"></canvas>
+                <figcaption>
+                    <span>直近 160 フレームの出力</span>
+                    <span class="key">版の切り替え</span>
+                </figcaption>
+            </figure>
+            <div class="controls">
+                <button id="pause" disabled>一時停止</button>
+                <button id="step" disabled>1 フレーム実行</button>
+                <button id="reset" disabled>初期状態に戻す</button>
+            </div>
+            <pre id="error" hidden role="alert"></pre>
+            <p id="hint">検査に成功した変更を次のフレームから反映する。</p>
+        </section>
+    </main>
+    <script type="module" src="live-view.js"></script>
+</body>
+</html>

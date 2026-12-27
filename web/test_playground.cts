@@ -1,33 +1,13 @@
 // Trunk が生成した Playground を、GitHub Pages と同じサブディレクトリから開く。
 import type { Browser, Page } from "playwright-core";
-import type { Terminal } from "@xterm/xterm";
 
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const fs: typeof import("node:fs") = require("node:fs");
-const http: typeof import("node:http") = require("node:http");
 const path: typeof import("node:path") = require("node:path");
 const { test }: typeof import("node:test") = require("node:test");
 const { chromium }: typeof import("playwright-core") = require("playwright-core");
 
-function serve(dist: string) {
-    const root = path.resolve(dist);
-    const mime: Record<string, string> = {
-        ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
-        ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json", ".ttf": "font/ttf",
-    };
-    const base = "/NEPLg2/";
-    return http.createServer((req, res) => {
-        const url = new URL(req.url!, "http://localhost");
-        const relative = url.pathname.slice(base.length) || "index.html";
-        const file = path.resolve(root, relative);
-        if (!url.pathname.startsWith(base) || !file.startsWith(root + path.sep) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
-            res.writeHead(404).end();
-            return;
-        }
-        res.setHeader("Content-Type", mime[path.extname(file)] ?? "application/octet-stream");
-        fs.createReadStream(file).pipe(res);
-    });
-}
+const { serve, openPlayground }: import("./playground_fixture.cts").PlaygroundFixture = require("./playground_fixture.cts");
 
 // tmux 3.4 で 12 桁 5 行の端末を作成し、stty -echo opost onlcr の下で printf %s に出力を渡した。
 // capture-pane -p の各行と display-message -p '#{cursor_x},#{cursor_y}' の結果を記す。
@@ -46,28 +26,6 @@ const cases: [string, string, string[], number, number][] = [
     ["scroll", "#1\n#2\n#3\n#4\n#5\n#6", ["#2", "#3", "#4", "#5", "#6"], 2, 4],
 ];
 
-declare global {
-    interface Window {
-        playgroundScreen: Terminal;
-        panelManager: {
-            openFileInFocusedEditor(path: string): void;
-            getFocusedTerminalRuntime(): { terminal: { screen: Terminal; shell: {
-                cmdNeplg2(args: string[]): Promise<unknown>;
-                vfs: { writeFile(path: string, text: string): void };
-            } } };
-            getFirstEditorRuntime(): { editor: {
-                setLanguage(id: string): void;
-                replaceDocument(doc: { path: string; text: string; editable: boolean }): void;
-                getRawEditor(): {
-                    text: string;
-                    diagnostics: { code: string; startIndex: number; endIndex: number }[];
-                    inputHandler: { handleHover(pos: number, x: number, y: number): Promise<void> };
-                };
-            } };
-        };
-    }
-}
-
 async function compareTerminal(page: Page) {
     for (const [name, data, lines, x, y] of cases) {
         const result = await page.evaluate(async (output) => {
@@ -82,18 +40,6 @@ async function compareTerminal(page: Page) {
         }, data);
         assert.deepEqual(result, { visible: [...lines, ...Array(5 - lines.length).fill("")], x, y }, name);
     }
-}
-
-async function openPlayground(page: Page, url: string) {
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.locator(".terminal-content .xterm").waitFor();
-    // Service Worker による再読み込み後、端末の生成から操作対象の登録まで待つ。
-    await page.waitForFunction(() => window.panelManager?.getFocusedTerminalRuntime()?.terminal.screen != null);
-    await page.evaluate(async () => {
-        window.playgroundScreen = window.panelManager.getFocusedTerminalRuntime().terminal.screen;
-        await document.fonts.ready;
-        window.playgroundScreen.focus();
-    });
 }
 
 async function terminalText(page: Page) {
@@ -435,7 +381,8 @@ async function checkDiagnosticAtBothWidths(page: Page, example: DiagnosticExampl
 test("Playground in Chrome", { timeout: 128000 }, async t => {
     const dist = process.env.NEPL_DIST || (fs.existsSync("dist/index.html") ? "dist" : "web/dist");
     assert.ok(fs.existsSync(path.join(dist, "index.html")), "Run trunk build before the browser tests.");
-    const server = serve(dist);
+    // Trunk の初期化が 1 秒を超える環境でも、初期文書は VFS への登録後に開く。
+    const server = serve(dist, 1200);
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
     const address = server.address();
@@ -447,7 +394,12 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     const page = await browser.newPage({ viewport: { width: 1340, height: 900 } });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
-    await openPlayground(page, url);
+    await t.test("delayed compiler startup mounts the initial document once", async () => {
+        await openPlayground(page, url);
+        assert.equal(await page.locator(".terminal-content .xterm").count(), 1);
+        assert.ok(await page.evaluate(() =>
+            window.panelManager.getFirstEditorRuntime().editor.getRawEditor().text.length > 0));
+    });
     await t.test("input editing, history and reflow", () => editCommand(page));
     await t.test("frame size, focus, minimize, restore and partial redraw", () => checkGui(page));
     await t.test("header and terminal remain accessible at narrow widths", () => checkCompactLayout(page));

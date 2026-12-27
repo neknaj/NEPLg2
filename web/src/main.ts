@@ -13,17 +13,15 @@ import { PlaygroundPanelManager } from './workspace/panel-manager.js';
 declare const NEPLg2LanguageProvider: any;
 
 console.log('[Playground] main.js loaded (panel workspace)');
-let startFlag = false;
-
-window.addEventListener('TrunkApplicationStarted', startApp);
-window.setTimeout(startApp, 1000);
+// Trunk の初期化とこのモジュールの評価は、どちらが先に完了してもよい。
+if (window.wasmBindings) {
+    startApp();
+} else {
+    window.addEventListener('TrunkApplicationStarted', startApp, { once: true });
+}
 
 function startApp() {
-    if (startFlag) {
-        return;
-    }
-    startFlag = true;
-
+    const wasm = window.wasmBindings;
     const vfs = new VFS();
     const guiFontResourceMountPromise: Promise<GuiFontResourceMountResult> = mountBundledGuiFontResources(vfs);
     const mountTextFile = (path: string, content: unknown, options: { readOnly?: boolean } = {}) => {
@@ -33,50 +31,33 @@ function startApp() {
         vfs.setReadOnly(normalizedPath, Boolean(options.readOnly));
     };
 
-    let wasm: any;
-    try {
-        wasm = (window as any).wasmBindings;
-    } catch (error) {
-        console.error('[Playground] WASM bindings not found, retrying...', error);
-        startFlag = false;
-        window.setTimeout(startApp, 1000);
-        return;
+    if (wasm.get_bundled_stdlib_vfs) {
+        const stdlibVfs = wasm.get_bundled_stdlib_vfs();
+        if (stdlibVfs && typeof stdlibVfs === 'object') {
+            for (const [path, content] of Object.entries(stdlibVfs)) {
+                mountTextFile(String(path), content, { readOnly: true });
+            }
+        }
+    } else if (wasm.get_stdlib_files) {
+        const stdlibFiles = wasm.get_stdlib_files();
+        if (stdlibFiles && Array.isArray(stdlibFiles)) {
+            for (const [path, content] of stdlibFiles) {
+                mountTextFile(`/stdlib/${path}`, content, { readOnly: true });
+            }
+        }
     }
 
-    if (wasm && wasm.initSync) {
-        try {
-            wasm.initSync();
-            if (wasm.get_bundled_stdlib_vfs) {
-                const stdlibVfs = wasm.get_bundled_stdlib_vfs();
-                if (stdlibVfs && typeof stdlibVfs === 'object') {
-                    for (const [path, content] of Object.entries(stdlibVfs)) {
-                        mountTextFile(String(path), content, { readOnly: true });
-                    }
-                }
-            } else if (wasm.get_stdlib_files) {
-                const stdlibFiles = wasm.get_stdlib_files();
-                if (stdlibFiles && Array.isArray(stdlibFiles)) {
-                    for (const [path, content] of stdlibFiles) {
-                        mountTextFile(`/stdlib/${path}`, content, { readOnly: true });
-                    }
-                }
+    if (wasm.get_example_files) {
+        const exampleFiles = wasm.get_example_files();
+        if (exampleFiles && Array.isArray(exampleFiles)) {
+            for (const [path, content] of exampleFiles) {
+                mountTextFile(`/examples/${path}`, content, { readOnly: false });
             }
-
-            if (wasm.get_example_files) {
-                const exampleFiles = wasm.get_example_files();
-                if (exampleFiles && Array.isArray(exampleFiles)) {
-                    for (const [path, content] of exampleFiles) {
-                        mountTextFile(`/examples/${path}`, content, { readOnly: false });
-                    }
-                }
-            }
-
-            if (wasm.get_readme) {
-                mountTextFile('/README', wasm.get_readme(), { readOnly: true });
-            }
-        } catch (error) {
-            console.error('[Playground] WASM initSync failed:', error);
         }
+    }
+
+    if (wasm.get_readme) {
+        mountTextFile('/README', wasm.get_readme(), { readOnly: true });
     }
 
     const workspaceRoot = document.getElementById('workspace-root') as HTMLElement;
