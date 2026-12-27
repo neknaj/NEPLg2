@@ -71,6 +71,11 @@ impl NominalStableTypeIdentity {
         }
     }
 
+    pub(crate) fn defining_module(&self) -> &str {
+        let file = self.source_path.rsplit(['/', '\\']).next().unwrap_or(&self.source_path);
+        file.strip_suffix(".nepl").unwrap_or(file)
+    }
+
     pub fn stable_key_component(&self) -> String {
         format!(
             "nominal(kind={},path={},name={},arity={},hash={:016x})",

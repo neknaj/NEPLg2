@@ -41,7 +41,8 @@ impl<'a> BlockChecker<'a> {
                         .into_iter()
                         .filter(|b| {
                             b.kind.is_enum_variant()
-                                && b.visibility == Visibility::Pub
+                                && (b.visibility == Visibility::Pub
+                                    || self.import_resolution.same_module(id.span.file_id.0, b.span.file_id.0))
                                 && b.span.file_id == info.span.file_id
                         })
                         .cloned()

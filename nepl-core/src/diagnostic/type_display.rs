@@ -32,7 +32,15 @@ fn write_type(ctx: &TypeCtx, ty: TypeId, captures: usize, out: &mut String, budg
         TypeKind::Str => out.push_str("str"),
         TypeKind::Never => out.push_str("never"),
         TypeKind::Named(name) | TypeKind::Struct { name, .. } | TypeKind::Enum { name, .. } => {
-            out.push_str(&name)
+            if let Some((source_name, _)) = name.rsplit_once("$m") {
+                if let Some(identity) = ctx.nominal_stable_identity(ty) {
+                    out.push_str(identity.defining_module());
+                    out.push_str("::");
+                }
+                out.push_str(source_name);
+            } else {
+                out.push_str(&name);
+            }
         }
         TypeKind::Var(var) => match var.label {
             Some(label) if !label.is_empty() => {

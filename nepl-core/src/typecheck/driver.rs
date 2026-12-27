@@ -313,6 +313,7 @@ fn imported_type_scope(
 ) -> LabelEnv {
     let mut exported = BTreeMap::<u32, BTreeSet<&str>>::new();
     let mut declared = BTreeMap::new();
+    let mut collisions = BTreeMap::<String, Vec<Span>>::new();
     let mut enabled = true;
     for item in &module.root.items {
         if let Stmt::Directive(d) = item {
@@ -330,7 +331,14 @@ fn imported_type_scope(
             Stmt::StructDef(s) => (&s.name, s.vis),
             _ => continue,
         };
-        declared.insert(name.name.clone(), (name.span, visibility));
+        if let Some((previous, _)) = declared.insert(name.name.clone(), (name.span, visibility)) {
+            if previous != name.span {
+                let owners = collisions.entry(name.name.clone()).or_insert_with(|| alloc::vec![previous]);
+                if !owners.contains(&name.span) {
+                    owners.push(name.span);
+                }
+            }
+        }
         if visibility == Visibility::Pub {
             exported
                 .entry(name.span.file_id.0)
@@ -356,8 +364,14 @@ fn imported_type_scope(
             }
         }
     }
+    // ファイルの読み込み順で識別子が変わらないよう定義元のパス順に登録する。
+    let mut local_names = crate::resolve::LocalTypeNames::default();
+    for (name, mut owners) in collisions {
+        owners.sort_by_key(|span| source_map.and_then(|map| map.path(span.file_id)));
+        local_names.register(name, owners.into_iter().map(|span| span.file_id.0), import_resolution);
+    }
     // 非修飾名は、値を検索するときと同様に同一モジュールの宣言を優先する。
-    let mut aliases = import_resolution.imported_type_names(&exported);
+    let mut aliases = import_resolution.imported_type_names(&exported, &local_names);
     for (&file, names) in &mut aliases {
         names.retain(|name, _| {
             !declared
@@ -365,7 +379,7 @@ fn imported_type_scope(
                 .is_some_and(|&(span, _)| import_resolution.same_module(file, span.file_id.0))
         });
     }
-    LabelEnv::with_imports(aliases, declared, Rc::clone(import_resolution))
+    LabelEnv::with_imports(aliases, local_names, declared, Rc::clone(import_resolution))
 }
 
 pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
@@ -594,9 +608,10 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
         match item {
             Stmt::EnumDef(e) => {
-                if enums.contains_key(&e.name.name)
-                    || structs.contains_key(&e.name.name)
-                    || env.lookup_declared_item(&e.name.name).is_some()
+                let type_key = root_labels.local_type_key(&e.name.name, e.name.span);
+                if enums.contains_key(type_key)
+                    || structs.contains_key(type_key)
+                    || env.lookup_declared_item(type_key).is_some()
                 {
                     diagnostics.push(resolve_error(
                         ResolveDiagnosticCode::ItemNameConflict,
@@ -634,7 +649,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 }
                 let enum_kind = TypeKind::Enum {
                     is_linear: e.is_linear,
-                    name: e.name.name.clone(),
+                    name: type_key.clone(),
                     type_params: tps.clone(),
                     variants: vars.clone(),
                 };
@@ -648,14 +663,14 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     &enum_kind,
                 ) {
                     Some(identity) => ctx.register_named_with_stable_identity(
-                        e.name.name.clone(),
+                        type_key.clone(),
                         enum_kind,
                         identity,
                     ),
-                    None => ctx.register_named(e.name.name.clone(), enum_kind),
+                    None => ctx.register_named(type_key.clone(), enum_kind),
                 };
                 enums.insert(
-                    e.name.name.clone(),
+                    type_key.clone(),
                     EnumInfo {
                         ty,
                         visibility: e.vis,
@@ -678,7 +693,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     let func_ty = ctx.function(tps.clone(), params.clone(), ret_ty, Effect::Pure);
 
                     for binding in Binding::enum_constructors(
-                        &e.name.name,
+                        type_key,
                         &v.name,
                         func_ty,
                         params.len(),
@@ -691,9 +706,10 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 }
             }
             Stmt::StructDef(s) => {
-                if structs.contains_key(&s.name.name)
-                    || enums.contains_key(&s.name.name)
-                    || env.lookup_declared_item(&s.name.name).is_some()
+                let type_key = root_labels.local_type_key(&s.name.name, s.name.span);
+                if structs.contains_key(type_key)
+                    || enums.contains_key(type_key)
+                    || env.lookup_declared_item(type_key).is_some()
                 {
                     diagnostics.push(resolve_error(
                         ResolveDiagnosticCode::ItemNameConflict,
@@ -725,7 +741,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     f_names.push(ident.name.clone());
                 }
                 let struct_kind = TypeKind::Struct {
-                    name: s.name.name.clone(),
+                    name: type_key.clone(),
                     type_params: tps.clone(),
                     fields: fs.clone(),
                     field_names: f_names.clone(),
@@ -740,11 +756,11 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     &struct_kind,
                 ) {
                     Some(identity) => ctx.register_named_with_stable_identity(
-                        s.name.name.clone(),
+                        type_key.clone(),
                         struct_kind,
                         identity,
                     ),
-                    None => ctx.register_named(s.name.name.clone(), struct_kind),
+                    None => ctx.register_named(type_key.clone(), struct_kind),
                 };
                 let compiler_memory_type = compiler_memory_type_definition_allowed(
                     s, &fs, &f_names, &tps, &ctx, source_map,
@@ -773,7 +789,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                     kind: BindingKind::Func {
                         constructor: Some(ConstructorKind::Struct),
                         def_id: DefId::from_span(s.name.span),
-                        symbol: s.name.name.clone(),
+                        symbol: type_key.clone(),
                         effect: Effect::Pure,
                         arity: constructor_shape.constructor_arity(fs.len()),
                         builtin: None,
@@ -784,7 +800,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 });
 
                 structs.insert(
-                    s.name.name.clone(),
+                    type_key.clone(),
                     StructInfo {
                         ty,
                         visibility: s.vis,

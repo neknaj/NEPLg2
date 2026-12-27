@@ -1163,3 +1163,137 @@ fn main %fn void i32 \void:
     compile_with_virtual_sources(main, &[("part.nepl", dependency)])
         .expect("a merged part belongs to the importing module");
 }
+
+#[test]
+fn private_types_with_the_same_name_belong_to_their_modules() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "first" as a
+#import "second" as b
+fn main %fn void i32 \void: a::run b::run
+"#;
+    let first = r#"#no_prelude
+enum Output:
+    Done %i32
+    Failed
+struct State:
+    result %Output
+pub fn run %fn i32 i32 \input:
+    let state %State State Output::Done input
+    match state.result:
+        Output::Done n: n
+        Output::Failed: 0
+"#;
+    let second = r#"#no_prelude
+enum Output:
+    Done %bool
+struct State:
+    result %Output
+pub fn run %fn void i32 \void:
+    let state %State State Output::Done true
+    match state.result:
+        Output::Done ok: if ok 42 0
+"#;
+    for (a, b) in [(first, second), (second, first)] {
+        let source = if a == first {
+            main.to_string()
+        } else {
+            main.replace("a::run b::run", "b::run a::run")
+        };
+        compile_with_virtual_sources(&source, &[("first.nepl", a), ("second.nepl", b)])
+            .expect("a private type, its constructor, fields and patterns use the defining module");
+    }
+}
+
+#[test]
+fn private_types_with_the_same_name_stay_distinct_across_a_merge() {
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "first" as a
+#import "second" as b
+fn main %fn void i32 \void: a::get b::get
+"#;
+    let first = r#"#no_prelude
+#import "part" as @merge
+pub fn get %fn i32 i32 \x:
+    let item %Envelope wrap x
+    item.number
+"#;
+    let part = r#"#no_prelude
+struct Envelope:
+    number %i32
+fn wrap %fn i32 Envelope \n: Envelope n
+"#;
+    let second = r#"#no_prelude
+enum Envelope:
+    Value
+pub fn get %fn void i32 \void:
+    match Envelope::Value:
+        Envelope::Value: 42
+"#;
+    let files = [("first.nepl", first), ("part.nepl", part), ("second.nepl", second)];
+    compile_with_virtual_sources(main, &files).expect("a merged definition is visible to its parts");
+    let duplicate = first.replace("pub fn get", "struct Envelope:\n    number %i32\npub fn get");
+    let errors = compile_with_virtual_sources(
+        main,
+        &[("first.nepl", &duplicate), ("part.nepl", part), ("second.nepl", second)],
+    ).expect_err("a duplicate in a merged module must be rejected");
+    assert!(format!("{errors:?}").contains("ItemNameConflict"));
+}
+
+#[test]
+fn aliases_select_the_declaring_module_for_public_nominal_types() {
+    let first = r#"#no_prelude
+pub enum Reply:
+    Done %i32
+pub fn read %fn Reply i32 \item:
+    match item:
+        Reply::Done n: n
+"#;
+    let second = r#"#no_prelude
+pub enum Reply:
+    Done %i32
+pub fn make %fn i32 Reply \n: Reply::Done n
+"#;
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "first" as a
+#import "second" as { Reply as Other, make }
+fn main %fn void i32 \void:
+    let first %a::Reply a::Reply::Done 41
+    let second %Other make 1
+    match second:
+        Other::Done _: a::read first
+"#;
+    let files = [("first.nepl", first), ("second.nepl", second)];
+    compile_with_virtual_sources(main, &files).expect("distinct qualified types should coexist");
+    let invalid = main.replace("a::read first", "a::read second");
+    let errors = compile_with_virtual_sources(&invalid, &files)
+        .expect_err("identical declarations in separate files must not unify");
+    let CoreError::Diagnostics(diagnostics) = errors else { panic!("{errors:?}"); };
+    assert!(diagnostics.iter().any(|d| d.message.contains("read")), "{diagnostics:?}");
+    assert!(diagnostics.iter().any(|d| {
+        d.message.contains("second::Reply") && d.message.contains("first::Reply")
+    }), "{diagnostics:?}");
+    assert!(!format!("{diagnostics:?}").contains("$m"));
+}
+
+#[test]
+fn opening_two_modules_with_the_same_type_requires_a_qualified_name() {
+    let first = "#no_prelude\npub struct Packet:\n    number %i32\n";
+    let second = "#no_prelude\npub struct Packet:\n    truth %bool\n";
+    let main = r#"#entry main
+#target core
+#no_prelude
+#import "first" as *
+#import "second" as *
+fn get %fn Packet i32 \x: 0
+fn main %fn void i32 \void: 0
+"#;
+    let errors = compile_with_virtual_sources(main, &[("first.nepl", first), ("second.nepl", second)])
+        .expect_err("two open imports of Packet should be ambiguous");
+    assert!(format!("{errors:?}").contains("ImportAmbiguous"), "{errors:?}");
+}

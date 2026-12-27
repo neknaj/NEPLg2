@@ -8,7 +8,7 @@ use crate::ast::{TypeExpr, Visibility};
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::ResolveDiagnosticCode;
-use crate::resolve::{ImportResolution, ImportedTypeNames};
+use crate::resolve::{ImportResolution, ImportedTypeNames, LocalTypeNames};
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
@@ -26,6 +26,7 @@ struct LabelBinding {
 #[derive(Default)]
 struct ImportedTypes {
     names: ImportedTypeNames,
+    local_names: LocalTypeNames,
     declarations: BTreeMap<String, (Span, Visibility)>,
     resolution: Rc<ImportResolution>,
     diagnostics: RefCell<BTreeMap<(u32, u32, u32), Diagnostic>>,
@@ -42,6 +43,7 @@ pub(super) struct LabelEnv {
 impl LabelEnv {
     pub(super) fn with_imports(
         names: ImportedTypeNames,
+        local_names: LocalTypeNames,
         declarations: BTreeMap<String, (Span, Visibility)>,
         resolution: Rc<ImportResolution>,
     ) -> Self {
@@ -49,6 +51,7 @@ impl LabelEnv {
             bindings: Vec::new(),
             imported_types: Rc::new(ImportedTypes {
                 names,
+                local_names,
                 declarations,
                 resolution,
                 diagnostics: RefCell::default(),
@@ -56,12 +59,22 @@ impl LabelEnv {
         }
     }
 
-    pub(super) fn import_entry(&self, name: &str, span: Span) -> Option<&Option<String>> {
-        self.imported_types.names.get(&span.file_id.0)?.get(name)
+    pub(super) fn local_type_key<'a>(&'a self, name: &'a String, span: Span) -> &'a String {
+        let types = &self.imported_types;
+        types.local_names.get(&types.resolution, span.file_id.0, name).unwrap_or(name)
+    }
+
+    pub(super) fn import_entry(&self, name: &str, span: Span) -> Option<Option<&String>> {
+        let types = &self.imported_types;
+        let file = span.file_id.0;
+        if let Some(key) = types.local_names.get(&types.resolution, file, name) {
+            return Some(Some(key));
+        }
+        types.names.get(&file)?.get(name).map(Option::as_ref)
     }
 
     pub(super) fn imported_type(&self, name: &str, span: Span) -> Option<&String> {
-        self.import_entry(name, span).and_then(Option::as_ref)
+        self.import_entry(name, span).flatten()
     }
 
     /// 型注釈とパターンの型名には、値と同じ import と @merge の可視範囲を適用する。

@@ -36,6 +36,36 @@ pub enum UnqualifiedImportVisibility {
 
 pub(crate) type ImportedTypeNames = BTreeMap<u32, BTreeMap<String, Option<String>>>;
 
+/// 複数のモジュールで同じ綴りを使う型だけ、定義元ごとに異なる名前で登録する。
+#[derive(Default)]
+pub(crate) struct LocalTypeNames(BTreeMap<String, Vec<(u32, String)>>);
+
+impl LocalTypeNames {
+    pub(crate) fn register(
+        &mut self,
+        name: String,
+        files: impl IntoIterator<Item = u32>,
+        imports: &ImportResolution,
+    ) {
+        let mut keys = Vec::<(u32, String)>::new();
+        for file in files {
+            if !keys.iter().any(|(other, _)| imports.same_module(*other, file)) {
+                let key = alloc::format!("{name}$m{}", keys.len());
+                keys.push((file, key));
+            }
+        }
+        if keys.len() > 1 {
+            self.0.insert(name, keys);
+        }
+    }
+
+    pub(crate) fn get(&self, imports: &ImportResolution, file: u32, name: &str) -> Option<&String> {
+        self.0.get(name)?.iter()
+            .find(|(owner, _)| imports.same_module(*owner, file))
+            .map(|(_, key)| key)
+    }
+}
+
 pub type UnqualifiedImportVisibilityMap = BTreeMap<u32, BTreeMap<u32, UnqualifiedImportVisibility>>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -100,7 +130,9 @@ impl ImportResolution {
     pub(crate) fn imported_type_names(
         &self,
         exported: &BTreeMap<u32, BTreeSet<&str>>,
+        local_names: &LocalTypeNames,
     ) -> ImportedTypeNames {
+        let key = |file: u32, name: &str| local_names.get(self, file, name).map(String::as_str);
         let mut by_file = ImportedTypeNames::new();
         let mut add = |file, alias: String, original: &str| {
             let names = by_file.entry(file).or_insert_with(BTreeMap::new);
@@ -119,13 +151,13 @@ impl ImportResolution {
                         UnqualifiedImportVisibility::Hidden => {}
                         UnqualifiedImportVisibility::All => {
                             for name in names {
-                                add(file, alloc::format!("{namespace}::{name}"), name);
+                                add(file, alloc::format!("{namespace}::{name}"), key(*target, name).unwrap_or(name));
                             }
                         }
                         UnqualifiedImportVisibility::Selected(selected) => {
                             for (visible, original) in selected {
                                 if names.contains(original.as_str()) {
-                                    add(file, alloc::format!("{namespace}::{visible}"), original);
+                                    add(file, alloc::format!("{namespace}::{visible}"), key(*target, original).unwrap_or(original));
                                 }
                             }
                         }
@@ -135,13 +167,22 @@ impl ImportResolution {
         }
         for (&file, targets) in &self.unqualified_visibility {
             for (target, visibility) in targets {
+                if matches!(visibility, UnqualifiedImportVisibility::All) && !local_names.0.is_empty() {
+                    if let Some(names) = exported.get(target) {
+                        for name in names {
+                            if let Some(canonical) = key(*target, name) {
+                                add(file, name.to_string(), canonical);
+                            }
+                        }
+                    }
+                }
                 let UnqualifiedImportVisibility::Selected(selected) = visibility else {
                     continue;
                 };
                 if let Some(names) = exported.get(target) {
                     for (visible, original) in selected {
                         if names.contains(original.as_str()) {
-                            add(file, visible.clone(), original);
+                            add(file, visible.clone(), key(*target, original).unwrap_or(original));
                         }
                     }
                 }
