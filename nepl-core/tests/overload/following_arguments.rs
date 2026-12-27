@@ -203,3 +203,32 @@ fn main %impure fn void i32 \void:
         assert_eq!(harness::run_main_wasi_i32(&src), 1, "{expr}");
     }
 }
+
+#[test]
+fn final_nullary_call_is_independent_of_import_order() {
+    for reversed in [false, true] {
+        let mut defs = [
+            r#"#import "core/math/i32/arith" as {add as seed}"#,
+            r"fn seed %fn void Data \void: Data 42",
+        ];
+        if reversed {
+            defs.reverse();
+        }
+        for expr in ["value seed", "value (seed)", "seed |> value", "seed 40 2"] {
+            let src = format!(
+                r"#entry main
+#target core
+#no_prelude
+struct Data:
+    id %i32
+{}
+fn value %fn Data i32 \x: x.id
+fn main %fn void i32 \void:
+    {expr}
+",
+                defs.join("\n"),
+            );
+            assert_eq!(run_main_i32(&src), 42, "{src}");
+        }
+    }
+}

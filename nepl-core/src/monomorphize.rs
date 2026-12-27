@@ -7,6 +7,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::function_identity::FunctionValueIdentity;
 use crate::hir::*;
 use crate::runtime_helpers::{find_runtime_helper_key, RuntimeHelperKind};
 use crate::span::Span;
@@ -760,6 +761,20 @@ impl<'a> Monomorphizer<'a> {
         }
     }
 
+    /// Resource IR とコード生成の各段階で同じ関数値を処理する。
+    /// 型引数は定義の識別に保持し、型パラメータを持つ宣言にだけ適用する。
+    fn specialize_function_value(&mut self, identity: &mut FunctionValueIdentity) {
+        let Some(name) = self.resolve_user_function_name(identity.symbol()) else {
+            return;
+        };
+        let args = if !identity.type_args.is_empty() && self.function_has_type_params(&name) {
+            identity.type_args.clone()
+        } else {
+            Vec::new()
+        };
+        identity.symbol = self.request_instantiation(name, args);
+    }
+
     fn request_instantiation(&mut self, name: String, args: Vec<TypeId>) -> String {
         let mut resolved_args = Vec::new();
         for arg in &args {
@@ -948,10 +963,7 @@ impl<'a> Monomorphizer<'a> {
                     for arg in identity.type_args.iter_mut() {
                         *arg = self.ctx.resolve_id(*arg);
                     }
-                    if let Some(found) = self.resolve_user_function_name(identity.symbol()) {
-                        identity.symbol =
-                            self.request_instantiation(found, identity.type_args.clone());
-                    }
+                    self.specialize_function_value(identity);
                 }
                 HirExprKind::Unit
                 | HirExprKind::LiteralI32(_)
@@ -1156,9 +1168,7 @@ impl<'a> Monomorphizer<'a> {
                 for arg in identity.type_args.iter_mut() {
                     *arg = self.ctx.substitute(*arg, mapping);
                 }
-                if let Some(found) = self.resolve_user_function_name(identity.symbol()) {
-                    identity.symbol = self.request_instantiation(found, identity.type_args.clone());
-                }
+                self.specialize_function_value(identity);
             }
             HirExprKind::Call { callee, args } => {
                 for arg in args.iter_mut() {

@@ -397,3 +397,39 @@ fn consume %fn fn str i32 i32 \f: f "abc"
 fn main %fn void i32 \void:
     consume @id
 ```
+
+## 一つの特殊化を直接呼び出しと関数値で共有する
+
+neplg2:test
+ret: 42
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+
+fn key <.T> %fn .T .T \item: item
+
+fn main %fn void i32 \void:
+    let call %fn i32 i32 @key
+    add (call 20) (key 22)
+```
+
+## 総称関数の本体から異なる型の関数値を取得する
+
+neplg2:test
+ret: 42
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+
+fn key <.T> %fn .T .T \item: item
+fn via <.T> %fn .T .T \item:
+    let apply %fn .T .T @key
+    apply item
+
+fn main %fn void i32 \void:
+    if via true (add (key 22) (via 20)) 0
+```

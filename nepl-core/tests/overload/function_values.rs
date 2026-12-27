@@ -142,3 +142,77 @@ fn invalid_reference_does_not_hide_an_independent_error() {
         && d.message.contains("i32")));
     assert!(errors.iter().any(|d| d.message.contains("bool")));
 }
+
+#[test]
+fn generic_function_value_keeps_its_definition_and_arguments_across_both_passes() {
+    use nepl_core::hir::{HirBody, HirExprKind};
+    use nepl_core::monomorphize::monomorphize;
+    let source = r#"#entry main
+#target core
+#no_prelude
+fn key <.T> %fn .T .T \item: item
+fn main %fn void i32 \void:
+    let call %fn i32 i32 @key
+    key (call 42)
+"#;
+    let mut checked = typecheck_src_with_target(source, CompileTarget::Wasm);
+    let mut module = checked.module.take().unwrap();
+    let mut previous = None;
+    for _ in 0..2 {
+        let result = monomorphize(&mut checked.types, module);
+        assert!(result.unresolved_trait_calls.is_empty());
+        module = result.module;
+        let mut keys = module.functions.iter().filter(|f| f.origin_name == "key");
+        let key = keys.next().unwrap();
+        assert!(keys.next().is_none());
+        let main = module
+            .functions
+            .iter()
+            .find(|f| f.origin_name == "main")
+            .unwrap();
+        let HirBody::Block(block) = &main.body else {
+            panic!("expected a function body")
+        };
+        let HirExprKind::Let { value, .. } = &block.lines[0].expr.kind else {
+            panic!("expected a binding")
+        };
+        let HirExprKind::FnValue(identity) = &value.kind else {
+            panic!("expected a function value")
+        };
+        assert_eq!(identity.symbol(), key.name);
+        assert!(identity.def_id.is_some());
+        assert_eq!(identity.type_args, [checked.types.i32()]);
+        assert_eq!(identity.effect, Effect::Pure);
+        if let Some(first) = previous.replace(identity.clone()) {
+            assert_eq!(*identity, first);
+        }
+    }
+    assert_eq!(run_main_i32(source), 42);
+}
+
+#[test]
+fn inferred_and_explicit_function_values_share_the_direct_instantiation_in_either_order() {
+    for spelling in ["@key", "@key<i32>"] {
+        for call in [
+            "subtract (saved 57) (key 15)",
+            "subtract (key 57) (saved 15)",
+        ] {
+            let source = format!(
+                r#"#entry main
+#target core
+#no_prelude
+fn key <.T> %fn .T .T \item: item
+fn subtract %fn i32 fn i32 i32 \a\b:
+    #wasm:
+        local.get $a
+        local.get $b
+        i32.sub
+fn main %fn void i32 \void:
+    let saved %fn i32 i32 {spelling}
+    {call}
+"#
+            );
+            assert_eq!(run_main_i32(&source), 42);
+        }
+    }
+}

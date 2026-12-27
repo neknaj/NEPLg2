@@ -871,12 +871,8 @@ impl<'a> BlockChecker<'a> {
                                         }
                                     })
                                     .and_then(|binding| {
-                                        let should_delay_overload_resolution = binding.kind.is_callable()
-                                            && (*forced_value || function_target.is_some()
-                                                || !type_args.is_empty()
-                                                || expr.items.get(idx + 1).is_some()
-                                                || pipe_pending.is_some());
-                                        if should_delay_overload_resolution {
+                                        // 式末でも引数を取らない候補があり得る。取り込み順に依存せず候補を選ぶ。
+                                        if binding.kind.is_callable() {
                                             let candidates = self.lookup_all_unqualified_callables(id);
                                             if candidates.len() > 1 {
                                                 deferred_callables = Some(candidates.into_iter().cloned().collect());

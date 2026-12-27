@@ -53,3 +53,37 @@ fn choose %fn i32 fn i32 fn i32 i32 \first\second\third: third
 fn main %fn void i32 \void:
     0
 ```
+
+## 式末で引数を取らない関数を選択する
+
+`seed` の定義に続いて 2 引数の `add` を同名で取り込む。`value` の引数には `Data` を返す候補が必要である。
+
+neplg2:test
+ret: 42
+```neplg2
+#entry main
+#target core
+#no_prelude
+struct Data:
+    id %i32
+fn seed %fn void Data \void: Data 42
+#import "core/math/i32/arith" as { add as seed }
+fn value %fn Data i32 \x: x.id
+fn main %fn void i32 \void:
+    value seed
+```
+
+## 引数を取らない同名関数を戻り値の型で区別する
+
+neplg2:test
+ret: 42
+```neplg2
+#entry main
+#target core
+#no_prelude
+fn seed %fn void i32 \void: 42
+fn seed %fn void bool \void: false
+fn value %fn i32 i32 \x: x
+fn main %fn void i32 \void:
+    value seed
+```
