@@ -164,9 +164,22 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
         }
     }
     t.diagnostic("文書リンク " + audit.linkCount + " 件、節 " + sections + " 件、Issue " + audit.issueCount + " 件、コミット " + audit.commits + " 件");
-    await page.goto(url + "/?area=I");
-    assert.ok(await page.locator('#items tr[data-id^="I"]').count() > 0);
-    assert.equal(await page.locator('#items tr:not([data-id^="I"])').count(), 0);
+    for (const area of ["I", "J", "K", "L"]) {
+        await page.goto(url + "/?area=" + area);
+        const rows = page.locator('#items tr[data-id^="' + area + '"]');
+        assert.ok(await rows.count() > 0);
+        assert.equal(await page.locator('#items tr:not([data-id^="' + area + '"])').count(), 0);
+        const text = (await rows.allTextContents()).join("\n");
+        if (area === "J") {
+            for (const term of ["nepl check --watch", "nepl jit", "ホットリロード"]) assert.ok(text.includes(term), term);
+        }
+        if (area === "L") {
+            for (const term of ["高階関数", "間接呼び出し", "クロージャ", "再構築"]) assert.ok(text.includes(term), term);
+        }
+        if (area === "K") {
+            for (const term of ["Wasm", "x86", "AMD64", "Arm", "AArch64", "RISC-V"]) assert.ok(text.includes(term), term);
+        }
+    }
     await page.goto(url);
     for (const width of [1280, 960, 720, 420, 320]) {
         await page.setViewportSize({ width, height: 820 });

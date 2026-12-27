@@ -2,7 +2,7 @@
 
 複数の入力言語で型検査後の処理を共有する。現在の検査対象は、0〜4 個の `i32` を受け取り `i32` を返す純粋関数である。NEPL の前置式 `add mul x 3 1` と逆ポーランド記法の `x 3 * 1 +` はどちらも `3x + 1` を表す。入力 8 に対する期待値は 25 である。
 
-[作業進捗](implementation_progress.md)の I01〜I08 は共通処理、J01〜J06 は[差分検査と実行準備](live_execution.md)、K01〜K06 は出力先別の AOT と JIT、E08 は言語間の照合を扱う。設計は[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[ソフトウェアの設計指針](https://zenn.dev/bem130/articles/1b352797de94e7)に従う。
+[作業進捗](implementation_progress.md)の I01〜I08 は共通処理、J01〜J06 は[差分検査と実行準備](live_execution.md)、K01〜K06 は出力先別の AOT と JIT、L01〜L12 は[高階関数を含む NEPL の言語機能](compiler_language_coverage.md)、E08 は言語間の照合を扱う。設計は[実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[ソフトウェアの設計指針](https://zenn.dev/bem130/articles/1b352797de94e7)に従う。
 
 ## ディレクトリ構成
 
