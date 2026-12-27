@@ -769,16 +769,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     // へは入れない。通常の CLI / test compile と、session-backed bundled stdlib compile
     // で必要な cache invalidation 境界が異なるためである。
     crate::log::set_verbose(options.verbose);
-    let target = resolve_target(&module, options)?;
-    if matches!(target, CompileTarget::Llvm) {
-        let mut diags = Vec::new();
-        diags.push(Diagnostic::error_with_code(
-            DiagnosticCode::Backend(BackendDiagnosticCode::TargetRequiresCli),
-            "llvm target is CLI-only and is not handled by the wasm backend; use nepl-cli LLVM pipeline",
-            Span::dummy(),
-        ));
-        return Err(CoreError::from_diagnostics(diags));
-    }
+    let target = resolve_wasm_target(&module, options)?;
     let profile = options
         .profile
         .unwrap_or(BuildProfile::default_source_profile());
@@ -797,6 +788,68 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
         stage_recorder,
         None,
     )?;
+    emit_checked_wasm(
+        prepared,
+        &module,
+        source_map,
+        target,
+        profile,
+        artifact_options,
+        public_interface_artifacts,
+        resource_summary_proof_stdlib_content_hash,
+        stage_recorder,
+    )
+}
+
+/// エディタ用の型情報を収集した後、同じ検査結果から実行用の Wasm を生成する。
+/// 診断専用の検査と同じ時点で HIR を参照し、所有権とコード生成の検査もすべて行う。
+pub fn compile_module_with_typed_hir(
+    module: &ast::Module,
+    source_map: &SourceMap,
+    mut inspect: impl FnMut(&crate::hir::HirModule, &crate::types::TypeCtx),
+) -> Result<(Vec<Diagnostic>, CompilationArtifact), CoreError> {
+    let target = resolve_wasm_target(module, CompileOptions::default())?;
+    let profile = BuildProfile::Debug;
+    let mut stages = CompileStageRecorder::disabled();
+    let interfaces = PublicInterfaceArtifactInputs::new(None, None, &[]);
+    let prepared = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
+        module,
+        target,
+        profile,
+        false,
+        Some(source_map),
+        interfaces,
+        None,
+        ResourceSummaryProofArtifactCacheOptions::none(),
+        &mut stages,
+        Some(&mut inspect),
+    )?;
+    let diagnostics = prepared.diagnostics.clone();
+    let artifact = emit_checked_wasm(
+        prepared,
+        module,
+        Some(source_map),
+        target,
+        profile,
+        CompilationArtifactOptions { include_wat_comments: false },
+        interfaces,
+        None,
+        &mut stages,
+    )?;
+    Ok((diagnostics, artifact))
+}
+
+fn emit_checked_wasm(
+    prepared: PreparedProgram,
+    module: &ast::Module,
+    source_map: Option<&SourceMap>,
+    target: CompileTarget,
+    profile: BuildProfile,
+    artifact_options: CompilationArtifactOptions,
+    public_interface_artifacts: PublicInterfaceArtifactInputs<'_>,
+    resource_summary_proof_stdlib_content_hash: Option<u64>,
+    stage_recorder: &mut CompileStageRecorder<'_>,
+) -> Result<CompilationArtifact, CoreError> {
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
@@ -817,7 +870,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     emit_wasm(
         &prepared.types,
         &prepared.hir_module,
-        &module,
+        module,
         source_map,
         target,
         profile,
@@ -6087,6 +6140,23 @@ fn collect_expr_locals(
         | crate::hir::HirExprKind::Unit
         | crate::hir::HirExprKind::Drop { .. } => {}
     }
+}
+
+fn resolve_wasm_target(
+    module: &ast::Module,
+    options: CompileOptions,
+) -> Result<CompileTarget, CoreError> {
+    let target = resolve_target(module, options)?;
+    if matches!(target, CompileTarget::Llvm) {
+        let mut diags = Vec::new();
+        diags.push(Diagnostic::error_with_code(
+            DiagnosticCode::Backend(BackendDiagnosticCode::TargetRequiresCli),
+            "llvm target is CLI-only and is not handled by the wasm backend; use nepl-cli LLVM pipeline",
+            Span::dummy(),
+        ));
+        return Err(CoreError::from_diagnostics(diags));
+    }
+    Ok(target)
 }
 
 fn resolve_target(

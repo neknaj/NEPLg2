@@ -20,8 +20,14 @@ type StructuralRequest = {
 type IncomingRequest = AnalysisRequest | StructuralRequest;
 
 let compilerInitPromise: Promise<any> | null = null;
+let compilerAssets: CompilerAssetUrls | null = null;
+let session: any = null;
 
 async function loadCompilerBindings(assets: CompilerAssetUrls): Promise<any> {
+    if (compilerAssets?.moduleUrl !== assets.moduleUrl || compilerAssets.wasmUrl !== assets.wasmUrl) {
+        resetCompilerInitializationState();
+        compilerAssets = assets;
+    }
     if (!compilerInitPromise) {
         compilerInitPromise = (async () => {
             const compilerModule = await import(/* @vite-ignore */ assets.moduleUrl);
@@ -38,11 +44,18 @@ async function loadCompilerBindings(assets: CompilerAssetUrls): Promise<any> {
 }
 
 function resetCompilerInitializationState() {
+    session?.free();
+    session = null;
+    compilerAssets = null;
     compilerInitPromise = null;
 }
 
 function analyzeSemantics(compilerModule: any, request: AnalysisRequest): any {
     if (request.vfsSnapshot && request.path && typeof compilerModule.analyze_semantics_with_vfs === 'function') {
+        if (typeof compilerModule.CompilerSession?.prototype?.analyze_and_prepare_with_vfs === 'function') {
+            session ??= new compilerModule.CompilerSession();
+            return session.analyze_and_prepare_with_vfs(request.path, request.text, request.vfsSnapshot);
+        }
         return compilerModule.analyze_semantics_with_vfs(request.path, request.text, request.vfsSnapshot);
     }
     if (typeof compilerModule.analyze_semantics !== 'function') {
@@ -82,6 +95,20 @@ async function handleAnalyze(request: AnalysisRequest) {
         });
     }
 
+    // 検査済みのバイト列を実行可能なモジュールに変換する。利用者のコードは起動しない。
+    const wasm = semantics?.prepared_wasm;
+    let prepared;
+    if (wasm instanceof Uint8Array) {
+        delete semantics.prepared_wasm;
+        if (semantics.ok) {
+            try {
+                prepared = { wasm, module: await WebAssembly.compile(wasm) };
+            } catch {
+                // ブラウザで事前コンパイルできない場合は、通常の実行経路で診断する。
+            }
+        }
+    }
+
     const payloadBase = buildEditorUpdatePayloadFromAnalysis(request.text, {
         path: request.path,
         sourcePath: request.path,
@@ -99,6 +126,7 @@ async function handleAnalyze(request: AnalysisRequest) {
     self.postMessage({
         type: 'analysis-result',
         requestId: request.requestId,
+        prepared,
         lex,
         parse,
         resolve,

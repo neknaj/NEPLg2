@@ -324,6 +324,9 @@ class NEPLg2LanguageProvider {
             this.analysisWorkerRequests.set(requestId, { resolve, reject });
         });
         worker.postMessage(request);
+        if (this.vfs && message.type === 'analyze') {
+            this.options.trackPreparation?.(this.vfs, request, promise);
+        }
         return { requestId, promise };
     }
 

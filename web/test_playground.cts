@@ -50,7 +50,11 @@ declare global {
     interface Window {
         playgroundScreen: Terminal;
         panelManager: {
-            getFocusedTerminalRuntime(): { terminal: { screen: Terminal } };
+            openFileInFocusedEditor(path: string): void;
+            getFocusedTerminalRuntime(): { terminal: { screen: Terminal; shell: {
+                cmdNeplg2(args: string[]): Promise<unknown>;
+                vfs: { writeFile(path: string, text: string): void };
+            } } };
             getFirstEditorRuntime(): { editor: {
                 setLanguage(id: string): void;
                 replaceDocument(doc: { path: string; text: string; editable: boolean }): void;
@@ -167,6 +171,55 @@ async function checkCommandExit(page: Page) {
     assert.deepEqual(results.slice(0, 2), [{ type: "exit", code: 0 }, { type: "exit", code: 7 }]);
     assert.equal(results[2].type, "error");
     assert.equal(results[2].phase, "runtime");
+}
+
+async function checkPreparedRun(page: Page) {
+    await page.setViewportSize({ width: 1340, height: 900 });
+    const path = "/work/ready.nepl";
+    const text = (n: number) => `#entry main\n#target std\n#no_prelude\nfn main %fn void i32 \\void: ${n}\n`;
+    await page.evaluate(({ path, previous, source }) => {
+        const manager = window.panelManager;
+        const { shell } = manager.getFocusedTerminalRuntime().terminal;
+        const events: string[] = [];
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message: any, ...extra: any[]) {
+            if (message.type === "analyze" && message.text === source) {
+                const listener = ({ data }: MessageEvent) => {
+                    if (data.requestId !== message.requestId) return;
+                    this.removeEventListener("message", listener);
+                    events.push(data.prepared?.module instanceof WebAssembly.Module ? "ready" : "failed");
+                };
+                this.addEventListener("message", listener);
+            }
+            if (message.type === "execute-neplg2") events.push("compile");
+            if (message.type === "run-wasm") events.push(message.bin instanceof WebAssembly.Module ? "module" : "bytes");
+            return Reflect.apply(post, this, [message, ...extra]);
+        };
+        Reflect.set(window, "preparationEvents", events);
+        Reflect.set(window, "restoreWorkerPost", () => { Worker.prototype.postMessage = post; });
+        shell.vfs.writeFile(path, previous);
+        manager.openFileInFocusedEditor(path);
+        manager.getFirstEditorRuntime().editor.replaceDocument({ path, text: source, editable: true });
+    }, { path, previous: text(5), source: text(17) });
+    try {
+        await page.waitForFunction(() => Reflect.get(window, "preparationEvents").length > 0);
+        const events = () => page.evaluate(() => Reflect.get(window, "preparationEvents"));
+        assert.deepEqual(await events(), ["ready"]);
+        await page.locator("#run-button").click();
+        await page.locator(".terminal-content .xterm-rows").getByText("Program exited with code 17", { exact: false }).first().waitFor();
+        assert.deepEqual(await events(), ["ready", "module"]);
+        const results = await page.evaluate(async ({ path, changed }) => {
+            const { shell } = window.panelManager.getFocusedTerminalRuntime().terminal;
+            const again = await shell.cmdNeplg2(["run", "-i", path]);
+            shell.vfs.writeFile(path, changed);
+            const newResult = await shell.cmdNeplg2(["run", "-i", path]);
+            return [again, newResult];
+        }, { path, changed: text(23) });
+        assert.deepEqual(results, ["Program exited with code 17", "Program exited with code 23"]);
+        assert.deepEqual(await events(), ["ready", "module", "module", "compile", "bytes"]);
+    } finally {
+        await page.evaluate(() => Reflect.get(window, "restoreWorkerPost")());
+    }
 }
 
 async function checkRepl(page: Page) {
@@ -401,6 +454,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("WASI stdin handles interactive lines, paste and EOF", () => checkRepl(page));
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
+    await t.test("Run reuses a prepared unsaved edit and rejects stale code", () => checkPreparedRun(page));
     await t.test("overload diagnostics include the failing argument, declaration and help", () => checkOverloadDiagnostic(page));
     assert.deepEqual(errors, []);
 });

@@ -1,6 +1,7 @@
 import type { PlaygroundTerminal } from './terminal.js';
 import { resolveCompilerAssets, type CompilerAssetUrls } from '../runtime/compiler-assets.js';
 import { VFS } from '../runtime/vfs.js';
+import { preparedRun, type PreparedRun } from '../runtime/prepared-run.js';
 import { TerminalInput } from './stdin.js';
 import { GuiWebStdoutProtocolParser, type GuiWebStdoutProtocolEvent } from '../gui-preview/stdout-protocol.js';
 import { closeGuiWebRuntimeHostFrameWindow, presentGuiWebRuntimeFrame, presentGuiWebRuntimeVideoMemory } from '../gui-preview/runtime-bridge.js';
@@ -77,7 +78,7 @@ type WorkerMessage =
 
 type RunWasmWorkerRequest = {
     type: 'run-wasm';
-    bin: Uint8Array;
+    bin: Uint8Array | WebAssembly.Module;
     args: string[];
     env: Record<string, string>;
     vfsData: Record<string, string | Uint8Array>;
@@ -353,14 +354,31 @@ export class Shell {
             sab: this.ensureStdinBuffer(),
         };
 
+        let prepared: PreparedRun | null = null;
         try {
-            await this.runWorkerProcess(request, {
-                keepWorkerAlive: true,
-                onCompileResult: (outputs) => {
-                    this.persistCompileOutputs(outBase, outputs);
-                    this.terminal.print('Compilation finished.');
-                },
-            });
+            const pending = wantsRun ? preparedRun(this.vfs, request) : null;
+            if (pending) {
+                const cancelled = new Promise<never>((_, reject) => {
+                    this.cancelProcess = () => reject(new Interrupted());
+                });
+                try {
+                    prepared = await Promise.race([pending, cancelled]);
+                } finally {
+                    this.cancelProcess = null;
+                }
+            }
+            if (prepared) {
+                this.persistCompileOutputs(outBase, { wasm: prepared.wasm.slice() });
+                this.terminal.print('Using the checked program from the editor.');
+            } else {
+                await this.runWorkerProcess(request, {
+                    keepWorkerAlive: true,
+                    onCompileResult: (outputs) => {
+                        this.persistCompileOutputs(outBase, outputs);
+                        this.terminal.print('Compilation finished.');
+                    },
+                });
+            }
             if (!wantsRun) {
                 return 'Build complete.';
             }
@@ -382,7 +400,7 @@ export class Shell {
         try {
             return await this.runWorkerProcess({
                 type: 'run-wasm',
-                bin: wasmOutput,
+                bin: prepared?.module ?? wasmOutput,
                 args: [wasmOutFile],
                 env: Object.fromEntries(this.env),
                 vfsData: this.vfs.serialize(),

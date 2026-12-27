@@ -1,4 +1,5 @@
 import { VFS } from './runtime/vfs.js';
+import { trackPreparation } from './runtime/prepared-run.js';
 import { readCompilerAssetsFromDocument } from './runtime/compiler-assets.js';
 import {
     mountBundledGuiFontResources,
@@ -106,7 +107,7 @@ function startApp() {
         guiDebug: document.getElementById('gui-debug') as HTMLElement,
         popup,
         vfs,
-        createNeplProvider: () => new NEPLg2LanguageProvider({ vfs }),
+        createNeplProvider: () => new NEPLg2LanguageProvider({ vfs, trackPreparation }),
         getCompilerMode: () => compilerMode,
         beforeWasmExecution: guiFontResourceExecutionPreflight,
         cursorSpan,

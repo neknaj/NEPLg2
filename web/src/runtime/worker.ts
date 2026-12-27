@@ -129,7 +129,7 @@ type WorkerMessage =
 
 type RunWasmRequest = {
     type: 'run-wasm';
-    bin: Uint8Array;
+    bin: Uint8Array | WebAssembly.Module;
     args: string[];
     env: Record<string, string>;
     vfsData: Record<string, string | Uint8Array>;
@@ -1346,7 +1346,7 @@ function cloneCompileOutputs(outputs: any): Record<string, string | Uint8Array> 
 }
 
 async function runWasmBinary(
-    bin: Uint8Array,
+    bin: Uint8Array | WebAssembly.Module,
     args: string[],
     env: Record<string, string>,
     vfsData: Record<string, string | Uint8Array>,
@@ -1354,7 +1354,9 @@ async function runWasmBinary(
     guiSab: SharedArrayBuffer | null,
 ) {
     const wasi = new WorkerWASI(args, buildEnvMap(env), buildVfs(vfsData), sab, guiSab);
-    const instanceResult: any = await WebAssembly.instantiate(bin, wasi.imports);
+    const instanceResult: any = bin instanceof WebAssembly.Module
+        ? new WebAssembly.Instance(bin, wasi.imports)
+        : await WebAssembly.instantiate(bin, wasi.imports);
     const instance = instanceResult instanceof WebAssembly.Instance
         ? instanceResult
         : instanceResult.instance;

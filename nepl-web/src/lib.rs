@@ -2075,6 +2075,24 @@ fn loader_diagnostics(error: LoaderError) -> Vec<Diagnostic> {
     }
 }
 
+/// ファイル監視の対象を求める。import の可視性や別名はローダと同じ規則で分離する。
+/// 未保存の依存先や未作成のファイルも扱えるよう、解決前の指定を返す。
+#[wasm_bindgen]
+pub fn source_imports(source: &str) -> js_sys::Array {
+    let paths = js_sys::Array::new();
+    for token in lex(FileId(0), source).tokens {
+        let path = match token.kind {
+            TokenKind::DirPrelude(path) | TokenKind::DirInclude(path) => path,
+            TokenKind::DirImport(text) => nepl_core::parser::parse_import_directive_parts(&text).0,
+            _ => continue,
+        };
+        if !path.is_empty() {
+            paths.push(&JsValue::from_str(&path));
+        }
+    }
+    paths
+}
+
 /// 入力ソースを字句解析し、token 列と診断を JSON で返します。
 ///
 /// VSCode 拡張や LSP 実装で、構文解析前の結果を可視化するための API です。
@@ -2352,39 +2370,43 @@ fn check_semantics(
     target: CompileTarget,
     source_map: Option<&SourceMap>,
     diagnostics: &mut Vec<Diagnostic>,
+    prepare: Option<&js_sys::Object>,
 ) -> Option<(Vec<SemanticExprTrace>, js_sys::Array)> {
     let mut analyzed = None;
-    let checked = check_module_with_typed_hir(
-        module,
-        target,
-        BuildProfile::Debug,
-        source_map,
-        |hir_module, types| {
-            let mut exprs = Vec::new();
-            let functions = js_sys::Array::new();
-            for f in &hir_module.functions {
-                let object = js_sys::Object::new();
-                let _ = Reflect::set(&object, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
-                let _ = Reflect::set(
-                    &object,
-                    &JsValue::from_str("span"),
-                    &span_to_js_with_map(source, f.span, source_map),
-                );
-                let _ = Reflect::set(
-                    &object,
-                    &JsValue::from_str("signature"),
-                    &JsValue::from_str(&types.type_to_string(f.func_ty)),
-                );
-                functions.push(&object);
-                if let nepl_core::hir::HirBody::Block(block) = &f.body {
-                    for line in &block.lines {
-                        collect_semantic_expr_from_line(line, &f.name, types, &mut exprs);
-                    }
+    let inspect = |hir_module: &nepl_core::hir::HirModule, types: &nepl_core::types::TypeCtx| {
+        let mut exprs = Vec::new();
+        let functions = js_sys::Array::new();
+        for f in &hir_module.functions {
+            let object = js_sys::Object::new();
+            let _ = Reflect::set(&object, &JsValue::from_str("name"), &JsValue::from_str(&f.name));
+            let _ = Reflect::set(
+                &object,
+                &JsValue::from_str("span"),
+                &span_to_js_with_map(source, f.span, source_map),
+            );
+            let _ = Reflect::set(
+                &object,
+                &JsValue::from_str("signature"),
+                &JsValue::from_str(&types.type_to_string(f.func_ty)),
+            );
+            functions.push(&object);
+            if let nepl_core::hir::HirBody::Block(block) = &f.body {
+                for line in &block.lines {
+                    collect_semantic_expr_from_line(line, &f.name, types, &mut exprs);
                 }
             }
-            analyzed = Some((exprs, functions));
-        },
-    );
+        }
+        analyzed = Some((exprs, functions));
+    };
+    let checked = if let (Some(out), Some(map)) = (prepare, source_map) {
+        nepl_core::compiler::compile_module_with_typed_hir(module, map, inspect).map(|(ds, artifact)| {
+            let bytes = Uint8Array::from(artifact.wasm.as_slice());
+            let _ = Reflect::set(out, &JsValue::from_str("prepared_wasm"), &bytes);
+            ds
+        })
+    } else {
+        check_module_with_typed_hir(module, target, BuildProfile::Debug, source_map, inspect)
+    };
     match checked {
         Ok(ds) | Err(CoreError::Diagnostics(ds)) => diagnostics.extend(ds),
         Err(error) => diagnostics.extend(loader_diagnostics(LoaderError::Core(error))),
@@ -2445,7 +2467,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
             .any(|d| matches!(d.severity, Severity::Error));
         all_diags.append(&mut target_diags);
 
-        let analyzed = check_semantics(source, module, target, None, &mut all_diags);
+        let analyzed = check_semantics(source, module, target, None, &mut all_diags, None);
         has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
         let diagnostics = diagnostics_to_js(source, &all_diags);
         let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
@@ -2528,21 +2550,34 @@ pub fn analyze_semantics(source: &str) -> JsValue {
 pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) -> JsValue {
     let stdlib_root = PathBuf::from("/stdlib");
     let bundled_sources = stdlib_sources(&stdlib_root);
+    analyze_vfs(entry_path, source, vfs, &stdlib_root, &bundled_sources, None)
+}
+
+fn analyze_vfs(
+    entry_path: &str,
+    source: &str,
+    vfs: JsValue,
+    stdlib_root: &PathBuf,
+    bundled_sources: &BTreeMap<PathBuf, &'static str>,
+    mut session: Option<&mut LoaderSessionCache>,
+) -> JsValue {
     let mut overlay_sources = BTreeMap::new();
     merge_vfs_sources(&mut overlay_sources, Some(vfs));
 
-    let mut loader = Loader::new(stdlib_root);
+    let mut loader = Loader::new(stdlib_root.clone());
     let mut provider = |path: &PathBuf| {
-        lookup_web_source(&bundled_sources, &overlay_sources, path)
+        lookup_web_source(bundled_sources, &overlay_sources, path)
             .ok_or_else(|| nepl_core::loader::LoaderError::Io(format!("missing source: {}", path.display())))
     };
 
-    let loaded = loader.load_inline_with_provider(
-        PathBuf::from(entry_path),
-        source.to_string(),
-        &mut provider,
-    );
-
+    let entry = PathBuf::from(entry_path);
+    let overrides = overlay_sources.keys().any(|path| path.starts_with(stdlib_root));
+    let loaded = match session.as_deref_mut() {
+        Some(cache) if !overrides => loader.load_inline_with_provider_and_cache(
+            entry, source.to_string(), &mut provider, cache,
+        ),
+        _ => loader.load_inline_with_provider(entry, source.to_string(), &mut provider),
+    };
     let out = js_sys::Object::new();
     let _ = Reflect::set(
         &out,
@@ -2621,7 +2656,12 @@ pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) 
         .any(|d| matches!(d.severity, Severity::Error));
     all_diags.append(&mut target_diags);
 
-    let analyzed = check_semantics(source, &module, target, Some(&source_map), &mut all_diags);
+    // 実行対象が明示された文書だけを準備する。ライブラリの編集中は診断と補完を返す。
+    let prepare = session.is_some() && !has_error && !matches!(target, CompileTarget::Llvm)
+        && module.directives.iter().any(|d| matches!(d, Directive::Entry { .. }));
+    let analyzed = check_semantics(
+        source, &module, target, Some(&source_map), &mut all_diags, prepare.then_some(&out),
+    );
     has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
     let diagnostics = diagnostics_to_js_with_map(source, Some(&source_map), &all_diags);
     let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
@@ -5223,6 +5263,23 @@ impl CompilerSession {
         }
         let after = self.nepl_meta_artifact_store.borrow().len();
         Ok(after.saturating_sub(before))
+    }
+
+    /// 未保存の入力を含む文書を解析し、実行可能な場合に限り同じ入力の Wasm を返す。
+    pub fn analyze_and_prepare_with_vfs(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+    ) -> JsValue {
+        analyze_vfs(
+            entry_path,
+            source,
+            vfs,
+            &self.stdlib_root,
+            &self.bundled_sources,
+            Some(&mut self.loader_cache.borrow_mut()),
+        )
     }
 
     pub fn compile_source_with_vfs_and_profile(
