@@ -20,7 +20,7 @@ ret: 0
 
 fn invalid %impure fn IrOp impure fn IrSpan IrError \op\span:
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input (IrSpan 1 0 1))
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) (IrSpan 1 0 1))
     let code unwrap_ok v::push code (IrInstruction op span)
     unwrap_err ir::verify code
 
@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
         IrErrorKind::MissingReturn: assert_eq 0 missing.index
         _: test_fail "empty"
     let span IrSpan 7 2 6
-    let end invalid IrOp::Input span
+    let end invalid (IrOp::Input 0) span
     match end.kind:
         IrErrorKind::MissingReturn:
             assert_eq 2 end.index
@@ -58,7 +58,7 @@ fn main %impure fn void i32 \void:
     let zero IrValueId 0
     let ret IrOp::Return zero
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction ret span)
     let code unwrap_ok v::push code (IrInstruction ret span)
     let early unwrap_err ir::verify code
@@ -77,7 +77,7 @@ fn main %impure fn void i32 \void:
         _: test_fail "condition"
     let compare IrOp::Binary (IrBinary IrBinaryOp::Eq zero zero)
     let values %Vec IrInstruction unwrap_ok v::new
-    let values unwrap_ok v::push values (IrInstruction IrOp::Input span)
+    let values unwrap_ok v::push values (IrInstruction (IrOp::Input 0) span)
     let values unwrap_ok v::push values (IrInstruction compare span)
     let values unwrap_ok v::push values (IrInstruction (IrOp::Return (IrValueId 1)) span)
     let result unwrap_err ir::verify values
@@ -107,7 +107,7 @@ diag_code: type.owner_aggregate.constructor_restricted
 
 fn main %impure fn void i32 \void:
     let code %Vec IrInstruction unwrap_ok v::new
-    let unchecked IrFunction code
+    let unchecked IrFunction code 1
     ir::free unchecked
     0
 ```

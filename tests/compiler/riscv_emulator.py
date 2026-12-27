@@ -9,7 +9,8 @@ from unicorn import (
     Uc, UcError,
 )
 from unicorn.riscv_const import (
-    UC_RISCV_REG_A0, UC_RISCV_REG_GP, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP,
+    UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3,
+    UC_RISCV_REG_GP, UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP,
     UC_RISCV_REG_S0, UC_RISCV_REG_S1, UC_RISCV_REG_S2, UC_RISCV_REG_S3, UC_RISCV_REG_S4,
     UC_RISCV_REG_S5, UC_RISCV_REG_S6, UC_RISCV_REG_S7, UC_RISCV_REG_S8, UC_RISCV_REG_S9,
     UC_RISCV_REG_S10, UC_RISCV_REG_S11, UC_RISCV_REG_T0, UC_RISCV_REG_T1, UC_RISCV_REG_T2,
@@ -46,7 +47,11 @@ def execute(width, code, entry, top, frame, argument, result, trap):
         cpu.mem_map(top - reserved, reserved, UC_PROT_READ | UC_PROT_WRITE)
     cpu.reg_write(UC_RISCV_REG_SP, top)
     cpu.reg_write(UC_RISCV_REG_RA, stop)
-    cpu.reg_write(UC_RISCV_REG_A0, argument & mask)
+    arguments = (argument,) if isinstance(argument, int) else argument
+    require(len(arguments) <= 4, "引数が 4 個を超えた")
+    registers = (UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3)
+    for reg, value in zip(registers, arguments):
+        cpu.reg_write(reg, value & mask)
     for i, reg in enumerate((*SCRATCH, *SAVED)):
         cpu.reg_write(reg, (0x87654321A500F001 + 0x1021 * i) & mask)
     initial = {reg: cpu.reg_read(reg) for reg in SAVED}

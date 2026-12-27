@@ -40,9 +40,12 @@ def execute(code, entry, frame, argument, result, trap):
     cpu.mem_map(TOP - PAGE, PAGE, UC_PROT_READ | UC_PROT_WRITE)
     cpu.reg_write(UC_ARM_REG_SP, TOP)
     cpu.reg_write(UC_ARM_REG_LR, stop | 1)
-    cpu.reg_write(UC_ARM_REG_R0, argument & 0xFFFFFFFF)
     for i, reg in enumerate((UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, *SAVED)):
         cpu.reg_write(reg, 0xA500F001 + 0x1021 * i)
+    arguments = (argument,) if isinstance(argument, int) else argument
+    require(len(arguments) <= 4, "引数が 4 個を超えた")
+    for reg, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), arguments):
+        cpu.reg_write(reg, value & 0xFFFFFFFF)
     initial = {reg: cpu.reg_read(reg) for reg in SAVED}
 
     bottom = TOP - frame

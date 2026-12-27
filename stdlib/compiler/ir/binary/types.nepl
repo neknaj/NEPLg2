@@ -38,7 +38,7 @@ impl Copy for CacheTag:
         self
 
 //: ### [契約/けいやく]
-//: `Truncated` は[先頭/せんとう]から[読/よ]めたバイト[数/すう]、`UnsupportedVersion` と `InvalidCount` はヘッダの[値/あたい]を[持/も]つ。
+//: `Truncated` は[先頭/せんとう]から[読/よ]めたバイト[数/すう]、`UnsupportedVersion`、`InvalidCount`、`InvalidArity` はヘッダの[値/あたい]を[持/も]つ。
 //: `LengthMismatch` は[記録/きろく]した[長/なが]さと[実際/じっさい]の[長/なが]さの[不一致/ふいっち]を[示/しめ]す。
 //: `Verification` は[検証器/けんしょうき]の[診断/しんだん]を[保/たも]ち、`Buffer` は[領域/りょういき]の[操作/そうさ]に[失敗/しっぱい]した[原因/げんいん]を[持/も]つ。
 //: `MissingInstruction` は[保存時/ほぞんじ]に[取得/しゅとく]できなかった[命令/めいれい]の[添字/そえじ]を[持/も]つ。
@@ -46,6 +46,7 @@ pub enum CacheError:
     InvalidMagic
     UnsupportedVersion %i32
     InvalidCount %i32
+    InvalidArity %i32
     Truncated %i32
     LengthMismatch
     InvalidTag %CacheTag

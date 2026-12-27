@@ -22,7 +22,7 @@
 //: ヘッダと[検査値/けんさち]の[領域/りょういき]を[含/ふく]め、i32 で[表/あらわ]せる[長/なが]さかどうかを[加算前/かさんまえ]に[調/しら]べる。
 fn measure %fn &IrFunction Result i32 CacheError \function:
     let count ir::len function
-    let mut size 16
+    let mut size if eq (ir::arity function) 1 16 20
     let mut i 0
     let mut error %Option CacheError none
     while and (lt i count) (is_none error):
@@ -90,7 +90,7 @@ fn record %fn Result Writer CacheError fn IrInstruction Result Writer CacheError
         |> word span.start
         |> word span.end
     match instruction.op:
-        IrOp::Input: start
+        IrOp::Input _: start
         IrOp::Const value: start |> word value
         IrOp::Binary binary: start |> word binary.left.index |> word binary.right.index
         IrOp::Select choice: start |> word choice.condition.index |> word choice.when_true.index |> word choice.when_false.index
@@ -124,7 +124,11 @@ fn finish %fn Result Writer CacheError fn i32 Result ByteBuf CacheError \out\siz
 fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \function\buffer\size:
     let count ir::len function
     let initial %Result Writer CacheError Result::Ok Writer buffer (fnv::finalize fnv::new)
-    let mut out initial |> word wire::marker |> word count |> word (sub size 16)
+    let parameters ir::arity function
+    let header initial |> word (wire::marker_for (IrSignature parameters)) |> word count
+    let mut out if eq parameters 1:
+        then: header |> word (sub size 16)
+        else: header |> word (sub size 20) |> word parameters
     let mut i 0
     while and (lt i count) (active &out):
         do:

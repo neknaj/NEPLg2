@@ -18,7 +18,7 @@ const commonImports = String.raw`#entry main
 #import "core/result" as *
 `;
 
-const input = "IrOp::Input";
+const input = "(IrOp::Input 0)";
 const constant = "IrOp::Const literal";
 const binary = (name: string, a: number, b: number) =>
     `IrOp::Binary (IrBinary IrBinaryOp::${name} (IrValueId ${a}) (IrValueId ${b}))`;
@@ -79,7 +79,7 @@ fn large %impure fn i32 impure fn i32 impure fn bool IrFunction \literal\count\w
             let arg IrValueId count
             let pair IrBinary IrBinaryOp::LtS arg (IrValueId 0)
             let choice IrChoice (IrValueId (add count 1)) arg last
-            set code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+            set code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
             set code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
             set code unwrap_ok v::push code (IrInstruction (IrOp::Select choice) at)
             set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId (add count 2))) at)
@@ -89,7 +89,7 @@ fn large %impure fn i32 impure fn i32 impure fn bool IrFunction \literal\count\w
 
 fn chain %impure fn i32 impure fn i32 IrFunction \literal\count:
     let mut code %Vec IrInstruction unwrap_ok v::with_capacity (add count 1)
-    set code unwrap_ok v::push code (IrInstruction IrOp::Input (IrSpan 2 0 1))
+    set code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) (IrSpan 2 0 1))
     set code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) (IrSpan 2 1 2))
     let mut i 2
     while lt i count:
@@ -120,6 +120,8 @@ fn reference %impure fn &IrFunction impure fn i32 impure fn ByteBuf i32 \functio
             match failure.kind:
                 IrRuntimeErrorKind::DivisionByZero: stopped_zero failure.index
                 IrRuntimeErrorKind::Overflow: stopped_overflow failure.index
+                IrRuntimeErrorKind::ArgumentCount _:
+                    #intrinsic "unreachable" <> ()
                 IrRuntimeErrorKind::Storage:
                     #intrinsic "unreachable" <> ()
 `;

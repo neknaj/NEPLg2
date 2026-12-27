@@ -34,7 +34,7 @@ fn invalid %fn &IrFunction fn i32 bool \function\alignment:
 fn main %impure fn void i32 \void:
     let code %Vec IrInstruction unwrap_ok v::new
     let at IrSpan 1 0 3
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 1) at)
     let pair IrBinary IrBinaryOp::Eq (IrValueId 0) (IrValueId 1)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
@@ -77,7 +77,7 @@ ret: 1
 fn main %impure fn void i32 \void:
     let span IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
     let function unwrap_ok ir::verify code
     let layout unwrap_ok plan &function 16

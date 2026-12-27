@@ -20,15 +20,25 @@
 
 #import "compiler/ir/model" as *
 #import "core/option" as *
+#import "core/math/i32/arith" as *
 
 //: 4 バイトを[下位/かい]から `N`、`I`、`R`、[版番号/はんばんごう] 1 の[順/じゅん]に[並/なら]べる。
 pub fn marker %fn void i32 \void:
     0x0152494E
 
+//: 0 [個/こ]または 2〜4 [個/こ]の[引数/ひきすう]を[宣言/せんげん]する[場合/ばあい]、[第/だい] 2 [版/はん]のヘッダに[個数/こすう]を[加/くわ]える。
+pub fn marker_for %fn IrSignature i32 \signature:
+    match signature.arity:
+        1: marker
+        _: 0x0252494E
+
 //: [命令/めいれい]の[種類/しゅるい]と[二項演算/にこうえんざん]の[種類/しゅるい]から 1 バイトのタグを[求/もと]める。
 pub fn tag %fn IrOp i32 \op:
     match op:
-        IrOp::Input: 0
+        IrOp::Input index:
+            match index:
+                0: 0
+                _: add 10 index
         IrOp::Const _: 1
         IrOp::Binary binary:
             match binary.kind:
@@ -57,4 +67,7 @@ pub fn width %fn i32 Option i32 \value:
         8: some 21
         9: some 25
         10: some 17
+        11: some 13
+        12: some 13
+        13: some 13
         _: none

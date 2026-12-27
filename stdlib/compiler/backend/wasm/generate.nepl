@@ -51,34 +51,35 @@ fn opcode %fn IrBinaryOp i32 \kind:
         IrBinaryOp::Eq: 0x46
         IrBinaryOp::LtS: 0x48
 
-//: [添字/そえじ] 0 は[引数/ひきすう]に[使/つか]う。[命令/めいれい] i の[値/あたい]は local.get (i + 1) で[読/よ]む。
-fn local %fn Output fn IrValueId Output \out\id:
+//: [先頭/せんとう]の n [個/こ]は[引数/ひきすう]に[使/つか]う。[命令/めいれい] i の[値/あたい]は local.get (i + n) で[読/よ]む。
+fn local %fn Output fn i32 fn IrValueId Output \out\parameters\id:
     out
     |> byte 0x20
-    |> unsigned (add id.index 1)
+    |> unsigned (add id.index parameters)
 
 //: [値/あたい]を[生成/せいせい]する[命令/めいれい]の[結果/けっか]は local.set で[保存/ほぞん]する。
 //: select は[真/しん]の[値/あたい]、[偽/ぎ]の[値/あたい]、[条件/じょうけん]の[順/じゅん]でスタックに[積/つ]む。
-fn instruction %fn Output fn i32 fn IrOp Output \out\index\op:
+fn instruction %fn Output fn i32 fn i32 fn IrOp Output \out\parameters\index\op:
     let value match op:
-        IrOp::Input:
-            out |> byte 0x20 |> unsigned 0
+        IrOp::Input parameter:
+            out |> byte 0x20 |> unsigned parameter
         IrOp::Const n:
             out |> byte 0x41 |> signed n
         IrOp::Binary binary:
-            out |> local binary.left |> local binary.right |> byte (opcode binary.kind)
+            out |> local parameters binary.left |> local parameters binary.right |> byte (opcode binary.kind)
         IrOp::Select choice:
-            out |> local choice.when_true |> local choice.when_false |> local choice.condition |> byte 0x1B
+            out |> local parameters choice.when_true |> local parameters choice.when_false |> local parameters choice.condition |> byte 0x1B
         IrOp::Return id:
-            out |> local id |> byte 0x0F
+            out |> local parameters id |> byte 0x0F
     match op:
         IrOp::Return _: value
-        _: value |> byte 0x21 |> unsigned (add index 1)
+        _: value |> byte 0x21 |> unsigned (add index parameters)
 
 //: [関数/かんすう]の[本体/ほんたい]は i32 のローカル[変数/へんすう]の[宣言/せんげん]、[命令列/めいれいれつ]、end の[順/じゅん]に[並/なら]ぶ。
 //: [末尾/まつび]の Return は[値/あたい]を[定義/ていぎ]しないのでローカル[変数/へんすう]を[割/わ]り[当/あ]てない。
 fn body %fn Output fn &IrFunction Output \out\function:
     let n ir::len function
+    let parameters ir::arity function
     let mut bytes out |> byte 1 |> unsigned (sub n 1) |> byte 0x7F
     let mut i 0
     while and (lt i n) (active &bytes):
@@ -88,17 +89,23 @@ fn body %fn Output fn &IrFunction Output \out\function:
                     set bytes reject bytes i
                     set i n
                 Option::Some item:
-                    set bytes instruction bytes i item.op
+                    set bytes instruction bytes parameters i item.op
                     set i add i 1
     byte bytes 0x0B
 
 //: [先頭/せんとう] 8 バイトの[後/あと]に[型/かた]、[関数/かんすう]、[公開名/こうかいめい]、コードの[順/じゅん]でセクションを[置/お]く。
-//: [型/かた] 0 は (i32) → i32、[関数/かんすう] 0 の[公開名/こうかいめい]は `main` である。
+//: [型/かた] 0 は[宣言/せんげん]どおりの[個数/こすう]の i32 を[取/と]って i32 を[返/かえ]す。[関数/かんすう] 0 の[公開名/こうかいめい]は `main` である。
 //: コードの[長/なが]さには[関数/かんすう]の[個数/こすう]と[本体/ほんたい]の[長/なが]さを[表/あらわ]すバイトも[含/ふく]める。
-fn header %fn Output fn i32 fn i32 Output \out\size\section:
+fn header %fn Output fn i32 fn i32 fn i32 Output \out\parameters\size\section:
     let magic out |> byte 0x00 |> byte 0x61 |> byte 0x73 |> byte 0x6D
     let version magic |> byte 1 |> byte 0 |> byte 0 |> byte 0
-    let types version |> byte 1 |> byte 6 |> byte 1 |> byte 0x60 |> byte 1 |> byte 0x7F |> byte 1 |> byte 0x7F
+    let mut signature version |> byte 1 |> byte (add 5 parameters) |> byte 1 |> byte 0x60 |> byte parameters
+    let mut i 0
+    while lt i parameters:
+        do:
+            set signature byte signature 0x7F
+            set i add i 1
+    let types signature |> byte 1 |> byte 0x7F
     let functions types |> byte 3 |> byte 2 |> byte 1 |> byte 0
     let exports functions |> byte 7 |> byte 8 |> byte 1 |> byte 4
     let name exports |> byte 0x6D |> byte 0x61 |> byte 0x69 |> byte 0x6E |> byte 0 |> byte 0
@@ -106,17 +113,18 @@ fn header %fn Output fn i32 fn i32 Output \out\size\section:
 
 //: [本体/ほんたい]のバイト[数/すう]に[見出/みだ]しを[加/くわ]え、[必要/ひつよう]な[容量/ようりょう]を[一度/いちど]に[確保/かくほ]する。
 fn write %fn &IrFunction fn i32 Result ByteBuf WasmError \function\size:
+    let parameters ir::arity function
     let length %u32 cast size
     let section_size advance size (add 1 (leb::len length))
     match measured section_size:
         Result::Err error: Result::Err diagnostic error
         Result::Ok section:
-            match measured header (Output::Count size) size section:
+            match measured header (Output::Count size) parameters size section:
                 Result::Err error: Result::Err diagnostic error
                 Result::Ok total:
                     let output:
                         reserve total
-                        |> header size section
+                        |> header parameters size section
                         |> body function
                         |> finish total
                     match output:
@@ -156,7 +164,7 @@ fn write %fn &IrFunction fn i32 Result ByteBuf WasmError \function\size:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 5
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
 //:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)

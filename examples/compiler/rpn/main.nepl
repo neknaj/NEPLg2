@@ -3,6 +3,7 @@
 #no_prelude
 #import "./frontend" as rpn
 #import "./frontend" as { RpnErrorKind }
+#import "compiler/ir/model" as { IrErrorKind }
 #import "compiler/ir/verify" as ir
 #import "compiler/backend/wasm" as wasm
 #import "core/result" as *
@@ -36,7 +37,10 @@ fn explain %fn RpnErrorKind str \cause:
         RpnErrorKind::EmptyExpression: "Expected an expression, for example x 3 * 1 +.\n"
         RpnErrorKind::ExtraValues _: "The expression leaves more than one value on the stack.\n"
         RpnErrorKind::Storage _: "Could not allocate space for the expression.\n"
-        RpnErrorKind::InvalidIr _: "The operand types do not match the operation.\n"
+        RpnErrorKind::InvalidIr error:
+            match error.kind:
+                IrErrorKind::InvalidInput _: "This command takes one argument. Use x or x0 for that argument.\n"
+                _: "The operand types do not match the operation.\n"
 
 //: [診断/しんだん]は Wasm の[出力/しゅつりょく]に[混入/こんにゅう]させない。
 fn report %impure fn str i32 \message:

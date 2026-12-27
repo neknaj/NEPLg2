@@ -23,6 +23,8 @@
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/check/module/orchestrate" as *
 #import "./error" as *
+#import "compiler/ir/model" as { IrSignature }
+#import "./parameters" as params
 
 //: 関数の宣言範囲と本体の式、entry の指令、明示的な算術ライブラリの import を保持する。
 pub struct Entry:
@@ -30,6 +32,7 @@ pub struct Entry:
     expression %SelfhostSyntaxRangeItems
     directive %SelfhostModuleItem
     math %bool
+    signature %IrSignature
 
 impl Clone for Entry:
     fn clone %fn &Entry Entry \self:
@@ -164,27 +167,6 @@ fn expression %impure fn &Vec SelfhostToken impure fn SelfhostModuleItem Result 
                     selfhost_body_segment_list_free segments
                     result
 
-//: lambda の引数には 1 個の識別子を要求する。型引数と追加の仮引数を持つ宣言は対象外とする。
-fn unary %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader bool \tokens\header:
-    let named match header.lambda_header:
-        SelfhostSyntaxRange::Empty: false
-        SelfhostSyntaxRange::Range range:
-            match v::get tokens (add range.first_token 1):
-                Option::None: false
-                Option::Some parameter:
-                    match parameter.kind:
-                        TokenKind::Ident: eq range.token_count 2
-                        _: false
-    match header.type_annotation:
-        SelfhostSyntaxRange::Empty: false
-        SelfhostSyntaxRange::Range annotation:
-            match v::get tokens (sub annotation.first_token 1):
-                Option::None: false
-                Option::Some previous:
-                    match selfhost_named_declaration header:
-                        Option::None: false
-                        Option::Some name: and named (eq previous.span.start name.span.start)
-
 //: 構文木にはトップレベルの任意の式が記録されない。宣言と本体の外に未処理のトークンを残さない。
 //: セミコロンで終わる式は値を捨てるため、戻り値が必要な本体には使用できない。
 fn covered %fn SelfhostToken fn SelfhostModuleDeclarationHeader fn SelfhostSyntaxRangeItems bool \token\header\body:
@@ -229,12 +211,12 @@ fn select_entry %impure fn &Vec SelfhostToken impure fn SelfhostModuleItem impur
     match item.declaration:
         Option::None: Result::Err invalid
         Option::Some header:
-            if not unary tokens header:
-                then: Result::Err invalid
-                else:
+            match params::signature tokens header:
+                Option::None: Result::Err invalid
+                Option::Some signature:
                     match expression tokens item:
                         Result::Err e: Result::Err e
-                        Result::Ok range: checked tokens (Entry header range directive math)
+                        Result::Ok range: checked tokens (Entry header range directive math signature)
 
 //: 不足している指令はファイル末尾に、解決できない entry は指令中の関数名に診断を付ける。
 pub fn find_entry %impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostSourceSpan Result Entry NeplLowerError \tokens\ast\eof:

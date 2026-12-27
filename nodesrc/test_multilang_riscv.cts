@@ -229,7 +229,7 @@ fn attempt %fn &IrFunction i32 \function:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
     let pair IrBinary IrBinaryOp::Mul (IrValueId 0) (IrValueId 1)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)

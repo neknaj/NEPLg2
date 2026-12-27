@@ -130,7 +130,7 @@ diag_code: resource.owner.maybe_leak
 fn main %impure fn void i32 \void:
     let span IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
     let function unwrap_ok ir::verify code
     let result x::emit &function X86Target::AMD64SysV

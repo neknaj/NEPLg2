@@ -41,7 +41,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
 //:     let function unwrap_ok ir::verify code
 //:     let size arm::stack_size &function
@@ -169,7 +169,7 @@ fn choose %fn Output fn &Frame fn IrChoice Output \out\info\choice:
 //: [全/すべ]ての[参照先/さんしょうさき]を[読/よ]んだ[後/あと]でスロットを[上書/うわが]きする。
 fn instruction %fn Output fn &Frame fn i32 fn IrOp Output \out\info\slot\op:
     match op:
-        IrOp::Input: save out 0 slot
+        IrOp::Input parameter: save out (if eq parameter 0 0 (add parameter 4)) slot
         IrOp::Const value: out |> literal 1 value |> save 1 slot
         IrOp::Binary pair:
             out
@@ -180,9 +180,18 @@ fn instruction %fn Output fn &Frame fn i32 fn IrOp Output \out\info\slot\op:
         IrOp::Select choice: out |> choose info choice |> save 1 slot
         IrOp::Return id: read out info 0 id
 
+//: MOV Wd, Wm は ORR Wd, WZR, Wm の[別名/べつめい]である。[下位/かい] 32 ビットを[移/うつ]す。
+fn move %fn Output fn i32 fn i32 Output \out\dest\source:
+    word out (or 0x2A0003E0 (or (shl source 16) dest))
+
 //: SP を[下/さ]げて[命令列/めいれいれつ]を[評価/ひょうか]し、SP を[元/もと]に[戻/もど]して RET で[復帰/ふっき]する。
 fn stacked %fn Output fn &IrFunction fn Frame Output \out\function\info:
     let mut current reserve out info.bytes
+    let mut parameter 1
+    while lt parameter (ir::arity function):
+        do:
+            set current move current (add parameter 4) parameter
+            set parameter add parameter 1
     let count ir::len function
     let mut i 0
     while and (lt i count) (active &current):
@@ -193,7 +202,7 @@ fn stacked %fn Output fn &IrFunction fn Frame Output \out\function\info:
             set i add i 1
     current |> restore info.bytes |> fixed 0xD65F 0x03C0
 
-//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、W0 だけで[処理/しょり]する。
+//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、W0 へ[直接/ちょくせつ][結果/けっか]を[置/お]く。
 fn body %fn Output fn &IrFunction fn Frame Output \out\function\info:
     if gt info.bytes 0:
         then: stacked out function info
@@ -202,7 +211,9 @@ fn body %fn Output fn &IrFunction fn Frame Output \out\function\info:
                 Option::None: reject out 0
                 Option::Some first:
                     match first.op:
-                        IrOp::Input: fixed out 0xD65F 0x03C0
+                        IrOp::Input parameter:
+                            let result if eq parameter 0 out (move out 0 parameter)
+                            fixed result 0xD65F 0x03C0
                         IrOp::Const value: out |> literal 0 value |> fixed 0xD65F 0x03C0
                         _: reject out 0
 
@@ -247,7 +258,7 @@ fn generate %fn &IrFunction fn Frame Result ByteBuf Aarch64Error \function\info:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 5
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
 //:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)

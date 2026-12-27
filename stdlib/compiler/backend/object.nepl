@@ -3,7 +3,8 @@
 //: # [複数/ふくすう]の[対象/たいしょう]に[向/む]けて[再配置可能/さいはいちかのう]オブジェクトを[生成/せいせい]する
 //:
 //: ### [契約/けいやく]
-//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、i32 を[一/ひと]つ[取/と]って i32 を[返/かえ]す[外部/がいぶ]シンボルを[定義/ていぎ]する。
+//: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、i32 を 0～4 [個/こ][取/と]って i32 を[返/かえ]す[外部/がいぶ]シンボルを[定義/ていぎ]する。
+//: [引数/ひきすう]の[個数/こすう]はオブジェクトのシンボル[表/ひょう]に[含/ふく]まれない。[呼/よ]び[出/だ]し[側/がわ]の[宣言/せんげん]を[一致/いっち]させる。
 //: ELF では[各/かく] CPU の ABI、COFF では Windows x64 の[呼/よ]び[出/だ]し[規約/きやく]を[使/つか]う。
 //: [入出力/にゅうしゅつりょく]やリンクは[呼/よ]び[出/だ]し[側/がわ]の[責任/せきにん]である。
 //:
@@ -138,7 +139,7 @@ fn result %fn Result ByteBuf OutputError Result ByteBuf ObjectError \value:
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function ObjectTarget::AMD64Elf "identity"
@@ -192,7 +193,7 @@ pub fn emit %fn &IrFunction fn ObjectTarget fn str Result ByteBuf ObjectError \f
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function ArmElf::CortexM33 "identity"
@@ -245,7 +246,7 @@ pub fn emit %fn &IrFunction fn ArmElf fn str Result ByteBuf ObjectError \functio
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input at)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function RiscvTarget::RV64IM "identity"

@@ -46,7 +46,7 @@ ret: 2
 fn main %impure fn void i32 \void:
     let span IrSpan 3 11 14
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Const -1) span)
     let pair IrBinary IrBinaryOp::DivS (IrValueId 0) (IrValueId 1)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
@@ -119,7 +119,7 @@ diag_code: resource.owner.maybe_leak
 fn main %impure fn void i32 \void:
     let span IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
     let function unwrap_ok ir::verify code
     let result arm::emit &function

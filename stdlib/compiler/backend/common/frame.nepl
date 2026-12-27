@@ -54,7 +54,7 @@ fn earlier %fn IrValueId fn IrValueId IrValueId \left\right:
 //: [最/もっと]も[古/ふる]い[参照先/さんしょうさき]からの[距離/きょり]を[命令/めいれい]の[個数/こすう]で[求/もと]める。
 fn distance %fn i32 fn IrOp i32 \index\op:
     match op:
-        IrOp::Input: 0
+        IrOp::Input _: 0
         IrOp::Const _: 0
         IrOp::Binary pair:
             let first earlier pair.left pair.right
@@ -120,7 +120,7 @@ fn scan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 3
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let pair IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 0)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 1)) span)

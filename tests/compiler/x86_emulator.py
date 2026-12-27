@@ -54,11 +54,15 @@ def execute(abi, code, entry, aligned, frame, argument, result, trap):
     cpu.reg_write(reg.UC_X86_REG_EAX, 0xABCD1234)
     cpu.reg_write(reg.UC_X86_REG_ECX, 0xABCD5678)
     cpu.reg_write(reg.UC_X86_REG_EDX, 0xABCD90AB)
+    arguments = (argument,) if isinstance(argument, int) else argument
+    require(len(arguments) <= 4, "引数が 4 個を超えた")
     if narrow:
-        cpu.mem_write(aligned, struct.pack("<i", argument))
+        for index, value in enumerate(arguments):
+            cpu.mem_write(aligned + index * 4, struct.pack("<i", value))
     else:
-        source = reg.UC_X86_REG_RCX if windows else reg.UC_X86_REG_RDI
-        cpu.reg_write(source, 0xA55A123400000000 | (argument & 0xFFFFFFFF))
+        names = ("RCX", "RDX", "R8", "R9") if windows else ("RDI", "RSI", "RDX", "RCX")
+        for name, value in zip(names, arguments):
+            cpu.reg_write(getattr(reg, "UC_X86_REG_" + name), 0xA55A123400000000 | (value & 0xFFFFFFFF))
     lowest = top
     written = set()
     probes = []
@@ -80,7 +84,7 @@ def execute(abi, code, entry, aligned, frame, argument, result, trap):
             require(machine.reg_read(ip) == end - 1 and current == top, "RET 以外で戻り先を読んだ")
             return
         require(size == 4 and address % 4 == 0, f"スロットの幅または整列が不正 {address:#x}")
-        if narrow and address == aligned:
+        if narrow and aligned <= address < aligned + 4 * len(arguments):
             require(kind == UC_MEM_READ, "引数の格納位置を上書きした")
             return
         if windows:

@@ -19,6 +19,15 @@
 //: 検証済みの命令列。利用側は `get` と `len` で命令を参照し、最後に `free` を呼ぶ。
 pub struct IrFunction:
     code %Vec IrInstruction
+    arity %i32
+
+//: 各出力先が共有する引数の範囲を検査する。復元時は命令列を確保する前にも利用できる。
+pub fn valid %fn IrSignature bool \signature:
+    and (ge signature.arity 0) (le signature.arity 4)
+
+//: 宣言した引数の個数を定数時間で取得する。読み出す回数や使用する引数の最大添字には依存しない。
+pub fn arity %fn &IrFunction i32 \function:
+    *field::get_ref function "arity"
 
 //: 返却命令を含む命令数を定数時間で取得する。
 pub fn len %fn &IrFunction i32 \function:
@@ -41,7 +50,7 @@ enum ValueType:
 //: 命令の種類から結果型を求める。オペランドの型は定義順に検査済みである。
 fn result_type %fn IrOp ValueType \op:
     match op:
-        IrOp::Input: ValueType::Integer
+        IrOp::Input _: ValueType::Integer
         IrOp::Const _: ValueType::Integer
         IrOp::Select _: ValueType::Integer
         IrOp::Binary binary:
@@ -84,9 +93,12 @@ fn integers %fn &Vec IrInstruction fn i32 fn IrValueId fn IrValueId Option IrErr
         Option::None: operand code index right ValueType::Integer
 
 //: 一つの命令に含まれる参照を、オペランドの順序で検査する。
-fn operands %fn &Vec IrInstruction fn i32 fn IrOp Option IrErrorKind \code\index\op:
+fn operands %fn &Vec IrInstruction fn i32 fn i32 fn IrOp Option IrErrorKind \code\parameters\index\op:
     match op:
-        IrOp::Input: none
+        IrOp::Input parameter:
+            if or (lt parameter 0) (ge parameter parameters):
+                then: some IrErrorKind::InvalidInput parameter
+                else: none
         IrOp::Const _: none
         IrOp::Binary binary:
             integers code index binary.left binary.right
@@ -102,12 +114,19 @@ fn operands %fn &Vec IrInstruction fn i32 fn IrOp Option IrErrorKind \code\index
                 else: operand code index id ValueType::Integer
 
 //: ソース位置の範囲を先に確認し、EOF の診断には直前の命令の終了位置を使う。
-fn check %fn &Vec IrInstruction Option IrError \code:
+fn check %fn &Vec IrInstruction fn i32 Option IrError \code\parameters:
     let count v::len code
     let mut i 0
     let mut error %Option IrError none
     let mut end IrSpan 0 0 0
     let mut returned false
+    if not (valid (IrSignature parameters)):
+        then:
+            let at match v::get code 0:
+                Option::None: end
+                Option::Some first: first.span
+            set error some IrError (IrErrorKind::InvalidArity parameters) 0 at
+        else: unit
     while and lt i count is_none error:
         do:
             match v::get code i:
@@ -121,7 +140,7 @@ fn check %fn &Vec IrInstruction Option IrError \code:
                         then:
                             set error some IrError IrErrorKind::InvalidSpan i span
                         else:
-                            match operands code i instruction.op:
+                            match operands code parameters i instruction.op:
                                 Option::Some kind:
                                     set error some IrError kind i span
                                 Option::None:
@@ -131,7 +150,7 @@ fn check %fn &Vec IrInstruction Option IrError \code:
             set i add i 1
     if and is_none error not returned (some IrError IrErrorKind::MissingReturn count end) error
 
-//: 未検証の命令列を一度だけ走査する。命令数 n に対し時間 O(n)、追加の表は不要である。
+//: 1 引数の関数として未検証の命令列を一度だけ走査する。命令数 n に対し時間 O(n)、追加の表は不要である。
 //:
 //: neplg2:test
 //: ret: 2
@@ -147,7 +166,7 @@ fn check %fn &Vec IrInstruction Option IrError \code:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let input IrInstruction IrOp::Input span
+//:     let input IrInstruction (IrOp::Input 0) span
 //:     let output IrInstruction (IrOp::Return (IrValueId 0)) span
 //:     let code unwrap_ok v::push code input
 //:     let code unwrap_ok v::push code output
@@ -159,9 +178,15 @@ fn check %fn &Vec IrInstruction Option IrError \code:
 //:             count
 //: ```
 pub fn verify %impure fn Vec IrInstruction Result IrFunction IrError \code:
-    match check &code:
+    verify (IrSignature 1) code
+
+//: 引数の個数を指定して検証する。失敗時には命令列を解放し、最初の違反の位置を返す。
+//: 0 個未満または 4 個を超える宣言は InvalidArity、範囲外の入力添字は InvalidInput とする。
+//: 空の命令列で宣言に誤りがある場合の位置は IrSpan 0 0 0 である。
+pub fn verify %impure fn IrSignature impure fn Vec IrInstruction Result IrFunction IrError \signature\code:
+    match check &code signature.arity:
         Option::Some error:
             v::free code
             Result::Err error
         Option::None:
-            Result::Ok IrFunction code
+            Result::Ok IrFunction code signature.arity

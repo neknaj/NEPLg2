@@ -3,8 +3,9 @@
 //: # IA-32 と AMD64 の[機械語/きかいご]を[生成/せいせい]する
 //:
 //: ### [契約/けいやく]
-//: i32 を[一/ひと]つ[受/う]け[取/と]り、EAX に i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
-//: [引数/ひきすう]は i386 System V で[入口/いりぐち]の ESP + 4、AMD64 System V で EDI、Windows x64 で ECX に[置/お]く。
+//: i32 を 0～4 [個/こ][受/う]け[取/と]り、EAX に i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
+//: [引数/ひきすう]は i386 System V で[入口/いりぐち]の ESP + 4 から 4 バイトずつ、AMD64 System V で EDI、ESI、EDX、ECX、
+//: Windows x64 で ECX、EDX、R8D、R9D に[置/お]く。
 //: Windows x64 では[呼/よ]び[出/だ]し[元/もと]が[戻/もど]り[先/さき]の[直後/ちょくご]に 32 バイトのホーム[領域/りょういき]を[用意/ようい]する。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
@@ -30,7 +31,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
 //:     let function unwrap_ok ir::verify code
 //:     let result x::emit &function X86Target::AMD64SysV

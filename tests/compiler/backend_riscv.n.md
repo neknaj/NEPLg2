@@ -50,7 +50,7 @@ ret: 44
 fn main %impure fn void i32 \void:
     let span IrSpan 7 11 17
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 3) span)
     let pair IrBinary IrBinaryOp::Mul (IrValueId 0) (IrValueId 1)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
@@ -130,7 +130,7 @@ diag_code: resource.owner.maybe_leak
 fn main %impure fn void i32 \void:
     let span IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
     let function unwrap_ok ir::verify code
     let result rv::emit &function RiscvTarget::RV64IM

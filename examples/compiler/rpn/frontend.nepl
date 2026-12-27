@@ -2,7 +2,7 @@
 
 //: # 逆ポーランド記法の式を共通の中間表現に変換する
 //:
-//: 引数 `x` は i32 である。符号付き十進整数と演算子を空白、タブ、改行、復帰で区切る。
+//: 引数 `x0`、`x1`、`x2`、`x3` は i32 である。`x` は先頭の `x0` を表す。符号付き十進整数と演算子を空白、タブ、改行、復帰で区切る。
 //: 二項演算では `左 右 演算子` の順に記述する。`+`、`-`、`*`、`/`、`%` は i32 を返す。
 //: `==`、`<` は bool を返す。`条件 真の場合の値 偽の場合の値 select` は二つの i32 を評価して一方を選択する。
 //: 式全体の結果は i32 とする。入力の位置は UTF-8 のバイト単位で記録する。
@@ -127,12 +127,19 @@ fn choose %fn &Vec IrValueId fn IrSpan Result IrOp RpnError \stack\span:
                         Option::None: Result::Err missing 3 depth span
                         Option::Some no: Result::Ok IrOp::Select (IrChoice condition yes no)
 
+//: x に十進数字が一つ続く場合に引数の添字を読む。宣言の範囲は共通の検証器が検査する。
+fn parameter %fn str fn IrSpan Result IrOp RpnError \source\span:
+    let digit text::byte_at_or source (add span.start 1) -1
+    if and (eq (sub span.end span.start) 2) (and (ge digit '0') (le digit '9')):
+        then: Result::Ok IrOp::Input (sub digit '0')
+        else: Result::Err RpnError RpnErrorKind::UnknownToken span
+
 //: 字句全体を照合する。単独の `+` と `-` は演算子であり、数字に前置した場合は符号である。
 fn lower %fn str fn IrSpan fn &Vec IrValueId Result IrOp RpnError \source\span\stack:
     if eq (sub span.end span.start) 1:
         then:
             match text::byte_at_or source span.start -1:
-                'x': Result::Ok IrOp::Input
+                'x': Result::Ok (IrOp::Input 0)
                 '+': binary stack IrBinaryOp::Add span
                 '-': binary stack IrBinaryOp::Sub span
                 '*': binary stack IrBinaryOp::Mul span
@@ -146,7 +153,10 @@ fn lower %fn str fn IrSpan fn &Vec IrValueId Result IrOp RpnError \source\span\s
                 else:
                     if text::range_eq source span.start span.end "select":
                         then: choose stack span
-                        else: literal source span
+                        else:
+                            if eq (text::byte_at_or source span.start -1) 'x':
+                                then: parameter source span
+                                else: literal source span
 
 //: 命令が参照した値をスタックから除く。命令列では各値の定義を保持する。
 fn consume %impure fn Vec IrValueId impure fn IrOp Vec IrValueId \stack\op:
@@ -157,7 +167,7 @@ fn consume %impure fn Vec IrValueId impure fn IrOp Vec IrValueId \stack\op:
 
 //: 末尾の式の値を返す。入力が空なら末尾の挿入位置を、余分な値があれば最後の式を示す。
 //: 検証を開始するまで命令列を所有し、失敗した場合は未検証の命令列を解放する。
-fn finish %impure fn Vec IrInstruction impure fn i32 impure fn IrSpan Result IrFunction RpnError \code\depth\span:
+fn finish %impure fn IrSignature impure fn Vec IrInstruction impure fn i32 impure fn IrSpan Result IrFunction RpnError \signature\code\depth\span:
     if ne depth 1:
         then:
             free code
@@ -171,13 +181,13 @@ fn finish %impure fn Vec IrInstruction impure fn i32 impure fn IrSpan Result IrF
                     free into_owner error
                     Result::Err RpnError (RpnErrorKind::Storage kind) span
                 Result::Ok complete:
-                    match verify complete:
+                    match verify signature complete:
                         Result::Err error: Result::Err RpnError (RpnErrorKind::InvalidIr error) error.span
                         Result::Ok function: Result::Ok function
 
 //: 空白区切りの各字句から命令を一つ生成し、その添字をスタックに積む。
 //: 各段階で命令列とスタックの所有者を一つずつ保持し、最初の失敗で走査を終了する。
-fn scan %impure fn i32 impure fn str impure fn Vec IrInstruction impure fn Vec IrValueId Result IrFunction RpnError \file_id\source\instructions\values:
+fn scan %impure fn IrSignature impure fn i32 impure fn str impure fn Vec IrInstruction impure fn Vec IrValueId Result IrFunction RpnError \signature\file_id\source\instructions\values:
     let mut code instructions
     let mut stack values
     let size text::len source
@@ -217,7 +227,7 @@ fn scan %impure fn i32 impure fn str impure fn Vec IrInstruction impure fn Vec I
         Option::Some failure:
             free code
             Result::Err failure
-        Option::None: finish code depth last
+        Option::None: finish signature code depth last
 
 //: 逆ポーランド記法の式を解析し、型と参照先の検証を終えた関数を返す。
 //: 式の長さ n バイトに対して時間と領域は O(n) である。入力文字列を複製しない。
@@ -241,6 +251,11 @@ fn scan %impure fn i32 impure fn str impure fn Vec IrInstruction impure fn Vec I
 //:             count
 //: ```
 pub fn compile %impure fn i32 impure fn str Result IrFunction RpnError \file_id\source:
+    compile (IrSignature 1) file_id source
+
+//: 宣言した引数の個数とともに式を検査する。使用しない引数も関数の型に含める。
+//: 不正な引数の添字には InvalidIr 内の InvalidInput と、元の字句の範囲を返す。
+pub fn compile %impure fn IrSignature impure fn i32 impure fn str Result IrFunction RpnError \signature\file_id\source:
     let start IrSpan file_id 0 0
     match %Result Vec IrInstruction StdErrorKind new:
         Result::Err kind: Result::Err RpnError (RpnErrorKind::Storage kind) start
@@ -249,4 +264,4 @@ pub fn compile %impure fn i32 impure fn str Result IrFunction RpnError \file_id\
                 Result::Err kind:
                     free code
                     Result::Err RpnError (RpnErrorKind::Storage kind) start
-                Result::Ok stack: scan file_id source code stack
+                Result::Ok stack: scan signature file_id source code stack

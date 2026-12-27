@@ -30,7 +30,7 @@ function instructions(ops: string[]) {
     return [`    let code %Vec IrInstruction unwrap_ok v::with_capacity ${ops.length}`, ...pushes].join("\n");
 }
 
-const parameter = "IrOp::Input";
+const parameter = "(IrOp::Input 0)";
 const constant = "IrOp::Const literal";
 const binary = (name: string, a: number, b: number) =>
     `IrOp::Binary (IrBinary IrBinaryOp::${name} (IrValueId ${a}) (IrValueId ${b}))`;
@@ -65,6 +65,8 @@ ${code}
             match error.kind:
                 IrRuntimeErrorKind::DivisionByZero: division_by_zero error.index
                 IrRuntimeErrorKind::Overflow: overflow error.index
+                IrRuntimeErrorKind::ArgumentCount _:
+                    #intrinsic "unreachable" <> ()
                 IrRuntimeErrorKind::Storage:
                     #intrinsic "unreachable" <> ()
 `, sources);

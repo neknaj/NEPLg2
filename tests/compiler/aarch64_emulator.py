@@ -35,10 +35,13 @@ def execute(code, entry, top, frame, argument, result, trap):
         cpu.mem_map(top - reserved, reserved, UC_PROT_READ | UC_PROT_WRITE)
     cpu.reg_write(reg.UC_ARM64_REG_SP, top)
     cpu.reg_write(reg.UC_ARM64_REG_LR, stop)
-    cpu.reg_write(reg.UC_ARM64_REG_X0, 0xA55A123400000000 | (argument & 0xFFFFFFFF))
     scratch = (reg.UC_ARM64_REG_X1, reg.UC_ARM64_REG_X2, reg.UC_ARM64_REG_X3, reg.UC_ARM64_REG_X4)
     for i, register in enumerate((*scratch, *SAVED)):
         cpu.reg_write(register, 0x87654321A500F001 + 0x1021 * i)
+    arguments = (argument,) if isinstance(argument, int) else argument
+    require(len(arguments) <= 4, "引数が 4 個を超えた")
+    for register, value in zip((reg.UC_ARM64_REG_X0, *scratch[:3]), arguments):
+        cpu.reg_write(register, 0xA55A123400000000 | (value & 0xFFFFFFFF))
     initial = {r: cpu.reg_read(r) for r in SAVED}
     bottom = top - frame
     lowest = top

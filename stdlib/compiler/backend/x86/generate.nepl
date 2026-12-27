@@ -2,7 +2,7 @@
 
 //: # x86 の[命令選択/めいれいせんたく]と[符号化/ふごうか]
 //:
-//: [計算/けいさん]には EAX、ECX、EDX を[使/つか]う。Windows x64 の[引数/ひきすう]は R8D に[保/たも]つ。
+//: [計算/けいさん]には EAX、ECX、EDX を[使/つか]う。Windows x64 の[引数/ひきすう]は R8D～R11D に[保/たも]つ。
 //: [値/あたい]の[幅/はば]は 32 ビットであり、スタックポインターの[変更/へんこう]だけは AMD64 で 64 ビットの[演算/えんざん]とする。
 
 #import "./types" as *
@@ -59,7 +59,7 @@ fn layout %fn &IrFunction fn X86Target Result Frame X86Error \function\target:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
 //:     let function unwrap_ok ir::verify code
 //:     let size x::stack_size &function X86Target::WindowsX64
@@ -118,10 +118,10 @@ fn adjust %fn Output fn X86Target fn i32 fn i32 Output \out\target\op\size:
         else: start |> byte 0x81 |> byte op |> word size
 
 //: System V の[大/おお]きなフレームは 4096 バイトずつ SP を[下/さ]げ、[各区間/かくくかん]の[先頭/せんとう]に[触/ふ]れる。
-//: [最後/さいご]の[区間/くかん]には[最初/さいしょ]の[値/あたい]を[書/か]く。Windows x64 は RSP を[保/たも]って ECX を R8D に[移/うつ]す。
+//: [最後/さいご]の[区間/くかん]には[最初/さいしょ]の[値/あたい]を[書/か]く。Windows x64 は RSP を[保/たも]つ。
 fn reserve %fn Output fn X86Target fn i32 Output \out\target\size:
     match target:
-        X86Target::WindowsX64: out |> byte 0x41 |> byte 0x89 |> byte 0xC8
+        X86Target::WindowsX64: out
         _:
             let mut remaining size
             let mut current out
@@ -179,21 +179,55 @@ fn choose %fn Output fn X86Target fn &Frame fn IrChoice Output \out\target\info\
     |> byte 0x75 |> byte 2
     |> byte 0x89 |> byte 0xD1
 
-//: [引数/ひきすう]を[繰/く]り[返/かえ]し[使/つか]えるよう、[呼/よ]び[出/だ]し[規約/きやく]ごとに[値/あたい]の[取得元/しゅとくもと]を[選/えら]ぶ。
-//: i386 は[入口/いりぐち]の ESP + 4、AMD64 System V は EDI、Windows x64 は R8D から[読/よ]む。
-fn input %fn Output fn X86Target fn i32 fn i32 Output \out\target\size\offset:
+//: IDIV と[比較/ひかく]で ECX、EDX を[使/つか]うため、[必要/ひつよう]な[引数/ひきすう]を[先/さき]に[退避/たいひ]する。
+//: System V では EDX と ECX を R8D、R9D へ[移/うつ]す。Windows では R8D と R9D を R10D、R11D に
+//: [移/うつ]した[後/あと]に ECX と EDX を R8D、R9D へ[移/うつ]し、[引数/ひきすう]を R8D～R11D に[並/なら]べる。
+fn preserve %fn Output fn X86Target fn i32 Output \out\target\parameters:
     match target:
-        X86Target::I386SysV: out |> memory 0x8B 0 (add size 4) |> memory 0x89 0 offset
-        X86Target::AMD64SysV: memory out 0x89 7 offset
-        X86Target::WindowsX64: out |> byte 0x44 |> memory 0x89 0 offset
+        X86Target::I386SysV: out
+        X86Target::AMD64SysV:
+            let third if gt parameters 2 (out |> byte 0x41 |> byte 0x89 |> byte 0xD0) out
+            if gt parameters 3 (third |> byte 0x41 |> byte 0x89 |> byte 0xC9) third
+        X86Target::WindowsX64:
+            let third if gt parameters 2 (out |> byte 0x45 |> byte 0x89 |> byte 0xC2) out
+            let fourth if gt parameters 3 (third |> byte 0x45 |> byte 0x89 |> byte 0xCB) third
+            let first if gt parameters 0 (fourth |> byte 0x41 |> byte 0x89 |> byte 0xC8) fourth
+            if gt parameters 1 (first |> byte 0x41 |> byte 0x89 |> byte 0xD1) first
+
+//: i386 では[戻/もど]り[先/さき]の[直後/ちょくご]から 4 バイトずつ[読/よ]む。AMD64 では[退避/たいひ]したレジスタから[直接/ちょくせつ][保存/ほぞん]する。
+fn input %fn Output fn X86Target fn i32 fn i32 fn i32 Output \out\target\size\offset\parameter:
+    match target:
+        X86Target::I386SysV:
+            out |> memory 0x8B 0 (add size (shl (add parameter 1) 2)) |> memory 0x89 0 offset
+        X86Target::AMD64SysV:
+            if lt parameter 2:
+                then: memory out 0x89 (sub 7 parameter) offset
+                else: out |> byte 0x44 |> memory 0x89 (sub parameter 2) offset
+        X86Target::WindowsX64: out |> byte 0x44 |> memory 0x89 parameter offset
+
+//: [引数/ひきすう]を[直接/ちょくせつ][返/かえ]す[場合/ばあい]は[退避前/たいひまえ]のレジスタまたはスタックから EAX に[移/うつ]す。
+fn direct %fn Output fn X86Target fn i32 Output \out\target\parameter:
+    match target:
+        X86Target::I386SysV: memory out 0x8B 0 (shl (add parameter 1) 2)
+        X86Target::AMD64SysV:
+            let reg match parameter:
+                0: 7
+                1: 6
+                2: 2
+                _: 1
+            out |> byte 0x89 |> byte (or 0xC0 (shl reg 3))
+        X86Target::WindowsX64:
+            if lt parameter 2:
+                then: out |> byte 0x89 |> byte (if eq parameter 0 0xC8 0xD0)
+                else: out |> byte 0x44 |> byte 0x89 |> byte (if eq parameter 2 0xC0 0xC8)
 
 //: [全/すべ]ての[参照先/さんしょうさき]を[読/よ]んだ[後/あと]に[限/かぎ]り、[使/つか]い[終/お]えたスロットを[上書/うわが]きする。
 fn instruction %fn Output fn X86Target fn &Frame fn i32 fn IrOp Output \out\target\info\index\op:
     let offset displacement target info index
     match op:
-        IrOp::Input:
+        IrOp::Input parameter:
             let size %i32 *field::get_ref info "bytes"
-            input out target size offset
+            input out target size offset parameter
         IrOp::Const value: out |> byte 0xB8 |> word value |> memory 0x89 0 offset
         IrOp::Binary pair:
             out
@@ -205,7 +239,7 @@ fn instruction %fn Output fn X86Target fn &Frame fn i32 fn IrOp Output \out\targ
 
 //: [検証済/けんしょうず]みの[命令/めいれい]を[記述順/きじゅつじゅん]に[変換/へんかん]する。
 fn stacked %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\info\target:
-    let mut current reserve out target info.bytes
+    let mut current out |> preserve target (ir::arity function) |> reserve target info.bytes
     let count ir::len function
     let mut i 0
     while and (lt i count) (active &current):
@@ -225,12 +259,7 @@ fn body %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\inf
                 Option::None: reject out 0
                 Option::Some first:
                     match first.op:
-                        IrOp::Input:
-                            let value match target:
-                                X86Target::I386SysV: memory out 0x8B 0 4
-                                X86Target::AMD64SysV: out |> byte 0x89 |> byte 0xF8
-                                X86Target::WindowsX64: out |> byte 0x89 |> byte 0xC8
-                            byte value 0xC3
+                        IrOp::Input parameter: out |> direct target parameter |> byte 0xC3
                         IrOp::Const value: out |> byte 0xB8 |> word value |> byte 0xC3
                         _: reject out 0
 
@@ -278,7 +307,7 @@ fn generate %fn &IrFunction fn Frame fn X86Target Result ByteBuf X86Error \funct
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 5
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
 //:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)

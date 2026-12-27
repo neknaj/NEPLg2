@@ -1,0 +1,130 @@
+//: # 共通 IR へ渡す仮引数の順序
+//: 仮引数の構文と宣言上の個数を照合する。式中では名前解決済みの定義 ID から
+//: 0 始まりの添字を得る。名前を導入しない `_` も宣言上の位置を一つ占める。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as { IrSignature }
+#import "compiler/ir/verify" as ir
+#import "core/math" as *
+#import "core/option" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+
+//: 個数と各仮引数の定義 ID を保持する。未使用の位置と `_` には None を置く。
+pub struct Parameters:
+    signature %IrSignature
+    first %Option SelfhostDefId
+    second %Option SelfhostDefId
+    third %Option SelfhostDefId
+    fourth %Option SelfhostDefId
+
+impl Clone for Parameters:
+    fn clone %fn &Parameters Parameters \self: *self
+
+impl Copy for Parameters:
+    fn copy_mark %fn Parameters Parameters \self: self
+
+//: 仮引数はバックスラッシュと識別子の組である。`\void` は単独で使い、0 引数を示す。
+fn count %fn &Vec SelfhostToken fn SelfhostSyntaxRangeItems Option IrSignature \tokens\range:
+    let pairs div_s range.token_count 2
+    let mut valid and (gt pairs 0) (and (eq (mul pairs 2) range.token_count) (ir::valid (IrSignature pairs)))
+    let mut arity pairs
+    let mut i 0
+    while and valid (lt i pairs):
+        do:
+            let cursor add range.first_token (mul 2 i)
+            match v::get tokens cursor:
+                Option::None: set valid false
+                Option::Some slash:
+                    match slash.kind:
+                        TokenKind::Backslash: unit
+                        _: set valid false
+            match v::get tokens (add cursor 1):
+                Option::None: set valid false
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Ident: unit
+                        TokenKind::VoidMarker:
+                            set valid and valid (eq pairs 1)
+                            set arity 0
+                        _: set valid false
+            set i add i 1
+    if valid (some (IrSignature arity)) none
+
+//: 名前の直後に型注釈を要求し、型引数を持つ宣言は対象外とする。
+pub fn signature %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader Option IrSignature \tokens\header:
+    let annotated match header.type_annotation:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range annotation:
+            match v::get tokens (sub annotation.first_token 1):
+                Option::None: false
+                Option::Some previous:
+                    match selfhost_named_declaration header:
+                        Option::None: false
+                        Option::Some name: eq previous.span.start name.span.start
+    if annotated:
+        then:
+            match header.lambda_header:
+                SelfhostSyntaxRange::Empty: none
+                SelfhostSyntaxRange::Range range: count tokens range
+        else: none
+
+//: 宣言位置と同じ識別子に割り当てられた定義 ID を求める。別の仮引数で隠された同名の宣言を拒否する。
+fn binding %fn &SelfhostNameScope fn str fn SelfhostToken Option SelfhostDefId \scope\source\token:
+    match selfhost_name_scope_find scope token.span source:
+        Option::None: none
+        Option::Some found:
+            match found.kind:
+                SelfhostDefKind::Param: if eq found.span.start token.span.start found.def_id none
+                _: none
+
+//: スコープに仮引数を登録した後に一度だけ照合する。名前と位置の対応がない場合は None を返す。
+pub fn identify %fn &Vec SelfhostToken fn str fn &SelfhostNameScope fn SelfhostSyntaxRange fn IrSignature Option Parameters \tokens\source\scope\declaration\ty:
+    match declaration:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range range:
+            let mut a %Option SelfhostDefId none
+            let mut b %Option SelfhostDefId none
+            let mut c %Option SelfhostDefId none
+            let mut d %Option SelfhostDefId none
+            let mut valid true
+            let mut i 0
+            while and valid (lt i ty.arity):
+                do:
+                    let cursor add (add range.first_token 1) (mul i 2)
+                    match v::get tokens cursor:
+                        Option::None: set valid false
+                        Option::Some token:
+                            if text::range_eq source token.span.start token.span.end "_":
+                                then: unit
+                                else:
+                                    let id binding scope source token
+                                    set valid is_some id
+                                    match i:
+                                        0: set a id
+                                        1: set b id
+                                        2: set c id
+                                        _: set d id
+                    set i add i 1
+            if valid (some (Parameters ty a b c d)) none
+
+//: 名前を導入した位置の定義 ID だけを照合する。
+fn matches %fn Option SelfhostDefId fn SelfhostDefId bool \item\id:
+    match item:
+        Option::None: false
+        Option::Some known: eq known id
+
+//: 式木の各参照を、識別子の文字列や出現順に依存せず定数時間で添字に変換する。
+pub fn index %fn Parameters fn SelfhostDefId Option i32 \parameters\id:
+    if matches parameters.first id:
+        then: some 0
+        else:
+            if matches parameters.second id:
+                then: some 1
+                else: if (matches parameters.third id) (some 2) (if (matches parameters.fourth id) (some 3) none)

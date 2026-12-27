@@ -3,7 +3,7 @@
 //: # RISC-V の[命令選択/めいれいせんたく]と[符号化/ふごうか]
 //:
 //: [命令/めいれい]の[固定部分/こていぶぶん]は opcode、funct3、funct7 を[含/ふく]む。レジスタ[番号/ばんごう]は
-//: x0 = zero、x1 = ra、x2 = sp、x5～x7 = t0～t2、x10 = a0、x28 = t3、x29 = t4 である。
+//: x0 = zero、x1 = ra、x2 = sp、x5～x7 = t0～t2、x10～x13 = a0～a3、x28 = t3、x29 = t4 である。
 
 #import "./types" as *
 #import "compiler/ir/model" as *
@@ -44,7 +44,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
 //:     let function unwrap_ok ir::verify code
 //:     let size riscv::stack_size &function
@@ -195,7 +195,7 @@ fn choose %fn Output fn RiscvTarget fn &Frame fn IrChoice Output \out\target\inf
 fn instruction %fn Output fn RiscvTarget fn &Frame fn i32 fn IrInstruction Output \out\target\info\index\item:
     let offset unwrap frame::offset info index
     match item.op:
-        IrOp::Input: access out target Access::Write 10 offset
+        IrOp::Input parameter: access out target Access::Write (add 10 parameter) offset
         IrOp::Const value: out |> literal target 5 value |> access target Access::Write 5 offset
         IrOp::Binary pair:
             if and (requires_m pair.kind) (not (allows_m target)):
@@ -222,7 +222,7 @@ fn stacked %fn Output fn &IrFunction fn Frame fn RiscvTarget Output \out\functio
             set i add i 1
     current |> restore info.bytes |> word 0x8067
 
-//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、a0 だけで[処理/しょり]する。
+//: 2 [命令/めいれい]の[関数/かんすう]は SP を[変/か]えず、a0 に[直接/ちょくせつ][結果/けっか]を[置/お]く。
 fn body %fn Output fn &IrFunction fn Frame fn RiscvTarget Output \out\function\info\target:
     if gt info.bytes 0:
         then: stacked out function info target
@@ -231,7 +231,9 @@ fn body %fn Output fn &IrFunction fn Frame fn RiscvTarget Output \out\function\i
                 Option::None: reject out 0
                 Option::Some first:
                     match first.op:
-                        IrOp::Input: word out 0x8067
+                        IrOp::Input parameter:
+                            let result if eq parameter 0 out (encode out 0x13 10 (add 10 parameter) 0)
+                            word result 0x8067
                         IrOp::Const value: out |> literal target 10 value |> word 0x8067
                         _: reject out 0
 
@@ -279,7 +281,7 @@ fn generate %fn &IrFunction fn Frame fn RiscvTarget Result ByteBuf RiscvError \f
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 5
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
 //:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)

@@ -72,11 +72,11 @@ fn explain %fn NeplLowerErrorKind Explanation \kind:
         NeplLowerErrorKind::AmbiguousEntry:
             Explanation "entry.ambiguous" "Multiple declarations match the entry function." "Provide a single entry function."
         NeplLowerErrorKind::InvalidSignature:
-            Explanation "wasm.signature" "The entry function must take one i32 and return i32." "Use a pure function such as fn identity %fn i32 i32 \\x: x."
+            Explanation "wasm.signature" "The entry function must accept 0 to 4 i32 arguments and return i32." "Use a pure function such as fn identity %fn i32 i32 \\x: x."
         NeplLowerErrorKind::UnsupportedBody:
             Explanation "wasm.body" "This function body cannot be lowered yet." "Use one expression that returns an i32."
         NeplLowerErrorKind::UnsupportedExpression:
-            Explanation "wasm.expression" "This expression cannot be lowered yet." "Use the parameter, an integer literal or a supported arithmetic call."
+            Explanation "wasm.expression" "This expression cannot be lowered yet." "Use a parameter, an integer literal or a supported arithmetic call."
         NeplLowerErrorKind::UnresolvedName:
             Explanation "resolve.identifier.undefined" "This name is not in scope." "Check the parameter name and import core/math/i32 for arithmetic."
         NeplLowerErrorKind::UnsupportedCall:

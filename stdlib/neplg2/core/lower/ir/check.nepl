@@ -26,6 +26,8 @@
 #import "./entry" as *
 #import "./error" as *
 #import "./emit" as *
+#import "./parameters" as params
+#import "./parameters" as { Parameters }
 
 //: 型検査の途中で変化しないソース、宣言範囲、戻り型を保持する。
 struct Body:
@@ -52,7 +54,7 @@ fn diagnostic %fn SelfhostCallReduceError fn SelfhostSourceSpan NeplLowerError \
     failure kind span
 
 //: 呼び出しを含まない式も引数と同じ規則で照合し、符号付き整数の境界を検査する。
-fn check_value %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn SelfhostExprPrefixItem Result IrFunction NeplLowerError \body\tokens\prefix\arena\bindings\head:
+fn check_value %impure fn Parameters impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn SelfhostExprPrefixItem Result IrFunction NeplLowerError \formals\body\tokens\prefix\arena\bindings\head:
     let count selfhost_expr_prefix_list_len prefix
     match selfhost_expr_argument_match_at_with_source tokens body.source arena prefix (names bindings) (value_types bindings) (callables bindings) 0 count body.result:
         Result::Err e: Result::Err diagnostic (selfhost_call_reduce_error_from_argument_match_owned e head) head.span
@@ -60,11 +62,11 @@ fn check_value %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostE
             let value selfhost_expr_argument_owned_match_checked_argument &matched
             selfhost_type_arena_free selfhost_expr_argument_owned_match_into_arena matched
             if eq value.next_index count:
-                then: emit value
+                then: emit formals value
                 else: Result::Err failure NeplLowerErrorKind::UnsupportedExpression body.entry.expression.span
 
 //: 前置式とパイプ式のどちらも同じ候補選択を用い、検査に成功した式木だけを変換する。
-fn check_call %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings Result IrFunction NeplLowerError \body\tokens\prefix\arena\bindings:
+fn check_call %impure fn Parameters impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings Result IrFunction NeplLowerError \formals\body\tokens\prefix\arena\bindings:
     let scope names bindings
     let signatures callables bindings
     let span body.entry.expression.span
@@ -81,7 +83,7 @@ fn check_call %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostEx
                 Result::Ok owned:
                     let tree selfhost_call_reduce_owned_result_checked_tree &owned
                     let root selfhost_call_reduce_owned_result_root_expr &owned
-                    let result emit tree scope root span
+                    let result emit formals tree scope root span
                     selfhost_type_arena_free selfhost_call_reduce_owned_result_into_arena owned
                     result
 
@@ -95,18 +97,24 @@ fn check_bound %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostE
             selfhost_type_arena_free arena
             Result::Err e
         Result::Ok bindings:
-            let count selfhost_expr_prefix_list_len prefix
-            let result match selfhost_expr_prefix_list_get prefix 0:
+            let formals_result params::identify tokens body.source (names &bindings) body.entry.header.lambda_header body.entry.signature
+            let result match formals_result:
                 Option::None:
                     selfhost_type_arena_free arena
-                    Result::Err failure NeplLowerErrorKind::UnsupportedExpression span
-                Option::Some head:
-                    let negative match head.kind:
-                        SelfhostExprPrefixItemKind::MinusMarker: eq count 2
-                        _: false
-                    if or (eq count 1) negative:
-                        then: check_value body tokens prefix arena &bindings head
-                        else: check_call body tokens prefix arena &bindings
+                    Result::Err failure NeplLowerErrorKind::InvalidSignature body.entry.header.header_span
+                Option::Some formals:
+                    let count selfhost_expr_prefix_list_len prefix
+                    match selfhost_expr_prefix_list_get prefix 0:
+                        Option::None:
+                            selfhost_type_arena_free arena
+                            Result::Err failure NeplLowerErrorKind::UnsupportedExpression span
+                        Option::Some head:
+                            let negative match head.kind:
+                                SelfhostExprPrefixItemKind::MinusMarker: eq count 2
+                                _: false
+                            if or (eq count 1) negative:
+                                then: check_value formals body tokens prefix arena &bindings head
+                                else: check_call formals body tokens prefix arena &bindings
             free bindings
             result
 

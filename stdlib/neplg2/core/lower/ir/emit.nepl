@@ -17,6 +17,8 @@
 #import "neplg2/core/resolve/name_resolver" as *
 #import "./bindings" as *
 #import "./error" as *
+#import "./parameters" as params
+#import "./parameters" as { Parameters }
 
 //: 命令列の拡張に失敗した場合は、作成済みの命令列も解放する。
 fn append %impure fn Vec IrInstruction impure fn IrOp impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \code\op\span:
@@ -33,12 +35,15 @@ fn reject %impure fn Vec IrInstruction impure fn NeplLowerErrorKind impure fn Se
 
 //: 仮引数の参照と型検査で値の確定した i32 リテラルを読み出す。
 //: 入力は引数を参照した位置で生成するため、定数関数に未使用の Input は生じない。
-fn leaf %impure fn Vec IrInstruction impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \code\kind\span:
+fn leaf %impure fn Parameters impure fn Vec IrInstruction impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \formals\code\kind\span:
     match kind:
         SelfhostCheckedArgumentKind::I32Literal value: append code (IrOp::Const value) span
         SelfhostCheckedArgumentKind::NamedValue identity:
             match identity.kind:
-                SelfhostDefKind::Param: append code IrOp::Input span
+                SelfhostDefKind::Param:
+                    match params::index formals identity.def_id:
+                        Option::Some index: append code (IrOp::Input index) span
+                        Option::None: reject code NeplLowerErrorKind::UnsupportedExpression span
                 _: reject code NeplLowerErrorKind::UnsupportedExpression span
         _: reject code NeplLowerErrorKind::UnsupportedExpression span
 
@@ -47,25 +52,25 @@ fn last_value %fn &Vec IrInstruction IrValueId \code:
     IrValueId (sub (v::len code) 1)
 
 //: 引数に入れ子の呼び出しがある場合は、同じ式木の検査済み部分式を用いる。
-fn emit_argument %impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \code\tree\scope\argument:
+fn emit_argument %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\argument:
     match argument.kind:
-        SelfhostCheckedArgumentKind::CheckedExpr id: emit_node code tree scope id argument.span
-        _: leaf code argument.kind argument.span
+        SelfhostCheckedArgumentKind::CheckedExpr id: emit_node formals code tree scope id argument.span
+        _: leaf formals code argument.kind argument.span
 
 //: 二項演算は左右の値を順に生成してから追加する。引数の交換は行わない。
-fn emit_binary %impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn IrBinaryOp impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgument impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \code\tree\scope\op\span\left\right:
-    match emit_argument code tree scope left:
+fn emit_binary %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn IrBinaryOp impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgument impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\op\span\left\right:
+    match emit_argument formals code tree scope left:
         Result::Err e: Result::Err e
         Result::Ok first:
             let lhs last_value &first
-            match emit_argument first tree scope right:
+            match emit_argument formals first tree scope right:
                 Result::Err e: Result::Err e
                 Result::Ok second:
                     let rhs last_value &second
                     append second (IrOp::Binary (IrBinary op lhs rhs)) span
 
 //: 選択済みの定義と実引数列が両方とも IR の算術演算に対応することを確認する。
-fn emit_call %impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result Vec IrInstruction NeplLowerError \code\tree\scope\call:
+fn emit_call %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\call:
     let span call.callee_span
     let op operation scope call.candidate.def_id
     if ne (selfhost_checked_argument_range_count call.arguments) 2:
@@ -79,21 +84,21 @@ fn emit_call %impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree imp
                         Option::Some left:
                             match selfhost_checked_expr_tree_get_argument tree call.arguments 1:
                                 Option::None: reject code NeplLowerErrorKind::UnsupportedCall span
-                                Option::Some right: emit_binary code tree scope binary span left right
+                                Option::Some right: emit_binary formals code tree scope binary span left right
 
 //: 呼び出しの引数が参照する節点は、必ず親より前に検査済みの式木に登録されている。
 //: 引数列だけからなる木での走査時間は節点数に比例し、再帰の深さは式の深さに等しい。
-fn emit_node %impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \code\tree\scope\id\fallback:
+fn emit_node %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\id\fallback:
     match selfhost_checked_expr_tree_get_node tree id:
         Option::None: reject code NeplLowerErrorKind::UnsupportedExpression fallback
         Option::Some node:
             match node.kind:
-                SelfhostCheckedExprNodeKind::DirectCall call: emit_call code tree scope call
-                SelfhostCheckedExprNodeKind::Value kind: leaf code kind node.span
+                SelfhostCheckedExprNodeKind::DirectCall call: emit_call formals code tree scope call
+                SelfhostCheckedExprNodeKind::Value kind: leaf formals code kind node.span
                 _: reject code NeplLowerErrorKind::UnsupportedExpression node.span
 
 //: 末尾の値を返す命令を 1 個だけ追加する。成功、失敗の両方で verify が命令列を引き取る。
-fn finish %impure fn Result Vec IrInstruction NeplLowerError impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \result\span:
+fn finish %impure fn Parameters impure fn Result Vec IrInstruction NeplLowerError impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \formals\result\span:
     match result:
         Result::Err e: Result::Err e
         Result::Ok code:
@@ -101,14 +106,14 @@ fn finish %impure fn Result Vec IrInstruction NeplLowerError impure fn SelfhostS
             match append code (IrOp::Return value) span:
                 Result::Err e: Result::Err e
                 Result::Ok complete:
-                    match verify complete:
+                    match verify formals.signature complete:
                         Result::Ok function: Result::Ok function
                         Result::Err e: Result::Err NeplLowerError (NeplLowerErrorKind::Verification e) e.span
 
 //: 単一の仮引数またはリテラルを返す関数の IR を検証する。
-pub fn emit %impure fn SelfhostCheckedArgument Result IrFunction NeplLowerError \value:
-    finish (leaf v::vec_empty value.kind value.span) value.span
+pub fn emit %impure fn Parameters impure fn SelfhostCheckedArgument Result IrFunction NeplLowerError \formals\value:
+    finish formals (leaf formals v::vec_empty value.kind value.span) value.span
 
 //: 実際の呼び出しで選択した式木の根から IR を構築して検証する。
-pub fn emit %impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \tree\scope\root\span:
-    finish (emit_node v::vec_empty tree scope root span) span
+pub fn emit %impure fn Parameters impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \formals\tree\scope\root\span:
+    finish formals (emit_node formals v::vec_empty tree scope root span) span

@@ -3,8 +3,8 @@
 //: # RISC-V の[整数命令/せいすうめいれい]を[生成/せいせい]する
 //:
 //: ### [契約/けいやく]
-//: RV32I、RV32IM、RV64I、RV64IM を[対象/たいしょう]に、i32 を[一/ひと]つ[取/と]って i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
-//: [引数/ひきすう]と[戻/もど]り[値/ち]は a0 に[置/お]く。RV64 では[符号/ふごう]を 64 ビットまで[拡張/かくちょう]する。
+//: RV32I、RV32IM、RV64I、RV64IM を[対象/たいしょう]に、i32 を 0～4 [個/こ][取/と]って i32 を[返/かえ]す[関数/かんすう]を[生成/せいせい]する。
+//: [引数/ひきすう]は a0～a3、[戻/もど]り[値/ち]は a0 に[置/お]く。RV64 では[符号/ふごう]を 64 ビットまで[拡張/かくちょう]する。
 //: SP を 16 バイト[境界/きょうかい]にそろえ、`stack_size` が[返/かえ]すバイト[数/すう]を[確保/かくほ]する。
 //: [出力/しゅつりょく]はリトルエンディアンの[機械語/きかいご]であり、[先頭/せんとう]を 4 バイト[境界/きょうかい]に[置/お]く。
 //:
@@ -30,7 +30,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction IrOp::Input span)
+//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
 //:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
 //:     let function unwrap_ok ir::verify code
 //:     let result rv::emit &function RiscvTarget::RV64IM

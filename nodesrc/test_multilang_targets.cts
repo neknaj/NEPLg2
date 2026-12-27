@@ -25,6 +25,16 @@ const inputs = [
     ["rpn", "x -1 /", -2147483648, "overflow"],
 ] as const;
 
+// NEPL の仮引数の位置は宣言から決まり、RPN では入力添字を式中に直接記述する。
+const equivalent = [
+    ["%fn void i32 \\void: 42", "42", [], 42],
+    ["%fn i32 fn i32 i32 \\_\\b: b", "x1", [13, -2147483648], -2147483648],
+    ["%fn i32 fn i32 fn i32 i32 \\a\\_\\c: c |> add a", "x2 x0 +", [19, -5, 23], 42],
+    ["%fn i32 fn i32 fn i32 fn i32 i32 \\a\\b\\c\\d: add sub d b sub c a", "x3 x1 - x2 x0 - +", [1, 2, 3, 42], 42],
+    ["%fn i32 fn i32 fn i32 fn i32 i32 \\_\\_\\_\\_: 7", "7", [11, 22, 33, 44], 7],
+    ["%fn i32 fn i32 i32 \\add\\value: sub value add", "x1 x0 -", [-12, 30], 42],
+] as const;
+
 const native = [
     ["thumb", "thumb::emit", "thumb::stack_size", "thumb"],
     ["aarch64", "arm::emit", "arm::stack_size", "aarch64"],
@@ -40,6 +50,9 @@ const harness = String.raw`#entry main
 #no_prelude
 #import "../examples/compiler/rpn/frontend" as rpn
 #import "neplg2/core/lower/ir" as nepl
+#import "compiler/ir/model" as { IrSignature }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/verify" as { IrFunction }
 #import "compiler/ir/interpreter" as interpreter
@@ -58,6 +71,7 @@ const harness = String.raw`#entry main
 #import "core/option" as *
 #import "core/result" as *
 
+#extern "test" "parameter" fn read_argument %impure fn i32 i32
 #extern "test" "begin" fn begin %impure fn i32 impure fn i32 unit
 #extern "test" "capture" fn capture %impure fn i32 unit
 #extern "test" "stopped" fn stopped %impure fn i32 impure fn i32 i32
@@ -65,6 +79,12 @@ const harness = String.raw`#entry main
 fn load %impure fn i32 IrFunction \which:
     match which:
 ${inputs.map(([language, source], i) => `        ${i}: unwrap_ok ${language}::compile 0 ${JSON.stringify(source)}`).join("\n")}
+${equivalent.flatMap(([declaration, expression, args], i) => {
+    const j = inputs.length + i * 2;
+    const source = `#entry f\n#target core\n#import "core/math/i32" as *\nfn f ${declaration}\n`;
+    return [`        ${j}: unwrap_ok nepl::compile 0 ${JSON.stringify(source)}`,
+            `        ${j + 1}: unwrap_ok rpn::compile (IrSignature ${args.length}) 0 ${JSON.stringify(expression)}`];
+}).join("\n")}
         _:
             #intrinsic "unreachable" <> ()
 
@@ -88,7 +108,19 @@ ${native.map(([, emit, stack, cpu, option]) => {
     send (unwrap_ok object::emit &f ObjectTarget::AMD64Elf "transform") 0
     send (unwrap_ok object::emit &f ObjectTarget::AMD64Coff "transform") 0
     send (unwrap_ok wasm::emit &f) 0
-    let result interpreter::evaluate &f argument
+    let count ir::arity &f
+    let result if eq count 1:
+        then: interpreter::evaluate &f argument
+        else:
+            let mut args %Vec i32 unwrap_ok v::new
+            let mut i 0
+            while lt i count:
+                do:
+                    set args unwrap_ok v::push args (read_argument i)
+                    set i add i 1
+            let value interpreter::evaluate &f &args
+            v::free args
+            value
     ir::free f
     match result:
         Result::Ok value: value
@@ -96,6 +128,8 @@ ${native.map(([, emit, stack, cpu, option]) => {
             match error.kind:
                 IrRuntimeErrorKind::DivisionByZero: stopped 1 error.index
                 IrRuntimeErrorKind::Overflow: stopped 2 error.index
+                IrRuntimeErrorKind::ArgumentCount _:
+                    #intrinsic "unreachable" <> ()
                 IrRuntimeErrorKind::Storage:
                     #intrinsic "unreachable" <> ()
 `;
@@ -104,12 +138,19 @@ type Block = { code: Buffer; frame: number };
 type Run = { blocks: Block[]; argument: number; result: number; traps: [Trap, number][] };
 
 function sample(module: WebAssembly.Module, which: number): Run {
-    const [, source, argument, expected] = inputs[which];
+    const extra = which < inputs.length ? undefined : equivalent[Math.floor((which - inputs.length) / 2)];
+    const source = extra ? extra[0] : inputs[which][1];
+    const argument = extra ? 0 : inputs[which][2];
+    const expected = extra ? extra[3] : inputs[which][3];
     const blocks: Block[] = [];
     const traps: [Trap, number][] = [];
     let index = 0;
     const { main } = new WebAssembly.Instance(module, {
         test: {
+            parameter(i: number) {
+                assert.ok(extra && i >= 0 && i < extra[2].length);
+                return extra[2][i];
+            },
             begin(size: number, frame: number) {
                 if (blocks.length > 0) assert.equal(index, blocks[blocks.length - 1].code.length);
                 assert.ok(size > 0 && size <= 65536 && frame >= 0);
@@ -137,10 +178,15 @@ function sample(module: WebAssembly.Module, which: number): Run {
     return { blocks, result, argument, traps };
 }
 
+let compiled: WebAssembly.Module | undefined;
+function generator() {
+    return compiled ??= compile(harness, files);
+}
+
 let runs: Run[] | undefined;
 function generate() {
     if (!runs) {
-        const module = compile(harness, files);
+        const module = generator();
         runs = inputs.map((_, index) => sample(module, index));
     }
     return runs;
@@ -149,6 +195,21 @@ function generate() {
 test("NEPL と逆ポーランド記法で同じ式を渡すと全対象で同じ出力を得る", () => {
     const [nepl, rpn] = generate();
     assert.deepEqual(nepl, rpn);
+});
+
+test("引数なし、未使用の位置、引数の並べ替えを含む NEPL と RPN から全対象で同じ出力を得る", () => {
+    for (const [i, [source, , args, expected]] of equivalent.entries()) {
+        const which = inputs.length + i * 2;
+        const nepl = sample(generator(), which);
+        const rpn = sample(generator(), which + 1);
+        assert.deepEqual(nepl, rpn, source);
+        const wasm = Uint8Array.from(nepl.blocks[native.length + 2].code);
+        assert.ok(WebAssembly.validate(wasm));
+        const {main} = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
+        assert.ok(typeof main === "function");
+        assert.equal(main.length, args.length);
+        assert.equal(main(...args), expected);
+    }
 });
 
 test("機械語とオブジェクト内の命令列が一致し、Wasm の実行結果と停止条件が参照実行器に一致する", () => {

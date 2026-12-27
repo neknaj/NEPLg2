@@ -50,6 +50,11 @@ function packed(records: Buffer[], count = records.length) {
     return seal(Buffer.concat([Buffer.of(78, 73, 82, 1), words(count, body.length), body]));
 }
 
+function packedParameters(arity: number, records: Buffer[]) {
+    const body = Buffer.concat(records);
+    return seal(Buffer.concat([Buffer.of(78, 73, 82, 2), words(records.length, body.length, arity), body]));
+}
+
 const input = record(0);
 const constant = (value: number) => record(1, [value]);
 const returned = (index: number) => record(10, [index]);
@@ -61,6 +66,7 @@ const statuses = {
     invalidTag: 6, checksumMismatch: 7, outOfMemory: 8, invalidOperation: 9, storage: 10,
     tooLarge: 11, missingInstruction: 12, missingReturn: 13, earlyReturn: 14, invalidSpan: 15,
     invalidReference: 16, expectedI32: 17, expectedBool: 18, divisionByZero: 19, overflow: 20, runtimeStorage: 21,
+    invalidArity: 22, invalidInput: 23, argumentCount: 24,
 } as const;
 
 // 検査専用の外部関数にはバイト、診断の各フィールド、評価結果を整数で渡す。
@@ -73,6 +79,9 @@ fn report %impure fn CacheError i32 \error:
         CacheError::UnsupportedVersion version:
             capture version
             ${statuses.unsupportedVersion}
+        CacheError::InvalidArity count:
+            capture count
+            ${statuses.invalidArity}
         CacheError::InvalidCount count:
             capture count
             ${statuses.invalidCount}
@@ -104,6 +113,12 @@ fn report %impure fn CacheError i32 \error:
                 IrErrorKind::MissingReturn: ${statuses.missingReturn}
                 IrErrorKind::EarlyReturn: ${statuses.earlyReturn}
                 IrErrorKind::InvalidSpan: ${statuses.invalidSpan}
+                IrErrorKind::InvalidArity count:
+                    capture count
+                    ${statuses.invalidArity}
+                IrErrorKind::InvalidInput index:
+                    capture index
+                    ${statuses.invalidInput}
                 IrErrorKind::InvalidReference id:
                     capture id.index
                     ${statuses.invalidReference}
@@ -136,6 +151,10 @@ fn inspect %impure fn &IrFunction i32 \function:
                     match error.kind:
                         IrRuntimeErrorKind::DivisionByZero: ${statuses.divisionByZero}
                         IrRuntimeErrorKind::Overflow: ${statuses.overflow}
+                        IrRuntimeErrorKind::ArgumentCount count:
+                            capture count.expected
+                            capture count.actual
+                            ${statuses.argumentCount}
                         IrRuntimeErrorKind::Storage: ${statuses.runtimeStorage}
 
 fn main %impure fn i32 i32 \size:
@@ -193,6 +212,35 @@ test("独立に書いたバイト列から全命令と UTF-8 の位置を復元�
     }
 });
 
+test("第 2 版の引数の個数と添字を復元し、呼び出しの個数の相違を区別する", () => {
+    for (const count of [0, 2, 3, 4]) {
+        const parameters = [input, record(11), record(12), record(13)].slice(0, count);
+        const bytes = packedParameters(count, [...parameters, constant(42), returned(count)]);
+        check(bytes, "argumentCount", [...bytes, 0, ...span, count, 1]);
+        for (let n = 0; n < bytes.length; n++) {
+            const run = check(bytes.subarray(0, n), "truncated", [n]);
+            assert.equal(run.requests.length, Number(n > 0));
+        }
+        for (const stage of [2, 3]) {
+            const run = check(bytes, "outOfMemory", [], stage);
+            assert.equal(run.requests.length, stage);
+        }
+    }
+    for (const arity of [-2147483648, -1, 5, 2147483647]) {
+        const bytes = packedParameters(arity, [constant(0), returned(0)]);
+        const run = check(bytes, "invalidArity", [arity]);
+        assert.deepEqual(run.requests, [bytes.length]);
+    }
+    for (const [arity, tag, parameter] of [[0, 0, 0], [2, 12, 2], [3, 13, 3]]) {
+        const bytes = packedParameters(arity, [record(tag), returned(0)]);
+        check(bytes, "invalidInput", [0, ...span, parameter]);
+    }
+    const data = packedParameters(4, [record(13), returned(0)]);
+    data[12] = 3;
+    assert.deepEqual(check(data, "checksumMismatch").requests, [data.length]);
+    check(packedParameters(4, [record(14), returned(0)]), "invalidTag", [0, 16, 14]);
+});
+
 test("ヘッダと各命令の長さを配列の確保前に検査する", () => {
     for (let length = 0; length < identity.length; ++length) {
         const run = check(identity.subarray(0, length), "truncated", [length]);
@@ -221,12 +269,12 @@ test("未知の版とタグ、検査値の不一致を区別し、破損時に�
         bytes[index] ^= 0x80;
         check(bytes, "invalidMagic");
     }
-    for (const version of [0, 2, 255]) {
+    for (const version of [0, 3, 255]) {
         const bytes = Buffer.from(identity);
         bytes[3] = version;
         check(bytes, "unsupportedVersion", [version]);
     }
-    for (const tag of [11, 128, 255]) {
+    for (const tag of [11, 12, 13, 14, 128, 255]) {
         const bytes = packed([input, record(tag, [0])]);
         const run = check(bytes, "invalidTag", [1, 25, tag]);
         assert.deepEqual(run.requests, [bytes.length]);

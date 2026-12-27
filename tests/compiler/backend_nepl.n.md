@@ -126,3 +126,90 @@ fn main %impure fn void i32 \void:
     let limits and skipped and discarded and alias digit
     if (and values (and errors limits)) 1 0
 ```
+
+## 複数の仮引数と未使用の位置
+
+各仮引数は、宣言時の定義 ID に対応する `Input` の添字へ変換する。`_` は名前を導入せずに一つの位置を占める。例えば次の式の参照順は 3、1、2 である。署名の個数は使用した位置にかかわらず 4 とする。検証済みの関数を [共通 IR の参照実行器](./backend_arguments.n.md)に渡して結果を検査する。
+
+neplg2:test
+ret: 42
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/ir/interpreter" as runtime
+#import "neplg2/core/lower/ir" as nepl
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/test" as *
+
+fn verify_input %impure fn &IrFunction impure fn str impure fn i32 impure fn i32 impure fn str unit \f\source\i\index\name:
+    let instruction unwrap ir::get f i
+    match instruction.op:
+        IrOp::Input position: assert_eq index position
+        _: test_fail "input"
+    assert_eq 17 instruction.span.file_id
+    assert text::range_eq source instruction.span.start instruction.span.end name
+
+fn main %impure fn void i32 \void:
+    let source "#entry f\n#target core\n#import \"core/math/i32\" as *\n// 日本語のコメントの後の参照位置を調べる。\nfn f %fn i32 fn i32 fn i32 fn i32 i32 \\_\\minus\\plus\\base: add sub base minus plus\n"
+    let f unwrap_ok nepl::compile 17 source
+    assert_eq 4 (ir::arity &f)
+    verify_input &f source 0 3 "base"
+    verify_input &f source 1 1 "minus"
+    verify_input &f source 3 2 "plus"
+    let args %Vec i32 unwrap_ok v::new
+    let args unwrap_ok v::push args -100
+    let args unwrap_ok v::push args 9
+    let args unwrap_ok v::push args 3
+    let args unwrap_ok v::push args 48
+    let result runtime::evaluate &f &args
+    ir::free f
+    v::free args
+    unwrap_ok result
+```
+
+## 仮引数と署名の不一致
+
+宣言の個数と型、名前の重複、対象の effect を検査する。0 個の引数は `%fn void i32 \void` と宣言する。型注釈と仮引数の個数が異なる場合や、未使用の引数の型が i32 以外の場合にも診断を返す。
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "compiler/ir/verify" as ir
+#import "neplg2/core/lower/ir" as nepl
+#import "neplg2/core/lower/ir" as { NeplLowerErrorKind }
+#import "core/math/i32" as *
+#import "core/result" as *
+#import "core/test" as *
+
+fn reject %impure fn str unit \source:
+    match nepl::compile 73 source:
+        Result::Ok f:
+            ir::free f
+            test_fail "signature"
+        Result::Err error:
+            assert_eq 73 error.span.file_id
+            assert lt error.span.start error.span.end
+            match error.kind:
+                NeplLowerErrorKind::InvalidSignature: unit
+                _: test_fail "diagnostic"
+
+fn main %impure fn void i32 \void:
+    reject "#entry f\n#target core\nfn f %fn i32 i32 \\x\\y: x\n"
+    reject "#entry f\n#target core\nfn f %fn i32 fn i32 i32 \\x: x\n"
+    reject "#entry f\n#target core\nfn f %fn i32 fn f32 i32 \\x\\y: x\n"
+    reject "#entry f\n#target core\nfn f %fn i32 fn i32 i32 \\x\\x: x\n"
+    reject "#entry f\n#target core\nfn f %fn i32 fn i32 fn i32 fn i32 fn i32 i32 \\a\\b\\c\\d\\e: e\n"
+    reject "#entry f\n#target core\nfn f %impure fn i32 i32 \\x: x\n"
+    0
+```

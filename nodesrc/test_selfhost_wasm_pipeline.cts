@@ -70,7 +70,7 @@ function emitted(compiler: WebAssembly.Module, source: string) {
     const module = new WebAssembly.Module(bytes);
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     assert.deepEqual(WebAssembly.Module.exports(module), [{kind:"function", name:"main"}]);
-    return {bytes, main:new WebAssembly.Instance(module).exports.main as (n:number)=>number};
+    return {bytes, main:new WebAssembly.Instance(module).exports.main as (...args:number[])=>number};
 }
 
 test("前置式、パイプ、逆ポーランド記法から 3x + 1 を生成する", () => {
@@ -82,6 +82,30 @@ test("前置式、パイプ、逆ポーランド記法から 3x + 1 を生成す
     for (let x=0; x<256; x++) {
         for (const module of [prefix,pipe,postfix]) assert.equal(module.main(x), 3*x+1);
     }
+});
+
+test("公開する関数は宣言に従い、未使用の引数も位置を占める", () => {
+    const zero = emitted(nepl, program("42").replace("%fn i32 i32 \\x", "%fn void i32 \\void"));
+    assert.equal(zero.main.length, 0);
+    assert.equal(zero.main(), 42);
+    const four = emitted(nepl, program("add sub d b sub c a").replace("%fn i32 i32 \\x",
+        "%fn i32 fn i32 fn i32 fn i32 i32 \\a\\b\\c\\d"));
+    assert.equal(four.main.length, 4);
+    assert.equal(four.main(1, 2, 3, 42), 42);
+    const two = emitted(nepl, program("x").replace("%fn i32 i32 \\x", "%fn i32 fn i32 i32 \\_\\x"));
+    assert.equal(two.main.length, 2);
+    assert.equal(two.main(-1, 7), 7);
+
+    const tooMany = run(nepl, program("x").replace("%fn i32 i32 \\x",
+        "%fn i32 fn i32 fn i32 fn i32 fn i32 i32 \\a\\b\\c\\d\\x"));
+    assert.equal(tooMany.status, 1);
+    assert.equal(tooMany.bytes.length, 0);
+    assert.match(tooMany.diagnostic, /wasm\.signature/);
+    assert.match(tooMany.diagnostic, /0 to 4 i32 arguments/);
+    const unknown = run(rpn, "x1");
+    assert.equal(unknown.status, 1);
+    assert.equal(unknown.bytes.length, 0);
+    assert.match(unknown.diagnostic, /x or x0/);
 });
 
 const lo = -2147483648, hi = 2147483647;

@@ -5,7 +5,7 @@
 //: 言語ごとの名前解決、型推論、所有権と effect の検査を終えた式を、
 //: 1 関数ごとの命令列で表す。各命令は先行する値を添字で参照する。
 //: 命令の並びが評価順であり、各値を定義する命令は一つである。
-//: 最初の形式では、引数と戻り値は i32 を一つずつとする。
+//: 引数は 0 個から 4 個までの i32、戻り値は一つの i32 である。
 //:
 //: [位置/いち]は入力ファイルの UTF-8 のバイト単位で記録する。
 //: 入力言語の種類、ファイルの実体、出力先の命令番号を保持しない。
@@ -25,6 +25,17 @@
 //: ```
 
 #import "core/traits/copy" as *
+
+//: 関数が受け取る i32 の個数を明示する。未使用の引数も宣言に含める。
+//: 各生成器で共通に扱える上限は 4 個である。範囲は verify が検査する。
+pub struct IrSignature:
+    arity %i32
+
+impl Clone for IrSignature:
+    fn clone %fn &IrSignature IrSignature \self: *self
+
+impl Copy for IrSignature:
+    fn copy_mark %fn IrSignature IrSignature \self: self
 
 //: 入力ファイル内の半開区間 `[start, end)`。空の区間は挿入位置を表す。
 pub struct IrSpan:
@@ -100,9 +111,9 @@ impl Copy for IrChoice:
     fn copy_mark %fn IrChoice IrChoice \self:
         self
 
-//: `Input` は関数の引数を参照する。`Return` は命令列の末尾に一つ置く。
+//: `Input` は 0 から始まる添字で引数を参照する。同じ引数を任意の位置で繰り返し参照できる。`Return` は命令列の末尾に一つ置く。
 pub enum IrOp:
-    Input
+    Input %i32
     Const %i32
     Binary %IrBinary
     Select %IrChoice
@@ -134,6 +145,8 @@ pub enum IrErrorKind:
     MissingReturn
     EarlyReturn
     InvalidSpan
+    InvalidArity %i32
+    InvalidInput %i32
     InvalidReference %IrValueId
     ExpectedI32 %IrValueId
     ExpectedBool %IrValueId

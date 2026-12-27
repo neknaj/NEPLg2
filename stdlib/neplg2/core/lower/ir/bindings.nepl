@@ -34,8 +34,8 @@ fn integer %fn &SelfhostTypeArena fn Option SelfhostTypeId bool \arena\ty:
                         SelfhostTypeKind::I32: true
                         _: false
 
-//: 1 個の i32 を受け取り i32 を返す純粋関数のみ共通 IR に変換できる。
-fn supported %fn &SelfhostTypeArena fn SelfhostCallableSignature bool \arena\signature:
+//: 構文上の仮引数と型注釈の個数を照合する。0 個から 4 個までの i32 を受け取り i32 を返す純粋関数のみ共通 IR に変換できる。
+fn supported %fn &SelfhostTypeArena fn SelfhostCallableSignature fn i32 bool \arena\signature\parameters:
     let ty signature.callable_type
     let pure match signature.effect:
         SelfhostEffectKind::Pure: true
@@ -43,12 +43,16 @@ fn supported %fn &SelfhostTypeArena fn SelfhostCallableSignature bool \arena\sig
     let concrete match signature.generic_state:
         SelfhostGenericInferenceState::NoneRequired: true
         _: false
-    let unary match selfhost_type_arena_function_arg_count arena ty:
-        Option::Some n: eq n 1
+    let mut valid match selfhost_type_arena_function_arg_count arena ty:
+        Option::Some n: eq n parameters
         Option::None: false
-    let arg integer arena selfhost_type_arena_function_arg arena ty 0
+    let mut i 0
+    while and valid (lt i parameters):
+        do:
+            set valid integer arena (selfhost_type_arena_function_arg arena ty i)
+            set i add i 1
     let result integer arena selfhost_type_arena_function_result arena ty
-    and (and pure concrete) (and unary (and arg result))
+    and (and pure concrete) (and valid result)
 
 //: モジュールの宣言位置から定義 ID を取得し、同じ宣言から投影した署名を取得する。
 pub fn entry_signature %fn &SelfhostModuleSignatures fn str fn Entry Result SelfhostCallableSignature NeplLowerError \module\source\entry:
@@ -74,7 +78,7 @@ pub fn entry_signature %fn &SelfhostModuleSignatures fn str fn Entry Result Self
                     match signature:
                         Option::None: Result::Err invalid
                         Option::Some value:
-                            if supported (signature_arena module) value:
+                            if supported (signature_arena module) value entry.signature.arity:
                                 then: Result::Ok value
                                 else: Result::Err invalid
 
