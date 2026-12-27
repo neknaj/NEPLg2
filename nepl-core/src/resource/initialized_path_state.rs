@@ -221,6 +221,106 @@ pub(super) fn log_path_state_replay_reason(
 ) {
 }
 
+/// 同じ領域の n 個の添字を昇順に並べたとき、先頭の k 個が初期化済みで
+/// 残りが破棄済みなら、初期化範囲は n + 1 通りである。領域を持たない経路は
+/// 別に扱う。複数の領域や互いに異なる添字の集合を含む場合は全経路を合流させる。
+fn initialized_prefix_groups(states: &[ResourceCheckState]) -> Option<Vec<usize>> {
+    use super::collection_slot_lifecycle::CollectionSlotState;
+    use super::model::{PlaceProjection, ResourceOffset};
+    use alloc::collections::{BTreeMap, BTreeSet};
+
+    let mut storage = None;
+    let mut offsets = BTreeSet::new();
+    let mut groups = BTreeMap::new();
+    let mut indices = Vec::with_capacity(states.len());
+    for state in states {
+        let entries = state.collection_slots.entries();
+        let mut last_live = None;
+        let mut first_dropped = None;
+        let mut live = 0usize;
+        for entry in entries {
+            let [prefix @ .., PlaceProjection::StorageOffset(ResourceOffset::Known(offset)), PlaceProjection::Deref] =
+                entry.slot.projections.as_slice()
+            else {
+                return None;
+            };
+            let owner = (&entry.slot.root, prefix, entry.slot.ty, entries.len());
+            if *storage.get_or_insert(owner) != owner {
+                return None;
+            }
+            offsets.insert(*offset);
+            match entry.state {
+                CollectionSlotState::Initialized(_) => {
+                    live += 1;
+                    last_live = Some(last_live.map_or(*offset, |i: usize| i.max(*offset)));
+                }
+                CollectionSlotState::Dropped(_) => {
+                    first_dropped = Some(first_dropped.map_or(*offset, |i: usize| i.min(*offset)));
+                }
+                _ => return None,
+            }
+        }
+        if matches!((last_live, first_dropped), (Some(i), Some(j)) if i >= j) {
+            return None;
+        }
+        let group_count = groups.len();
+        let key = (!entries.is_empty()).then_some(live);
+        indices.push(*groups.entry(key).or_insert(group_count));
+    }
+    let (_, _, _, count) = storage?;
+    (offsets.len() == count && groups.len() > 1).then_some(indices)
+}
+
+fn merge_by_initialized_prefix(states: Vec<ResourceCheckState>) -> Vec<ResourceCheckState> {
+    let Some(indices) = initialized_prefix_groups(&states) else {
+        return vec![merge_resource_check_states(&states)];
+    };
+    let mut groups: Vec<Vec<ResourceCheckState>> = Vec::new();
+    for (index, state) in indices.into_iter().zip(states) {
+        if index == groups.len() {
+            groups.push(Vec::new());
+        }
+        groups[index].push(state);
+    }
+    groups.into_iter().map(merge_prefix_group).collect()
+}
+
+/// 同じ長さが、ある経路では定数、他の経路では差分で記録される。
+/// すべての経路で値が確定し、一致したフィールドだけを合流後にも残す。
+fn merge_prefix_group(mut group: Vec<ResourceCheckState>) -> ResourceCheckState {
+    use super::model::PlaceProjection;
+    if group.len() == 1 {
+        return group.remove(0);
+    }
+    let mut merged = merge_resource_check_states(&group);
+    let Some(item) = group[0].collection_slots.entries().first() else {
+        return merged;
+    };
+    for place in group[0].raw_aliases.i32_value_condition_candidate_places() {
+        if place.root != item.slot.root
+            || !place.projections.iter().all(|p| {
+                matches!(
+                    p,
+                    PlaceProjection::Field { .. } | PlaceProjection::EnumPayload { .. }
+                )
+            })
+            || merged.raw_aliases.i32_value(&place).is_some()
+        {
+            continue;
+        }
+        let Some(value) = group[0].raw_aliases.i32_value(&place) else {
+            continue;
+        };
+        if group[1..]
+            .iter()
+            .all(|p| p.raw_aliases.i32_value(&place) == Some(value))
+        {
+            merged.raw_aliases.set_i32_value(&place, value);
+        }
+    }
+    merged
+}
+
 impl ResourcePathAlternatives {
     pub(super) fn from_states(mut states: Vec<ResourceCheckState>) -> Self {
         if states.len() > MAX_PATH_SENSITIVE_ALTERNATIVES {
@@ -229,8 +329,7 @@ impl ResourcePathAlternatives {
         // 空集合はすべての経路が到達不能であることを表す。
         // 経路を分ける必要がない場合は None に保つ。
         if states.len() > MAX_PATH_SENSITIVE_ALTERNATIVES {
-            // 経路数が上限を超えた場合は、全経路で保証できる初期化状態を使う。
-            states = vec![merge_resource_check_states(&states)];
+            states = merge_by_initialized_prefix(states);
         }
         Self::Feasible(states)
     }

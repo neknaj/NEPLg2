@@ -19,7 +19,8 @@ use super::storage_origin::StorageOriginTable;
 use super::summary::{OwnerProjectionSource, OwnerReturnSummaryIndex};
 
 /// 整数の引数と列挙型の整数ペイロードはアドレスを表し得る。
-/// RegionToken の領域は所有権を持つため、整数の候補には含めない。
+/// 構造体のフィールドでは、要約のために戻り値の候補としてのみ追跡する整数も扱う。
+/// 消費する領域や構造的に所有権を持つ領域はフィールドの候補に含めない。
 pub(super) fn track_scalar_parameters(
     types: &TypeCtx,
     owners: &mut OwnerTable,
@@ -28,7 +29,7 @@ pub(super) fn track_scalar_parameters(
     owners.storage_ids.track_inputs(sources.iter().filter_map(|entry| {
         let scalar = matches!(types.get_ref(types.resolve_id(entry.source.ty)), TypeKind::I32);
         let payload = entry.source.suffix.iter().all(|p| matches!(p, PlaceProjection::EnumPayload { .. }));
-        (scalar && payload).then_some(entry.storage)
+        (scalar && (payload || entry.return_only)).then_some(entry.storage)
     }));
 }
 

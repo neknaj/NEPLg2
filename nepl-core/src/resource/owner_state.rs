@@ -376,7 +376,7 @@ fn merge_owner_states(left: OwnerState, right: OwnerState, storage_ids: &mut Sto
                 storage: right_storage,
             },
         ) => OwnerState::MaybeFreed {
-            storage: merge_maybe_storage(left_storage, right_storage),
+            storage: merge_optional_inputs(left_storage, right_storage, storage_ids),
         },
         (
             OwnerState::MaybeFreed {
@@ -404,7 +404,7 @@ fn merge_owner_states(left: OwnerState, right: OwnerState, storage_ids: &mut Sto
                 storage: maybe_storage,
             },
         ) => OwnerState::MaybeFreed {
-            storage: merge_maybe_storage(maybe_storage, Some(storage)),
+            storage: merge_optional_inputs(maybe_storage, Some(storage), storage_ids),
         },
         (OwnerState::NoFreeObligation, OwnerState::NoFreeObligation) => {
             OwnerState::NoFreeObligation
@@ -419,6 +419,19 @@ fn merge_maybe_storage(left: Option<StorageId>, right: Option<StorageId>) -> Opt
         (Some(left), Some(right)) if left == right => Some(left),
         _ => None,
     }
+}
+
+/// 所有者を含まない経路があっても、所有者を含み得る経路の仮引数は特定できる。
+/// 由来が不明な経路が一つでも残る場合、解放義務を引数だけに帰属させない。
+fn merge_optional_inputs(
+    left: Option<StorageId>,
+    right: Option<StorageId>,
+    storage_ids: &mut StorageIds,
+) -> Option<StorageId> {
+    if left == right {
+        return left;
+    }
+    storage_ids.join_inputs(left?, right?)
 }
 
 fn merge_owner_extents(left: OwnerStorageExtent, right: OwnerStorageExtent) -> OwnerStorageExtent {
@@ -466,5 +479,39 @@ mod canonical_alias_tests {
             canonical.state(&common),
             Some(OwnerState::Live { .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod optional_inputs {
+    use super::*;
+
+    #[test]
+    fn optional_inputs_keep_only_proven_argument_origins() {
+        let mut ids = StorageIds::default();
+        let a = ids.allocate();
+        let b = ids.allocate();
+        let other = ids.allocate();
+        ids.track_inputs([a, b].into_iter());
+        let optional = |storage| OwnerState::MaybeFreed { storage };
+        let live = |storage| OwnerState::Live {
+            storage,
+            extent: OwnerStorageExtent::Unknown,
+        };
+        let expected = ids.join(a, b);
+        for state in [live(b), optional(Some(b))] {
+            for (left, right) in [
+                (optional(Some(a)), state.clone()),
+                (state, optional(Some(a))),
+            ] {
+                assert_eq!(merge_owner_states(left, right, &mut ids), optional(Some(expected)));
+            }
+        }
+        for uncertain in [optional(None), optional(Some(other)), live(other)] {
+            assert_eq!(
+                merge_owner_states(optional(Some(a)), uncertain, &mut ids),
+                optional(None)
+            );
+        }
     }
 }

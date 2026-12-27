@@ -1107,7 +1107,7 @@ const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summar
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v9"
+    ":resource-summary-proof-v10"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 

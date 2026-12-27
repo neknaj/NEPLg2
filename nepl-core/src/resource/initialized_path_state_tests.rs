@@ -452,3 +452,104 @@ fn loop_paths_keep_resource_payload_differences() {
         None
     ));
 }
+
+#[test]
+fn precision_budget_preserves_length_for_each_initialized_prefix() {
+    use crate::resource::collection_slot_lifecycle::CollectionSlotState;
+    use crate::resource::model::{PlaceProjection, ResourceOffset};
+
+    let ty = TypeCtx::new().i32();
+    let buffer = Place::local(String::from("buffer"), ty);
+    let length = buffer.clone().with_projection(
+        PlaceProjection::Field {
+            index: 0,
+            offset_bytes: 0,
+        },
+        ty,
+    );
+    let slot = |index: usize| {
+        buffer
+            .clone()
+            .with_projection(
+                PlaceProjection::StorageOffset(ResourceOffset::Known(index * 4)),
+                ty,
+            )
+            .with_projection(PlaceProjection::Deref, ty)
+    };
+    let count = MAX_PATH_SENSITIVE_ALTERNATIVES;
+    let mut alternatives = Vec::new();
+    for live in 0..=count {
+        let mut path = empty_resource_check_state();
+        path.raw_aliases.set_i32_value(&length, live as i32);
+        for index in 0..count {
+            let state = if index < live {
+                CollectionSlotState::Initialized(ty)
+            } else {
+                CollectionSlotState::Dropped(ty)
+            };
+            path.collection_slots.set_slot_state(&slot(index), state);
+        }
+        alternatives.push(path);
+    }
+    let mut derived = alternatives[1].clone();
+    let before = Place::local(String::from("before"), ty);
+    derived.raw_aliases.clear_scalar_facts(&length);
+    derived.raw_aliases.set_i32_value(&before, 2);
+    derived.raw_aliases.add_i32_offset(&before, &length, -1);
+    assert_eq!(derived.raw_aliases.i32_value(&length), Some(1));
+    alternatives.push(derived);
+    let mut hole = alternatives[0].clone();
+    hole.collection_slots
+        .set_slot_state(&slot(1), CollectionSlotState::Initialized(ty));
+    assert!(initialized_prefix_groups(&[alternatives[0].clone(), hole]).is_none());
+
+    let joined = ResourcePathAlternatives::from_states(alternatives)
+        .into_feasible_states()
+        .unwrap();
+    assert_eq!(joined.len(), count + 1);
+    for (len, state) in joined.into_iter().enumerate() {
+        assert_eq!(state.raw_aliases.i32_value(&length), Some(len as i32));
+        for index in 0..count {
+            let expected = if index < len {
+                CollectionSlotState::Initialized(ty)
+            } else {
+                CollectionSlotState::Dropped(ty)
+            };
+            assert_eq!(state.collection_slots.state(&slot(index)), expected);
+        }
+    }
+}
+
+#[test]
+fn slots_of_independent_owners_require_a_conservative_join() {
+    use crate::resource::collection_slot_lifecycle::CollectionSlotState;
+    use crate::resource::model::{PlaceProjection, ResourceOffset};
+
+    let ty = TypeCtx::new().i32();
+    let mut alternatives = Vec::new();
+    for index in 0..=MAX_PATH_SENSITIVE_ALTERNATIVES {
+        let mut state = empty_resource_check_state();
+        let item = Place::local(format!("buffer{index}"), ty)
+            .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(0)), ty)
+            .with_projection(PlaceProjection::Deref, ty);
+        state
+            .collection_slots
+            .set_slot_state(&item, CollectionSlotState::Initialized(ty));
+        alternatives.push(state);
+    }
+    let joined = ResourcePathAlternatives::from_states(alternatives)
+        .into_feasible_states()
+        .unwrap();
+    let [state] = joined.as_slice() else {
+        panic!("too many slots to preserve a separate state per path");
+    };
+    assert_eq!(
+        state.collection_slots.entries().len(),
+        MAX_PATH_SENSITIVE_ALTERNATIVES + 1
+    );
+    assert!(state
+        .collection_slots
+        .entries()
+        .iter()
+        .all(|entry| { entry.state == CollectionSlotState::MaybeInitialized(Some(ty)) }));
+}

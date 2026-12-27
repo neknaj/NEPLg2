@@ -292,3 +292,63 @@ fn merge_rebases_shifted_indices_only_on_paths_proving_the_shift() {
         CollectionSlotState::MaybeInitialized(Some(owned))
     );
 }
+
+#[test]
+fn merged_slot_uses_a_common_index_only_when_constant_and_shifted_paths_agree() {
+    use alloc::boxed::Box;
+    let (types, item, _) = test_types();
+    let length = Place::local(String::from("length"), types.i32());
+    let index = Place::local(String::from("index"), types.i32());
+    let last = storage(item).with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::ScaledOffset {
+            place: Box::new(length.clone()),
+            offset: -1,
+            scale: 4,
+        }),
+        item,
+    );
+    let merged_slot = storage(item).with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic {
+            place: Box::new(index.clone()),
+            scale: 4,
+        }),
+        item,
+    );
+    let first = slot(item, 0, item);
+    let initialized = CollectionSlotState::Initialized(item);
+    let mut nonempty = CollectionSlotStateTable::new();
+    let mut empty = CollectionSlotStateTable::new();
+    nonempty.set_slot_state(&last, initialized);
+    empty.set_slot_state(&first, initialized);
+    let mut shifted = RawCellAddressAliases::default();
+    shifted.add_i32_offset(&length, &index, -1);
+    for known in [0, 1, -1] {
+        let mut concrete = RawCellAddressAliases::default();
+        concrete.set_i32_value(&index, known);
+        for joined in [
+            CollectionSlotStateTable::merge_paths_with_offsets(
+                &[&nonempty, &empty],
+                &[&shifted, &concrete],
+            ),
+            CollectionSlotStateTable::merge_paths_with_offsets(
+                &[&empty, &nonempty],
+                &[&concrete, &shifted],
+            ),
+        ] {
+            if known == 0 {
+                assert_eq!(joined.entries().len(), 1);
+                assert_eq!(joined.state(&merged_slot), initialized);
+            } else {
+                assert_eq!(joined.entries().len(), 2);
+                assert_eq!(
+                    joined.state(&first),
+                    CollectionSlotState::MaybeInitialized(Some(item))
+                );
+                assert_eq!(
+                    joined.state(&last),
+                    CollectionSlotState::MaybeInitialized(Some(item))
+                );
+            }
+        }
+    }
+}

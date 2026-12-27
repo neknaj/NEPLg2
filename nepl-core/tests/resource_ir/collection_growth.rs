@@ -170,15 +170,187 @@ fn drop_push_clear %impure fn Vec Item unit \v:
     free clear unwrap_ok push (drop_last v) (Item 5)
 
 fn main %impure fn void i32 \void:
-    fresh unwrap_ok new<Item>
-    after_drop unwrap_ok new<Item>
-    drop_clear unwrap_ok new<Item>
-    clear_again unwrap_ok new<Item>
-    drop_push_clear unwrap_ok new<Item>
+    fresh (%Vec Item unwrap_ok new)
+    after_drop (%Vec Item unwrap_ok new)
+    drop_clear (%Vec Item unwrap_ok new)
+    clear_again (%Vec Item unwrap_ok new)
+    drop_push_clear (%Vec Item unwrap_ok new)
     42
 "#;
     let (module, types) = monomorphize_resource_source(source);
     let resource = lower_hir_module(&module, &types);
     let report = check_resource_initialized_moves(&resource, &types);
     assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn dropping_the_tail_of_an_empty_vec_preserves_ownership() {
+    let source = r#"
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as *
+#import "core/result" as *
+#import "core/traits/drop" as *
+
+struct Item:
+    value %i32
+
+impl Drop for Item:
+    fn drop %impure fn &Item unit \_:
+        unit
+
+fn nested %impure fn void unit \void:
+    let items %Vec Item unwrap_ok new
+    let one unwrap_ok push items (Item 5)
+    let empty drop_last drop_last one
+    free unwrap_ok push empty (Item 8)
+
+fn separate %impure fn void unit \void:
+    let items %Vec Item unwrap_ok with_capacity 1
+    let one unwrap_ok push items (Item 5)
+    let first drop_last one
+    let second drop_last first
+    free second
+
+fn several %impure fn void unit \void:
+    let items %Vec Item unwrap_ok with_capacity 3
+    let one unwrap_ok push items (Item 1)
+    let two unwrap_ok push one (Item 2)
+    let three unwrap_ok push two (Item 3)
+    free drop_last drop_last drop_last drop_last three
+
+fn main %impure fn void i32 \void:
+    several
+    nested
+    separate
+    let items %Vec Item unwrap_ok with_capacity 0
+    free drop_last drop_last items
+    0
+"#;
+    let (module, types) = monomorphize_resource_source(source);
+    let resource = lower_hir_module(&module, &types);
+    let report = check_resource_initialized_moves(&resource, &types);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn a_cached_slot_check_distinguishes_empty_live_and_already_dropped_elements() {
+    use nepl_core::resource::{
+        check_resource_initialized_moves_with_summary_cache, ResourceSummaryValueCache,
+        ResourceSummaryValueCacheContext,
+    };
+
+    let source = r#"
+#entry main
+#target core
+#no_prelude
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/mem/types" as *
+#import "core/result" as *
+#import "core/traits/drop" as *
+
+struct Item:
+    value %i32
+
+impl Drop for Item:
+    fn drop %impure fn &Item unit \_:
+        unit
+
+fn store_item %fn &RegionToken Item fn Item unit \storage\payload:
+    let data %MemPtr Item region_ptr storage
+    store (mem_ptr_addr data) payload
+    #intrinsic "collection_slot_initialize_empty" <Item> (storage, 0)
+
+fn drop_item %impure fn &RegionToken Item unit \storage:
+    let data %MemPtr Item region_ptr storage
+    let loaded %Item load mem_ptr_addr data
+    Drop::drop &loaded
+    #intrinsic "collection_slot_drop_initialized" <Item> (storage, 0)
+
+fn prepare %impure fn &RegionToken Item unit \storage:
+    store_item storage (Item 7)
+
+fn main %impure fn void i32 \void:
+    let region %RegionToken Item unwrap_ok alloc_region 1
+    prepare &region
+    drop_item &region
+    unwrap_ok dealloc_region region
+    0
+"#;
+    let mut cache = ResourceSummaryValueCache::new();
+    #[derive(Debug)]
+    enum Expected {
+        Live,
+        Uninitialized,
+        Dropped,
+    }
+    let initialize = "store_item storage (Item 7)";
+    // 呼び出し側の本文と関数の型を固定し、呼び出し先の初期化状態だけを変更する。
+    for (body, expected) in [
+        (initialize, Expected::Live),
+        (initialize, Expected::Live),
+        ("unit", Expected::Uninitialized),
+        (
+            "store_item storage (Item 7)\n    drop_item storage",
+            Expected::Dropped,
+        ),
+        (initialize, Expected::Live),
+    ] {
+        let (module, mut types) = typecheck_resource_stdlib_source(
+            &source.replace(initialize, body),
+            "alloc/collections/vec/slot_status.nepl",
+            CompileTarget::Wasm,
+        );
+        let module = nepl_core::monomorphize::monomorphize(&mut types, module).module;
+        let resource = lower_hir_module(&module, &types);
+        let mut context = ResourceSummaryValueCacheContext::new(7);
+        for function in &resource.functions {
+            context.insert_source_policy_hash(function.span.file_id, 1);
+        }
+        let report = check_resource_initialized_moves_with_summary_cache(
+            &resource, &types, &mut cache, &context,
+        );
+        assert_eq!(
+            report.diagnostics,
+            check_resource_initialized_moves(&resource, &types).diagnostics,
+            "prepare body: {body}"
+        );
+        match (expected, report.diagnostics.as_slice()) {
+            (Expected::Live, []) => {}
+            (
+                reason,
+                [ResourceCheckDiagnostic::CollectionSlotRefuted {
+                    function,
+                    reason:
+                        CollectionSlotLifecycleRefutation::Unavailable {
+                            operation: CollectionSlotLifecycleOp::DropInitialized,
+                            state,
+                        },
+                    ..
+                }],
+            ) => {
+                assert!(function.starts_with("main__"), "{function}");
+                let item = types.lookup_named("Item").unwrap();
+                match (&reason, state) {
+                    (Expected::Uninitialized, CollectionSlotState::Uninitialized) => {}
+                    (Expected::Dropped, CollectionSlotState::Dropped(ty))
+                        if types.same_type(*ty, item) => {}
+                    _ => panic!("unexpected state for {reason:?}: {state:?}"),
+                }
+            }
+            _ => panic!(
+                "prepare body: {body}, diagnostics: {:#?}",
+                report.diagnostics
+            ),
+        }
+    }
+    assert!(
+        cache
+            .stats()
+            .resource_summary_value_initialized_function_check_plan_skip_functions
+            > 0
+    );
 }

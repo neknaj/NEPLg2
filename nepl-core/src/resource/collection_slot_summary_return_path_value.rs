@@ -528,6 +528,7 @@ fn collect_construct_output_return_ranges(
     target_suffix: &[PlaceProjection],
     returned_variant: bool,
 ) {
+    let single_path = paths.len() == 1;
     for path in paths {
         let mut return_ranges = Vec::new();
         collect_return_ranges_for_value(
@@ -541,7 +542,18 @@ fn collect_construct_output_return_ranges(
         // 再確保した領域は引数から直接指せないが、返す要素数は元の長さに
         // 依存する。variant に付随する値の関係を呼び出し側の範囲検査まで運ぶ。
         if !has_lifecycle_facts && !returned_variant {
-            continue;
+            // 引数から領域や容量を引き継ぐ集成値には、定数の長さも対応付ける。
+            // フィールド単独では定数の戻り経路を作らない。条件で区別できない
+            // 複数の入力経路がある場合は、特定の経路の値を他の経路に適用しない。
+            let inherits_fields = single_path
+                && out.iter().any(|field| {
+                    field.ops == path.ops
+                        && field.preconditions == path.preconditions
+                        && field.return_variant.is_none()
+                });
+            if !inherits_fields {
+                continue;
+            }
         }
         let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix(
             params,

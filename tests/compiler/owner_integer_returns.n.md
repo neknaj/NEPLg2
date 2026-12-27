@@ -104,3 +104,69 @@ fn check %fn Range i32 \input:
 fn main %fn void i32 \void:
     check Range 1 4
 ```
+
+## 数値のエラーと条件付きの返却
+
+値の検査には二つのエラー候補と検査中に生成した診断を使う。
+呼び出し元から渡した整数も、選ばれなかった詳細情報のフィールドも新たな領域を確保しない。
+領域の検査が必要なプログラムでの判定を確認する。
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+#import "core/math/i32" as *
+
+enum Failure:
+    A %i32
+    B %i32
+    C %i32
+    D %i32
+    E %i32
+    Unused %Info
+
+struct Info:
+    a %i32
+    b %i32
+
+struct PlaceId:
+    index %i32
+
+#import "core/traits/copy" as *
+impl Clone for PlaceId:
+    fn clone %fn &PlaceId PlaceId \self:
+        *self
+impl Copy for PlaceId:
+    fn copy_mark %fn PlaceId PlaceId \self:
+        self
+fn has %fn PlaceId Result bool Failure \id:
+    let idx %i32 id.index
+    if eq idx 0 Result::Err Failure::A idx if eq idx 1 Result::Err Failure::B idx Result::Ok eq idx 2
+
+fn validate_place %fn i32 fn Failure fn Failure Result unit Failure \idx\missing\wrong_graph:
+    if:
+        eq idx 3
+        Result::Err wrong_graph
+        match has PlaceId idx:
+            Result::Ok present: if present Result::Ok unit Result::Err missing
+            Result::Err e: Result::Err e
+
+fn check_both %fn i32 Result unit Failure \n:
+    match validate_place n Failure::C n Failure::D n:
+        Result::Err e: Result::Err e
+        Result::Ok _valid:
+            validate_place n Failure::C n Failure::E n
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+fn main %impure fn void i32 \void:
+    let xs %Vec i32 unwrap_ok v::new
+    let i v::len &xs
+    v::free xs
+    match check_both i:
+        Result::Err _e: 1
+        Result::Ok _value: 0
+```

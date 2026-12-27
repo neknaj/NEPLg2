@@ -78,14 +78,19 @@ impl StorageIds {
     }
 
     pub(super) fn join(&mut self, left: StorageId, right: StorageId) -> StorageId {
-        let (Some(a), Some(b)) = (self.sources(&left), self.sources(&right)) else {
-            return self.allocate();
-        };
+        self.join_inputs(left, right).unwrap_or_else(|| self.allocate())
+    }
+
+    /// 合流前の全候補が仮引数に由来する場合だけ、その集合を保持する。
+    /// 関数内で確保した領域と仮引数が混在する場合は由来を特定できない。
+    pub(super) fn join_inputs(&mut self, left: StorageId, right: StorageId) -> Option<StorageId> {
+        let a = self.sources(&left)?;
+        let b = self.sources(&right)?;
         let mut inputs = a.to_vec();
         inputs.extend_from_slice(b);
         inputs.sort_unstable();
         inputs.dedup();
-        self.intern(inputs.into())
+        Some(self.intern(inputs.into()))
     }
 
     fn sources<'a>(&'a self, id: &'a StorageId) -> Option<&'a [StorageId]> {

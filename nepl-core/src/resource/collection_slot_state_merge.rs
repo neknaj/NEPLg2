@@ -1,11 +1,80 @@
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use super::collection_slot_lifecycle::CollectionSlotState;
 use super::collection_slot_state_identity::place_covers_slot;
 use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::initialized_alias::RawCellAddressAliases;
+use super::model::{Place, PlaceProjection, ResourceOffset};
 use super::place_utils::push_unique_place;
+use super::raw_cell_value_flow_alias::place_with_canonical_symbolic_offsets;
+use super::summary_projection::{
+    resource_offset_from_shifted_scaled_i32, resource_offset_from_symbolic_shift,
+};
 use crate::types::TypeId;
+
+/// 各経路で同じ変数が指す要素を、定数または元の添字との差分で表す。
+fn resolve_slot_index(slot: &Place, aliases: &RawCellAddressAliases) -> Place {
+    let mut out = place_with_canonical_symbolic_offsets(slot, aliases);
+    for (source, target) in slot.projections.iter().zip(&mut out.projections) {
+        let (place, scale) = match source {
+            PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic { place, scale }) => {
+                (place, *scale)
+            }
+            PlaceProjection::StorageOffset(ResourceOffset::Symbolic { place }) => (place, 1),
+            _ => continue,
+        };
+        if let Some(known) = aliases
+            .i32_value(place)
+            .and_then(|v| resource_offset_from_shifted_scaled_i32(v, 0, scale))
+        {
+            *target = PlaceProjection::StorageOffset(known);
+        }
+    }
+    out
+}
+
+/// 削除後の追加先が、ある経路では 0、別の経路では元の長さ - 1 に等しい場合がある。
+/// 差分の等式から変数を列挙し、全経路で対応する要素を特定できた候補だけを使う。
+fn common_slot_indices(
+    paths: &[&CollectionSlotStateTable],
+    aliases: &[&RawCellAddressAliases],
+) -> BTreeSet<Place> {
+    let mut candidates = BTreeSet::new();
+    for (path, aliases) in paths.iter().zip(aliases) {
+        for entry in path.entries() {
+            for (i, projection) in entry.slot.projections.iter().enumerate() {
+                let (source, offset, scale) = match projection {
+                    PlaceProjection::StorageOffset(ResourceOffset::ScaledOffset {
+                        place,
+                        offset,
+                        scale,
+                    }) => (place, offset, *scale),
+                    PlaceProjection::StorageOffset(ResourceOffset::Offset { place, offset }) => {
+                        (place, offset, 1)
+                    }
+                    _ => continue,
+                };
+                for (target, displacement) in aliases.i32_offset_targets(source) {
+                    if displacement == *offset {
+                        let mut candidate = entry.slot.clone();
+                        candidate.projections[i] = PlaceProjection::StorageOffset(
+                            resource_offset_from_symbolic_shift(target, scale, 0),
+                        );
+                        candidates.insert(candidate);
+                    }
+                }
+            }
+        }
+    }
+    candidates.retain(|candidate| {
+        paths.iter().zip(aliases).all(|(path, aliases)| {
+            let resolved = resolve_slot_index(candidate, aliases);
+            path.entries().iter().any(|e| e.slot == resolved)
+        })
+    });
+    candidates
+}
 
 impl CollectionSlotStateTable {
     pub fn merge_paths(paths: &[CollectionSlotStateTable]) -> Self {
@@ -19,8 +88,6 @@ impl CollectionSlotStateTable {
         paths: &[&Self],
         aliases: &[&RawCellAddressAliases],
     ) -> Self {
-        use super::model::{PlaceProjection, ResourceOffset};
-        use super::raw_cell_value_flow_alias::place_with_canonical_symbolic_offsets;
         use alloc::borrow::Cow;
         debug_assert_eq!(paths.len(), aliases.len());
         let shifted = |entry: &super::collection_slot_state_table::CollectionSlotStateEntry| {
@@ -36,7 +103,7 @@ impl CollectionSlotStateTable {
         if paths.len() < 2 || !paths.iter().flat_map(|p| p.entries()).any(shifted) {
             return Self::merge_path_refs(paths);
         }
-        let mut candidates = alloc::collections::BTreeSet::new();
+        let mut candidates = BTreeSet::new();
         for entry in paths
             .iter()
             .flat_map(|path| path.entries())
@@ -53,14 +120,19 @@ impl CollectionSlotStateTable {
                 candidates.insert(&entry.slot);
             }
         }
-        if candidates.is_empty() {
+        let common = common_slot_indices(paths, aliases);
+        if candidates.is_empty() && common.is_empty() {
             return Self::merge_path_refs(paths);
         }
         let mut aligned = Vec::with_capacity(paths.len());
         for (path, aliases) in paths.iter().zip(aliases) {
             let mut table = Cow::Borrowed(*path);
-            if path.entries().iter().any(shifted) {
+            if !common.is_empty() || path.entries().iter().any(shifted) {
                 let mut resolved = alloc::collections::BTreeMap::new();
+                for candidate in &common {
+                    let canonical = resolve_slot_index(candidate, aliases);
+                    resolved.entry(canonical).or_insert(candidate);
+                }
                 for &candidate in &candidates {
                     let canonical = place_with_canonical_symbolic_offsets(candidate, aliases);
                     if canonical != *candidate {
@@ -71,11 +143,14 @@ impl CollectionSlotStateTable {
                     .entries()
                     .iter()
                     .enumerate()
-                    .filter(|(_, e)| shifted(e))
+                    .filter(|(_, e)| !common.is_empty() || shifted(e))
                 {
                     let Some(&candidate) = resolved.get(&entry.slot) else {
                         continue;
                     };
+                    if !shifted(entry) && !common.contains(candidate) {
+                        continue;
+                    }
                     if table.entries().iter().any(|other| {
                         super::collection_slot_state_identity::same_collection_slot_identity(
                             &other.slot,
