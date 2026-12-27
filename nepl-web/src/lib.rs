@@ -2271,7 +2271,7 @@ pub fn analyze_name_resolution_with_vfs(
     let mut overlay_sources = BTreeMap::new();
     merge_vfs_sources(&mut overlay_sources, Some(vfs));
 
-    let mut loader = Loader::new(stdlib_root);
+    let mut loader = stdlib_loader(&stdlib_root, None);
     let mut provider = |path: &PathBuf| {
         lookup_web_source(&bundled_sources, &overlay_sources, path).ok_or_else(|| {
             nepl_core::loader::LoaderError::Io(format!("missing source: {}", path.display()))
@@ -2543,6 +2543,16 @@ pub fn analyze_semantics(source: &str) -> JsValue {
     out.into()
 }
 
+const STDLIB_ANALYSIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.analysis"));
+
+fn stdlib_loader(root: &PathBuf, cache: Option<&LoaderSessionCache>) -> Loader {
+    let loader = Loader::new(root.clone());
+    if cache.is_some_and(|session| !session.bundled_analysis_enabled()) {
+        return loader;
+    }
+    loader.with_bundled_analysis(STDLIB_ANALYSIS)
+}
+
 /// VFS 上の複数のモジュールを対象に、型と所有権を検査する。
 /// import/alias/use で参照された定義について、token_resolution に file_path 付きの
 /// resolved_definition / candidate_definitions を返す。
@@ -2564,7 +2574,7 @@ fn analyze_vfs(
     let mut overlay_sources = BTreeMap::new();
     merge_vfs_sources(&mut overlay_sources, Some(vfs));
 
-    let mut loader = Loader::new(stdlib_root.clone());
+    let mut loader = stdlib_loader(stdlib_root, session.as_deref());
     let mut provider = |path: &PathBuf| {
         lookup_web_source(bundled_sources, &overlay_sources, path)
             .ok_or_else(|| nepl_core::loader::LoaderError::Io(format!("missing source: {}", path.display())))
@@ -3140,7 +3150,7 @@ fn populate_nepl_meta_artifacts_for_stdlib_dependency_probes(
         else {
             continue;
         };
-        let mut dependency_loader = Loader::new(stdlib_root.clone());
+        let mut dependency_loader = stdlib_loader(stdlib_root, loader_cache.as_deref());
         let mut provider = |path: &PathBuf| {
             lookup_web_source(bundled_sources, overlay_sources, path).ok_or_else(|| {
                 nepl_core::loader::LoaderError::Io(format!(
@@ -3539,7 +3549,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
     } else {
         bundled_stdlib_hash_u64()
     };
-    let mut loader = Loader::new(stdlib_root.clone());
+    let mut loader = stdlib_loader(stdlib_root, loader_cache.as_deref());
     let mut provider = |path: &PathBuf| {
         lookup_web_source(&bundled_sources, &overlay_sources, path).ok_or_else(|| {
             let msg = format!(
@@ -3727,7 +3737,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
                     );
                 }
             }
-            let mut fallback_loader = Loader::new(stdlib_root.clone());
+            let mut fallback_loader = stdlib_loader(stdlib_root, loader_cache.as_deref());
             let fallback_loaded = if let Some(cache) = loader_cache.as_deref_mut() {
                 fallback_loader.load_inline_with_provider_and_cache_collecting_nepl_meta_edge_probes(
                     PathBuf::from(entry_path),
@@ -4239,6 +4249,14 @@ impl CompilerSession {
             resource_stats.resource_summary_value_raw_init_param_facts_reprojection_value_param_release_type_bypasses,
         );
         out.pop();
+        out.push_str(&format!(
+            ",\"bundled_analysis\":{{\"enabled\":{},\"bytes\":{},\"outlines\":{},\"modules\":{},\"parsed\":{}}}",
+            self.loader_cache.borrow().bundled_analysis_enabled() && !STDLIB_ANALYSIS.is_empty(),
+            STDLIB_ANALYSIS.len(),
+            stats.bundled_analysis.outlines,
+            stats.bundled_analysis.modules,
+            stats.bundled_analysis.parsed,
+        ));
         out.push_str(",\"resource_static_function_count\":");
         out.push_str(&resource_stats.resource_static_function_count.to_string());
         out.push_str(",\"resource_static_op_count\":");
@@ -5071,6 +5089,15 @@ impl CompilerSession {
             .borrow_mut() += report.rejected_conflict_entries;
     }
 
+    /// 配布物を使う場合と、全ソースを一から解析する場合を同じ条件で比較する。
+    /// 切り替え時には、前の設定で構築した成果物と各段階のキャッシュを破棄する。
+    pub fn set_bundled_analysis_enabled(&self, enabled: bool) {
+        if self.loader_cache.borrow().bundled_analysis_enabled() != enabled {
+            self.clear_loader_cache();
+            self.loader_cache.borrow_mut().set_bundled_analysis_enabled(enabled);
+        }
+    }
+
     /// Loader cache を明示的に空にする。
     ///
     /// 通常の Web session では artifact refresh 時に Worker ごと作り直すが、
@@ -5147,7 +5174,7 @@ impl CompilerSession {
         source: &str,
     ) -> Result<usize, JsValue> {
         let mut cache = self.loader_cache.borrow_mut();
-        let loader = Loader::new(self.stdlib_root.clone());
+        let loader = stdlib_loader(&self.stdlib_root, Some(&self.loader_cache.borrow()));
         let (surface_hash, roots) = loader.root_prewarm_surface_for_source_with_cache(
             PathBuf::from(entry_path),
             source,
@@ -5226,7 +5253,7 @@ impl CompilerSession {
         profile: BuildProfile,
     ) -> Result<usize, JsValue> {
         let stdlib_content_hash = bundled_stdlib_hash_u64();
-        let mut loader = Loader::new(self.stdlib_root.clone());
+        let mut loader = stdlib_loader(&self.stdlib_root, Some(&self.loader_cache.borrow()));
         let mut cache = self.loader_cache.borrow_mut();
         let mut provider = |path: &PathBuf| {
             self.bundled_sources

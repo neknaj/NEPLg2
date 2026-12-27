@@ -8,14 +8,14 @@ use crate::span::FileId;
 use crate::span::Span;
 
 /// Effect of a function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
     Pure,
     Impure,
 }
 
 /// Surface-level type expression (before inference).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum TypeExpr {
     Unit,
     I32,
@@ -86,7 +86,7 @@ impl TypeExpr {
 }
 
 /// Literal values.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum Literal {
     Int(String),
     Float(String),
@@ -97,14 +97,14 @@ pub enum Literal {
 }
 
 /// Identifier with span.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
     pub name: String,
     pub span: Span,
 }
 
 /// A prefix expression line.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct PrefixExpr {
     pub items: Vec<PrefixItem>,
     pub trailing_semis: u32,
@@ -113,7 +113,7 @@ pub struct PrefixExpr {
 }
 
 /// Items that compose a prefix expression.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum PrefixItem {
     Symbol(Symbol),
     Literal(Literal, Span),
@@ -127,7 +127,7 @@ pub enum PrefixItem {
 }
 
 /// Special symbols in the language.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum Symbol {
     /// `forced_value=true` when parsed from `@ident`.
     Ident(Ident, Vec<TypeExpr>, bool),
@@ -149,14 +149,14 @@ pub enum Symbol {
 }
 
 /// A block of statements (introduced by `:` or the file root).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Block {
     pub items: Vec<Stmt>,
     pub span: Span,
 }
 
 /// Function definition.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct FnDef {
     /// 無名関数では引数型、戻り値型と effect を使用箇所の関数型から推論する。
     pub is_lambda: bool,
@@ -171,7 +171,7 @@ pub struct FnDef {
 }
 
 /// Function alias definition.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct FnAlias {
     pub doc: Option<String>,
     pub vis: Visibility,
@@ -180,19 +180,19 @@ pub struct FnAlias {
     pub target: Ident,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct TypeParam {
     pub name: Ident,
     pub bounds: Vec<TraitRef>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct TraitRef {
     pub name: Ident,
     pub args: Vec<TypeExpr>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct TraitDef {
     pub doc: Option<String>,
     pub vis: Visibility,
@@ -203,7 +203,7 @@ pub struct TraitDef {
     pub span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum TraitCapability {
     Copy,
     Clone,
@@ -211,7 +211,7 @@ pub enum TraitCapability {
     Unknown(String),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct ImplDef {
     pub doc: Option<String>,
     pub type_params: Vec<TypeParam>,
@@ -222,7 +222,7 @@ pub struct ImplDef {
 }
 
 /// Function body kind.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum FnBody {
     Parsed(Block),
     Wasm(WasmBlock),
@@ -230,21 +230,21 @@ pub enum FnBody {
 }
 
 /// Wasm text block collected from `#wasm:` lines.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct WasmBlock {
     pub lines: Vec<String>,
     pub span: Span,
 }
 
 /// LLVM IR text block collected from `#llvmir:` lines.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct LlvmIrBlock {
     pub lines: Vec<String>,
     pub span: Span,
 }
 
 /// Top-level directives.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum Directive {
     Entry {
         name: Ident,
@@ -305,7 +305,7 @@ pub enum Directive {
 }
 
 /// A single statement inside a block.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum Stmt {
     Directive(Directive),
     FnDef(FnDef),
@@ -321,7 +321,7 @@ pub enum Stmt {
 }
 
 /// Parsed module.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct Module {
     pub doc: Option<String>,
     pub indent_width: usize,
@@ -330,14 +330,14 @@ pub struct Module {
 }
 
 /// Visibility for items/imports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Pub,
     Private,
 }
 
 /// Import clause detail.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub enum ImportClause {
     /// No clause: default alias = last path segment.
     DefaultAlias,
@@ -351,7 +351,7 @@ pub enum ImportClause {
     Merge,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ImportItem {
     pub name: String,
     pub alias: Option<String>,
@@ -359,7 +359,7 @@ pub struct ImportItem {
 }
 
 /// Struct definition (simple positional fields).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct StructDef {
     pub doc: Option<String>,
     pub vis: Visibility,
@@ -369,13 +369,13 @@ pub struct StructDef {
 }
 
 /// Enum definition with optional single payload per variant.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct EnumVariant {
     pub name: Ident,
     pub payload: Option<TypeExpr>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct EnumDef {
     pub is_linear: bool,
     pub doc: Option<String>,
@@ -386,7 +386,7 @@ pub struct EnumDef {
 }
 
 /// Match expression arms.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub enum MatchPattern {
     Variant { name: Ident, bind: Option<Ident> },
     IntLiteral { text: String, span: Span },
@@ -395,7 +395,7 @@ pub enum MatchPattern {
     Wildcard { span: Span },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub pattern: MatchPattern,
     pub body: Block,
@@ -403,7 +403,7 @@ pub struct MatchArm {
 }
 
 /// Match expression.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct MatchExpr {
     pub scrutinee: PrefixExpr,
     pub arms: Vec<MatchArm>,
@@ -411,7 +411,7 @@ pub struct MatchExpr {
 }
 
 /// Intrinsic expression: `#intrinsic "name" <Args...> (Exprs...)`
-#[derive(Debug, Clone, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct IntrinsicExpr {
     pub name: String,
     pub name_span: Span,

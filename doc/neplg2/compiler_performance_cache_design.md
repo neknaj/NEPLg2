@@ -284,6 +284,18 @@ literal edit が base `compile_ms=9998`、edit `compile_ms=2178` だった。edi
 の replay probe 固定費は消えたが、total `compile_ms` はまだ 0.1 秒以下ではないため、次は
 summary fixed-point 側と typed expression subtree query を継続する。
 
+## 標準ライブラリの構文木の同梱
+
+CLI と Web 版は標準ライブラリのソースとともに[解析済みデータ](../../scripts/stdlib_analysis.rs)を配布する。コンパイラのビルド時に各ファイルの依存関係、型引数の個数、解析に使用した情報と構文木を記録する。実行環境のファイル ID と依存先の絶対パスは読み込み時に決定する。利用者のソースは個別に解析する。
+
+[バイナリ形式](../../nepl-core/src/loader/bundled.rs)の先頭に `NEPLSTD1` と件数を置き、固定長の索引から必要な宣言一覧と構文木だけを読み込む。構文木の符号化には postcard、圧縮には LZ4 を使用する。処理系と同じビルドで生成したデータだけを対象とする。共通 IR の保存形式 [NIR](compiler_infrastructure.md) は、型検査後の命令を保存する別の形式である。
+
+ソースが変わった場合、解析結果の形式が不正な場合、参照した型引数の個数が変化した場合は、該当ファイルをソースから解析する。利用者が標準ライブラリの一部を置換した場合も同じ比較を行う。[復元の単体検査](../../nepl-core/src/loader/bundled/tests.rs)、[CLI](../../nepl-cli/tests/bundled_stdlib.rs)、[Web 版](../../nodesrc/test_bundled_stdlib.mts)で結果を照合する。
+
+通常の初回コンパイルでは同梱物を有効にする。比較時は CLI の環境変数 `NEPL_DISABLE_BUNDLED_ANALYSIS`、Web 版の `CompilerSession.set_bundled_analysis_enabled(false)` で無効にできる。`loader_cache_stats_json()` の `bundled_analysis` から、同梱物のバイト数、宣言一覧の再利用数、構文木の復元数、構文解析を行った件数を取得できる。ビルド時に同梱そのものを省く場合は `NEPL_NO_BUNDLED_STDLIB_ANALYSIS` を指定する。
+
+比較は標準ライブラリ全体の初回解析、対象プログラムの依存先をソースから解析する場合、同梱した構文木を復元する場合、同じセッション内でユーザーコードを編集する場合に分ける。生成物の一致と解析件数を確認した上で、コンパイラの配布サイズと実時間を別々に測定する。
+
 ## CompilerSession first checkpoint
 
 2026-05-27 の first checkpoint では、公開 API の境界を先に session 化した。現在の `CompilerSession` は bundled stdlib source table の保持までを行い、parse / typecheck / Resource IR summary cache はまだ持たない。

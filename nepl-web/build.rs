@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 #[path = "../scripts/compiler_commit.rs"]
 mod compiler_commit;
+#[path = "../scripts/stdlib_analysis.rs"]
+mod stdlib_analysis;
+use stdlib_analysis::collect_nepl_files;
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -14,16 +17,11 @@ fn main() {
     let dest = out_dir.join("stdlib_entries.rs");
 
     let tests_root = stdlib_root.join("tests");
-    let tests_backup_root = stdlib_root.join("tests_backup");
-
     let examples_root = manifest_dir.join("../examples");
 
-    let mut std_files = Vec::new();
-    collect_nepl_files(&stdlib_root, &mut std_files);
-    std_files.retain(|p| {
-        !p.starts_with(&tests_root) && !p.starts_with(&tests_backup_root)
-    });
+    let mut std_files = stdlib_analysis::sources(&stdlib_root);
     sort_paths(&mut std_files);
+    stdlib_analysis::emit(&stdlib_root, &std_files, &out_dir);
 
     let mut test_files = Vec::new();
     if tests_root.exists() {
@@ -97,23 +95,7 @@ fn main() {
     }
 
     fs::write(dest, out).unwrap();
-    println!("cargo:rerun-if-changed={}", stdlib_root.display());
     println!("cargo:rerun-if-changed={}", examples_root.display());
-}
-
-fn collect_nepl_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_nepl_files(&path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("nepl") {
-            out.push(path);
-        }
-    }
 }
 
 fn sort_paths(paths: &mut Vec<PathBuf>) {

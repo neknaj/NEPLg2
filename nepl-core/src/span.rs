@@ -9,7 +9,7 @@
 /// In the simplest setup, this can be assigned incrementally as
 /// files are loaded. The actual mapping from `FileId` to a path or
 /// source text is maintained by higher-level components.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileId(pub u32);
 
 /// A half-open byte range `[start, end)` within a given file.
@@ -17,7 +17,7 @@ pub struct FileId(pub u32);
 /// Positions are expressed in bytes relative to the file content,
 /// not in character indices or line/column. Line/column information
 /// can be derived separately if needed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Span {
     pub file_id: FileId,
     pub start: u32,

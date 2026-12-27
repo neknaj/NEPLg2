@@ -13,6 +13,9 @@ wasmi.workspace = true
 wasmprinter.workspace = true
 libc = "0.2"
 
+[build-dependencies]
+nepl-core = { path = "../nepl-core" }
+
 [dev-dependencies]
 tempfile.workspace = true
 wat = "=1.244.0"

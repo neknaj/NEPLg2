@@ -561,6 +561,14 @@ fn panic_payload_message(payload: &(dyn std::any::Any + Send + 'static)) -> Stri
     }
 }
 
+fn compiler_loader(root: PathBuf) -> Loader {
+    let loader = Loader::new(root);
+    if std::env::var_os("NEPL_DISABLE_BUNDLED_ANALYSIS").is_some() {
+        return loader;
+    }
+    loader.with_bundled_analysis(include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.analysis")))
+}
+
 fn execute_inner(cli: Cli) -> Result<i32> {
     let _execute_stage = CliStageGuard::new("execute_inner");
     nepl_core::log::set_verbose(cli.verbose);
@@ -620,7 +628,7 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         cli_stage_finish("exact_check_preload_hit_probe", stage);
     }
     let stage = cli_stage_start();
-    let mut loader = Loader::new(std_root.clone());
+    let mut loader = compiler_loader(std_root.clone());
     let module = match &cli.input {
         Some(path) => {
             cli_verbose!(cli.verbose, "DEBUG: Creating Loader for path: {}", path);
@@ -654,6 +662,13 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             }
         }
     };
+    if cli.verbose {
+        let stats = loader.bundled_analysis_stats();
+        eprintln!(
+            "DEBUG: stdlib outlines={}, restored modules={}, parsed modules={}",
+            stats.outlines, stats.modules, stats.parsed,
+        );
+    }
     let source_map = loader.source_map();
     cli_stage_finish("loader_load", stage);
 
@@ -994,7 +1009,7 @@ fn run_tests(args: TestArgs, verbose: bool, stdlib_root_override: Option<&Path>)
 }
 
 fn run_test_file(path: &Path, std_root: &Path, verbose: bool) -> Result<()> {
-    let mut loader = Loader::new(std_root.to_path_buf());
+    let mut loader = compiler_loader(std_root.to_path_buf());
     cli_verbose!(
         verbose,
         "[nepl-cli] run_test_file: loading {}",

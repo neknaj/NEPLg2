@@ -27,6 +27,9 @@ extern crate std;
 
 pub use crate::source_map::{SourceCapabilities, SourceMap, SourcePath};
 
+mod bundled;
+pub use bundled::{BundledAnalysis, BundledAnalysisStats};
+
 const LOADER_SESSION_CACHE_VERSION: &str = "neplg2-loader-session-cache-v2";
 const CACHED_MODULE_FILE_ID: FileId = FileId(u32::MAX - 1);
 
@@ -136,6 +139,7 @@ pub type NeplMetaDependencyEdgeMaterializer<'a> = dyn FnMut(
 /// parsing before judging the result with higher-level timing metadata.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LoaderSessionCacheStats {
+    pub bundled_analysis: BundledAnalysisStats,
     pub parsed_module_hits: usize,
     pub parsed_module_misses: usize,
     pub parsed_module_stores: usize,
@@ -165,6 +169,7 @@ pub struct LoaderSessionCacheStats {
 #[derive(Debug)]
 pub struct LoaderSessionCache {
     namespace_hash: String,
+    bundled_analysis_enabled: bool,
     content_addressed_stdlib_namespace: bool,
     parsed_modules: BTreeMap<LoaderParsedModuleKey, CachedParsedModule>,
     arity_surfaces: BTreeMap<LoaderAritySurfaceKey, CachedAritySurface>,
@@ -180,6 +185,7 @@ impl LoaderSessionCache {
     pub fn new(namespace_hash: impl Into<String>) -> Self {
         Self {
             namespace_hash: namespace_hash.into(),
+            bundled_analysis_enabled: true,
             content_addressed_stdlib_namespace: false,
             parsed_modules: BTreeMap::new(),
             arity_surfaces: BTreeMap::new(),
@@ -199,6 +205,18 @@ impl LoaderSessionCache {
         let mut cache = Self::new(namespace_hash);
         cache.content_addressed_stdlib_namespace = true;
         cache
+    }
+
+    /// 解析済みの配布物を使う場合と、全ソースを解析する場合の比較に用いる。
+    pub fn set_bundled_analysis_enabled(&mut self, enabled: bool) {
+        if enabled != self.bundled_analysis_enabled {
+            self.clear();
+            self.bundled_analysis_enabled = enabled;
+        }
+    }
+
+    pub fn bundled_analysis_enabled(&self) -> bool {
+        self.bundled_analysis_enabled
     }
 
     pub fn stats(&self) -> LoaderSessionCacheStats {
@@ -516,17 +534,17 @@ struct CachedParsedModule {
     public_surface_hash: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceImportEdgeKind {
     Prelude,
     Import,
     Include,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SourceImportEdge {
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+struct SourceImportEdge<P = PathBuf> {
     kind: SourceImportEdgeKind,
-    target_path: PathBuf,
+    target_path: P,
     visibility: Visibility,
     import_clause: Option<ImportClause>,
     test_dependency: bool,
@@ -665,6 +683,8 @@ impl CachedAritySurface {
 pub struct Loader {
     stdlib_root: PathBuf,
     source_map: SourceMap,
+    bundled: Option<BundledAnalysis<'static>>,
+    bundled_stats: core::cell::Cell<BundledAnalysisStats>,
 }
 
 impl Loader {
@@ -672,6 +692,8 @@ impl Loader {
         Self {
             stdlib_root: canonicalize_path(&stdlib_root),
             source_map: SourceMap::new(),
+            bundled: None,
+            bundled_stats: core::cell::Cell::default(),
         }
     }
 
@@ -955,6 +977,7 @@ impl Loader {
             "[Loader] load_inline_with_provider_and_cache: path={:?}",
             path
         );
+        let before = self.bundled_analysis_stats();
         let module_surface =
             self.nepl_meta_module_surface_for_source(&path, &src, Some(session_cache));
         let mut sm = SourceMap::new();
@@ -975,7 +998,7 @@ impl Loader {
         } else {
             None
         };
-        let module = match self.load_from_contents_with(
+        let loaded = self.load_from_contents_with(
             path,
             src,
             &mut sm,
@@ -989,7 +1012,13 @@ impl Loader {
             nepl_meta_edge_probes_out,
             edge_materializer.as_deref_mut(),
             materialized_public_surfaces_out,
-        ) {
+        );
+        let after = self.bundled_analysis_stats();
+        let counts = &mut session_cache.stats.bundled_analysis;
+        counts.outlines += after.outlines - before.outlines;
+        counts.modules += after.modules - before.modules;
+        counts.parsed += after.parsed - before.parsed;
+        let module = match loaded {
             Ok(m) => m,
             Err(e) => {
                 loader_log!(
@@ -1323,7 +1352,7 @@ impl Loader {
             shallow_type_arity_cache,
             is_root,
         )?;
-        let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
         sm.set_capabilities(
             file_id,
             self.source_capabilities_for_module(&canon, &module),
@@ -1390,7 +1419,7 @@ impl Loader {
             provider,
             session_cache.as_deref_mut(),
         )?;
-        let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
         sm.set_capabilities(
             file_id,
             self.source_capabilities_for_module(&canon, &module),
@@ -1459,7 +1488,7 @@ impl Loader {
         )?;
         loader_stage_finish("imported_type_arity_hints", &canon, stage_start);
         let stage_start = loader_stage_start();
-        let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
         loader_stage_finish("parse_module", &canon, stage_start);
         let stage_start = loader_stage_start();
         sm.set_capabilities(
@@ -2118,6 +2147,10 @@ impl Loader {
         src: &str,
     ) -> CachedAritySurface {
         let stage_start = loader_stage_start();
+        if let Some(outline) = self.bundled_outline(base, src) {
+            loader_stage_finish("compute_source_arity_surface", base, stage_start);
+            return outline;
+        }
         // This scan reads only file-level dependency directives and declaration
         // heads. Full directive validation, import-clause visibility, and body
         // diagnostics remain the responsibility of the normal parser and
@@ -2140,6 +2173,12 @@ impl Loader {
             return surface;
         }
 
+        let surface = Self::source_outline(&lex).resolve(self, base);
+        loader_stage_finish("compute_source_arity_surface", base, stage_start);
+        surface
+    }
+
+    fn source_outline(lex: &lexer::LexResult) -> bundled::SourceOutline {
         let mut edges = Vec::new();
         let mut no_prelude = false;
         for token in &lex.tokens {
@@ -2147,7 +2186,7 @@ impl Loader {
                 TokenKind::DirPrelude(path) => {
                     edges.push(SourceImportEdge {
                         kind: SourceImportEdgeKind::Prelude,
-                        target_path: self.resolve_path(base, path),
+                        target_path: path.clone(),
                         visibility: Visibility::Private,
                         import_clause: None,
                         test_dependency: false,
@@ -2161,7 +2200,7 @@ impl Loader {
                     if !path.is_empty() {
                         edges.push(SourceImportEdge {
                             kind: SourceImportEdgeKind::Import,
-                            target_path: self.resolve_path(base, &path),
+                            target_path: path,
                             visibility,
                             import_clause: Some(clause),
                             test_dependency,
@@ -2172,7 +2211,7 @@ impl Loader {
                 TokenKind::DirInclude(path) => {
                     edges.push(SourceImportEdge {
                         kind: SourceImportEdgeKind::Include,
-                        target_path: self.resolve_path(base, path),
+                        target_path: path.clone(),
                         visibility: Visibility::Pub,
                         import_clause: None,
                         test_dependency: false,
@@ -2183,15 +2222,11 @@ impl Loader {
             }
         }
 
-        let surface = CachedAritySurface {
+        bundled::SourceOutline {
             local_type_arity_hints: parser::type_arity_hints_from_tokens(&lex.tokens),
             edges,
-            default_prelude_path: self.resolve_path(base, "std/prelude_base"),
             no_prelude,
-            implicit_default_prelude: true,
-        };
-        loader_stage_finish("compute_source_arity_surface", base, stage_start);
-        surface
+        }
     }
 
     fn process_directives(
@@ -2674,7 +2709,7 @@ impl Loader {
         session_cache: Option<&mut LoaderSessionCache>,
     ) -> Result<(Module, SourceCapabilities), CoreError> {
         let Some(session_cache) = session_cache else {
-            let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+            let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
             let capabilities = self.source_capabilities_for_module(canon, &module);
             return Ok((module, capabilities));
         };
@@ -2682,7 +2717,7 @@ impl Loader {
         if !self.configured_stdlib_source_path(canon) {
             session_cache.record_parsed_module_bypass();
             session_cache.record_public_surface_hash_bypass();
-            let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+            let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
             let capabilities = self.source_capabilities_for_module(canon, &module);
             return Ok((module, capabilities));
         }
@@ -2695,7 +2730,7 @@ impl Loader {
             return Ok((module, entry.capabilities));
         }
 
-        let module = self.parse_module_with_type_arity_hints(file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
         let capabilities = self.source_capabilities_for_module(canon, &module);
         let public_surface_hash = module_public_surface_hash(&module, public_surface_dependency);
         let mut cached_module = module.clone();
@@ -2710,6 +2745,19 @@ impl Loader {
             },
         );
         Ok((module, capabilities))
+    }
+
+    fn parse_source(
+        &self,
+        canon: &PathBuf,
+        file_id: FileId,
+        src: String,
+        hints: Vec<(String, usize)>,
+    ) -> Result<Module, CoreError> {
+        if let Some(module) = self.bundled_module(canon, file_id, &src, &hints) {
+            return Ok(module);
+        }
+        self.parse_module_with_type_arity_hints(file_id, src, hints)
     }
 
     fn parse_module_with_type_arity_hints(

@@ -13,6 +13,8 @@ use crate::lexer::{LexResult, Token, TokenKind};
 use crate::qualified_name::member_tail;
 use crate::span::{FileId, Span};
 
+mod arity_trace;
+pub(crate) use arity_trace::ArityTrace;
 mod neplg21_type_expr;
 mod type_expr;
 
@@ -60,11 +62,17 @@ pub fn parse_tokens(file_id: FileId, lex: LexResult) -> ParseResult {
 pub fn parse_tokens_with_type_arity_hints(
     _file_id: FileId,
     lex: LexResult,
-    mut external_type_arity_hints: Vec<(String, usize)>,
+    external_type_arity_hints: Vec<(String, usize)>,
 ) -> ParseResult {
-    for (name, arity) in collect_type_arity_hints_from_tokens(&lex.tokens) {
-        push_type_arity_hint(&mut external_type_arity_hints, name, arity);
-    }
+    parse_with_arity_trace(lex, external_type_arity_hints, None).0
+}
+
+pub(crate) fn parse_with_arity_trace(
+    lex: LexResult,
+    external_type_arity_hints: Vec<(String, usize)>,
+    trace: Option<ArityTrace>,
+) -> (ParseResult, Option<ArityTrace>) {
+    let local_hints = collect_type_arity_hints_from_tokens(&lex.tokens);
     let mut parser = Parser {
         tokens: lex.tokens,
         pos: 0,
@@ -74,13 +82,17 @@ pub fn parse_tokens_with_type_arity_hints(
         depth: 0,
         single_line_block_depth: 0,
         type_arity_hints: external_type_arity_hints,
+        arity_trace: trace.map(core::cell::RefCell::new),
     };
+    for (name, arity) in local_hints {
+        parser.register_type_arity_hint(&name, arity);
+    }
 
     let module = parser.parse_module();
-    ParseResult {
-        module,
-        diagnostics: parser.diagnostics,
-    }
+    (
+        ParseResult { module, diagnostics: parser.diagnostics },
+        parser.arity_trace.map(core::cell::RefCell::into_inner),
+    )
 }
 
 /// Collect parser-facing arity metadata from source text without parsing bodies.
@@ -337,6 +349,7 @@ struct Parser {
     depth: usize,
     single_line_block_depth: usize,
     type_arity_hints: Vec<(String, usize)>,
+    arity_trace: Option<core::cell::RefCell<ArityTrace>>,
 }
 
 impl Parser {

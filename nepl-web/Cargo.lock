@@ -96,9 +96,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "lz4_flex"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd299669dda1653203f6964918007a601ac97198f71d3db01c6037f32f0c15db"
+
+[[package]]
 name = "nepl-core"
 version = "0.1.0"
 dependencies = [
+ "lz4_flex",
  "postcard",
  "serde",
  "unicode-width",

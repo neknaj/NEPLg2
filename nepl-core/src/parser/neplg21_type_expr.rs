@@ -1,16 +1,13 @@
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ast::{Effect, TypeExpr};
 use crate::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode};
 use crate::lexer::TokenKind;
-use crate::qualified_name::member_tail;
 use crate::span::Span;
 
-use super::push_type_arity_hint;
 use super::Parser;
 
 struct Neplg21ParsedType {
@@ -43,10 +40,6 @@ impl Parser {
         let end_span = self.previous_span().unwrap_or(start_span);
         let span = start_span.join(end_span).unwrap_or(start_span);
         Some(ty.with_span(span))
-    }
-
-    pub(super) fn register_type_arity_hint(&mut self, name: &str, arity: usize) {
-        push_type_arity_hint(&mut self.type_arity_hints, name.to_string(), arity);
     }
 
     fn parse_neplg21_type_expr_internal(&mut self) -> Option<TypeExpr> {
@@ -252,15 +245,5 @@ impl Parser {
         for _ in 0..offset {
             self.next();
         }
-    }
-
-    pub(super) fn neplg21_type_arity(&self, name: &str) -> usize {
-        let name_tail = member_tail(name);
-        for (known, arity) in self.type_arity_hints.iter().rev() {
-            if known == name || known == name_tail {
-                return *arity;
-            }
-        }
-        0
     }
 }
