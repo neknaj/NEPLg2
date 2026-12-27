@@ -119,3 +119,128 @@ fn main <()->i32> ():
 "#;
     assert_eq!(run_main_i32(src), 0);
 }
+
+#[test]
+fn intrinsic_unreachable_satisfies_a_non_unit_result() {
+    use wasmi::{core::F64, core::TrapCode, Engine, Linker, Module, Store};
+
+    let bytes = harness::compile_src(
+        r#"#target core
+#entry main
+#no_prelude
+fn main %fn void f64 \void:
+    #intrinsic "unreachable" <> ()
+"#,
+    );
+    let engine = Engine::default();
+    let mut store = Store::new(&engine, ());
+    let module = Module::new(&engine, &bytes[..]).unwrap();
+    let instance = Linker::new(&engine)
+        .instantiate(&mut store, &module)
+        .unwrap()
+        .start(&mut store)
+        .unwrap();
+    let main = instance.get_typed_func::<(), F64>(&store, "main").unwrap();
+    assert!(matches!(
+        main.call(&mut store, ()).unwrap_err().trap_code(),
+        Some(TrapCode::UnreachableCodeReached)
+    ));
+}
+
+fn check_never_paths(body: &str, expected: [(Option<i32>, &[i32]); 2]) {
+    use wasmi::{core::TrapCode, Caller, Engine, Linker, Module, Store};
+
+    let bytes = harness::compile_src(&format!(
+        r#"#target core
+#entry main
+#no_prelude
+#import "core/traits/copy/primitive" as *
+#extern "env" "visit" fn visit %impure fn i32 i32
+fn take %fn i32 fn i32 fn i32 i32 \a\b\c:
+    a
+fn main %impure fn bool i32 \flag:
+{body}"#
+    ));
+    let engine = Engine::default();
+    let mut store = Store::new(&engine, Vec::<i32>::new());
+    let module = Module::new(&engine, &bytes[..]).unwrap();
+    let mut linker = Linker::new(&engine);
+    linker
+        .func_wrap("env", "visit", |mut caller: Caller<'_, Vec<i32>>, x: i32| {
+            caller.data_mut().push(x);
+            x
+        })
+        .unwrap();
+    let instance = linker
+        .instantiate(&mut store, &module)
+        .unwrap()
+        .start(&mut store)
+        .unwrap();
+    let main = instance.get_typed_func::<i32, i32>(&store, "main").unwrap();
+    for (flag, (value, calls)) in expected.into_iter().enumerate() {
+        store.data_mut().clear();
+        let actual = main.call(&mut store, flag as i32);
+        match value {
+            Some(result) => assert_eq!(actual.unwrap(), result),
+            None => assert!(matches!(
+                actual.unwrap_err().trap_code(),
+                Some(TrapCode::UnreachableCodeReached)
+            )),
+        }
+        assert_eq!(store.data(), calls);
+    }
+}
+
+#[test]
+fn nested_never_match_preserves_the_returning_path() {
+    check_never_paths(
+        r#"    if:
+        flag
+        then:
+            match flag:
+                true:
+                    visit 4;
+                    #intrinsic "unreachable" <> ()
+                _:
+                    visit 5;
+                    #intrinsic "unreachable" <> ()
+        else:
+            visit 3
+"#,
+        [(Some(3), &[3]), (None, &[4])],
+    );
+}
+
+#[test]
+fn never_argument_evaluates_only_preceding_arguments_and_the_selected_arm() {
+    check_never_paths(
+        r#"    take:
+        visit 6
+        if:
+            flag
+            then:
+                visit 2;
+                #intrinsic "unreachable" <> ()
+            else:
+                visit 3;
+                #intrinsic "unreachable" <> ()
+        visit 7
+"#,
+        [(None, &[6, 3]), (None, &[6, 2])],
+    );
+}
+
+#[test]
+fn all_never_match_arms_do_not_read_a_result() {
+    check_never_paths(
+        r#"    match flag:
+        true:
+            visit 4;
+            #intrinsic "unreachable" <> ()
+        _:
+            visit 5;
+            #intrinsic "unreachable" <> ()
+"#,
+        [(None, &[5]), (None, &[4])],
+    );
+}

@@ -1499,7 +1499,7 @@ fn lower_user_instruction_stream(
                 &mut insts,
             )?;
             let expected = valtype(&ctx.get(func.result));
-            if expected.is_some() && produced.flatten().is_none() {
+            if expected.is_some() && matches!(produced, BlockResult::Returns(None)) {
                 return Err(codegen_error(
                     format!(
                         "function '{}' reached wasm codegen without a return value",
@@ -1604,6 +1604,11 @@ fn encode_neplobj_wasm_direct_call_body(
     Some((wasm_func.into_raw_body(), direct_call_relocations))
 }
 
+enum BlockResult {
+    Returns(Option<ValType>),
+    Diverges,
+}
+
 fn gen_block(
     ctx: &TypeCtx,
     block: &HirBlock,
@@ -1612,7 +1617,7 @@ fn gen_block(
     strings: &StringDataLayout,
     locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
-) -> LowerResult<Option<Option<ValType>>> {
+) -> LowerResult<BlockResult> {
     // gen_block semantics:
     // - Each `HirLine` may set `drop_result` to indicate that the
     //   value produced by that line should be dropped (emit `drop`).
@@ -1630,6 +1635,10 @@ fn gen_block(
     let mut last_val: Option<ValType> = None;
     for line in &block.lines {
         let val = gen_expr(ctx, &line.expr, name_map, sig_map, strings, locals, insts)?;
+        if val.is_none() && matches!(ctx.get_ref(ctx.resolve_id(line.expr.ty)), TypeKind::Never) {
+            locals.end_scope();
+            return Ok(BlockResult::Diverges);
+        }
         if line.drop_result {
             if val.is_some() {
                 insts.push(Instruction::Drop);
@@ -1643,7 +1652,7 @@ fn gen_block(
         }
     }
     locals.end_scope();
-    Ok(Some(last_val))
+    Ok(BlockResult::Returns(last_val))
 }
 
 fn predeclare_block_locals(ctx: &TypeCtx, block: &HirBlock, locals: &mut LocalMap) {
@@ -1930,7 +1939,21 @@ fn gen_if_else_chain(
     for _ in 0..pending_ends {
         insts.push(Instruction::End);
     }
-    Ok(result_ty)
+    Ok(control_result(ctx, expr, result_ty, insts))
+}
+
+/// Wasm の end は内側の unreachable によるスタックの多相性を引き継がない。
+/// すべての分岐が終了する場合、外側の制御フレームでも到達不能を明示する。
+fn control_result(
+    ctx: &TypeCtx,
+    expr: &HirExpr,
+    result: Option<ValType>,
+    insts: &mut Vec<Instruction<'static>>,
+) -> Option<ValType> {
+    if result.is_none() && matches!(ctx.get_ref(ctx.resolve_id(expr.ty)), TypeKind::Never) {
+        insts.push(Instruction::Unreachable);
+    }
+    result
 }
 
 fn gen_scalar_intrinsic(
@@ -2214,7 +2237,10 @@ fn gen_expr(
             None
         }
         HirExprKind::Block(b) => {
-            gen_block(ctx, b, name_map, sig_map, strings, locals, insts)?.flatten()
+            match gen_block(ctx, b, name_map, sig_map, strings, locals, insts)? {
+                BlockResult::Returns(value) => value,
+                BlockResult::Diverges => None,
+            }
         }
         HirExprKind::Intrinsic {
             name,
@@ -2735,7 +2761,7 @@ fn gen_expr(
             if arms.is_empty() {
                 insts.push(Instruction::Unreachable);
                 insts.push(Instruction::End);
-                return Ok(result_ty);
+                return Ok(control_result(ctx, expr, result_ty, insts));
             }
 
             if is_enum_match {
@@ -2890,7 +2916,7 @@ fn gen_expr(
                 }
             }
             insts.push(Instruction::End);
-            result_ty
+            control_result(ctx, expr, result_ty, insts)
         }
         HirExprKind::Let { name, value, .. } => {
             let idx = locals.ensure_local(name.clone(), valtype(&ctx.get(value.ty)));

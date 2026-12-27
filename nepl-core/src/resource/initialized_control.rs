@@ -169,6 +169,11 @@ impl ResourceCheckEngine<'_> {
             ));
         }
 
+        // never 型の分岐では、後続が読み出せる値も到達可能な経路も存在しない。
+        if branch_paths.is_empty() && self.place_is_never(output) {
+            self.path_alternatives = ResourcePathAlternatives::from_states(branch_paths);
+            return;
+        }
         let has_branch_paths = !branch_paths.is_empty();
         if has_branch_paths {
             let merged_state = merge_resource_check_states(&branch_paths);
@@ -486,6 +491,10 @@ impl ResourceCheckEngine<'_> {
         }
 
         if match_paths.is_empty() {
+            if self.place_is_never(output) {
+                self.path_alternatives = ResourcePathAlternatives::from_states(match_paths);
+                return;
+            }
             arms_available = false;
         }
         let has_match_paths = !match_paths.is_empty();
