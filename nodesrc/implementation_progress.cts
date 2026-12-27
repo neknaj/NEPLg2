@@ -4,7 +4,7 @@ const path: typeof import("node:path") = require("node:path");
 const { parseArgs }: typeof import("node:util") = require("node:util");
 const { buildIndex, checkIssues } = require("./issues.js");
 const { linkedDocuments } = require("./implementation_links.cts");
-const { progressHistory } = require("./implementation_history.cts");
+const { progressHistory, revisions } = require("./implementation_history.cts");
 const root = path.resolve(__dirname, "..");
 const documentPath = path.join(root, "doc/neplg2/implementation_progress.md");
 const start = "<!-- progress:start -->";
@@ -142,7 +142,18 @@ function rankUpdates<T extends { updated?: string; pending?: boolean }>(rows: T[
 }
 
 // Markdown の比較表を進捗ページと共有する。本文と測定条件はリンク先で参照できる。
-function performanceTables(markdown: string) {
+type Comparison = { measured: string; versions: string };
+
+function comparison(measured: string, versions: string, title: string): Comparison {
+    const date = measured.match(/^(\d{4}-\d{2}-\d{2})(?: (?:[01]\d|2[0-3]):[0-5]\d(?:[〜、](?:[01]\d|2[0-3]):[0-5]\d)?)?$/)?.[1];
+    if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+        !versions.trim() || !versions.includes("→")) {
+        throw Error("測定日と比較対象を確認する必要がある。 " + title);
+    }
+    return { measured, versions };
+}
+
+function performanceTables(markdown: string, requireComparison = false) {
     const blocks = markdown.replaceAll("\r\n", "\n").split(/^## /m).slice(1);
     const tables = [];
     for (const block of blocks) {
@@ -161,9 +172,33 @@ function performanceTables(markdown: string) {
             || rows.some(row => row.length !== columns.length || row.some(cell => !cell))) {
             throw Error("性能比較表の列を確認する必要がある。 " + title);
         }
-        tables.push({ title, columns, values, note: lines.slice(start + rows.length).find(line => line.trim()) });
+        const note = lines.slice(start + rows.length).find(line => line.trim());
+        const details = lines.slice(0, start);
+        const field = (key: string) => details.filter(line => line.startsWith("**"+key+"**"))
+            .map(line => line.slice(key.length + 4).trim());
+        const dates = field("測定日");
+        const versions = field("比較対象");
+        if (columns.includes("測定日") || columns.includes("比較対象")) {
+            if (columns.at(-2) !== "測定日" || columns.at(-1) !== "比較対象" || dates.length || versions.length) {
+                throw Error("測定日と比較対象は表の末尾に一組で記載する。 " + title);
+            }
+            const perRow = values.map(row => comparison(row.at(-2)!, row.at(-1)!, title));
+            tables.push({ title, columns: columns.slice(0, -2), values: values.map(row => row.slice(0, -2)), note, perRow });
+        } else if (dates.length === 1 && versions.length === 1) {
+            tables.push({ title, columns, values, note, common: comparison(dates[0], versions[0], title) });
+        } else if (requireComparison || dates.length || versions.length) {
+            throw Error("測定日と比較対象を表の前に一組で記載する。 " + title);
+        } else {
+            tables.push({ title, columns, values, note });
+        }
     }
     return tables;
+}
+
+const comparisonDocument = "doc/neplg2/performance_comparison.md";
+function readComparisons() {
+    const source = fs.readFileSync(path.join(root, comparisonDocument), "utf8");
+    return performanceTables(source, true);
 }
 
 function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items)) {
@@ -186,9 +221,12 @@ function renderHtml(template: string, report: Report, target?: string, history =
         ({ ...item, href: href("issues/items/" + item.id + ".md") })));
     const legacy = { ...report.legacy, unresolved };
     const { generated, head, dirty } = history;
-    const benchmarks = performanceTables(fs.readFileSync(path.join(root, "doc/neplg2/performance_comparison.md"), "utf8"));
+    const benchmarks = readComparisons();
+    const benchmarkCommits = revisions(benchmarks.flatMap(table =>
+        (table.perRow ?? (table.common ? [table.common] : [])).map(item => ({ evidence: item.versions }))));
+    const comparisonLink = href(comparisonDocument);
     return template.replace(marker, () =>
-        JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks }).replaceAll("<", "\\u003c"));
+        JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink }).replaceAll("<", "\\u003c"));
 }
 
 function main() {
@@ -209,6 +247,7 @@ function main() {
     } else if (values.check) {
         if (updated !== source) throw Error("集計が古い。--write で更新する。");
         linkedDocuments(source, documentPath);
+        readComparisons();
     } else if (values.json) {
         console.log(JSON.stringify(report, null, 2));
         return;

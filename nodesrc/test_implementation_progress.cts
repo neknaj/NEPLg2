@@ -232,3 +232,23 @@ test("性能比較は単位と測定条件を保ち、欠けた列を検出す�
     assert.deepEqual(performanceTables(compact.replace(/\|$/gm, "")), performanceTables(md));
     assert.throws(() => performanceTables(md.replace("0.3 ms |", "")), /列/);
 });
+
+test("測定日と比較対象を表ごと、または行ごとに検査する", () => {
+    const body = "| 対象 | 変更前 | 変更後 |\n| --- | ---: | ---: |\n| 例 | 1 | 2 |";
+    const header = "## 比較\n\n**測定日**　2026-12-27 00:35〜00:36\n\n**比較対象**　A → B\n";
+    const [common] = performanceTables(header + body, true);
+    assert.deepEqual(common.common, { measured: "2026-12-27 00:35〜00:36", versions: "A → B" });
+    const rows = "## 比較\n|対象|後|測定日|比較対象|\n|---|---|---|---|\n|甲|5|2026-12-26|A → B|\n|乙|6|2026-12-27|C → D|";
+    const [table] = performanceTables(rows, true);
+    assert.deepEqual(table.columns, ["対象", "後"]);
+    assert.deepEqual(table.values, [["甲", "5"], ["乙", "6"]]);
+    assert.deepEqual(table.perRow, [
+        { measured: "2026-12-26", versions: "A → B" },
+        { measured: "2026-12-27", versions: "C → D" },
+    ]);
+    for (const input of ["## 比較\n"+body, rows.replace("12-26", "02-29"),
+        rows.replace("C → D", "C"), header.replace("00:35", "24:00")+body,
+        header.replace("測定日", "生成日")+body, header+rows.slice(rows.indexOf("|"))]) {
+        assert.throws(() => performanceTables(input, true), /測定日/);
+    }
+});

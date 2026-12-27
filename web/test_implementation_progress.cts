@@ -146,5 +146,44 @@ test("当初計画と追加項目を同じ一覧で参照し、判定根拠の�
                 .filter(node => node.scrollWidth > node.clientWidth + 1)
                 .map(node => node.id || node.tagName)), [], "幅 " + width);
     }
+    await page.locator("#compare").click();
+    const dialog = page.locator("#performance");
+    await dialog.waitFor({state:"visible"});
+    const source = await dialog.locator("#comparisonSource").getAttribute("href");
+    assert.ok(source && source.endsWith("/doc/neplg2/performance_comparison.md"));
+    const link = await page.request.get(new URL(source, page.url()).href);
+    assert.equal(link.status(), 200);
+    assert.match(await link.text(), /測定日/);
+    await link.dispose();
+    for (const width of [320, 720, 1280]) {
+        await page.setViewportSize({width, height:820});
+        const result = await dialog.evaluate(node => {
+            const tables = Array.from(node.querySelectorAll("table"));
+            const missing = tables.filter(table => {
+                const common = table.querySelector("caption .measured");
+                return [...table.tBodies[0].rows].some(row => {
+                    const stamp = common || row.querySelector("th .measured");
+                    return !stamp?.textContent?.includes("測定日 20") ||
+                        !stamp.parentElement?.textContent?.includes("→");
+                });
+            });
+            return {count:tables.length, missing:missing.length, overflow:node.scrollWidth > node.clientWidth+1};
+        });
+        assert.ok(result.count >= 13);
+        assert.equal(result.missing, 0);
+        assert.equal(result.overflow, false);
+    }
+    const refs = dialog.locator(".comparison a.revision");
+    assert.ok(await refs.count() > 0);
+    for (const ref of await refs.all()) {
+        const href = await ref.getAttribute("href");
+        await ref.click();
+        assert.equal(await page.locator("#fullHash").textContent(), href?.slice("#commit-".length));
+        await page.keyboard.press("Escape");
+        assert.equal(await dialog.isVisible(), true);
+    }
+    assert.equal(await dialog.locator(".comparison code").count(), 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
     assert.deepEqual(errors, []);
 });

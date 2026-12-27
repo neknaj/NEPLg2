@@ -37,7 +37,7 @@ function commitLine(line: string): Commit | undefined {
     return { hash: fields[1], at: timestamp(date), subject: fields[3] };
 }
 
-function revisions(rows: Row[], read: ReadGit) {
+function revisions(rows: Pick<Row, "evidence">[], read: ReadGit = git) {
     const refs = new Set<string>();
     for (const row of rows) {
         for (const [, ref] of row.evidence.matchAll(/`([a-f0-9]{7,40})`/g)) refs.add(ref);
@@ -108,4 +108,4 @@ function progressHistory(rows: Row[], read: ReadGit = git, now = new Date()) {
     return { generated, head, dirty, records };
 }
 
-module.exports = { progressHistory, timestamp };
+module.exports = { progressHistory, revisions, timestamp };
