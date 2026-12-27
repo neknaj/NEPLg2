@@ -2,13 +2,14 @@ extern crate alloc;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::{BackendDiagnosticCode, DiagnosticCode, WasmDiagnosticCode};
+use crate::hir::function_index::{FunctionIndex, FunctionRef};
 use crate::hir::{FuncRef, HirBody, HirExpr, HirExprKind, HirFunction, HirModule, HirParam};
 use crate::intrinsic_kinds::{CoreIntrinsicKind, FieldAccessorKind, ScalarIntrinsicKind};
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
@@ -271,60 +272,23 @@ fn collect_called_functions_from_expr(
 }
 
 pub(crate) fn collect_reachable_wasm_functions(ctx: &TypeCtx, module: &HirModule) -> BTreeSet<String> {
-    let all_names: BTreeSet<String> = module.functions.iter().map(|f| f.name.clone()).collect();
-    if all_names.is_empty() {
-        return all_names;
-    }
-
-    let mut roots = BTreeSet::new();
-    if let Some(entry) = &module.entry {
-        if all_names.contains(entry) {
-            roots.insert(entry.clone());
-        }
-    }
-    if roots.is_empty() {
-        return all_names;
-    }
-
-    let mut map: BTreeMap<String, &HirFunction> = BTreeMap::new();
-    for f in &module.functions {
-        map.insert(f.name.clone(), f);
-    }
-
+    let functions = FunctionIndex::new(module);
+    let Some(entry) = module.entry.as_deref().and_then(|name| functions.get(name)) else {
+        return functions.names();
+    };
     let mut reachable = BTreeSet::new();
-    let mut stack: Vec<String> = roots.iter().cloned().collect();
+    let mut stack = vec![entry];
     let mut has_indirect = false;
     let mut allocation = crate::runtime_helpers::ImplicitAllocation::new(
         ctx,
         module,
         crate::compiler::CompileTarget::Wasm,
     );
-    let resolve_name = |name: &str| -> String {
-        if all_names.contains(name) {
-            return name.to_string();
-        }
-        let mut prefix = String::from(name);
-        prefix.push_str("__");
-        let mut found: Option<String> = None;
-        for cand in &all_names {
-            if cand.starts_with(&prefix) {
-                if found.is_some() {
-                    return name.to_string();
-                }
-                found = Some(cand.clone());
-            }
-        }
-        found.unwrap_or_else(|| name.to_string())
-    };
 
-    while let Some(name) = stack.pop() {
-        let resolved_name = resolve_name(&name);
-        if !reachable.insert(resolved_name.clone()) {
+    while let Some(func) = stack.pop() {
+        if !reachable.insert(func.name.clone()) {
             continue;
         }
-        let Some(func) = map.get(&resolved_name) else {
-            continue;
-        };
         if let HirBody::Block(b) = &func.body {
             let mut called = BTreeSet::new();
             for line in &b.lines {
@@ -336,16 +300,21 @@ pub(crate) fn collect_reachable_wasm_functions(ctx: &TypeCtx, module: &HirModule
                 );
             }
             for callee in called {
-                let resolved_callee = resolve_name(&callee);
-                if all_names.contains(&resolved_callee) && !reachable.contains(&resolved_callee) {
-                    stack.push(resolved_callee);
+                match functions.resolve(&callee) {
+                    FunctionRef::Local(target) => {
+                        if !reachable.contains(&target.name) {
+                            stack.push(target);
+                        }
+                    }
+                    FunctionRef::Missing => {}
+                    FunctionRef::Ambiguous => return functions.names(),
                 }
             }
         }
     }
 
     if has_indirect {
-        return all_names;
+        return functions.names();
     }
     reachable
 }

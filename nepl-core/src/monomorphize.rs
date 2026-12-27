@@ -266,22 +266,13 @@ impl<'a> Monomorphizer<'a> {
         }
     }
 
-    fn resolve_user_function_name(&self, name: &str) -> Option<String> {
-        if self.funcs.contains_key(name) {
-            return Some(String::from(name));
+    /// 型検査で確定したシンボルを使う。外部関数と同じ名前の非公開関数も
+    /// 候補に含み得るため、単相化で名前の前方一致による再選択を行わない。
+    fn specialize_call(&mut self, name: &mut String, type_args: &mut Vec<TypeId>) {
+        if type_args.is_empty() && !self.funcs.contains_key(name) {
+            return;
         }
-        let mut prefix = String::from(name);
-        prefix.push_str("__");
-        let mut matched: Option<String> = None;
-        for cand in self.funcs.keys() {
-            if cand.starts_with(&prefix) {
-                if matched.is_some() {
-                    return None;
-                }
-                matched = Some(cand.clone());
-            }
-        }
-        matched
+        *name = self.request_instantiation(name.clone(), core::mem::take(type_args));
     }
 
     fn collect_unresolved_trait_calls(&self, func: &HirFunction) -> Vec<UnresolvedTraitCall> {
@@ -792,9 +783,10 @@ impl<'a> Monomorphizer<'a> {
     /// Resource IR とコード生成の各段階で同じ関数値を処理する。
     /// 型引数は定義の識別に保持し、型パラメータを持つ宣言にだけ適用する。
     fn specialize_function_value(&mut self, identity: &mut FunctionValueIdentity) {
-        let Some(name) = self.resolve_user_function_name(identity.symbol()) else {
+        if !self.funcs.contains_key(identity.symbol()) {
             return;
-        };
+        }
+        let name = identity.symbol.clone();
         let args = if !identity.type_args.is_empty() && self.function_has_type_params(&name) {
             identity.type_args.clone()
         } else {
@@ -913,15 +905,7 @@ impl<'a> Monomorphizer<'a> {
                             for arg in type_args.iter_mut() {
                                 *arg = self.ctx.resolve_id(*arg);
                             }
-                            let inst = if let Some(found) =
-                                self.resolve_user_function_name(name.as_str())
-                            {
-                                self.request_instantiation(found, type_args.clone())
-                            } else {
-                                self.request_instantiation(name.clone(), type_args.clone())
-                            };
-                            *name = inst;
-                            type_args.clear();
+                            self.specialize_call(name, type_args);
                         }
                         FuncRef::Trait {
                             application,
@@ -996,8 +980,8 @@ impl<'a> Monomorphizer<'a> {
                     if local_names.contains(name) {
                         continue;
                     }
-                    if let Some(found) = self.resolve_user_function_name(name.as_str()) {
-                        *name = self.request_instantiation(found, Vec::new());
+                    if self.funcs.contains_key(name) {
+                        *name = self.request_instantiation(name.clone(), Vec::new());
                     }
                 }
                 HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
@@ -1201,8 +1185,8 @@ impl<'a> Monomorphizer<'a> {
                 if local_names.contains(name) {
                     return;
                 }
-                if let Some(found) = self.resolve_user_function_name(name.as_str()) {
-                    *name = self.request_instantiation(found, Vec::new());
+                if self.funcs.contains_key(name) {
+                    *name = self.request_instantiation(name.clone(), Vec::new());
                 }
             }
             HirExprKind::FnValue(identity) | HirExprKind::MemoizedFunctionValue(identity) => {
@@ -1221,13 +1205,7 @@ impl<'a> Monomorphizer<'a> {
                         for arg in type_args.iter_mut() {
                             *arg = self.ctx.substitute(*arg, mapping);
                         }
-                        // Request instantiation of the callee with concrete types
-                        if let Some(found) = self.resolve_user_function_name(name.as_str()) {
-                            *name = self.request_instantiation(found, type_args.clone());
-                        } else {
-                            *name = self.request_instantiation(name.clone(), type_args.clone());
-                        }
-                        type_args.clear(); // Call site in WASM doesn't need type_args anymore
+                        self.specialize_call(name, type_args);
                     }
                     FuncRef::Trait {
                         application,

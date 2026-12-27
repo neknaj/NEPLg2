@@ -1,5 +1,7 @@
 extern crate alloc;
 
+pub(crate) mod function_index;
+
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;

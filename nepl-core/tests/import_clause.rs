@@ -61,6 +61,10 @@ fn compile_with_dep(main: &str) -> Result<(), CoreError> {
 }
 
 fn compile_with_virtual_sources(main: &str, sources: &[(&str, &str)]) -> Result<(), CoreError> {
+    wasm_with_virtual_sources(main, sources).map(|_| ())
+}
+
+fn wasm_with_virtual_sources(main: &str, sources: &[(&str, &str)]) -> Result<Vec<u8>, CoreError> {
     let mut loader = Loader::new(PathBuf::from("virtual_std"));
     let mut provider = |path: &PathBuf| match path.file_name().and_then(|name| name.to_str()) {
         Some(file_name) => sources
@@ -93,7 +97,7 @@ fn compile_with_virtual_sources(main: &str, sources: &[(&str, &str)]) -> Result<
             test_mode: false,
         },
     )
-    .map(|_| ())
+    .map(|artifact| artifact.wasm)
 }
 
 fn expect_compile_err(main: &str) -> Vec<Diagnostic> {
@@ -305,6 +309,60 @@ fn main <()->i32> ():
 "#;
     compile_with_virtual_sources(main, &[("enum_dep.nepl", dependency)])
         .expect("alias-qualified enum match arms should resolve through their exported type");
+}
+
+#[test]
+fn resolved_extern_survives_private_functions_with_the_same_name() {
+    use wasmi::{Caller, Engine, Linker, Module, Store};
+
+    let private = r#"#no_prelude
+fn stop %fn bool fn i32 bool \value\reason: value
+pub fn generate %fn i32 i32 \value:
+    if stop true 0 value 0
+"#;
+    for name in ["stop", "stopped"] {
+        for (wrapper, call) in [
+            ("", "stop value 7"),
+            ("", "let f @stop\n    f value 7"),
+            (r"fn relay <.T> %impure fn .T i32 \_: stop 7 7", "relay value"),
+        ] {
+            let src = format!(
+                r#"#entry main
+#target core
+#no_prelude
+#import "./private" as other
+#extern "test" "{name}" fn stop %impure fn i32 impure fn i32 i32
+{wrapper}
+fn main %impure fn void i32 \void:
+    let value other::generate 7
+    {call}
+"#
+            );
+            let wasm = wasm_with_virtual_sources(&src, &[("private.nepl", private)])
+                .unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+            let engine = Engine::default();
+            let mut store = Store::new(&engine, Vec::<(i32, i32)>::new());
+            let mut linker = Linker::new(&engine);
+            linker
+                .func_wrap(
+                    "test",
+                    name,
+                    |mut caller: Caller<'_, Vec<(i32, i32)>>, a: i32, b: i32| {
+                        caller.data_mut().push((a, b));
+                        a * b - 7
+                    },
+                )
+                .unwrap();
+            let instance = linker
+                .instantiate(&mut store, &Module::new(&engine, wasm.as_slice()).unwrap())
+                .unwrap()
+                .start(&mut store)
+                .unwrap();
+            let main = instance.get_typed_func::<(), i32>(&store, "main").unwrap();
+            assert_eq!(main.call(&mut store, ()).unwrap(), 42, "{src}");
+            assert_eq!(store.data(), &[(7, 7)], "{src}");
+        }
+    }
 }
 
 #[test]

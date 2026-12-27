@@ -13,6 +13,7 @@ use crate::diagnostic_codes::{
 };
 use crate::effects::RawMemoryOp;
 use crate::error::CoreError;
+use crate::hir::function_index::{FunctionIndex, FunctionRef};
 use crate::lexer;
 use crate::monomorphize;
 use crate::parser;
@@ -2232,6 +2233,39 @@ mod tests {
         assert!(reachable.names.contains("main"));
         assert!(reachable.names.contains("used"));
         assert!(!reachable.names.contains("unused"));
+    }
+
+    #[test]
+    fn reachability_never_replaces_an_import_with_a_mangled_local_function() {
+        let mut types = crate::types::TypeCtx::new();
+        let main_body = test_direct_call_body(&mut types, "helper");
+        let main = test_hir_function(&mut types, "main", main_body);
+        let mut module = test_module(vec![main]);
+        module.externs.push(crate::hir::HirExtern {
+            module: String::from("host"),
+            name: String::from("foreign_name"),
+            local_name: String::from("helper"),
+            params: Vec::new(),
+            result: types.i32(),
+            effect: ast::Effect::Pure,
+            span: Span::dummy(),
+        });
+        for name in ["helper__i32", "helper__bool"] {
+            let body = test_literal_body(&mut types, 7);
+            module.functions.push(test_hir_function(&mut types, name, body));
+            let reachable = collect_reachable_function_set(
+                &module,
+                &[String::from("main")],
+                &types,
+                CompileTarget::Wasm,
+            );
+            assert!(!reachable.is_conservative_all);
+            assert_eq!(reachable.names, BTreeSet::from([String::from("main")]));
+            assert_eq!(
+                crate::wasm_shared::collect_reachable_wasm_functions(&types, &module),
+                reachable.names,
+            );
+        }
     }
 
     #[test]
@@ -5340,12 +5374,7 @@ fn collect_reachable_function_set_with_drops(
     target: CompileTarget,
     drop_callees: &monomorphize::DropCallees,
 ) -> ReachableFunctionSet {
-    let mut function_map: BTreeMap<String, &crate::hir::HirFunction> = BTreeMap::new();
-    let mut all_names: BTreeSet<String> = BTreeSet::new();
-    for f in &module.functions {
-        function_map.insert(f.name.clone(), f);
-        all_names.insert(f.name.clone());
-    }
+    let function_map = FunctionIndex::new(module);
     let mut visited_contexts: BTreeSet<ReachableFunctionContext> = BTreeSet::new();
     let mut visited: BTreeSet<String> = BTreeSet::new();
     let mut stack = ReachabilityWorklist {
@@ -5360,14 +5389,15 @@ fn collect_reachable_function_set_with_drops(
         });
     }
     while let Some(context) = stack.pending.pop() {
-        let resolved_name = match resolve_hir_function_ref_name(&all_names, context.name.as_str()) {
-            HirFunctionRefResolution::Resolved(name) => name,
-            HirFunctionRefResolution::Missing => continue,
-            HirFunctionRefResolution::Ambiguous => {
+        let func = match function_map.resolve(&context.name) {
+            FunctionRef::Local(function) => function,
+            FunctionRef::Missing => continue,
+            FunctionRef::Ambiguous => {
                 requires_conservative_all = true;
                 continue;
             }
         };
+        let resolved_name = func.name.clone();
         let resolved_context = ReachableFunctionContext {
             name: resolved_name.clone(),
             known_function_values: context.known_function_values,
@@ -5383,14 +5413,10 @@ fn collect_reachable_function_set_with_drops(
                 }));
             }
         }
-        let Some(func) = function_map.get(resolved_name.as_str()) else {
-            continue;
-        };
         let mut function_values = resolved_context.known_function_values;
         collect_called_functions_from_body(
             &func.body,
             &function_map,
-            &all_names,
             &mut function_values,
             &mut stack,
             &mut requires_conservative_all,
@@ -5398,7 +5424,7 @@ fn collect_reachable_function_set_with_drops(
     }
     if requires_conservative_all {
         return ReachableFunctionSet {
-            names: all_names,
+            names: function_map.names(),
             is_conservative_all: true,
         };
     }
@@ -5408,39 +5434,9 @@ fn collect_reachable_function_set_with_drops(
     }
 }
 
-enum HirFunctionRefResolution {
-    Resolved(String),
-    Missing,
-    Ambiguous,
-}
-
-fn resolve_hir_function_ref_name(
-    all_names: &BTreeSet<String>,
-    name: &str,
-) -> HirFunctionRefResolution {
-    if all_names.contains(name) {
-        return HirFunctionRefResolution::Resolved(String::from(name));
-    }
-    let mut prefix = String::from(name);
-    prefix.push_str("__");
-    let mut found: Option<String> = None;
-    for candidate in all_names {
-        if candidate.starts_with(prefix.as_str()) {
-            if found.is_some() {
-                return HirFunctionRefResolution::Ambiguous;
-            }
-            found = Some(candidate.clone());
-        }
-    }
-    found
-        .map(HirFunctionRefResolution::Resolved)
-        .unwrap_or(HirFunctionRefResolution::Missing)
-}
-
 fn collect_called_functions_from_body(
     body: &crate::hir::HirBody,
-    function_map: &BTreeMap<String, &crate::hir::HirFunction>,
-    all_names: &BTreeSet<String>,
+    function_map: &FunctionIndex<'_>,
     known_function_values: &mut KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
@@ -5449,7 +5445,6 @@ fn collect_called_functions_from_body(
         crate::hir::HirBody::Block(block) => collect_called_functions_from_block(
             block,
             function_map,
-            all_names,
             known_function_values,
             stack,
             requires_conservative_all,
@@ -5482,8 +5477,7 @@ fn wasm_raw_body_line_contains_direct_call(line: &str) -> bool {
 
 fn collect_called_functions_from_block(
     block: &crate::hir::HirBlock,
-    function_map: &BTreeMap<String, &crate::hir::HirFunction>,
-    all_names: &BTreeSet<String>,
+    function_map: &FunctionIndex<'_>,
     known_function_values: &mut KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
@@ -5492,7 +5486,6 @@ fn collect_called_functions_from_block(
         collect_called_functions_from_expr(
             &line.expr,
             function_map,
-            all_names,
             known_function_values,
             stack,
             requires_conservative_all,
@@ -5502,8 +5495,7 @@ fn collect_called_functions_from_block(
 
 fn collect_called_functions_from_expr(
     expr: &crate::hir::HirExpr,
-    function_map: &BTreeMap<String, &crate::hir::HirFunction>,
-    all_names: &BTreeSet<String>,
+    function_map: &FunctionIndex<'_>,
     known_function_values: &mut KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
@@ -5521,7 +5513,6 @@ fn collect_called_functions_from_expr(
                     name,
                     args,
                     function_map,
-                    all_names,
                     known_function_values,
                     stack,
                     requires_conservative_all,
@@ -5532,7 +5523,6 @@ fn collect_called_functions_from_expr(
                 collect_called_functions_from_expr(
                     arg,
                     function_map,
-                    all_names,
                     &mut arg_function_values,
                     stack,
                     requires_conservative_all,
@@ -5546,7 +5536,6 @@ fn collect_called_functions_from_expr(
                         target.as_str(),
                         args,
                         function_map,
-                        all_names,
                         known_function_values,
                         stack,
                         requires_conservative_all,
@@ -5559,7 +5548,6 @@ fn collect_called_functions_from_expr(
             collect_called_functions_from_expr(
                 callee,
                 function_map,
-                all_names,
                 &mut callee_function_values,
                 stack,
                 requires_conservative_all,
@@ -5569,7 +5557,6 @@ fn collect_called_functions_from_expr(
                 collect_called_functions_from_expr(
                     arg,
                     function_map,
-                    all_names,
                     &mut arg_function_values,
                     stack,
                     requires_conservative_all,
@@ -5584,7 +5571,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 cond,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5592,7 +5578,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 then_branch,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5600,7 +5585,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 else_branch,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5610,7 +5594,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 cond,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5618,7 +5601,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 body,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5628,7 +5610,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 scrutinee,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5637,7 +5618,6 @@ fn collect_called_functions_from_expr(
                 collect_child_expr_with_known_function_values(
                     &arm.body,
                     function_map,
-                    all_names,
                     known_function_values,
                     stack,
                     requires_conservative_all,
@@ -5649,7 +5629,6 @@ fn collect_called_functions_from_expr(
                 collect_child_expr_with_known_function_values(
                     payload,
                     function_map,
-                    all_names,
                     known_function_values,
                     stack,
                     requires_conservative_all,
@@ -5663,7 +5642,6 @@ fn collect_called_functions_from_expr(
                 collect_child_expr_with_known_function_values(
                     field,
                     function_map,
-                    all_names,
                     known_function_values,
                     stack,
                     requires_conservative_all,
@@ -5675,7 +5653,6 @@ fn collect_called_functions_from_expr(
             collect_called_functions_from_block(
                 block,
                 function_map,
-                all_names,
                 &mut block_function_values,
                 stack,
                 requires_conservative_all,
@@ -5689,7 +5666,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 value,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5708,7 +5684,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 value,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5719,7 +5694,6 @@ fn collect_called_functions_from_expr(
             collect_child_expr_with_known_function_values(
                 value,
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5738,7 +5712,6 @@ fn collect_called_functions_from_expr(
                 identity.symbol.as_str(),
                 &[],
                 function_map,
-                all_names,
                 known_function_values,
                 stack,
                 requires_conservative_all,
@@ -5749,8 +5722,7 @@ fn collect_called_functions_from_expr(
 
 fn collect_child_expr_with_known_function_values(
     expr: &crate::hir::HirExpr,
-    function_map: &BTreeMap<String, &crate::hir::HirFunction>,
-    all_names: &BTreeSet<String>,
+    function_map: &FunctionIndex<'_>,
     known_function_values: &KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
@@ -5759,7 +5731,6 @@ fn collect_child_expr_with_known_function_values(
     collect_called_functions_from_expr(
         expr,
         function_map,
-        all_names,
         &mut child_function_values,
         stack,
         requires_conservative_all,
@@ -5785,27 +5756,22 @@ fn known_function_targets_for_expr(
 fn push_reachable_function_context(
     name: &str,
     args: &[crate::hir::HirExpr],
-    function_map: &BTreeMap<String, &crate::hir::HirFunction>,
-    all_names: &BTreeSet<String>,
+    function_map: &FunctionIndex<'_>,
     caller_known_function_values: &KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
-    match resolve_hir_function_ref_name(all_names, name) {
-        HirFunctionRefResolution::Resolved(resolved_name) => {
-            let known_function_values = function_map
-                .get(resolved_name.as_str())
-                .map(|function| {
-                    known_function_bindings_for_call(function, args, caller_known_function_values)
-                })
-                .unwrap_or_default();
+    match function_map.resolve(name) {
+        FunctionRef::Local(function) => {
+            let known_function_values =
+                known_function_bindings_for_call(function, args, caller_known_function_values);
             stack.pending.push(ReachableFunctionContext {
-                name: resolved_name,
+                name: function.name.clone(),
                 known_function_values,
             });
         }
-        HirFunctionRefResolution::Missing => {}
-        HirFunctionRefResolution::Ambiguous => {
+        FunctionRef::Missing => {}
+        FunctionRef::Ambiguous => {
             *requires_conservative_all = true;
         }
     }
