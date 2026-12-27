@@ -36,6 +36,12 @@
 
 [引数の消費判定](../../nepl-core/src/resource/owner_summary_consumed.rs)では、戻り値に現れ得る整数と、実際に領域を移動または解放する引数を区別する。例えば `if lt 0 end 1 end` で `end` が非正と確定しても、呼び出し元に解放義務は生じない。関数内に解放操作がある場合は、その経路に対応する義務を追跡する。
 
+### 整数を複数のエラー候補に格納する場合
+
+[添字を返す検査](../../tests/compiler/owner_integer_returns.n.md)では、同じ整数を二つのエラー候補に格納してから一方を返す。中間の列挙値が移動すると、添字の由来を表す仮の領域にも移動の記録が残る。[引数の消費の判定](../../nepl-core/src/resource/owner_summary_consumed.rs)は、関数内で領域を消費せず戻り値の由来だけを追跡する引数について、この記録を解放義務の移転から除外する。
+
+実際に引数の指す領域を解放する関数や、確保済みの領域を返す関数には個別の所有権検査を適用する。[異なる確保領域の選択](../../nepl-core/tests/resource_ir/variant_paths.rs)では、どちらか一方の解放を省いた経路を拒否する。
+
 ## 入れ子の列挙型に所有者を移動する
 
 `Result (Result T E) (Result T E)` では、外側と内側の判定の組合せごとに移動元を区別する。排他的な経路の所有者が同じ領域を指す場合も、移動前の各射影が持つ義務を記録する。同じ射影から別の戻り値の経路へ移動を反映する場合に限り、既に移動した先の情報を再利用する。[検査例](../../nepl-core/tests/resource_ir/variant_paths.rs)では、どちらの経路でも解放する場合を受理し、片方で解放を省くと診断を返す。
@@ -114,7 +120,7 @@
 
 標準出力と標準エラー出力への `ByteBuf` の書き込みでは、成否にかかわらず入力の領域を解放する。未対応の出力先を指定した場合も解放する。[実行時の検査](../../nodesrc/test_io_ownership.cts)は、未読の入力、未対応の出力、標準出力と標準エラー出力への書き込み失敗を対象に、確保したアドレスと長さを解放時の値と照合する。
 
-[`StreamWriter`](../../stdlib/std/streamio/writer.nepl) は未出力分を保持できる。`flush_result` や `close_result` の失敗時には `StreamWriterError` を受け取る。[`recover e`](../../stdlib/std/streamio/writer/state.nepl) が `Some writer` を返した場合は、未出力分から書き込みを再開できる。再試行しない場合はエラーを `discard e` に渡して領域を解放する。[部分書き込みと再試行](io_write.md)では、出力済みのバイト列と未出力分の境界を説明する。
+[`StreamWriter`](../../stdlib/std/streamio/writer.nepl) は未出力分を保持できる。`flush` や `close` の失敗時には `StreamWriterError` を受け取る。[`recover e`](../../stdlib/std/streamio/writer/state.nepl) が `Option::Some writer` を返した場合は、未出力分から書き込みを再開できる。再試行しない場合はエラーを `discard e` に渡して領域を解放する。[部分書き込みと再試行](io_write.md)では、出力済みのバイト列と未出力分の境界を説明する。
 
 ## 再計算回数の上限
 

@@ -170,3 +170,56 @@ fn main %impure fn void i32 \void:
         Result::Err _e: 1
         Result::Ok _value: 0
 ```
+
+## エラー候補を経由した添字の返却
+
+同じ序数を含む二つのエラー候補を作り、選択したエラーを再帰呼び出しで返す。エラーの生成と伝搬で整数を領域の所有者として扱うと、最後の `match` に解放漏れが誤報される。
+
+neplg2:test
+ret: 3
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+#import "core/math/i32" as *
+
+enum Failure:
+    Unexpected %i32
+    Missing %i32
+    WrongGraph %i32
+    Invalid %i32
+
+fn validate_place %fn i32 fn Failure fn Failure Result unit Failure \idx\missing\wrong_graph:
+    if:
+        eq idx 3
+        Result::Err wrong_graph
+        if eq idx 2 Result::Ok unit Result::Err missing
+
+fn record %fn i32 fn i32 Result unit Failure \index\ordinal:
+    if:
+        eq index 100
+        Result::Err Failure::Invalid ordinal
+        match validate_place index Failure::Missing ordinal Failure::WrongGraph ordinal:
+            Result::Err e: Result::Err e
+            Result::Ok _valid: Result::Ok unit
+
+fn assign_payload %fn i32 fn i32 fn i32 fn i32 Result unit Failure \i\n\j\m:
+    if:
+        eq i n
+        if eq j m Result::Ok unit Result::Err Failure::Unexpected j
+        if:
+            eq i 2
+            match record i j:
+                Result::Err e: Result::Err e
+                Result::Ok _valid: assign_payload add i 1 n add j 1 m
+            Result::Err Failure::Unexpected i
+
+fn main %fn void i32 \void:
+    match assign_payload 2 4 1 2:
+        Result::Err e:
+            match e:
+                Failure::Unexpected index: index
+                _: 1
+        Result::Ok _value: 0
+```
