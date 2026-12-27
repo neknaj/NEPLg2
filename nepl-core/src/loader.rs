@@ -2754,7 +2754,29 @@ impl Loader {
         target
     }
 
-    fn resolve_path(&self, base: &PathBuf, spec: &str) -> PathBuf {
+    /// 検査結果を読み込み前に再利用する場合、別名を経由する依存先は
+    /// 解決後のパスだけでは同じファイルを参照することを確認できない。
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn imports_use_direct_paths(&self, source_map: &SourceMap) -> bool {
+        use std::path::{Component, Path};
+
+        source_map.iter_import_paths().all(|(source, spec, target)| {
+            // dir/../ の dir がリンクに変わると、その親が別の場所を指し得る。
+            // 先頭の ../ は正規化済みの参照元から親を選ぶため影響しない。
+            let mut entered_directory = false;
+            for component in Path::new(spec).components() {
+                match component {
+                    Component::Normal(_) => entered_directory = true,
+                    Component::ParentDir if entered_directory => return false,
+                    _ => {}
+                }
+            }
+            let path = self.import_path(Path::new(source.as_str()), spec);
+            normalize_path_lexically(&path) == Path::new(target.as_str())
+        })
+    }
+
+    fn import_path(&self, base: &std::path::Path, spec: &str) -> PathBuf {
         let is_std_import = !spec.starts_with('.') && !spec.starts_with('/');
         let mut p = if is_std_import {
             self.stdlib_root.join(spec)
@@ -2766,6 +2788,11 @@ impl Loader {
         if p.extension().is_none() {
             p = p.with_extension("nepl");
         }
+        p
+    }
+
+    fn resolve_path(&self, base: &PathBuf, spec: &str) -> PathBuf {
+        let p = self.import_path(base, spec);
         let p = canonicalize_path(&p);
         loader_log!(
             "[Loader] resolve_path: base={:?}, spec={:?} -> {:?}",
@@ -2868,10 +2895,17 @@ fn is_file_scoped_directive_stmt(stmt: &Stmt) -> bool {
     matches!(stmt, Stmt::Directive(directive) if is_file_scoped_directive(directive))
 }
 
+/// 実ファイルが存在する場合に、SourceMap の登録と同じ規則で絶対パスを返す。
+#[cfg(not(target_arch = "wasm32"))]
+pub fn canonical_source_path(path: &std::path::Path) -> Option<PathBuf> {
+    let canonical = path.canonicalize().ok()?;
+    Some(normalize_path_lexically(&strip_windows_verbatim_prefix(canonical)))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn canonicalize_path(path: &PathBuf) -> PathBuf {
-    let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-    normalize_path_lexically(&strip_windows_verbatim_prefix(canonical))
+    canonical_source_path(path)
+        .unwrap_or_else(|| normalize_path_lexically(&strip_windows_verbatim_prefix(path.clone())))
 }
 
 #[cfg(target_arch = "wasm32")]

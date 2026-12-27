@@ -595,24 +595,23 @@ fn execute_inner(cli: Cli) -> Result<i32> {
     let program_name = cli.input.clone().unwrap_or_else(|| "<stdin>".to_string());
     let input_path = cli.input.clone();
     let stage = cli_stage_start();
-    let pre_load_check_cache_path = if cli.check {
-        match (&input_path, target_override) {
-            (Some(path), Some(target)) => ExactCheckCacheProbe::path_for_input(
+    let exact_check_cache = if cli.check && !cli.llvm_test_entry && !cli.llvm_library {
+        input_path.as_ref().and_then(|path| {
+            ExactCheckCacheProbe::for_input(
                 Path::new(path),
                 &std_root,
-                target,
-                active_profile,
+                target_override,
+                profile,
                 cli.test_mode,
-            ),
-            _ => None,
-        }
+            )
+        })
     } else {
         None
     };
     cli_stage_finish("exact_check_path_probe", stage);
-    if let Some(path) = pre_load_check_cache_path.as_ref() {
+    if let Some(cache) = exact_check_cache.as_ref() {
         let stage = cli_stage_start();
-        if ExactCheckCacheProbe::hit_manifest_at(path) {
+        if cache.hit() {
             cli_stage_finish("exact_check_preload_hit_probe", stage);
             cli_verbose!(cli.verbose, "DEBUG: pre-load exact --check cache hit");
             println!("Check successful");
@@ -621,14 +620,14 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         cli_stage_finish("exact_check_preload_hit_probe", stage);
     }
     let stage = cli_stage_start();
-    let (module, source_map) = match &cli.input {
+    let mut loader = Loader::new(std_root.clone());
+    let module = match &cli.input {
         Some(path) => {
             cli_verbose!(cli.verbose, "DEBUG: Creating Loader for path: {}", path);
-            let mut loader = Loader::new(std_root.clone());
             cli_verbose!(cli.verbose, "DEBUG: Loader created, starting load");
             let entry = PathBuf::from(path);
             match loader.load(&entry) {
-                Ok(res) => (res.module, loader.source_map().clone()),
+                Ok(res) => res.module,
                 Err(e) => {
                     if let nepl_core::loader::LoaderError::Core(CoreError::Diagnostics(diags)) = &e
                     {
@@ -642,9 +641,8 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         None => {
             let mut buf = String::new();
             std::io::stdin().read_to_string(&mut buf)?;
-            let mut loader = Loader::new(std_root.clone());
             match loader.load_inline(PathBuf::from("<stdin>"), buf) {
-                Ok(res) => (res.module, loader.source_map().clone()),
+                Ok(res) => res.module,
                 Err(e) => {
                     if let nepl_core::loader::LoaderError::Core(CoreError::Diagnostics(diags)) = &e
                     {
@@ -656,6 +654,7 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             }
         }
     };
+    let source_map = loader.source_map();
     cli_stage_finish("loader_load", stage);
 
     let mut emits = expand_emits(&cli.emit);
@@ -683,25 +682,15 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         test_mode: cli.test_mode,
     };
     if is_check {
-        let stage = cli_stage_start();
-        let exact_check_cache = ExactCheckCacheProbe::new(
-            &source_map,
-            run_target,
-            active_profile,
-            cli.test_mode,
-            pre_load_check_cache_path,
-        );
-        cli_stage_finish("exact_check_manifest_build", stage);
-        let stage = cli_stage_start();
-        let exact_check_manifest_hit = exact_check_cache
-            .as_ref()
-            .is_some_and(ExactCheckCacheProbe::hit);
-        cli_stage_finish("exact_check_manifest_hit_probe", stage);
-        if exact_check_manifest_hit {
-            cli_verbose!(cli.verbose, "DEBUG: exact --check cache hit");
-            println!("Check successful");
-            return Ok(0);
-        }
+        let store_check_success = || {
+            if let Some(cache) = &exact_check_cache {
+                let stage = cli_stage_start();
+                if let Err(err) = cache.store_success(&loader) {
+                    cli_verbose!(cli.verbose, "DEBUG: could not store .neplcheck: {err}");
+                }
+                cli_stage_finish("exact_check_store", stage);
+            }
+        };
         let stage = cli_stage_start();
         let proof_cache = input_path.as_ref().and_then(|path| {
             ResourceProofCacheProbe::new(
@@ -722,7 +711,7 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             let check_result =
                 check_module_with_source_map_resource_summary_value_cache_and_neplproof(
                     module,
-                    Some(&source_map),
+                    Some(source_map),
                     options,
                     Some(&mut resource_summary_value_cache),
                     proof_options,
@@ -759,16 +748,12 @@ fn execute_inner(cli: Cli) -> Result<i32> {
                             );
                         }
                     }
-                    if let Some(cache) = exact_check_cache.as_ref() {
-                        let stage = cli_stage_start();
-                        cache.store_success()?;
-                        cli_stage_finish("exact_check_store", stage);
-                    }
+                    store_check_success();
                     println!("Check successful");
                     return Ok(0);
                 }
                 Err(CoreError::Diagnostics(diags)) => {
-                    render_diagnostics(&diags, &source_map);
+                    render_diagnostics(&diags, source_map);
                     return Err(anyhow::anyhow!("compilation failed"));
                 }
                 Err(e) => {
@@ -777,20 +762,16 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             }
         }
         let stage = cli_stage_start();
-        let check_result = check_module_with_source_map(module, Some(&source_map), options);
+        let check_result = check_module_with_source_map(module, Some(source_map), options);
         cli_stage_finish("check_pipeline", stage);
         match check_result {
             Ok(()) => {
-                if let Some(cache) = exact_check_cache.as_ref() {
-                    let stage = cli_stage_start();
-                    cache.store_success()?;
-                    cli_stage_finish("exact_check_store", stage);
-                }
+                store_check_success();
                 println!("Check successful");
                 return Ok(0);
             }
             Err(CoreError::Diagnostics(diags)) => {
-                render_diagnostics(&diags, &source_map);
+                render_diagnostics(&diags, source_map);
                 return Err(anyhow::anyhow!("compilation failed"));
             }
             Err(e) => {
@@ -830,11 +811,11 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             run_target,
             active_profile,
             options,
-            Some(&source_map),
+            Some(source_map),
         ) {
             Ok(ir) => ir,
             Err(LlvmCodegenError::CodegenDiagnostic { diagnostic }) => {
-                render_diagnostics(&[diagnostic], &source_map);
+                render_diagnostics(&[diagnostic], source_map);
                 return Err(anyhow::anyhow!("LLVM code generation failed"));
             }
             Err(error) => return Err(anyhow::anyhow!(error.to_string())),
@@ -852,7 +833,7 @@ fn execute_inner(cli: Cli) -> Result<i32> {
     let include_wat_comments = emits.contains(&Emit::Wat);
     let artifact = match compile_module_with_source_map_and_artifact_options(
         module,
-        Some(&source_map),
+        Some(source_map),
         options,
         CompilationArtifactOptions {
             include_wat_comments,
@@ -864,7 +845,7 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         }
         Err(CoreError::Diagnostics(diags)) => {
             cli_verbose!(cli.verbose, "DEBUG: compile_module returned Diagnostics");
-            render_diagnostics(&diags, &source_map);
+            render_diagnostics(&diags, source_map);
             return Err(anyhow::anyhow!("compilation failed"));
         }
         Err(e) => {

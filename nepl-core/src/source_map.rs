@@ -573,6 +573,15 @@ impl SourceMap {
             .allows_private_cache_boundary_in_region_at(operation, region, span)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn iter_import_paths(&self) -> impl Iterator<Item = (&SourcePath, &str, &SourcePath)> {
+        self.files.iter().flat_map(|file| {
+            file.imports
+                .iter()
+                .map(move |(spec, target)| (&file.path, spec.as_str(), target))
+        })
+    }
+
     pub fn iter_paths(&self) -> impl Iterator<Item = (FileId, &SourcePath)> {
         self.files
             .iter()
