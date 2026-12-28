@@ -1,0 +1,136 @@
+//: # 整数の飽和演算
+//: `i32` と `i64` の加減乗算を扱う。結果が上限を超えるときは上限、下限を下回るときは下限を返す。
+//: `core/math/saturating` を `saturating` として読み込むと、通常の演算と区別して `saturating::add` などを使える。
+//: 計算時間と追加領域は一定である。
+
+#indent 4
+
+#import "core/math/convert/width" as *
+#import "core/math/i64/arith" as arithmetic
+#import "core/math/i64/bitwise/binary" as *
+#import "core/math/i64/compare" as *
+#import "core/math/overflow" as overflow
+#import "core/traits/copy/primitive" as *
+
+//: 正確な計算結果を `i32` の範囲に制限してから下位 32 ビットを取り出す。
+fn clamp %fn i64 i32 \value:
+    let low extend_s -2147483648
+    let high extend_s 2147483647
+    wrap min high max low value
+
+//: 境界を超えた結果の符号に応じて `i64` の下限または上限を返す。
+fn limit %fn i64 i64 \sign:
+    if lt sign extend_s 0 overflow::minimum overflow::maximum
+
+//: 2 個の `i32` を符号拡張して加え、和を `i32` の範囲に制限する。
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//: fn main %fn void i32 \void:
+//:     saturating::add 2147483647 1
+//: ```
+pub fn add %fn i32 fn i32 i32 \a\b:
+    clamp arithmetic::add extend_s a extend_s b
+
+//: 2 個の `i64` の和を求める。範囲を超えるのは同符号の場合に限るため、`a` の符号で境界を選ぶ。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     let high shr_u extend_s -1 extend_s 1
+//:     let a saturating::add low extend_s -1
+//:     let b saturating::add high extend_s 1
+//:     if and eq a low eq b high 0 1
+//: ```
+pub fn add %fn i64 fn i64 i64 \a\b:
+    if overflow::sum a b:
+        then: limit a
+        else: arithmetic::add a b
+
+//: 2 個の `i32` を符号拡張して `a` から `b` を引き、差を `i32` の範囲に制限する。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//: fn main %fn void i32 \void:
+//:     saturating::sub -2147483648 1
+//: ```
+pub fn sub %fn i32 fn i32 i32 \a\b:
+    clamp arithmetic::sub extend_s a extend_s b
+
+//: 2 個の `i64` の差を求める。範囲を超えたときは `a` が負なら下限、0 以上なら上限を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     let high shr_u extend_s -1 extend_s 1
+//:     let a saturating::sub low extend_s 1
+//:     let b saturating::sub extend_s 0 low
+//:     if and eq a low eq b high 0 1
+//: ```
+pub fn sub %fn i64 fn i64 i64 \a\b:
+    if overflow::difference a b:
+        then: limit a
+        else: arithmetic::sub a b
+
+//: 2 個の `i32` の積を `i64` で正確に計算し、`i32` の範囲に制限する。
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//: fn main %fn void i32 \void:
+//:     saturating::mul -2147483648 -1
+//: ```
+pub fn mul %fn i32 fn i32 i32 \a\b:
+    clamp arithmetic::mul extend_s a extend_s b
+
+//: 2 個の `i64` の積を求める。範囲を超えたときは符号ビットの排他的論理和で積の符号を判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/saturating" as saturating
+//:| #import "core/math" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     let high shr_u extend_s -1 extend_s 1
+//:     let minus_one extend_s -1
+//:     let left saturating::mul low minus_one
+//:     let right saturating::mul minus_one low
+//:     let negative saturating::mul low extend_s 2
+//:     if and eq left high eq right high if eq negative low 0 1 2
+//: ```
+pub fn mul %fn i64 fn i64 i64 \a\b:
+    if overflow::product a b:
+        then: limit xor a b
+        else: arithmetic::mul a b

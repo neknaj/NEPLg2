@@ -1,0 +1,67 @@
+//: # 符号付き 64 ビット整数の範囲判定
+//: `checked` と `saturating` で使う境界値と判定をまとめる。
+//: 和、差、積が表現範囲を超えるときに真を返す。判定に使う演算の結果はすべて範囲内に収まる。
+//: 各関数の計算時間と追加領域は一定である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/overflow" as overflow
+//:| #import "core/math/convert/width" as *
+//: fn main %fn void i32 \void:
+//:     let one extend_s 1
+//:     if overflow::sum overflow::maximum one:
+//:         then:
+//:             if overflow::difference overflow::minimum one:
+//:                 then: if overflow::product overflow::minimum one 3 0
+//:                 else: 2
+//:         else: 1
+//: ```
+
+#indent 4
+
+#import "core/math/convert/width" as *
+#import "core/math/i64/arith" as *
+#import "core/math/i64/bitwise/shift" as *
+#import "core/math/i64/compare" as *
+#import "core/traits/copy/primitive" as *
+
+//: 符号ビットだけが 1 の値を作り、下限の −2^63 を返す。
+pub fn minimum %fn void i64 \void:
+    shl extend_s 1 extend_s 63
+
+//: 全ビットが 1 の値を論理右シフトし、上限の 2^63 − 1 を返す。
+pub fn maximum %fn void i64 \void:
+    shr_u extend_s -1 extend_s 1
+
+//: `b` が正なら上限、0 以下なら下限から `b` を引き、和が範囲内に収まる `a` の境界を求める。
+pub fn sum %fn i64 fn i64 bool \a\b:
+    if gt b extend_s 0:
+        then: gt a sub maximum b
+        else: lt a sub minimum b
+
+//: `b` が正なら下限、0 以下なら上限に `b` を加え、差が範囲内に収まる `a` の境界を求める。
+pub fn difference %fn i64 fn i64 bool \a\b:
+    if gt b extend_s 0:
+        then: lt a add minimum b
+        else: gt a add maximum b
+
+//: 積の符号に応じた境界を一方の因数で割り、0 方向に丸めた商ともう一方の因数を比較する。
+//: 下限は必ず正数で割る。負数同士では上限を使うため、下限と −1 の積もどちらの順でも判定できる。
+pub fn product %fn i64 fn i64 bool \a\b:
+    let zero extend_s 0
+    if gt b zero:
+        then:
+            if lt a zero:
+                then: lt a div_s minimum b
+                else: gt a div_s maximum b
+        else:
+            if eq b zero:
+                then: false
+                else:
+                    if gt a zero:
+                        then: lt b div_s minimum a
+                        else: lt a div_s maximum b

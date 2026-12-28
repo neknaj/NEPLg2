@@ -1,0 +1,146 @@
+//: # 整数の範囲を検査する算術演算
+//: `i32` と `i64` の加減乗算を扱う。結果を入力と同じ型で表せる場合は `Some`、範囲外なら `None` を返す。
+//: `core/math/checked` を `checked` として読み込むと、通常の演算と区別して `checked::add` などを使える。
+//: 計算時間と追加領域は一定である。
+
+#indent 4
+
+#import "core/math/convert/width" as *
+#import "core/math/i64/arith" as arithmetic
+#import "core/math/i64/compare" as *
+#import "core/math/overflow" as overflow
+#import "core/option" as *
+#import "core/traits/copy/primitive" as *
+
+//: 下位 32 ビットを符号拡張して元の値に戻る場合だけ、その 32 ビットを結果とする。
+fn narrow %fn i64 Option i32 \value:
+    let result wrap value
+    if eq extend_s result value:
+        then: Option::Some result
+        else: Option::None
+
+//: 2 個の `i32` を符号拡張して和を求め、結果が `i32` に収まるかを調べる。
+//:
+//: neplg2:test
+//: ret: 2147483647
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     if is_none checked::add 2147483647 1:
+//:         then: unwrap checked::add 2147483646 1
+//:         else: 0
+//: ```
+pub fn add %fn i32 fn i32 Option i32 \a\b:
+    narrow arithmetic::add extend_s a extend_s b
+
+//: 2 個の `i64` の和を求める。加算の前に `b` の符号に応じた境界と `a` を比較する。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     if is_none checked::add low extend_s -1:
+//:         then: wrap unwrap checked::add extend_s 40 extend_s 2
+//:         else: 0
+//: ```
+pub fn add %fn i64 fn i64 Option i64 \a\b:
+    if overflow::sum a b:
+        then: Option::None
+        else: Option::Some arithmetic::add a b
+
+//: 2 個の `i32` を符号拡張して `a` から `b` を引き、差が `i32` に収まるかを調べる。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     if is_none checked::sub -2147483648 1:
+//:         then: unwrap checked::sub -2147483647 1
+//:         else: 0
+//: ```
+pub fn sub %fn i32 fn i32 Option i32 \a\b:
+    narrow arithmetic::sub extend_s a extend_s b
+
+//: 2 個の `i64` の差を求める。`b` の符号を反転せずに境界を調べるため、下限も引ける。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     if is_none checked::sub extend_s 0 low:
+//:         then: wrap unwrap checked::sub low low
+//:         else: 1
+//: ```
+pub fn sub %fn i64 fn i64 Option i64 \a\b:
+    if overflow::difference a b:
+        then: Option::None
+        else: Option::Some arithmetic::sub a b
+
+//: 2 個の `i32` の積は必ず `i64` に収まる。正確な積を求めてから `i32` に戻せるかを調べる。
+//:
+//: neplg2:test
+//: ret: -2147483648
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     if is_none checked::mul -2147483648 -1:
+//:         then: unwrap checked::mul -1073741824 2
+//:         else: 0
+//: ```
+pub fn mul %fn i32 fn i32 Option i32 \a\b:
+    narrow arithmetic::mul extend_s a extend_s b
+
+//: 2 個の `i64` の積が範囲内に収まることを確認してから乗算する。下限と −1 の積は `None` になる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/checked" as checked
+//:| #import "core/math" as *
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     let low shl extend_s 1 extend_s 63
+//:     let minus_one extend_s -1
+//:     let left is_none checked::mul low minus_one
+//:     let right is_none checked::mul minus_one low
+//:     let exact unwrap checked::mul div_s low extend_s 2 extend_s 2
+//:     let zero extend_s 0
+//:     let product unwrap checked::mul low zero
+//:     if and left right:
+//:         then: if and eq exact low eq product zero 0 1
+//:         else: 2
+//: ```
+pub fn mul %fn i64 fn i64 Option i64 \a\b:
+    if overflow::product a b:
+        then: Option::None
+        else: Option::Some arithmetic::mul a b
