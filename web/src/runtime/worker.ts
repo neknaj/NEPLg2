@@ -1,5 +1,7 @@
 import { WASI, WasiExit } from './wasi.js';
 import { VFS } from './vfs.js';
+import { browserVfsGuest } from './browser-vfs/guest.js';
+import type { BrowserVfsConnection } from './browser-vfs/protocol.js';
 import type { CompilerAssetUrls } from './compiler-assets.js';
 import {
     GUI_WEB_EVENT_KIND_ACTION,
@@ -129,6 +131,7 @@ type WorkerMessage =
 
 type RunWasmRequest = {
     type: 'run-wasm';
+    browserVfs?: BrowserVfsConnection;
     bin: Uint8Array | WebAssembly.Module;
     args: string[];
     env: Record<string, string>;
@@ -139,6 +142,7 @@ type RunWasmRequest = {
 
 type ExecuteNeplg2Request = {
     type: 'execute-neplg2';
+    browserVfs?: BrowserVfsConnection;
     compilerMode?: CompilerMode;
     compiler: CompilerAssetUrls;
     entryPath: string;
@@ -1352,8 +1356,11 @@ async function runWasmBinary(
     vfsData: Record<string, string | Uint8Array>,
     sab: SharedArrayBuffer | null,
     guiSab: SharedArrayBuffer | null,
+    browserVfs?: BrowserVfsConnection,
 ) {
     const wasi = new WorkerWASI(args, buildEnvMap(env), buildVfs(vfsData), sab, guiSab);
+    const files = browserVfsGuest(() => wasi.memory, browserVfs);
+    wasi.imports.nepl_browser_fs = files.imports;
     const instanceResult: any = bin instanceof WebAssembly.Module
         ? new WebAssembly.Instance(bin, wasi.imports)
         : await WebAssembly.instantiate(bin, wasi.imports);
@@ -1362,11 +1369,8 @@ async function runWasmBinary(
         : instanceResult.instance;
     wasi.setMemory(instance.exports.memory as WebAssembly.Memory);
 
-    if (instance.exports._start) {
-        (instance.exports._start as Function)();
-    } else if (instance.exports.main) {
-        (instance.exports.main as Function)();
-    }
+    const entry = instance.exports._start || instance.exports.main;
+    if (entry) await files.invoke(entry);
 }
 
 async function compileNeplg2Outputs(request: ExecuteNeplg2Request): Promise<Record<string, string | Uint8Array>> {
@@ -1443,7 +1447,8 @@ async function executeNeplg2(request: ExecuteNeplg2Request) {
         request.env,
         request.runtimeVfsData,
         request.sab,
-        null
+        null,
+        request.browserVfs
     );
     postWorkerMessage({ type: 'exit', code: 0 });
 }
@@ -1452,7 +1457,7 @@ self.onmessage = async (event: MessageEvent<IncomingMessage>) => {
     const message = event.data;
     try {
         if (message.type === 'run-wasm') {
-            await runWasmBinary(message.bin, message.args, message.env, message.vfsData, message.sab, message.guiSab);
+            await runWasmBinary(message.bin, message.args, message.env, message.vfsData, message.sab, message.guiSab, message.browserVfs);
             postWorkerMessage({ type: 'exit', code: 0 });
             return;
         }
@@ -1475,5 +1480,7 @@ self.onmessage = async (event: MessageEvent<IncomingMessage>) => {
             phase,
             recoverable: phase === 'compile',
         });
+    } finally {
+        message.browserVfs?.port.close();
     }
 };
