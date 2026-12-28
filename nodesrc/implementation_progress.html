@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
+<!-- LIVE -->
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NEPLg2.1 作業進捗</title>
 <style>
@@ -673,13 +674,27 @@ $("expand").onclick = () => {
     press($("expand"), expanded);
     update();
 };
-for (const id of ["work","plan","area","state","query"]) $(id).oninput = update;
+const filters = ["work","plan","area","state","query"];
+for (const id of filters) $(id).oninput = update;
 $("reset").onclick = () => setMode(old);
-setMode(false);
-showMatrices(false);
+const saved = history.state?.progressView;
+setMode(saved?.old ?? false);
+showMatrices(saved?.byPlan ?? false);
 const areaParam = new URLSearchParams(location.search).get("area");
 const initialArea = areas.find(a=>a.area[0]===areaParam);
-if (initialArea) {
+if (saved) {
+    history.replaceState(null, "");
+    for (const id of filters) {
+        $(id).value = saved.filters[id];
+        if ($(id).selectedIndex === -1) $(id).selectedIndex = 0;
+    }
+    newest = saved.newest;
+    expanded = saved.expanded;
+    selected = saved.selected;
+    press($("expand"), expanded);
+    $("updates").open = saved.updates;
+    update();
+} else if (initialArea) {
     $("area").value = initialArea.area;
     update();
 }
@@ -737,8 +752,77 @@ function openLinkedItem() {
 window.addEventListener("hashchange", showPerformance);
 window.addEventListener("hashchange", openLinkedItem);
 showPerformance();
-openLinkedItem();
-const linked = commits.get(location.hash.slice("#commit-".length));
-if (linked && location.hash.startsWith("#commit-")) showRevision(linked);
+if (!saved) openLinkedItem();
+const hash = saved ? saved.revision : location.hash.startsWith("#commit-") && location.hash.slice(8);
+if (commits.has(hash)) showRevision(commits.get(hash));
+
+// 自動更新の直前の表示だけを履歴項目に保存する。別タブや通常の再読み込みには引き継がない。
+const panes = ["aside", "#list", "footer", "#performance"];
+function saveView() {
+    const focus = document.activeElement;
+    const progressView = {
+        old, newest, expanded, selected, byPlan: $("byPlan").getAttribute("aria-pressed") === "true",
+        filters: Object.fromEntries(filters.map(id=>[id,$(id).value])),
+        updates: $("updates").open, revision: $("revisionDialog").open && $("fullHash").textContent,
+        focus: focus.id, row: focus.closest("#items tr")?.dataset.id,
+        caret: [$("query").selectionStart, $("query").selectionEnd],
+        scroll: panes.map(selector => document.querySelector(selector).scrollTop), top: scrollY
+    };
+    history.scrollRestoration = "manual";
+    history.replaceState({progressView}, "");
+}
+if (saved) {
+    const focus = $(saved.focus) || (saved.row && Array.from($("items").rows)
+        .find(row=>row.dataset.id===saved.row)?.querySelector("button"));
+    if (focus) focus.focus({preventScroll:true});
+    if (focus === $("query")) focus.setSelectionRange(...saved.caret);
+    panes.forEach((selector,i) => document.querySelector(selector).scrollTop = saved.scroll[i]);
+    scrollTo(0, saved.top);
+    history.scrollRestoration = "auto";
+}
+
+// 更新確認用の識別子を提供するサーバーでは本文を転送しない。
+// 旧版のローカルサーバーから新しいテンプレートを読み込んだ場合は判定表の内容を比較する。
+const revision = document.querySelector('meta[name="progress-revision"]')?.content;
+const localProgress = location.origin === "http://127.0.0.1:4173" || location.origin === "http://localhost:4173";
+if ((revision && /^https?:$/.test(location.protocol)) || localProgress) {
+    const etag = '"'+revision+'"';
+    async function hasUpdate() {
+        const request = {cache:"no-store", signal:AbortSignal.timeout(15000)};
+        if (revision) {
+            const response = await fetch(location.href, {
+                ...request, method:"HEAD", headers:{"If-None-Match":etag}
+            });
+            const next = response.headers.get("ETag");
+            return response.ok && next && next !== etag;
+        }
+        const response = await fetch(location.href, request);
+        if (!response.ok) return false;
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const data = page.getElementById("data")?.textContent;
+        return data && JSON.parse(data).items && data !== $("data").textContent;
+    }
+    let pending = false, composing = false, timer;
+    $("query").addEventListener("compositionstart", () => { composing = true; });
+    $("query").addEventListener("compositionend", () => { composing = false; });
+    async function checkProgress() {
+        clearTimeout(timer);
+        if (document.hidden || pending) return;
+        pending = true;
+        try {
+            if (await hasUpdate() && !document.hidden && !composing) {
+                saveView();
+                location.reload();
+                return;
+            }
+        } catch {
+            // サーバーの再起動中も現在の表示を保ち、次の周期で再試行する。
+        }
+        pending = false;
+        if (!document.hidden) timer = setTimeout(checkProgress, 5000);
+    }
+    document.addEventListener("visibilitychange", checkProgress);
+    if (!document.hidden) timer = setTimeout(checkProgress, 5000);
+}
 </script>
 </html>

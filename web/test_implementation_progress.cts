@@ -20,13 +20,81 @@ type Progress = {
     legacy: { unresolved: { href: string }[] };
 };
 
+let snapshot: string | undefined;
 function progressPage(): string {
+    if (snapshot !== undefined) return snapshot;
     const root = path.resolve(__dirname, "..");
     const source = fs.readFileSync(path.join(root, "doc/neplg2/implementation_progress.md"), "utf8");
     const template = fs.readFileSync(path.join(root, "nodesrc/implementation_progress.html"), "utf8");
     const report = reportFor(source.replaceAll("\r\n", "\n"), buildIndex(path.join(root, "issues")).issues);
-    return renderHtml(template, report, path.join(root, "tmp/implementation_progress.html"));
+    const html: unknown = renderHtml(template, report, path.join(root, "tmp/implementation_progress.html"));
+    assert.ok(typeof html === "string");
+    snapshot = html;
+    return html;
 }
+
+test("自動更新は表示条件と選択を維持し、通信障害からの復旧後に新版だけを反映する", async t => {
+    let html = progressPage();
+    const server: Server = createProgressServer(() => html);
+    await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    t.after(() => server.close());
+    const url = "http://127.0.0.1:" + (server.address() as AddressInfo).port + "/?area=I#I01";
+    const browser = await chromium.launch(process.env.CHROME_PATH
+        ? { executablePath: process.env.CHROME_PATH } : { channel: "chrome" });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 620 } });
+    const errors: string[] = [];
+    let navigations = 0;
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) ++navigations;
+    });
+    const poll = () => page.waitForResponse(res => res.request().method() === "HEAD");
+    const first = poll();
+    await page.goto(url);
+    await page.locator("#byPlan").click();
+    await page.locator("#byId").click();
+    await page.locator("#expand").click();
+    await page.locator("#updates > summary").click();
+    await page.locator("#query").fill("I0");
+    await page.locator('#items tr[data-id="I06"] td:first-child button').click();
+    await page.locator("#query").focus();
+    await page.evaluate(() => {
+        document.querySelector<HTMLInputElement>("#query")!.setSelectionRange(1, 2);
+        document.querySelector("#list")!.scrollTop = 87;
+    });
+    const view = () => page.evaluate(() => ({
+        inputs: ["work", "plan", "area", "state", "query"].map(id=>(document.getElementById(id) as HTMLInputElement).value),
+        buttons: ["byPlan", "byId", "expand"].map(id=>document.getElementById(id)!.getAttribute("aria-pressed")),
+        selected: document.getElementById("selectedId")!.textContent,
+        recent: document.querySelector<HTMLDetailsElement>("#updates")!.open,
+        scroll: document.querySelector("#list")!.scrollTop,
+        focus: document.activeElement?.id,
+        caret: document.querySelector<HTMLInputElement>("#query")!.selectionStart,
+    }));
+    const before = await view();
+    assert.equal(before.selected, "I06");
+    assert.ok(before.scroll > 0);
+    assert.equal((await first).status(), 304);
+    assert.equal(navigations, 1);
+    let unavailable = true;
+    await page.route("**/*", route => unavailable && route.request().method() === "HEAD"
+        ? route.fulfill({ status: 503 }) : route.continue());
+    const failed = poll();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    assert.equal((await failed).status(), 503);
+    assert.deepEqual(await view(), before);
+    unavailable = false;
+    html = html.replace("<main>", '<main data-ready="updated">');
+    await page.waitForSelector('main[data-ready="updated"]');
+    assert.deepEqual(await view(), before);
+    assert.equal(page.url(), url);
+    assert.equal(navigations, 2);
+    assert.deepEqual(errors, []);
+});
 
 test("修正と新規実装を計画と分野から独立して絞り込み、判定根拠の文書と節を開く", async t => {
     const html = progressPage();

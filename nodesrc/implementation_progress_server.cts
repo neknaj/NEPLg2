@@ -1,5 +1,6 @@
 // 進捗ページと、その根拠として生成時に選択したファイルだけをローカルに配信する。
 const fs: typeof import("node:fs") = require("node:fs");
+const { createHash }: typeof import("node:crypto") = require("node:crypto");
 const http: typeof import("node:http") = require("node:http");
 const path: typeof import("node:path") = require("node:path");
 const root = path.resolve(__dirname, "..");
@@ -46,6 +47,7 @@ function linkedFile(paths: Set<string>, location: URL) {
 function createProgressServer(readHtml: (refresh: boolean) => string = () => fs.readFileSync(path.join(root, page), "utf8")) {
     let indexed: string | undefined;
     let paths = new Set<string>();
+    let published: { source: string; body: string; etag: string } | undefined;
     const server = http.createServer((req, res) => {
         const fail = (status: number) => { res.writeHead(status); res.end(); };
         if (req.method !== "GET" && req.method !== "HEAD") return fail(405);
@@ -68,8 +70,19 @@ function createProgressServer(readHtml: (refresh: boolean) => string = () => fs.
                 return res.end("作業進捗を生成できなかった。保存した文書の形式を確認し、ページを再読み込みする。");
             }
             if (isPage) {
+                // 配信版にだけ更新確認用の識別子を埋め込む。静的 HTML は単独で閲覧できる。
+                if (published?.source !== html) {
+                    const revision = createHash("sha256").update(html).digest("hex");
+                    const body = html.replace("<!-- LIVE -->", '<meta name="progress-revision" content="'+revision+'">');
+                    published = { source: html, body, etag: '"'+revision+'"' };
+                }
+                res.setHeader("ETag", published.etag);
+                if (req.headers["if-none-match"] === published.etag) {
+                    res.writeHead(304);
+                    return res.end();
+                }
                 res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-                return res.end(html);
+                return res.end(req.method === "HEAD" ? undefined : published.body);
             }
             if (indexed !== html) {
                 paths = linkedPaths(html, location);

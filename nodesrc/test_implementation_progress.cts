@@ -216,7 +216,15 @@ test("HTTP は進捗表と参照先だけを配信し、再生成した内容を
         assert.equal(response.status, 200);
         assert.equal(response.headers.get("cache-control"), "no-store");
         assert.equal(await response.text(), html);
+        const etag = response.headers.get("etag");
+        assert.ok(etag);
+        const poll = () => fetch(url + "/?area=I", { method: "HEAD", headers: { "If-None-Match": etag } });
+        assert.equal((await poll()).status, 304);
         html = render("2");
+        const changed = await poll();
+        assert.equal(changed.status, 200);
+        assert.notEqual(changed.headers.get("etag"), etag);
+        assert.equal(await changed.text(), "");
         assert.equal(await (await fetch(url + "/tmp/implementation_progress.html")).text(), html);
         const code = await fetch(url + "/nepl-core/tests/lexer.rs");
         assert.equal(code.status, 200);
