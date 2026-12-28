@@ -1,0 +1,37 @@
+//: # インメモリのコンパイルと生成物の照合
+//:
+//: 標準入力と標準出力を使わず、CLI と同じコンパイラ本体にソースを渡す。
+//: 参照用のバイト列は任意の Wasm を UTF-8 のソース中に埋め込めるよう十六進表記にする。
+#indent 4
+#no_prelude
+#import "core/traits/copy/primitive" as *
+#import "core/result" as *
+#import "core/math/i32/arith" as { add, mul, div_s, rem_s }
+#import "core/math/i32/compare" as { lt, eq }
+#import "core/math/bool" as { and }
+#import "core/str" as text
+#import "alloc/io/bytebuf" as buf
+#import "neplg2/core/codegen/wasm/binary" as binary
+
+//: 参照値の各バイトを小文字の十六進数字 2 字で表す。長さと全バイトが一致したときに 1 を返す。
+//: 照合に必要な追加領域は一定であり、生成物を解放してから次の入力へ進む。
+pub fn verify %impure fn str impure fn str i32 \source\expected:
+    match binary::compile 0 source:
+        Result::Err _: 0
+        Result::Ok bytes:
+            let digits "0123456789abcdef"
+            let n buf::len &bytes
+            let mut same eq text::len expected mul 2 n
+            let mut i 0
+            while and same lt i n:
+                do:
+                    let byte buf::byte_at_or &bytes i -1
+                    let j mul 2 i
+                    let high text::byte_at_or digits div_s byte 16 -1
+                    let low text::byte_at_or digits rem_s byte 16 -1
+                    let first eq high text::byte_at_or expected j -2
+                    let second eq low text::byte_at_or expected add j 1 -2
+                    set same and first second
+                    set i add i 1
+            buf::free bytes
+            if same 1 0

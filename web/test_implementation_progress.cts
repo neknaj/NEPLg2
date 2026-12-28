@@ -13,7 +13,7 @@ const { buildIndex } = require("../nodesrc/issues.js");
 type Progress = {
     items: {
         id: string; work: string; plan: string; goal: string; evidence: string; files: Record<string, string>;
-        entries: { hash: string; subject: string }[];
+        pending?: boolean; editedAt?: string; entries: { hash: string; subject: string }[];
     }[];
     groups: { total: { total: number } }[];
     workGroups: { work: string; total: { total: number } }[];
@@ -96,6 +96,139 @@ test("自動更新は表示条件と選択を維持し、通信障害からの�
     assert.deepEqual(errors, []);
 });
 
+async function checkComparisonPage(page: import("playwright-core").Page, url: string) {
+    const dialog = page.locator("#performance");
+    const group = dialog.locator("#comparisonGroup");
+    const table = dialog.locator("#comparisonTable");
+    const previous = dialog.locator("#comparisonPrevious");
+    const next = dialog.locator("#comparisonNext");
+    await page.goto(url + "/comparison");
+    await dialog.waitFor({ state: "visible" });
+    assert.equal(await page.title(), "NEPLg2.1 性能比較");
+    assert.equal(await dialog.locator("#comparisonHome").getAttribute("href"), "/");
+    assert.equal(await dialog.locator("#comparisonPage").isVisible(), false);
+    assert.equal(await dialog.locator("#comparisonClose").isVisible(), false);
+
+    const report = await dialog.evaluate(node => {
+        type Benchmark = {
+            group: string; title: string; purpose: string; scope: string; note?: string;
+            files: Record<string, string>; columns: string[]; values: string[][];
+        };
+        const tables: Benchmark[] = JSON.parse(document.getElementById("data")!.textContent!).benchmarks;
+        const sections = Array.from(node.querySelectorAll<HTMLElement>(".benchmark"));
+        if (sections.length !== tables.length || sections.some(section => section.hidden)) throw Error("全表の表示");
+        const links = new Set<string>();
+        let speed = 0, time = 0;
+        for (const [index, data] of tables.entries()) {
+            const section = sections[index];
+            const check = (selector: string, text: string) => {
+                const plain = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replaceAll("`", "");
+                if (!plain || section.querySelector(selector)?.textContent !== plain) {
+                    throw Error(data.title + " " + selector);
+                }
+            };
+            check(".classification", data.group);
+            check("h3", data.title);
+            check(".purpose", data.purpose);
+            check(".scope", data.scope);
+            if (data.note) check(".note > span", data.note);
+            const refs = Array.from(section.querySelectorAll<HTMLAnchorElement>("a:not(.revision)"));
+            for (const path of Object.values(data.files)) {
+                if (!refs.some(link => link.getAttribute("href") === path)) throw Error(data.title + " " + path);
+                links.add(path);
+            }
+            const rows = section.querySelector("table")!.tBodies[0].rows;
+            if (rows.length !== data.values.length) throw Error(data.title);
+            for (const [i, values] of data.values.entries()) {
+                if (rows[i].cells.length !== values.length) throw Error(data.title + " 列数");
+                for (let j = 1; j < values.length; j++) {
+                    const cell = rows[i].cells[j];
+                    const ratio = values[j].match(/^(\d+(?:\.\d+)?)\s*倍$/);
+                    const marked = data.columns[j] === "速度比" && ratio && Number(ratio[1]) !== 1;
+                    const expected = marked ? Number(ratio![1]) > 1 ? "faster" : "slower" : undefined;
+                    if (cell.dataset.change !== expected) throw Error(data.title + " " + values[j]);
+                    if (marked) speed++;
+                    if (data.columns[j] === "時間比" && ratio) time++;
+                }
+            }
+        }
+        return { entries: tables.map(({ group, title }) => ({ group, title })), links: [...links], speed, time };
+    });
+    assert.ok(report.speed > 0 && report.time > 0);
+    assert.ok(report.links.length > 0);
+    for (const ref of report.links) {
+        const link = new URL(ref, page.url());
+        if (link.origin !== url) continue;
+        const response = await page.request.head(link.href);
+        assert.equal(response.status(), 200, ref);
+        await response.dispose();
+    }
+    for (const width of [320, 420, 720, 1280]) {
+        await page.setViewportSize({ width, height: 720 });
+        const layout = await dialog.evaluate(node => {
+            const blocks = [node, ...node.querySelectorAll(
+                "#comparisonHeader, #comparisonTools, #comparisonBody, .benchmark, .purpose, .scope, .note")];
+            return {
+                width: node.getBoundingClientRect().width,
+                overflow: blocks.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.className),
+                scrollable: [...node.querySelectorAll(".measures")].some(el => el.scrollWidth > el.clientWidth + 1),
+            };
+        });
+        assert.ok(layout.width >= width * 0.96, "専用ページの幅 " + width);
+        assert.deepEqual(layout.overflow, [], "比較表の幅 " + width);
+        if (width === 320) assert.equal(layout.scrollable, true);
+    }
+
+    const groups = [...new Set(report.entries.map(entry => entry.group))];
+    const titles = (name: string) => report.entries.filter(e => !name || e.group === name).map(e => e.title);
+    const options = (select: typeof group) => select.locator("option").evaluateAll(nodes =>
+        nodes.map(node => (node as HTMLOptionElement).value));
+    assert.deepEqual(await options(group), ["", ...groups]);
+    for (const name of [...groups, ""]) {
+        await group.selectOption({ value: name });
+        assert.deepEqual(await options(table), titles(name));
+        assert.equal(await dialog.locator(".benchmark:not([hidden])").count(), titles(name).length);
+        assert.equal(await previous.isDisabled(), true);
+        assert.equal(await next.isDisabled(), titles(name).length === 1);
+    }
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(url + "/#performance");
+    await dialog.waitFor({ state: "visible" });
+    assert.equal(await dialog.locator("#comparisonHome").isVisible(), false);
+    const selected = groups.find(name => titles(name).length >= 2);
+    assert.ok(selected);
+    const list = titles(selected);
+    await group.selectOption({ value: selected });
+    await next.click();
+    assert.equal(await table.inputValue(), list[1]);
+    await previous.click();
+    assert.equal(await table.inputValue(), list[0]);
+    await table.selectOption({ index: list.length - 1 });
+    assert.equal(await next.isDisabled(), true);
+    const last = list.at(-1)!;
+    assert.equal(await table.inputValue(), last);
+    assert.equal(await dialog.locator("#comparisonPosition").textContent(), list.length + " / " + list.length);
+    const active = dialog.locator(".benchmark:not([hidden])").last();
+    const inView = () => active.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const viewport = document.getElementById("comparisonBody")!.getBoundingClientRect();
+        return box.top >= viewport.top - 1 && box.top < viewport.bottom;
+    });
+    assert.equal(await inView(), true);
+    await dialog.locator("#comparisonPage").click();
+    await page.waitForURL(location => location.pathname === "/comparison");
+    await dialog.waitFor({ state: "visible" });
+    assert.equal(await group.inputValue(), selected);
+    assert.equal(await table.inputValue(), last);
+    assert.equal(await inView(), true);
+    await page.reload();
+    assert.equal(await table.inputValue(), last);
+    await dialog.locator("#comparisonHome").click();
+    await page.waitForURL(url + "/");
+    await dialog.waitFor({ state: "hidden" });
+}
+
 test("修正と新規実装を計画と分野から独立して絞り込み、判定根拠の文書と節を開く", async t => {
     const html = progressPage();
     const server: Server = createProgressServer(() => html);
@@ -121,6 +254,14 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
         const report: Progress = JSON.parse(element("#data").textContent!);
         const countGrids = () => Array.from(document.querySelectorAll("#plans table"), table => table.querySelectorAll(".cell").length);
         const workGrids = countGrids();
+        const latest = document.querySelectorAll("#plans .activity time");
+        if (latest.length && Array.from(latest).some(x => !x.getAttribute("datetime"))) throw Error("作業別の更新日時");
+        const pending = report.items.filter(x => x.pending);
+        for (const item of pending) {
+            const tr = element("#items tr[data-id=" + item.id + "]");
+            const time = element<HTMLTimeElement>("#items tr[data-id=" + item.id + "] .recent time");
+            if (time.dateTime !== item.editedAt || tr.querySelector(".recent a.revision")) throw Error("未コミットの更新日時 "+item.id);
+        }
         const headings = Array.from(document.querySelectorAll("#plans h2 button"), b => b.textContent);
         if (document.title !== "NEPLg2.1 作業進捗" || headings.join("/") !== "修正進捗/新規実装進捗") throw Error(document.title);
         if (element("#items").querySelectorAll(".work").length !== report.items.length) throw Error("作業の分類");
@@ -298,8 +439,11 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
         await page.keyboard.press("Escape");
         assert.equal(await dialog.isVisible(), true);
     }
-    assert.equal(await dialog.locator(".comparison code").count(), 0);
+    // ビルド名もコード表記になる。コミットを指す表記はすべてリンクとして開ける。
+    const codeLabels = await dialog.locator(".comparison code").allTextContents();
+    assert.deepEqual(codeLabels.filter(label => /^[0-9a-f]{7,40}$/i.test(label)), []);
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
+    await t.test("性能比較の分類、表間の移動、専用表示", () => checkComparisonPage(page, url));
     assert.deepEqual(errors, []);
 });

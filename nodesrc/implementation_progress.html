@@ -59,6 +59,9 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 #view button[aria-pressed=true] {background:#123345;color:#b8e8ff;border-color:#6095af}
 #plans h2 {margin:7px 0 2px;border-top:none;padding:0;font-size:16px}
 #plans h2 output {font-size:14px;color:#d2e9fa}
+#plans .activity {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 5px;font-size:13px;color:#bbb;margin:1px 0}
+#plans .activity button {font:13px/1.5 Consolas,monospace;color:#9cdbff;padding:0;border:0;background:none;text-decoration:underline;text-underline-offset:2px}
+#plans .activity time {font:inherit}
 #plans .meter {height:4px;display:flex;gap:1px;background:#161616}
 #plans .meter span {background:var(--fg)}
 #plans .meter .s2 {background:#555}
@@ -168,7 +171,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   #updates {margin:4px}
   #recentItems>div,#recentItems button {gap:5px}
   #recentItems button {font-size:13px}
-  #recentItems .timeline .revision,#recentItems .category,#recentItems .full {display:none}
+  #recentItems .timeline .pending,#recentItems .timeline .revision,#recentItems .category,#recentItems .full {display:none}
   #recentItems .compact {display:inline}
   #recentItems .timeline time {font-size:12px}
   #sort {margin-left:0}
@@ -183,31 +186,83 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   #tabs button {font-size:13px;padding:0 3px}
   #counter {font-size:13px}
 }
-#performance {color:#eee;background:#090909;border:4px double #777;padding:0 10px 9px;width:min(784px,97vw);max-height:92dvh}
+body:has(#performance[open]) {overflow:hidden}
+#performance {
+  color:#eee;background:#090909;border:4px double #777;padding:0;overflow:hidden;
+  width:min(1050px,97vw);max-width:97vw;height:94dvh;max-height:94dvh;
+}
+#performance[open] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+#performance.standalone {width:100%;max-width:100%;height:100dvh;max-height:100dvh;border:0}
 #performance::backdrop {background:#000b}
-#performance .line {position:sticky;top:0;z-index:1;background:#090909;padding:6px 0;border-bottom:1px solid #777}
-#performance h2 {font-size:17px}
-#performance a {color:#9cdbff;font-size:14px}
-#performance .measures {max-width:100%;overflow-x:auto}
-#performance .comparison {display:block;line-height:1.55;font-size:14px;font-weight:400;color:#ccc;white-space:normal;overflow-wrap:anywhere}
+#performance h2 {font-size:18px;border:0;margin:0;padding:0}
+#performance a {color:#9cdbff;text-underline-offset:2px}
+#performance code {font-size:.94em}
+#comparisonHeader {display:block;min-width:0;padding:9px 16px 11px;border-bottom:1px solid #477b95;background:#101417}
+#comparisonHeader .line {gap:6px 14px;justify-content:flex-start}
+#comparisonHeader h2 {margin-right:auto}
+#comparisonHeader a {font-size:14px}
+#comparisonTools {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;gap:8px 14px;align-items:center;margin-top:8px}
+#comparisonTools label {display:flex;gap:6px;align-items:center;min-width:0;color:#bbb;font-size:14px;white-space:nowrap}
+#comparisonTools select {width:0;flex:1;text-overflow:ellipsis}
+#comparisonTools :is(select,button) {min-height:32px}
+#comparisonMove {display:flex;align-items:center;gap:6px}
+#comparisonPosition {min-width:6ch;text-align:center;font-size:14px}
+#comparisonBody {position:relative;min-width:0;overflow:auto;scrollbar-gutter:stable;padding:0 16px 12px}
+#comparisonBody p {font-size:14px;color:#c4c4c4;overflow-wrap:anywhere}
+#comparisonGuide {padding:10px 0}
+.benchmark {border-top:1px solid #477b95;padding:14px 0 21px;overflow-wrap:anywhere}
+.benchmark .classification {font-size:13px;color:#9cdbff;letter-spacing:.05em}
+.benchmark h3 {font-size:19px;line-height:1.5;margin:1px 0 7px}
+.benchmark dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;font-size:15px;line-height:1.65;margin:0 0 8px}
+.benchmark dt,.benchmark .note strong {color:#b9d5e3;font-weight:600}
+.benchmark dd {margin:0}
+.benchmark .note {display:flex;align-items:baseline;gap:10px;margin-top:9px}
+.benchmark .note strong {flex:none}
+.benchmark .note span {min-width:0}
+#performance .measures {max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+#performance .comparison {display:block;line-height:1.6;font-size:14px;font-weight:400;color:#ccc;white-space:normal;overflow-wrap:anywhere}
 #performance .measured {color:#e6dfae;font-variant-numeric:tabular-nums}
 #performance .comparison a {font-size:inherit}
 #performance th .comparison {margin-top:3px}
-#performance caption .comparison {max-width:min(740px,85vw)}
-#performance table {table-layout:auto;line-height:1.45;font-variant-numeric:tabular-nums}
-#performance caption {font-weight:600;text-align:left;margin:10px 0 3px;color:#9cdbff}
-#performance :is(td,th) {position:static;text-align:right;width:auto;white-space:nowrap;font-size:15px}
-#performance th[scope=row] {text-align:left;width:44%;white-space:normal;color:#eee;border-bottom-color:#292929}
+#performance caption .comparison {max-width:min(980px,85vw)}
+#performance table {table-layout:auto;line-height:1.5;font-variant-numeric:tabular-nums}
+#performance caption {text-align:left;padding:3px 0 7px;color:#9cdbff}
+#performance :is(td,th) {position:static;text-align:right;width:auto;white-space:nowrap;overflow-wrap:normal;font-size:15px;padding:5px 8px}
+#performance thead th {background:#111a20}
+#performance th:first-child {text-align:left}
+#performance th[scope=row] {width:34%;min-width:10em;white-space:normal;overflow-wrap:anywhere;color:#eee;border-bottom-color:#292929}
 #performance tbody tr:hover>* {background:#123345}
-#performance p {color:#bbb;margin:4px 0;font-size:14px}
-#performance td:last-child {font-weight:600}
+#performance td[data-change] {font-weight:600}
 #performance td[data-change=faster] {color:#83e778}
 #performance td[data-change=slower] {color:#ffbd52}
-@media(max-width:580px){
-  #performance {padding:0 4px 6px;max-width:99vw}
-  #performance :is(td,th) {font-size:13px;padding:3px}
-  #performance th[scope=row] {width:auto;overflow-wrap:anywhere}
-  #performance p,#performance a,#performance .comparison {font-size:13px}
+@media(max-width:760px) {
+  #comparisonTools {grid-template-columns:minmax(0,1fr) auto;gap:5px 8px}
+  #comparisonTools label:last-of-type {grid-column:1/-1;grid-row:2}
+  #comparisonTools label {display:grid;grid-template-columns:2em minmax(0,1fr)}
+  #comparisonTools select {width:100%}
+  #comparisonHeader,#comparisonBody {padding-inline:9px}
+  #comparisonMove {gap:4px}
+  #comparisonTools :is(select,button) {font-size:14px;padding-inline:5px;min-height:35px}
+  #performance :is(td,th) {font-size:14px;padding:4px 6px}
+  .benchmark dl {font-size:14px}
+}
+@media(max-width:500px) {
+  #performance {width:99vw;max-width:99vw;height:98dvh;max-height:98dvh}
+  #comparisonHeader {padding:6px}
+  #comparisonHeader .line {gap:4px 10px}
+  #comparisonHeader h2 {flex:1 0 100%;font-size:16px}
+  #comparisonHeader form {margin-left:auto}
+  #comparisonHeader a {font-size:13px}
+  #comparisonTools {margin-top:5px}
+  #comparisonBody {padding-inline:7px;scrollbar-gutter:auto}
+  #comparisonGuide {padding:7px 0}
+  #comparisonBody p,#performance .comparison {font-size:13px}
+  .benchmark h3 {font-size:17px}
+  .benchmark dl {grid-template-columns:minmax(0,1fr);gap:0}
+  .benchmark dd+dt {margin-top:5px}
+  .benchmark .note {display:block}
+  .benchmark .note strong {display:block}
+  #performance :is(td,th) {font-size:13px;padding:4px}
   #performance th[scope=row] {min-width:9em}
 }
 @media print {
@@ -261,7 +316,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 <div id="recentItems"></div>
 </details>
 <table aria-label="作業項目と判定の根拠">
-<thead><tr><th id="idTitle">ID</th><th id="statusTitle">状態</th><th id="goalTitle">完了条件</th><th id="revisionTitle">コミット日時（JST）・ハッシュ</th></tr></thead>
+<thead><tr><th id="idTitle">ID</th><th id="statusTitle">状態</th><th id="goalTitle">完了条件</th><th id="revisionTitle">更新日時（JST）・状態</th></tr></thead>
 <tbody id="items"></tbody>
 </table>
 <p id="empty" hidden>該当する項目がない。</p>
@@ -277,9 +332,27 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
 </div>
 </main>
 <dialog id="performance" aria-labelledby="performanceHeading">
-<div class="line"><h2 id="performanceHeading">NEPLg2.1 性能比較</h2><a id="comparisonSource" href="https://github.com/neknaj/NEPLg2/blob/main/doc/neplg2/performance_comparison.md" target="_blank" rel="noopener">測定条件</a><form method="dialog"><button>閉じる</button></form></div>
-<p>各表は測定当時の記録である。測定日と比較対象を日本時間で示す。ハッシュを選択すると変更を収録したコミットの日時と件名を確認できる。</p>
-<p>速度比は変更前の時間を変更後の時間で割った値である。1 倍を超えると処理時間が短くなる。</p>
+<header id="comparisonHeader">
+<div class="line">
+<h2 id="performanceHeading">NEPLg2.1 性能比較</h2>
+<a id="comparisonHome" href="/" hidden>作業進捗</a>
+<a id="comparisonPage" href="/comparison">比較専用ページ</a>
+<a id="comparisonSource" href="https://github.com/neknaj/NEPLg2/blob/main/doc/neplg2/performance_comparison.md" target="_blank" rel="noopener">測定条件</a>
+<form method="dialog" id="comparisonClose"><button>閉じる</button></form>
+</div>
+<div id="comparisonTools">
+<label>分類<select id="comparisonGroup" aria-controls="comparisonBody"></select></label>
+<label>表<select id="comparisonTable" aria-controls="comparisonBody"></select></label>
+<div id="comparisonMove">
+<button id="comparisonPrevious" aria-label="前の表" aria-controls="comparisonBody">前へ</button>
+<output id="comparisonPosition" aria-label="表示中の表と表の総数" aria-live="polite"></output>
+<button id="comparisonNext" aria-label="次の表" aria-controls="comparisonBody">次へ</button>
+</div>
+</div>
+</header>
+<div id="comparisonBody" tabindex="0" aria-label="性能比較表" role="region">
+<p id="comparisonGuide">測定日時は日本時間で示す。ハッシュを選択するとコミットの日時と件名を確認できる。速度比は変更前の時間を変更後の時間で割った値であり、1 倍を超えると処理時間が短くなる。</p>
+</div>
 </dialog>
 <dialog id="revisionDialog" aria-labelledby="revisionHeading">
 <div class="line"><b id="revisionHeading">コミット</b><form method="dialog"><button>閉じる</button></form></div>
@@ -300,6 +373,28 @@ function add(parent, tag, text = "", cls = "") {
     return node;
 }
 function clockText(at) { return at.slice(0,19).replace("T"," "); }
+// 旧配信サーバーには行別の保存記録がない。タブ内で同じ本文を観測した最初の日時を保つ。
+if (items.some(x => x.pending && !x.editedAt)) {
+    const key = "nepl-progress-observed";
+    let previous = {};
+    try { previous = JSON.parse(sessionStorage.getItem(key) || "{}") || {}; } catch {}
+    const next = {};
+    for (const x of items) {
+        if (!x.pending || x.editedAt) continue;
+        const content = JSON.stringify([x.state,x.area,x.work,x.plan,x.goal,x.evidence]);
+        const last = previous[x.id];
+        const same = last?.content === content && typeof last.at === "string" &&
+            Number.isFinite(Date.parse(last.at)) && last.at <= generated;
+        const marker = x.evidence.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) JST　/);
+        const at = marker ? marker[1]+"T"+marker[2]+"+09:00" : same ? last.at : generated;
+        next[x.id] = {content,at};
+        x.observed = !marker;
+        x.editedAt = x.updated = at;
+    }
+    try { sessionStorage.setItem(key,JSON.stringify(next)); } catch {}
+    const pending = items.filter(x=>x.pending).sort((a,b)=>Number(a.observed)-Number(b.observed) || b.updated.localeCompare(a.updated));
+    pending.forEach((x,i)=>x.rank=i);
+}
 function dateTime(node, at) {
     node.dateTime = at;
     node.textContent = clockText(at);
@@ -340,8 +435,7 @@ function recent(parent, x, placement = "table") {
     if (x.updated && old) {
         const row = add(parent,"div","","timeline"+(inline?" inline":""));
         add(row,"time",x.updated).dateTime = x.updated;
-    } else if (x.pending) add(parent,"span","未コミット",inline ? "pending inline" : "pending");
-    else if (x.updated) {
+    } else if (x.updated) {
         const row = add(parent,"div","","timeline"+(inline?" inline":""));
         const time = add(row,"time");
         dateTime(time,x.updated);
@@ -351,7 +445,13 @@ function recent(parent, x, placement = "table") {
             compact.dateTime = x.updated;
             compact.title = time.title;
         }
-        linkRevision(row,x.entries[0]);
+        if (x.pending) {
+            const tag = add(row,"span",x.observed ? "確認時点" : "未コミット","pending");
+            tag.title = x.observed ? "記録開始前の変更。判定表の保存時点を表示" : "判定表の該当行を更新した日時";
+            row.title = tag.title;
+        } else linkRevision(row,x.entries[0]);
+    } else if (x.pending) {
+        add(parent,"span","未コミット",inline ? "pending inline" : "pending");
     } else if (!inline) {
         add(parent,"span","—","hint");
     }
@@ -367,7 +467,7 @@ function showUpdates(rows) {
         button.dataset.id = x.id;
         add(button,"code",x.label || x.id);
         add(button,"span",old ? x.area : x.state,"category");
-        const summary = plain(old ? x.goal : x.evidence);
+        const summary = plain(old ? x.goal : x.evidence).replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST　/,"");
         add(button,"span",summary,"summary");
         button.title = summary;
         button.onclick = () => { select(x,true,true); reveal(); };
@@ -378,7 +478,15 @@ function records(x) {
     const node = $("records");
     node.replaceChildren();
     if (!x?.entries) return;
-    if (x.pending) add(node,"div","判定表に未コミットの変更あり","pending");
+    if (x.pending) {
+        const row = add(node,"div","","timeline");
+        add(row,"span",x.observed ? "判定表の確認時点" : "判定表の更新","pending");
+        if (x.editedAt) {
+            dateTime(add(row,"time"),x.editedAt);
+            add(row,"code","JST");
+        }
+        add(row,"span","未コミット","pending");
+    }
     for (const entry of x.entries) {
         const row = add(node,"div","","timeline");
         add(row,"span",entry.kind);
@@ -474,6 +582,21 @@ function renderMatrix(field, name, areas, total, id) {
         if (total[s]) add(meter, "span", "", "s"+i).style.flex = String(total[s]);
     }
     const rows = items.filter(x => x[field] === name);
+    const activity = add($("plans"),"div","","activity");
+    add(activity,"span","一部対応 "+total.一部対応+" 件　未着手 "+total.未着手+" 件");
+    const latest = rows.filter(x=>x.updated).sort((a,b)=>a.rank-b.rank)[0];
+    if (latest) {
+        const button = add(activity,"button",latest.id+" ");
+        button.title = (latest.observed ? "確認時点 " : "更新 ")+clockText(latest.updated)+" JST　"+plain(latest.evidence);
+        button.setAttribute("aria-label",latest.id+" の直近の記録を表示");
+        const time = add(button,"time",clockText(latest.updated).slice(5,16));
+        time.dateTime = latest.updated;
+        button.onclick = () => {
+            if (old || !matches.includes(latest)) setMode(false);
+            select(latest,true,true);
+            reveal();
+        };
+    }
     const columns = [...new Set(rows.map(x => x.id.slice(1)))].sort((a,b)=>Number(a)-Number(b));
     const grid = add($("plans"), "table", "", "matrix");
     grid.id = id;
@@ -563,7 +686,7 @@ function setMode(legacyMode) {
     $("query").value = "";
     $("expand").hidden = old;
     $("byId").textContent = old ? "番号順" : "ID 順";
-    $("revisionTitle").textContent = old ? "更新日" : "コミット日時（JST）・ハッシュ";
+    $("revisionTitle").textContent = old ? "更新日" : "更新日時（JST）・状態";
     $("revisionTitle").classList.toggle("issue",old);
     selected = "";
     update();
@@ -619,7 +742,7 @@ function update() {
     const source = old ? issues : items;
     matches = source.filter(x => (!work || work===x.work) && (!plan || plan===x.plan) && (!area || area===x.area) &&
         (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
-        query.every(q=>plain([x.id,x.goal,x.area,x.work,x.plan,x.state,x.evidence,x.updated,
+        query.every(q=>plain([x.id,x.goal,x.area,x.work,x.plan,x.state,x.evidence,x.updated,x.updated && clockText(x.updated),x.pending ? "未コミット" : "",
             ...(x.entries || []).flatMap(c => [c.hash,clockText(c.at)])].join(" ")).toLowerCase().includes(q)));
     const ranked = matches.filter(x=>x.rank !== undefined).sort((a,b)=>a.rank-b.rank);
     showUpdates(ranked.slice(0,3));
@@ -700,41 +823,143 @@ if (saved) {
 }
 for (const item of items) for (const entry of item.entries) commits.set(entry.hash,entry);
 const performanceDialog = $("performance");
+const comparisonBody = $("comparisonBody");
+const comparisonGroup = $("comparisonGroup");
+const comparisonTable = $("comparisonTable");
+const comparisonPage = location.pathname === "/comparison";
 if (comparisonLink) $("comparisonSource").href = comparisonLink;
-function describeComparison(parent, comparison) {
+if (comparisonPage) {
+    document.title = $("performanceHeading").textContent;
+    performanceDialog.classList.add("standalone");
+    $("comparisonPage").hidden = $("comparisonClose").hidden = true;
+    $("comparisonHome").hidden = false;
+    performanceDialog.oncancel = event => event.preventDefault();
+}
+
+function describeComparison(parent, comparison, links) {
     const line = add(parent, "span", "", "comparison");
     add(line, "span", "測定日 "+comparison.measured, "measured");
-    line.append("　");
-    inlineCode(line, comparison.versions, {entries: benchmarkCommits});
+    line.append("　比較対象　");
+    richText(line, comparison.versions, links);
 }
-for (const {title, columns, values, note, common, perRow} of benchmarks) {
-    const region = add(performanceDialog, "div", "", "measures");
+
+function renderComparison(benchmark, index) {
+    const {title, columns, values, note, common, perRow, purpose, scope, files} = benchmark;
+    const group = benchmark.group || "その他";
+    const links = {entries:benchmarkCommits, files};
+    const section = add(comparisonBody, "section", "", "benchmark");
+    add(section, "div", group, "classification");
+    const heading = add(section, "h3");
+    heading.id = "comparisonTitle"+index;
+    richText(heading, title, links);
+    section.setAttribute("aria-labelledby", heading.id);
+    if (purpose || scope) {
+        const details = add(section, "dl");
+        for (const [label, text, cls] of [["目的",purpose,"purpose"], ["有効な比較",scope,"scope"]]) {
+            if (!text) continue;
+            add(details, "dt", label);
+            richText(add(details, "dd", "", cls), text, links);
+        }
+    }
+    const region = add(section, "div", "", "measures");
+    region.tabIndex = 0;
+    region.setAttribute("role","region");
+    region.setAttribute("aria-labelledby", heading.id);
     const table = add(region, "table");
-    const caption = add(table, "caption", title);
-    if (common) describeComparison(caption, common);
+    table.setAttribute("aria-labelledby", heading.id);
+    const caption = add(table, "caption");
+    if (common) describeComparison(caption, common, links);
+    else caption.textContent = perRow ? "測定日と比較対象は各行に記載" : "測定結果";
     const header = table.createTHead().insertRow();
-    for (const col of columns) add(header, "th", col).scope = "col";
+    for (const col of columns) {
+        const th = add(header, "th");
+        th.scope = "col";
+        richText(th, col, links);
+    }
     const body = table.createTBody();
     for (const [label, ...cells] of values) {
         const row = body.insertRow();
-        const heading = add(row, "th", label);
-        heading.scope = "row";
-        if (perRow) describeComparison(heading, perRow[row.sectionRowIndex]);
-        for (const value of cells) {
-            const td = add(row, "td", value);
-            if (/^\d+\.\d+ 倍$/.test(value)) {
+        const th = add(row, "th");
+        th.scope = "row";
+        richText(th, label, links);
+        if (perRow) describeComparison(th, perRow[row.sectionRowIndex], links);
+        for (const [i,value] of cells.entries()) {
+            const td = add(row, "td");
+            richText(td, value, links);
+            // 時間比や容量比は、速度比と同じ「倍」の表記でも大小の意味が異なる。
+            if (columns[i+1] === "速度比" && /^\d+(?:\.\d+)?\s*倍$/.test(value)) {
                 const ratio = parseFloat(value);
                 if (ratio !== 1) td.dataset.change = ratio > 1 ? "faster" : "slower";
             }
         }
     }
-    if (note) inlineCode(add(performanceDialog, "p"), note, {entries: benchmarkCommits});
+    if (note) {
+        const text = add(section, "p", "", "note");
+        add(text, "strong", "注記");
+        richText(add(text, "span"), note, links);
+    }
+    return {group, title, section};
 }
+
+const comparisonSections = benchmarks.map(renderComparison);
+options("comparisonGroup","すべて",[...new Set(comparisonSections.map(t => t.group))]);
+let visibleComparisons = [];
+let requestedScroll = -1;
+function markComparison(index) {
+    const table = visibleComparisons[index];
+    comparisonTable.selectedIndex = index;
+    comparisonTable.disabled = !table;
+    $("comparisonPrevious").disabled = index <= 0;
+    $("comparisonNext").disabled = index >= visibleComparisons.length-1;
+    $("comparisonPosition").textContent = (index+1)+" / "+visibleComparisons.length;
+    const params = new URLSearchParams();
+    if (comparisonGroup.value) params.set("group",comparisonGroup.value);
+    if (index > 0) params.set("table",table.title);
+    const href = "/comparison"+(params.size ? "?"+params : "");
+    $("comparisonPage").href = benchmarks.every(table => table.scope)
+        ? href : "https://github.com/neknaj/NEPLg2/wiki/measurements_20261228";
+    if (comparisonPage && location.pathname+location.search !== href) {
+        history.replaceState(history.state,"",href+location.hash);
+    }
+}
+function jumpToComparison(index) {
+    markComparison(index);
+    comparisonBody.scrollTop = index > 0 ? visibleComparisons[index].section.offsetTop : 0;
+    // 最後の表が画面より短い場合も、選択した表番号を維持する。
+    requestedScroll = comparisonBody.scrollTop;
+}
+function filterComparisons(title) {
+    visibleComparisons = comparisonSections.filter(({group,section}) => {
+        section.hidden = !!comparisonGroup.value && comparisonGroup.value !== group;
+        return !section.hidden;
+    });
+    comparisonTable.replaceChildren(...visibleComparisons.map(t=>new Option(plain(t.title),t.title)));
+    const selected = visibleComparisons.findIndex(t=>t.title===title);
+    jumpToComparison(!visibleComparisons.length ? -1 : Math.max(0,selected));
+}
+comparisonGroup.onchange = () => filterComparisons();
+comparisonTable.onchange = () => jumpToComparison(comparisonTable.selectedIndex);
+$("comparisonPrevious").onclick = () => jumpToComparison(comparisonTable.selectedIndex-1);
+$("comparisonNext").onclick = () => jumpToComparison(comparisonTable.selectedIndex+1);
+comparisonBody.onscroll = () => {
+    const {scrollTop, clientHeight, scrollHeight} = comparisonBody;
+    if (!visibleComparisons.length || scrollTop === requestedScroll) return;
+    requestedScroll = -1;
+    let index = visibleComparisons.length-1;
+    if (scrollTop+clientHeight < scrollHeight-1) {
+        while (index > 0 && visibleComparisons[index].section.offsetTop > scrollTop+1) index--;
+    }
+    if (index !== comparisonTable.selectedIndex) markComparison(index);
+};
 function showPerformance() {
-    if (location.hash === "#performance" && !performanceDialog.open) {
+    const open = comparisonPage || location.hash === "#performance";
+    if (open && !performanceDialog.open) {
+        const params = new URLSearchParams(location.search);
+        comparisonGroup.value = saved?.comparisonGroup ?? params.get("group") ?? "";
+        if (comparisonGroup.selectedIndex < 0) comparisonGroup.selectedIndex = 0;
         performanceDialog.showModal();
-        performanceDialog.scrollTop = 0;
-    } else if (location.hash !== "#performance" && performanceDialog.open) {
+        filterComparisons(saved?.comparisonTable ?? params.get("table"));
+    } else if (!open && performanceDialog.open) {
         performanceDialog.close();
     }
 }
@@ -757,13 +982,14 @@ const hash = saved ? saved.revision : location.hash.startsWith("#commit-") && lo
 if (commits.has(hash)) showRevision(commits.get(hash));
 
 // 自動更新の直前の表示だけを履歴項目に保存する。別タブや通常の再読み込みには引き継がない。
-const panes = ["aside", "#list", "footer", "#performance"];
+const panes = ["aside", "#list", "footer", "#comparisonBody"];
 function saveView() {
     const focus = document.activeElement;
     const progressView = {
         old, newest, expanded, selected, byPlan: $("byPlan").getAttribute("aria-pressed") === "true",
         filters: Object.fromEntries(filters.map(id=>[id,$(id).value])),
         updates: $("updates").open, revision: $("revisionDialog").open && $("fullHash").textContent,
+        comparisonGroup: comparisonGroup.value, comparisonTable: comparisonTable.value,
         focus: focus.id, row: focus.closest("#items tr")?.dataset.id,
         caret: [$("query").selectionStart, $("query").selectionEnd],
         scroll: panes.map(selector => document.querySelector(selector).scrollTop), top: scrollY

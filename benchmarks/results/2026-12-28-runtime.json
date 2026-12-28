@@ -1,0 +1,1276 @@
+{
+  "idle": {
+    "cNepl": {
+      "begin": "2026-12-28T13:30:03.387Z",
+      "end": "2026-12-28T13:30:20.391Z",
+      "versions": {
+        "chrome": "159.0.8154.113",
+        "node": "24.14.1",
+        "clang": "clang version 21.1.0"
+      },
+      "rounds": 8,
+      "results": [
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -3, "expected": 9227465, "count": 1, "ms": 48.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -3, "expected": 9227465, "count": 1, "ms": 1252.9323, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -2, "expected": 9227465, "count": 1, "ms": 264.5264, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -2, "expected": 9227465, "count": 1, "ms": 43.80000000447035, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -1, "expected": 9227465, "count": 1, "ms": 32, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -1, "expected": 9227465, "count": 1, "ms": 104.4146, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 0, "expected": 9227465, "count": 1, "ms": 69.7977, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 0, "expected": 9227465, "count": 1, "ms": 29.19999999552965, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 1, "expected": 9227465, "count": 1, "ms": 26.799999997019768, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 1, "expected": 9227465, "count": 1, "ms": 315.1849, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 2, "expected": 9227465, "count": 1, "ms": 63.609, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 2, "expected": 9227465, "count": 1, "ms": 33, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 3, "expected": 9227465, "count": 1, "ms": 36.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 3, "expected": 9227465, "count": 1, "ms": 50.1399, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 4, "expected": 9227465, "count": 1, "ms": 34.4967, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 4, "expected": 9227465, "count": 1, "ms": 19, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 5, "expected": 9227465, "count": 1, "ms": 20.30000000447035, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 5, "expected": 9227465, "count": 1, "ms": 35.2337, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 6, "expected": 9227465, "count": 1, "ms": 31.4781, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 6, "expected": 9227465, "count": 1, "ms": 26, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 7, "expected": 9227465, "count": 1, "ms": 27, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 7, "expected": 9227465, "count": 1, "ms": 55.9055, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -3, "expected": 9227465, "count": 1, "ms": 47.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -3, "expected": 9227465, "count": 1, "ms": 28.899999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -3, "expected": 9227465, "count": 1, "ms": 44.179, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -2, "expected": 9227465, "count": 1, "ms": 36.0571, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -2, "expected": 9227465, "count": 1, "ms": 19.100000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -2, "expected": 9227465, "count": 1, "ms": 26.399999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -1, "expected": 9227465, "count": 1, "ms": 23.69999999552965, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -1, "expected": 9227465, "count": 1, "ms": 17.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -1, "expected": 9227465, "count": 1, "ms": 33.8188, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 0, "expected": 9227465, "count": 1, "ms": 66.0404, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 0, "expected": 9227465, "count": 1, "ms": 38.30000000447035, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 0, "expected": 9227465, "count": 1, "ms": 46.899999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 1, "expected": 9227465, "count": 1, "ms": 42.100000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 1, "expected": 9227465, "count": 1, "ms": 28.200000002980232, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 1, "expected": 9227465, "count": 1, "ms": 48.3774, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 2, "expected": 9227465, "count": 1, "ms": 59.0434, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 2, "expected": 9227465, "count": 1, "ms": 25.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 2, "expected": 9227465, "count": 1, "ms": 35.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 3, "expected": 9227465, "count": 1, "ms": 32.79999999701977, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 3, "expected": 9227465, "count": 1, "ms": 21.700000002980232, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 3, "expected": 9227465, "count": 1, "ms": 35.6326, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 4, "expected": 9227465, "count": 1, "ms": 36.6998, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 4, "expected": 9227465, "count": 1, "ms": 20, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 4, "expected": 9227465, "count": 1, "ms": 36.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 5, "expected": 9227465, "count": 1, "ms": 31.399999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 5, "expected": 9227465, "count": 1, "ms": 24.100000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 5, "expected": 9227465, "count": 1, "ms": 39.1104, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 6, "expected": 9227465, "count": 1, "ms": 36.7371, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 6, "expected": 9227465, "count": 1, "ms": 19.900000005960464, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 6, "expected": 9227465, "count": 1, "ms": 33.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 7, "expected": 9227465, "count": 1, "ms": 29, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 7, "expected": 9227465, "count": 1, "ms": 20.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 7, "expected": 9227465, "count": 1, "ms": 43.1691, "result": 9227465},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -3, "expected": 29200, "count": 1, "ms": 0.30000000447034836, "result": 29200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -3, "expected": 29200, "count": 1, "ms": 0.1068, "result": 29200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -2, "expected": 29200, "count": 256, "ms": 11.3448, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -2, "expected": 29200, "count": 256, "ms": 18.899999998509884, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -1, "expected": 29200, "count": 256, "ms": 12.200000002980232, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -1, "expected": 29200, "count": 256, "ms": 9.9906, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 0, "expected": 29200, "count": 256, "ms": 10.3831, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 0, "expected": 29200, "count": 256, "ms": 10.700000002980232, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 1, "expected": 29200, "count": 256, "ms": 15.800000004470348, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 1, "expected": 29200, "count": 256, "ms": 25.1485, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 2, "expected": 29200, "count": 256, "ms": 26.9298, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 2, "expected": 29200, "count": 256, "ms": 18.5, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 3, "expected": 29200, "count": 256, "ms": 19.900000005960464, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 3, "expected": 29200, "count": 256, "ms": 20.1391, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 4, "expected": 29200, "count": 256, "ms": 88.9724, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 4, "expected": 29200, "count": 256, "ms": 20.5, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 5, "expected": 29200, "count": 256, "ms": 15.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 5, "expected": 29200, "count": 256, "ms": 13.2499, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 6, "expected": 29200, "count": 256, "ms": 11.8085, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 6, "expected": 29200, "count": 256, "ms": 13.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 7, "expected": 29200, "count": 256, "ms": 13.400000005960464, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 7, "expected": 29200, "count": 256, "ms": 13.0268, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -3, "expected": 29200, "count": 1, "ms": 0.29999999701976776, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -3, "expected": 29200, "count": 1, "ms": 0.20000000298023224, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -3, "expected": 29200, "count": 1, "ms": 0.1402, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -2, "expected": 29200, "count": 256, "ms": 14.6469, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -2, "expected": 29200, "count": 256, "ms": 24.899999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -2, "expected": 29200, "count": 256, "ms": 23.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -1, "expected": 29200, "count": 256, "ms": 18.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -1, "expected": 29200, "count": 256, "ms": 15.799999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -1, "expected": 29200, "count": 256, "ms": 16.4176, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 0, "expected": 29200, "count": 256, "ms": 13.7004, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 0, "expected": 29200, "count": 256, "ms": 17.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 0, "expected": 29200, "count": 256, "ms": 25.799999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 1, "expected": 29200, "count": 256, "ms": 21, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 1, "expected": 29200, "count": 256, "ms": 17.299999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 1, "expected": 29200, "count": 256, "ms": 17.0542, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 2, "expected": 29200, "count": 256, "ms": 16.7256, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 2, "expected": 29200, "count": 256, "ms": 16, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 2, "expected": 29200, "count": 256, "ms": 17.099999994039536, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 3, "expected": 29200, "count": 256, "ms": 17.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 3, "expected": 29200, "count": 256, "ms": 15.5, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 3, "expected": 29200, "count": 256, "ms": 13.3714, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 4, "expected": 29200, "count": 256, "ms": 17.0054, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 4, "expected": 29200, "count": 256, "ms": 16.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 4, "expected": 29200, "count": 256, "ms": 17.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 5, "expected": 29200, "count": 256, "ms": 16.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 5, "expected": 29200, "count": 256, "ms": 14.5, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 5, "expected": 29200, "count": 256, "ms": 13.5549, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 6, "expected": 29200, "count": 256, "ms": 11.869, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 6, "expected": 29200, "count": 256, "ms": 14.900000005960464, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 6, "expected": 29200, "count": 256, "ms": 15.400000005960464, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 7, "expected": 29200, "count": 256, "ms": 16.299999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 7, "expected": 29200, "count": 256, "ms": 15.299999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 7, "expected": 29200, "count": 256, "ms": 14.4473, "result": 7475200},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -3, "expected": 9369126, "count": 1, "ms": 145, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -3, "expected": 9369126, "count": 1, "ms": 126.5318, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -2, "expected": 9369126, "count": 1, "ms": 84.1665, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -2, "expected": 9369126, "count": 1, "ms": 82.5, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -1, "expected": 9369126, "count": 1, "ms": 94, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -1, "expected": 9369126, "count": 1, "ms": 174.6424, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 0, "expected": 9369126, "count": 1, "ms": 100.3451, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 0, "expected": 9369126, "count": 1, "ms": 144.20000000298023, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 1, "expected": 9369126, "count": 1, "ms": 196.20000000298023, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 1, "expected": 9369126, "count": 1, "ms": 202.1152, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 2, "expected": 9369126, "count": 1, "ms": 176.4544, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 2, "expected": 9369126, "count": 1, "ms": 184.39999999850988, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 3, "expected": 9369126, "count": 1, "ms": 169.80000000447035, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 3, "expected": 9369126, "count": 1, "ms": 224.6298, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 4, "expected": 9369126, "count": 1, "ms": 197.4757, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 4, "expected": 9369126, "count": 1, "ms": 175.29999999701977, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 5, "expected": 9369126, "count": 1, "ms": 187, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 5, "expected": 9369126, "count": 1, "ms": 159.7968, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 6, "expected": 9369126, "count": 1, "ms": 161.1888, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 6, "expected": 9369126, "count": 1, "ms": 150.30000000447035, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 7, "expected": 9369126, "count": 1, "ms": 182, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 7, "expected": 9369126, "count": 1, "ms": 162.8007, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -3, "expected": 9369126, "count": 1, "ms": 178.60000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -3, "expected": 9369126, "count": 1, "ms": 135.5, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -3, "expected": 9369126, "count": 1, "ms": 201.2314, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -2, "expected": 9369126, "count": 1, "ms": 124.748, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -2, "expected": 9369126, "count": 1, "ms": 127, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -2, "expected": 9369126, "count": 1, "ms": 137.19999999552965, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -1, "expected": 9369126, "count": 1, "ms": 156.5, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -1, "expected": 9369126, "count": 1, "ms": 108.60000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -1, "expected": 9369126, "count": 1, "ms": 117.6986, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 0, "expected": 9369126, "count": 1, "ms": 209.5636, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 0, "expected": 9369126, "count": 1, "ms": 226.59999999403954, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 0, "expected": 9369126, "count": 1, "ms": 214.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 1, "expected": 9369126, "count": 1, "ms": 238.70000000298023, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 1, "expected": 9369126, "count": 1, "ms": 224.60000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 1, "expected": 9369126, "count": 1, "ms": 228.8268, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 2, "expected": 9369126, "count": 1, "ms": 250.9001, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 2, "expected": 9369126, "count": 1, "ms": 221.5, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 2, "expected": 9369126, "count": 1, "ms": 210.39999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 3, "expected": 9369126, "count": 1, "ms": 249.19999999552965, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 3, "expected": 9369126, "count": 1, "ms": 197.39999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 3, "expected": 9369126, "count": 1, "ms": 219.9945, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 4, "expected": 9369126, "count": 1, "ms": 288.3327, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 4, "expected": 9369126, "count": 1, "ms": 238.39999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 4, "expected": 9369126, "count": 1, "ms": 235.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 5, "expected": 9369126, "count": 1, "ms": 193.59999999403954, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 5, "expected": 9369126, "count": 1, "ms": 187.5, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 5, "expected": 9369126, "count": 1, "ms": 179.0239, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 6, "expected": 9369126, "count": 1, "ms": 321.2627, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 6, "expected": 9369126, "count": 1, "ms": 199.69999999552965, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 6, "expected": 9369126, "count": 1, "ms": 204.79999999701977, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 7, "expected": 9369126, "count": 1, "ms": 112.60000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 7, "expected": 9369126, "count": 1, "ms": 183.79999999701977, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 7, "expected": 9369126, "count": 1, "ms": 228.1982, "result": 9369126}
+      ]
+    },
+    "rust": {
+      "start": "2026-12-28T13:30:21.160Z",
+      "end": "2026-12-28T13:30:43.459Z",
+      "node": "v24.14.1",
+      "playwright": "1.66.1",
+      "platform": "win32",
+      "release": "10.0.26300",
+      "arch": "x64",
+      "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+      "build": {
+        "version": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-pc-windows-msvc\nrelease: 1.99.0\nLLVM version: 23.1.1",
+        "commands": [
+          [
+            "--target=x86_64-pc-windows-msvc",
+            "--crate-type=bin",
+            "--edition=2021",
+            "-Copt-level=3",
+            "-Cpanic=abort",
+            "-Ccodegen-units=1",
+            "-Cstrip=symbols",
+            "driver.rs",
+            "-o",
+            "native.exe"
+          ],
+          [
+            "--target=wasm32-unknown-unknown",
+            "--crate-type=cdylib",
+            "--edition=2021",
+            "-Copt-level=3",
+            "-Cpanic=abort",
+            "-Ccodegen-units=1",
+            "-Cstrip=symbols",
+            "driver.rs",
+            "-o",
+            "chrome.wasm"
+          ]
+        ],
+        "kernels": "852c3ca45c6704bd2ebd82fd2a2d893998b7fcf6a591fc4b074ef05e3fe13fb6",
+        "driver": "ab62d49137a4a7690de4e2e0df7eb2b9b7194b73cc0258825188e2f54f5cde71",
+        "outputs": [
+          {
+            "file": "native.exe",
+            "bytes": 144896,
+            "sha256": "e3b3272d027b48d63200b4621b19b7f2419b16771f6991270841548d7af8bf06"
+          },
+          {
+            "file": "chrome.wasm",
+            "bytes": 1241,
+            "sha256": "7447c341a41205fdee415b951a4a3e37a167202327be8952fa567cf726de3860"
+          }
+        ]
+      },
+      "rounds": 8,
+      "warmup": 2,
+      "results": [
+        {
+          "name": "fib",
+          "kernel": 0,
+          "n": 35,
+          "count": 1,
+          "expected": 9227465,
+          "startup": {
+            "spawnToReadyMs": 64.47550000000001,
+            "chromeLaunchMs": 2108.4799,
+            "pageReadyMs": 2469.4327000000003,
+            "compileMs": 0.6799999997019768,
+            "instantiateMs": 0.10999999940395355,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 61.8334,
+              "medianMs": 40.546800000000005,
+              "minMs": 34.686,
+              "maxMs": 48.8266
+            },
+            "chrome": {
+              "firstMs": 34.019999995827675,
+              "medianMs": 27.644999999552965,
+              "minMs": 22.03999999910593,
+              "maxMs": 49.350000001490116
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 9227465, "elapsedMs": 34.019999995827675, "msPerCall": 34.019999995827675},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 9227465, "elapsedMs": 61.8334, "msPerCall": 61.8334},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 56.8421, "msPerCall": 56.8421},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 22.975000001490116, "msPerCall": 22.975000001490116},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 27, "msPerCall": 27},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 35.8936, "msPerCall": 35.8936},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 38.7942, "msPerCall": 38.7942},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 24.59000000357628, "msPerCall": 24.59000000357628},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 28.42000000178814, "msPerCall": 28.42000000178814},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 36.1742, "msPerCall": 36.1742},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 1, "sum": 9227465, "elapsedMs": 34.686, "msPerCall": 34.686},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 1, "sum": 9227465, "elapsedMs": 22.03999999910593, "msPerCall": 22.03999999910593},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 1, "sum": 9227465, "elapsedMs": 29.095000006258488, "msPerCall": 29.095000006258488},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 1, "sum": 9227465, "elapsedMs": 40.523, "msPerCall": 40.523},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 1, "sum": 9227465, "elapsedMs": 43.0188, "msPerCall": 43.0188},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 1, "sum": 9227465, "elapsedMs": 26.86999999731779, "msPerCall": 26.86999999731779},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 1, "sum": 9227465, "elapsedMs": 23.359999999403954, "msPerCall": 23.359999999403954},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 1, "sum": 9227465, "elapsedMs": 48.8266, "msPerCall": 48.8266},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 1, "sum": 9227465, "elapsedMs": 46.5095, "msPerCall": 46.5095},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 1, "sum": 9227465, "elapsedMs": 49.350000001490116, "msPerCall": 49.350000001490116},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 1, "sum": 9227465, "elapsedMs": 42.61999999731779, "msPerCall": 42.61999999731779},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 1, "sum": 9227465, "elapsedMs": 40.5706, "msPerCall": 40.5706}
+          ]
+        },
+        {
+          "name": "f7",
+          "kernel": 1,
+          "n": 7,
+          "count": 256,
+          "expected": 29200,
+          "startup": {
+            "spawnToReadyMs": 58.82549999999992,
+            "chromeLaunchMs": 849.9616999999998,
+            "pageReadyMs": 3754.4393999999993,
+            "compileMs": 1.1099999994039536,
+            "instantiateMs": 0.19500000029802322,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 0.2217,
+              "medianMs": 0.09445546875,
+              "minMs": 0.067220703125,
+              "maxMs": 0.29588984375
+            },
+            "chrome": {
+              "firstMs": 1.040000006556511,
+              "medianMs": 0.09606445310055278,
+              "minMs": 0.07117187502444722,
+              "maxMs": 0.12576171875116415
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 29200, "elapsedMs": 1.040000006556511, "msPerCall": 1.040000006556511},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 29200, "elapsedMs": 0.2217, "msPerCall": 0.2217},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 24.422, "msPerCall": 0.0953984375},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 39.71500000357628, "msPerCall": 0.15513671876396984},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 29.429999999701977, "msPerCall": 0.11496093749883585},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 24.6195, "msPerCall": 0.096169921875},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 21.4079, "msPerCall": 0.083624609375},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 18.220000006258488, "msPerCall": 0.07117187502444722},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 28.479999996721745, "msPerCall": 0.11124999998719431},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 21.0776, "msPerCall": 0.082334375},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 256, "sum": 7475200, "elapsedMs": 17.2085, "msPerCall": 0.067220703125},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 256, "sum": 7475200, "elapsedMs": 22.474999994039536, "msPerCall": 0.08779296872671694},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 256, "sum": 7475200, "elapsedMs": 26.70999999344349, "msPerCall": 0.10433593747438863},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 256, "sum": 7475200, "elapsedMs": 26.9533, "msPerCall": 0.105286328125},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 256, "sum": 7475200, "elapsedMs": 20.8365, "msPerCall": 0.081392578125},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 256, "sum": 7475200, "elapsedMs": 21.95499999821186, "msPerCall": 0.08576171874301508},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 256, "sum": 7475200, "elapsedMs": 21.609999999403954, "msPerCall": 0.0844140624976717},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 256, "sum": 7475200, "elapsedMs": 75.7478, "msPerCall": 0.29588984375},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 256, "sum": 7475200, "elapsedMs": 31.3352, "msPerCall": 0.122403125},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 256, "sum": 7475200, "elapsedMs": 30.50500000268221, "msPerCall": 0.11916015626047738},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 256, "sum": 7475200, "elapsedMs": 32.19500000029802, "msPerCall": 0.12576171875116415},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 256, "sum": 7475200, "elapsedMs": 53.1577, "msPerCall": 0.207647265625}
+          ]
+        },
+        {
+          "name": "f10",
+          "kernel": 1,
+          "n": 10,
+          "count": 1,
+          "expected": 9369126,
+          "startup": {
+            "spawnToReadyMs": 21.644099999999526,
+            "chromeLaunchMs": 913.6237999999994,
+            "pageReadyMs": 2989.715,
+            "compileMs": 0.8900000005960464,
+            "instantiateMs": 0.14500000327825546,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 167.7847,
+              "medianMs": 112.91075000000001,
+              "minMs": 96.0975,
+              "maxMs": 193.3722
+            },
+            "chrome": {
+              "firstMs": 237.875,
+              "medianMs": 116.44999999925494,
+              "minMs": 93.81000000238419,
+              "maxMs": 150.5050000026822
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 9369126, "elapsedMs": 237.875, "msPerCall": 237.875},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 9369126, "elapsedMs": 167.7847, "msPerCall": 167.7847},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 122.179, "msPerCall": 122.179},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 116.13499999791384, "msPerCall": 116.13499999791384},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 115.49499999731779, "msPerCall": 115.49499999731779},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 105.9404, "msPerCall": 105.9404},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 115.4709, "msPerCall": 115.4709},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 150.5050000026822, "msPerCall": 150.5050000026822},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 114.77499999850988, "msPerCall": 114.77499999850988},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 110.3506, "msPerCall": 110.3506},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 1, "sum": 9369126, "elapsedMs": 99.7143, "msPerCall": 99.7143},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 1, "sum": 9369126, "elapsedMs": 118.125, "msPerCall": 118.125},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 1, "sum": 9369126, "elapsedMs": 93.81000000238419, "msPerCall": 93.81000000238419},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 1, "sum": 9369126, "elapsedMs": 96.0975, "msPerCall": 96.0975},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 1, "sum": 9369126, "elapsedMs": 99.9759, "msPerCall": 99.9759},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 1, "sum": 9369126, "elapsedMs": 98.7800000011921, "msPerCall": 98.7800000011921},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 1, "sum": 9369126, "elapsedMs": 144.73499999940395, "msPerCall": 144.73499999940395},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 1, "sum": 9369126, "elapsedMs": 125.8983, "msPerCall": 125.8983},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 1, "sum": 9369126, "elapsedMs": 116.1045, "msPerCall": 116.1045},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 1, "sum": 9369126, "elapsedMs": 133.70000000298023, "msPerCall": 133.70000000298023},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 1, "sum": 9369126, "elapsedMs": 95.66499999910593, "msPerCall": 95.66499999910593},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 1, "sum": 9369126, "elapsedMs": 193.3722, "msPerCall": 193.3722}
+          ]
+        }
+      ]
+    },
+    "js": {
+      "start": "2026-12-28T13:30:49.458Z",
+      "end": "2026-12-28T13:31:03.343Z",
+      "platform": "win32",
+      "arch": "x64",
+      "versions": {
+        "node": "24.14.1",
+        "v8": "13.6.233.17-node.44",
+        "chrome": "159.0.8154.113"
+      },
+      "isolated": true,
+      "unit": "ms",
+      "inputs": [
+        "fib",
+        "f7",
+        "f10"
+      ],
+      "languages": [
+        "js"
+      ],
+      "rounds": 10,
+      "firstRound": -1,
+      "samples": [
+        {"suite": "fib", "name": "chrome", "round": -1, "ms": 166.9350000023842, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": -1, "ms": 635.3266999999996, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 0, "ms": 296.7479999999996, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 0, "ms": 169.87999999523163, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 1, "ms": 126.4400000050664, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 1, "ms": 138.23459999999977, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 2, "ms": 185.57459999999992, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 2, "ms": 106.66499999910593, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 3, "ms": 163.20000000298023, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 3, "ms": 203.59070000000065, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 4, "ms": 219.8175999999994, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 4, "ms": 116.58500000089407, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 5, "ms": 122.5, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 5, "ms": 114.75880000000143, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 6, "ms": 117.70020000000113, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 6, "ms": 126.70999999344349, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 7, "ms": 175.4649999961257, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 7, "ms": 178.1839999999993, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 8, "ms": 222.34729999999945, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 8, "ms": 134.85499999672174, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 9, "ms": 165.51499999314547, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 9, "ms": 176.85449999999946, "result": 9227465},
+        {"suite": "f7", "name": "chrome", "round": -1, "ms": 8.455000005662441, "result": 29200},
+        {"suite": "f7", "name": "node", "round": -1, "ms": 5.538899999999558, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 0, "ms": 0.8717999999989843, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 0, "ms": 0.6150000020861626, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 1, "ms": 0.5249999985098839, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 1, "ms": 0.5422000000016851, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 2, "ms": 0.5414000000000669, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 2, "ms": 0.41499999910593033, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 3, "ms": 0.3799999952316284, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 3, "ms": 0.5439000000005763, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 4, "ms": 0.448500000000422, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 4, "ms": 0.38499999791383743, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 5, "ms": 0.375, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 5, "ms": 0.4675999999999476, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 6, "ms": 0.624100000000908, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 6, "ms": 0.42499999701976776, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 7, "ms": 0.4950000047683716, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 7, "ms": 0.4650999999994383, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 8, "ms": 0.5159000000003289, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 8, "ms": 0.619999997317791, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 9, "ms": 0.375, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 9, "ms": 0.46530000000166183, "result": 29200},
+        {"suite": "f10", "name": "chrome", "round": -1, "ms": 349.3649999946356, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": -1, "ms": 422.6276999999991, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 0, "ms": 388.4894999999997, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 0, "ms": 501.78999999910593, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 1, "ms": 349.23499999940395, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 1, "ms": 612.9766000000018, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 2, "ms": 441.4462999999996, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 2, "ms": 319.41499999910593, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 3, "ms": 319.0249999985099, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 3, "ms": 540.2320999999993, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 4, "ms": 391.65040000000045, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 4, "ms": 305.95000000298023, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 5, "ms": 412.6550000011921, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 5, "ms": 415.1341000000011, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 6, "ms": 416.71140000000196, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 6, "ms": 288.28999999910593, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 7, "ms": 423.45499999821186, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 7, "ms": 586.9696000000004, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 8, "ms": 678.2679000000026, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 8, "ms": 501.2699999958277, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 9, "ms": 334.3449999988079, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 9, "ms": 382.9272000000019, "result": 9369126}
+      ]
+    },
+    "py": {
+      "start": "2026-12-28T13:31:12.581Z",
+      "end": "2026-12-28T13:33:30.670Z",
+      "platform": "win32",
+      "arch": "x64",
+      "versions": {
+        "node": "24.14.1",
+        "v8": "13.6.233.17-node.44",
+        "chrome": "159.0.8154.113",
+        "pyodide": "0.29.5",
+        "chromePython": "3.13.2 (main, Sep 15 2026, 22:35:08) [Clang 21.0.0git (https:/github.com/llvm/llvm-project 2f05451198e2f222ec66cec489",
+        "cpython": "3.13.12 | packaged by conda-forge | (main, Feb  5 2026, 05:41:12) [MSC v.1944 64 bit (AMD64)]"
+      },
+      "isolated": true,
+      "unit": "ms",
+      "inputs": [
+        "f7",
+        "fib",
+        "f10"
+      ],
+      "languages": [
+        "py"
+      ],
+      "rounds": 4,
+      "firstRound": -1,
+      "samples": [
+        {"suite": "f7", "name": "pyodide", "round": -1, "ms": 56.57, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": -1, "ms": 9.3051, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 0, "ms": 8.7322, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 0, "ms": 12.305, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 1, "ms": 12.755, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 1, "ms": 16.4897, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 2, "ms": 15.5769, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 2, "ms": 17.005, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 3, "ms": 20.07, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 3, "ms": 10.7322, "result": 29200},
+        {"suite": "fib", "name": "pyodide", "round": -1, "ms": 2668.41, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": -1, "ms": 4192.939, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 0, "ms": 3360.6301, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 0, "ms": 2528.74, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 1, "ms": 2599.16, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 1, "ms": 3006.2879, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 2, "ms": 2659.5895, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 2, "ms": 2435.04, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 3, "ms": 2725.575, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 3, "ms": 3737.0943, "result": 9227465},
+        {"suite": "f10", "name": "pyodide", "round": -1, "ms": 10472.23, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": -1, "ms": 12076.3147, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 0, "ms": 9963.5706, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 0, "ms": 11709.385, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 1, "ms": 11804.59, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 1, "ms": 11412.1698, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 2, "ms": 9489.3404, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 2, "ms": 9594.65, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 3, "ms": 10349.985, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 3, "ms": 10457.1983, "result": 9369126}
+      ]
+    }
+  },
+  "normal": {
+    "cNepl": {
+      "begin": "2026-12-28T13:35:07.007Z",
+      "end": "2026-12-28T13:35:19.023Z",
+      "versions": {
+        "chrome": "159.0.8154.113",
+        "node": "24.14.1",
+        "clang": "clang version 21.1.0"
+      },
+      "rounds": 8,
+      "results": [
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -3, "expected": 9227465, "count": 1, "ms": 122.89999999850988, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -3, "expected": 9227465, "count": 1, "ms": 38.1572, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -2, "expected": 9227465, "count": 1, "ms": 29.8513, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -2, "expected": 9227465, "count": 1, "ms": 17.69999999552965, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": -1, "expected": 9227465, "count": 1, "ms": 21.400000005960464, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": -1, "expected": 9227465, "count": 1, "ms": 30.4456, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 0, "expected": 9227465, "count": 1, "ms": 30.4398, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 0, "expected": 9227465, "count": 1, "ms": 19.200000002980232, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 1, "expected": 9227465, "count": 1, "ms": 24.100000001490116, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 1, "expected": 9227465, "count": 1, "ms": 33.7945, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 2, "expected": 9227465, "count": 1, "ms": 33.9798, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 2, "expected": 9227465, "count": 1, "ms": 23, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 3, "expected": 9227465, "count": 1, "ms": 27.19999999552965, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 3, "expected": 9227465, "count": 1, "ms": 34.476, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 4, "expected": 9227465, "count": 1, "ms": 27.6275, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 4, "expected": 9227465, "count": 1, "ms": 16.400000005960464, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 5, "expected": 9227465, "count": 1, "ms": 16.799999997019768, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 5, "expected": 9227465, "count": 1, "ms": 31.8958, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 6, "expected": 9227465, "count": 1, "ms": 28.0612, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 6, "expected": 9227465, "count": 1, "ms": 17.100000001490116, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "wasm", "round": 7, "expected": 9227465, "count": 1, "ms": 28.899999998509884, "result": 9227465},
+        {"id": "fib", "lang": "c", "route": "native", "round": 7, "expected": 9227465, "count": 1, "ms": 47.0781, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -3, "expected": 9227465, "count": 1, "ms": 40.79999999701977, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -3, "expected": 9227465, "count": 1, "ms": 28.299999997019768, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -3, "expected": 9227465, "count": 1, "ms": 32.6943, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -2, "expected": 9227465, "count": 1, "ms": 388.933, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -2, "expected": 9227465, "count": 1, "ms": 35.70000000298023, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -2, "expected": 9227465, "count": 1, "ms": 59.19999999552965, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": -1, "expected": 9227465, "count": 1, "ms": 32.19999999552965, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": -1, "expected": 9227465, "count": 1, "ms": 18.399999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": -1, "expected": 9227465, "count": 1, "ms": 29.8929, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 0, "expected": 9227465, "count": 1, "ms": 87.1636, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 0, "expected": 9227465, "count": 1, "ms": 25.900000005960464, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 0, "expected": 9227465, "count": 1, "ms": 29.200000002980232, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 1, "expected": 9227465, "count": 1, "ms": 34.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 1, "expected": 9227465, "count": 1, "ms": 22.599999994039536, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 1, "expected": 9227465, "count": 1, "ms": 40.5314, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 2, "expected": 9227465, "count": 1, "ms": 32.0647, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 2, "expected": 9227465, "count": 1, "ms": 21.399999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 2, "expected": 9227465, "count": 1, "ms": 26.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 3, "expected": 9227465, "count": 1, "ms": 30.799999997019768, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 3, "expected": 9227465, "count": 1, "ms": 30.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 3, "expected": 9227465, "count": 1, "ms": 39.7185, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 4, "expected": 9227465, "count": 1, "ms": 34.4045, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 4, "expected": 9227465, "count": 1, "ms": 23, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 4, "expected": 9227465, "count": 1, "ms": 27.80000000447035, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 5, "expected": 9227465, "count": 1, "ms": 45.600000001490116, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 5, "expected": 9227465, "count": 1, "ms": 35.19999999552965, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 5, "expected": 9227465, "count": 1, "ms": 47.3045, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 6, "expected": 9227465, "count": 1, "ms": 35.9023, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 6, "expected": 9227465, "count": 1, "ms": 24.399999998509884, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 6, "expected": 9227465, "count": 1, "ms": 29.5, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "direct", "round": 7, "expected": 9227465, "count": 1, "ms": 41.30000000447035, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "wasm", "round": 7, "expected": 9227465, "count": 1, "ms": 29.69999999552965, "result": 9227465},
+        {"id": "fib", "lang": "nepl", "route": "native", "round": 7, "expected": 9227465, "count": 1, "ms": 69.1458, "result": 9227465},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -3, "expected": 29200, "count": 1, "ms": 0.6000000014901161, "result": 29200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -3, "expected": 29200, "count": 1, "ms": 0.1764, "result": 29200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -2, "expected": 29200, "count": 256, "ms": 21.3745, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -2, "expected": 29200, "count": 256, "ms": 31.69999999552965, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": -1, "expected": 29200, "count": 256, "ms": 20.799999997019768, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": -1, "expected": 29200, "count": 256, "ms": 17.5028, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 0, "expected": 29200, "count": 256, "ms": 14.6298, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 0, "expected": 29200, "count": 256, "ms": 17.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 1, "expected": 29200, "count": 256, "ms": 19.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 1, "expected": 29200, "count": 256, "ms": 21.3043, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 2, "expected": 29200, "count": 256, "ms": 19.759, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 2, "expected": 29200, "count": 256, "ms": 22.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 3, "expected": 29200, "count": 256, "ms": 18.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 3, "expected": 29200, "count": 256, "ms": 16.9121, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 4, "expected": 29200, "count": 256, "ms": 15.9727, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 4, "expected": 29200, "count": 256, "ms": 22.19999999552965, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 5, "expected": 29200, "count": 256, "ms": 21, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 5, "expected": 29200, "count": 256, "ms": 15.8299, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 6, "expected": 29200, "count": 256, "ms": 14.7835, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 6, "expected": 29200, "count": 256, "ms": 18.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "wasm", "round": 7, "expected": 29200, "count": 256, "ms": 18, "result": 7475200},
+        {"id": "f7", "lang": "c", "route": "native", "round": 7, "expected": 29200, "count": 256, "ms": 17.1466, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -3, "expected": 29200, "count": 1, "ms": 0.29999999701976776, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -3, "expected": 29200, "count": 1, "ms": 0.30000000447034836, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -3, "expected": 29200, "count": 1, "ms": 0.2309, "result": 29200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -2, "expected": 29200, "count": 256, "ms": 19.5174, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -2, "expected": 29200, "count": 256, "ms": 27.399999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -2, "expected": 29200, "count": 256, "ms": 21.200000002980232, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": -1, "expected": 29200, "count": 256, "ms": 20.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": -1, "expected": 29200, "count": 256, "ms": 17.5, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": -1, "expected": 29200, "count": 256, "ms": 17.5525, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 0, "expected": 29200, "count": 256, "ms": 17.5241, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 0, "expected": 29200, "count": 256, "ms": 27.5, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 0, "expected": 29200, "count": 256, "ms": 29.5, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 1, "expected": 29200, "count": 256, "ms": 22.799999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 1, "expected": 29200, "count": 256, "ms": 20.700000002980232, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 1, "expected": 29200, "count": 256, "ms": 15.0892, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 2, "expected": 29200, "count": 256, "ms": 13.6314, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 2, "expected": 29200, "count": 256, "ms": 14.900000005960464, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 2, "expected": 29200, "count": 256, "ms": 16, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 3, "expected": 29200, "count": 256, "ms": 20.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 3, "expected": 29200, "count": 256, "ms": 19.700000002980232, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 3, "expected": 29200, "count": 256, "ms": 14.7497, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 4, "expected": 29200, "count": 256, "ms": 14.952, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 4, "expected": 29200, "count": 256, "ms": 16, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 4, "expected": 29200, "count": 256, "ms": 15.899999998509884, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 5, "expected": 29200, "count": 256, "ms": 18.600000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 5, "expected": 29200, "count": 256, "ms": 18.400000005960464, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 5, "expected": 29200, "count": 256, "ms": 14.9343, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 6, "expected": 29200, "count": 256, "ms": 13.8166, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 6, "expected": 29200, "count": 256, "ms": 14.299999997019768, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 6, "expected": 29200, "count": 256, "ms": 17.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "direct", "round": 7, "expected": 29200, "count": 256, "ms": 15.800000004470348, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "wasm", "round": 7, "expected": 29200, "count": 256, "ms": 15.100000001490116, "result": 7475200},
+        {"id": "f7", "lang": "nepl", "route": "native", "round": 7, "expected": 29200, "count": 256, "ms": 12.6643, "result": 7475200},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -3, "expected": 9369126, "count": 1, "ms": 149.10000000149012, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -3, "expected": 9369126, "count": 1, "ms": 77.1201, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -2, "expected": 9369126, "count": 1, "ms": 69.8697, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -2, "expected": 9369126, "count": 1, "ms": 91.09999999403954, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": -1, "expected": 9369126, "count": 1, "ms": 92.5, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": -1, "expected": 9369126, "count": 1, "ms": 90.8097, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 0, "expected": 9369126, "count": 1, "ms": 91.307, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 0, "expected": 9369126, "count": 1, "ms": 90.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 1, "expected": 9369126, "count": 1, "ms": 90.60000000149012, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 1, "expected": 9369126, "count": 1, "ms": 80.8374, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 2, "expected": 9369126, "count": 1, "ms": 80.6404, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 2, "expected": 9369126, "count": 1, "ms": 81.10000000149012, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 3, "expected": 9369126, "count": 1, "ms": 93.20000000298023, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 3, "expected": 9369126, "count": 1, "ms": 82.5985, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 4, "expected": 9369126, "count": 1, "ms": 71.3081, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 4, "expected": 9369126, "count": 1, "ms": 87.40000000596046, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 5, "expected": 9369126, "count": 1, "ms": 99.20000000298023, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 5, "expected": 9369126, "count": 1, "ms": 102.3272, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 6, "expected": 9369126, "count": 1, "ms": 67.6742, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 6, "expected": 9369126, "count": 1, "ms": 99.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "wasm", "round": 7, "expected": 9369126, "count": 1, "ms": 115.20000000298023, "result": 9369126},
+        {"id": "f10", "lang": "c", "route": "native", "round": 7, "expected": 9369126, "count": 1, "ms": 91.672, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -3, "expected": 9369126, "count": 1, "ms": 205.10000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -3, "expected": 9369126, "count": 1, "ms": 194.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -3, "expected": 9369126, "count": 1, "ms": 205.5846, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -2, "expected": 9369126, "count": 1, "ms": 118.5482, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -2, "expected": 9369126, "count": 1, "ms": 160.70000000298023, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -2, "expected": 9369126, "count": 1, "ms": 105.59999999403954, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": -1, "expected": 9369126, "count": 1, "ms": 97.90000000596046, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": -1, "expected": 9369126, "count": 1, "ms": 112.10000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": -1, "expected": 9369126, "count": 1, "ms": 109.3673, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 0, "expected": 9369126, "count": 1, "ms": 131.0054, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 0, "expected": 9369126, "count": 1, "ms": 105.79999999701977, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 0, "expected": 9369126, "count": 1, "ms": 113.70000000298023, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 1, "expected": 9369126, "count": 1, "ms": 123, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 1, "expected": 9369126, "count": 1, "ms": 112, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 1, "expected": 9369126, "count": 1, "ms": 130.9496, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 2, "expected": 9369126, "count": 1, "ms": 96.0726, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 2, "expected": 9369126, "count": 1, "ms": 100.89999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 2, "expected": 9369126, "count": 1, "ms": 130.39999999850988, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 3, "expected": 9369126, "count": 1, "ms": 134.80000000447035, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 3, "expected": 9369126, "count": 1, "ms": 113.19999999552965, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 3, "expected": 9369126, "count": 1, "ms": 111.7393, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 4, "expected": 9369126, "count": 1, "ms": 113.8706, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 4, "expected": 9369126, "count": 1, "ms": 96.80000000447035, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 4, "expected": 9369126, "count": 1, "ms": 156.80000000447035, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 5, "expected": 9369126, "count": 1, "ms": 94.30000000447035, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 5, "expected": 9369126, "count": 1, "ms": 105, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 5, "expected": 9369126, "count": 1, "ms": 142.7737, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 6, "expected": 9369126, "count": 1, "ms": 156.8193, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 6, "expected": 9369126, "count": 1, "ms": 106.10000000149012, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 6, "expected": 9369126, "count": 1, "ms": 106, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "direct", "round": 7, "expected": 9369126, "count": 1, "ms": 114.59999999403954, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "wasm", "round": 7, "expected": 9369126, "count": 1, "ms": 107.29999999701977, "result": 9369126},
+        {"id": "f10", "lang": "nepl", "route": "native", "round": 7, "expected": 9369126, "count": 1, "ms": 137.83, "result": 9369126}
+      ]
+    },
+    "rust": {
+      "start": "2026-12-28T13:35:19.827Z",
+      "end": "2026-12-28T13:35:44.308Z",
+      "node": "v24.14.1",
+      "playwright": "1.66.1",
+      "platform": "win32",
+      "release": "10.0.26300",
+      "arch": "x64",
+      "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+      "build": {
+        "version": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-pc-windows-msvc\nrelease: 1.99.0\nLLVM version: 23.1.1",
+        "commands": [
+          [
+            "--target=x86_64-pc-windows-msvc",
+            "--crate-type=bin",
+            "--edition=2021",
+            "-Copt-level=3",
+            "-Cpanic=abort",
+            "-Ccodegen-units=1",
+            "-Cstrip=symbols",
+            "driver.rs",
+            "-o",
+            "native.exe"
+          ],
+          [
+            "--target=wasm32-unknown-unknown",
+            "--crate-type=cdylib",
+            "--edition=2021",
+            "-Copt-level=3",
+            "-Cpanic=abort",
+            "-Ccodegen-units=1",
+            "-Cstrip=symbols",
+            "driver.rs",
+            "-o",
+            "chrome.wasm"
+          ]
+        ],
+        "kernels": "852c3ca45c6704bd2ebd82fd2a2d893998b7fcf6a591fc4b074ef05e3fe13fb6",
+        "driver": "ab62d49137a4a7690de4e2e0df7eb2b9b7194b73cc0258825188e2f54f5cde71",
+        "outputs": [
+          {
+            "file": "native.exe",
+            "bytes": 144896,
+            "sha256": "e3b3272d027b48d63200b4621b19b7f2419b16771f6991270841548d7af8bf06"
+          },
+          {
+            "file": "chrome.wasm",
+            "bytes": 1241,
+            "sha256": "7447c341a41205fdee415b951a4a3e37a167202327be8952fa567cf726de3860"
+          }
+        ]
+      },
+      "rounds": 8,
+      "warmup": 2,
+      "results": [
+        {
+          "name": "fib",
+          "kernel": 0,
+          "n": 35,
+          "count": 1,
+          "expected": 9227465,
+          "startup": {
+            "spawnToReadyMs": 68.32639999999992,
+            "chromeLaunchMs": 734.9810000000001,
+            "pageReadyMs": 2772.703299999999,
+            "compileMs": 7.8599999994039536,
+            "instantiateMs": 0.17000000178813934,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 290.9263,
+              "medianMs": 73.58205,
+              "minMs": 60.7123,
+              "maxMs": 83.5346
+            },
+            "chrome": {
+              "firstMs": 126.26500000059605,
+              "medianMs": 53.002499997615814,
+              "minMs": 40.67499999701977,
+              "maxMs": 71.5899999961257
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 9227465, "elapsedMs": 126.26500000059605, "msPerCall": 126.26500000059605},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 9227465, "elapsedMs": 290.9263, "msPerCall": 290.9263},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 167.3195, "msPerCall": 167.3195},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 27.95500000566244, "msPerCall": 27.95500000566244},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 24.45499999821186, "msPerCall": 24.45499999821186},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 55.2828, "msPerCall": 55.2828},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 71.3033, "msPerCall": 71.3033},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 1, "sum": 9227465, "elapsedMs": 40.91499999910593, "msPerCall": 40.91499999910593},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 71.5899999961257, "msPerCall": 71.5899999961257},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 1, "sum": 9227465, "elapsedMs": 81.5288, "msPerCall": 81.5288},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 1, "sum": 9227465, "elapsedMs": 75.8608, "msPerCall": 75.8608},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 1, "sum": 9227465, "elapsedMs": 69.62999999523163, "msPerCall": 69.62999999523163},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 1, "sum": 9227465, "elapsedMs": 58.75499999523163, "msPerCall": 58.75499999523163},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 1, "sum": 9227465, "elapsedMs": 77.5223, "msPerCall": 77.5223},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 1, "sum": 9227465, "elapsedMs": 66.4672, "msPerCall": 66.4672},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 1, "sum": 9227465, "elapsedMs": 47.25, "msPerCall": 47.25},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 1, "sum": 9227465, "elapsedMs": 40.67499999701977, "msPerCall": 40.67499999701977},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 1, "sum": 9227465, "elapsedMs": 68.558, "msPerCall": 68.558},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 1, "sum": 9227465, "elapsedMs": 83.5346, "msPerCall": 83.5346},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 1, "sum": 9227465, "elapsedMs": 60.350000001490116, "msPerCall": 60.350000001490116},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 1, "sum": 9227465, "elapsedMs": 40.70499999821186, "msPerCall": 40.70499999821186},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 1, "sum": 9227465, "elapsedMs": 60.7123, "msPerCall": 60.7123}
+          ]
+        },
+        {
+          "name": "f7",
+          "kernel": 1,
+          "n": 7,
+          "count": 256,
+          "expected": 29200,
+          "startup": {
+            "spawnToReadyMs": 23.554799999999886,
+            "chromeLaunchMs": 2414.4171000000006,
+            "pageReadyMs": 2762.5283999999992,
+            "compileMs": 0.7349999994039536,
+            "instantiateMs": 0.10499999672174454,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 0.181,
+              "medianMs": 0.066962109375,
+              "minMs": 0.05149296875,
+              "maxMs": 0.20857578125
+            },
+            "chrome": {
+              "firstMs": 0.5150000005960464,
+              "medianMs": 0.06803710939129815,
+              "minMs": 0.05693359376164153,
+              "maxMs": 0.11613281251629815
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 29200, "elapsedMs": 0.5150000005960464, "msPerCall": 0.5150000005960464},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 29200, "elapsedMs": 0.181, "msPerCall": 0.181},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 33.2531, "msPerCall": 0.129894921875},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 47.4649999961257, "msPerCall": 0.185410156234866},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 28.395000003278255, "msPerCall": 0.11091796876280569},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 15.7282, "msPerCall": 0.06143828125},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 13.478, "msPerCall": 0.0526484375},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 256, "sum": 7475200, "elapsedMs": 15.230000004172325, "msPerCall": 0.059492187516298145},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 14.575000002980232, "msPerCall": 0.05693359376164153},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 256, "sum": 7475200, "elapsedMs": 13.1822, "msPerCall": 0.05149296875},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 256, "sum": 7475200, "elapsedMs": 15.0546, "msPerCall": 0.05880703125},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 256, "sum": 7475200, "elapsedMs": 18.260000005364418, "msPerCall": 0.07132812502095476},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 256, "sum": 7475200, "elapsedMs": 29.730000004172325, "msPerCall": 0.11613281251629815},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 256, "sum": 7475200, "elapsedMs": 53.3954, "msPerCall": 0.20857578125},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 256, "sum": 7475200, "elapsedMs": 27.9235, "msPerCall": 0.109076171875},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 256, "sum": 7475200, "elapsedMs": 19.875, "msPerCall": 0.07763671875},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 256, "sum": 7475200, "elapsedMs": 20.054999999701977, "msPerCall": 0.07833984374883585},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 256, "sum": 7475200, "elapsedMs": 19.23, "msPerCall": 0.0751171875},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 256, "sum": 7475200, "elapsedMs": 14.9594, "msPerCall": 0.05843515625},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 256, "sum": 7475200, "elapsedMs": 16.575000002980232, "msPerCall": 0.06474609376164153},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 256, "sum": 7475200, "elapsedMs": 15.544999994337559, "msPerCall": 0.06072265622788109},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 256, "sum": 7475200, "elapsedMs": 20.2798, "msPerCall": 0.07921796875}
+          ]
+        },
+        {
+          "name": "f10",
+          "kernel": 1,
+          "n": 10,
+          "count": 1,
+          "expected": 9369126,
+          "startup": {
+            "spawnToReadyMs": 24.614299999999275,
+            "chromeLaunchMs": 1351.9372000000003,
+            "pageReadyMs": 2998.8899999999994,
+            "compileMs": 2.369999997317791,
+            "instantiateMs": 0.11499999463558197,
+            "crossOriginIsolated": true
+          },
+          "system": {
+            "product": "Chrome/159.0.8154.113",
+            "jsVersion": "15.9.128.73",
+            "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+            "affinity": [
+              {
+                "type": "node",
+                "mask": "0x400"
+              },
+              {
+                "type": "native",
+                "mask": "0x400"
+              },
+              {
+                "type": "browser",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              },
+              {
+                "type": "renderer",
+                "mask": "0x400"
+              }
+            ]
+          },
+          "stats": {
+            "native": {
+              "firstMs": 489.8965,
+              "medianMs": 129.41045,
+              "minMs": 105.3629,
+              "maxMs": 213.5412
+            },
+            "chrome": {
+              "firstMs": 155.28499999642372,
+              "medianMs": 111.22250000014901,
+              "minMs": 99.91499999910593,
+              "maxMs": 130.6300000026822
+            }
+          },
+          "samples": [
+            {"runner": "chrome", "phase": "first", "round": 0, "count": 1, "sum": 9369126, "elapsedMs": 155.28499999642372, "msPerCall": 155.28499999642372},
+            {"runner": "native", "phase": "first", "round": 0, "count": 1, "sum": 9369126, "elapsedMs": 489.8965, "msPerCall": 489.8965},
+            {"runner": "native", "phase": "warmup", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 388.6946, "msPerCall": 388.6946},
+            {"runner": "chrome", "phase": "warmup", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 99.89999999850988, "msPerCall": 99.89999999850988},
+            {"runner": "chrome", "phase": "warmup", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 110.39000000059605, "msPerCall": 110.39000000059605},
+            {"runner": "native", "phase": "warmup", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 149.2138, "msPerCall": 149.2138},
+            {"runner": "native", "phase": "repeat", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 113.5989, "msPerCall": 113.5989},
+            {"runner": "chrome", "phase": "repeat", "round": 1, "count": 1, "sum": 9369126, "elapsedMs": 113.70000000298023, "msPerCall": 113.70000000298023},
+            {"runner": "chrome", "phase": "repeat", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 99.91499999910593, "msPerCall": 99.91499999910593},
+            {"runner": "native", "phase": "repeat", "round": 2, "count": 1, "sum": 9369126, "elapsedMs": 105.3629, "msPerCall": 105.3629},
+            {"runner": "native", "phase": "repeat", "round": 3, "count": 1, "sum": 9369126, "elapsedMs": 118.1091, "msPerCall": 118.1091},
+            {"runner": "chrome", "phase": "repeat", "round": 3, "count": 1, "sum": 9369126, "elapsedMs": 103.02500000596046, "msPerCall": 103.02500000596046},
+            {"runner": "chrome", "phase": "repeat", "round": 4, "count": 1, "sum": 9369126, "elapsedMs": 101.95999999344349, "msPerCall": 101.95999999344349},
+            {"runner": "native", "phase": "repeat", "round": 4, "count": 1, "sum": 9369126, "elapsedMs": 213.5412, "msPerCall": 213.5412},
+            {"runner": "native", "phase": "repeat", "round": 5, "count": 1, "sum": 9369126, "elapsedMs": 160.0122, "msPerCall": 160.0122},
+            {"runner": "chrome", "phase": "repeat", "round": 5, "count": 1, "sum": 9369126, "elapsedMs": 130.6300000026822, "msPerCall": 130.6300000026822},
+            {"runner": "chrome", "phase": "repeat", "round": 6, "count": 1, "sum": 9369126, "elapsedMs": 123.98000000417233, "msPerCall": 123.98000000417233},
+            {"runner": "native", "phase": "repeat", "round": 6, "count": 1, "sum": 9369126, "elapsedMs": 130.3533, "msPerCall": 130.3533},
+            {"runner": "native", "phase": "repeat", "round": 7, "count": 1, "sum": 9369126, "elapsedMs": 132.3813, "msPerCall": 132.3813},
+            {"runner": "chrome", "phase": "repeat", "round": 7, "count": 1, "sum": 9369126, "elapsedMs": 108.74499999731779, "msPerCall": 108.74499999731779},
+            {"runner": "chrome", "phase": "repeat", "round": 8, "count": 1, "sum": 9369126, "elapsedMs": 129.98000000417233, "msPerCall": 129.98000000417233},
+            {"runner": "native", "phase": "repeat", "round": 8, "count": 1, "sum": 9369126, "elapsedMs": 128.4676, "msPerCall": 128.4676}
+          ]
+        }
+      ]
+    },
+    "js": {
+      "start": "2026-12-28T13:35:48.430Z",
+      "end": "2026-12-28T13:36:01.325Z",
+      "platform": "win32",
+      "arch": "x64",
+      "versions": {
+        "node": "24.14.1",
+        "v8": "13.6.233.17-node.44",
+        "chrome": "159.0.8154.113"
+      },
+      "isolated": true,
+      "unit": "ms",
+      "inputs": [
+        "fib",
+        "f7",
+        "f10"
+      ],
+      "languages": [
+        "js"
+      ],
+      "rounds": 10,
+      "firstRound": -1,
+      "samples": [
+        {"suite": "fib", "name": "chrome", "round": -1, "ms": 178.2149999961257, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": -1, "ms": 167.3802000000005, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 0, "ms": 103.67529999999988, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 0, "ms": 98.43500000238419, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 1, "ms": 133.76500000059605, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 1, "ms": 101.65200000000004, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 2, "ms": 105.05010000000038, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 2, "ms": 92.3449999988079, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 3, "ms": 106.73999999463558, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 3, "ms": 84.02270000000044, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 4, "ms": 87.07930000000033, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 4, "ms": 108.85999999940395, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 5, "ms": 84.62999999523163, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 5, "ms": 130.70839999999953, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 6, "ms": 95.41820000000007, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 6, "ms": 94.48499999940395, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 7, "ms": 114.63499999791384, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 7, "ms": 98.23779999999988, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 8, "ms": 209.55029999999988, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 8, "ms": 147.5649999976158, "result": 9227465},
+        {"suite": "fib", "name": "chrome", "round": 9, "ms": 116.51999999582767, "result": 9227465},
+        {"suite": "fib", "name": "node", "round": 9, "ms": 116.26090000000022, "result": 9227465},
+        {"suite": "f7", "name": "chrome", "round": -1, "ms": 4.7349999994039536, "result": 29200},
+        {"suite": "f7", "name": "node", "round": -1, "ms": 16.35819999999967, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 0, "ms": 0.6394000000000233, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 0, "ms": 0.5049999952316284, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 1, "ms": 0.48000000417232513, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 1, "ms": 0.5277999999998428, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 2, "ms": 0.5951999999997497, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 2, "ms": 0.45499999821186066, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 3, "ms": 0.48000000417232513, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 3, "ms": 0.47450000000026193, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 4, "ms": 0.5381999999999607, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 4, "ms": 0.5, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 5, "ms": 0.46000000089406967, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 5, "ms": 0.5425999999997657, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 6, "ms": 0.6893999999992957, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 6, "ms": 0.505000002682209, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 7, "ms": 0.6899999976158142, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 7, "ms": 0.7595000000001164, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 8, "ms": 0.8568999999997686, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 8, "ms": 0.7049999982118607, "result": 29200},
+        {"suite": "f7", "name": "chrome", "round": 9, "ms": 0.5600000023841858, "result": 29200},
+        {"suite": "f7", "name": "node", "round": 9, "ms": 0.6877000000004045, "result": 29200},
+        {"suite": "f10", "name": "chrome", "round": -1, "ms": 580.7100000008941, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": -1, "ms": 598.2263999999996, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 0, "ms": 456.96320000000014, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 0, "ms": 352.70499999821186, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 1, "ms": 347.1850000023842, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 1, "ms": 416.6178999999993, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 2, "ms": 371.1854999999996, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 2, "ms": 447.5350000038743, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 3, "ms": 398.39500000327826, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 3, "ms": 371.33160000000134, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 4, "ms": 432.6426999999985, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 4, "ms": 333.929999999702, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 5, "ms": 311.4100000038743, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 5, "ms": 448.0418000000009, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 6, "ms": 390.996000000001, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 6, "ms": 364.3550000041723, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 7, "ms": 367.75, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 7, "ms": 664.9123999999993, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 8, "ms": 450.71149999999943, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 8, "ms": 544.1050000041723, "result": 9369126},
+        {"suite": "f10", "name": "chrome", "round": 9, "ms": 558.0099999979138, "result": 9369126},
+        {"suite": "f10", "name": "node", "round": 9, "ms": 458.7633999999998, "result": 9369126}
+      ]
+    },
+    "py": {
+      "start": "2026-12-28T13:36:11.480Z",
+      "end": "2026-12-28T13:38:28.665Z",
+      "platform": "win32",
+      "arch": "x64",
+      "versions": {
+        "node": "24.14.1",
+        "v8": "13.6.233.17-node.44",
+        "chrome": "159.0.8154.113",
+        "pyodide": "0.29.5",
+        "chromePython": "3.13.2 (main, Sep 15 2026, 22:35:08) [Clang 21.0.0git (https:/github.com/llvm/llvm-project 2f05451198e2f222ec66cec489",
+        "cpython": "3.13.12 | packaged by conda-forge | (main, Feb  5 2026, 05:41:12) [MSC v.1944 64 bit (AMD64)]"
+      },
+      "isolated": true,
+      "unit": "ms",
+      "inputs": [
+        "f7",
+        "fib",
+        "f10"
+      ],
+      "languages": [
+        "py"
+      ],
+      "rounds": 4,
+      "firstRound": -1,
+      "samples": [
+        {"suite": "f7", "name": "pyodide", "round": -1, "ms": 41.915, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": -1, "ms": 9.1761, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 0, "ms": 33.8557, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 0, "ms": 10.985, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 1, "ms": 32.96, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 1, "ms": 29.2781, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 2, "ms": 61.7563, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 2, "ms": 17.285, "result": 29200},
+        {"suite": "f7", "name": "pyodide", "round": 3, "ms": 13.895, "result": 29200},
+        {"suite": "f7", "name": "cpython", "round": 3, "ms": 44.2102, "result": 29200},
+        {"suite": "fib", "name": "pyodide", "round": -1, "ms": 3745.82, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": -1, "ms": 2233.8253, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 0, "ms": 3061.7664, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 0, "ms": 2506.93, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 1, "ms": 5117.165, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 1, "ms": 2430.2585, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 2, "ms": 2654.2625, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 2, "ms": 2464.37, "result": 9227465},
+        {"suite": "fib", "name": "pyodide", "round": 3, "ms": 2421.12, "result": 9227465},
+        {"suite": "fib", "name": "cpython", "round": 3, "ms": 3704.9442, "result": 9227465},
+        {"suite": "f10", "name": "pyodide", "round": -1, "ms": 13526.16, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": -1, "ms": 11717.6533, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 0, "ms": 7264.9227, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 0, "ms": 8607.045, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 1, "ms": 8566.325, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 1, "ms": 8169.5037, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 2, "ms": 6887.0554, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 2, "ms": 13137.83, "result": 9369126},
+        {"suite": "f10", "name": "pyodide", "round": 3, "ms": 10974.055, "result": 9369126},
+        {"suite": "f10", "name": "cpython", "round": 3, "ms": 17500.4605, "result": 9369126}
+      ]
+    }
+  }
+}

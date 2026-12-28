@@ -1,0 +1,75 @@
+#entry main
+#target core
+#indent 4
+#no_prelude
+#import "core/field" as field
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/drop" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+
+// 葉にも二つの子を格納できる節点を一つ確保する。
+struct Node:
+    left %Option Vec Node
+    right %Option Vec Node
+
+// 全ての節点を走査で取り出す。未走査の節点の破棄は許さない。
+impl Drop for Node:
+    fn drop %impure fn &Node unit \_node:
+        #intrinsic "unreachable"
+
+fn build %impure fn i32 Node \depth:
+    if eq depth 0:
+        then: Node none none
+        else:
+            let next sub depth 1
+            let a %Vec Node unwrap_ok v::with_capacity 1
+            let left unwrap_ok v::push a build next
+            let b %Vec Node unwrap_ok v::with_capacity 1
+            let right unwrap_ok v::push b build next
+            Node some left some right
+
+fn count_child %impure fn Option Vec Node i32 \child:
+    match child:
+        Option::None: 0
+        Option::Some root: walk root
+
+fn visit %impure fn Vec Node impure fn Option Node i32 \storage\value:
+    let node unwrap value
+    let right count_child field::get node "right"
+    let left count_child field::get node "left"
+    v::free storage
+    add 1 add right left
+
+fn walk %impure fn Vec Node i32 \root:
+    v::with_item v::pop root @visit
+
+fn short_tree %impure fn i32 i32 \depth:
+    let storage %Vec Node unwrap_ok v::with_capacity 1
+    let root unwrap_ok v::push storage build depth
+    walk root
+
+fn benchmark %impure fn i32 i32 \n:
+    let maximum max 6 n
+    let mut result 0
+    set result add mul 31 result short_tree add maximum 1
+    let storage %Vec Node unwrap_ok v::with_capacity 1
+    let long_lived unwrap_ok v::push storage build maximum
+    let mut depth 4
+    while le depth maximum:
+        do:
+            let mut remaining shl 1 add sub maximum depth 4
+            let mut check 0
+            while gt remaining 0:
+                do:
+                    set check add check short_tree depth
+                    set remaining sub remaining 1
+            set result add mul 31 result check
+            set depth add depth 2
+    add mul 31 result walk long_lived
+
+fn main %impure fn void i32 \void:
+    let n 10
+    benchmark n

@@ -1,0 +1,12 @@
+//: 可変の反復回数と初期値を渡し、末尾再帰の除去と引数の同時更新を検査する。
+#entry run
+#target core
+#no_prelude
+#import "core/math/i32/arith" as { add, sub }
+#import "core/math/i32/compare" as { le }
+
+fn accumulate %fn i32 fn i32 i32 \n\sum:
+    if le n 0 sum accumulate sub n 1 add sum n
+
+pub fn run %fn i32 fn i32 i32 \count\initial:
+    accumulate count initial

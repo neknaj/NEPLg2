@@ -10,6 +10,8 @@ const address = "127.0.0.1";
 
 type LinkedFiles = {
     items: { files: Record<string, string> }[];
+    benchmarks?: { files?: Record<string, string> }[];
+    comparisonLink?: string;
     legacy: { unresolved: { href?: string }[] };
 };
 
@@ -32,7 +34,8 @@ function linkedPaths(html: string, location: URL) {
     const text = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)?.[1];
     if (!text) return new Set<string>();
     const data: LinkedFiles = JSON.parse(text);
-    const files = [...data.items.flatMap(item => Object.values(item.files)),
+    const files = [data.comparisonLink, ...data.items.flatMap(item => Object.values(item.files)),
+        ...(data.benchmarks ?? []).flatMap(table => Object.values(table.files ?? {})),
         ...data.legacy.unresolved.map(issue => issue.href)];
     const base = new URL(page, location.origin);
     return new Set(files.flatMap(ref => ref ? [new URL(ref, base).pathname] : []));
@@ -60,7 +63,7 @@ function createProgressServer(readHtml: (refresh: boolean) => string = () => fs.
         try {
             const location = new URL(req.url || "/", "http://" + local);
             if (location.origin !== "http://" + local) return fail(400);
-            const isPage = ["/", page, "/implementation_progress.html"].includes(location.pathname);
+            const isPage = ["/", page, "/implementation_progress.html", "/comparison"].includes(location.pathname);
             let html: string;
             try {
                 html = readHtml(isPage);
@@ -106,12 +109,15 @@ function createProgressServer(readHtml: (refresh: boolean) => string = () => fs.
 }
 
 function serveProgress(readHtml: (refresh: boolean) => string) {
+    const port = Number(process.env.NEPL_PROGRESS_PORT ?? "4173");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("NEPL_PROGRESS_PORT は 1〜65535 の整数を指定する。");
+    const endpoint = address + ":" + port;
     const server = createProgressServer(readHtml);
     server.on("error", (error: NodeJS.ErrnoException) => {
-        console.error(error.code === "EADDRINUSE" ? "127.0.0.1 のポート 4173 は使用中である。" : error.message);
+        console.error(error.code === "EADDRINUSE" ? endpoint + " は使用中である。" : error.message);
         process.exitCode = 1;
     });
-    server.listen(4173, address, () => console.log("http://127.0.0.1:4173/"));
+    server.listen(port, address, () => console.log("http://" + endpoint + "/"));
 }
 
 module.exports = { livePage, serveProgress, createProgressServer };

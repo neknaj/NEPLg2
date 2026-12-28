@@ -1,0 +1,85 @@
+#entry main
+#target core
+#no_prelude
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i64" as w
+#import "core/math/convert/width" as *
+
+// 各要素から 1 を引き、順列の先頭から 4 ビットずつ格納する。
+// order は下位から、mirror は上位から同じ順列を保持する。
+fn fannkuch %fn i32 i32 \n:
+    let zero extend_s 0
+    let one extend_s 1
+    let four extend_s 4
+    let top extend_s 60
+    let digit extend_s 15
+    let ones extend_s -1
+    let limit extend_s n
+    let mut order zero
+    let mut mirror zero
+    let mut i zero
+    while w::lt i limit:
+        do:
+            let offset w::mul four i
+            set order w::or order w::shl i offset
+            set mirror w::or mirror w::shl i w::sub top offset
+            set i w::add i one
+
+    let mut checksum 0
+    let mut maximum 0
+    let mut sign 1
+    let mut rotations zero
+    let mut level zero
+    while w::lt level limit:
+        do:
+            let mut forward order
+            let mut backward mirror
+            let mut flips 0
+            let mut first w::and forward digit
+            // 先頭の値に 1 を加えた個数だけ、逆順の側から取り出す。
+            while w::ne first zero:
+                do:
+                    let offset w::mul four first
+                    let width w::add offset four
+                    let gap w::sub top offset
+                    let tail w::and forward w::shl ones width
+                    let rest w::and backward w::shr_u ones width
+                    let next w::or tail w::shr_u backward gap
+                    set backward w::or rest w::shl forward gap
+                    set forward next
+                    set first w::and forward digit
+                    set flips add flips 1
+            set checksum add checksum mul sign flips
+            set sign sub 0 sign
+            if gt flips maximum:
+                then: set maximum flips
+                else: unit
+
+            // 先頭の 2 要素から左回転を始める。一周したら対象を 1 要素広げる。
+            set level one
+            let mut carry true
+            while and carry w::lt level limit:
+                do:
+                    let shift w::mul four level
+                    let gap w::sub top shift
+                    let head w::and order digit
+                    let low w::and order w::shr_u ones gap
+                    let high w::and mirror w::shl ones gap
+                    let rotated w::or w::shr_u low four w::shl head shift
+                    let reflected w::or w::shl high four w::shl head gap
+                    set order w::or w::xor order low rotated
+                    set mirror w::or w::xor mirror high reflected
+                    let count w::and w::shr_u rotations shift digit
+                    if w::lt count level:
+                        then:
+                            set rotations w::add rotations w::shl one shift
+                            set carry false
+                        else:
+                            set rotations w::xor rotations w::shl count shift
+                            set level w::add level one
+    add mul checksum 128 maximum
+
+fn main %fn void i32 \void:
+    fannkuch 7

@@ -1,6 +1,6 @@
 const { test }: typeof import("node:test") = require("node:test");
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
-const { reportFor, refresh, renderHtml, performanceTables } = require("./implementation_progress.cts");
+const { reportFor, refresh, renderHtml, performanceTables, previousReport } = require("./implementation_progress.cts");
 
 const source = `基準日 2026-12-24
 <!-- progress:start -->
@@ -173,6 +173,37 @@ test("登録のみの行を除き、未コミット、直近の判定・実装�
     assert.equal(data.items[2].updated, records.B01.entries[0].at);
 });
 
+test("未コミットの更新日時に過去のコミットを流用せず、内容が同じ行は日時を維持する", () => {
+    const records = {
+        A01: { entries: [{ kind: "判定", at: "2026-12-24T11:00:00+09:00" }], pending: true },
+        A02: { entries: [], pending: true },
+        B01: { entries: [] }, B02: { entries: [] },
+    };
+    const snapshot = (text: string, previous: string, second: number, data = records) => {
+        const saved = new Date(Date.UTC(2026,11,28,0,0,second));
+        const html = renderHtml("<!-- REPORT -->", reportFor(text, issues), undefined, { records: data }, [],
+            previousReport(previous, saved));
+        return { rows: JSON.parse(html).items, page: '<script type="application/json" id="data">'+html+'</script>' };
+    };
+    const first = snapshot(source, "", 1);
+    assert.equal(first.rows[0].updated, "2026-12-28T09:00:01+09:00");
+    assert.ok(first.rows[0].observed);
+    const edit = source.replace("診断位置が未確認", "位置を照合中");
+    const second = snapshot(edit, first.page, 2);
+    assert.equal(second.rows[0].updated, first.rows[0].updated);
+    assert.equal(second.rows[1].updated, "2026-12-28T09:00:02+09:00");
+    assert.equal(second.rows[1].rank, 0);
+    assert.equal(second.rows[1].observed, false);
+    assert.deepEqual(snapshot(edit, second.page, 3).rows, second.rows);
+    const committed = snapshot(edit, second.page, 4, { ...records, A01: { ...records.A01, pending: false } });
+    assert.equal(committed.rows[0].updated, records.A01.entries[0].at);
+    assert.equal(committed.rows[0].editedAt, undefined);
+    assert.equal(committed.rows[1].updated, second.rows[1].updated);
+    const partial = snapshot(edit, '<script type="application/json" id="data">{</script>', 5);
+    assert.equal(partial.rows[1].observed, true);
+    assert.equal(partial.rows[1].updated, "2026-12-28T09:00:05+09:00");
+});
+
 test("未解決 Issue は台帳の更新日で比較し、同日の行は台帳順を保つ", () => {
     const rows = ["2026-09-23", "2026-11-01", "2026-11-01"].map((updated, i) =>
         ({ ...issues[2], id: String(i), updated }));
@@ -318,5 +349,17 @@ test("測定日と比較対象を表ごと、または行ごとに検査する",
         rows.replace("C → D", "C"), header.replace("00:35", "24:00")+body,
         header.replace("測定日", "生成日")+body, header+rows.slice(rows.indexOf("|"))]) {
         assert.throws(() => performanceTables(input, true), /測定日/);
+    }
+});
+
+test("比較の目的と適用範囲は分類ごとに必ず一組を保持する", () => {
+    const meta = "**分類**　コンパイル\n**目的**　解析時間を測る。\n**有効な比較**　同じ入力の新旧を比べる。\n";
+    const body = "**測定日**　2026-12-28\n**比較対象**　旧 → 新\n|入力|差|\n|---|---|\n|式|2 ms|";
+    const [table] = performanceTables("## 解析\n"+meta+body, true);
+    assert.equal(table.group, "コンパイル");
+    assert.equal(table.purpose, "解析時間を測る。");
+    assert.equal(table.scope, "同じ入力の新旧を比べる。");
+    for (const broken of [meta+meta, meta.replace("解析時間を測る。", ""), meta.split("**有効な比較**")[0]]) {
+        assert.throws(() => performanceTables("## 解析\n"+broken+body, true), /有効な比較/);
     }
 });

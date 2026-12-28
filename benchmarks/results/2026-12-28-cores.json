@@ -1,0 +1,2174 @@
+{
+  "unit": "ms",
+  "timeZone": "UTC",
+  "machine": "AMD Ryzen AI 7 350",
+  "host": "Windows x86_64",
+  "session": {
+    "start": "2026-12-28T13:12:30.868+00:00",
+    "rounds": 4,
+    "single": "0x400",
+    "multiple": "0x4444",
+    "physical": [
+      {
+        "mask": "0xc",
+        "class": 0
+      },
+      {
+        "mask": "0xc0",
+        "class": 0
+      },
+      {
+        "mask": "0xc00",
+        "class": 0
+      },
+      {
+        "mask": "0xc000",
+        "class": 0
+      }
+    ],
+    "end": "2026-12-28T13:14:10.958+00:00",
+    "results": {
+      "session-0x400": {
+        "compiler": "nepl-web-c33ca022df819d09_bg.wasm",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [3338.9082, 3441.6851, 3339.2244, 3577.6276, 3135.2811],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 1
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 67502080,
+            "counters": {
+              "resource_raw_init_summary_recomputations": 20,
+              "resource_initialized_bundled_functions": 27,
+              "resource_initialized_bundled_ops": 173,
+              "loader_entry_edit_stores": 1,
+              "typecheck_body_stores": 1,
+              "typecheck_body_checked_functions": 262,
+              "resource_owner_return_summary_recomputations": 29,
+              "wasm_code_builds": 1,
+              "wasm_code_emitted_functions": 51
+            },
+            "stages": {
+              "web_loader_load": [174.28, 185.519, 195.135, 202.308, 171.763],
+              "web_dependency_public_surface_hash": [7.007, 6.511, 5.559, 8.191, 7.789],
+              "web_neplobj_direct_call_lookup": [0.016, 0.014, 0.012, 0.015, 0.017],
+              "target_precheck": [1.102, 0.891, 0.922, 1.468, 1.199],
+              "typecheck_body_sources": [0.008, 0.007, 0.007, 0.007, 0.009],
+              "typecheck_body_lookup": [212.008, 0.397, 213.189, 161.453, 0.394],
+              "typecheck_body_capture": [4.366, 4.594, 4.703, 4.365, 4.261],
+              "typecheck_body_store": [1.008, 5.725, 5.664, 5.702, 4.835],
+              "resource_typecheck": [823.186, 1055.061, 1101.966, 1099.004, 993.464],
+              "resource_monomorphize": [7.075, 8.589, 6.523, 5.83, 8.186],
+              "resource_reachable_prune": [2.437, 2.016, 2.121, 1.897, 2.597],
+              "resource_static_shadow_check": [0.006, 0.013, 0.005, 0.004, 0.006],
+              "resource_static_lowering": [205.87, 51.004, 11.317, 49.987, 65.543],
+              "resource_static_lowering_coverage": [1.788, 1.948, 1.69, 1.844, 2.746],
+              "resource_generation_lookup": [0.004, 0.004, 0.004, 0.004, 0.005],
+              "resource_summary_cache_context": [1.062, 0.897, 0.975, 0.992, 1.329],
+              "resource_initialized_bundled_lookup": [4.766, 51.676, 110.668, 52.94, 59.294],
+              "resource_initialized_dependency_graph": [0.702, 1.164, 0.717, 0.732, 1.093],
+              "resource_initialized_raw_alias_summaries": [75.194, 42.622, 46.768, 58.01, 46.181],
+              "resource_initialized_i32_scalar_summaries": [19.083, 86.627, 63.985, 65.345, 62.014],
+              "resource_initialized_raw_init_summaries": [546.37, 455.11, 448.779, 484.932, 411.362],
+              "resource_initialized_collection_slot_summaries": [0.132, 0.147, 0.23, 0.204, 0.129],
+              "resource_initialized_function_checks": [260.046, 289.23, 334.007, 298.388, 243.795],
+              "resource_static_initialized_moves": [902.033, 875.328, 894.892, 908.024, 766.206],
+              "resource_static_drop_elaboration_plan": [1.202, 0.391, 0.404, 0.617, 0.412],
+              "resource_static_borrow_lifetimes": [243.317, 50.927, 75.176, 163.242, 90.185],
+              "resource_static_effect_boundaries": [23.899, 240.18, 23.575, 380.812, 156.829],
+              "resource_static_owner_obligations": [548.478, 539.063, 581.595, 328.224, 519.11],
+              "resource_generation_store": [19.702, 8.96, 6.451, 7.423, 6.904],
+              "resource_static_check": [1953.056, 1822.164, 1707.456, 1895.169, 1669.588],
+              "resource_drop_bridge": [0.004, 0.005, 0.004, 0.005, 0.004],
+              "insert_resource_drops": [0.005, 0.008, 0.004, 0.005, 0.004],
+              "codegen_monomorphize": [34.601, 16.412, 34.357, 34.474, 33.021],
+              "codegen_precheck": [4.483, 38.66, 4.156, 20.772, 15.269],
+              "wasm_codegen": [147.309, 114.565, 118.695, 107.91, 86.197],
+              "wasm_validate": [132.084, 153.24, 121.992, 153.154, 102.706],
+              "wat_comments": [0.006, 0.004, 0.004, 0.004, 0.004],
+              "web_core_compile_attempt": [3126.644, 3229.726, 3115.57, 3343.6, 2934.887],
+              "web_neplproof_export": [0.082, 0.05, 0.047, 0.048, 0.048],
+              "web_neplobj_direct_call_store": [0.005, 0.003, 0.003, 0.003, 0.003]
+            }
+          },
+          "edit": {
+            "ms": [516.8243, 567.3119, 547.2556, 529.6546, 559.0774],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 69926912,
+            "counters": {
+              "loader_entry_edit_hits": 1,
+              "typecheck_body_hits": 1,
+              "typecheck_body_checked_functions": 1,
+              "typecheck_body_reused_functions": 261,
+              "wasm_code_builds": 1,
+              "wasm_code_reused_functions": 51,
+              "wasm_code_reused_bytes": 3471
+            },
+            "stages": {
+              "web_loader_load": [1.534, 0.855, 1.092, 0.879, 1.055],
+              "web_dependency_public_surface_hash": [0.097, 0.069, 0.068, 0.07, 0.086],
+              "web_nepl_meta_pre_typecheck_probe": [50.86, 12.853, 19.472, 13.156, 17.222],
+              "web_neplobj_direct_call_lookup": [0.004, 0.006, 0.003, 0.004, 0.004],
+              "target_precheck": [0.215, 1.417, 0.2, 0.194, 0.205],
+              "typecheck_body_sources": [0.42, 0.582, 0.367, 0.374, 0.346],
+              "typecheck_body_lookup": [7.908, 11.682, 7.103, 9.02, 11.084],
+              "typecheck_body_restore": [7.734, 11.988, 7.672, 6.672, 7.875],
+              "resource_typecheck": [107.553, 146.651, 97.882, 115.189, 138.766],
+              "resource_monomorphize": [27.394, 41.693, 58.132, 21.109, 21.741],
+              "resource_reachable_prune": [0.271, 0.247, 0.227, 0.238, 0.268],
+              "resource_static_shadow_check": [0.014, 0.015, 0.016, 0.015, 0.016],
+              "resource_static_lowering": [20.557, 21.614, 29.891, 23.783, 22.06],
+              "resource_static_lowering_coverage": [12.381, 11.919, 19.358, 12.785, 11.409],
+              "resource_generation_lookup": [11.231, 13.212, 16.642, 12.649, 11.564],
+              "resource_generation_replay": [0.039, 0.039, 0.049, 0.042, 0.037],
+              "resource_static_check": [233.435, 246.742, 224.172, 234.379, 280.041],
+              "resource_drop_bridge": [0.004, 0.004, 0.005, 0.006, 0.004],
+              "insert_resource_drops": [0.005, 0.004, 0.005, 0.006, 0.004],
+              "codegen_monomorphize": [0.499, 0.443, 0.53, 0.583, 0.425],
+              "codegen_precheck": [42.753, 18.579, 20.602, 41.672, 29.121],
+              "wasm_codegen": [5.769, 39.75, 38.575, 29.766, 37.934],
+              "wasm_validate": [0.205, 0.178, 0.187, 0.234, 0.172],
+              "wat_comments": [0.003, 0.003, 0.122, 0.004, 0.003],
+              "web_core_compile_attempt": [463.042, 552.549, 525.296, 514.354, 534.747],
+              "web_neplproof_export": [0.017, 0.016, 0.017, 0.02, 0.015],
+              "web_neplobj_direct_call_store": [0.004, 0.003, 0.003, 0.004, 0.003]
+            }
+          },
+          "repeat": {
+            "ms": [0.2592, 0.2179, 0.5201, 0.3029, 0.2047],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 69926912,
+            "counters": {}
+          }
+        },
+        "stdlib": "fnv1a64:ddf2d57c33337cec",
+        "setup_ms": [119.6415, 128.2523, 151.8452, 132.3959, 132.6085]
+      },
+      "cli-0x400": {
+        "compiler": "nepl-cli.exe",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [270.0675, 266.5807, 221.5351, 232.687, 293.5141],
+            "bytes": 4061
+          },
+          "edit": {
+            "ms": [238.8156, 252.1882, 291.4788, 234.5955, 221.4139],
+            "bytes": 4061
+          },
+          "repeat": {
+            "ms": [220.1375, 373.6983, 234.9876, 261.6676, 210.701],
+            "bytes": 4061
+          }
+        }
+      },
+      "base-session-0x400": {
+        "compiler": "nepl-web-b1bbf4866a5a9dd2_bg.wasm",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [3643.4551, 3453.2044, 3265.1589, 3296.2506, 2832.2688],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 1
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 67436544,
+            "counters": {
+              "resource_raw_init_summary_recomputations": 20,
+              "resource_initialized_bundled_functions": 27,
+              "resource_initialized_bundled_ops": 173,
+              "loader_entry_edit_stores": 1,
+              "typecheck_body_stores": 1,
+              "typecheck_body_checked_functions": 260,
+              "resource_owner_return_summary_recomputations": 28,
+              "wasm_code_builds": 1,
+              "wasm_code_emitted_functions": 50
+            },
+            "stages": {
+              "web_loader_load": [209.671, 190.668, 179.05, 169.627, 158.715],
+              "web_dependency_public_surface_hash": [9.354, 5.921, 6.08, 5.757, 5.469],
+              "web_neplobj_direct_call_lookup": [0.024, 0.011, 0.012, 0.013, 0.022],
+              "target_precheck": [1.39, 0.854, 0.971, 1.385, 3.493],
+              "typecheck_body_sources": [0.01, 0.007, 0.007, 0.007, 0.007],
+              "typecheck_body_lookup": [174.269, 189.164, 211.452, 182.664, 0.389],
+              "typecheck_body_capture": [6.656, 9.743, 3.839, 6.496, 4.935],
+              "typecheck_body_store": [5.406, 24.443, 6.675, 4.72, 0.887],
+              "resource_typecheck": [1323.881, 1252.35, 999.019, 1017.255, 863.418],
+              "resource_monomorphize": [6.543, 5.814, 6.588, 6.925, 5.071],
+              "resource_reachable_prune": [2.203, 1.82, 1.839, 3.265, 2.129],
+              "resource_static_shadow_check": [0.006, 0.005, 0.005, 0.008, 0.006],
+              "resource_static_lowering": [59.945, 58.381, 65.526, 57.082, 9.904],
+              "resource_static_lowering_coverage": [1.621, 1.451, 1.986, 1.453, 1.376],
+              "resource_generation_lookup": [0.148, 0.133, 0.181, 0.133, 0.133],
+              "resource_summary_cache_context": [1.088, 1.262, 1.406, 1.019, 1.056],
+              "resource_initialized_bundled_lookup": [48.442, 38.57, 47.503, 40.787, 24.845],
+              "resource_initialized_dependency_graph": [0.74, 0.881, 1.425, 0.954, 0.654],
+              "resource_initialized_raw_alias_summaries": [38.158, 34.831, 44.123, 38.309, 29.928],
+              "resource_initialized_i32_scalar_summaries": [37.69, 42.961, 43.573, 35.05, 240.13],
+              "resource_initialized_raw_init_summaries": [403.247, 381.699, 395.929, 367.239, 347.771],
+              "resource_initialized_collection_slot_summaries": [0.095, 0.098, 0.105, 0.094, 0.355],
+              "resource_initialized_function_checks": [106.933, 110.466, 117.74, 101.627, 104.264],
+              "resource_static_initialized_moves": [651.309, 606.654, 631.215, 543.867, 760.327],
+              "resource_static_drop_elaboration_plan": [0.495, 0.567, 33.044, 0.524, 0.787],
+              "resource_static_borrow_lifetimes": [219.995, 226.104, 7.223, 283.874, 238.821],
+              "resource_static_effect_boundaries": [387.264, 432.495, 26.591, 338.489, 383.092],
+              "resource_static_owner_obligations": [358.207, 271.668, 896.032, 374.023, 249.43],
+              "resource_generation_store": [7.735, 8.206, 7.364, 10.657, 7.264],
+              "resource_static_check": [1737.492, 1646.361, 1719.111, 1653.069, 1677.859],
+              "resource_drop_bridge": [0.005, 0.004, 0.004, 0.007, 0.004],
+              "insert_resource_drops": [0.005, 0.004, 0.004, 0.008, 0.005],
+              "codegen_monomorphize": [34.377, 32.761, 28.536, 15.407, 28.769],
+              "codegen_precheck": [5.553, 19.854, 28.712, 34.166, 22.874],
+              "wasm_codegen": [98.613, 110.148, 98.817, 116.616, 8.747],
+              "wasm_validate": [143.249, 135.094, 152.207, 184.787, 4.091],
+              "wat_comments": [0.004, 0.006, 0.005, 0.004, 0.005],
+              "web_core_compile_attempt": [3403.935, 3228.508, 3058.58, 3100.609, 2644.179],
+              "web_neplproof_export": [0.051, 0.137, 0.057, 0.047, 0.042],
+              "web_neplobj_direct_call_store": [0.003, 0.005, 0.004, 0.003, 0.003]
+            }
+          },
+          "edit": {
+            "ms": [596.9454, 742.1701, 564.9505, 503.0834, 151.175],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 69861376,
+            "counters": {
+              "loader_entry_edit_hits": 1,
+              "typecheck_body_hits": 1,
+              "typecheck_body_checked_functions": 1,
+              "typecheck_body_reused_functions": 259,
+              "wasm_code_builds": 1,
+              "wasm_code_reused_functions": 50,
+              "wasm_code_reused_bytes": 3329
+            },
+            "stages": {
+              "web_loader_load": [0.97, 1.888, 1.077, 0.893, 5.53],
+              "web_dependency_public_surface_hash": [0.069, 0.13, 0.083, 0.064, 0.113],
+              "web_nepl_meta_pre_typecheck_probe": [13.98, 64.648, 53.596, 21.836, 0.756],
+              "web_neplobj_direct_call_lookup": [0.004, 0.008, 0.005, 0.004, 0.005],
+              "target_precheck": [0.197, 0.357, 0.23, 0.436, 0.248],
+              "typecheck_body_sources": [0.334, 0.57, 0.415, 0.37, 29.045],
+              "typecheck_body_lookup": [13.958, 84.351, 16.946, 11.635, 1.428],
+              "typecheck_body_restore": [13.83, 15.891, 9.324, 17.024, 1.052],
+              "resource_typecheck": [195.925, 291.959, 173.972, 127.494, 127.755],
+              "resource_monomorphize": [25.327, 30.427, 48.18, 66.06, 0.78],
+              "resource_reachable_prune": [0.253, 0.469, 0.22, 0.256, 0.218],
+              "resource_static_shadow_check": [0.004, 0.008, 0.003, 0.004, 0.003],
+              "resource_static_lowering": [243.274, 181.953, 192.007, 197.721, 4.337],
+              "resource_static_lowering_coverage": [14.675, 0.409, 13.285, 12.151, 0.261],
+              "resource_generation_lookup": [12.226, 1.741, 15.334, 10.717, 1.047],
+              "resource_generation_replay": [2.819, 0.646, 3.339, 2.851, 0.263],
+              "resource_static_check": [288.175, 186.771, 231.297, 234.981, 7.086],
+              "resource_drop_bridge": [0.004, 0.006, 0.004, 0.004, 0.006],
+              "insert_resource_drops": [0.004, 0.006, 0.004, 0.004, 0.008],
+              "codegen_monomorphize": [0.45, 0.609, 0.433, 0.447, 2.295],
+              "codegen_precheck": [22.894, 0.653, 23.754, 20.445, 0.737],
+              "wasm_codegen": [4.414, 1.522, 4.417, 4.515, 2.096],
+              "wasm_validate": [0.171, 88.375, 0.166, 0.168, 0.287],
+              "wat_comments": [0.003, 0.005, 0.003, 0.003, 0.005],
+              "web_core_compile_attempt": [580.831, 645.559, 508.482, 479.213, 143.724],
+              "web_neplproof_export": [0.016, 0.021, 0.016, 0.016, 0.021],
+              "web_neplobj_direct_call_store": [0.003, 0.004, 0.013, 0.003, 0.003]
+            }
+          },
+          "repeat": {
+            "ms": [0.2284, 0.2449, 0.3541, 0.2511, 0.2438],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 69861376,
+            "counters": {}
+          }
+        },
+        "stdlib": "fnv1a64:1da0f8f6d9c8efcb",
+        "setup_ms": [144.3992, 196.5953, 121.7428, 116.4349, 118.0669]
+      },
+      "base-cli-0x400": {
+        "compiler": "nepl-cli.exe",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [484.0884, 410.1152, 354.1964, 315.7593, 375.515],
+            "bytes": 3907
+          },
+          "edit": {
+            "ms": [337.6627, 359.3124, 336.0496, 389.476, 379.11],
+            "bytes": 3907
+          },
+          "repeat": {
+            "ms": [315.4388, 351.8582, 366.7684, 348.522, 307.2945],
+            "bytes": 3907
+          }
+        }
+      },
+      "session-0x4444": {
+        "compiler": "nepl-web-c33ca022df819d09_bg.wasm",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [2287.4627, 1988.9426, 1526.4024, 1883.0535, 1881.74],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 1
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 67502080,
+            "counters": {
+              "resource_raw_init_summary_recomputations": 20,
+              "resource_initialized_bundled_functions": 27,
+              "resource_initialized_bundled_ops": 173,
+              "loader_entry_edit_stores": 1,
+              "typecheck_body_stores": 1,
+              "typecheck_body_checked_functions": 262,
+              "resource_owner_return_summary_recomputations": 29,
+              "wasm_code_builds": 1,
+              "wasm_code_emitted_functions": 51
+            },
+            "stages": {
+              "web_loader_load": [167.732, 191.769, 156.274, 132.446, 158.851],
+              "web_dependency_public_surface_hash": [5.557, 7.723, 11.182, 6.903, 6.814],
+              "web_neplobj_direct_call_lookup": [0.012, 0.097, 0.014, 0.013, 0.09],
+              "target_precheck": [0.697, 3.914, 0.906, 0.992, 1.316],
+              "typecheck_body_sources": [0.007, 0.008, 0.008, 0.007, 0.009],
+              "typecheck_body_lookup": [0.052, 0.158, 0.047, 102.23, 15.014],
+              "typecheck_body_capture": [6.59, 7.079, 4.008, 16.125, 5.522],
+              "typecheck_body_store": [0.98, 3.63, 1.149, 40.55, 1.011],
+              "resource_typecheck": [555.554, 361.673, 426.505, 393.24, 393.701],
+              "resource_monomorphize": [7.666, 112.26, 5.598, 5.927, 6.202],
+              "resource_reachable_prune": [2.31, 2.143, 2.105, 2.121, 85.716],
+              "resource_static_shadow_check": [0.005, 0.005, 0.005, 0.005, 0.017],
+              "resource_static_lowering": [56.993, 8.875, 93.463, 50.862, 13.78],
+              "resource_static_lowering_coverage": [2.353, 1.986, 3.812, 2.43, 1.652],
+              "resource_generation_lookup": [0.005, 0.005, 0.004, 0.004, 0.003],
+              "resource_summary_cache_context": [9.87, 1.001, 1.117, 1.118, 1.347],
+              "resource_initialized_bundled_lookup": [28.369, 4.889, 59.504, 5.75, 7.989],
+              "resource_initialized_dependency_graph": [4.767, 0.643, 0.842, 106.28, 1.142],
+              "resource_initialized_raw_alias_summaries": [97.536, 69.856, 86.581, 29.182, 112.348],
+              "resource_initialized_i32_scalar_summaries": [23.506, 82.591, 121.606, 126.984, 83.405],
+              "resource_initialized_raw_init_summaries": [626.11, 538.306, 166.675, 346.604, 396.232],
+              "resource_initialized_collection_slot_summaries": [0.228, 0.207, 0.244, 0.175, 0.206],
+              "resource_initialized_function_checks": [93.165, 33.023, 43.965, 153.397, 42.516],
+              "resource_static_initialized_moves": [846.001, 724.941, 420.354, 762.985, 636.284],
+              "resource_static_drop_elaboration_plan": [0.638, 0.457, 0.566, 0.553, 0.502],
+              "resource_static_borrow_lifetimes": [12.538, 10.496, 41.178, 11.271, 10.182],
+              "resource_static_effect_boundaries": [191.118, 69.283, 40.497, 100.069, 93.702],
+              "resource_static_owner_obligations": [261.609, 372.52, 177.086, 280.605, 222.686],
+              "resource_generation_store": [3.337, 2.931, 1.851, 1.9, 2.188],
+              "resource_static_check": [1414.487, 1198.257, 840.318, 1218.423, 991.575],
+              "resource_drop_bridge": [0.008, 0.004, 0.005, 0.005, 0.005],
+              "insert_resource_drops": [0.007, 0.005, 0.005, 0.005, 0.006],
+              "codegen_monomorphize": [0.969, 0.632, 0.617, 0.577, 0.678],
+              "codegen_precheck": [2.146, 1.314, 1.268, 5.978, 1.407],
+              "wasm_codegen": [13.548, 11.105, 13.106, 16.662, 48.621],
+              "wasm_validate": [14.542, 13.747, 33.848, 14.339, 12.221],
+              "wat_comments": [0.007, 0.006, 0.007, 0.006, 0.005],
+              "web_core_compile_attempt": [2076.723, 1756.832, 1344.678, 1677.994, 1696.113],
+              "web_neplproof_export": [0.053, 0.048, 0.306, 0.06, 0.042],
+              "web_neplobj_direct_call_store": [0.005, 0.004, 0.005, 0.004, 0.003]
+            }
+          },
+          "edit": {
+            "ms": [104.3229, 26.9432, 78.3868, 24.8803, 127.3814],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 69926912,
+            "counters": {
+              "loader_entry_edit_hits": 1,
+              "typecheck_body_hits": 1,
+              "typecheck_body_checked_functions": 1,
+              "typecheck_body_reused_functions": 261,
+              "wasm_code_builds": 1,
+              "wasm_code_reused_functions": 51,
+              "wasm_code_reused_bytes": 3471
+            },
+            "stages": {
+              "web_loader_load": [1.09, 1.043, 1.323, 0.903, 0.87],
+              "web_dependency_public_surface_hash": [0.088, 0.082, 0.094, 0.071, 0.065],
+              "web_nepl_meta_pre_typecheck_probe": [0.764, 0.704, 0.867, 0.646, 0.954],
+              "web_neplobj_direct_call_lookup": [0.005, 0.004, 0.006, 0.006, 0.007],
+              "target_precheck": [0.246, 0.23, 0.269, 0.228, 0.206],
+              "typecheck_body_sources": [0.454, 0.401, 0.666, 0.339, 0.371],
+              "typecheck_body_lookup": [1.68, 1.436, 1.798, 1.32, 1.125],
+              "typecheck_body_restore": [1.504, 1.253, 1.44, 0.974, 1.178],
+              "resource_typecheck": [11.852, 10.813, 21.574, 9.425, 8.806],
+              "resource_monomorphize": [1.447, 0.897, 1.086, 0.811, 103.588],
+              "resource_reachable_prune": [0.288, 0.261, 0.355, 0.239, 0.229],
+              "resource_static_shadow_check": [0.009, 0.007, 0.01, 0.008, 0.011],
+              "resource_static_lowering": [3.888, 3.233, 13.713, 2.74, 3.272],
+              "resource_static_lowering_coverage": [16.062, 0.307, 0.489, 0.279, 0.282],
+              "resource_generation_lookup": [2.034, 1.169, 1.805, 1.123, 1.618],
+              "resource_generation_replay": [0.053, 0.043, 0.059, 0.043, 0.043],
+              "resource_static_check": [74.492, 6.057, 18.532, 5.86, 6.597],
+              "resource_drop_bridge": [0.008, 0.004, 0.006, 0.004, 0.004],
+              "insert_resource_drops": [0.096, 0.048, 0.073, 0.123, 0.114],
+              "codegen_monomorphize": [0.631, 0.482, 0.681, 0.443, 0.438],
+              "codegen_precheck": [0.675, 0.576, 0.87, 0.541, 0.514],
+              "wasm_codegen": [1.459, 1.198, 1.769, 1.107, 1.32],
+              "wasm_validate": [0.327, 0.268, 0.407, 0.255, 0.246],
+              "wat_comments": [0.005, 0.004, 0.005, 0.006, 0.005],
+              "web_core_compile_attempt": [101.105, 23.916, 69.037, 21.713, 124.284],
+              "web_neplproof_export": [0.018, 0.016, 0.034, 0.018, 0.018],
+              "web_neplobj_direct_call_store": [0.005, 0.006, 0.005, 0.004, 0.004]
+            }
+          },
+          "repeat": {
+            "ms": [0.2439, 0.2017, 0.3667, 0.2217, 0.1479],
+            "bytes": 4061,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13088919,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 168347,
+            "retained_items": 371,
+            "retained_functions": 261,
+            "compiler_linear_memory_bytes": 69926912,
+            "counters": {}
+          }
+        },
+        "stdlib": "fnv1a64:ddf2d57c33337cec",
+        "setup_ms": [138.4018, 130.626, 124.2192, 116.4767, 109.7451]
+      },
+      "cli-0x4444": {
+        "compiler": "nepl-cli.exe",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [235.1991, 262.7222, 334.6089, 221.2682, 239.5955],
+            "bytes": 4061
+          },
+          "edit": {
+            "ms": [268.7052, 227.7791, 358.6704, 261.6053, 231.5919],
+            "bytes": 4061
+          },
+          "repeat": {
+            "ms": [220.2602, 213.3757, 215.495, 241.1053, 256.6704],
+            "bytes": 4061
+          }
+        }
+      },
+      "base-session-0x4444": {
+        "compiler": "nepl-web-b1bbf4866a5a9dd2_bg.wasm",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [1807.7129, 1966.5347, 1682.5905, 1762.3207, 1742.729],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 1
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 67436544,
+            "counters": {
+              "resource_raw_init_summary_recomputations": 20,
+              "resource_initialized_bundled_functions": 27,
+              "resource_initialized_bundled_ops": 173,
+              "loader_entry_edit_stores": 1,
+              "typecheck_body_stores": 1,
+              "typecheck_body_checked_functions": 260,
+              "resource_owner_return_summary_recomputations": 28,
+              "wasm_code_builds": 1,
+              "wasm_code_emitted_functions": 50
+            },
+            "stages": {
+              "web_loader_load": [149.346, 106.43, 66.248, 80.689, 71.338],
+              "web_dependency_public_surface_hash": [12.993, 7.421, 6.384, 26.681, 14.686],
+              "web_neplobj_direct_call_lookup": [0.014, 0.015, 0.016, 0.014, 0.014],
+              "target_precheck": [0.796, 0.95, 1.27, 0.892, 1.284],
+              "typecheck_body_sources": [0.008, 0.008, 0.008, 0.007, 0.009],
+              "typecheck_body_lookup": [0.325, 0.053, 0.05, 0.143, 0.049],
+              "typecheck_body_capture": [4.345, 4.965, 4.173, 5.135, 4.052],
+              "typecheck_body_store": [1.193, 0.926, 1.369, 1.113, 18.216],
+              "resource_typecheck": [424.389, 418.415, 531.047, 640.116, 350.913],
+              "resource_monomorphize": [6.817, 5.39, 7.151, 5.502, 6.88],
+              "resource_reachable_prune": [120.41, 1.937, 2.243, 1.902, 68.224],
+              "resource_static_shadow_check": [0.009, 0.006, 0.006, 0.005, 0.01],
+              "resource_static_lowering": [9.759, 8.748, 50.679, 51.643, 36.855],
+              "resource_static_lowering_coverage": [1.373, 1.774, 2.439, 2.287, 2.221],
+              "resource_generation_lookup": [0.134, 0.146, 0.187, 0.214, 0.168],
+              "resource_summary_cache_context": [1.028, 1.093, 1.434, 1.221, 1.63],
+              "resource_initialized_bundled_lookup": [5.865, 94.075, 14.102, 5.405, 7.814],
+              "resource_initialized_dependency_graph": [0.757, 1.695, 0.849, 0.73, 0.731],
+              "resource_initialized_raw_alias_summaries": [254.403, 73.704, 89.898, 148.683, 83.3],
+              "resource_initialized_i32_scalar_summaries": [35.79, 69.357, 21.933, 60.941, 190.723],
+              "resource_initialized_raw_init_summaries": [217.079, 287.915, 243.157, 96.419, 216.879],
+              "resource_initialized_collection_slot_summaries": [0.131, 0.126, 39.502, 0.11, 0.424],
+              "resource_initialized_function_checks": [99.211, 36.392, 63.779, 25.69, 25.974],
+              "resource_static_initialized_moves": [608.037, 469.719, 459.705, 333.158, 518.727],
+              "resource_static_drop_elaboration_plan": [0.487, 0.414, 0.372, 0.432, 0.503],
+              "resource_static_borrow_lifetimes": [9.884, 8.267, 7.927, 51.176, 21.244],
+              "resource_static_effect_boundaries": [121.24, 63.569, 126.787, 153.839, 103.171],
+              "resource_static_owner_obligations": [245.268, 463.107, 225.797, 169.246, 258.591],
+              "resource_generation_store": [1.682, 1.557, 10.117, 2.249, 16.229],
+              "resource_static_check": [1005.824, 1113.315, 900.633, 772.013, 968.364],
+              "resource_drop_bridge": [0.005, 0.004, 0.009, 0.006, 0.007],
+              "insert_resource_drops": [0.007, 0.004, 0.01, 0.007, 0.007],
+              "codegen_monomorphize": [0.807, 0.492, 0.83, 0.765, 0.967],
+              "codegen_precheck": [2.227, 4.046, 3.834, 2.464, 4.737],
+              "wasm_codegen": [9.19, 11.627, 34.942, 51.817, 23.334],
+              "wasm_validate": [6.021, 6.673, 7.368, 90.517, 145.892],
+              "wat_comments": [0.004, 0.008, 0.01, 0.008, 0.009],
+              "web_core_compile_attempt": [1630.197, 1779.418, 1593.064, 1638.727, 1643.344],
+              "web_neplproof_export": [0.043, 0.086, 0.063, 0.05, 0.052],
+              "web_neplobj_direct_call_store": [0.005, 0.005, 0.005, 0.004, 0.004]
+            }
+          },
+          "edit": {
+            "ms": [42.6045, 45.9441, 115.2681, 83.5064, 198.761],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 69861376,
+            "counters": {
+              "loader_entry_edit_hits": 1,
+              "typecheck_body_hits": 1,
+              "typecheck_body_checked_functions": 1,
+              "typecheck_body_reused_functions": 259,
+              "wasm_code_builds": 1,
+              "wasm_code_reused_functions": 50,
+              "wasm_code_reused_bytes": 3329
+            },
+            "stages": {
+              "web_loader_load": [1.039, 1.699, 2.416, 1.007, 1.226],
+              "web_dependency_public_surface_hash": [0.092, 0.094, 0.269, 0.077, 0.08],
+              "web_nepl_meta_pre_typecheck_probe": [0.681, 1.224, 1.77, 0.621, 0.724],
+              "web_neplobj_direct_call_lookup": [0.004, 0.007, 0.009, 0.004, 0.004],
+              "target_precheck": [0.226, 0.305, 0.376, 0.217, 0.234],
+              "typecheck_body_sources": [0.384, 0.523, 1.25, 0.38, 0.463],
+              "typecheck_body_lookup": [17.435, 2.185, 3.585, 9.537, 153.704],
+              "typecheck_body_restore": [2.115, 1.909, 1.574, 1.481, 1.744],
+              "resource_typecheck": [27.578, 15.781, 94.522, 18.723, 181.906],
+              "resource_monomorphize": [0.761, 1.216, 0.987, 1.033, 0.954],
+              "resource_reachable_prune": [0.225, 0.355, 0.278, 0.267, 0.275],
+              "resource_static_shadow_check": [0.004, 0.008, 0.005, 0.004, 0.004],
+              "resource_static_lowering": [3.085, 5.125, 3.525, 2.922, 3.333],
+              "resource_static_lowering_coverage": [0.273, 0.534, 0.315, 0.278, 0.385],
+              "resource_generation_lookup": [1.094, 1.685, 1.433, 1.174, 1.339],
+              "resource_generation_replay": [0.367, 5.617, 0.392, 0.281, 0.498],
+              "resource_static_check": [6.1, 14.706, 7.245, 5.855, 6.602],
+              "resource_drop_bridge": [0.004, 0.007, 0.005, 0.004, 0.005],
+              "insert_resource_drops": [0.059, 0.305, 0.066, 0.05, 0.157],
+              "codegen_monomorphize": [0.458, 1.581, 0.559, 0.452, 0.559],
+              "codegen_precheck": [0.556, 1.192, 0.53, 0.433, 0.515],
+              "wasm_codegen": [1.17, 1.829, 1.499, 49.956, 1.248],
+              "wasm_validate": [0.277, 0.401, 0.375, 1.023, 0.31],
+              "wat_comments": [0.004, 0.008, 0.007, 0.008, 0.007],
+              "web_core_compile_attempt": [39.612, 41.12, 109.485, 80.699, 195.351],
+              "web_neplproof_export": [0.018, 0.024, 0.023, 0.024, 0.021],
+              "web_neplobj_direct_call_store": [0.004, 0.005, 0.005, 0.004, 0.004]
+            }
+          },
+          "repeat": {
+            "ms": [0.2411, 0.4239, 0.3003, 0.2398, 0.5638],
+            "bytes": 3907,
+            "analysis": {
+              "enabled": true,
+              "bytes": 13060728,
+              "outlines": 52,
+              "modules": 52,
+              "parsed": 2
+            },
+            "bundled_check_bytes": 164659,
+            "retained_items": 369,
+            "retained_functions": 259,
+            "compiler_linear_memory_bytes": 69861376,
+            "counters": {}
+          }
+        },
+        "stdlib": "fnv1a64:1da0f8f6d9c8efcb",
+        "setup_ms": [112.0988, 123.41, 79.4671, 85.3018, 88.4186]
+      },
+      "base-cli-0x4444": {
+        "compiler": "nepl-cli.exe",
+        "rounds": [-1, 0, 1, 2, 3],
+        "phases": {
+          "first": {
+            "ms": [413.4727, 327.6951, 356.6989, 332.5146, 344.6284],
+            "bytes": 3907
+          },
+          "edit": {
+            "ms": [352.6239, 368.8718, 318.8671, 345.6777, 350.317],
+            "bytes": 3907
+          },
+          "repeat": {
+            "ms": [367.7408, 325.4679, 316.3361, 375.605, 338.7892],
+            "bytes": 3907
+          }
+        }
+      }
+    }
+  },
+  "batch": {
+    "start": "2026-12-28T13:14:26.146+00:00",
+    "rounds": 4,
+    "single": "0x400",
+    "multiple": "0x4444",
+    "physical": [
+      {
+        "mask": "0xc",
+        "class": 0
+      },
+      {
+        "mask": "0xc0",
+        "class": 0
+      },
+      {
+        "mask": "0xc00",
+        "class": 0
+      },
+      {
+        "mask": "0xc000",
+        "class": 0
+      }
+    ],
+    "versions": {
+      "node": "24.14.1",
+      "v8": "13.6.233.17-node.44",
+      "clang": "clang version 21.1.0",
+      "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+      "python": "Python 3.13.12",
+      "wasmtime": "wasmtime 44.0.1 (f302ebd6b 2026-04-30)"
+    },
+    "inputs": [
+      "hello",
+      "fib",
+      "f7",
+      "f10"
+    ],
+    "end": "2026-12-28T13:15:35.410+00:00",
+    "samples": [
+      {
+        "name": "nepl",
+        "mode": "one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 215.6133
+      },
+      {
+        "name": "nepl",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 264.7141
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 1030.1175
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 901.7362
+      },
+      {
+        "name": "c",
+        "mode": "one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 231.2799
+      },
+      {
+        "name": "c",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 238.4868
+      },
+      {
+        "name": "c",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 776.6121
+      },
+      {
+        "name": "c",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 511.4361
+      },
+      {
+        "name": "rust",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 262.1076
+      },
+      {
+        "name": "rust",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 1214.4458
+      },
+      {
+        "name": "rust",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 820.3076
+      },
+      {
+        "name": "rust",
+        "mode": "one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 263.6384
+      },
+      {
+        "name": "js",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 402.6242
+      },
+      {
+        "name": "js",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 372.3795
+      },
+      {
+        "name": "js",
+        "mode": "one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 92.4274
+      },
+      {
+        "name": "js",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 85.4951
+      },
+      {
+        "name": "py",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 335.5443
+      },
+      {
+        "name": "py",
+        "mode": "one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 135.5647
+      },
+      {
+        "name": "py",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": -1,
+        "ms": 158.9335
+      },
+      {
+        "name": "py",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": -1,
+        "ms": 504.7141
+      },
+      {
+        "name": "nepl",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 219.4832
+      },
+      {
+        "name": "nepl",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 233.0044
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 1021.2579
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 800.6116
+      },
+      {
+        "name": "c",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 187.8776
+      },
+      {
+        "name": "c",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 792.2642
+      },
+      {
+        "name": "c",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 597.6091
+      },
+      {
+        "name": "c",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 168.2588
+      },
+      {
+        "name": "rust",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 1202.0572
+      },
+      {
+        "name": "rust",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 797.387
+      },
+      {
+        "name": "rust",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 248.9662
+      },
+      {
+        "name": "rust",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 279.1064
+      },
+      {
+        "name": "js",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 353.7434
+      },
+      {
+        "name": "js",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 101.3297
+      },
+      {
+        "name": "js",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 105.7851
+      },
+      {
+        "name": "js",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 402.3594
+      },
+      {
+        "name": "py",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 187.1492
+      },
+      {
+        "name": "py",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 119.5455
+      },
+      {
+        "name": "py",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 0,
+        "ms": 536.5894
+      },
+      {
+        "name": "py",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 0,
+        "ms": 316.3741
+      },
+      {
+        "name": "c",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 170.4278
+      },
+      {
+        "name": "c",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 768.8935
+      },
+      {
+        "name": "c",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 460.1486
+      },
+      {
+        "name": "c",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 170.5737
+      },
+      {
+        "name": "rust",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 1300.6984
+      },
+      {
+        "name": "rust",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 911.7264
+      },
+      {
+        "name": "rust",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 255.5752
+      },
+      {
+        "name": "rust",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 276.3551
+      },
+      {
+        "name": "js",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 369.3396
+      },
+      {
+        "name": "js",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 98.9891
+      },
+      {
+        "name": "js",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 93.7206
+      },
+      {
+        "name": "js",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 375.4972
+      },
+      {
+        "name": "py",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 127.905
+      },
+      {
+        "name": "py",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 119.7582
+      },
+      {
+        "name": "py",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 575.1902
+      },
+      {
+        "name": "py",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 360.4977
+      },
+      {
+        "name": "nepl",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 248.0481
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 990.0234
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 1,
+        "ms": 866.2721
+      },
+      {
+        "name": "nepl",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 1,
+        "ms": 253.5001
+      },
+      {
+        "name": "rust",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 1199.0948
+      },
+      {
+        "name": "rust",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 931.3478
+      },
+      {
+        "name": "rust",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 241.193
+      },
+      {
+        "name": "rust",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 260.5679
+      },
+      {
+        "name": "js",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 326.7126
+      },
+      {
+        "name": "js",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 94.1166
+      },
+      {
+        "name": "js",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 88.9493
+      },
+      {
+        "name": "js",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 396.9805
+      },
+      {
+        "name": "py",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 121.8389
+      },
+      {
+        "name": "py",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 130.5153
+      },
+      {
+        "name": "py",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 534.2321
+      },
+      {
+        "name": "py",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 428.9459
+      },
+      {
+        "name": "nepl",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 242.8634
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 1070.4231
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 715.1042
+      },
+      {
+        "name": "nepl",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 227.2828
+      },
+      {
+        "name": "c",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 784.2286
+      },
+      {
+        "name": "c",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 478.597
+      },
+      {
+        "name": "c",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 2,
+        "ms": 162.6054
+      },
+      {
+        "name": "c",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 2,
+        "ms": 170.7024
+      },
+      {
+        "name": "js",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 344.1708
+      },
+      {
+        "name": "js",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 101.3253
+      },
+      {
+        "name": "js",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 108.1448
+      },
+      {
+        "name": "js",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 441.807
+      },
+      {
+        "name": "py",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 154.938
+      },
+      {
+        "name": "py",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 135.2175
+      },
+      {
+        "name": "py",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 528.6001
+      },
+      {
+        "name": "py",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 470.5457
+      },
+      {
+        "name": "nepl",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 213.3247
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 1046.2798
+      },
+      {
+        "name": "nepl",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 710.5521
+      },
+      {
+        "name": "nepl",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 229.2535
+      },
+      {
+        "name": "c",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 818.092
+      },
+      {
+        "name": "c",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 646.6561
+      },
+      {
+        "name": "c",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 201.9515
+      },
+      {
+        "name": "c",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 200.9397
+      },
+      {
+        "name": "rust",
+        "mode": "batch-four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 848.9571
+      },
+      {
+        "name": "rust",
+        "mode": "one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 270.1512
+      },
+      {
+        "name": "rust",
+        "mode": "four",
+        "mask": "0x4444",
+        "round": 3,
+        "ms": 278.6048
+      },
+      {
+        "name": "rust",
+        "mode": "batch-one",
+        "mask": "0x400",
+        "round": 3,
+        "ms": 1209.8484
+      }
+    ],
+    "verified": true,
+    "order": "legacy-rotating-index"
+  },
+  "stages": {
+    "start": "2026-12-28T13:14:20.096Z",
+    "end": "2026-12-28T13:14:24.759Z",
+    "rows": [
+      {
+        "round": 0,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.422,
+          "exact_check_path_probe": 0,
+          "loader_load": 114.478,
+          "target_precheck": 0,
+          "resource_typecheck": 39,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 30,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 57,
+          "resource_initialized_moves": 95,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 12,
+          "resource_owner_summaries": 19,
+          "resource_owner_function_checks": 10,
+          "resource_owner_obligations": 30,
+          "resource_static_check": 143,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 308.719
+        }
+      },
+      {
+        "round": 0,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.38,
+          "exact_check_path_probe": 0,
+          "loader_load": 26.204,
+          "target_precheck": 0,
+          "target_gates": 0.069,
+          "import_resolution": 0.309,
+          "imported_types": 0.084,
+          "externs_and_surfaces": 0.069,
+          "type_declarations": 0.468,
+          "impl_collection": 0.273,
+          "function_boundaries": 0.008,
+          "function_signatures": 1.143,
+          "body_cache": 0.011,
+          "function_bodies": 24.563,
+          "impl_bodies": 0.93,
+          "memory_and_entry": 0.098,
+          "public_signatures": 0.699,
+          "public_surface": 1.435,
+          "result": 0.047,
+          "cleanup": 0.127,
+          "resource_typecheck": 30,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 5,
+          "resource_initialized_raw_init_summaries": 23,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 45,
+          "resource_initialized_moves": 76,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 12,
+          "resource_owner_summaries": 19,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 28,
+          "resource_static_check": 122,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 1,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 190.093
+        }
+      },
+      {
+        "round": 1,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.354,
+          "exact_check_path_probe": 0,
+          "loader_load": 24.323,
+          "target_precheck": 0,
+          "target_gates": 0.044,
+          "import_resolution": 0.237,
+          "imported_types": 0.053,
+          "externs_and_surfaces": 0.045,
+          "type_declarations": 0.36,
+          "impl_collection": 0.213,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.222,
+          "body_cache": 0.006,
+          "function_bodies": 24.884,
+          "impl_bodies": 0.65,
+          "memory_and_entry": 0.071,
+          "public_signatures": 0.661,
+          "public_surface": 1.35,
+          "result": 0.03,
+          "cleanup": 0.122,
+          "resource_typecheck": 30,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 5,
+          "resource_initialized_raw_init_summaries": 21,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 46,
+          "resource_initialized_moves": 76,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 2,
+          "resource_effect_boundaries": 12,
+          "resource_owner_summaries": 17,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 27,
+          "resource_static_check": 122,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 187.241
+        }
+      },
+      {
+        "round": 1,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.671,
+          "exact_check_path_probe": 0,
+          "loader_load": 121.929,
+          "target_precheck": 0,
+          "resource_typecheck": 37,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 23,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 53,
+          "resource_initialized_moves": 85,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 19,
+          "resource_owner_function_checks": 10,
+          "resource_owner_obligations": 30,
+          "resource_static_check": 129,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 299.094
+        }
+      },
+      {
+        "round": 2,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.499,
+          "exact_check_path_probe": 0,
+          "loader_load": 127.057,
+          "target_precheck": 0,
+          "resource_typecheck": 36,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 3,
+          "resource_initialized_i32_scalar_summaries": 5,
+          "resource_initialized_raw_init_summaries": 62,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 66,
+          "resource_initialized_moves": 139,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 2,
+          "resource_effect_boundaries": 10,
+          "resource_owner_summaries": 18,
+          "resource_owner_function_checks": 8,
+          "resource_owner_obligations": 27,
+          "resource_static_check": 182,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 356.498
+        }
+      },
+      {
+        "round": 2,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.328,
+          "exact_check_path_probe": 0,
+          "loader_load": 24.183,
+          "target_precheck": 0,
+          "target_gates": 0.057,
+          "import_resolution": 0.254,
+          "imported_types": 0.05,
+          "externs_and_surfaces": 0.049,
+          "type_declarations": 0.365,
+          "impl_collection": 0.21,
+          "function_boundaries": 0.004,
+          "function_signatures": 1.139,
+          "body_cache": 0.006,
+          "function_bodies": 21.917,
+          "impl_bodies": 0.602,
+          "memory_and_entry": 0.049,
+          "public_signatures": 0.574,
+          "public_surface": 1.419,
+          "result": 0.028,
+          "cleanup": 0.083,
+          "resource_typecheck": 26,
+          "resource_monomorphize": 0,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 24,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 41,
+          "resource_initialized_moves": 72,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 2,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 15,
+          "resource_owner_function_checks": 11,
+          "resource_owner_obligations": 26,
+          "resource_static_check": 114,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 176.948
+        }
+      },
+      {
+        "round": 3,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.352,
+          "exact_check_path_probe": 0,
+          "loader_load": 23.588,
+          "target_precheck": 0,
+          "target_gates": 0.044,
+          "import_resolution": 0.243,
+          "imported_types": 0.05,
+          "externs_and_surfaces": 0.055,
+          "type_declarations": 0.37,
+          "impl_collection": 0.213,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.171,
+          "body_cache": 0.006,
+          "function_bodies": 21.945,
+          "impl_bodies": 0.657,
+          "memory_and_entry": 0.053,
+          "public_signatures": 0.673,
+          "public_surface": 1.179,
+          "result": 0.026,
+          "cleanup": 0.081,
+          "resource_typecheck": 26,
+          "resource_monomorphize": 0,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 1,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 23,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 39,
+          "resource_initialized_moves": 70,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 8,
+          "resource_owner_summaries": 13,
+          "resource_owner_function_checks": 8,
+          "resource_owner_obligations": 21,
+          "resource_static_check": 104,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 172.161
+        }
+      },
+      {
+        "round": 3,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.409,
+          "exact_check_path_probe": 0,
+          "loader_load": 99.021,
+          "target_precheck": 0,
+          "resource_typecheck": 35,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 22,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 57,
+          "resource_initialized_moves": 88,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 2,
+          "resource_effect_boundaries": 11,
+          "resource_owner_summaries": 21,
+          "resource_owner_function_checks": 12,
+          "resource_owner_obligations": 34,
+          "resource_static_check": 140,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 286.912
+        }
+      },
+      {
+        "round": 4,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.452,
+          "exact_check_path_probe": 0,
+          "loader_load": 120.536,
+          "target_precheck": 0,
+          "resource_typecheck": 41,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 23,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 43,
+          "resource_initialized_moves": 74,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 18,
+          "resource_owner_function_checks": 8,
+          "resource_owner_obligations": 28,
+          "resource_static_check": 117,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 1,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 290.37
+        }
+      },
+      {
+        "round": 4,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.358,
+          "exact_check_path_probe": 0,
+          "loader_load": 22.648,
+          "target_precheck": 0,
+          "target_gates": 0.047,
+          "import_resolution": 0.468,
+          "imported_types": 0.056,
+          "externs_and_surfaces": 0.057,
+          "type_declarations": 0.422,
+          "impl_collection": 0.221,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.134,
+          "body_cache": 0.006,
+          "function_bodies": 23.079,
+          "impl_bodies": 0.646,
+          "memory_and_entry": 0.056,
+          "public_signatures": 0.619,
+          "public_surface": 1.246,
+          "result": 0.028,
+          "cleanup": 0.091,
+          "resource_typecheck": 28,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 1,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 21,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 40,
+          "resource_initialized_moves": 69,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 14,
+          "resource_owner_summaries": 15,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 25,
+          "resource_static_check": 114,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 175.212
+        }
+      },
+      {
+        "round": 5,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.379,
+          "exact_check_path_probe": 0,
+          "loader_load": 26.809,
+          "target_precheck": 0,
+          "target_gates": 0.046,
+          "import_resolution": 0.268,
+          "imported_types": 0.056,
+          "externs_and_surfaces": 0.055,
+          "type_declarations": 0.449,
+          "impl_collection": 0.229,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.11,
+          "body_cache": 0.006,
+          "function_bodies": 23.732,
+          "impl_bodies": 1.086,
+          "memory_and_entry": 0.074,
+          "public_signatures": 0.61,
+          "public_surface": 1.292,
+          "result": 0.03,
+          "cleanup": 0.117,
+          "resource_typecheck": 29,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 1,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 20,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 34,
+          "resource_initialized_moves": 61,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 8,
+          "resource_owner_summaries": 13,
+          "resource_owner_function_checks": 8,
+          "resource_owner_obligations": 22,
+          "resource_static_check": 96,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 1,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 163.906
+        }
+      },
+      {
+        "round": 5,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.405,
+          "exact_check_path_probe": 0,
+          "loader_load": 116.794,
+          "target_precheck": 0,
+          "resource_typecheck": 40,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 7,
+          "resource_initialized_raw_init_summaries": 26,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 75,
+          "resource_initialized_moves": 112,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 2,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 22,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 32,
+          "resource_static_check": 160,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 328.129
+        }
+      },
+      {
+        "round": 6,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.717,
+          "exact_check_path_probe": 0,
+          "loader_load": 111.537,
+          "target_precheck": 0,
+          "resource_typecheck": 32,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 7,
+          "resource_initialized_raw_init_summaries": 22,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 42,
+          "resource_initialized_moves": 76,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 8,
+          "resource_owner_summaries": 19,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 29,
+          "resource_static_check": 118,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 272.724
+        }
+      },
+      {
+        "round": 6,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.385,
+          "exact_check_path_probe": 0,
+          "loader_load": 26.119,
+          "target_precheck": 0,
+          "target_gates": 0.045,
+          "import_resolution": 0.265,
+          "imported_types": 0.054,
+          "externs_and_surfaces": 0.053,
+          "type_declarations": 0.38,
+          "impl_collection": 0.227,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.109,
+          "body_cache": 0.007,
+          "function_bodies": 24.965,
+          "impl_bodies": 0.686,
+          "memory_and_entry": 0.058,
+          "public_signatures": 0.737,
+          "public_surface": 1.297,
+          "result": 0.029,
+          "cleanup": 0.112,
+          "resource_typecheck": 30,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 1,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 21,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 39,
+          "resource_initialized_moves": 68,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 14,
+          "resource_owner_function_checks": 10,
+          "resource_owner_obligations": 25,
+          "resource_static_check": 107,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 174.162
+        }
+      },
+      {
+        "round": 7,
+        "v": "after116",
+        "ms": {
+          "stdlib_root": 0.408,
+          "exact_check_path_probe": 0,
+          "loader_load": 25.493,
+          "target_precheck": 0,
+          "target_gates": 0.045,
+          "import_resolution": 0.261,
+          "imported_types": 0.053,
+          "externs_and_surfaces": 0.051,
+          "type_declarations": 0.39,
+          "impl_collection": 0.224,
+          "function_boundaries": 0.005,
+          "function_signatures": 1.029,
+          "body_cache": 0.006,
+          "function_bodies": 24.761,
+          "impl_bodies": 0.7,
+          "memory_and_entry": 0.082,
+          "public_signatures": 0.679,
+          "public_surface": 1.39,
+          "result": 0.031,
+          "cleanup": 0.12,
+          "resource_typecheck": 29,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 23,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 42,
+          "resource_initialized_moves": 74,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 9,
+          "resource_owner_summaries": 16,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 26,
+          "resource_static_check": 115,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 1,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 184.231
+        }
+      },
+      {
+        "round": 7,
+        "v": "base",
+        "ms": {
+          "stdlib_root": 0.572,
+          "exact_check_path_probe": 0,
+          "loader_load": 126.474,
+          "target_precheck": 0,
+          "resource_typecheck": 36,
+          "resource_monomorphize": 1,
+          "resource_reachable_prune": 0,
+          "resource_shadow_check": 0,
+          "resource_lowering": 1,
+          "resource_lowering_coverage": 0,
+          "resource_initialized_raw_alias_summaries": 2,
+          "resource_initialized_i32_scalar_summaries": 4,
+          "resource_initialized_raw_init_summaries": 24,
+          "resource_collection_slot_relevance": 0,
+          "resource_initialized_collection_slot_summaries": 0,
+          "resource_initialized_function_checks": 46,
+          "resource_initialized_moves": 78,
+          "resource_drop_elaboration_plan": 0,
+          "resource_borrow_lifetimes": 1,
+          "resource_effect_boundaries": 12,
+          "resource_owner_summaries": 22,
+          "resource_owner_function_checks": 9,
+          "resource_owner_obligations": 32,
+          "resource_static_check": 127,
+          "resource_drop_bridge": 0,
+          "insert_resource_drops": 0,
+          "codegen_monomorphize": 0,
+          "codegen_precheck": 0,
+          "wasm_codegen": 0,
+          "wasm_validate": 0,
+          "wat_comments": 0,
+          "execute_inner": 302.628
+        }
+      }
+    ]
+  },
+  "cliSha256": {
+    "base": "949fe040c4031b3e0dfa19af7c1e16a5dd344a5fee289cb6aeabb6c78f105269",
+    "after116": "bc7b3aa5094b904610cd79698021569efeb101e049832c822a697f463634f878"
+  }
+}

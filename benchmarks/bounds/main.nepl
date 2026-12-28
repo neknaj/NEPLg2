@@ -1,0 +1,52 @@
+#entry run
+#target core
+#indent 4
+#no_prelude
+#import "core/math/i32/arith" as { add, mul }
+#import "core/math/i32/compare" as { eq, lt, gt }
+#import "core/math/bool" as { and, or }
+#import "core/traits/copy/primitive" as *
+#import "core/result" as *
+#import "core/option" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+
+// 走査と外部添字の取得で同一の検査を使う。全要素が正なので、失敗値と区別できる。
+fn element %fn &Vec i32 fn i32 i32 \values\index:
+    match v::get values index:
+        Option::Some x: x
+        Option::None: -1
+
+fn sum %fn &Vec i32 i32 \values:
+    let mut total 0
+    let mut i 0
+    while lt i v::len values:
+        do:
+            set total add total element values i
+            set i add i 1
+    total
+
+// 容量を論理長より 1 大きくし、未初期化の先頭位置も検査する。
+pub fn run %impure fn i32 impure fn i32 impure fn i32 i32 \mode\length\index:
+    if or or lt mode 0 gt mode 1 or lt length 0 gt length 4096:
+        then: -2
+        else:
+            match %Result Vec i32 StdErrorKind v::with_capacity add length 1:
+                Result::Err _: -3
+                Result::Ok empty:
+                    let mut values empty
+                    let mut i 0
+                    let mut ready true
+                    while and ready lt i length:
+                        do:
+                            set values match v::push values add mul i 17 3:
+                                Result::Ok next: next
+                                Result::Err error:
+                                    set ready false
+                                    v::into_owner error
+                            set i add i 1
+                    let result if ready:
+                        then: if eq mode 0 sum &values element &values index
+                        else: -3
+                    v::free values
+                    result

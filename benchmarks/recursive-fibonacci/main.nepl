@@ -1,0 +1,14 @@
+//: # 二分再帰によるフィボナッチ数の計算
+//: 同じ部分問題を繰り返し計算し、分岐、再帰呼び出し、整数加算を測定する。
+#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/traits/copy/primitive" as *
+
+fn fib %fn i32 i32 \n:
+    if lt n 2 n add fib sub n 1 fib sub n 2
+
+fn main %fn void i32 \void:
+    fib 35

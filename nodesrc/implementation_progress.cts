@@ -4,7 +4,7 @@ const path: typeof import("node:path") = require("node:path");
 const { parseArgs }: typeof import("node:util") = require("node:util");
 const { buildIndex, checkIssues } = require("./issues.js");
 const { linkedDocuments } = require("./implementation_links.cts");
-const { progressHistory, revisions } = require("./implementation_history.cts");
+const { progressHistory, revisions, timestamp } = require("./implementation_history.cts");
 const root = path.resolve(__dirname, "..");
 const documentPath = path.join(root, "doc/neplg2/implementation_progress.md");
 const start = "<!-- progress:start -->";
@@ -190,6 +190,12 @@ function performanceTables(markdown: string, requireComparison = false) {
         const details = lines.slice(0, start);
         const field = (key: string) => details.filter(line => line.startsWith("**"+key+"**"))
             .map(line => line.slice(key.length + 4).trim());
+        const meta = [field("分類"), field("目的"), field("有効な比較")];
+        const hasMeta = meta.some(group => group.length);
+        if (hasMeta && meta.some(group => group.length !== 1 || !group[0])) {
+            throw Error("分類、目的、有効な比較をそれぞれ一つ記載する。 " + title);
+        }
+        const context = hasMeta ? { group: meta[0][0], purpose: meta[1][0], scope: meta[2][0] } : {};
         const dates = field("測定日");
         const versions = field("比較対象");
         if (columns.includes("測定日") || columns.includes("比較対象")) {
@@ -197,25 +203,71 @@ function performanceTables(markdown: string, requireComparison = false) {
                 throw Error("測定日と比較対象は表の末尾に一組で記載する。 " + title);
             }
             const perRow = values.map(row => comparison(row.at(-2)!, row.at(-1)!, title));
-            tables.push({ title, columns: columns.slice(0, -2), values: values.map(row => row.slice(0, -2)), note, perRow });
+            tables.push({ title, ...context, columns: columns.slice(0, -2), values: values.map(row => row.slice(0, -2)), note, perRow });
         } else if (dates.length === 1 && versions.length === 1) {
-            tables.push({ title, columns, values, note, common: comparison(dates[0], versions[0], title) });
+            tables.push({ title, ...context, columns, values, note, common: comparison(dates[0], versions[0], title) });
         } else if (requireComparison || dates.length || versions.length) {
             throw Error("測定日と比較対象を表の前に一組で記載する。 " + title);
         } else {
-            tables.push({ title, columns, values, note });
+            tables.push({ title, ...context, columns, values, note });
         }
     }
     return tables;
 }
 
 const comparisonDocument = "doc/neplg2/performance_comparison.md";
-function readComparisons() {
-    const source = fs.readFileSync(path.join(root, comparisonDocument), "utf8");
-    return performanceTables(source, true);
+function readComparisons(source = fs.readFileSync(path.join(root, comparisonDocument), "utf8")) {
+    const tables = performanceTables(source, true);
+    for (const table of tables) {
+        if (!table.purpose || !table.scope || !table.group) {
+            throw Error("分類、目的、有効な比較が必要である。 " + table.title);
+        }
+    }
+    return tables;
 }
 
-function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items), benchmarks = readComparisons()) {
+// 前回の出力があれば ID と内容で照合する。HTML の再生成や別の項目の更新で時刻を進めない。
+type LocalItem = Item & { pending?: boolean; editedAt?: string; observed?: boolean };
+type LocalSnapshot = { rows: Map<string, LocalItem>; saved: string };
+
+function previousReport(html: string, saved: Date): LocalSnapshot {
+    const data = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)?.[1];
+    const rows = new Map<string, LocalItem>();
+    if (data) {
+        try {
+            const items = JSON.parse(data)?.items;
+            if (Array.isArray(items)) {
+                for (const item of items) if (typeof item?.id === "string") rows.set(item.id, item);
+            }
+        } catch {
+            // 書き込みが中断された HTML は引き継がない。
+        }
+    }
+    return { rows, saved: timestamp(saved) };
+}
+
+function localUpdate(item: Item, snapshot: LocalSnapshot) {
+    const previous = snapshot.rows.get(item.id);
+    if (previous?.pending && previous.state === item.state && previous.goal === item.goal &&
+        previous.evidence === item.evidence && previous.work === item.work &&
+        previous.area === item.area && previous.plan === item.plan) {
+        const at = previous.editedAt;
+        if (typeof at === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+09:00$/.test(at) &&
+            Number.isFinite(Date.parse(at)) && at <= snapshot.saved) {
+            return { editedAt: at, observed: !!previous.observed };
+        }
+        return { editedAt: snapshot.saved, observed: true };
+    }
+    return { editedAt: snapshot.saved, observed: !snapshot.rows.size };
+}
+
+function snapshotFor(target?: string) {
+    const html = target && fs.existsSync(target) ? fs.readFileSync(target, "utf8") : "";
+    return previousReport(html, fs.statSync(documentPath).mtime);
+}
+
+function renderHtml(template: string, report: Report, target?: string, history = progressHistory(report.items),
+    benchmarks = readComparisons(), snapshot = snapshotFor(target)) {
     const marker = "<!-- REPORT -->";
     if (template.split(marker).length !== 2) throw Error("HTML の挿入位置が不明である。");
     // 文書に HTML の終了タグや置換文字列が含まれる場合も、本文をデータとして扱う。
@@ -228,6 +280,10 @@ function renderHtml(template: string, report: Report, target?: string, history =
     const items = rankUpdates(report.items.map(item => {
         const files = target ? linkedDocuments(item.goal+"\n"+item.evidence, documentPath, target) : {};
         const record = history.records[item.id];
+        if (record.pending) {
+            const local = localUpdate(item, snapshot);
+            return { ...item, files, ...record, ...local, updated: local.editedAt };
+        }
         const updated = record.entries.find((entry: { kind: string }) => entry.kind !== "登録")?.at;
         return { ...item, files, ...record, updated };
     }));
@@ -238,6 +294,12 @@ function renderHtml(template: string, report: Report, target?: string, history =
     const benchmarkCommits = revisions(benchmarks.flatMap(table =>
         (table.perRow ?? (table.common ? [table.common] : [])).map(item => ({ evidence: item.versions }))));
     const comparisonLink = href(comparisonDocument);
+    for (const table of benchmarks) {
+        const conditions = table.perRow ?? (table.common ? [table.common] : []);
+        const text = [table.purpose, table.scope, table.note, ...conditions.map(c => c.versions)].join("\n");
+        const files = linkedDocuments(text, path.join(root, comparisonDocument), target);
+        Object.assign(table, { files });
+    }
     return template.replace(marker, () =>
         JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink }).replaceAll("<", "\\u003c"));
 }
@@ -264,7 +326,7 @@ function startProgressServer() {
         spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, windowsHide: true, encoding: "utf8" }).stdout ?? "",
     ], ([source, template, comparisons]: string[]) => {
         const report = checkedReport(source);
-        const html = renderHtml(template, report, target, progressHistory(report.items), performanceTables(comparisons, true));
+        const html = renderHtml(template, report, target, progressHistory(report.items), readComparisons(comparisons));
         fs.writeFileSync(target, html);
         return html;
     });
@@ -288,7 +350,9 @@ function main() {
     } else if (values.check) {
         if (updated !== source) throw Error("集計が古い。--write で更新する。");
         linkedDocuments(source, documentPath);
-        readComparisons();
+        const comparisons = fs.readFileSync(path.join(root, comparisonDocument), "utf8");
+        linkedDocuments(comparisons, path.join(root, comparisonDocument));
+        readComparisons(comparisons);
     } else if (values.json) {
         console.log(JSON.stringify(report, null, 2));
         return;
@@ -304,7 +368,7 @@ function main() {
     console.log(summary(report));
 }
 
-module.exports = { reportFor, refresh, renderHtml, performanceTables };
+module.exports = { reportFor, refresh, renderHtml, performanceTables, previousReport };
 if (require.main === module) {
     try {
         main();
