@@ -21,7 +21,7 @@ type Compilation = {
 
 type Job = { input: Analysis; result: Promise<PreparedRun | null> };
 
-// 準備中の計算を Run と共有する。同じファイルシステムの最後の要求だけを保持する。
+// 編集中の検査結果を Wasm のビルドと実行で共有する。ファイルシステムごとに最後の要求を保持する。
 const jobs = new WeakMap<object, Job>();
 
 export function trackPreparation(
@@ -31,7 +31,11 @@ export function trackPreparation(
 ) {
     if (!input.path || !input.vfsSnapshot) return;
     const result = analysis.then(message => message.prepared ?? null, () => null);
-    jobs.set(workspace, { input, result });
+    // Worker に送信した時点の入力を保持する。呼び出し側が同じオブジェクトを編集しても追従しない。
+    jobs.set(workspace, {
+        input: { ...input, compiler: { ...input.compiler }, vfsSnapshot: { ...input.vfsSnapshot } },
+        result,
+    });
 }
 
 function matches(input: Analysis, request: Compilation) {
@@ -41,11 +45,12 @@ function matches(input: Analysis, request: Compilation) {
         || input.compiler.moduleUrl !== request.compiler.moduleUrl
         || input.compiler.wasmUrl !== request.compiler.wasmUrl) return false;
 
-    // 編集対象は未保存の内容を前段で照合する。ほかの入力については、追加と削除も検出する。
+    // 編集対象の未保存の本文を含め、VFS の追加、変更、削除を検出する。列挙順は比較しない。
     const before = input.vfsSnapshot;
     const after = request.compileVfsData;
-    return Object.keys(before).every(path => path === input.path || before[path] === after[path])
-        && Object.keys(after).every(path => path === input.path || Object.hasOwn(before, path));
+    const paths = Object.keys(before);
+    return paths.length === Object.keys(after).length
+        && paths.every(path => Object.hasOwn(after, path) && before[path] === after[path]);
 }
 
 export function preparedRun(workspace: object, request: Compilation): Promise<PreparedRun | null> | null {

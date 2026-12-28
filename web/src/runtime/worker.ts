@@ -1,5 +1,6 @@
 import { WASI, WasiExit } from './wasi.js';
 import { VFS } from './vfs.js';
+import { executionFiles, type ExecutionFiles, type PrepareFiles } from './execution-worker.js';
 import { browserVfsGuest } from './browser-vfs/guest.js';
 import type { BrowserVfsConnection } from './browser-vfs/protocol.js';
 import type { CompilerAssetUrls } from './compiler-assets.js';
@@ -135,7 +136,7 @@ type RunWasmRequest = {
     bin: Uint8Array | WebAssembly.Module;
     args: string[];
     env: Record<string, string>;
-    vfsData: Record<string, string | Uint8Array>;
+    vfsData: ExecutionFiles;
     sab: SharedArrayBuffer | null;
     guiSab: SharedArrayBuffer | null;
 };
@@ -157,7 +158,9 @@ type ExecuteNeplg2Request = {
     sab: SharedArrayBuffer | null;
 };
 
-type IncomingMessage = RunWasmRequest | ExecuteNeplg2Request;
+type IncomingMessage = RunWasmRequest | ExecuteNeplg2Request | PrepareFiles;
+
+let preparedFiles: Record<string, string> | undefined;
 
 type CompilerMode = 'rust' | 'selfhost';
 
@@ -1455,9 +1458,15 @@ async function executeNeplg2(request: ExecuteNeplg2Request) {
 
 self.onmessage = async (event: MessageEvent<IncomingMessage>) => {
     const message = event.data;
+    if (message.type === 'prepare-files') {
+        preparedFiles = message.files;
+        return;
+    }
     try {
         if (message.type === 'run-wasm') {
-            await runWasmBinary(message.bin, message.args, message.env, message.vfsData, message.sab, message.guiSab, message.browserVfs);
+            const files = executionFiles(message.vfsData, preparedFiles);
+            preparedFiles = undefined;
+            await runWasmBinary(message.bin, message.args, message.env, files, message.sab, message.guiSab, message.browserVfs);
             postWorkerMessage({ type: 'exit', code: 0 });
             return;
         }

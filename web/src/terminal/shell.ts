@@ -1,6 +1,7 @@
 import type { PlaygroundTerminal } from './terminal.js';
 import { resolveCompilerAssets, type CompilerAssetUrls } from '../runtime/compiler-assets.js';
 import { VFS } from '../runtime/vfs.js';
+import { ExecutionWorkers } from '../runtime/execution-worker.js';
 import { preparedRun, type PreparedRun } from '../runtime/prepared-run.js';
 import { TerminalInput } from './stdin.js';
 import { GuiWebStdoutProtocolParser, type GuiWebStdoutProtocolEvent } from '../gui-preview/stdout-protocol.js';
@@ -151,6 +152,7 @@ export class Shell {
     vfs: VFS;
     env: Map<string, string>;
     history: string[];
+    private readonly executionWorkers: ExecutionWorkers;
     private activeWorker: Worker | null;
     private compilerWorker: Worker | null;
     private compilerWorkerAssetKey: string | null;
@@ -170,6 +172,8 @@ export class Shell {
     constructor(terminal: ShellOutput, vfs: VFS, options: ShellOptions = {}) {
         this.terminal = terminal;
         this.vfs = vfs || new VFS();
+        this.executionWorkers = ExecutionWorkers.attach(this.vfs);
+        this.executionWorkers.prepare(() => this.createWorker());
         this.editor = null;
         this.env = new Map([
             ['USER', 'nepl'],
@@ -344,7 +348,8 @@ export class Shell {
             entryPath: sourceInput.inputPath,
             source: sourceInput.source,
             compileVfsData: this.vfs.serializeForCompile(),
-            runtimeVfsData: this.vfs.serialize(),
+            // 実行時の VFS は出力ファイルを保存した時点で実行用 Worker にだけ渡す。
+            runtimeVfsData: {},
             emitValues,
             attachSource,
             runAfterBuild: false,
@@ -355,7 +360,7 @@ export class Shell {
 
         let prepared: PreparedRun | null = null;
         try {
-            const pending = wantsRun ? preparedRun(this.vfs, request) : null;
+            const pending = preparedRun(this.vfs, request);
             if (pending) {
                 const cancelled = new Promise<never>((_, reject) => {
                     this.cancelProcess = () => reject(new Interrupted());
@@ -658,9 +663,10 @@ export class Shell {
         this.guiStdoutProtocolParser.reset();
 
         return new Promise((resolve, reject) => {
+            const ready = request.type === 'run-wasm' ? this.executionWorkers.take(request.vfsData) : null;
             const worker = request.type === 'execute-neplg2' && options.keepWorkerAlive
                 ? this.compilerWorkerForSession(request.compiler)
-                : this.createWorker();
+                : ready?.worker ?? this.createWorker();
             this.activeWorker = worker;
 
             const shouldKeepWorker = options.keepWorkerAlive && worker === this.compilerWorker;
@@ -685,6 +691,9 @@ export class Shell {
                 worker.onerror = null;
                 if (forceTerminate || !shouldKeepWorker) {
                     worker.terminate();
+                }
+                if (request.type === 'run-wasm' && !this.disposed) {
+                    this.executionWorkers.prepare(() => this.createWorker());
                 }
             };
             this.cancelProcess = () => {
@@ -747,7 +756,7 @@ export class Shell {
             };
 
             try {
-                worker.postMessage(request);
+                worker.postMessage(ready ? { ...request, vfsData: ready.files } : request);
             } catch (error) {
                 finish(true);
                 reject(error);
@@ -1065,6 +1074,7 @@ export class Shell {
             this.compilerWorker = null;
             this.compilerWorkerAssetKey = null;
         }
+        this.executionWorkers.detach();
         unregisterGuiWebInputEventListener(this.guiInputListener);
     }
 

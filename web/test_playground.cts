@@ -95,7 +95,7 @@ async function checkCommandExit(page: Page) {
         const compiler = new api.CompilerSession();
         const answers: { type: string; code?: number; phase?: string }[] = [];
         try {
-            for (const value of ["0", "7", '#intrinsic "unreachable" <> ()']) {
+            for (const value of ["0", "7", '#intrinsic "unreachable"']) {
                 const source = "#entry main\n#target std\n#no_prelude\nfn main %fn void i32 \\void:\n    " + value + "\n";
                 const bin = compiler.compile_source_with_vfs_and_profile("/exit.nepl", source, {}, "release");
                 const worker = new Worker("./dist_ts/runtime/worker.js", { type: "module" });
@@ -119,52 +119,148 @@ async function checkCommandExit(page: Page) {
     assert.equal(results[2].phase, "runtime");
 }
 
-async function checkPreparedRun(page: Page) {
+async function checkPreparedRun(page: Page, t: import("node:test").TestContext) {
     await page.setViewportSize({ width: 1340, height: 900 });
-    const path = "/work/ready.nepl";
-    const text = (n: number) => `#entry main\n#target std\n#no_prelude\nfn main %fn void i32 \\void: ${n}\n`;
-    await page.evaluate(({ path, previous, source }) => {
+    const entry = (n: number) => String.raw`#entry main
+#target std
+#no_prelude
+#import "./ready_value" as *
+fn main %impure fn void i32 \void:
+    emit "entry ${n}\n" ${n}
+`;
+    const dependency = (changed: boolean) => String.raw`#no_prelude
+#import "core/result" as *
+#import "std/stdio/write/text" as *
+pub fn emit %impure fn str impure fn i32 i32 \text\status:
+    unwrap_ok write_stdout text
+    unwrap_ok write_stdout "dependency ${changed ? "B" : "A"}\n"
+    ${changed ? "29" : "status"}
+`;
+    const probe = await page.evaluateHandle(({ previous, source, changed, original, updated }) => {
+        const path = "/work/ready.nepl";
+        const imported = "/work/ready_value.nepl";
         const manager = window.panelManager;
         const { shell } = manager.getFocusedTerminalRuntime().terminal;
-        const events: string[] = [];
+        const vfs = shell.vfs as typeof shell.vfs & { readFile(path: string): unknown };
         const post = Worker.prototype.postMessage;
+        const cleanup = new AbortController();
+        const options = { capture: true, signal: cleanup.signal };
+        let ready: WebAssembly.Module | null | undefined;
+        const makeSample = (start: number, trigger: string) => ({
+            start, trigger, analyze: 0, compile: 0, generatedWasm: 0,
+            binaries: [] as string[], firstStdoutMs: null as number | null,
+            requestMs: null as number | null, retainedFiles: 0,
+            stdout: "", exit: null as number | null,
+        });
+        const runs: ReturnType<typeof makeSample>[] = [];
+        // click の標準ハンドラに先行して記録する。Playwright による操作前の待機時間は含まない。
+        const start = (trigger: string) => runs.push(makeSample(performance.now(), trigger));
+        const button = document.querySelector<HTMLButtonElement>("#run-button")!;
+        button.addEventListener("click", () => start("click"), options);
+
         Worker.prototype.postMessage = function(message: any, ...extra: any[]) {
-            if (message.type === "analyze" && message.text === source) {
+            const run = runs.at(-1);
+            if (message.type === "analyze" && message.path === path) {
+                if (run) run.analyze++;
                 const listener = ({ data }: MessageEvent) => {
                     if (data.requestId !== message.requestId) return;
-                    this.removeEventListener("message", listener);
-                    events.push(data.prepared?.module instanceof WebAssembly.Module ? "ready" : "failed");
+                    this.removeEventListener("message", listener, true);
+                    if (run && data.prepared?.wasm instanceof Uint8Array) run.generatedWasm++;
+                    if (!run && message.text === source && message.vfsSnapshot?.[imported] === original) {
+                        ready = data.prepared?.module instanceof WebAssembly.Module ? data.prepared.module : null;
+                    }
                 };
-                this.addEventListener("message", listener);
+                this.addEventListener("message", listener, options);
+            } else if (run && message.type === "execute-neplg2") {
+                run.compile++;
+                this.addEventListener("message", ({ data }) => {
+                    if (data.type === "compile_result" && data.outputs.wasm instanceof Uint8Array) run.generatedWasm++;
+                }, { ...options, once: true });
+            } else if (run && message.type === "run-wasm") {
+                run.requestMs = performance.now() - run.start;
+                run.retainedFiles = Object.values(message.vfsData).filter(value => value === null).length;
+                run.binaries.push(message.bin === ready ? "prepared" :
+                    message.bin instanceof Uint8Array ? "bytes" : "unexpected");
+                const decoder = new TextDecoder();
+                // fd_write は標準エラー出力にも stdout メッセージを使う。最初の非空の fd 1 だけを計時する。
+                this.addEventListener("message", ({ data }) => {
+                    const now = performance.now();
+                    if (data.type === "stdout" && data.fd === 1 && data.data.byteLength > 0) {
+                        run.firstStdoutMs ??= now - run.start;
+                        run.stdout += decoder.decode(data.data, { stream: true });
+                    } else if (data.type === "exit") {
+                        run.stdout += decoder.decode();
+                        run.exit = data.code;
+                    }
+                }, options);
             }
-            if (message.type === "execute-neplg2") events.push("compile");
-            if (message.type === "run-wasm") events.push(message.bin instanceof WebAssembly.Module ? "module" : "bytes");
             return Reflect.apply(post, this, [message, ...extra]);
         };
-        Reflect.set(window, "preparationEvents", events);
-        Reflect.set(window, "restoreWorkerPost", () => { Worker.prototype.postMessage = post; });
-        shell.vfs.writeFile(path, previous);
-        manager.openFileInFocusedEditor(path);
-        manager.getFirstEditorRuntime().editor.replaceDocument({ path, text: source, editable: true });
-    }, { path, previous: text(5), source: text(17) });
+        return {
+            edit() {
+                vfs.writeFile(imported, original);
+                vfs.writeFile(path, previous);
+                manager.openFileInFocusedEditor(path);
+                manager.getFirstEditorRuntime().editor.replaceDocument({ path, text: source, editable: true });
+            },
+            settled: () => ready !== undefined,
+            prepared: () => ready instanceof WebAssembly.Module && vfs.readFile(path) === previous,
+            finished: () => runs.length > 0 && runs.every(run => run.exit != null),
+            samples: () => runs,
+            repeat: async () => {
+                const run = (trigger: string) => {
+                    start(trigger);
+                    return shell.cmdNeplg2(["run", "-i", path]);
+                };
+                const again = await run("shell");
+                vfs.writeFile(imported, updated);
+                const dependencyOnly = await run("dependency");
+                vfs.writeFile(imported, original);
+                vfs.writeFile(path, changed);
+                const entryOnly = await run("entry");
+                return [again, dependencyOnly, entryOnly];
+            },
+            restore() {
+                cleanup.abort();
+                Worker.prototype.postMessage = post;
+            },
+        };
+    }, { previous: entry(5), source: entry(17), changed: entry(23), original: dependency(false), updated: dependency(true) });
     try {
-        await page.waitForFunction(() => Reflect.get(window, "preparationEvents").length > 0);
-        const events = () => page.evaluate(() => Reflect.get(window, "preparationEvents"));
-        assert.deepEqual(await events(), ["ready"]);
+        await probe.evaluate(p => p.edit());
+        await page.waitForFunction(p => p.settled(), probe);
+        assert.ok(await probe.evaluate(p => p.prepared()), "the editor must prepare the unsaved input");
         await page.locator("#run-button").click();
-        await page.locator(".terminal-content .xterm-rows").getByText("Program exited with code 17", { exact: false }).first().waitFor();
-        assert.deepEqual(await events(), ["ready", "module"]);
-        const results = await page.evaluate(async ({ path, changed }) => {
-            const { shell } = window.panelManager.getFocusedTerminalRuntime().terminal;
-            const again = await shell.cmdNeplg2(["run", "-i", path]);
-            shell.vfs.writeFile(path, changed);
-            const newResult = await shell.cmdNeplg2(["run", "-i", path]);
-            return [again, newResult];
-        }, { path, changed: text(23) });
-        assert.deepEqual(results, ["Program exited with code 17", "Program exited with code 23"]);
-        assert.deepEqual(await events(), ["ready", "module", "module", "compile", "bytes"]);
+        await page.waitForFunction(p => p.finished(), probe);
+        assert.match(await terminalText(page), /entry 17\ndependency A\nProgram exited with code 17/);
+        const results = await probe.evaluate(p => p.repeat());
+        assert.deepEqual(results, [17, 29, 23].map(n => `Program exited with code ${n}`));
+        // シェルが終了を通知した後に、同じイベントを記録するリスナーが実行される場合がある。
+        await page.waitForFunction(p => p.finished(), probe);
+        const runs = await probe.evaluate(p => p.samples());
+        assert.deepEqual(runs.map(r => r.trigger), ["click", "shell", "dependency", "entry"]);
+        assert.deepEqual(runs.map(r => r.exit), [17, 17, 29, 23]);
+        assert.deepEqual(runs.map(r => r.stdout), [
+            "entry 17\ndependency A\n", "entry 17\ndependency A\n",
+            "entry 17\ndependency B\n", "entry 23\ndependency A\n",
+        ]);
+        for (const run of runs) {
+            const fresh = run.trigger === "click" || run.trigger === "shell";
+            assert.deepEqual(run.binaries, [fresh ? "prepared" : "bytes"], run.trigger);
+            assert.ok(run.retainedFiles > 0, run.trigger);
+            assert.equal(run.analyze, 0, run.trigger);
+            assert.equal(run.compile, fresh ? 0 : 1, run.trigger);
+            assert.equal(run.generatedWasm, fresh ? 0 : 1, run.trigger);
+            assert.ok(run.firstStdoutMs !== null && Number.isFinite(run.firstStdoutMs) && run.firstStdoutMs >= 0);
+            t.diagnostic("J04 " + JSON.stringify({
+                trigger: run.trigger, firstStdoutMs: run.firstStdoutMs,
+                requestMs: run.requestMs, retainedFiles: run.retainedFiles,
+                analysisRequests: run.analyze, compileRequests: run.compile, generatedWasm: run.generatedWasm,
+            }));
+        }
     } finally {
-        await page.evaluate(() => Reflect.get(window, "restoreWorkerPost")());
+        await probe.evaluate(p => p.restore());
+        await probe.dispose();
     }
 }
 
@@ -406,7 +502,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("WASI stdin handles interactive lines, paste and EOF", () => checkRepl(page));
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
-    await t.test("Run reuses a prepared unsaved edit and rejects stale code", () => checkPreparedRun(page));
+    await t.test("Run reuses a prepared unsaved edit and rejects stale code", t => checkPreparedRun(page, t));
     await t.test("overload diagnostics include the failing argument, declaration and help", () => checkOverloadDiagnostic(page));
     assert.deepEqual(errors, []);
 });
