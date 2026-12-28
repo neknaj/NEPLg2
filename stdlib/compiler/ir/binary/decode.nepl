@@ -13,7 +13,7 @@
 #import "alloc/collections/vec" as { Vec }
 #import "alloc/io/bytebuf" as *
 #import "alloc/io/endian/little" as little
-#import "core/hash/fnv1a32" as fnv
+#import "./io" as { checksum }
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/option" as *
@@ -118,28 +118,6 @@ fn records %fn &ByteBuf fn Header fn i32 Result unit CacheError \data\info\limit
             if ne offset limit:
                 then: Result::Err CacheError::LengthMismatch
                 else: Result::Ok unit
-
-//: ヘッダと[全命令/ぜんめいれい]を 1 バイトずつ[走査/そうさ]し、[記録/きろく]された[検査値/けんさち]と[照合/しょうごう]する。
-fn checksum %fn &ByteBuf fn i32 Result unit CacheError \data\limit:
-    let mut hash fnv::finalize fnv::new
-    let mut i 0
-    let mut valid true
-    while and (lt i limit) valid:
-        do:
-            match io_bytebuf_byte_at data i:
-                Option::None: set valid false
-                Option::Some value:
-                    set hash fnv::step hash value
-                    set i add i 1
-    if not valid:
-        then: Result::Err CacheError::Truncated i
-        else:
-            match little::read data limit:
-                Option::None: Result::Err CacheError::Truncated limit
-                Option::Some expected:
-                    if eq hash expected:
-                        then: Result::Ok unit
-                        else: Result::Err CacheError::ChecksumMismatch
 
 //: [検査済/けんさず]みの[命令/めいれい]から 1 [個/こ]の[参照先/さんしょうさき]を[読/よ]む。[添字/そえじ]の[妥当性/だとうせい]は `verify` が[判定/はんてい]する。
 fn reference %fn &ByteBuf fn i32 IrValueId \data\offset:

@@ -1,0 +1,67 @@
+#indent 4
+
+//: # 共通 IR の括弧なし前置記法
+//:
+//: 一つの関数を 0 個以上の let と一つの return で表す。
+//: 二項演算と select は先頭語から引数の個数が決まる。let に続く番号は
+//: 値を評価して得た命令の添字であり、ref で共有できる。
+//: 先行する let は未使用でも評価する。select も全入力を評価する。
+//: 対象は直線的な関数である。条件分岐や関数呼び出しのある命令列は拒否する。
+
+pub #import "./prefix/types" as *
+pub #import "./prefix/binary/encode" as { encode }
+pub #import "./prefix/binary/decode" as { decode }
+#import "./prefix/text" as text
+#import "./prefix/order" as order
+#import "./prefix/assemble" as assemble
+#import "compiler/ir/model" as { IrSignature, IrSpan }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/collections/vec" as v
+#import "core/str" as string
+#import "core/math/bool" as *
+#import "core/result" as *
+
+//: 署名、ファイル番号、本文を受け取り、入力全体を検査する。
+//: 命令の位置はこの本文中の UTF-8 バイト位置になる。成功時は呼び出し元が関数を解放する。
+//:
+//: neplg2:test
+//: ret: 25
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/prefix" as p
+//:| #import "compiler/ir/model" as { IrSignature }
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/interpreter" as run
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let f unwrap_ok p::parse IrSignature 1 3 "return add mul arg 0 i32 3 i32 1"
+//:     let result run::evaluate &f 8
+//:     ir::free f
+//:     unwrap_ok result
+//: ```
+pub fn parse %impure fn IrSignature impure fn i32 impure fn str Result IrFunction PrefixIrError \signature\file\source:
+    if not ir::valid signature:
+        then: Result::Err PrefixIrError::InvalidArity signature.arity
+        else:
+            match text::read file source:
+                Result::Err error: Result::Err error
+                Result::Ok words:
+                    let end string::len source
+                    let result assemble::lower signature &words IrSpan file end end
+                    v::free words
+                    result
+
+//: 検証済み関数を借用し、空白区切りの UTF-8 テキストを返す。
+//: 引数の個数は関数の署名から別途渡す。元の位置を維持する用途にはバイナリを使う。
+//: 時間と作業領域の上限は命令数に比例する。出力は io_bytebuf_free で解放する。
+pub fn format %impure fn &IrFunction Result ByteBuf PrefixIrError \function:
+    match order::words function:
+        Result::Err reason: Result::Err reason
+        Result::Ok words:
+            let result text::write &words
+            v::free words
+            result

@@ -1,0 +1,116 @@
+#indent 4
+
+//: # 前置記法の NIR 第 4 版を読み取る
+//:
+//: 入力を借用し、語列と位置表の境界を確認してから語の作業領域を確保する。
+//: テキストと同じ組み立て処理で、定義番号、参照、評価順、型を照合する。
+
+#import "../types" as *
+#import "../assemble" as assemble
+#import "./format" as wire
+#import "compiler/ir/binary/io" as io
+#import "compiler/ir/model" as { IrSpan, IrSignature }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or, io_bytebuf_len }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/mem/layout" as { size_of }
+#import "core/result" as *
+#import "core/option" as *
+
+//: タグと即値の境界を確認し、位置を持つ命令が表の件数と一致する場合だけ語数を返す。
+//: 各語は 1 バイト以上を占めるため、語数は入力のバイト数を超えない。
+fn inspect %fn &ByteBuf fn i32 fn i32 Result i32 PrefixIrError \data\table\count:
+    let mut i 16
+    let mut n 0
+    let mut located 0
+    let mut valid true
+    while and valid lt i table:
+        do:
+            let tag byte_at_or data i -1
+            let width wire::width tag
+            if or gt width sub table i is_none wire::operation tag 0:
+                then: set valid false
+                else:
+                    if wire::located tag:
+                        then: set located add located 1
+                        else: unit
+                    set n add n 1
+                    set i add i width
+    if not valid:
+        then: Result::Err PrefixIrError::Malformed i
+        else if ne located count:
+            then: Result::Err PrefixIrError::Malformed 4
+            else if gt n div_s 2147483647 size_of %PrefixWord:
+                then: Result::Err PrefixIrError::TooLarge
+                else: Result::Ok n
+
+//: 語とソース位置を先頭から読む。既に幅と件数を照合した借用中のデータだけを扱う。
+//: let と ref の診断にはバイナリ内の該当語の範囲を使い、実行命令の位置には含めない。
+fn unpack %impure fn &ByteBuf impure fn i32 impure fn &Vec PrefixWord unit \data\table\words:
+    let mut i 16
+    let mut j 0
+    let mut pos table
+    while lt j v::len words:
+        do:
+            let tag byte_at_or data i -1
+            let width wire::width tag
+            let number if eq width 1:
+                then: 0
+                else: unwrap little::read data add i 1
+            let at if wire::located tag:
+                then:
+                    let file unwrap little::read data pos
+                    let start unwrap little::read data add pos 4
+                    let end unwrap little::read data add pos 8
+                    set pos add pos 12
+                    IrSpan file start end
+                else: IrSpan 0 i add i width
+            let op unwrap wire::operation tag number
+            v::replace words j PrefixWord op at
+            set i add i width
+            set j add j 1
+
+//: 位置表までの語を復元して検証する。組み立てが失敗した場合も作業用の語列を解放する。
+fn restore %impure fn &ByteBuf impure fn IrSignature impure fn i32 impure fn i32 Result IrFunction PrefixIrError \data\signature\table\count:
+    match inspect data table count:
+        Result::Err reason: Result::Err reason
+        Result::Ok length:
+            match io::checksum data sub io_bytebuf_len data 4:
+                Result::Err _: Result::Err PrefixIrError::Checksum
+                Result::Ok _:
+                    let eof IrSpan 0 table table
+                    match v::filled length PrefixWord PrefixOp::Return eof:
+                        Result::Err kind: Result::Err PrefixIrError::Storage kind
+                        Result::Ok words:
+                            unpack data table &words
+                            let result assemble::lower signature &words eof
+                            v::free words
+                            result
+
+//: 署名、命令数、保存した長さを照合する。命令ごとにタグ 1 バイトと位置 12 バイトを要し、
+//: 最小の関数は結果の定義と返却からなる。命令数の上限を確認してから位置表の長さを求める。
+//: 処理時間と領域は入力の長さに比例する。成功した関数は呼び出し元が解放する。
+pub fn decode %impure fn &ByteBuf Result IrFunction PrefixIrError \data:
+    let size io_bytebuf_len data
+    if lt size 20:
+        then: Result::Err PrefixIrError::Malformed size
+        else:
+            let mark unwrap little::read data 0
+            let count unwrap little::read data 4
+            let payload unwrap little::read data 8
+            let arity unwrap little::read data 12
+            let signature IrSignature arity
+            if ne mark wire::marker:
+                then: Result::Err PrefixIrError::Malformed 0
+                else if ne payload sub size 20:
+                    then: Result::Err PrefixIrError::Malformed 8
+                    else if or lt count 2 gt count div_s payload 13:
+                        then: Result::Err PrefixIrError::Malformed 4
+                        else if not ir::valid signature:
+                            then: Result::Err PrefixIrError::InvalidArity arity
+                            else: restore data signature sub sub size 4 mul count 12 count

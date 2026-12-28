@@ -1,0 +1,61 @@
+#indent 4
+
+//: # 共通 IR の前置記法に使う語
+//:
+//: 演算の後に左から順に引数を置く。Bind は値の式と残りの文を一つずつ従える。
+//: Bind と Use が持つ番号は、式の評価順に 0 から割り当てた定義の添字である。
+//: 前置順に直しても、値を評価する順序と回数は維持する。
+
+#import "compiler/ir/model" as { IrBinaryOp, IrError, IrSpan }
+#import "core/traits/copy" as *
+#import "core/result" as { StdErrorKind }
+
+pub enum PrefixOp:
+    Bind %i32
+    Use %i32
+    Arg %i32
+    I32 %i32
+    Binary %IrBinaryOp
+    Select
+    Return
+
+impl Clone for PrefixOp:
+    fn clone %fn &PrefixOp PrefixOp \self: *self
+
+impl Copy for PrefixOp:
+    fn copy_mark %fn PrefixOp PrefixOp \self: self
+
+//: 演算と位置を保持する。文字列から読む場合は入力中のバイト範囲を使う。
+pub struct PrefixWord:
+    op %PrefixOp
+    span %IrSpan
+
+impl Clone for PrefixWord:
+    fn clone %fn &PrefixWord PrefixWord \self: *self
+
+impl Copy for PrefixWord:
+    fn copy_mark %fn PrefixWord PrefixWord \self: self
+
+//: 語の読み取り、前置式の組み立て、共通 IR の検証の失敗を区別する。
+//: Unsupported は入力の命令番号、Malformed はバイナリのバイト位置を表す。
+pub enum PrefixIrError:
+    Storage %StdErrorKind
+    Unsupported %i32
+    TooLarge
+    InvalidArity %i32
+    UnknownToken %IrSpan
+    InvalidInteger %IrSpan
+    Unexpected %IrSpan
+    Truncated %IrSpan
+    InvalidReference %IrSpan
+    InvalidBinding %IrSpan
+    InvalidSpan %IrSpan
+    Verification %IrError
+    Malformed %i32
+    Checksum
+
+impl Clone for PrefixIrError:
+    fn clone %fn &PrefixIrError PrefixIrError \self: *self
+
+impl Copy for PrefixIrError:
+    fn copy_mark %fn PrefixIrError PrefixIrError \self: self

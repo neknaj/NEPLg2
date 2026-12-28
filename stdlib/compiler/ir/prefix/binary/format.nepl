@@ -1,0 +1,69 @@
+#indent 4
+
+//: # 前置記法の NIR 第 4 版
+//:
+//: 語は演算、即値、左から順に並ぶ子の順で格納する。各語を読むときに
+//: 必要な即値の幅は先頭のタグで決まる。ソース位置は式の後の表にまとめる。
+//: 型の列挙順やバックエンドの命令番号は保存形式に含めない。
+
+#import "../types" as { PrefixOp }
+#import "compiler/ir/model" as { IrBinaryOp }
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+
+//: 先頭 4 バイトを N、I、R、4 とする。複数バイトの整数は下位から記録する。
+pub fn marker %fn void i32 \void:
+    0x0452494E
+
+//: 命令の種類に応じた固定のタグを返す。14〜22 は従来の制御構造やモジュール用に予約する。
+pub fn tag %fn PrefixOp i32 \op:
+    match op:
+        PrefixOp::Arg index: if eq index 0 0 add index 10
+        PrefixOp::I32 _: 1
+        PrefixOp::Binary kind:
+            match kind:
+                IrBinaryOp::Add: 2
+                IrBinaryOp::Sub: 3
+                IrBinaryOp::Mul: 4
+                IrBinaryOp::DivS: 5
+                IrBinaryOp::RemS: 6
+                IrBinaryOp::Eq: 7
+                IrBinaryOp::LtS: 8
+        PrefixOp::Select: 9
+        PrefixOp::Return: 10
+        PrefixOp::Bind _: 23
+        PrefixOp::Use _: 24
+
+//: 復元時は同じ版で定めた語だけを受理する。番号と即値の範囲は組み立て時に照合する。
+pub fn operation %fn i32 fn i32 Option PrefixOp \kind\value:
+    match kind:
+        0: some PrefixOp::Arg 0
+        1: some PrefixOp::I32 value
+        2: some PrefixOp::Binary IrBinaryOp::Add
+        3: some PrefixOp::Binary IrBinaryOp::Sub
+        4: some PrefixOp::Binary IrBinaryOp::Mul
+        5: some PrefixOp::Binary IrBinaryOp::DivS
+        6: some PrefixOp::Binary IrBinaryOp::RemS
+        7: some PrefixOp::Binary IrBinaryOp::Eq
+        8: some PrefixOp::Binary IrBinaryOp::LtS
+        9: some PrefixOp::Select
+        10: some PrefixOp::Return
+        11: some PrefixOp::Arg 1
+        12: some PrefixOp::Arg 2
+        13: some PrefixOp::Arg 3
+        23: some PrefixOp::Bind value
+        24: some PrefixOp::Use value
+        _: none
+
+//: 先頭のタグを含むバイト数を返す。整数と共有する値の番号だけが 4 バイトの即値を持つ。
+pub fn width %fn i32 i32 \kind:
+    match kind:
+        1: 5
+        23: 5
+        24: 5
+        _: 1
+
+//: 定義と参照は同じ命令を共有するため、命令数と位置表の件数には加えない。
+pub fn located %fn i32 bool \kind:
+    and ne kind 23 ne kind 24

@@ -13,7 +13,7 @@ function builderFiles() {
     assert.equal(original.split(signature).length, 2, "バイト追加の入口を一意に特定できない");
     const injected = original.replace(signature, `#extern "test" "inject" fn inject %fn i32 i32
 ${signature}
-    match inject (len &builder):
+    match inject len &builder:
         1: Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
         2: Result::Ok builder
         _: push_checked builder byte

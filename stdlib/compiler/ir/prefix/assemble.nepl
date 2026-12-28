@@ -1,0 +1,196 @@
+#indent 4
+
+//: # 前置順の語から評価順の命令列を構築する
+//:
+//: 先頭語を読んだ時点で未確定の演算を積み、最後の引数を読んだ時点で命令を追加する。
+//: let はその値に対応する命令番号だけを後続の式に公開する。ref は当該番号を使い、
+//: 命令を追加しない。このため、同じ値の複数回の参照と未使用の値の評価を区別できる。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/mem/layout" as { size_of }
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 未確定の語の添字と、既に読んだ引数の値を保持する。未読の引数の番号は −1 とする。
+//: let に限り first はこの式で最初に発行できる命令番号を表す。
+struct Pending:
+    index %i32
+    first %i32
+    second %i32
+
+impl Clone for Pending:
+    fn clone %fn &Pending Pending \self: *self
+
+impl Copy for Pending:
+    fn copy_mark %fn Pending Pending \self: self
+
+//: 子を一つ受け取ったときの遷移を示す。二項演算の左右と選択の三つの入力は
+//: 出現順に確定する。let で既存の値を再定義する操作は拒否する。
+enum Action:
+    Wait %Pending
+    Emit %IrOp
+    Bind
+    Finish
+    Reject %PrefixIrError
+
+fn accept %fn Pending fn PrefixWord fn i32 Action \parent\word\value:
+    match word.op:
+        PrefixOp::Bind index:
+            if and eq index value ge value parent.first:
+                then: Action::Bind
+                else: Action::Reject PrefixIrError::InvalidBinding word.span
+        PrefixOp::Return: Action::Finish
+        PrefixOp::Binary kind:
+            if lt parent.first 0:
+                then: Action::Wait Pending parent.index value -1
+                else: Action::Emit IrOp::Binary IrBinary kind IrValueId parent.first IrValueId value
+        PrefixOp::Select:
+            if lt parent.first 0:
+                then: Action::Wait Pending parent.index value -1
+                else:
+                    if lt parent.second 0:
+                        then: Action::Wait Pending parent.index parent.first value
+                        else:
+                            let choice IrChoice IrValueId parent.first IrValueId parent.second IrValueId value
+                            Action::Emit IrOp::Select choice
+        _: Action::Reject PrefixIrError::Unexpected word.span
+
+//: 式の先頭には入力、定数、先に束縛された値、二項演算、選択だけを許す。
+fn statement %fn PrefixOp bool \op:
+    match op:
+        PrefixOp::Bind _: true
+        PrefixOp::Return: true
+        _: false
+
+//: 語列を一度走査し、各命令の入力を確定する。受理した命令の個数はあらかじめ
+//: 数えた演算の個数以下であり、未確定の親の個数は読み取った語の個数以下である。
+fn build %impure fn &Vec PrefixWord impure fn &Vec Pending impure fn &Vec bool impure fn &Vec IrInstruction impure fn IrSpan Option PrefixIrError \words\stack\bound\code\eof:
+    let mut depth 0
+    let mut count 0
+    let mut ended false
+    let mut error %Option PrefixIrError none
+    let mut i 0
+    while and lt i v::len words is_none error:
+        do:
+            let word unwrap v::get words i
+            let pos word.span
+            let mut value -1
+            if or lt pos.file_id 0 or lt pos.start 0 lt pos.end pos.start:
+                then: set error some PrefixIrError::InvalidSpan pos
+                else:
+                    if or ended ne eq depth 0 statement word.op:
+                        then: set error some PrefixIrError::Unexpected pos
+                        else:
+                            match word.op:
+                                PrefixOp::Use id:
+                                    if or lt id 0 ge id count:
+                                        then: set error some PrefixIrError::InvalidReference pos
+                                        else:
+                                            if unwrap v::get bound id:
+                                                then: set value id
+                                                else: set error some PrefixIrError::InvalidReference pos
+                                PrefixOp::Arg input:
+                                    v::replace code count IrInstruction IrOp::Input input pos
+                                    set value count
+                                    set count add count 1
+                                PrefixOp::I32 literal:
+                                    v::replace code count IrInstruction IrOp::Const literal pos
+                                    set value count
+                                    set count add count 1
+                                _:
+                                    let first match word.op:
+                                        PrefixOp::Bind _: count
+                                        _: -1
+                                    v::replace stack depth Pending i first -1
+                                    set depth add depth 1
+            while and ge value 0 is_none error:
+                do:
+                    let top sub depth 1
+                    let parent unwrap v::get stack top
+                    let operator unwrap v::get words parent.index
+                    match accept parent operator value:
+                        Action::Wait pending:
+                            v::replace stack top pending
+                            set value -1
+                        Action::Emit op:
+                            v::replace code count IrInstruction op operator.span
+                            set depth top
+                            set value count
+                            set count add count 1
+                        Action::Bind:
+                            v::replace bound value true
+                            set depth top
+                            set value -1
+                        Action::Finish:
+                            v::replace code count IrInstruction IrOp::Return IrValueId value operator.span
+                            set depth top
+                            set ended true
+                            set value -1
+                        Action::Reject reason: set error some reason
+            set i add i 1
+    if and is_none error not ended:
+        then: some PrefixIrError::Truncated eof
+        else: error
+
+//: 先に数えた命令数だけ領域を確保する。検証器は受け取った命令列を所有し、
+//: 失敗時にも解放する。語列と作業用の表は呼び出し元が所有する。
+fn assemble %impure fn IrSignature impure fn &Vec PrefixWord impure fn &Vec Pending impure fn &Vec bool impure fn IrSpan Result IrFunction PrefixIrError \signature\words\stack\bound\eof:
+    let empty IrInstruction IrOp::Const 0 eof
+    match v::filled v::len bound empty:
+        Result::Err kind: Result::Err PrefixIrError::Storage kind
+        Result::Ok code:
+            match build words stack bound &code eof:
+                Option::Some reason:
+                    v::free code
+                    Result::Err reason
+                Option::None:
+                    match ir::verify signature code:
+                        Result::Err reason: Result::Err PrefixIrError::Verification reason
+                        Result::Ok function: Result::Ok function
+
+//: 署名と前置順の語を検査し、評価順の IR を返す。返却命令は必ず一つとする。
+//: 入力の語数に比例する時間と追加領域を用いる。深い式でも再帰を使わない。
+pub fn lower %impure fn IrSignature impure fn &Vec PrefixWord impure fn IrSpan Result IrFunction PrefixIrError \signature\words\eof:
+    let n v::len words
+    if not ir::valid signature:
+        then: Result::Err PrefixIrError::InvalidArity signature.arity
+        else:
+            let mut slots 0
+            let mut count n
+            let mut i 0
+            while lt i n:
+                do:
+                    let word unwrap v::get words i
+                    match word.op:
+                        PrefixOp::Bind _:
+                            set slots add slots 1
+                            set count sub count 1
+                        PrefixOp::Use _: set count sub count 1
+                        PrefixOp::Arg _: unit
+                        PrefixOp::I32 _: unit
+                        _: set slots add slots 1
+                    set i add i 1
+            let code_limit div_s 2147483647 size_of %IrInstruction
+            let pending_limit div_s 2147483647 size_of %Pending
+            if or gt count code_limit gt slots pending_limit:
+                then: Result::Err PrefixIrError::TooLarge
+                else:
+                    match v::filled slots Pending 0 -1 -1:
+                        Result::Err kind: Result::Err PrefixIrError::Storage kind
+                        Result::Ok stack:
+                            let result match v::filled count false:
+                                Result::Err kind: Result::Err PrefixIrError::Storage kind
+                                Result::Ok bound:
+                                    let result assemble signature words &stack &bound eof
+                                    v::free bound
+                                    result
+                            v::free stack
+                            result

@@ -1,0 +1,113 @@
+#indent 4
+
+//: # 共通 IR のバイナリ入出力
+//:
+//: 版ごとに異なる命令の構造と、バイト順や検査値の処理を分離する。
+//: ヘッダと本体を書いた順に FNV-1a を更新し、末尾の 4 バイトに検査値を記録する。
+
+#import "./types" as *
+#import "alloc/io/bytebuilder" as *
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/endian/little" as little
+#import "core/field" as field
+#import "core/hash/fnv1a32" as fnv
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: [書/か]き[込/こ]み[済/ず]みのバイト[列/れつ]と、そこまでの[検査値/けんさち]を[対/つい]で[持/も]つ。
+pub struct Writer:
+    buffer %ByteBuilder
+    hash %i32
+
+//: [失敗/しっぱい]した[操作/そうさ]が[返/かえ]したバッファを[解放/かいほう]する。
+fn release %fn ByteBuilderError CacheError \error:
+    let kind byte_builder_error_kind &error
+    byte_builder_error_free error
+    CacheError::Buffer kind
+
+//: バッファに[追加/ついか]できたときだけ[検査値/けんさち]を[更新/こうしん]する。
+fn updated %fn Result ByteBuilder ByteBuilderError fn i32 Result Writer CacheError \result\hash:
+    match result:
+        Result::Ok buffer: Result::Ok Writer buffer hash
+        Result::Err error: Result::Err release error
+
+//: [命令/めいれい]のタグ 1 バイトを[追加/ついか]する。
+pub fn byte %fn Result Writer CacheError fn i32 Result Writer CacheError \out\value:
+    match out:
+        Result::Err error: Result::Err error
+        Result::Ok writer:
+            let hash fnv::step writer.hash value
+            updated byte_builder_push_u8 field::get writer "buffer" value hash
+
+//: 4 バイトを[追加/ついか]する。[検査値/けんさち]は[出力順/しゅつりょくじゅん]に[下位/かい]バイトから[計算/けいさん]する。
+pub fn word %fn Result Writer CacheError fn i32 Result Writer CacheError \out\value:
+    match out:
+        Result::Err error: Result::Err error
+        Result::Ok writer:
+            let mut hash writer.hash
+            let mut shift 0
+            while lt shift 32:
+                do:
+                    set hash fnv::step hash and shr_u value shift 255
+                    set shift add shift 8
+            updated little::append field::get writer "buffer" value hash
+
+//: バッファを受け取り、まだバイトを読んでいないときの検査値で初期化する。
+pub fn begin %fn ByteBuilder Result Writer CacheError \buffer:
+    Result::Ok Writer buffer fnv::finalize fnv::new
+
+//: 出力を中止してバッファを解放する。既に失敗している場合は最初の原因を残す。
+pub fn fail %fn Result Writer CacheError fn CacheError Result Writer CacheError \out\reason:
+    match out:
+        Result::Err error: Result::Err error
+        Result::Ok writer:
+            byte_builder_free field::get writer "buffer"
+            Result::Err reason
+
+//: [失敗/しっぱい]した[後/あと]に[次/つぎ]の[命令/めいれい]を[読/よ]まない。
+pub fn active %fn &Result Writer CacheError bool \out:
+    match out:
+        Result::Ok _: true
+        Result::Err _: false
+
+//: [末尾/まつび]に[検査値/けんさち]を[加/くわ]え、[先/さき]に[求/もと]めた[長/なが]さと[照合/しょうごう]する。
+pub fn finish %fn Result Writer CacheError fn i32 Result ByteBuf CacheError \out\size:
+    match out:
+        Result::Err error: Result::Err error
+        Result::Ok writer:
+            let hash writer.hash
+            match little::append field::get writer "buffer" hash:
+                Result::Err error: Result::Err release error
+                Result::Ok buffer:
+                    if ne len &buffer size:
+                        then:
+                            byte_builder_free buffer
+                            Result::Err CacheError::LengthMismatch
+                        else:
+                            match byte_builder_finish buffer:
+                                Result::Ok data: Result::Ok data
+                                Result::Err error: Result::Err release error
+
+//: ヘッダと[全命令/ぜんめいれい]を 1 バイトずつ[走査/そうさ]し、[記録/きろく]された[検査値/けんさち]と[照合/しょうごう]する。
+pub fn checksum %fn &ByteBuf fn i32 Result unit CacheError \data\limit:
+    let mut hash fnv::finalize fnv::new
+    let mut i 0
+    let mut valid true
+    while and lt i limit valid:
+        do:
+            match io_bytebuf_byte_at data i:
+                Option::None: set valid false
+                Option::Some value:
+                    set hash fnv::step hash value
+                    set i add i 1
+    if not valid:
+        then: Result::Err CacheError::Truncated i
+        else:
+            match little::read data limit:
+                Option::None: Result::Err CacheError::Truncated limit
+                Option::Some expected:
+                    if eq hash expected:
+                        then: Result::Ok unit
+                        else: Result::Err CacheError::ChecksumMismatch

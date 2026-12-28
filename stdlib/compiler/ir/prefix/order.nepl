@@ -1,0 +1,231 @@
+#indent 4
+
+//: # 検証済みの命令列を前置順に配置する
+//:
+//: 同じ式を復元したときに、命令の評価順とソース位置を維持する。
+//: 直前にある一度しか参照しない値だけを引数の位置に展開する。
+//: 残る値は未使用でも独立した定義として保持し、除算などの停止を保存する。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/mem/layout" as { size_of }
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 一つの演算と、評価順に並べた最大三つの参照先を表す。
+struct Form:
+    op %PrefixOp
+    arity %i32
+    first %i32
+    second %i32
+    third %i32
+
+impl Clone for Form:
+    fn clone %fn &Form Form \self: *self
+
+impl Copy for Form:
+    fn copy_mark %fn Form Form \self: self
+
+//: 前置式に対応する命令だけを受理する。Select は条件と両候補を順に評価する。
+fn form %fn IrOp Option Form \op:
+    match op:
+        IrOp::Input index: some Form PrefixOp::Arg index 0 0 0 0
+        IrOp::Const value: some Form PrefixOp::I32 value 0 0 0 0
+        IrOp::Binary pair: some Form PrefixOp::Binary pair.kind 2 pair.left.index pair.right.index 0
+        IrOp::Select choice: some Form PrefixOp::Select 3 choice.condition.index choice.when_true.index choice.when_false.index
+        IrOp::Return id: some Form PrefixOp::Return 1 id.index 0 0
+        _: none
+
+//: arity 未満の引数位置を元の命令番号に変換する。
+fn operand %fn Form fn i32 i32 \expr\index:
+    match index:
+        0: expr.first
+        1: expr.second
+        _: expr.third
+
+//: first は部分式が占める連続した命令区間の先頭、width はその出力語数である。
+//: uses は参照回数を 2 で飽和させた値、at は親が指定した出力位置である。
+//: 親に展開されない部分式では at を負のままにする。
+struct Layout:
+    first %i32
+    width %i32
+    uses %i32
+    at %i32
+
+impl Clone for Layout:
+    fn clone %fn &Layout Layout \self: *self
+
+impl Copy for Layout:
+    fn copy_mark %fn Layout Layout \self: self
+
+//: 同じ命令で同じ値を複数回使う場合も、引数ごとに一度ずつ数える。
+//: 検証済みの命令列なので、参照先の番号は必ずその命令より小さい。
+fn collect %impure fn &IrFunction impure fn &Vec Layout Option PrefixIrError \function\table:
+    let mut i 0
+    let mut error %Option PrefixIrError none
+    while and lt i v::len table is_none error:
+        do:
+            let item unwrap ir::get function i
+            match form item.op:
+                Option::None: set error some PrefixIrError::Unsupported i
+                Option::Some expr:
+                    let mut j 0
+                    while lt j expr.arity:
+                        do:
+                            let id operand expr j
+                            let row unwrap v::get table id
+                            if lt row.uses 2:
+                                then: v::replace table id Layout 0 0 add row.uses 1 -1
+                                else: unit
+                            set j add j 1
+            set i add i 1
+    error
+
+//: 各命令に一語、返却以外の各定義に Bind 一語を見込んでから、
+//: 右端の引数から順に、直前の部分式を展開できれば Bind を除き、
+//: 展開できなければ Use を加える。展開後の区間にも隙間を作らない。
+fn measure %impure fn &IrFunction impure fn &Vec Layout i32 \function\table:
+    let count v::len table
+    let mut total sub mul count 2 1
+    let mut i 0
+    while lt i count:
+        do:
+            let item unwrap ir::get function i
+            let expr unwrap form item.op
+            let mut first i
+            let mut width 1
+            let mut j expr.arity
+            while gt j 0:
+                do:
+                    set j sub j 1
+                    let id operand expr j
+                    let child unwrap v::get table id
+                    if and eq child.uses 1 eq id sub first 1:
+                        then:
+                            set first child.first
+                            set width add width child.width
+                            set total sub total 1
+                        else:
+                            set width add width 1
+                            set total add total 1
+            let row unwrap v::get table i
+            v::replace table i Layout first width row.uses -1
+            set i add i 1
+    total
+
+//: 親の連続区間に含まれる引数だけに出力位置を渡す。
+//: 区間内の値は一度しか参照されないので、別の引数の内部とは重ならない。
+//: 外部の値は参照元のソース位置を持つ Use として一語で表す。
+fn children %impure fn &Vec Layout impure fn &Vec PrefixWord impure fn Form impure fn IrSpan impure fn i32 impure fn i32 unit \table\out\expr\span\first\start:
+    let mut pos start
+    let mut j 0
+    while lt j expr.arity:
+        do:
+            let id operand expr j
+            if ge id first:
+                then:
+                    let child unwrap v::get table id
+                    v::replace table id Layout child.first child.width child.uses pos
+                    set pos add pos child.width
+                else:
+                    v::replace out pos PrefixWord PrefixOp::Use id span
+                    set pos add pos 1
+            set j add j 1
+
+//: 元の命令を逆順に読むと、展開される子より先に親が現れる。
+//: 独立した定義は出力の末尾から配置し、Bind には定義の位置を記録する。
+fn write %impure fn &IrFunction impure fn &Vec Layout impure fn &Vec PrefixWord unit \function\table\out:
+    let mut end v::len out
+    let mut i v::len table
+    let last sub i 1
+    while gt i 0:
+        do:
+            set i sub i 1
+            let item unwrap ir::get function i
+            let expr unwrap form item.op
+            let row unwrap v::get table i
+            let mut pos row.at
+            if lt pos 0:
+                then:
+                    set pos sub end row.width
+                    set end pos
+                    if ne i last:
+                        then:
+                            set end sub end 1
+                            v::replace out end PrefixWord PrefixOp::Bind i item.span
+                        else: unit
+                else: unit
+            v::replace out pos PrefixWord expr.op item.span
+            children table out expr item.span row.first add pos 1
+
+//: 入力の対応を確認した後で必要な語数を確定し、出力を一度だけ確保する。
+fn encode %impure fn &IrFunction impure fn &Vec Layout Result Vec PrefixWord PrefixIrError \function\table:
+    match collect function table:
+        Option::Some error: Result::Err error
+        Option::None:
+            let total measure function table
+            if gt total div_s 2147483647 size_of %PrefixWord:
+                then: Result::Err PrefixIrError::TooLarge
+                else:
+                    let empty PrefixWord PrefixOp::Return IrSpan 0 0 0
+                    match v::filled total empty:
+                        Result::Err kind: Result::Err PrefixIrError::Storage kind
+                        Result::Ok out:
+                            write function table &out
+                            Result::Ok out
+
+//: ## words
+//:
+//: ### 契約
+//: 検証済みの関数を借用し、前置順の語を返す。呼び出し元が出力を所有する。
+//: Bind と Use は元の命令番号を持つ。Bind は定義、Use は参照元の位置を持つ。
+//: 未対応の命令には Unsupported と命令番号を返す。表や出力のバイト数が
+//: i32 の上限を超えると TooLarge、確保に失敗すると Storage を返す。
+//:
+//: ### 実装
+//: 命令、Bind、最大三つの Use を合わせると一命令あたり最大五語となる。
+//: 命令数に比例する時間と領域を使う。構文の深さによらず再帰を使わない。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/ir/prefix/order" as prefix
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let at IrSpan 3 0 1
+//:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
+//:     let function unwrap_ok ir::verify code
+//:     let result prefix::words &function
+//:     ir::free function
+//:     let out unwrap_ok result
+//:     let length v::len &out
+//:     v::free out
+//:     length
+//: ```
+pub fn words %impure fn &IrFunction Result Vec PrefixWord PrefixIrError \function:
+    let count ir::len function
+    if or gt count div_s 2147483647 5 gt count div_s 2147483647 size_of %Layout:
+        then: Result::Err PrefixIrError::TooLarge
+        else:
+            match v::filled count Layout 0 0 0 -1:
+                Result::Err kind: Result::Err PrefixIrError::Storage kind
+                Result::Ok table:
+                    let result encode function &table
+                    v::free table
+                    result

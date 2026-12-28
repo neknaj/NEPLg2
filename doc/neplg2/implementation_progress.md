@@ -1,6 +1,6 @@
 # NEPLg2.1 の作業進捗
 
-基準日 2026-12-27
+基準日 2026-12-28
 
 [実装方針](https://github.com/neknaj/NEPLg2/wiki/implementation_policy_neplg2_1)と[レビュー](https://github.com/neknaj/NEPLg2/wiki/review_20261224)を起点に、[12 月 27 日の再検査](https://github.com/neknaj/NEPLg2/wiki/review_20261227)と追加要望を反映した。起点のソースは [661affde6](https://github.com/neknaj/NEPLg2/tree/661affde601b8947bcadee1ba597995024c65caa) である。既存機能の修正と新規実装を完了条件ごとに数える。作業別と計画別は同じ項目を二つの観点で集計したものである。項目の規模は異なり、残りの工数や未発見の不具合の数はこの比率から推定できない。
 
@@ -252,7 +252,8 @@
 | I09 | 検証済み | 括弧なしの前置式で、引数ごとに言語や文脈を切り替える。 | 手元の[前置式の構築](../../stdlib/compiler/syntax/prefix.nepl)は各引数の文脈と親のソース位置を保持する。[境界の検査](../../tests/compiler/prefix_context.n.md)で 64 引数、深さ 4,096、内側から外側への復帰、未完の式と余分な入力を確認した。 |
 | I10 | 検証済み | 異なる言語で検証した純粋な整数関数をメモリ上で合成する。 | 手元の[関数合成](../../stdlib/compiler/ir/compose.nepl)は型番号と引数の個数を検査し、元の評価順とソース位置を保持する。[NEPL と逆ポーランド記法の両方向](../../nodesrc/test_ir_composition.cts)で参照実行器と Wasm の値、停止理由、停止位置を照合した。対象は 0〜4 引数の直線的な命令列である。 |
 | I11 | 検証済み | 一つの前置式で同じ語に異なる引数の個数と演算規則を与え、複数の出力先で結果を照合する。 | 手元の[二つの言語を混ぜる例](language_composition.md)では、`minus` が位置に応じて単項の符号反転と二項の減算になる。[26 式と 14 入力](../../nodesrc/test_mixed_language.cts)で期待値、参照実行器、Wasm が一致した。混在式 6 例を含む 17 入力を[機械語 7 種、各 2 配置](../../nodesrc/test_multilang_targets.cts)で照合した。 |
-| I12 | 一部対応 | 共通 IR の式全体をテキストとバイナリの両方で括弧なしの前置順に保存する。 | [設計方針](https://github.com/neknaj/NEPLg2/wiki/compiler_ir_design_neplg2_1)に従い、手元で 321 関数を前置順に変換して復元した。全 13,399 命令で演算、整数値、引数番号、参照先とソース位置が一致した。テキストとバイナリを介した照合を継続している。 |
+| I12 | 一部対応 | 共通 IR の式全体をテキストとバイナリの両方で括弧なしの前置順に保存する。 | [直線的な関数](ir_prefix.md)について、[321 関数の照合](../../nodesrc/test_ir_prefix_order.cts)で全 13,399 命令の演算、値、参照先、ソース位置が一致した。[NIR 第 4 版](ir_prefix.md#バイナリ形式-nir-第-4-版)は[固定例 9 件と書き込み障害 208 通り](../../nodesrc/test_ir_prefix_binary.cts)を検査した。分岐と関数呼び出しの前置表現が残る。 |
+| I13 | 一部対応 | NEPL3 へコンパイラ基盤を移す際に、既存の IR、実行結果、診断位置を再現できるようにする。 | 手元で[NEPL3 の構文規則](https://github.com/neknaj/NEPL3/blob/5e615c8b924d7808921e92be4f2ea898835766a2/doc/spec/00-contract.md#L46-L53)に従い、[共通 IR の文法](ir_prefix.md#nepl3-への移行)を登録した。20 例の 101 語で演算とソース位置が一致し、正常な 11 例で命令数と実行結果が一致した。独立した実装による保存形式の互換性と診断の照合が残る。 |
 
 ### J　差分検査・JIT・ホットリロード
 

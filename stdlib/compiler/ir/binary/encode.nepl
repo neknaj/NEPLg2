@@ -11,9 +11,7 @@
 #import "compiler/ir/verify" as { IrFunction }
 #import "alloc/io/bytebuf" as *
 #import "alloc/io/bytebuilder" as *
-#import "alloc/io/endian/little" as little
-#import "core/field" as field
-#import "core/hash/fnv1a32" as fnv
+#import "./io" as { Writer, begin, byte, word, active, finish, fail }
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/option" as *
@@ -42,44 +40,6 @@ fn measure %fn &IrFunction Result i32 CacheError \function:
         Option::None: Result::Ok size
         Option::Some reason: Result::Err reason
 
-//: [書/か]き[込/こ]み[済/ず]みのバイト[列/れつ]と、そこまでの[検査値/けんさち]を[対/つい]で[持/も]つ。
-struct Writer:
-    buffer %ByteBuilder
-    hash %i32
-
-//: [失敗/しっぱい]した[操作/そうさ]が[返/かえ]したバッファを[解放/かいほう]する。
-fn release %fn ByteBuilderError CacheError \error:
-    let kind byte_builder_error_kind &error
-    byte_builder_error_free error
-    CacheError::Buffer kind
-
-//: バッファに[追加/ついか]できたときだけ[検査値/けんさち]を[更新/こうしん]する。
-fn updated %fn Result ByteBuilder ByteBuilderError fn i32 Result Writer CacheError \result\hash:
-    match result:
-        Result::Ok buffer: Result::Ok Writer buffer hash
-        Result::Err error: Result::Err release error
-
-//: [命令/めいれい]のタグ 1 バイトを[追加/ついか]する。
-fn byte %fn Result Writer CacheError fn i32 Result Writer CacheError \out\value:
-    match out:
-        Result::Err error: Result::Err error
-        Result::Ok writer:
-            let hash fnv::step writer.hash value
-            updated (byte_builder_push_u8 (field::get writer "buffer") value) hash
-
-//: 4 バイトを[追加/ついか]する。[検査値/けんさち]は[出力順/しゅつりょくじゅん]に[下位/かい]バイトから[計算/けいさん]する。
-fn word %fn Result Writer CacheError fn i32 Result Writer CacheError \out\value:
-    match out:
-        Result::Err error: Result::Err error
-        Result::Ok writer:
-            let mut hash writer.hash
-            let mut shift 0
-            while lt shift 32:
-                do:
-                    set hash fnv::step hash (and (shr_u value shift) 255)
-                    set shift add shift 8
-            updated (little::append (field::get writer "buffer") value) hash
-
 //: [定数/ていすう]の[全/すべ]てのビットと[参照先/さんしょうさき]の[添字/そえじ]を[保/たも]つ。[参照先/さんしょうさき]は[評価順/ひょうかじゅん]に[並/なら]べる。
 fn record %fn Result Writer CacheError fn IrInstruction Result Writer CacheError \out\instruction:
     let span instruction.span
@@ -96,34 +56,10 @@ fn record %fn Result Writer CacheError fn IrInstruction Result Writer CacheError
         IrOp::Select choice: start |> word choice.condition.index |> word choice.when_true.index |> word choice.when_false.index
         IrOp::Return id: start |> word id.index
 
-//: [失敗/しっぱい]した[後/あと]に[次/つぎ]の[命令/めいれい]を[読/よ]まない。
-fn active %fn &Result Writer CacheError bool \out:
-    match out:
-        Result::Ok _: true
-        Result::Err _: false
-
-//: [末尾/まつび]に[検査値/けんさち]を[加/くわ]え、[先/さき]に[求/もと]めた[長/なが]さと[照合/しょうごう]する。
-fn finish %fn Result Writer CacheError fn i32 Result ByteBuf CacheError \out\size:
-    match out:
-        Result::Err error: Result::Err error
-        Result::Ok writer:
-            let hash writer.hash
-            match little::append (field::get writer "buffer") hash:
-                Result::Err error: Result::Err release error
-                Result::Ok buffer:
-                    if ne (len &buffer) size:
-                        then:
-                            byte_builder_free buffer
-                            Result::Err CacheError::LengthMismatch
-                        else:
-                            match byte_builder_finish buffer:
-                                Result::Ok data: Result::Ok data
-                                Result::Err error: Result::Err release error
-
 //: ヘッダの[次/つぎ]に[命令列/めいれいれつ]を[書/か]く。[途中/とちゅう]で[命令/めいれい]が[得/え]られなければバッファを[解放/かいほう]する。
 fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \function\buffer\size:
     let count ir::len function
-    let initial %Result Writer CacheError Result::Ok Writer buffer (fnv::finalize fnv::new)
+    let initial begin buffer
     let parameters ir::arity function
     let header initial |> word (wire::marker_for (IrSignature parameters)) |> word count
     let mut out if eq parameters 1:
@@ -134,12 +70,7 @@ fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \functi
         do:
             match ir::get function i:
                 Option::Some instruction: set out record out instruction
-                Option::None:
-                    match out:
-                        Result::Err error: set out Result::Err error
-                        Result::Ok writer:
-                            byte_builder_free field::get writer "buffer"
-                            set out Result::Err CacheError::MissingInstruction i
+                Option::None: set out fail out CacheError::MissingInstruction i
             set i add i 1
     finish out size
 

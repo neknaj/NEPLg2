@@ -1,0 +1,102 @@
+#indent 4
+
+//: # 共通 IR の式を前置順に保存する
+//:
+//: 前置語の列を作り、必要な領域を一度だけ確保する。出力は演算と即値を先に、
+//: その後に同じ順序で元の位置を並べる。検査値を含む総バイト数を最後に確認する。
+
+#import "../types" as *
+#import "../order" as order
+#import "./format" as wire
+#import "compiler/ir/binary/io" as io
+#import "compiler/ir/binary/io" as { Writer }
+#import "compiler/ir/binary/types" as { CacheError }
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: ヘッダ 16 バイト、検査値 4 バイト、命令ごとの位置 12 バイトと語の幅を加算する。
+//: 乗算と加算の前に、全体のバイト数が i32 に収まることを確認する。
+fn measure %fn &Vec PrefixWord fn i32 Result i32 PrefixIrError \words\count:
+    if gt count div_s sub 2147483647 20 12:
+        then: Result::Err PrefixIrError::TooLarge
+        else:
+            let mut size add 20 mul count 12
+            let mut i 0
+            let mut valid true
+            while and valid lt i v::len words:
+                do:
+                    let item unwrap v::get words i
+                    let width wire::width wire::tag item.op
+                    if gt size sub 2147483647 width:
+                        then: set valid false
+                        else: set size add size width
+                    set i add i 1
+            if valid:
+                then: Result::Ok size
+                else: Result::Err PrefixIrError::TooLarge
+
+//: タグの直後にその語に付随する即値だけを書く。子の式は後続の語で表す。
+fn record %fn Result Writer CacheError fn PrefixOp Result Writer CacheError \out\op:
+    let next io::byte out wire::tag op
+    match op:
+        PrefixOp::I32 value: io::word next value
+        PrefixOp::Bind index: io::word next index
+        PrefixOp::Use index: io::word next index
+        _: next
+
+//: 書き込みが失敗したら走査を終了する。途中の領域は入出力処理が解放する。
+fn write %fn &Vec PrefixWord fn i32 fn i32 fn i32 fn ByteBuilder Result ByteBuf PrefixIrError \words\arity\count\size\buffer:
+    let mut out:
+        io::begin buffer
+        |> io::word wire::marker
+        |> io::word count
+        |> io::word sub size 20
+        |> io::word arity
+    let mut i 0
+    while and lt i v::len words io::active &out:
+        do:
+            let item unwrap v::get words i
+            set out record out item.op
+            set i add i 1
+    set i 0
+    while and lt i v::len words io::active &out:
+        do:
+            let item unwrap v::get words i
+            if wire::located wire::tag item.op:
+                then:
+                    let span item.span
+                    set out io::word out span.file_id |> io::word span.start |> io::word span.end
+                else: unit
+            set i add i 1
+    match io::finish out size:
+        Result::Ok bytes: Result::Ok bytes
+        Result::Err error:
+            match error:
+                CacheError::Buffer kind: Result::Err PrefixIrError::Storage kind
+                CacheError::TooLarge: Result::Err PrefixIrError::TooLarge
+                CacheError::LengthMismatch: Result::Err PrefixIrError::Malformed 8
+                _: Result::Err PrefixIrError::Storage StdErrorKind::InvalidOperation
+
+//: 入力を借用して NIR 第 4 版のバイト列を返す。処理時間と作業領域は命令数に比例する。
+//: 成功時は呼び出し元が io_bytebuf_free で出力を解放する。失敗後も元の関数を使える。
+pub fn encode %impure fn &IrFunction Result ByteBuf PrefixIrError \function:
+    match order::words function:
+        Result::Err reason: Result::Err reason
+        Result::Ok words:
+            let count ir::len function
+            let result match measure &words count:
+                Result::Err reason: Result::Err reason
+                Result::Ok size:
+                    match byte_builder_with_capacity size:
+                        Result::Err kind: Result::Err PrefixIrError::Storage kind
+                        Result::Ok buffer: write &words ir::arity function count size buffer
+            v::free words
+            result
