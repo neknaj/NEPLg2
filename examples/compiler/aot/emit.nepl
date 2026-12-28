@@ -24,31 +24,31 @@ enum Destination:
 fn destination %fn str Option Destination \name:
     let mut target %Option Destination none
     if text::eq name "elf":
-        then: set target some (Destination::X86 ObjectTarget::AMD64Elf)
+        then: set target some Destination::X86 ObjectTarget::AMD64Elf
         else: unit
     if text::eq name "coff":
-        then: set target some (Destination::X86 ObjectTarget::AMD64Coff)
+        then: set target some Destination::X86 ObjectTarget::AMD64Coff
         else: unit
     if text::eq name "i386":
-        then: set target some (Destination::X86 ObjectTarget::I386Elf)
+        then: set target some Destination::X86 ObjectTarget::I386Elf
         else: unit
     if text::eq name "thumb":
-        then: set target some (Destination::Arm ArmElf::CortexM33)
+        then: set target some Destination::Arm ArmElf::CortexM33
         else: unit
     if text::eq name "aarch64":
-        then: set target some (Destination::Arm ArmElf::Aarch64)
+        then: set target some Destination::Arm ArmElf::Aarch64
         else: unit
     if text::eq name "rv32i":
-        then: set target some (Destination::Riscv RiscvTarget::RV32I)
+        then: set target some Destination::Riscv RiscvTarget::RV32I
         else: unit
     if text::eq name "rv32im":
-        then: set target some (Destination::Riscv RiscvTarget::RV32IM)
+        then: set target some Destination::Riscv RiscvTarget::RV32IM
         else: unit
     if text::eq name "rv64i":
-        then: set target some (Destination::Riscv RiscvTarget::RV64I)
+        then: set target some Destination::Riscv RiscvTarget::RV64I
         else: unit
     if text::eq name "rv64im":
-        then: set target some (Destination::Riscv RiscvTarget::RV64IM)
+        then: set target some Destination::Riscv RiscvTarget::RV64IM
         else: unit
     target
 
@@ -64,15 +64,16 @@ fn main %impure fn void i32 \void:
                     match destination format:
                         Option::None: report usage
                         Option::Some target:
-                            let base or (text::eq format "rv32i") (text::eq format "rv64i")
-                            generate target (if base "x x + x + 1 +" "x 3 * 1 +")
+                            let base or text::eq format "rv32i" text::eq format "rv64i"
+                            generate target if base "x x + x + 1 +" "x 3 * 1 +"
 
-//: x を 3 [倍/ばい]して 1 を[足/た]す[式/しき]を[検証/けんしょう]し、その[関数/かんすう]を[直接/ちょくせつ][生成器/せいせいき]に[渡/わた]す。
+//: x を 3 [倍/ばい]して 1 を[足/た]す[式/しき]を[検証/けんしょう]し、簡約後の[関数/かんすう]を[生成器/せいせいき]に[渡/わた]す。
 //: RV32I と RV64I の[例/れい]は[乗算/じょうざん]を[使/つか]わず、[同/おな]じ[引数/ひきすう]を 3 [回/かい][加/くわ]える。
 fn generate %impure fn Destination impure fn str i32 \target\source:
     match rpn::compile 0 source:
         Result::Err _: report "Could not compile the RPN expression.\n"
-        Result::Ok function:
+        Result::Ok checked:
+            let function ir::simplify checked
             let result match target:
                 Destination::X86 abi: object::emit &function abi "nepl_transform"
                 Destination::Arm abi: object::emit &function abi "nepl_transform"

@@ -286,13 +286,13 @@ fn paint_update_action_result %fn PaintModel fn ActionId Result PaintModel Paint
             Result::Ok model
 
 fn paint_point_to_cell_x %fn GuiPoint i32 \point_milli:
-    let x_milli %i32 gui_point_x &point_milli
+    let x_milli %i32 x &point_milli
     let x %i32 div_s x_milli 1000
     let local_x %i32 sub x paint_canvas_x
     div_s local_x paint_cell_size
 
 fn paint_point_to_cell_y %fn GuiPoint i32 \point_milli:
-    let y_milli %i32 gui_point_y &point_milli
+    let y_milli %i32 y &point_milli
     let y %i32 div_s y_milli 1000
     let local_y %i32 sub y paint_canvas_y
     div_s local_y paint_cell_size

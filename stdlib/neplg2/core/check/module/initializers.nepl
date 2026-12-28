@@ -23,6 +23,7 @@
 #import "../expr/ascription" as *
 #import "../expr/model" as *
 #import "./expression" as *
+#import "./prefix_operands" as { ascription_failed }
 #import "./function_diagnostic" as *
 #import "./captures" as { LocalReferences, BindingUse, initializer_uses }
 
@@ -63,7 +64,7 @@ fn let_statement %fn &Vec SelfhostToken fn SelfhostSyntaxRangeItems Statement \t
                         _: set search false
             set index add index 1
     let expression match name:
-        Option::Some _: selfhost_parser_syntax_range_from_indices tokens (v::len tokens) index end
+        Option::Some _: selfhost_parser_syntax_range_from_indices tokens v::len tokens index end
         Option::None: SelfhostSyntaxRange::Empty
     Statement name mutable protected expression
 
@@ -132,8 +133,8 @@ enum Reference:
     Unknown
     Local %i32
 
-//: 同じスコープにある最後の先行宣言を優先する。先行宣言がない場合は最初の宣言だけを巻き上げの対象とする。
-//: 初期化式の内部では、初期化中の宣言に対する参照を解決しない。
+//: 同じスコープの先行宣言、外側の値または可視関数、後続の不変な宣言の順に参照先を決める。
+//: 初期化中の宣言自身は参照先から除く。後続の宣言は既に解決できる識別子の意味を変えない。
 fn reference %fn str fn &Vec Visit fn i32 fn SelfhostSourceSpan fn &SelfhostNameScope fn bool Reference \source\visits\line\span\outer\closed:
     let count v::len visits
     let mut search true
@@ -156,18 +157,25 @@ fn reference %fn str fn &Vec Visit fn i32 fn SelfhostSourceSpan fn &SelfhostName
                                             set search false
                                             if is_none target:
                                                 then:
-                                                    if and (gt index line) (not visit.item.mutable):
+                                                    if and gt index line not visit.item.mutable:
                                                         then: set target some index
                                                         else: set pending true
                                                 else: unit
                                 else: unit
             set index add index 1
     match target:
-        Option::Some row: Reference::Local row
+        Option::Some row:
+            if lt row line:
+                then: Reference::Local row
+                else:
+                    let visible match selfhost_name_scope_find outer span source:
+                        Option::None: false
+                        Option::Some binding: value_binding_kind binding.kind
+                    if visible Reference::External Reference::Local row
         Option::None:
             match selfhost_name_scope_find outer span source:
                 Option::Some _: Reference::External
-                Option::None: if (or pending closed) Reference::Unknown Reference::External
+                Option::None: if or pending closed Reference::Unknown Reference::External
 
 //: 先行する同名の束縛について、いずれかに noshadow が指定されている場合は新しい名前を指示する。
 fn check_name %fn str fn &Vec Visit fn i32 fn Statement fn &SelfhostNameScope Option SelfhostDiagnostic \source\visits\line\item\outer:
@@ -179,12 +187,12 @@ fn check_name %fn str fn &Vec Visit fn i32 fn Statement fn &SelfhostNameScope Op
                 else:
                     match reference source visits line name outer true:
                         Reference::Unknown: none
-                        Reference::External: if item.protected (some binding_conflict false name) none
+                        Reference::External: if item.protected some binding_conflict false name none
                         Reference::Local row:
                             match v::get visits row:
                                 Option::None: some function_check_error StdErrorKind::IndexOutOfBounds name
                                 Option::Some prior:
-                                    if (or item.protected prior.item.protected) (some binding_conflict prior.item.protected name) none
+                                    if or item.protected prior.item.protected some binding_conflict prior.item.protected name none
 
 //: import と use は別のモジュールから名前を導入する。単独モジュールの検査時には、これらの名前の有無を確定しない。
 pub fn closed_names %fn &SelfhostModuleAst fn &Vec SelfhostToken bool \ast\tokens:
@@ -206,7 +214,7 @@ pub fn closed_names %fn &SelfhostModuleAst fn &Vec SelfhostToken bool \ast\token
     let mut cursor 0
     let mut depth 0
     let mut first true
-    while and closed lt cursor (v::len tokens):
+    while and closed lt cursor v::len tokens:
         do:
             match v::get tokens cursor:
                 Option::None: set closed false
@@ -233,7 +241,7 @@ fn prepare %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostBodySe
     let mut index 0
     let mut closed complete
     let mut failure %Option SelfhostDiagnostic none
-    while and (is_none failure) (lt index count):
+    while and is_none failure lt index count:
         do:
             match selfhost_body_segment_list_get segments index:
                 Option::None: set failure some function_check_error StdErrorKind::IndexOutOfBounds source_span_empty_unchecked 0 0
@@ -261,8 +269,8 @@ fn prepare %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostBodySe
                                                 SelfhostSyntaxRange::Range body:
                                                     let begin body.first_token
                                                     let limit add begin body.token_count
-                                                    v::replace visits index (Visit item State::Pending begin limit none none)
-                                else: v::replace visits index (Visit item State::Pending first end (some range.span) none)
+                                                    v::replace visits index Visit item State::Pending begin limit none none
+                                else: v::replace visits index Visit item State::Pending first end some range.span none
             set index add index 1
     match failure:
         Option::None: Result::Ok closed
@@ -293,7 +301,7 @@ fn parameter %fn str fn &Vec SelfhostToken fn SelfhostSyntaxRange fn SelfhostSou
             let mut index params.first_token
             let end add index params.token_count
             let mut found false
-            while and (not found) (lt index end):
+            while and not found lt index end:
                 do:
                     match v::get tokens index:
                         Option::None: set index end
@@ -318,7 +326,7 @@ fn dependency %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTyp
     let end visit.end
     let mut target %Option i32 none
     let mut failure %Option SelfhostDiagnostic none
-    while and (lt cursor end) and (is_none failure) (is_none target):
+    while and lt cursor end and is_none failure is_none target:
         do:
             let index cursor
             set cursor add cursor 1
@@ -329,7 +337,7 @@ fn dependency %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTyp
                 Option::Some token:
                     match token.kind:
                         TokenKind::Percent:
-                            let annotation selfhost_parser_syntax_range_from_indices tokens (v::len tokens) index end
+                            let annotation selfhost_parser_syntax_range_from_indices tokens v::len tokens index end
                             match after_annotation tokens source constructors annotation:
                                 Result::Ok start:
                                     set cursor start
@@ -344,7 +352,7 @@ fn dependency %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTyp
                                                         _: false
                                             set initializer if inferred:
                                                 then:
-                                                    match selfhost_parser_syntax_range_from_indices tokens (v::len tokens) start end:
+                                                    match selfhost_parser_syntax_range_from_indices tokens v::len tokens start end:
                                                         SelfhostSyntaxRange::Empty: none
                                                         SelfhostSyntaxRange::Range value: some value.span
                                                 else: none
@@ -361,13 +369,13 @@ fn dependency %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTyp
                         TokenKind::LAngle: set cursor end
                         TokenKind::DirIntrinsic: set cursor end
                         TokenKind::Ident:
-                            if and (use_site tokens index) (not (parameter source tokens parameters token.span)):
+                            if and use_site tokens index not parameter source tokens parameters token.span:
                                 then:
                                     match reference source visits line token.span outer closed:
                                         Reference::External: unit
                                         Reference::Unknown: set failure some unknown_name token.span
                                         Reference::Local row:
-                                            if and first and (eq cursor end) (gt row line):
+                                            if and first and eq cursor end gt row line:
                                                 then: set alias some row
                                                 else: unit
                                             match require_value visits row token.span:
@@ -378,7 +386,7 @@ fn dependency %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTyp
     match failure:
         Option::Some e: Result::Err e
         Option::None:
-            v::replace visits line (Visit visit.item visit.state cursor end initializer alias)
+            v::replace visits line Visit visit.item visit.state cursor end initializer alias
             Result::Ok target
 
 //: 既に検査を終えた参照先から初期化式の位置を受け継ぐ。型が明示された宣言ではその位置で伝搬を終了する。
@@ -410,7 +418,7 @@ fn require_value %fn &Vec Visit fn i32 fn SelfhostSourceSpan Result Option i32 S
 fn definition_row %fn &Vec Visit fn SelfhostSourceSpan Option i32 \visits\definition:
     let mut index 0
     let mut found %Option i32 none
-    while and (is_none found) (lt index (v::len visits)):
+    while and is_none found lt index v::len visits:
         do:
             match v::get visits index:
                 Option::None: unit
@@ -418,7 +426,7 @@ fn definition_row %fn &Vec Visit fn SelfhostSourceSpan Option i32 \visits\defini
                     match row.item.name:
                         Option::None: unit
                         Option::Some name:
-                            if and (eq name.start definition.start) (eq name.end definition.end):
+                            if and eq name.start definition.start eq name.end definition.end:
                                 then: set found some index
                                 else: unit
             set index add index 1
@@ -429,12 +437,12 @@ fn dependency %impure fn &Vec BindingUse impure fn &Vec Visit impure fn i32 impu
     let mut cursor visit.cursor
     let mut target %Option i32 none
     let mut failure %Option SelfhostDiagnostic none
-    while and (lt cursor visit.end) (and (is_none target) (is_none failure)):
+    while and lt cursor visit.end and is_none target is_none failure:
         do:
             let next v::get uses cursor
             set cursor add cursor 1
             match next:
-                Option::None: set failure some function_check_error StdErrorKind::IndexOutOfBounds (source_span_empty_unchecked 0 0)
+                Option::None: set failure some function_check_error StdErrorKind::IndexOutOfBounds source_span_empty_unchecked 0 0
                 Option::Some edge:
                     match definition_row visits edge.definition:
                         Option::None: unit
@@ -445,7 +453,7 @@ fn dependency %impure fn &Vec BindingUse impure fn &Vec Visit impure fn i32 impu
     match failure:
         Option::Some e: Result::Err e
         Option::None:
-            v::replace visits line (Visit visit.item visit.state cursor visit.end none none)
+            v::replace visits line Visit visit.item visit.state cursor visit.end none none
             Result::Ok target
 
 //: 最初に値が必要になる文から深さ優先で依存先を走査し、検査を終えた順に添字を記録する。
@@ -457,7 +465,7 @@ fn schedule %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeC
     let mut parent 0
     let mut written 0
     let mut failure %Option SelfhostDiagnostic none
-    while and (is_none failure) (lt start count):
+    while and is_none failure lt start count:
         do:
             match v::get visits line:
                 Option::None: set failure some function_check_error StdErrorKind::IndexOutOfBounds source_span_empty_unchecked 0 0
@@ -468,7 +476,7 @@ fn schedule %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeC
                             set line start
                             set parent start
                         State::Pending:
-                            v::replace visits line (Visit visit.item (State::Evaluating parent) visit.cursor visit.end visit.initializer visit.alias)
+                            v::replace visits line Visit visit.item State::Evaluating parent visit.cursor visit.end visit.initializer visit.alias
                         State::Evaluating caller:
                             let next match uses:
                                 Option::None: dependency source tokens constructors visits line visit outer closed
@@ -487,9 +495,9 @@ fn schedule %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeC
                                                     let forward inferred_at visits checked
                                                     let origin match checked.initializer:
                                                         Option::None: none
-                                                        Option::Some _: if (is_some forward) forward checked.initializer
-                                                    v::replace visits line (Visit checked.item (State::Ready origin) checked.end checked.end origin checked.alias)
-                                                    v::replace order written (OrderedStatement line forward checked.item.name origin)
+                                                        Option::Some _: if is_some forward forward checked.initializer
+                                                    v::replace visits line Visit checked.item State::Ready origin checked.end checked.end origin checked.alias
+                                                    v::replace order written OrderedStatement line forward checked.item.name origin
                                                     set written add written 1
                                                     set line caller
     match failure:
@@ -500,14 +508,14 @@ fn schedule %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeC
 //: 文数を N、参照数を M とすると、参照先の線形探索に最大 O((N + M)N) 回の名前比較と O(N) の補助領域を要する。
 pub fn initialization_order %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostBodySegmentList impure fn &SelfhostNameScope impure fn bool impure fn SelfhostSourceSpan Result Vec OrderedStatement SelfhostDiagnostic \source\tokens\constructors\segments\outer\closed\span:
     let count selfhost_body_segment_list_len segments
-    let empty Visit (Statement none false false SelfhostSyntaxRange::Empty) State::Pending 0 0 none none
+    let empty Visit Statement none false false SelfhostSyntaxRange::Empty State::Pending 0 0 none none
     match v::filled count empty:
         Result::Err e: Result::Err function_check_error e span
         Result::Ok visits:
             let result match prepare source tokens segments &visits outer closed:
                 Result::Err e: Result::Err e
                 Result::Ok complete:
-                    match v::filled count (OrderedStatement 0 none none none):
+                    match v::filled count OrderedStatement 0 none none none:
                         Result::Err e: Result::Err function_check_error e span
                         Result::Ok order:
                             match schedule source tokens constructors &visits outer complete &order none:
@@ -520,7 +528,7 @@ pub fn initialization_order %impure fn str impure fn &Vec SelfhostToken impure f
 
 //: 各文の読み取りを連続した範囲にまとめる。局所関数の宣言自体はその本体を実行しない。
 fn selected_uses %impure fn &Vec SelfhostToken impure fn &SelfhostBodySegmentList impure fn &LocalReferences impure fn &Vec Visit Result Vec BindingUse StdErrorKind \tokens\segments\trace\visits:
-    let mut current %Result Vec BindingUse StdErrorKind Result::Ok v::vec_empty
+    let mut current %Result Vec BindingUse StdErrorKind Result::Ok v::empty
     let count selfhost_body_segment_list_len segments
     let mut index 0
     while lt index count:
@@ -543,7 +551,7 @@ fn selected_uses %impure fn &Vec SelfhostToken impure fn &SelfhostBodySegmentLis
                             match scanned:
                                 Result::Err e: Result::Err e
                                 Result::Ok entries:
-                                    v::replace visits index (Visit item State::Pending first (v::len &entries) none none)
+                                    v::replace visits index Visit item State::Pending first v::len &entries none none
                                     Result::Ok entries
             set index add index 1
     current
@@ -552,14 +560,14 @@ fn selected_uses %impure fn &Vec SelfhostToken impure fn &SelfhostBodySegmentLis
 //: 検査済みの文の順序表を再利用する。局所関数を含まないブロックは呼び出し側で除外する。
 pub fn check_capture_order %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostBodySegmentList impure fn &SelfhostNameScope impure fn &LocalReferences impure fn &Vec OrderedStatement impure fn SelfhostSourceSpan Result unit SelfhostDiagnostic \source\tokens\constructors\segments\outer\trace\order\span:
     let count selfhost_body_segment_list_len segments
-    let empty Visit (Statement none false false SelfhostSyntaxRange::Empty) State::Pending 0 0 none none
+    let empty Visit Statement none false false SelfhostSyntaxRange::Empty State::Pending 0 0 none none
     match v::filled count empty:
         Result::Err e: Result::Err function_check_error e span
         Result::Ok visits:
             let result match selected_uses tokens segments trace &visits:
                 Result::Err e: Result::Err function_check_error e span
                 Result::Ok uses:
-                    let checked schedule source tokens constructors &visits outer false order (some &uses)
+                    let checked schedule source tokens constructors &visits outer false order some &uses
                     v::free uses
                     checked
             v::free visits
@@ -583,7 +591,7 @@ pub fn forward_diagnostic %fn str fn &SelfhostNameScope fn &Vec OrderedStatement
                 Option::Some label:
                     match selfhost_name_scope_find scope label.span source:
                         Option::None: none
-                        Option::Some binding: if (gt binding.span.start header.end) (some binding.span) none
+                        Option::Some binding: if gt binding.span.start header.end some binding.span none
         else: none
     match target:
         Option::None: diag

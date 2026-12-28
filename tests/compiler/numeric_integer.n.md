@@ -19,7 +19,7 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     require eq add 2147483647 1 -2147483648
@@ -48,7 +48,7 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     require eq shl 1 32 1
@@ -81,14 +81,14 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq shl (extend_s 1) (extend_s 64) extend_s 1
-    require eq shl (extend_s 1) (extend_s 65) extend_s 2
-    require eq shr_s (extend_s -8) (extend_s 66) extend_s -2
-    require eq shr_u (extend_s -1) (extend_s -1) extend_s 1
-    require eq rotl (extend_s 1) (extend_s 65) extend_s 2
+    require eq shl extend_s 1 extend_s 64 extend_s 1
+    require eq shl extend_s 1 extend_s 65 extend_s 2
+    require eq shr_s extend_s -8 extend_s 66 extend_s -2
+    require eq shr_u extend_s -1 extend_s -1 extend_s 1
+    require eq rotl extend_s 1 extend_s 65 extend_s 2
     1
 ```
 
@@ -124,7 +124,7 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     require eq div_s -7 3 -2
@@ -152,7 +152,7 @@ ret: 0
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    let min shl (extend_s 1) (extend_s 63)
+    let min shl extend_s 1 extend_s 63
     wrap rem_s min extend_s -1
 ```
 
@@ -174,13 +174,13 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq div_s (extend_s -7) (extend_s 3) extend_s -2
-    require eq rem_s (extend_s -7) (extend_s 3) extend_s -1
-    require eq div_u (extend_s -1) (extend_s -1) extend_s 1
-    require eq rem_u (extend_s -1) (extend_s 2) extend_s 1
+    require eq div_s extend_s -7 extend_s 3 extend_s -2
+    require eq rem_s extend_s -7 extend_s 3 extend_s -1
+    require eq div_u extend_s -1 extend_s -1 extend_s 1
+    require eq rem_u extend_s -1 extend_s 2 extend_s 1
     1
 ```
 
@@ -211,7 +211,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    let min shl (extend_s 1) (extend_s 63)
+    let min shl extend_s 1 extend_s 63
     wrap div_s min extend_s -1
 ```
 
@@ -283,7 +283,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap div_s (extend_s 7) (extend_s 0)
+    wrap div_s extend_s 7 extend_s 0
 ```
 
 ## i64 の div_u は除数が 0 のときに停止する
@@ -298,7 +298,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap div_u (extend_s 7) (extend_s 0)
+    wrap div_u extend_s 7 extend_s 0
 ```
 
 ## i64 の rem_s は除数が 0 のときに停止する
@@ -313,7 +313,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap rem_s (extend_s 7) (extend_s 0)
+    wrap rem_s extend_s 7 extend_s 0
 ```
 
 ## i64 の rem_u は除数が 0 のときに停止する
@@ -328,7 +328,7 @@ neplg2:test[should_panic]
 #import "core/math/convert/width" as *
 
 fn main %fn void i32 \void:
-    wrap rem_u (extend_s 7) (extend_s 0)
+    wrap rem_u extend_s 7 extend_s 0
 ```
 
 ## u8 の div_u は除数が 0 のときに停止する

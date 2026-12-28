@@ -1,0 +1,118 @@
+//: # 一つの関数の命令と実引数
+//: 命令の値 ID と実引数の範囲はこの関数の先頭を基準とする。
+//: モジュールへ追加するときに実引数の範囲だけを全体の位置へ移す。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as *
+#import "core/field" as field
+#import "core/math" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "./error" as *
+
+//: 実引数は呼び出し命令の順に保存する。命令を生成する途中の失敗では二つの列を解放する。
+pub struct FunctionBody:
+    code %Vec IrInstruction
+    arguments %Vec IrValueId
+
+//: 実際に命令と引数が現れるまで領域を確保しない。
+pub fn empty_body %fn void FunctionBody \void:
+    FunctionBody v::empty v::empty
+
+//: 本体を連結する間だけ命令列を借用する。
+pub fn instructions %fn &FunctionBody &Vec IrInstruction \body:
+    field::get_ref body "code"
+
+//: 関数内の実引数の一覧を借用する。
+pub fn actuals %fn &FunctionBody &Vec IrValueId \body:
+    field::get_ref body "arguments"
+
+//: 単一関数の検証器に命令列を移す。単一関数では実引数表は使わない。
+pub fn into_instructions %impure fn FunctionBody Vec IrInstruction \body:
+    v::free body.arguments
+    body.code
+
+//: モジュールへ連結した後で、関数単位の作業領域を解放する。
+pub fn free %impure fn FunctionBody unit \body:
+    v::free body.arguments
+    v::free body.code
+
+//: 次に追加する命令が定義する値の添字を返す。
+pub fn length %fn &FunctionBody i32 \body:
+    v::len instructions body
+
+//: 既知の分岐位置を上書きして行き先を確定する。
+pub fn replace_instruction %impure fn &FunctionBody impure fn i32 impure fn IrInstruction unit \body\index\instruction:
+    v::replace instructions body index instruction
+
+//: 命令列の拡張に失敗した場合は、作成済みの命令列も解放する。
+pub fn append %impure fn FunctionBody impure fn IrOp impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \body\op\span:
+    let arguments %Vec IrValueId field::get body "arguments"
+    match v::push body.code IrInstruction op location span:
+        Result::Ok next: Result::Ok FunctionBody next arguments
+        Result::Err e:
+            v::free v::into_owner e
+            v::free arguments
+            Result::Err failure NeplLowerErrorKind::OutOfMemory span
+
+//: 作成中の命令を破棄し、未対応の構文に対応する範囲を返す。
+pub fn reject %impure fn FunctionBody impure fn NeplLowerErrorKind impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \body\kind\span:
+    free body
+    Result::Err failure kind span
+
+//: 入れ子の呼び出しの引数を先に記録するため、外側の引数の値 ID は四つまで手元に保持する。
+pub struct Operands:
+    a %IrValueId
+    b %IrValueId
+    c %IrValueId
+    d %IrValueId
+
+impl Clone for Operands:
+    fn clone %fn &Operands Operands \self: *self
+
+impl Copy for Operands:
+    fn copy_mark %fn Operands Operands \self: self
+
+//: 署名で確定した位置に実引数を記録する。
+pub fn assign %fn Operands fn i32 fn IrValueId Operands \args\i\value:
+    match i:
+        0: Operands value args.b args.c args.d
+        1: Operands args.a value args.c args.d
+        2: Operands args.a args.b value args.d
+        _: Operands args.a args.b args.c value
+
+//: 呼び出しを一つ追加する。引数列の更新後に同じ範囲を指す命令を記録する。
+pub fn append_call %impure fn FunctionBody impure fn IrCallee impure fn IrSignatureId impure fn Operands impure fn i32 impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \body\target\signature\args\n\span:
+    let code %Vec IrInstruction field::get body "code"
+    let initial %Vec IrValueId field::get body "arguments"
+    let range IrRange v::len &initial n
+    let mut state %Result Vec IrValueId NeplLowerError Result::Ok initial
+    let mut i 0
+    while lt i n:
+        do:
+            let value match i:
+                0: args.a
+                1: args.b
+                2: args.c
+                _: args.d
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok values:
+                    match v::push values value:
+                        Result::Ok next: Result::Ok next
+                        Result::Err e:
+                            v::free v::into_owner e
+                            Result::Err failure NeplLowerErrorKind::OutOfMemory span
+    match state:
+        Result::Err e:
+            v::free code
+            Result::Err e
+        Result::Ok values:
+            let call IrCall target signature range
+            append FunctionBody code values IrOp::Call call span

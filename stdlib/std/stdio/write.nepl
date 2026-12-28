@@ -1,13 +1,8 @@
 //: # std/stdio/write
-//: stdout / stderr write API の public facade
-//:
-//: ### 目的
-//: - fd write scratch、text adapter、ByteBuf owner cleanup、1 byte output を既存 import path から公開します。
-//: - 実装は `write/fd`、`write/text`、`write/bytes`、`write/byte` に分け、WASI iovec 境界と利用者向け adapter が同居しないようにします。
-//:
-//: ### 注意
-//: - `stdio_write_bytes_result` / `stdio_write_stderr_bytes_result` は入力 `ByteBuf` を成功/失敗にかかわらず消費します。
-//: - この facade には処理本体を置きません。
+//: [標準出力/ひょうじゅんしゅつりょく]には `write_stdout`、[標準/ひょうじゅん]エラー[出力/しゅつりょく]には `write_stderr` を[使/つか]う。
+//: [両者/りょうしゃ]は `str` と `ByteBuf` を[受/う]け[取/と]り、[成否/せいひ]を `Result unit StdErrorKind` で[返/かえ]す。
+//: `write_fd` はファイル[記述子/きじゅつし]を[指定/してい]する。 `i32` の[下位/かい] 8 ビットも[出力/しゅつりょく]できる。
+//: `ByteBuf` は[成否/せいひ]にかかわらず[消費/しょうひ]する。`write_fd_prefix` は `ByteBuilder` を[借用/しゃくよう]する。
 
 #indent 4
 

@@ -215,9 +215,6 @@ fn validate_prefix_gates(
                     validate_prefix_gates(item, target, profile, test_mode, out, seen);
                 }
             }
-            PrefixItem::Group(inner, _) => {
-                validate_prefix_gates(inner, target, profile, test_mode, out, seen);
-            }
             PrefixItem::Intrinsic(intrinsic, _) => {
                 validate_intrinsic_gates(intrinsic, target, profile, test_mode, out, seen);
             }
@@ -344,17 +341,6 @@ impl<'a> TargetGateParser<'a> {
             return false;
         }
         match self.src[self.pos] {
-            b'(' => {
-                self.pos += 1;
-                let value = self.parse_or();
-                self.skip_ws();
-                if self.pos >= self.src.len() || self.src[self.pos] != b')' {
-                    self.ok = false;
-                    return false;
-                }
-                self.pos += 1;
-                value
-            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 let start = self.pos;
                 self.pos += 1;
@@ -392,17 +378,11 @@ fn target_gate_atom_allows(gate: &str, active: CompileTarget) -> Option<bool> {
         "bare_wasm" => matches!(active, CompileTarget::Wasm),
         "wasi" => matches!(active, CompileTarget::Wasi | CompileTarget::Wasix),
         "wasix" => matches!(active, CompileTarget::Wasix),
-        "llvm" => matches!(active, CompileTarget::Llvm),
-        "core" => matches!(
-            active,
-            CompileTarget::Wasm | CompileTarget::Wasi | CompileTarget::Llvm
-        ),
-        "std" => matches!(
-            active,
-            CompileTarget::Wasi | CompileTarget::Wasix | CompileTarget::Llvm
-        ),
+        "llvm" => active.is_llvm(),
+        "core" => active.is_llvm() || matches!(active, CompileTarget::Wasm | CompileTarget::Wasi),
+        "std" => active.is_llvm() || matches!(active, CompileTarget::Wasi | CompileTarget::Wasix),
         "linux" => matches!(active, CompileTarget::Llvm),
-        "win" | "windows" => false,
+        "win" | "windows" => matches!(active, CompileTarget::LlvmWindows),
         "mac" | "darwin" | "macos" => false,
         _ => return None,
     };
@@ -414,9 +394,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn llvm_gates_select_the_target_os_independently_of_the_host() {
+        let linux = CompileTarget::Llvm;
+        let windows = CompileTarget::LlvmWindows;
+        for target in [linux, windows] {
+            for gate in ["core", "std", "llvm"] {
+                assert!(target.allows(gate));
+            }
+            for gate in ["wasm", "wasi", "wasix", "bare_wasm", "macos"] {
+                assert!(!target.allows(gate));
+            }
+        }
+        assert!(linux.allows("llvm&linux"));
+        assert!(!linux.allows("windows|win"));
+        assert!(windows.allows("llvm&windows&win"));
+        assert!(!windows.allows("linux"));
+        for target in [CompileTarget::Wasm, CompileTarget::Wasi, CompileTarget::Wasix] {
+            assert!(!target.allows("llvm|windows|win|linux"));
+        }
+        assert_eq!(crate::compiler::parse_target_name("llvm"), Some(linux));
+        assert_eq!(crate::compiler::parse_target_name("llvm-windows"), None);
+    }
+
+    #[test]
     fn target_gate_supports_boolean_expressions() {
         assert_eq!(
-            evaluate_target_gate_expr("wasm & (wasi | bare_wasm)", CompileTarget::Wasi),
+            evaluate_target_gate_expr("wasm & wasi | wasm & bare_wasm", CompileTarget::Wasi),
             GateDecision::Active
         );
         assert_eq!(
@@ -427,6 +430,10 @@ mod tests {
 
     #[test]
     fn invalid_target_gate_is_not_silently_inactive() {
+        assert_eq!(
+            evaluate_target_gate_expr("wasm & (wasi | bare_wasm)", CompileTarget::Wasi),
+            GateDecision::Invalid
+        );
         assert_eq!(
             evaluate_target_gate_expr("unknown_target", CompileTarget::Wasm),
             GateDecision::Invalid

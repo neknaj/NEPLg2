@@ -20,8 +20,12 @@
 #indent 4
 
 #import "core/traits/copy" as *
+#import "core/str" as { byte_at_or, len }
+#import "core/math/i32/arith" as { add }
+#import "core/math/i32/compare" as { eq, gt, le, lt }
+#import "core/math/bool" as { or }
 
-//: `source` の UTF-8 バイト列の半開[区間/くかん] `[start, end)` に、[先頭/せんとう]の符号と基数の接頭辞を除いた本体を[指定/してい]する。
+//: `source` の UTF-8 バイト列の`start` 以上 `end` 未満の[区間/くかん] に、[先頭/せんとう]の符号と基数の接頭辞を除いた本体を[指定/してい]する。
 //: `negative` は本体に負号を適用するかを表す。浮動小数点数の指数部の符号は[区間/くかん]に含める。
 //: [区間/くかん]の[範囲/はんい]、空[入力/にゅうりょく]、桁の妥当性は[解析/かいせき]時に[検査/けんさ]する。[入力/にゅうりょく]の[参照/さんしょう]と[位置/いち]だけを保持し、[追加/ついか][領域/りょういき]は一定である。
 //:
@@ -38,7 +42,7 @@
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "- 12" 2 4 true
 //:     let number %Result i32 IntegerParseError parse digits
-//:     if eq (unwrap_ok number) -12 1 0
+//:     if eq unwrap_ok number -12 1 0
 //: ```
 pub struct NumberText:
     source %str
@@ -53,3 +57,27 @@ impl Clone for NumberText:
 impl Copy for NumberText:
     fn copy_mark %fn NumberText NumberText \self:
         self
+
+//: 元の[文字列/もじれつ]の `start` 以上 `end` 未満にある数値の[先頭/せんとう]から負号を分離する。
+//: 正号や基数の接頭辞は本体に残る。負号のみの[区間/くかん]は `negative` が真で本体が空の `NumberText` になる。
+//: [範囲/はんい]外の添字や UTF-8 の文字[境界/きょうかい]の誤りは `parse` が[検査/けんさ]する。読み取るのは[先頭/せんとう]の 1 バイトだけであり、部分[文字列/もじれつ]を作成しない。
+//:
+//: neplg2:test
+//: ret: -42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/str/number" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let number %Result i32 IntegerParseError parse 16 number_text "前-2a後" 3 6
+//:     unwrap_ok number
+//: ```
+pub fn number_text %fn str fn i32 fn i32 NumberText \source\start\end:
+    if or lt start 0 or le end start gt end len source:
+        then: NumberText source start end false
+        else:
+            let minus eq byte_at_or source start -1 '-'
+            NumberText source if minus add start 1 start end minus

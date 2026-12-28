@@ -246,7 +246,6 @@ fn walk_prefix_item_capability_evidence(
                 walk_expr_capability_evidence(expr, scope, observer);
             }
         }
-        PrefixItem::Group(inner, _) => walk_expr_capability_evidence(inner, scope, observer),
         PrefixItem::Literal(_, _)
         | PrefixItem::TypeAnnotation(_, _)
         | PrefixItem::Pipe(_)
@@ -269,7 +268,6 @@ fn prefix_item_span(item: &PrefixItem) -> Span {
         | PrefixItem::Match(_, span)
         | PrefixItem::Pipe(span)
         | PrefixItem::Tuple(_, span)
-        | PrefixItem::Group(_, span)
         | PrefixItem::Intrinsic(_, span) => *span,
     }
 }

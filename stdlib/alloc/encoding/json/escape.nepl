@@ -132,7 +132,8 @@ pub fn quote %fn str str \s:
 //:| #import "std/test" as *
 //:| #import "alloc/encoding/json/escape" as *
 //: fn main %impure fn void i32 \void:
-//:     let checks checks_push checks_new assert_eq "quoted newline" "\"a\\nb\"" ("a\nb" |> quote)
+//:     let quoted "a\nb" |> quote
+//:     let checks checks_push checks_new assert_eq "quoted newline" "\"a\\nb\"" quoted
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

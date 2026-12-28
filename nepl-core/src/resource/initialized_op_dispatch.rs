@@ -11,7 +11,7 @@ use super::initialized_alias_flow::construct_raw_cell_address_alias_fields;
 use super::initialized_drop_scope::auto_drop_scope_locals_with_record;
 use super::initialized_str_layout::seed_str_storage_layout;
 use super::initialized_variant::PendingVariantRawCellInitializations;
-use super::model::{AggregateKind, CellState, ResourceOp};
+use super::model::{AggregateKind, CellState, RawAddressViewKind, ResourceOp};
 use super::place_utils::{
     construct_aggregate_field_place, reference_target_place,
     structural_i32_projection_preserves_raw_address,
@@ -176,6 +176,8 @@ impl ResourceCheckEngine<'_> {
                 if self.consume_by_value(cells, value, ResourceCheckOperation::AssignValue, *span) {
                     cells.mark_initialized(target);
                     cells.clear_initialized_raw_byte_ranges_through_value(target);
+                    variant_initializations.invalidate_range_inputs(target);
+                    raw_aliases.prepare_i32_assignment(value, target, self.types);
                     self.copy_raw_alias_and_rekey_cells_preferring_target(
                         cells,
                         raw_aliases,
@@ -209,15 +211,24 @@ impl ResourceCheckEngine<'_> {
             ResourceOp::Borrow {
                 source,
                 output,
+                kind,
                 span,
                 ..
             } => {
-                if self.ensure_available(cells, source, ResourceCheckOperation::Borrow, *span) {
+                if self.ensure_borrow_source_available(cells, source, *kind, *span) {
                     cells.mark_initialized(output);
                     raw_aliases.mark(output);
                     let target_ty = self.reference_target_type(output.ty).unwrap_or(source.ty);
                     let target = reference_target_place(output, target_ty);
                     cells.mark_initialized(&target);
+                    if *kind == super::model::BorrowKind::Shared
+                        && !cells.initialized_raw_byte_ranges().is_empty()
+                        && self.types.same_type(source.ty, target_ty)
+                    {
+                        super::initialized_prefix_proof::mark_borrowed_storage(
+                            self.types, cells, raw_aliases, source,
+                        );
+                    }
                     self.copy_raw_alias_and_rekey_cells(cells, raw_aliases, source, &target);
                     seed_str_storage_layout(self.types, cells, raw_aliases, &target);
                     pending_reallocs.clear_result(output);
@@ -353,18 +364,36 @@ impl ResourceCheckEngine<'_> {
                 args,
                 *span,
             ),
-            ResourceOp::RawAddressAlias { source, target, .. } => {
+            ResourceOp::RawAddressAlias { source, target, kind, .. } => {
+                // ポインタ値の初期化と、ポインタが指す領域への書き込みを分けて扱う。
+                if *kind == super::model::RawAddressAliasKind::Transparent
+                    && source != target
+                    && target.projections.is_empty()
+                    && matches!(target.root, super::model::PlaceRoot::Temporary(_))
+                    && matches!(
+                        cells.availability_state_with_types(self.types, source),
+                        CellState::Initialized(_)
+                    )
+                {
+                    cells.mark_initialized(target);
+                }
                 self.copy_raw_address_alias_and_rekey_cells(cells, raw_aliases, source, target);
                 pending_reallocs.copy_result(source, target);
                 variant_initializations.copy_result(source, target);
             }
-            ResourceOp::RawAddressView { source, target, .. } => {
+            ResourceOp::RawAddressView {
+                source, target, kind, ..
+            } => {
                 let target_was_initialized = matches!(
                     cells.availability_state_with_types(self.types, target),
                     CellState::Initialized(_)
                 );
                 if self.raw_address_view_source_is_known(cells, raw_aliases, source) {
-                    self.copy_raw_address_alias_and_rekey_cells(cells, raw_aliases, source, target);
+                    if target_was_initialized && *kind == RawAddressViewKind::Offset {
+                        self.attach_offset_view_and_rekey_cells(cells, raw_aliases, source, target);
+                    } else {
+                        self.copy_raw_address_alias_and_rekey_cells(cells, raw_aliases, source, target);
+                    }
                 } else {
                     raw_aliases.record_raw_address_view_origin(source, target);
                 }
@@ -394,9 +423,12 @@ impl ResourceCheckEngine<'_> {
                 if inputs_available {
                     cells.mark_initialized(output);
                     raw_aliases.clear(output);
+                    // 前回の構築で記録した子の情報も、入力を各フィールドへ転写する前に消去する。
+                    variant_initializations.clear_result(output);
                     construct_raw_cell_address_alias_fields(raw_aliases, output, kind, inputs);
                     for (index, input) in inputs.iter().enumerate() {
                         let field = construct_aggregate_field_place(output, kind, index, input);
+                        self.rekey_owned_raw_cells(cells, input, &field);
                         cells.copy_initialized_raw_byte_ranges_through_value_aliases(
                             input,
                             &field,
@@ -411,15 +443,12 @@ impl ResourceCheckEngine<'_> {
                             raw_aliases,
                             *span,
                         );
-                        // Constructed aggregates preserve proof metadata for each moved field.
-                        // Nested enum facts such as `VecStorage::Empty` must stay attached to the
-                        // field projection so later matches can reject unreachable storage arms.
+                        // 入れ子の列挙型の情報を保持し、後続の match で各分岐の到達可能性を判定する。
                         variant_initializations.copy_result(input, &field);
                     }
                     construct_function_alias_fields(function_aliases, output, kind, inputs);
                     seed_str_storage_layout(self.types, cells, raw_aliases, output);
                     pending_reallocs.clear_result(output);
-                    variant_initializations.clear_result(output);
                     if let AggregateKind::Enum { variant, .. } = kind {
                         variant_initializations.record_concrete_variant(output, variant);
                     }

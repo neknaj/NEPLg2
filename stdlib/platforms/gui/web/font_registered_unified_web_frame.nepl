@@ -3,7 +3,7 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
 #import "alloc/gui/render2d/compositor_tile_rle_encoded" as { GuiRgba8888CompositorTileRleEncodedFinishErrorKind }
 #import "core/result" as *
 #import "platforms/gui/web/font_registered_begin_frame_retry_executor" as *

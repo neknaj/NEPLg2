@@ -2,13 +2,17 @@
 //:
 //: [契約/けいやく]
 //: - `compile` はファイル ID と UTF-8 のソースを受け取る。ファイルシステム、標準入出力、ホスト関数は必要としない。
+//: - 複数の宣言、関数値、直接呼び出しと間接呼び出しを含む場合は `compile_module` を使用する。
 //: - 成功時に返す `IrFunction` は `compiler/ir/verify` による検証を完了している。呼び出し側が所有し、使用後に解放する。
 //: - 失敗時は原因と入力ソースの半開バイト範囲を返す。表示言語と書式は呼び出し側が決める。
 //:
 //: [実装/じっそう]
 //: - `#target core` と `#entry` を明示したモジュール中の、0 個から 4 個までの i32 を受け取り i32 を返す単一の純粋関数を扱う。
-//: - 本体は仮引数、整数リテラル、前置式、パイプ式からなる 1 個の式とする。制御構造、局所宣言、他のユーザー定義関数への呼び出しは対象外である。
-//: - `add`、`sub`、`mul`、`div_s`、`rem_s` は `#import "core/math/i32" as *` または `#import "core/math" as *` により利用できる。
+//: - 本体は仮引数、整数リテラル、前置式、パイプ式、条件式からなる 1 個の式とする。局所宣言、反復、他のユーザー定義関数の呼び出しは対象外である。
+//: - `if` は真偽値の条件と i32 の式二つを受け取る。真偽値リテラルと整数の比較を条件に使える。両方の式を型検査し、選択した式だけを実行する。
+//: - 一行の条件式、`if:` に続く三つの節、条件を見出しに置く形式に対応する。`cond`、`then`、`else` は省略できる。
+//: - 各節は一つの式である。ブロック内のパイプを各節に限定する処理には対応していない。
+//: - `add`、`sub`、`mul`、`div_s`、`rem_s`、`eq`、`lt` は `#import "core/math/i32" as *` または `#import "core/math" as *` により利用できる。
 //: - 引数なしの宣言では `\void` を使う。未使用の `_` は引数の個数に含める。
 //: - 仮引数の名前は値の参照として扱う。仮引数と同名の算術関数の呼び出しには対応しない。
 //: - 名前解決と型検査にはセルフホスト版の処理系を用いる。定義 ID を参照して演算を決定し、式木から命令列を直接構築する。
@@ -26,6 +30,7 @@
 #import "./ir/check" as *
 #import "./ir/entry" as *
 pub #import "./ir/error" as { NeplLowerError, NeplLowerErrorKind }
+pub #import "./ir/module" as { compile_module }
 #import "./ir/error" as { failure }
 
 //: 構文木から署名を解決し、検査済みの式を共通 IR に変換する。モジュール固有の表はここで解放する。
@@ -80,11 +85,11 @@ fn lower %impure fn str impure fn &SelfhostLoadedModuleTokens impure fn Selfhost
 //:     add first second
 //: ```
 pub fn compile %impure fn i32 impure fn str Result IrFunction NeplLowerError \file_id\source:
-    let eof source_span_empty_unchecked file_id (text::len source)
+    let eof source_span_empty_unchecked file_id text::len source
     if lt file_id 0:
         then: Result::Err failure NeplLowerErrorKind::InvalidFileId eof
         else:
-            match selfhost_load_module_tokens (SelfhostVirtualFile file_id "input.nepl" source):
+            match selfhost_load_module_tokens SelfhostVirtualFile file_id "input.nepl" source:
                 Result::Err diag: Result::Err failure diag eof
                 Result::Ok loaded:
                     let result lower source &loaded eof

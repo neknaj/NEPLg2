@@ -1,5 +1,7 @@
 //: # alloc/encoding/json
 //: JSON の[値/あたい]の[構築/こうちく]、[取得/しゅとく]、エスケープ、[直列化/ちょくれつか]を[提供/ていきょう]する。
+//: `json` は引数の型に従って `JsonValue` を作る。`extract` は戻り型に対応する値を `Option` で返す。
+//: 例として `%Option bool extract json false` は `Option::Some false`、`%Option bool extract json 0` は `Option::None` となる。
 //: [配列/はいれつ]とオブジェクトは `push` で[追記/ついき]し、`finish` で[確定/かくてい]する。[中止/ちゅうし][時/じ]は `free` でビルダーを[解放/かいほう]する。
 //: `serialize` は[確定/かくてい]した `JsonArray` と `JsonObject` から `str` を[返/かえ]す。`JsonValue` は[変換/へんかん]に[失敗/しっぱい]しうるので `Result str StdErrorKind` を[返/かえ]す。
 //:
@@ -13,7 +15,7 @@
 //:| #import "core/result" as *
 //:| #import "alloc/encoding/json" as *
 //: fn main %impure fn void i32 \void:
-//:     let checks checks_push checks_new assert_eq "boolean" "true" unwrap_ok serialize json_bool true
+//:     let checks checks_push checks_new assert_eq "boolean" "true" unwrap_ok serialize json true
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```

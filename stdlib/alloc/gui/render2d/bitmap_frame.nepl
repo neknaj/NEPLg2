@@ -158,10 +158,10 @@ fn gui_rgba8888_bitmap_frame_checked_extent %fn i32 fn i32 fn GuiRgba8888BitmapF
         else Result::Ok add origin extent
 
 fn gui_rgba8888_bitmap_frame_validate_dirty_rect %fn &GuiRect fn i32 fn i32 Result unit GuiRgba8888BitmapFramePrepareErrorKind \rect\surface_width\surface_height:
-    let x %i32 gui_rect_x rect
-    let y %i32 gui_rect_y rect
-    let width %i32 gui_rect_width rect
-    let height %i32 gui_rect_height rect
+    let x %i32 x rect
+    let y %i32 y rect
+    let width %i32 width rect
+    let height %i32 height rect
     if or lt x 0 lt y 0:
         then Result::Err GuiRgba8888BitmapFramePrepareErrorKind::DirtyRectInvalidOrigin
         else:

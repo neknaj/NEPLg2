@@ -28,6 +28,18 @@ macro_rules! function_apply_log {
 }
 
 impl<'a> BlockChecker<'a> {
+    /// effect の違反があっても、呼び出しの型を保持して外側の式を検査する。
+    /// オーバーロードの候補が複数ある場合は、選択した定義の effect を検査する。
+    pub(super) fn check_call_effect(&mut self, effect: Effect, span: Span) {
+        if matches!(effect, Effect::Impure) && !self.permits_impure() {
+            self.diagnostics.push(effect_error(
+                EffectDiagnosticCode::PureCallsImpure,
+                "pure context cannot call impure function",
+                span,
+            ));
+        }
+    }
+
     /// Keep one stack entry for the rejected expression, so a pipe, an outer
     /// call or a let binding still consumes exactly one argument. Function
     /// checking discards this body whenever the original error is present.
@@ -63,19 +75,11 @@ impl<'a> BlockChecker<'a> {
                 .iter()
                 .any(|arg| self.failed_call_results.contains(&arg.ty))
         {
+            self.link_result_ambiguities(&func, &args, expected_ret.map(|e| e.target()));
             return Some(self.failed_call_result(func.expr.span));
         }
         if params.is_empty() && args.len() == 1 && matches!(args[0].expr.kind, HirExprKind::Unit) {
             args.clear();
-        }
-
-        if matches!(self.current_effect, Effect::Pure) && matches!(effect, Effect::Impure) {
-            self.diagnostics.push(effect_error(
-                EffectDiagnosticCode::PureCallsImpure,
-                "pure context cannot call impure function",
-                func.expr.span,
-            ));
-            return None;
         }
 
         if !self.resolve_callback_arguments(&func, &mut args, expected_ret.map(|e| e.target())) {
@@ -83,7 +87,8 @@ impl<'a> BlockChecker<'a> {
         }
 
         if let Some(assign) = func.assign {
-            return self.apply_assignment_function(func, args, assign);
+            self.check_call_effect(effect, func.expr.span);
+            return self.apply_assignment_function(func, &params, args, assign);
         }
 
         match self.apply_control_special_function(&func, &args) {
@@ -137,6 +142,7 @@ impl<'a> BlockChecker<'a> {
                         name,
                         &bindings[0],
                     ) {
+                        self.check_call_effect(effect, func.expr.span);
                         return self.apply_compiler_known_primitive(
                             primitive,
                             &args,
@@ -148,15 +154,20 @@ impl<'a> BlockChecker<'a> {
                 }
                 {
                     let explicit_type_args = type_args.clone();
-                    let Some((binding, expected_ret)) = self.select_overload_candidate(
+                    let (binding, expected_ret) = match self.select_overload_candidate(
                         name,
                         bindings,
                         &args,
                         &explicit_type_args,
                         expected_ret,
                         func.expr.span,
-                    ) else {
-                        return Some(self.failed_call_result(func.expr.span));
+                    ) {
+                        Ok(selected) => selected,
+                        Err(origin) => {
+                            let mut rejected = self.failed_call_result(func.expr.span);
+                            rejected.origin = origin;
+                            return Some(rejected);
+                        }
                     };
                     return self.apply_selected_callable_function(
                         name,
@@ -171,13 +182,13 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
+        self.check_call_effect(effect, func.expr.span);
         if let HirExprKind::Var(name) = &func.expr.kind {
             if self.env.lookup_all_callables(name).is_empty() {
                 match self.apply_unbound_trait_method_call(
                     name,
                     &params,
                     result,
-                    effect,
                     &args,
                     &type_args,
                     expected_ret,

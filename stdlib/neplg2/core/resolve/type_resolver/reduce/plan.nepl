@@ -144,7 +144,7 @@ pub fn len %fn &SelfhostTypeBoundPlan i32 \plan:
 //: get: bound plan item を index で[返/かえ]す
 //:
 //: [場合分/ばあいわ]け:
-//: - `Some(item)`: `idx` が plan item 範囲内です。
+//: - `Option::Some item`: `idx` が plan item 範囲内です。
 //: - `None`: `idx` が負または範囲外です。
 //:
 //: [計算量/けいさんりょう]:
@@ -156,7 +156,7 @@ pub fn get %fn &SelfhostTypeBoundPlan fn i32 Option SelfhostTypeBoundPlanItem \p
 //: 型構築子を解決した列の末尾を、最後の項目と同じファイル内の長さ 0 の範囲で表す。
 //: 空列には位置の情報がないため、ファイル番号と位置をともに 0 とする。計算量は O(1) である。
 pub fn end_span %fn &SelfhostTypeBoundPlan SelfhostSourceSpan \plan:
-    match get plan (sub (len plan) 1):
+    match get plan sub len plan 1:
         Option::Some item:
             let span item.span
             source_span_empty_unchecked span.file_id span.end
@@ -323,13 +323,13 @@ fn classify_type_item %fn &str fn Option &SelfhostTypeConstructorTable fn Option
                 Option::Some primitive: SelfhostTypeReduceDispatchKind::PrimitiveType primitive
                 Option::None: SelfhostTypeReduceDispatchKind::NamedType bind_name source constructors parameters span
         SelfhostTypePrefixItemKind::DotMarker:
-            let valid and (source_span_is_valid *source span) (and (lt span.start span.end) (eq string::byte_at_or *source span.start 0 '.'))
+            let valid and source_span_is_valid *source span and lt span.start span.end eq string::byte_at_or *source span.start 0 '.'
             if:
                 valid
                 then:
                     let start add span.start 1
                     if:
-                        or (eq start span.end) (keyword::is_identifier *source start span.end)
+                        or eq start span.end keyword::is_identifier *source start span.end
                         then: SelfhostTypeReduceDispatchKind::NamedType bind_label source parameters span
                         else: SelfhostTypeReduceDispatchKind::Invalid SelfhostTypeReduceErrorKind::InvalidTypeLabel
                 else: SelfhostTypeReduceDispatchKind::Invalid SelfhostTypeReduceErrorKind::InvalidTypeLabel
@@ -385,7 +385,7 @@ pub fn prepare_plan %impure fn &str impure fn Option &SelfhostTypeConstructorTab
                                             set pos add pos 1
                                             set span source_span_new_unchecked item.span.file_id item.span.start marker.span.end
                                             SelfhostTypeReduceDispatchKind::Function SelfhostEffectKind::Impure
-                                    match v::push items (SelfhostTypeBoundPlanItem kind span consumed):
+                                    match v::push items SelfhostTypeBoundPlanItem kind span consumed:
                                         Result::Ok next: Result::Ok next
                                         Result::Err e:
                                             v::free v::into_owner e

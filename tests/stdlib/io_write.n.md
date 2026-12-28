@@ -15,7 +15,7 @@ stdout: "AあB"
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match console::stdio_write_fd_str_result 1 "A":
+    match console::write_fd 1 "A":
         Result::Err _:
             1
         Result::Ok _:

@@ -132,19 +132,10 @@ pub fn select_active_raw_body_with_test_mode<'a>(
 
 pub fn is_raw_body_allowed_for_target(kind: RawBodyKind, target: CompileTarget) -> bool {
     match target {
-        CompileTarget::Llvm => matches!(kind, RawBodyKind::LlvmIr),
+        CompileTarget::Llvm | CompileTarget::LlvmWindows => matches!(kind, RawBodyKind::LlvmIr),
         CompileTarget::Wasm | CompileTarget::Wasi | CompileTarget::Wasix => {
             matches!(kind, RawBodyKind::Wasm)
         }
-    }
-}
-
-fn target_name(target: CompileTarget) -> &'static str {
-    match target {
-        CompileTarget::Wasm => "wasm",
-        CompileTarget::Wasi => "wasi",
-        CompileTarget::Wasix => "wasix",
-        CompileTarget::Llvm => "llvm",
     }
 }
 
@@ -186,7 +177,7 @@ pub fn raw_body_target_mismatch_diagnostic(
             "function '{}' uses #{} body, but #target {} does not allow it",
             owner_name,
             raw_name(raw_kind),
-            target_name(target)
+            target.as_str()
         ),
         span,
     )
@@ -280,7 +271,7 @@ pub fn precheck_module_raw_bodies_with_test_mode(
 }
 
 fn is_known_target_name(name: &str) -> bool {
-    matches!(name, "wasm" | "core" | "wasi" | "std" | "wasix" | "llvm")
+    crate::compiler::parse_target_name(name).is_some()
 }
 
 pub fn precheck_module_target_directives(module: &Module) -> Vec<Diagnostic> {

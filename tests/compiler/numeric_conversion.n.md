@@ -22,23 +22,23 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq (trunc_s bitcast -0x31000000) -2147483648
-    require eq (trunc_s bitcast 0x4effffff) 2147483520
-    require eq (trunc_u bitcast -0x40c00000) 0
-    require eq (trunc_u bitcast 0x4f7fffff) -256
-    require eq (trunc_sat_s bitcast 0x7fc00000) 0
-    require eq (trunc_sat_u bitcast 0x7fc00000) 0
-    require eq (trunc_sat_s bitcast -0x00800000) -2147483648
-    require eq (trunc_sat_s bitcast 0x7f800000) 2147483647
-    require eq (trunc_sat_s bitcast 0x4f000000) 2147483647
-    require eq (trunc_sat_s bitcast -0x30ffffff) -2147483648
-    require eq (trunc_sat_u bitcast -0x40800000) 0
-    require eq (trunc_sat_u bitcast 0x4f800000) -1
-    require eq (trunc_sat_u bitcast 0x7f800000) -1
-    require eq (trunc_sat_u bitcast -0x00800000) 0
+    require eq trunc_s bitcast -0x31000000 -2147483648
+    require eq trunc_s bitcast 0x4effffff 2147483520
+    require eq trunc_u bitcast -0x40c00000 0
+    require eq trunc_u bitcast 0x4f7fffff -256
+    require eq trunc_sat_s bitcast 0x7fc00000 0
+    require eq trunc_sat_u bitcast 0x7fc00000 0
+    require eq trunc_sat_s bitcast -0x00800000 -2147483648
+    require eq trunc_sat_s bitcast 0x7f800000 2147483647
+    require eq trunc_sat_s bitcast 0x4f000000 2147483647
+    require eq trunc_sat_s bitcast -0x30ffffff -2147483648
+    require eq trunc_sat_u bitcast -0x40800000 0
+    require eq trunc_sat_u bitcast 0x4f800000 -1
+    require eq trunc_sat_u bitcast 0x7f800000 -1
+    require eq trunc_sat_u bitcast -0x00800000 0
     1
 ```
 
@@ -59,7 +59,7 @@ ret: 1
 #import "core/math/i32/compare" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn require %fn bool unit \ok:
@@ -67,24 +67,24 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq (trunc_s bitcast pack -0x3e200000 0) -2147483648
-    require eq (trunc_s bitcast pack -0x3e200000 0x00180000) -2147483648
-    require eq (trunc_s bitcast pack 0x41dfffff -1) 2147483647
-    require eq (trunc_u bitcast pack -0x40180000 0) 0
-    require eq (trunc_u bitcast pack 0x41efffff -1) -1
-    require eq (trunc_sat_s bitcast pack 0x7ff80000 0) 0
-    require eq (trunc_sat_u bitcast pack 0x7ff80000 0) 0
-    require eq (trunc_sat_s bitcast pack -0x00100000 0) -2147483648
-    require eq (trunc_sat_s bitcast pack 0x7ff00000 0) 2147483647
-    require eq (trunc_sat_s bitcast pack 0x41e00000 0) 2147483647
-    require eq (trunc_sat_s bitcast pack -0x3e200000 0x00200000) -2147483648
-    require eq (trunc_sat_u bitcast pack -0x40100000 0) 0
-    require eq (trunc_sat_u bitcast pack 0x41f00000 0) -1
-    require eq (trunc_sat_u bitcast pack 0x7ff00000 0) -1
-    require eq (trunc_sat_u bitcast pack -0x00100000 0) 0
+    require eq trunc_s bitcast pack -0x3e200000 0 -2147483648
+    require eq trunc_s bitcast pack -0x3e200000 0x00180000 -2147483648
+    require eq trunc_s bitcast pack 0x41dfffff -1 2147483647
+    require eq trunc_u bitcast pack -0x40180000 0 0
+    require eq trunc_u bitcast pack 0x41efffff -1 -1
+    require eq trunc_sat_s bitcast pack 0x7ff80000 0 0
+    require eq trunc_sat_u bitcast pack 0x7ff80000 0 0
+    require eq trunc_sat_s bitcast pack -0x00100000 0 -2147483648
+    require eq trunc_sat_s bitcast pack 0x7ff00000 0 2147483647
+    require eq trunc_sat_s bitcast pack 0x41e00000 0 2147483647
+    require eq trunc_sat_s bitcast pack -0x3e200000 0x00200000 -2147483648
+    require eq trunc_sat_u bitcast pack -0x40100000 0 0
+    require eq trunc_sat_u bitcast pack 0x41f00000 0 -1
+    require eq trunc_sat_u bitcast pack 0x7ff00000 0 -1
+    require eq trunc_sat_u bitcast pack -0x00100000 0 0
     1
 ```
 
@@ -105,7 +105,7 @@ ret: 1
 #import "core/math/i64/compare" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn require %fn bool unit \ok:
@@ -113,23 +113,23 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq (trunc_s bitcast -0x21000000) pack -0x80000000 0
-    require eq (trunc_s bitcast 0x5effffff) pack 0x7fffff80 0
-    require eq (trunc_u bitcast -0x40c00000) pack 0 0
-    require eq (trunc_u bitcast 0x5f7fffff) pack -0x00000100 0
-    require eq (trunc_sat_s bitcast 0x7fc00000) pack 0 0
-    require eq (trunc_sat_u bitcast 0x7fc00000) pack 0 0
-    require eq (trunc_sat_s bitcast -0x00800000) pack -0x80000000 0
-    require eq (trunc_sat_s bitcast 0x7f800000) pack 0x7fffffff -1
-    require eq (trunc_sat_s bitcast 0x5f000000) pack 0x7fffffff -1
-    require eq (trunc_sat_s bitcast -0x20ffffff) pack -0x80000000 0
-    require eq (trunc_sat_u bitcast -0x40800000) pack 0 0
-    require eq (trunc_sat_u bitcast 0x5f800000) pack -1 -1
-    require eq (trunc_sat_u bitcast 0x7f800000) pack -1 -1
-    require eq (trunc_sat_u bitcast -0x00800000) pack 0 0
+    require eq trunc_s bitcast -0x21000000 pack -0x80000000 0
+    require eq trunc_s bitcast 0x5effffff pack 0x7fffff80 0
+    require eq trunc_u bitcast -0x40c00000 pack 0 0
+    require eq trunc_u bitcast 0x5f7fffff pack -0x00000100 0
+    require eq trunc_sat_s bitcast 0x7fc00000 pack 0 0
+    require eq trunc_sat_u bitcast 0x7fc00000 pack 0 0
+    require eq trunc_sat_s bitcast -0x00800000 pack -0x80000000 0
+    require eq trunc_sat_s bitcast 0x7f800000 pack 0x7fffffff -1
+    require eq trunc_sat_s bitcast 0x5f000000 pack 0x7fffffff -1
+    require eq trunc_sat_s bitcast -0x20ffffff pack -0x80000000 0
+    require eq trunc_sat_u bitcast -0x40800000 pack 0 0
+    require eq trunc_sat_u bitcast 0x5f800000 pack -1 -1
+    require eq trunc_sat_u bitcast 0x7f800000 pack -1 -1
+    require eq trunc_sat_u bitcast -0x00800000 pack 0 0
     1
 ```
 
@@ -150,7 +150,7 @@ ret: 1
 #import "core/math/i64/compare" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn require %fn bool unit \ok:
@@ -158,23 +158,23 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
-    require eq (trunc_s bitcast pack -0x3c200000 0) pack -0x80000000 0
-    require eq (trunc_s bitcast pack 0x43dfffff -1) pack 0x7fffffff -0x00000400
-    require eq (trunc_u bitcast pack -0x40180000 0) pack 0 0
-    require eq (trunc_u bitcast pack 0x43efffff -1) pack -1 -0x00000800
-    require eq (trunc_sat_s bitcast pack 0x7ff80000 0) pack 0 0
-    require eq (trunc_sat_u bitcast pack 0x7ff80000 0) pack 0 0
-    require eq (trunc_sat_s bitcast pack -0x00100000 0) pack -0x80000000 0
-    require eq (trunc_sat_s bitcast pack 0x7ff00000 0) pack 0x7fffffff -1
-    require eq (trunc_sat_s bitcast pack 0x43e00000 0) pack 0x7fffffff -1
-    require eq (trunc_sat_s bitcast pack -0x3c200000 1) pack -0x80000000 0
-    require eq (trunc_sat_u bitcast pack -0x40100000 0) pack 0 0
-    require eq (trunc_sat_u bitcast pack 0x43f00000 0) pack -1 -1
-    require eq (trunc_sat_u bitcast pack 0x7ff00000 0) pack -1 -1
-    require eq (trunc_sat_u bitcast pack -0x00100000 0) pack 0 0
+    require eq trunc_s bitcast pack -0x3c200000 0 pack -0x80000000 0
+    require eq trunc_s bitcast pack 0x43dfffff -1 pack 0x7fffffff -0x00000400
+    require eq trunc_u bitcast pack -0x40180000 0 pack 0 0
+    require eq trunc_u bitcast pack 0x43efffff -1 pack -1 -0x00000800
+    require eq trunc_sat_s bitcast pack 0x7ff80000 0 pack 0 0
+    require eq trunc_sat_u bitcast pack 0x7ff80000 0 pack 0 0
+    require eq trunc_sat_s bitcast pack -0x00100000 0 pack -0x80000000 0
+    require eq trunc_sat_s bitcast pack 0x7ff00000 0 pack 0x7fffffff -1
+    require eq trunc_sat_s bitcast pack 0x43e00000 0 pack 0x7fffffff -1
+    require eq trunc_sat_s bitcast pack -0x3c200000 1 pack -0x80000000 0
+    require eq trunc_sat_u bitcast pack -0x40100000 0 pack 0 0
+    require eq trunc_sat_u bitcast pack 0x43f00000 0 pack -1 -1
+    require eq trunc_sat_u bitcast pack 0x7ff00000 0 pack -1 -1
+    require eq trunc_sat_u bitcast pack -0x00100000 0 pack 0 0
     1
 ```
 
@@ -268,7 +268,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -290,7 +290,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -312,7 +312,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -334,7 +334,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -420,7 +420,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -442,7 +442,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -464,7 +464,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -486,7 +486,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -508,7 +508,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -530,7 +530,7 @@ neplg2:test[should_panic]
 #import "core/math/i64/bitwise/shift" as *
 
 fn pack %fn i32 fn i32 i64 \hi\lo:
-    let high shl (extend_u hi) (extend_u 32)
+    let high shl extend_u hi extend_u 32
     add high extend_u lo
 
 fn main %fn void i32 \void:
@@ -569,7 +569,7 @@ fn require %fn bool unit \ok:
         ok
         then unit
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     let a %i32 cast 3.9
@@ -591,7 +591,7 @@ neplg2:test[should_panic]
 
 fn main %fn void i32 \void:
     let x bitcast 0x7f800000
-    #intrinsic "f32_to_i32" <> (x)
+    #intrinsic "f32_to_i32" x
 ```
 
 ## cast の通常変換は NaN で停止する
@@ -619,7 +619,7 @@ neplg2:test[should_panic]
 #no_prelude
 
 fn main %fn void i32 \void:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 ```
 
 ## 型注釈による変換先の選択
@@ -642,7 +642,7 @@ fn main %fn void i32 \void:
     let rounded %f32 16777217 |> convert_s
     let wide %i64 trunc_s exact
     let narrow %i32 trunc_s rounded
-    sub (wrap wide) narrow
+    sub wrap wide narrow
 ```
 
 ## 入力の型だけでは変換先が決まらない場合

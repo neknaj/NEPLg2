@@ -35,19 +35,19 @@ fn diagnostic %fn SelfhostModuleOrderErrorKind i32 \kind:
 fn files %impure fn i32 SelfhostVirtualFileSystem \mode:
     let base unwrap_ok selfhost_vfs_new
     let root unwrap_ok selfhost_vfs_add base "root" ""
-    let leaf unwrap_ok selfhost_vfs_add root (if eq mode -9 "other" "leaf") ""
-    if eq mode -8 (unwrap_ok selfhost_vfs_add leaf "leaf" "") leaf
+    let leaf unwrap_ok selfhost_vfs_add root if eq mode -9 "other" "leaf" ""
+    if eq mode -8 unwrap_ok selfhost_vfs_add leaf "leaf" "" leaf
 
 fn add_edge %impure fn SelfhostModuleGraph impure fn str impure fn str impure fn i32 SelfhostModuleGraph \graph\from\to\start:
-    let span source_span_new_unchecked 0 start (add start 1)
-    unwrap_ok selfhost_module_graph_push graph (SelfhostModuleGraphEdge from to span) span
+    let span source_span_new_unchecked 0 start add start 1
+    unwrap_ok selfhost_module_graph_push graph SelfhostModuleGraphEdge from to span span
 
 fn graph_for %impure fn i32 SelfhostModuleGraph \mode:
     let span source_span_empty_unchecked 0 0
     let base unwrap_ok selfhost_module_graph_new
     let root SelfhostModuleGraphNode "root" 0 SelfhostModuleGraphNodeStatus::Done 1
-    let file if eq mode -6 0 (if eq mode -7 5 1)
-    let leaf SelfhostModuleGraphNode (if eq mode -10 "root" "leaf") file SelfhostModuleGraphNodeStatus::Done 0
+    let file if eq mode -6 0 if eq mode -7 5 1
+    let leaf SelfhostModuleGraphNode if eq mode -10 "root" "leaf" file SelfhostModuleGraphNodeStatus::Done 0
     let one unwrap_ok selfhost_module_graph_push base root span
     let mut graph unwrap_ok selfhost_module_graph_push one leaf span
     let count if gt mode 0 mode 1
@@ -72,11 +72,11 @@ fn verify %impure fn SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem im
         Result::Ok order:
             let first unwrap selfhost_module_order_get &order 0
             let second unwrap selfhost_module_order_get &order 1
-            let ok and (eq 2 selfhost_module_order_len &order) and (text::eq first.module_path "leaf") (text::eq second.module_path "root")
+            let ok and eq 2 selfhost_module_order_len &order and text::eq first.module_path "leaf" text::eq second.module_path "root"
             let current match mode:
                 -12: add_edge graph "leaf" "root" 2
                 -13: add_edge graph "root" "leaf" 0
-                -14: selfhost_module_graph_set_node graph 1 (SelfhostModuleGraphNode "leaf" 3 SelfhostModuleGraphNodeStatus::Done 0)
+                -14: selfhost_module_graph_set_node graph 1 SelfhostModuleGraphNode "leaf" 3 SelfhostModuleGraphNodeStatus::Done 0
                 _: graph
             let verified match selfhost_module_order_validate_against &current vfs &order:
                 Option::None: if ok 1 0

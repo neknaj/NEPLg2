@@ -23,7 +23,7 @@
 //:     let parts unwrap_ok partition v @odd
 //:     assert is_empty rest &parts
 //:     assert_eq 2 len matched &parts
-//:     let first unwrap get (matched &parts) 0
+//:     let first unwrap get matched &parts 0
 //:     free parts
 //:     first
 //: ```
@@ -140,13 +140,13 @@ pub fn partition <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result VecPar
                             Result::Err VecTransformError v e
                         Result::Ok copied:
                             vec_cleanup::free v
-                            let empty %Vec .T vec_storage::vec_empty
+                            let empty_side %Vec .T vec_storage::empty
                             if:
                                 eq left_len 0
                                 then:
-                                    Result::Ok VecPartition empty copied
+                                    Result::Ok VecPartition empty_side copied
                                 else:
-                                    Result::Ok VecPartition copied empty
+                                    Result::Ok VecPartition copied empty_side
                 else:
                     match %Result Vec .T StdErrorKind vec_storage::with_capacity left_len:
                         Result::Err e:
@@ -176,7 +176,7 @@ pub fn partition <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result VecPar
                                             let left_storage %VecStorage .T field::get left_buffer "storage"
                                             let right_buffer %OwnedBuffer .T field::get right0 "buffer"
                                             let right_storage %VecStorage .T field::get right_buffer "storage"
-                                            Result::Ok VecPartition (Vec (OwnedBuffer left_len left_len left_cap left_storage)) (Vec (OwnedBuffer right_len right_len right_cap right_storage))
+                                            Result::Ok VecPartition Vec OwnedBuffer left_len left_len left_cap left_storage Vec OwnedBuffer right_len right_len right_cap right_storage
                                         else:
                                             vec_cleanup::free left0
                                             vec_cleanup::free right0

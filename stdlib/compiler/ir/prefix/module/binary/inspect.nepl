@@ -1,0 +1,262 @@
+#indent 4
+
+//: # NIR 第 6 版と第 7 版拡張案の領域と件数の検査
+//:
+//: 読み取った件数を領域確保に使う前に、各列が入力の範囲に収まることを確認する。
+//: 境界を先に調べ、乗算前に残量を固定幅で除す。成功時の走査時間は入力長に比例し、
+//: 呼び出しの入れ子の深さにかかわらず追加領域は一定である。
+
+#import "./format" as wire
+#import "../../binary/format" as base
+#import "../../types" as { PrefixIrError }
+#import "../types" as { ModuleCounts, PrefixModuleError }
+#import "compiler/ir/binary/io" as io
+#import "compiler/ir/model" as { IrSpan }
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or, len }
+#import "alloc/io/endian/little" as little
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 宣言列と本体列の先頭は、直前の可変長の列を検査して決める。
+pub struct Layout:
+    counts %ModuleCounts
+    declarations %i32
+    bodies %i32
+
+struct SignatureTable:
+    end %i32
+    parameters %i32
+    extended %bool
+
+struct WordCount:
+    count %i32
+    extended %bool
+
+struct Body:
+    end %i32
+    words %WordCount
+
+//: 12 バイトの領域を確認した位置から、元のファイル上の半開区間を復元する。
+pub fn location %fn &ByteBuf fn i32 IrSpan \data\pos:
+    let file unwrap little::read data pos
+    let start unwrap little::read data add pos 4
+    let end unwrap little::read data add pos 8
+    IrSpan file start end
+
+//: 不正なファイル番号、開始位置、終了位置を区別する。正常なら負値を返す。
+fn invalid_location %fn &ByteBuf fn i32 i32 \data\pos:
+    let span location data pos
+    if lt span.file_id 0:
+        then: pos
+        else if lt span.start 0:
+            then: add pos 4
+            else: if lt span.end span.start add pos 8 -1
+
+//: 各署名は純粋性、個数、仮引数型列、結果型の順である。
+//: 各型には少なくとも 1 バイトを要する。関数型では続く 4 バイトの署名番号を検査する。
+fn signatures %fn &ByteBuf fn i32 fn i32 fn bool Result SignatureTable PrefixModuleError \data\limit\count\functions:
+    let mut extended false
+    let mut pos 20
+    let mut total 0
+    let mut i 0
+    let mut bad -1
+    while and lt bad 0 lt i count:
+        do:
+            if lt sub limit pos 6:
+                then: set bad pos
+                else if gt byte_at_or data pos 2 1:
+                    then: set bad pos
+                    else:
+                        let n unwrap little::read data add pos 1
+                        if or lt n 0 gt n sub sub limit pos 6:
+                            then: set bad add pos 1
+                            else:
+                                set total add total n
+                                set pos add pos 5
+                                let mut j 0
+                                while and lt bad 0 le j n:
+                                    do:
+                                        let tag byte_at_or data pos -1
+                                        if ge pos limit:
+                                            then: set bad pos
+                                            else if and functions eq tag wire::function_type:
+                                                then:
+                                                    if lt sub limit pos 5:
+                                                        then: set bad pos
+                                                        else if lt unwrap little::read data add pos 1 0:
+                                                            then: set bad add pos 1
+                                                            else:
+                                                                set extended true
+                                                                set pos add pos 5
+                                                else if is_none wire::type_of tag:
+                                                    then: set bad pos
+                                                    else: set pos add pos 1
+                                        set j add j 1
+            set i add i 1
+    if lt bad 0:
+        then: Result::Ok SignatureTable pos total extended
+        else: Result::Err wire::malformed bad
+
+//: 署名番号は非負とする。定義されているかどうかはモジュール検査で照合する。
+fn invalid_declaration %fn &ByteBuf fn i32 fn i32 i32 \data\start\end:
+    let mut pos start
+    let mut bad -1
+    while and lt bad 0 lt pos end:
+        do:
+            if lt unwrap little::read data pos 0:
+                then: set bad pos
+                else: set bad invalid_location data add pos 4
+            set pos add pos 16
+    bad
+
+//: 語ごとにタグから幅を決める。拡張形式の arg は番号 4 以上に限る。
+//: 実引数と間接呼び出しの関数値には、後続の語がそれぞれ少なくとも一つ必要である。
+fn inspect_words %fn &ByteBuf fn i32 fn i32 fn i32 fn bool Result WordCount PrefixModuleError \data\start\table\count\functions:
+    let mut extended false
+    let mut pos start
+    let mut words 0
+    let mut located 0
+    let mut arguments 0
+    let mut bad -1
+    while and lt bad 0 lt pos table:
+        do:
+            let tag byte_at_or data pos -1
+            let width wire::width tag
+            let extra wire::extended tag
+            if or and extra not functions or eq width 0 gt width sub table pos:
+                then: set bad pos
+                else:
+                    set extended or extended extra
+                    if and gt width 1 ne tag 1:
+                        then:
+                            let first unwrap little::read data add pos 1
+                            if or lt first 0 and eq tag 28 lt first 4:
+                                then: set bad add pos 1
+                                else if wire::call tag:
+                                    then:
+                                        let n unwrap little::read data add pos 5
+                                        let target if extra 1 0
+                                        let remaining sub sub sub table pos width target
+                                        let room sub sub sub table start arguments target
+                                        if or lt n 0 or gt n remaining gt n room:
+                                            then: set bad add pos 5
+                                            else: set arguments add arguments add n target
+                                    else: unit
+                        else: unit
+                    if base::located tag:
+                        then: set located add located 1
+                        else: unit
+                    set words add words 1
+                    set pos add pos width
+    if ge bad 0:
+        then: Result::Err wire::malformed bad
+        else if ne located count:
+            then: Result::Err wire::malformed sub start 8
+            else if gt arguments words:
+                then: Result::Err wire::malformed start
+                else: Result::Ok WordCount words extended
+
+//: 語列と位置表の双方が収まることを確認してから、各語と全ての位置を検査する。
+fn body %fn &ByteBuf fn i32 fn i32 fn bool Result Body PrefixModuleError \data\pos\limit\functions:
+    if lt sub limit pos 8:
+        then: Result::Err wire::malformed pos
+        else:
+            let count unwrap little::read data pos
+            let bytes unwrap little::read data add pos 4
+            let start add pos 8
+            if lt count 2:
+                then: Result::Err wire::malformed pos
+                else if or lt bytes count gt bytes sub limit start:
+                    then: Result::Err wire::malformed add pos 4
+                    else:
+                        let table add start bytes
+                        if gt count div_s sub limit table 12:
+                            then: Result::Err wire::malformed pos
+                            else:
+                                match inspect_words data start table count functions:
+                                    Result::Err reason: Result::Err reason
+                                    Result::Ok words:
+                                        let end add table mul count 12
+                                        let mut cursor table
+                                        let mut bad -1
+                                        while and lt bad 0 lt cursor end:
+                                            do:
+                                                set bad invalid_location data cursor
+                                                set cursor add cursor 12
+                                        if lt bad 0:
+                                            then: Result::Ok Body end words
+                                            else: Result::Err wire::malformed bad
+
+//: 各本体の語列は互いに重ならない。語数の総和は本文のバイト数を超えない。
+fn bodies %fn &ByteBuf fn i32 fn i32 fn i32 fn bool Result WordCount PrefixModuleError \data\start\limit\count\functions:
+    let mut extended false
+    let mut pos start
+    let mut total 0
+    let mut i 0
+    let mut failure %Option PrefixModuleError none
+    while and is_none failure lt i count:
+        do:
+            match body data pos limit functions:
+                Result::Err reason: set failure some reason
+                Result::Ok item:
+                    set total add total item.words.count
+                    set extended or extended item.words.extended
+                    set pos item.end
+            set i add i 1
+    match failure:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            if eq pos limit:
+                then: Result::Ok WordCount total extended
+                else: Result::Err wire::malformed pos
+
+//: 宣言ごとに署名番号 4 バイトと位置 12 バイトがある。末尾に余分なデータを認めない。
+fn inspect_tables %fn &ByteBuf fn i32 fn i32 fn i32 fn bool Result Layout PrefixModuleError \data\limit\sigs\defs\functions:
+    match signatures data limit sigs functions:
+        Result::Err reason: Result::Err reason
+        Result::Ok table:
+            if gt defs div_s sub limit table.end 16:
+                then: Result::Err wire::malformed 16
+                else:
+                    let start add table.end mul defs 16
+                    let bad invalid_declaration data table.end start
+                    if ge bad 0:
+                        then: Result::Err wire::malformed bad
+                        else:
+                            match bodies data start limit defs functions:
+                                Result::Err reason: Result::Err reason
+                                Result::Ok words:
+                                    if and functions not or table.extended words.extended:
+                                        then: Result::Err wire::malformed 0
+                                        else:
+                                            match io::checksum data limit:
+                                                Result::Err _: Result::Err PrefixModuleError::Prefix PrefixIrError::Checksum
+                                                Result::Ok _:
+                                                    let counts ModuleCounts table.parameters sigs defs words.count
+                                                    Result::Ok Layout counts table.end start
+
+//: 先頭 20 バイトと検査値 4 バイトを除いた長さを本文長と照合する。
+//: 第 6 版には拡張を許さず、第 7 版では少なくとも一つの拡張を要求する。
+pub fn inspect %fn &ByteBuf Result Layout PrefixModuleError \data:
+    let size len data
+    if lt size 24:
+        then: Result::Err wire::malformed size
+        else:
+            let marker unwrap little::read data 0
+            let functions eq marker wire::function_marker
+            if and not functions ne marker wire::marker:
+                then: Result::Err wire::malformed 0
+                else if ne unwrap little::read data 4 sub size 24:
+                    then: Result::Err wire::malformed 4
+                    else if lt unwrap little::read data 8 0:
+                        then: Result::Err wire::malformed 8
+                        else:
+                            let sigs unwrap little::read data 12
+                            let defs unwrap little::read data 16
+                            if or lt sigs 1 gt sigs div_s sub size 24 6:
+                                then: Result::Err wire::malformed 12
+                                else if lt defs 1:
+                                    then: Result::Err wire::malformed 16
+                                    else: inspect_tables data sub size 4 sigs defs functions

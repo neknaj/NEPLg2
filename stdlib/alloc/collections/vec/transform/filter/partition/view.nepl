@@ -78,7 +78,7 @@
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:     let parts %VecPartition i32 xs |> partition @is_even |> unwrap_ok
-//:     let item %Option i32 get (matched &parts) 0;
+//:     let item %Option i32 get matched &parts 0;
 //:     free parts;
 //:     match item:
 //:         Option::Some x:
@@ -131,7 +131,7 @@ pub fn matched <.T> %fn &VecPartition .T &Vec .T \parts:
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:     let parts %VecPartition i32 xs |> partition @is_even |> unwrap_ok
-//:     let item %Option i32 get (rest &parts) 0;
+//:     let item %Option i32 get rest &parts 0;
 //:     free parts;
 //:     match item:
 //:         Option::Some x:
@@ -154,13 +154,13 @@ pub fn rest <.T> %fn &VecPartition .T &Vec .T \parts:
 //:| #import "alloc/collections/vec" as *
 //:| #import "core/math" as *
 //: fn finish_partition %impure fn Vec i32 impure fn Vec i32 i32 \left\right:
-//:     let ok %bool and (eq len &left 0) (eq len &right 0)
+//:     let ok %bool and eq len &left 0 eq len &right 0
 //:     free left
 //:     free right
 //:     if ok 0 1
 //: fn main %impure fn void i32 \void:
-//:     let left %Vec i32 vec_empty
-//:     let right %Vec i32 vec_empty
+//:     let left %Vec i32 empty
+//:     let right %Vec i32 empty
 //:     let parts %VecPartition i32 from_parts left right
 //:     with_parts parts @finish_partition
 //: ```
@@ -180,13 +180,13 @@ pub fn from_parts <.T> %fn Vec .T fn Vec .T VecPartition .T \left\right:
 //:| #import "core/math" as *
 //:| #import "core/result" as *
 //: fn finish_partition %impure fn Vec i32 impure fn Vec i32 i32 \left\right:
-//:     let ok %bool and (eq len &left 0) (eq len &right 0)
+//:     let ok %bool and eq len &left 0 eq len &right 0
 //:     free left
 //:     free right
 //:     if ok 0 1
 //: fn main %impure fn void i32 \void:
-//:     let left %Vec i32 vec_empty
-//:     let right %Vec i32 vec_empty
+//:     let left %Vec i32 empty
+//:     let right %Vec i32 empty
 //:     let parts %VecPartition i32 VecPartition left right
 //:     with_parts parts @finish_partition
 //: ```
@@ -251,11 +251,11 @@ pub fn free <.T: Copy> %impure fn VecPartition .T unit \parts:
 //: fn main %impure fn void i32 \void:
 //:     let left %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 3) |> unwrap_ok
-//:         |> push (Item 5) |> unwrap_ok
+//:         |> push Item 3 |> unwrap_ok
+//:         |> push Item 5 |> unwrap_ok
 //:     let right %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 2) |> unwrap_ok
+//:         |> push Item 2 |> unwrap_ok
 //:     let parts from_parts left right
 //:     assert_eq 2 len matched &parts
 //:     assert_eq 1 len rest &parts

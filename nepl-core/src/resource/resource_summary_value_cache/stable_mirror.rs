@@ -37,6 +37,8 @@ use super::super::initialized_summary_byte_range_model::{
     RawCellInitializationVariantParamByteRange,
 };
 use super::super::initialized_summary_condition::RawCellValueCondition;
+use super::super::initialized_summary_read_guard::ReadGuard;
+use super::super::initialized_summary_read_range::ReadByteCount;
 use super::super::initialized_summary_release_model::{
     RawCellReleaseParamRequirement, RawCellReleaseRequirementKind,
 };
@@ -826,16 +828,17 @@ struct ResourceSummaryStableRawInitParamCell {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ResourceSummaryStableRawInitReturnCell {
-    suffix: Vec<ResourceSummaryStablePlaceProjection>,
+    suffix: Vec<ResourceSummaryStableProjection>,
     ty: ResourceSummaryStableTypeKey,
     holds_raw_address: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ResourceSummaryStableRawInitReturnByteRange {
-    address_suffix: Vec<ResourceSummaryStablePlaceProjection>,
+    address_suffix: Vec<ResourceSummaryStableProjection>,
     address_ty: ResourceSummaryStableTypeKey,
     count: ResourceSummaryStableRawInitReturnCount,
+    count_nonnegative: bool,
     unit: super::super::cell_state_raw_range::InitializedRawRangeUnit,
     ty: ResourceSummaryStableTypeKey,
 }
@@ -843,7 +846,7 @@ struct ResourceSummaryStableRawInitReturnByteRange {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum ResourceSummaryStableRawInitReturnCount {
     ReturnValueProjection {
-        suffix: Vec<ResourceSummaryStablePlaceProjection>,
+        suffix: Vec<ResourceSummaryStableProjection>,
         ty: ResourceSummaryStableTypeKey,
     },
     KnownI32 {
@@ -873,6 +876,7 @@ enum ResourceSummaryStableRawInitParamCount {
         value: i32,
         ty: ResourceSummaryStableTypeKey,
     },
+    VariantPayloadI32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -897,7 +901,9 @@ struct ResourceSummaryStableRawInitVariantParamByteRange {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ResourceSummaryStableRawInitVariantParamRequirement {
-    variant: String,
+    variant: Option<String>,
+    guards: Vec<ReadGuard>,
+    byte_count: Option<ReadByteCount>,
     param_index: usize,
     suffix: Vec<ResourceSummaryStableProjection>,
     ty: ResourceSummaryStableTypeKey,
@@ -2178,12 +2184,12 @@ pub(super) fn stable_raw_init_complete_leaf_entry(
     let return_cells = summary
         .return_cells
         .iter()
-        .map(|cell| stable_raw_init_return_cell(types, &function.params, cell))
+        .map(|cell| stable_raw_init_return_cell(types, cell))
         .collect::<Result<Vec<_>, _>>()?;
     let return_byte_ranges = summary
         .return_byte_ranges
         .iter()
-        .map(|range| stable_raw_init_return_byte_range(types, &function.params, range))
+        .map(|range| stable_raw_init_return_byte_range(types, range))
         .collect::<Result<Vec<_>, _>>()?;
     let param_cells = summary
         .param_cells
@@ -2277,7 +2283,7 @@ pub(super) fn reproject_raw_init_complete_leaf_entry_result(
         param_byte_ranges: entry
             .param_byte_ranges
             .iter()
-            .map(|range| reproject_raw_init_param_byte_range(ctx, range))
+            .map(|range| reproject_raw_init_param_byte_range(ctx, range, None))
             .collect::<Result<Vec<_>, _>>()?,
         param_release_requirements: entry
             .param_release_requirements
@@ -2473,13 +2479,19 @@ fn stable_summary_place(
 ) -> Option<ResourceSummaryStablePlace> {
     Some(ResourceSummaryStablePlace {
         parameter_index: place.parameter_index,
-        suffix: place
-            .suffix
-            .iter()
-            .map(|projection| stable_summary_projection(types, projection))
-            .collect::<Option<Vec<_>>>()?,
+        suffix: stable_summary_suffix(types, &place.suffix)?,
         ty: ResourceSummaryStableTypeKey::from_type(types, place.ty)?,
     })
+}
+
+fn stable_summary_suffix(
+    types: &TypeCtx,
+    suffix: &[SummaryProjection],
+) -> Option<Vec<ResourceSummaryStableProjection>> {
+    suffix
+        .iter()
+        .map(|projection| stable_summary_projection(types, projection))
+        .collect()
 }
 
 fn stable_summary_projection(
@@ -2728,6 +2740,21 @@ fn stable_raw_alias_return_alias(
     })
 }
 
+fn stable_raw_init_typed_suffix(
+    types: &TypeCtx,
+    suffix: &[SummaryProjection],
+    ty: TypeId,
+) -> Result<
+    (Vec<ResourceSummaryStableProjection>, ResourceSummaryStableTypeKey),
+    ResourceSummaryStableRawInitCompleteLeafEntryReject,
+> {
+    let suffix = stable_summary_suffix(types, suffix)
+        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)?;
+    let ty = ResourceSummaryStableTypeKey::from_type(types, ty)
+        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    Ok((suffix, ty))
+}
+
 fn stable_raw_init_param_cell(
     types: &TypeCtx,
     cell: &RawCellInitializationParamCell,
@@ -2735,16 +2762,7 @@ fn stable_raw_init_param_cell(
     ResourceSummaryStableRawInitParamCell,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let suffix = cell
-        .suffix
-        .iter()
-        .map(|projection| {
-            stable_summary_projection(types, projection)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let ty = ResourceSummaryStableTypeKey::from_type(types, cell.ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    let (suffix, ty) = stable_raw_init_typed_suffix(types, &cell.suffix, cell.ty)?;
     Ok(ResourceSummaryStableRawInitParamCell {
         param_index: cell.param_index,
         suffix,
@@ -2755,19 +2773,12 @@ fn stable_raw_init_param_cell(
 
 fn stable_raw_init_return_cell(
     types: &TypeCtx,
-    params: &[ResourceLocal],
     cell: &RawCellInitializationReturnCell,
 ) -> Result<
     ResourceSummaryStableRawInitReturnCell,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let suffix = cell
-        .suffix
-        .iter()
-        .map(|projection| stable_place_projection(types, params, projection))
-        .collect::<Result<Vec<_>, _>>()?;
-    let ty = ResourceSummaryStableTypeKey::from_type(types, cell.ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    let (suffix, ty) = stable_raw_init_typed_suffix(types, &cell.suffix, cell.ty)?;
     Ok(ResourceSummaryStableRawInitReturnCell {
         suffix,
         ty,
@@ -2777,26 +2788,21 @@ fn stable_raw_init_return_cell(
 
 fn stable_raw_init_return_byte_range(
     types: &TypeCtx,
-    params: &[ResourceLocal],
     range: &RawCellInitializationReturnByteRange,
 ) -> Result<
     ResourceSummaryStableRawInitReturnByteRange,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let address_suffix = range
-        .address_suffix
-        .iter()
-        .map(|projection| stable_place_projection(types, params, projection))
-        .collect::<Result<Vec<_>, _>>()?;
-    let address_ty = ResourceSummaryStableTypeKey::from_type(types, range.address_ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
-    let count = stable_raw_init_return_count(types, params, &range.count)?;
+    let (address_suffix, address_ty) =
+        stable_raw_init_typed_suffix(types, &range.address_suffix, range.address_ty)?;
+    let count = stable_raw_init_return_count(types, &range.count)?;
     let ty = ResourceSummaryStableTypeKey::from_type(types, range.ty)
         .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
     Ok(ResourceSummaryStableRawInitReturnByteRange {
         address_suffix,
         address_ty,
         count,
+        count_nonnegative: range.count_nonnegative,
         unit: range.unit,
         ty,
     })
@@ -2804,7 +2810,6 @@ fn stable_raw_init_return_byte_range(
 
 fn stable_raw_init_return_count(
     types: &TypeCtx,
-    params: &[ResourceLocal],
     count: &RawCellInitializationReturnCount,
 ) -> Result<
     ResourceSummaryStableRawInitReturnCount,
@@ -2812,12 +2817,7 @@ fn stable_raw_init_return_count(
 > {
     Ok(match count {
         RawCellInitializationReturnCount::ReturnValueProjection { suffix, ty } => {
-            let suffix = suffix
-                .iter()
-                .map(|projection| stable_place_projection(types, params, projection))
-                .collect::<Result<Vec<_>, _>>()?;
-            let ty = ResourceSummaryStableTypeKey::from_type(types, *ty)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+            let (suffix, ty) = stable_raw_init_typed_suffix(types, suffix, *ty)?;
             ResourceSummaryStableRawInitReturnCount::ReturnValueProjection { suffix, ty }
         }
         RawCellInitializationReturnCount::KnownI32 { value, ty } => {
@@ -2835,16 +2835,8 @@ fn stable_raw_init_param_byte_range(
     ResourceSummaryStableRawInitParamByteRange,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let address_suffix = range
-        .address_suffix
-        .iter()
-        .map(|projection| {
-            stable_summary_projection(types, projection)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let address_ty = ResourceSummaryStableTypeKey::from_type(types, range.address_ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    let (address_suffix, address_ty) =
+        stable_raw_init_typed_suffix(types, &range.address_suffix, range.address_ty)?;
     let count = stable_raw_init_param_count(types, &range.count)?;
     let ty = ResourceSummaryStableTypeKey::from_type(types, range.ty)
         .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
@@ -2871,16 +2863,7 @@ fn stable_raw_init_param_count(
             suffix,
             ty,
         } => {
-            let suffix = suffix
-                .iter()
-                .map(|projection| {
-                    stable_summary_projection(types, projection).ok_or(
-                        ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let ty = ResourceSummaryStableTypeKey::from_type(types, *ty)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+            let (suffix, ty) = stable_raw_init_typed_suffix(types, suffix, *ty)?;
             ResourceSummaryStableRawInitParamCount::ParamProjection {
                 param_index: *param_index,
                 suffix,
@@ -2891,6 +2874,9 @@ fn stable_raw_init_param_count(
             let ty = ResourceSummaryStableTypeKey::from_type(types, *ty)
                 .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
             ResourceSummaryStableRawInitParamCount::KnownI32 { value: *value, ty }
+        }
+        RawCellInitializationParamCount::VariantPayloadI32 => {
+            ResourceSummaryStableRawInitParamCount::VariantPayloadI32
         }
     })
 }
@@ -2956,18 +2942,11 @@ fn stable_raw_init_variant_param_requirement(
     ResourceSummaryStableRawInitVariantParamRequirement,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let suffix = cell
-        .suffix
-        .iter()
-        .map(|projection| {
-            stable_summary_projection(types, projection)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let ty = ResourceSummaryStableTypeKey::from_type(types, cell.ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    let (suffix, ty) = stable_raw_init_typed_suffix(types, &cell.suffix, cell.ty)?;
     Ok(ResourceSummaryStableRawInitVariantParamRequirement {
         variant: cell.variant.clone(),
+        guards: cell.guards.clone(),
+        byte_count: cell.byte_count.clone(),
         param_index: cell.param_index,
         suffix,
         ty,
@@ -2999,16 +2978,7 @@ fn stable_raw_init_variant_value_condition(
     ResourceSummaryStableRawInitVariantValueCondition,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let suffix = condition
-        .suffix
-        .iter()
-        .map(|projection| {
-            stable_summary_projection(types, projection)
-                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let ty = ResourceSummaryStableTypeKey::from_type(types, condition.ty)
-        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellType)?;
+    let (suffix, ty) = stable_raw_init_typed_suffix(types, &condition.suffix, condition.ty)?;
     Ok(ResourceSummaryStableRawInitVariantValueCondition {
         param_index: condition.param_index,
         suffix,
@@ -3669,7 +3639,6 @@ fn reproject_summary_place(
     let mut current_ty = base;
     for stable_projection in &place.suffix {
         let projection = reproject_summary_projection(ctx, stable_projection)?;
-        validate_projection_layout(ctx.types, current_ty, &projection)?;
         current_ty = summary_projection_result_type(ctx.types, current_ty, &projection)?;
         suffix.push(projection);
     }
@@ -3755,14 +3724,12 @@ fn reproject_raw_init_param_cell(
     cell: &ResourceSummaryStableRawInitParamCell,
 ) -> Result<RawCellInitializationParamCell, ResourceSummaryRawInitCompleteLeafEntryReprojectionReject>
 {
-    let base = ctx
-        .function
-        .params
-        .get(cell.param_index)
-        .ok_or(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)?
-        .ty;
-    let (suffix, ty) =
-        reproject_raw_init_param_cell_summary_suffix(ctx, base, &cell.ty, &cell.suffix)?;
+    let (suffix, ty) = reproject_raw_init_typed_suffix(
+        ctx,
+        RawInitProjectionRoot::Parameter(cell.param_index),
+        &cell.ty,
+        &cell.suffix,
+    )?;
     Ok(RawCellInitializationParamCell {
         param_index: cell.param_index,
         suffix,
@@ -3771,90 +3738,57 @@ fn reproject_raw_init_param_cell(
     })
 }
 
-fn reproject_raw_init_param_cell_summary_suffix(
+enum RawInitProjectionRoot {
+    Parameter(usize),
+    Return,
+}
+
+/// セル、範囲の先頭、要素数の射影を現在の関数の型で検査する。
+/// 戻り値の位置は結果型を起点とする。オフセット内の参照は引数番号を起点とする。
+fn reproject_raw_init_typed_suffix(
     ctx: &ResourceSummaryTypeReprojection<'_>,
-    base_ty: TypeId,
+    root: RawInitProjectionRoot,
     stable_ty: &ResourceSummaryStableTypeKey,
     suffix: &[ResourceSummaryStableProjection],
 ) -> Result<
     (Vec<SummaryProjection>, TypeId),
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let stable_key = stable_ty;
-    let mut out = Vec::new();
-    let mut current_ty = base_ty;
+    use self::ResourceSummaryRawInitCompleteLeafEntryReprojectionReject as Reject;
+
+    let mut current_ty = match root {
+        RawInitProjectionRoot::Parameter(index) => ctx
+            .function
+            .params
+            .get(index)
+            .ok_or(Reject::ParamCellProjection)?
+            .ty,
+        RawInitProjectionRoot::Return => ctx.function.result,
+    };
+    let mut out = Vec::with_capacity(suffix.len());
     let mut used_stored_cell_ty = false;
-    for stable_projection in suffix {
-        let projection = reproject_summary_projection(ctx, stable_projection).ok_or(
-            ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection,
-        )?;
-        current_ty = reproject_raw_init_param_cell_projection_result_type(
-            ctx,
-            current_ty,
-            stable_key,
-            &projection,
-            &mut used_stored_cell_ty,
-        )?;
+    for (index, stable_projection) in suffix.iter().enumerate() {
+        let projection = reproject_summary_projection(ctx, stable_projection)
+            .ok_or(Reject::ParamCellProjection)?;
+        current_ty = match summary_projection_result_type(ctx.types, current_ty, &projection) {
+            Some(ty) => ty,
+            // raw address の参照先には保存済みのセル型が必要である。
+            // 戻り値では末尾に限り、中間の型を推測して後続の射影を許可しない。
+            None if matches!(projection, SummaryProjection::Deref)
+                && (index + 1 == suffix.len()
+                    || matches!(root, RawInitProjectionRoot::Parameter(_))) =>
+            {
+                used_stored_cell_ty = true;
+                reproject_raw_init_stable_type(ctx, stable_ty)?
+            }
+            None => return Err(Reject::ParamCellProjection),
+        };
         out.push(projection);
     }
-    if !raw_init_param_cell_type_matches_reprojected_result(
-        ctx,
-        stable_key,
-        current_ty,
-        used_stored_cell_ty,
-    ) {
-        return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellResultType);
+    if used_stored_cell_ty && !stable_ty.matches_type(ctx.types, current_ty) {
+        return Err(Reject::ParamCellResultType);
     }
     Ok((out, current_ty))
-}
-
-fn reproject_raw_init_param_cell_projection_result_type(
-    ctx: &ResourceSummaryTypeReprojection<'_>,
-    current_ty: TypeId,
-    stable_cell_ty: &ResourceSummaryStableTypeKey,
-    projection: &SummaryProjection,
-    used_stored_cell_ty: &mut bool,
-) -> Result<TypeId, ResourceSummaryRawInitCompleteLeafEntryReprojectionReject> {
-    if matches!(projection, SummaryProjection::Deref) {
-        if let Some(ty) = summary_projection_result_type(ctx.types, current_ty, projection) {
-            return Ok(ty);
-        }
-        // raw-init の param cell は raw address から見た cell view を表せる。
-        // その `Deref` は通常の参照型 dereference ではないため、ここでは保存済み
-        // cell 型だけを復元先として採用し、field/tuple など通常projectionの検証は
-        // 引き続き `summary_projection_result_type` に任せる。
-        let stable_cell_ty = ctx.reproject_type(stable_cell_ty).ok_or(
-            ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellStableType,
-        )?;
-        *used_stored_cell_ty = true;
-        return Ok(stable_cell_ty);
-    }
-    validate_projection_layout(ctx.types, current_ty, projection)
-        .ok_or(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)?;
-    if let Some(ty) = summary_projection_result_type(ctx.types, current_ty, projection) {
-        return Ok(ty);
-    }
-    Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
-}
-
-fn raw_init_param_cell_type_matches_reprojected_result(
-    ctx: &ResourceSummaryTypeReprojection<'_>,
-    stable_key: &ResourceSummaryStableTypeKey,
-    current_ty: TypeId,
-    used_stored_cell_ty: bool,
-) -> bool {
-    // base parameter と suffix から通常の layout 規則で型が決まる場合、保存済みの
-    // cell 型 key は replay の根拠にしない。cache key は関数 signature と body を
-    // 既に固定しており、現在の signature から計算した型が正しい replay surface になる。
-    // raw address deref のように型付き projection では値型を得られない場合だけ、
-    // 保存済み cell 型を proof boundary として使い、その型 key との一致を要求する。
-    if !used_stored_cell_ty {
-        return true;
-    }
-    if stable_key.matches_type(ctx.types, current_ty) {
-        return true;
-    }
-    false
 }
 
 fn reproject_raw_init_return_cell(
@@ -3864,9 +3798,9 @@ fn reproject_raw_init_return_cell(
     RawCellInitializationReturnCell,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let (suffix, ty) = reproject_stable_place_projection_suffix_with_expected_type(
+    let (suffix, ty) = reproject_raw_init_typed_suffix(
         ctx,
-        ctx.function.result,
+        RawInitProjectionRoot::Return,
         &cell.ty,
         &cell.suffix,
     )?;
@@ -3884,21 +3818,37 @@ fn reproject_raw_init_return_byte_range(
     RawCellInitializationReturnByteRange,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let (address_suffix, address_ty) = reproject_stable_place_projection_suffix_with_expected_type(
+    let (address_suffix, address_ty) = reproject_raw_init_typed_suffix(
         ctx,
-        ctx.function.result,
+        RawInitProjectionRoot::Return,
         &range.address_ty,
         &range.address_suffix,
     )?;
     let count = reproject_raw_init_return_count(ctx, &range.count)?;
     let ty = reproject_raw_init_stable_type(ctx, &range.ty)?;
-    Ok(RawCellInitializationReturnByteRange {
+    let restored = RawCellInitializationReturnByteRange {
         address_suffix,
         address_ty,
         count,
+        count_nonnegative: range.count_nonnegative,
         unit: range.unit,
         ty,
-    })
+    };
+    if restored.count_nonnegative {
+        let output = Place {
+            root: PlaceRoot::Return,
+            projections: Vec::new(),
+            ty: ctx.function.result,
+        };
+        if !ctx.type_params.is_empty()
+            || super::super::initialized_prefix_proof::returned_count_field(
+                ctx.types, &output, &restored,
+            ).is_none()
+        {
+            return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection);
+        }
+    }
+    Ok(restored)
 }
 
 fn reproject_raw_init_return_count(
@@ -3910,9 +3860,9 @@ fn reproject_raw_init_return_count(
 > {
     Ok(match count {
         ResourceSummaryStableRawInitReturnCount::ReturnValueProjection { suffix, ty } => {
-            let (suffix, ty) = reproject_stable_place_projection_suffix_with_expected_type(
+            let (suffix, ty) = reproject_raw_init_typed_suffix(
                 ctx,
-                ctx.function.result,
+                RawInitProjectionRoot::Return,
                 ty,
                 suffix,
             )?;
@@ -3930,23 +3880,18 @@ fn reproject_raw_init_return_count(
 fn reproject_raw_init_param_byte_range(
     ctx: &ResourceSummaryTypeReprojection<'_>,
     range: &ResourceSummaryStableRawInitParamByteRange,
+    variant: Option<&str>,
 ) -> Result<
     RawCellInitializationParamByteRange,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let base = ctx
-        .function
-        .params
-        .get(range.address_param_index)
-        .ok_or(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)?
-        .ty;
-    let (address_suffix, address_ty) = reproject_raw_init_param_cell_summary_suffix(
+    let (address_suffix, address_ty) = reproject_raw_init_typed_suffix(
         ctx,
-        base,
+        RawInitProjectionRoot::Parameter(range.address_param_index),
         &range.address_ty,
         &range.address_suffix,
     )?;
-    let count = reproject_raw_init_param_count(ctx, &range.count)?;
+    let count = reproject_raw_init_param_count(ctx, &range.count, variant, range.unit)?;
     let ty = reproject_raw_init_stable_type(ctx, &range.ty)?;
     Ok(RawCellInitializationParamByteRange {
         address_param_index: range.address_param_index,
@@ -3961,6 +3906,8 @@ fn reproject_raw_init_param_byte_range(
 fn reproject_raw_init_param_count(
     ctx: &ResourceSummaryTypeReprojection<'_>,
     count: &ResourceSummaryStableRawInitParamCount,
+    variant: Option<&str>,
+    unit: super::super::cell_state_raw_range::InitializedRawRangeUnit,
 ) -> Result<
     RawCellInitializationParamCount,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
@@ -3971,15 +3918,12 @@ fn reproject_raw_init_param_count(
             suffix,
             ty,
         } => {
-            let base = ctx
-                .function
-                .params
-                .get(*param_index)
-                .ok_or(
-                    ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection,
-                )?
-                .ty;
-            let (suffix, ty) = reproject_raw_init_param_cell_summary_suffix(ctx, base, ty, suffix)?;
+            let (suffix, ty) = reproject_raw_init_typed_suffix(
+                ctx,
+                RawInitProjectionRoot::Parameter(*param_index),
+                ty,
+                suffix,
+            )?;
             RawCellInitializationParamCount::ParamProjection {
                 param_index: *param_index,
                 suffix,
@@ -3991,6 +3935,17 @@ fn reproject_raw_init_param_count(
                 value: *value,
                 ty: reproject_raw_init_stable_type(ctx, ty)?,
             }
+        }
+        ResourceSummaryStableRawInitParamCount::VariantPayloadI32 => {
+            let payload = variant.and_then(|name| {
+                super::super::place_utils::enum_payload_type(ctx.types, ctx.function.result, name)
+            });
+            if payload != Some(ctx.types.i32())
+                || unit != super::super::cell_state_raw_range::InitializedRawRangeUnit::Bytes
+            {
+                return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection);
+            }
+            RawCellInitializationParamCount::VariantPayloadI32
         }
     })
 }
@@ -4037,6 +3992,7 @@ fn reproject_raw_init_variant_param_byte_range(
             unit: range.unit,
             ty: range.ty.clone(),
         },
+        Some(&range.variant),
     )?;
     Ok(RawCellInitializationVariantParamByteRange {
         variant: range.variant.clone(),
@@ -4056,20 +4012,31 @@ fn reproject_raw_init_variant_param_requirement(
     RawCellInitializationVariantParamRequirement,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let base = ctx
-        .function
-        .params
-        .get(cell.param_index)
-        .ok_or(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)?
-        .ty;
-    let (suffix, ty) =
-        reproject_raw_init_param_cell_summary_suffix(ctx, base, &cell.ty, &cell.suffix)?;
-    Ok(RawCellInitializationVariantParamRequirement {
+    let (suffix, ty) = reproject_raw_init_typed_suffix(
+        ctx,
+        RawInitProjectionRoot::Parameter(cell.param_index),
+        &cell.ty,
+        &cell.suffix,
+    )?;
+    if !cell.guards.iter().all(|guard| guard.valid(ctx.types, &ctx.function.params))
+        || cell.byte_count.as_ref().is_some_and(|count| !count.valid(ctx.types, &ctx.function.params))
+    {
+        return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection);
+    }
+    let read = RawCellInitializationVariantParamRequirement {
         variant: cell.variant.clone(),
+        guards: cell.guards.clone(),
+        byte_count: cell.byte_count.clone(),
         param_index: cell.param_index,
         suffix,
         ty,
-    })
+    };
+    if matches!(read.byte_count, Some(ReadByteCount::OwnedPrefix(_)))
+        && read.owned_prefix(ctx.types, &ctx.function.params).is_none()
+    {
+        return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection);
+    }
+    Ok(read)
 }
 
 fn reproject_raw_init_variant_condition(
@@ -4097,67 +4064,18 @@ fn reproject_raw_init_variant_value_condition(
     RawCellInitializationVariantValueCondition,
     ResourceSummaryRawInitCompleteLeafEntryReprojectionReject,
 > {
-    let base = ctx
-        .function
-        .params
-        .get(condition.param_index)
-        .ok_or(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)?
-        .ty;
-    let (suffix, ty) =
-        reproject_raw_init_param_cell_summary_suffix(ctx, base, &condition.ty, &condition.suffix)?;
+    let (suffix, ty) = reproject_raw_init_typed_suffix(
+        ctx,
+        RawInitProjectionRoot::Parameter(condition.param_index),
+        &condition.ty,
+        &condition.suffix,
+    )?;
     Ok(RawCellInitializationVariantValueCondition {
         param_index: condition.param_index,
         suffix,
         ty,
         condition: condition.condition,
     })
-}
-
-fn reproject_stable_place_projection_suffix_with_expected_type(
-    ctx: &ResourceSummaryTypeReprojection<'_>,
-    base_ty: TypeId,
-    expected_ty: &ResourceSummaryStableTypeKey,
-    suffix: &[ResourceSummaryStablePlaceProjection],
-) -> Result<(Vec<PlaceProjection>, TypeId), ResourceSummaryRawInitCompleteLeafEntryReprojectionReject>
-{
-    let mut out = Vec::new();
-    let mut current_ty = base_ty;
-    let mut used_stored_cell_ty = false;
-    for (index, stable_projection) in suffix.iter().enumerate() {
-        let projection = reproject_place_projection(ctx, stable_projection).ok_or(
-            ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection,
-        )?;
-        let result_ty = match projection_result_type(ctx.types, current_ty, &projection) {
-            Some(ty)
-                if validate_place_projection_layout(ctx.types, current_ty, &projection)
-                    .is_some() =>
-            {
-                ty
-            }
-            _ if matches!(projection, PlaceProjection::Deref) && index + 1 == suffix.len() => {
-                // raw address 由来の `Deref` は通常の reference 型 dereference ではない。
-                // suffix の最後でだけ保存済みの最終型を proof boundary として使い、
-                // 途中 projection の型を推測して後続 field 検証を弱めない。
-                used_stored_cell_ty = true;
-                reproject_raw_init_stable_type(ctx, expected_ty)?
-            }
-            _ => {
-                return Err(
-                    ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection,
-                );
-            }
-        };
-        current_ty = result_ty;
-        out.push(projection);
-    }
-    // return / byte-range 側の place projection も、通常の layout 規則で型が決まる
-    // 場合は現在 compile の function signature と suffix が replay authority になる。
-    // 保存済み型 key は raw address `Deref` のように typed projection だけでは値型を
-    // 得られない場合にだけ proof boundary として照合する。
-    if used_stored_cell_ty && !expected_ty.matches_type(ctx.types, current_ty) {
-        return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellResultType);
-    }
-    Ok((out, current_ty))
 }
 
 fn reproject_raw_init_stable_type(
@@ -4440,75 +4358,42 @@ fn reproject_raw_cell_release_requirement_kind(
     }
 }
 
-fn validate_projection_layout(
-    types: &TypeCtx,
-    base_ty: TypeId,
-    projection: &SummaryProjection,
-) -> Option<()> {
-    match projection {
-        SummaryProjection::Field {
-            index,
-            offset_bytes,
-        }
-        | SummaryProjection::TupleField {
-            index,
-            offset_bytes,
-        } => {
-            let field = aggregate_fields_with_offsets(types, base_ty)
-                .get(*index)
-                .copied()?;
-            (field.offset == *offset_bytes).then_some(())
-        }
-        SummaryProjection::EnumPayload { .. }
-        | SummaryProjection::Deref
-        | SummaryProjection::StorageOffset(_) => {
-            summary_projection_result_type(types, base_ty, projection).map(|_| ())
-        }
-    }
-}
-
 fn summary_projection_result_type(
     types: &TypeCtx,
     base_ty: TypeId,
     projection: &SummaryProjection,
 ) -> Option<TypeId> {
-    match projection {
+    let projection = match projection {
         SummaryProjection::Field {
             index,
             offset_bytes,
-        } => projection_result_type(
-            types,
-            base_ty,
-            &PlaceProjection::Field {
-                index: *index,
-                offset_bytes: *offset_bytes,
-            },
-        ),
+        } => PlaceProjection::Field {
+            index: *index,
+            offset_bytes: *offset_bytes,
+        },
         SummaryProjection::TupleField {
             index,
             offset_bytes,
-        } => projection_result_type(
-            types,
-            base_ty,
-            &PlaceProjection::TupleField {
-                index: *index,
-                offset_bytes: *offset_bytes,
-            },
-        ),
-        SummaryProjection::EnumPayload { variant } => projection_result_type(
-            types,
-            base_ty,
-            &PlaceProjection::EnumPayload {
-                variant: variant.clone(),
-            },
-        ),
-        SummaryProjection::Deref => projection_result_type(types, base_ty, &PlaceProjection::Deref),
-        SummaryProjection::StorageOffset(_) => projection_result_type(
-            types,
-            base_ty,
-            &PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-        ),
+        } => PlaceProjection::TupleField {
+            index: *index,
+            offset_bytes: *offset_bytes,
+        },
+        SummaryProjection::EnumPayload { variant } => PlaceProjection::EnumPayload {
+            variant: variant.clone(),
+        },
+        SummaryProjection::Deref => PlaceProjection::Deref,
+        // オフセットの値は型の決定に影響しない。参照する引数は復元時に検査済みである。
+        SummaryProjection::StorageOffset(_) => {
+            PlaceProjection::StorageOffset(ResourceOffset::Known(0))
+        }
+    };
+    if matches!(
+        projection,
+        PlaceProjection::Field { .. } | PlaceProjection::TupleField { .. }
+    ) {
+        validate_place_projection_layout(types, base_ty, &projection)?;
     }
+    projection_result_type(types, base_ty, &projection)
 }
 
 #[cfg(test)]
@@ -4847,6 +4732,42 @@ mod tests {
             result,
             Err(ResourceSummaryI32ScalarReturnFactsEntryReprojectionReject::ReturnProjection)
         ));
+    }
+
+    #[test]
+    fn stable_variant_count_requires_a_matching_i32_payload() {
+        use super::super::super::cell_state_raw_range::InitializedRawRangeUnit;
+        let mut types = TypeCtx::new();
+        let result = types.register_named_with_stable_identity(
+            "Reply".to_string(),
+            TypeKind::Enum {
+                is_linear: false,
+                name: "Reply".to_string(),
+                type_params: Vec::new(),
+                variants: vec![
+                    EnumVariantInfo {
+                        name: "Read".to_string(),
+                        payload: Some(types.i32()),
+                    },
+                    EnumVariantInfo {
+                        name: "Stopped".to_string(),
+                        payload: Some(types.bool()),
+                    },
+                ],
+            },
+            nominal_enum_identity("Reply"),
+        );
+        let function = function_with_params(vec![("out", types.i32())], result);
+        let count = RawCellInitializationParamCount::VariantPayloadI32;
+        let stable = stable_raw_init_param_count(&types, &count).unwrap();
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[]).unwrap();
+        let bytes = InitializedRawRangeUnit::Bytes;
+        assert_eq!(reproject_raw_init_param_count(&ctx, &stable, Some("Read"), bytes), Ok(count));
+        for tag in [None, Some("Stopped"), Some("Other")] {
+            assert!(reproject_raw_init_param_count(&ctx, &stable, tag, bytes).is_err());
+        }
+        let words = InitializedRawRangeUnit::Elements { stride: 4 };
+        assert!(reproject_raw_init_param_count(&ctx, &stable, Some("Read"), words).is_err());
     }
 
     #[test]
@@ -5854,7 +5775,7 @@ mod tests {
         summary
             .return_byte_ranges
             .push(RawCellInitializationReturnByteRange {
-                address_suffix: vec![PlaceProjection::Field {
+                address_suffix: vec![SummaryProjection::Field {
                     index: 0,
                     offset_bytes: 0,
                 }],
@@ -5863,13 +5784,14 @@ mod tests {
                     value: 4,
                     ty: types.i32(),
                 },
+                count_nonnegative: false,
                 unit: super::super::super::cell_state_raw_range::InitializedRawRangeUnit::Bytes,
                 ty: types.u8(),
             });
         let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
             .expect("valid return byte-range fact should convert before corruption");
         entry.return_byte_ranges[0].address_suffix[0] =
-            ResourceSummaryStablePlaceProjection::Field {
+            ResourceSummaryStableProjection::Field {
                 index: 0,
                 offset_bytes: 4,
             };
@@ -5884,6 +5806,220 @@ mod tests {
         ));
     }
 
+    fn raw_init_return_with_parameter_offset(
+        types: &mut TypeCtx,
+    ) -> (ResourceFunction, RawCellInitializationFunctionSummary) {
+        let result = types.tuple(vec![types.i32(), types.i32()]);
+        let function = function_with_params(vec![("index", types.i32())], result);
+        let mut summary = empty_raw_init_summary(&function);
+        let address_suffix = vec![
+            SummaryProjection::TupleField {
+                index: 0,
+                offset_bytes: 0,
+            },
+            SummaryProjection::StorageOffset(SummaryOffset::ScaledOffset {
+                place: Box::new(SummaryPlace {
+                    parameter_index: 0,
+                    suffix: Vec::new(),
+                    ty: types.i32(),
+                }),
+                offset: 1,
+                scale: 4,
+            }),
+        ];
+        let mut cell_suffix = address_suffix.clone();
+        cell_suffix.push(SummaryProjection::Deref);
+        summary.return_cells.push(RawCellInitializationReturnCell {
+            suffix: cell_suffix,
+            ty: types.u8(),
+            holds_raw_address: false,
+        });
+        summary
+            .return_byte_ranges
+            .push(RawCellInitializationReturnByteRange {
+                address_suffix,
+                address_ty: types.i32(),
+                count: RawCellInitializationReturnCount::ReturnValueProjection {
+                    suffix: vec![SummaryProjection::TupleField {
+                        index: 1,
+                        offset_bytes: 4,
+                    }],
+                    ty: types.i32(),
+                },
+                count_nonnegative: false,
+                unit: super::super::super::cell_state_raw_range::InitializedRawRangeUnit::Bytes,
+                ty: types.u8(),
+            });
+        (function, summary)
+    }
+
+    #[test]
+    fn stable_raw_init_return_uses_result_layout_and_parameter_relative_offsets() {
+        let mut types = TypeCtx::new();
+        let (function, summary) = raw_init_return_with_parameter_offset(&mut types);
+        let entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("return projections and a parameter-relative offset should be stable");
+        let renamed = function_with_params(vec![("position", types.i32())], function.result);
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &renamed, &[])
+            .expect("renaming a parameter preserves its position and type");
+
+        let restored = reproject_raw_init_complete_leaf_entry(&ctx, &renamed.name, &entry)
+            .expect("the record is the result, while the offset uses the scalar parameter");
+
+        assert_eq!(restored, summary);
+    }
+
+    #[test]
+    fn stable_raw_init_count_bound_needs_a_fixed_returned_owner() {
+        use crate::source_map::CompilerMemoryType;
+        use crate::resource::cell_state_raw_range::InitializedRawRangeUnit;
+
+        let mut types = TypeCtx::new();
+        let integer = types.i32();
+        let byte = types.u8();
+        types.set_copy_trait_enabled(true);
+        types.register_copy_impl_target(integer);
+        types.register_copy_impl_target(byte);
+        let parameter = types.fresh_var(Some("T".into()));
+        let token = types.register_named_with_stable_identity(
+            "Allocation".into(),
+            TypeKind::Struct {
+                name: "Allocation".into(),
+                type_params: vec![parameter],
+                fields: vec![integer, integer],
+                field_names: vec!["raw".into(), "size".into()],
+            },
+            nominal_struct_identity("Allocation"),
+        );
+        types.mark_compiler_memory_type(token, CompilerMemoryType::OwnerToken);
+        let owner = types.apply(token, vec![byte]);
+        let result = types.tuple(vec![owner, integer]);
+        let function = function_with_params(Vec::new(), result);
+        let mut summary = empty_raw_init_summary(&function);
+        summary.return_byte_ranges.push(RawCellInitializationReturnByteRange {
+            address_suffix: vec![
+                SummaryProjection::TupleField { index: 0, offset_bytes: 0 },
+                SummaryProjection::Field { index: 0, offset_bytes: 0 },
+            ],
+            address_ty: integer,
+            count: RawCellInitializationReturnCount::ReturnValueProjection {
+                suffix: vec![SummaryProjection::TupleField { index: 1, offset_bytes: 8 }],
+                ty: integer,
+            },
+            count_nonnegative: true,
+            unit: InitializedRawRangeUnit::Bytes,
+            ty: byte,
+        });
+        let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("the count is paired with the returned allocation");
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[]).unwrap();
+        assert_eq!(
+            reproject_raw_init_complete_leaf_entry(&ctx, &function.name, &entry),
+            Some(summary),
+        );
+        // 同じ i32 でも所有領域の番地を使用量とみなさない。
+        let addr = entry.return_byte_ranges[0].address_suffix.clone();
+        let ResourceSummaryStableRawInitReturnCount::ReturnValueProjection { suffix, .. } =
+            &mut entry.return_byte_ranges[0].count
+        else { panic!("projected count expected") };
+        *suffix = addr;
+        assert!(matches!(
+            reproject_raw_init_complete_leaf_entry_result(&ctx, &function.name, &entry),
+            Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
+        ));
+    }
+
+    #[test]
+    fn stable_raw_init_does_not_promote_a_displaced_pointer_to_an_owned_prefix() {
+        let mut types = TypeCtx::new();
+        let (function, summary) = raw_init_return_with_parameter_offset(&mut types);
+        let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary).unwrap();
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[]).unwrap();
+        entry.return_byte_ranges[0].count_nonnegative = true;
+        assert!(matches!(
+            reproject_raw_init_complete_leaf_entry_result(&ctx, &function.name, &entry),
+            Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
+        ));
+    }
+
+    #[test]
+    fn stable_raw_init_return_rejects_changed_offset_parameter_type() {
+        let mut types = TypeCtx::new();
+        let (function, summary) = raw_init_return_with_parameter_offset(&mut types);
+        let entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("the original parameter is an integer");
+        let changed = function_with_params(vec![("index", types.bool())], function.result);
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &changed, &[])
+            .expect("the new signature has a stable type boundary");
+
+        assert!(matches!(
+            reproject_raw_init_complete_leaf_entry_result(&ctx, &changed.name, &entry),
+            Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
+        ));
+    }
+
+    #[test]
+    fn stable_raw_init_return_rejects_invalid_count_projection() {
+        let mut types = TypeCtx::new();
+        let (function, summary) = raw_init_return_with_parameter_offset(&mut types);
+        let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("the count is initially the second tuple element");
+        let ResourceSummaryStableRawInitReturnCount::ReturnValueProjection { suffix, .. } =
+            &mut entry.return_byte_ranges[0].count
+        else {
+            panic!("expected a projected count");
+        };
+        suffix[0] = ResourceSummaryStableProjection::TupleField {
+            index: 1,
+            offset_bytes: 0,
+        };
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[])
+            .expect("the original return type remains available");
+
+        assert!(matches!(
+            reproject_raw_init_complete_leaf_entry_result(&ctx, &function.name, &entry),
+            Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
+        ));
+    }
+
+    #[test]
+    fn stable_raw_init_return_rejects_function_local_offsets() {
+        let mut types = TypeCtx::new();
+        let (function, summary) = raw_init_return_with_parameter_offset(&mut types);
+        let entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("the original projections use only the function signature");
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[])
+            .expect("the original return type remains available");
+        let temporary = ResourceSummaryStableProjection::StorageOffset(
+            ResourceSummaryStableOffset::ResourceSymbolic {
+                place: Box::new(ResourceSummaryStableResourcePlace {
+                    root: ResourceSummaryStableResourcePlaceRoot::Temporary(0),
+                    projections: Vec::new(),
+                    ty: ResourceSummaryStableTypeKey::from_type(&types, types.i32())
+                        .expect("i32 has a stable type key"),
+                }),
+            },
+        );
+        let mut cell = entry.clone();
+        cell.return_cells[0].suffix[1] = temporary.clone();
+        let mut address = entry.clone();
+        address.return_byte_ranges[0].address_suffix[1] = temporary.clone();
+        let mut count = entry;
+        let ResourceSummaryStableRawInitReturnCount::ReturnValueProjection { suffix, .. } =
+            &mut count.return_byte_ranges[0].count
+        else {
+            panic!("expected a projected count");
+        };
+        suffix.push(temporary);
+
+        for invalid in [&cell, &address, &count] {
+            assert!(matches!(
+                reproject_raw_init_complete_leaf_entry_result(&ctx, &function.name, invalid),
+                Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection)
+            ));
+        }
+    }
+
     #[test]
     fn stable_raw_init_return_cell_rejects_non_final_raw_deref_fallback() {
         let types = TypeCtx::new();
@@ -5891,9 +6027,9 @@ mod tests {
         let mut summary = empty_raw_init_summary(&function);
         summary.return_cells.push(RawCellInitializationReturnCell {
             suffix: vec![
-                PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-                PlaceProjection::Deref,
-                PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
+                SummaryProjection::StorageOffset(SummaryOffset::Known(0)),
+                SummaryProjection::Deref,
+                SummaryProjection::StorageOffset(SummaryOffset::Known(0)),
             ],
             ty: types.u8(),
             holds_raw_address: false,
@@ -5918,8 +6054,8 @@ mod tests {
         let mut summary = empty_raw_init_summary(&function);
         summary.return_cells.push(RawCellInitializationReturnCell {
             suffix: vec![
-                PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-                PlaceProjection::Deref,
+                SummaryProjection::StorageOffset(SummaryOffset::Known(0)),
+                SummaryProjection::Deref,
             ],
             ty: types.u8(),
             holds_raw_address: false,
@@ -5943,8 +6079,8 @@ mod tests {
         let mut summary = empty_raw_init_summary(&function);
         summary.return_cells.push(RawCellInitializationReturnCell {
             suffix: vec![
-                PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
-                PlaceProjection::Deref,
+                SummaryProjection::StorageOffset(SummaryOffset::Known(0)),
+                SummaryProjection::Deref,
             ],
             ty: value_ty,
             holds_raw_address: false,
@@ -6003,7 +6139,7 @@ mod tests {
         let function = function_with_params(Vec::new(), nominal);
         let mut summary = empty_raw_init_summary(&function);
         summary.return_cells.push(RawCellInitializationReturnCell {
-            suffix: vec![PlaceProjection::Field {
+            suffix: vec![SummaryProjection::Field {
                 index: 0,
                 offset_bytes: 0,
             }],

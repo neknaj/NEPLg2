@@ -11,7 +11,7 @@
 //:| #indent 4
 //:| #import "core/traits/hash_key" as *
 //: fn main %fn void i32 \void:
-//:     if (HashKey::eq "猫" "猫") (HashKey::hash32 "猫") 0
+//:     if HashKey::eq "猫" "猫" HashKey::hash32 "猫" 0
 //: ```
 
 #indent 4
@@ -31,7 +31,7 @@
 //:| #indent 4
 //:| #import "core/traits/hash_key" as *
 //: fn main %fn void i32 \void:
-//:     if (HashKey::eq 1 2) 1 0
+//:     if HashKey::eq 1 2 1 0
 //: ```
 trait HashKey:
     //: 2 個のキーが同じ項目を表す場合に `true` を返す。

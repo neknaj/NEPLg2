@@ -1,11 +1,24 @@
 //: # std/fs/dir/open
-//: directory fd open helper
+//: ディレクトリの列挙に必要な権限を指定し、ファイルと共通の手順でパスを検査する。
+//: 取得した記述子は使用後に `fs_close` で閉じる。
 //:
-//: ### 目的
-//: - directory traversal 用 fd の open 権限指定を `fd_readdir` の実処理から分離します。
+//: ディレクトリを開いて記述子を閉じる。作業ディレクトリの外に出るパスには権限エラーを返す。
 //:
-//: ### 注意
-//: - path escape は open 前に `fs_normalize_relative` で拒否します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_dir "tests/fixtures/fs/./dirlist"
+//:     assert is_ok fs_close fd
+//:     assert_eq fs_errno_notcapable unwrap_err fs_open_dir_raw_errno "sub/../.."
+//:     0
+//: ```
 
 #indent 4
 
@@ -13,45 +26,28 @@
 #import "std/fs/constants" as *
 #import "std/fs/error" as *
 #import "std/fs/fd" as *
-#import "std/fs/path" as *
 
-//: fs_open_dir_raw_errno: directory を fd_readdir 用に開き、失敗を raw errno で返す
-//:
-//: 目的:
-//: - `fs_read_dir` と将来の directory iterator が同じ権限指定で fd を取得できるようにします。
-//:
-//: 実装(アルゴリズム):
-//: - path を正規化してから、WASI fd_readdir right だけで `path_open` を呼びます。
-//:
-//: 注意(重要):
-//: - path escape は open 前に `fs_normalize_relative` で拒否します。
-//:
-//: 計算量:
-//: - path 正規化 O(n) と host open 1 回
+//: `fs_open_dir_raw_errno` は `fd_readdir` の権限で相対パスのディレクトリを開く。
+//: 空文字と `.` は基準ディレクトリを指す。不正なパスには 76 を返す。
+//: シンボリックリンクの解決とアクセス制御はホストに依存する。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
 //:| #import "std/fs/dir/open" as *
 //: ```
 pub fn fs_open_dir_raw_errno %impure fn str Result i32 i32 \path:
-    match fs_normalize_relative_raw_errno path:
-        Result::Err e:
-            Result::Err e
-        Result::Ok normalized:
-            fs_open_with_flags_raw_errno normalized fs_oflags_directory fs_right_fd_readdir
+    map_err fs_open_dir path fs_error_to_errno
 
-//: fs_open_dir: directory を fd_readdir 用に開く
-//:
-//: [目的/もくてき]:
-//: - directory open failure を `FsError` として[返/かえ]し、通常 public API で raw integer を primary error にしないようにします。
+//: `fs_open_dir` はディレクトリを開く。失敗時は `FsOperation::OpenDir` と
+//: ホストの番号または標準ライブラリの原因を `FsError` に記録する。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
 //:| #import "std/fs/dir/open" as *
 //: ```
 pub fn fs_open_dir %impure fn str Result i32 FsError \path:
-    match fs_open_dir_raw_errno path:
+    match fs_open_with_flags path fs_oflags_directory fs_right_fd_readdir:
         Result::Ok fd:
             Result::Ok fd
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::OpenDir e
+            Result::Err fs_error_with_operation FsOperation::OpenDir e

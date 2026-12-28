@@ -76,7 +76,10 @@ pub(super) fn compute_owner_return_summaries_with_recomputations(
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let (summary, stage_measurements, variant_return_profiles) = {
-            let summary_index = summary_name_index.as_summary_index(&summaries);
+            let recursive_targets = dependency_graph.recursive_targets(module, function_index);
+            let summary_index = summary_name_index
+                .as_summary_index(&summaries)
+                .with_recursive_targets(&recursive_targets);
             function_owner_return_summary(function, types, &summary_index)
         };
         function_start.log("owner_summary", function);
@@ -150,7 +153,10 @@ pub(super) fn compute_owner_return_summaries_for_root_for_test(
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
     while let Some(function_index) = worklist.try_pop().unwrap() {
         let (summary, _, _) = {
-            let summary_index = summary_name_index.as_summary_index(&summaries);
+            let recursive_targets = dependency_graph.recursive_targets(module, function_index);
+            let summary_index = summary_name_index
+                .as_summary_index(&summaries)
+                .with_recursive_targets(&recursive_targets);
             function_owner_return_summary(&module.functions[function_index], types, &summary_index)
         };
         if update_owner_return_summary_with_index(&mut summaries, &mut summary_name_index, summary)

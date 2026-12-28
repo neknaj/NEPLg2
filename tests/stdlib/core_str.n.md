@@ -19,7 +19,8 @@ fn main %fn void i32 \void:
     assert eq 11 len s
     assert eq s "a\x00あいう"
     assert Eq::eq s "a\x00あいう"
-    assert eq 11 (s |> len)
+    let size s |> len
+    assert eq 11 size
     assert Eq::eq 11 len s
     assert not eq s "a\x00あいえ"
     assert not eq s "a"
@@ -31,8 +32,9 @@ fn main %fn void i32 \void:
     assert is_none byte_at s len s
     assert is_none byte_at s 2147483647
     assert eq 0 byte_at_or s 1 -1
-    assert eq 129 (s |> byte_at_or 3 256)
-    assert eq 256 byte_at_or s (len s) 256
+    let last s |> byte_at_or 3 256
+    assert eq 129 last
+    assert eq 256 byte_at_or s len s 256
     assert eq 77 byte_at_or "" 0 77
     assert eq -1 byte_at_or s 2147483647 -1
     assert eq 256 byte_at_or s -2147483648 256
@@ -139,9 +141,11 @@ fn main %fn void i32 \void:
     assert not eq false true
     assert Eq::eq true true
     assert not Eq::eq false true
-    assert eq true (false |> ne true)
+    let different false |> ne true
+    assert eq true different
     assert ne "あ" "い"
     assert not ne "あ" "あ"
     assert not Eq::eq "a\x00" "a"
-    if ("a" |> eq "a") then 1 else 0
+    let same "a" |> eq "a"
+    if same then 1 else 0
 ```

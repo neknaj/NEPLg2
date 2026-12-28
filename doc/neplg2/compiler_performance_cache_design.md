@@ -288,7 +288,7 @@ summary fixed-point 側と typed expression subtree query を継続する。
 
 CLI と Web 版は標準ライブラリのソースとともに[解析済みデータ](../../scripts/stdlib_analysis.rs)を配布する。コンパイラのビルド時に各ファイルの依存関係、型引数の個数、解析に使用した情報と構文木を記録する。実行環境のファイル ID と依存先の絶対パスは読み込み時に決定する。利用者のソースは個別に解析する。
 
-[バイナリ形式](../../nepl-core/src/loader/bundled.rs)の先頭に `NEPLSTD1` と件数を置き、固定長の索引から必要な宣言一覧と構文木だけを読み込む。構文木の符号化には postcard、圧縮には LZ4 を使用する。処理系と同じビルドで生成したデータだけを対象とする。共通 IR の保存形式 [NIR](compiler_infrastructure.md) は、型検査後の命令を保存する別の形式である。
+[バイナリ形式](../../nepl-core/src/loader/bundled.rs)の先頭に `NEPLSTD2` と件数を置き、固定長の索引から必要な宣言一覧と構文木だけを読み込む。構文木の符号化には postcard、圧縮には LZ4 を使用する。処理系と同じビルドで生成したデータだけを対象とする。共通 IR の保存形式 [NIR](compiler_infrastructure.md) は、型検査後の命令を保存する別の形式である。
 
 ソースが変わった場合、解析結果の形式が不正な場合、参照した型引数の個数が変化した場合は、該当ファイルをソースから解析する。利用者が標準ライブラリの一部を置換した場合も同じ比較を行う。[復元の単体検査](../../nepl-core/src/loader/bundled/tests.rs)、[CLI](../../nepl-cli/tests/bundled_stdlib.rs)、[Web 版](../../nodesrc/test_bundled_stdlib.mts)で結果を照合する。
 

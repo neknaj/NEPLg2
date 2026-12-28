@@ -1,6 +1,24 @@
 //: # std/io/write
 //: [整数/せいすう]、[文字列/もじれつ]、バイト[列/れつ]をファイル[記述子/きじゅつし]へ[出力/しゅつりょく]する。
 //: [部分書/ぶぶんが]き[込/こ]みの[後/あと]に[失敗/しっぱい]した[場合/ばあい]も、ホストが[受理/じゅり]した[範囲/はんい]を[記録/きろく]する。
+//:
+//: 同じ整数を 1 バイトの文字コードとして出力した後、十進表記で出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "A65\n"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_all 1 65
+//:     unwrap_ok out::write_decimal 1 65 true
+//:     0
+//: ```
 
 #indent 4
 
@@ -10,7 +28,8 @@
 #import "core/str" as string
 #import "alloc/string/storage" as string_storage
 #import "core/field" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/i32/decimal" as decimal
 #import "core/math/bool" as *
 #import "core/mem" as *
@@ -22,6 +41,27 @@
 
 //: ## WriteError
 //: [引数/ひきすう]の[誤/あやま]り、[領域確保/りょういきかくほ]の[失敗/しっぱい]、[不正/ふせい]な[報告値/ほうこくち]、ホストの errno を[区別/くべつ]する。
+//:
+//: 無効な記述子への出力ではホストが報告した errno を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io/write" as { WriteError }
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err out::write_all 9999 "x"
+//:     match cause:
+//:         WriteError::Host code: assert ne code 0
+//:         _: test_fail "ホストのエラーを取得できなかった"
+//:     0
+//: ```
 pub enum WriteError:
     InvalidInput
     OutOfMemory
@@ -30,12 +70,63 @@ pub enum WriteError:
 
 //: ## WriteFailure
 //: written は[失敗/しっぱい]するまでに[出力/しゅつりょく]を[確認/かくにん]したバイト[数/すう]である。
+//:
+//: 1 バイトも受理されずに失敗した場合、バッファには元のバイト列が残る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let original unwrap_ok b::push b::byte_builder_empty "未送信"
+//:     let failure unwrap_err out::drain original 9999
+//:     match b::error_kind &failure:
+//:         StdErrorKind::IoError: unit
+//:         _: test_fail "出力先の失敗を識別できなかった"
+//:     let remaining b::byte_builder_error_builder failure
+//:     let bytes unwrap_ok b::finish remaining
+//:     assert buf::eq &bytes "未送信"
+//:     buf::free bytes
+//:     0
+//: ```
 struct WriteFailure:
     written %i32
     cause %WriteError
 
 //: ## error_kind
 //: [標準入出力/ひょうじゅんにゅうしゅつりょく]で[使用/しよう]するエラー[種別/しゅべつ]を[返/かえ]す。
+//:
+//: 入力範囲の誤り、領域不足、出力先の異常を標準ライブラリのエラー種別で区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io/write" as { WriteError }
+//: fn main %impure fn void i32 \void:
+//:     match out::error_kind WriteError::InvalidInput:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "引数の誤りが伝わらない"
+//:     match out::error_kind WriteError::OutOfMemory:
+//:         StdErrorKind::OutOfMemory: unit
+//:         _: test_fail "領域不足が伝わらない"
+//:     match out::error_kind WriteError::InvalidCount:
+//:         StdErrorKind::IoError: unit
+//:         _: test_fail "転送量の誤りが伝わらない"
+//:     0
+//: ```
 pub fn error_kind %fn WriteError StdErrorKind \error:
     match error:
         WriteError::InvalidInput:
@@ -50,6 +141,28 @@ pub fn error_kind %fn WriteError StdErrorKind \error:
 //: ## write_once
 //: [作業領域/さぎょうりょういき]の[先頭/せんとう] 8 バイトを iovec に、[残/のこ]りの 4 バイトを[書/か]き[込/こ]み[量/りょう]の[格納/かくのう]に[使/つか]う。
 //: ホストの[報告値/ほうこくち]が 1 から[要求量/ようきゅうりょう]までの[範囲/はんい]にある[場合/ばあい]だけ[採用/さいよう]する。
+//:
+//: 1 バイトの出力でも記述子の失敗を検出し、続く正常な出力を妨げない。
+//:
+//: neplg2:test[stdio]
+//: stdout: "B"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io/write" as { WriteError }
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err out::write_all 9999 65
+//:     match cause:
+//:         WriteError::Host _: unit
+//:         _: test_fail "記述子の失敗を取得できなかった"
+//:     unwrap_ok out::write_all 1 66
+//:     0
+//: ```
 fn write_once %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impure fn i32 Result i32 WriteError \fd\scratch\data\length:
     let iov mem_ptr_addr region_ptr scratch
     let address mem_ptr_addr data
@@ -79,6 +192,24 @@ fn write_once %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impur
 //: ## write_remaining
 //: [受理済/じゅりず]みのバイト[数/すう]だけ[先頭/せんとう]を[進/すす]め、[残/のこ]りを[再送/さいそう]する。
 //: [呼/よ]び[出/だ]し[元/もと]は scratch の[先頭/せんとう] 12 バイトと[出力範囲/しゅつりょくはんい]が[重/かさ]ならないように[配置/はいち]する。
+//:
+//: 改行を指定しない数値に続けて、0 と改行を出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "-1230\n"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_decimal 1 -123 false
+//:     unwrap_ok out::write_decimal 1 0 true
+//:     0
+//: ```
 fn write_remaining %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 impure fn i32 Result unit WriteFailure \fd\scratch\data\length:
     let mut written 0
     let mut active true
@@ -97,13 +228,30 @@ fn write_remaining %impure fn i32 impure fn &RegionToken u8 impure fn MemPtr u8 
 //: ## write_count
 //: [各回/かくかい]の[要求量/ようきゅうりょう]を[未送信/みそうしん]のバイト[数/すう]に[限定/げんてい]する。
 //: [各反復/かくはんぷく]で 1 バイト[以上/いじょう]を[出力/しゅつりょく]するか、エラーで[停止/ていし]する。[作業領域/さぎょうりょういき]は 12 バイトである。
+//:
+//: 長さが 0 のときは記述子を使用しない。1 バイト以上の出力で同じ記述子の誤りを検出する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_all 9999 ""
+//:     assert is_err out::write_all 9999 "x"
+//:     0
+//: ```
 fn write_count %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit WriteFailure \fd\data\length:
     if:
         le length 0
         then:
             if eq length 0 Result::Ok unit Result::Err WriteFailure 0 WriteError::InvalidInput
         else:
-            match alloc_region<u8> 12:
+            match %Result RegionToken u8 str alloc_region 12:
                 Result::Err _:
                     Result::Err WriteFailure 0 WriteError::OutOfMemory
                 Result::Ok scratch:
@@ -113,6 +261,27 @@ fn write_count %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit Writ
 
 //: ## write_span
 //: [呼/よ]び[出/だ]し[元/もと]が[同/おな]じ[値/あたい]から[取得/しゅとく]したアドレスと[長/なが]さを[使/つか]い、[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]す。
+//:
+//: 先頭の部分だけを出力しても、バッファを再利用できる。
+//:
+//: neplg2:test[stdio]
+//: stdout: "aa文"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "a文"
+//:     unwrap_ok out::write_prefix 1 &data 1
+//:     unwrap_ok out::write_prefix 1 &data 4
+//:     b::free data
+//:     0
+//: ```
 fn write_span %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit WriteError \fd\data\length:
     match write_count fd data length:
         Result::Ok _:
@@ -122,31 +291,110 @@ fn write_span %impure fn i32 impure fn MemPtr u8 impure fn i32 Result unit Write
 
 //: ## write_all
 //: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[出力/しゅつりょく]する。[末尾/まつび]に[改行/かいぎょう]は[追加/ついか]しない。
+//:
+//: 文字列を連続して出力する。改行と区切りは呼び出し側が指定する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "番号42"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_all 1 "番号"
+//:     unwrap_ok out::write_all 1 "42"
+//:     0
+//: ```
 pub fn write_all %impure fn i32 impure fn str Result unit WriteError \fd\s:
     write_span fd string_storage::string_data_ptr s string::len s
 
 //: ## write_all
+//: ByteBuf の有効範囲を借用して出力する。途中で失敗した場合も入力の所有者は呼び出し側に残る。
+//:
+//: 借用した入力は記述子の失敗後に別の出力先へ再送できる。
+//:
+//: neplg2:test[stdio]
+//: stdout: "再送"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "再送"
+//:     assert is_err out::write_all 9999 &bytes
+//:     unwrap_ok out::write_all 1 &bytes
+//:     assert buf::eq &bytes "再送"
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn write_all %impure fn i32 impure fn &ByteBuf Result unit WriteError \fd\bytes:
+    let length len bytes
+    if eq length 0:
+        then: Result::Ok unit
+        else:
+            match ptr bytes:
+                Option::None: Result::Err WriteError::InvalidInput
+                Option::Some data: write_span fd data length
+
+//: ## write_all
 //: ByteBuf の[有効範囲/ゆうこうはんい]を[出力/しゅつりょく]する。[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
+//:
+//: バイト列の所有権を移し、空のバイト列に続けて本文を出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "本文"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_all 1 buf::empty
+//:     let data unwrap_ok buf::from_str "本文"
+//:     unwrap_ok out::write_all 1 data
+//:     0
+//: ```
 pub fn write_all %impure fn i32 impure fn ByteBuf Result unit WriteError \fd\bytes:
-    let length io_bytebuf_len_ref &bytes
-    let result:
-        if:
-            eq length 0
-            then:
-                Result::Ok unit
-            else:
-                match io_bytebuf_ptr_ref &bytes:
-                    Option::None:
-                        Result::Err WriteError::InvalidInput
-                    Option::Some data:
-                        write_span fd data length
-    io_bytebuf_free bytes
+    let result write_all fd &bytes
+    free bytes
     result
 
 //: ## write_all
 //: [下位/かい] 8 ビットを 1 バイトとして[出力/しゅつりょく]する。データを iovec と[同/おな]じ[領域/りょういき]の[末尾/まつび]に[配置/はいち]する。
+//:
+//: 上位ビットが異なる整数でも、下位 8 ビットが同じなら同じ 1 バイトを出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "AAA"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_all 1 65
+//:     unwrap_ok out::write_all 1 321
+//:     unwrap_ok out::write_all 1 -191
+//:     0
+//: ```
 pub fn write_all %impure fn i32 impure fn i32 Result unit WriteError \fd\byte:
-    match alloc_region<u8> 13:
+    match %Result RegionToken u8 str alloc_region 13:
         Result::Err _:
             Result::Err WriteError::OutOfMemory
         Result::Ok scratch:
@@ -164,8 +412,27 @@ pub fn write_all %impure fn i32 impure fn i32 Result unit WriteError \fd\byte:
 //: i32 を[十進表記/じっしんひょうき]で[出力/しゅつりょく]する。newline が true のときは[末尾/まつび]に LF を[付加/ふか]する。
 //: [作業領域/さぎょうりょういき]の[後半/こうはん] 12 バイトに、[最大/さいだい] 10 [桁/けた]の[数字/すうじ]と[負号/ふごう]、LF が[収/おさ]まる。
 //: [下位/かい]の[桁/けた]から[逆順/ぎゃくじゅん]に[格納/かくのう]し、[使用/しよう]した[範囲/はんい]をまとめて[渡/わた]す。
+//:
+//: 最小値、最大値、0 について、負号と改行を含む十進表記を検査する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "-2147483648\n2147483647\n0"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok out::write_decimal 1 -2147483648 true
+//:     unwrap_ok out::write_decimal 1 2147483647 true
+//:     unwrap_ok out::write_decimal 1 0 false
+//:     0
+//: ```
 pub fn write_decimal %impure fn i32 impure fn i32 impure fn bool Result unit WriteError \fd\value\newline:
-    match alloc_region<u8> 24:
+    match %Result RegionToken u8 str alloc_region 24:
         Result::Err _:
             Result::Err WriteError::OutOfMemory
         Result::Ok scratch:
@@ -204,6 +471,34 @@ pub fn write_decimal %impure fn i32 impure fn i32 impure fn bool Result unit Wri
 
 //: ## write_prefix
 //: [先頭/せんとう]から length バイトを[出力/しゅつりょく]する。バッファは[変更/へんこう]しない。
+//:
+//: 容量に余裕があっても有効長を超える指定と負の長さは拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "std/io/write" as { WriteError }
+//: fn main %impure fn void i32 \void:
+//:     let reserved unwrap_ok b::byte_builder_with_capacity 16
+//:     let data unwrap_ok b::push reserved "a"
+//:     match unwrap_err out::write_prefix 1 &data -1:
+//:         WriteError::InvalidInput: unit
+//:         _: test_fail "負の長さを受理した"
+//:     match unwrap_err out::write_prefix 1 &data 2:
+//:         WriteError::InvalidInput: unit
+//:         _: test_fail "有効長を超える長さを受理した"
+//:     unwrap_ok out::write_prefix 9999 &data 0
+//:     assert_eq 1 b::len &data
+//:     b::free data
+//:     0
+//: ```
 pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit WriteError \fd\builder\length:
     let used len builder
     if:
@@ -216,7 +511,7 @@ pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result u
                 then:
                     Result::Ok unit
                 else:
-                    match byte_builder_ptr_ref builder:
+                    match ptr builder:
                         Option::Some data:
                             write_span fd data length
                         Option::None:
@@ -226,6 +521,30 @@ pub fn write_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result u
 //: バッファの[内容/ないよう]を[出力/しゅつりょく]し、[成功時/せいこうじ]には[長/なが]さを 0 にする。
 //: [失敗時/しっぱいじ]は[確認済/かくにんず]みのバイト[列/れつ]だけを[除去/じょきょ]し、[未出力分/みしゅつりょくぶん]をエラーに[含/ふく]める。
 //: UTF-8 の[文字/もじ]の[途中/とちゅう]でも、[次回/じかい]は[最初/さいしょ]の[未出力/みしゅつりょく]バイトから[再開/さいかい]する。
+//:
+//: 出力後も容量を維持する。同じバッファに次の本文を追加して出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "初終"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/io/write" as out
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "初"
+//:     let capacity b::cap &data
+//:     let empty unwrap_ok out::drain data 1
+//:     assert_eq 0 b::len &empty
+//:     assert_eq capacity b::cap &empty
+//:     let next unwrap_ok b::push empty "終"
+//:     b::free unwrap_ok out::drain next 1
+//:     0
+//: ```
 pub fn drain %impure fn ByteBuilder impure fn i32 Result ByteBuilder ByteBuilderError \builder\fd:
     let length len &builder
     let capacity cap &builder
@@ -239,7 +558,7 @@ pub fn drain %impure fn ByteBuilder impure fn i32 Result ByteBuilder ByteBuilder
                 then:
                     Result::Ok builder
                 else:
-                    match byte_builder_ptr_ref &builder:
+                    match ptr &builder:
                         Option::None:
                             Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
                         Option::Some data:

@@ -14,7 +14,7 @@
 
 //: [先頭/せんとう]、[区切/くぎ]り、[末尾/まつび]の[記号/きごう]と[各/かく][診断/しんだん]の[変換/へんかん][関数/かんすう]を[指定/してい]する。
 //: [診断/しんだん]は[借用/しゃくよう]し、[失敗/しっぱい][時/じ]はビルダーだけを[解放/かいほう]する。
-fn append_all %fn StringBuilder fn &SelfhostDiagnostics fn str fn str fn str fn (fn StringBuilder fn &SelfhostDiagnostic Result StringBuilder StdErrorKind) Result StringBuilder StdErrorKind \out\diagnostics\opening\separator\closing\emit:
+fn append_all %fn StringBuilder fn &SelfhostDiagnostics fn str fn str fn str fn fn StringBuilder fn &SelfhostDiagnostic Result StringBuilder StdErrorKind Result StringBuilder StdErrorKind \out\diagnostics\opening\separator\closing\emit:
     let n diagnostic_count diagnostics
     let mut current sb::try_append out opening
     let mut i 0

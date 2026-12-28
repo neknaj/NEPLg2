@@ -55,9 +55,9 @@ fn graph_for %impure fn &SelfhostVirtualFileSystem impure fn i32 SelfhostModuleG
     let child SelfhostModuleGraphNode "leaf" 1 SelfhostModuleGraphNodeStatus::Done 0
     match mode:
         -4: unwrap_ok selfhost_module_graph_push graph duplicate span
-        -5: selfhost_module_graph_set_node graph 0 (SelfhostModuleGraphNode "root" 1 SelfhostModuleGraphNodeStatus::Done 1)
-        -6: unwrap_ok selfhost_module_graph_push graph (SelfhostModuleGraphEdge "root" "other" span) span
-        -7: selfhost_module_graph_set_node graph 1 (SelfhostModuleGraphNode "leaf" 0 SelfhostModuleGraphNodeStatus::Done 0)
+        -5: selfhost_module_graph_set_node graph 0 SelfhostModuleGraphNode "root" 1 SelfhostModuleGraphNodeStatus::Done 1
+        -6: unwrap_ok selfhost_module_graph_push graph SelfhostModuleGraphEdge "root" "other" span span
+        -7: selfhost_module_graph_set_node graph 1 SelfhostModuleGraphNode "leaf" 0 SelfhostModuleGraphNodeStatus::Done 0
         -11: unwrap_ok selfhost_module_graph_push graph child span
         _: graph
 
@@ -70,21 +70,21 @@ fn verify %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem i
         Result::Err e: diagnostic e
         Result::Ok table:
             let idx selfhost_qualified_enum_import_table_target_node_index &table
-            let lookup selfhost_qualified_enum_import_lookup &table (source_span_new_unchecked 0 27 33)
+            let lookup selfhost_qualified_enum_import_lookup &table source_span_new_unchecked 0 27 33
             selfhost_qualified_enum_import_table_free table
             match lookup:
                 Result::Err e: diagnostic e
                 Result::Ok origin:
-                    if (and (eq idx origin.module_node_index) (eq origin.module_file_id 1)) idx -98
-    if (eq direct table_index) direct -999
+                    if and eq idx origin.module_node_index eq origin.module_file_id 1 idx -98
+    if eq direct table_index direct -999
 
 fn main %impure fn i32 i32 \mode:
     let source "pub enum Choice:\n    A\n"
     let base unwrap_ok selfhost_vfs_new
-    let root unwrap_ok selfhost_vfs_add base "root" (importer mode)
+    let root unwrap_ok selfhost_vfs_add base "root" importer mode
     let original unwrap_ok selfhost_vfs_add root "leaf" source
     let graph graph_for &original mode
-    let vfs if (eq mode -8) (unwrap_ok selfhost_vfs_add original "leaf" source) original
+    let vfs if eq mode -8 unwrap_ok selfhost_vfs_add original "leaf" source original
     let result verify &graph &vfs mode
     selfhost_module_graph_free graph
     selfhost_vfs_free vfs

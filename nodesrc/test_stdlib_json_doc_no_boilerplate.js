@@ -35,19 +35,26 @@ for (const [label, phrase] of forbiddenPhrases) {
 
 const requiredPhrases = [
     ['JsonValue variant contract', 'JsonValue: JSON \u306e\u5024\u8868\u73fe'],
-    ['null constructor contract', 'json_null: JSON null \u5024\u3092\u4f5c\u308b'],
-    ['bool constructor contract', 'json_bool: bool \u5024\u3092 JSON Bool \u306b\u5909\u63db\u3059\u308b'],
+    ['null constructor contract', '`json_null`'],
+    ['null variant contract', '`JsonValue::Null`'],
     ['builder ownership', '`push`'],
     ['builder finalization', '`finish`'],
     ['builder cancellation', '`free`'],
     ['builder errors', '`StdErrorKind`'],
-    ['bool accessor contract', 'json_as_bool: JSON Bool payload \u3092\u53d6\u308a\u51fa\u3059'],
-    ['number accessor contract', 'json_as_number: JSON Number payload \u3092\u53d6\u308a\u51fa\u3059'],
-    ['string accessor contract', 'json_as_string: JSON String payload \u3092\u53d6\u308a\u51fa\u3059'],
 ];
 
 for (const [label, phrase] of requiredPhrases) {
     assert.equal(combinedSrc.includes(phrase), true, `json modules must document ${label}`);
+}
+
+for (const [type, variant] of [
+    ['bool', 'Bool'], ['i32', 'Number'], ['str', 'String'],
+    ['JsonArray', 'Array'], ['JsonObject', 'Object'],
+]) {
+    const tag = '`JsonValue::' + variant + '`';
+    assert.ok(srcByFile.builders.includes(tag), 'json must document ' + tag);
+    assert.ok(srcByFile.access.includes(tag), 'extract must document ' + tag);
+    assert.ok(srcByFile.access.includes('`Option ' + type + '`'), 'extract must document Option ' + type);
 }
 
 assert.match(

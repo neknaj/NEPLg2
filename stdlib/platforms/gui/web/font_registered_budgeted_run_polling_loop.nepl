@@ -60,7 +60,7 @@ pub fn gui_font_web_registered_budgeted_run_polling_loop_execute_ready %impure f
 
 //: input queueを一度だけpollし、matching timerならReadyへ戻します。
 pub fn gui_font_web_registered_budgeted_run_polling_loop_poll_waiting %impure fn GuiFontWebRegisteredBudgetedRunLoopTimerPending GuiFontWebRegisteredBudgetedRunPollingLoopOutcome \pending:
-    match gui_web_poll_event_result unit:
+    match gui_web_poll_event_result:
         Result::Err lower: GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::PollFailed GuiFontWebRegisteredBudgetedRunPollingLoopPollFailed pending lower
         Result::Ok maybe_event:
             match maybe_event:
@@ -72,7 +72,7 @@ pub fn gui_font_web_registered_budgeted_run_polling_loop_poll_waiting %impure fn
 
 //: unmatched eventを上位routerへ戻すためpendingとeventを型付きで回収します。
 pub fn gui_font_web_registered_budgeted_run_polling_loop_unmatched_into_parts %fn GuiFontWebRegisteredBudgetedRunPollingLoopUnmatched GuiFontWebRegisteredBudgetedRunPollingLoopUnmatchedParts \owner:
-    GuiFontWebRegisteredBudgetedRunPollingLoopUnmatchedParts (field::get owner "pending") (field::get owner "event")
+    GuiFontWebRegisteredBudgetedRunPollingLoopUnmatchedParts field::get owner "pending" field::get owner "event"
 
 //: 各応答が保持する描画の所有者を解放し、失敗した場合はその理由を呼び出し元に返す。
 pub fn gui_font_web_registered_budgeted_run_polling_loop_outcome_free %fn GuiFontWebRegisteredBudgetedRunPollingLoopOutcome Result unit GuiRgba8888CompositorTileRleEncodedFinishErrorKind \outcome:

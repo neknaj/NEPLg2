@@ -192,9 +192,9 @@ pub fn document_to_json %fn Document str \doc:
                                                     set sections nm_json_section_mark_current_has sections;
                                                     let htext %str scan::nm_heading_text t hlevel;
                                                     set sb sb_append sb "{\"t\":\"section\",\"level\":";
-                                                    set sb sb_append_i32 sb hlevel;
+                                                    set sb sb_append sb hlevel;
                                                     set sb sb_append sb ",\"heading\":{\"level\":";
-                                                    set sb sb_append_i32 sb hlevel;
+                                                    set sb sb_append sb hlevel;
                                                     set sb sb_append sb ",\"inl\":";
                                                     set sb json_inline::nm_inline_to_json_into sb htext;
                                                     set sb sb_append sb "},\"children\":[";

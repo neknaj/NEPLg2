@@ -104,7 +104,7 @@ pub fn selfhost_import_spec_alias_span %fn SelfhostImportSpec Option SelfhostSou
 //: [不正/ふせい]な[範囲/はんい]を[文字列/もじれつ][長/ちょう]に[丸/まる]めると[別/べつ]のモジュール[名/めい]を[参照/さんしょう]し[得/う]るため、[先/さき]に[検査/けんさ]する。
 pub fn selfhost_import_text %fn str fn i32 fn i32 fn SelfhostSourceSpan Result str SelfhostDiagnostic \source\start\end\directive:
     if:
-        or (ge start end) (not source_span_is_valid source (source_span_new_unchecked directive.file_id start end))
+        or ge start end not source_span_is_valid source source_span_new_unchecked directive.file_id start end
         then:
             Result::Err selfhost_import_diag directive SelfhostParserDiagnosticCode::ImportAstIndex "the import name is outside the source text" "expected a nonempty range on UTF-8 character boundaries"
         else:
@@ -151,11 +151,11 @@ pub fn selfhost_import_has_as_keyword %fn str fn i32 fn i32 bool \s\n\idx:
                 then:
                     true
                 else:
-                    scanner::str_byte_is_ascii_inline_space (string::byte_at_or s after -1)
+                    scanner::str_byte_is_ascii_inline_space string::byte_at_or s after -1
 
 //: selfhost_import_alias_is_wildcard: alias 範囲が `*` だけか[返/かえ]す
 pub fn selfhost_import_alias_is_wildcard %fn str fn i32 fn i32 bool \lexeme\start\alias_end:
-    and eq sub alias_end start 1 eq (string::byte_at_or lexeme start -1) '*'
+    and eq sub alias_end start 1 eq string::byte_at_or lexeme start -1 '*'
 
 //: [別名/べつめい]の[終端/しゅうたん]と[末尾/まつび]の[空白/くうはく]を[検査/けんさ]する。パスと[別名/べつめい]の[位置/いち]は[指令/しれい][先頭/せんとう]からの[相対/そうたい][位置/いち]として[保存/ほぞん]する。
 fn parse_alias %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result SelfhostImportSpec SelfhostDiagnostic \source\span\item_index\offset\n\path_start\path_end\alias_start:
@@ -173,7 +173,7 @@ fn parse_alias %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 fn i32 fn i32 
                     Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportTrailingText "unexpected text after the import alias" "remove the text after the alias"
                 else:
                     let wildcard selfhost_import_alias_is_wildcard source start alias_end
-                    Result::Ok selfhost_import_spec_new span item_index (sub path_start offset) (sub path_end offset) (sub start offset) (sub alias_end offset) wildcard
+                    Result::Ok selfhost_import_spec_new span item_index sub path_start offset sub path_end offset sub start offset sub alias_end offset wildcard
 
 //: [引用符/いんようふ]の[位置/いち]をそれぞれ 1 [回/かい]だけ[検索/けんさく]し、`as` と[別名/べつめい]の[解析/かいせき]に[引/ひ]き[継/つ]ぐ。
 //: [解析/かいせき]する[範囲/はんい]は `[offset, n)` とし、[後続/こうぞく][行/ぎょう]の[文字列/もじれつ]を[誤/あやま]って[参照/さんしょう]することを[防/ふせ]ぐ。
@@ -195,10 +195,10 @@ fn parse_import %fn str fn SelfhostSourceSpan fn i32 fn i32 fn i32 Result Selfho
                     then:
                         Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportPathEmpty "the import path is empty" "specify the module to import"
                     else:
-                        let as_idx scanner::str_skip_inline_space_range source (add end 1) n
+                        let as_idx scanner::str_skip_inline_space_range source add end 1 n
                         if:
                             selfhost_import_has_as_keyword source n as_idx
-                            then: parse_alias source span item_index offset n start end (add as_idx 2)
+                            then: parse_alias source span item_index offset n start end add as_idx 2
                             else: Result::Err selfhost_import_diag span SelfhostParserDiagnosticCode::ImportAsExpected "expected `as` after the import path" "supply `as` followed by an alias or `*`"
 
 //: [元/もと]のソースから[指令/しれい]の[範囲/はんい]を[直接/ちょくせつ][解析/かいせき]する。1 [行/ぎょう]を[複製/ふくせい]するための[領域/りょういき]は[不要/ふよう]である。
@@ -210,13 +210,13 @@ pub fn selfhost_import_spec_from_source %fn str fn SelfhostSourceSpan Result Sel
 
 //: [指令/しれい]の[文字列/もじれつ]を[単独/たんどく]で[解析/かいせき]する。[診断/しんだん]には[元/もと]のソースの[範囲/はんい]を[使用/しよう]する。
 pub fn selfhost_import_spec_parse %fn SelfhostSourceSpan fn str Result SelfhostImportSpec SelfhostDiagnostic \span\lexeme:
-    parse_import lexeme span -1 0 (string::len lexeme)
+    parse_import lexeme span -1 0 string::len lexeme
 
 //: AST の[項目/こうもく]を[解析/かいせき]し、[指令/しれい]に[対応/たいおう]する[項目/こうもく][番号/ばんごう]を[保持/ほじ]する。
 pub fn selfhost_import_spec_parse %fn SelfhostModuleItem fn i32 Result SelfhostImportSpec SelfhostDiagnostic \item\item_index:
     if:
         selfhost_module_item_kind_is_import_directive item.kind
-        then: parse_import item.lexeme item.span item_index 0 (string::len item.lexeme)
+        then: parse_import item.lexeme item.span item_index 0 string::len item.lexeme
         else: Result::Err selfhost_import_diag item.span SelfhostParserDiagnosticCode::ImportItemKind "expected an import directive" "this module item has a different kind"
 
 //: AST [内/ない]のインポート[指令/しれい]を[出現/しゅつげん][順/じゅん]に[解析/かいせき]する。[配列/はいれつ]の[確保/かくほ]や[指令/しれい]の[解析/かいせき]に[失敗/しっぱい]した[際/さい]は[途中/とちゅう][結果/けっか]を[解放/かいほう]する。
@@ -228,7 +228,7 @@ pub fn selfhost_module_import_specs %impure fn &SelfhostModuleAst Result Vec Sel
     let mut current %Result Vec SelfhostImportSpec SelfhostDiagnostic match out_result:
         Result::Ok out: Result::Ok out
         Result::Err _:
-            Result::Err selfhost_import_diag (source_span_empty_unchecked 0 0) SelfhostParserDiagnosticCode::OutOfMemory "could not allocate the import table" "while collecting module imports"
+            Result::Err selfhost_import_diag source_span_empty_unchecked 0 0 SelfhostParserDiagnosticCode::OutOfMemory "could not allocate the import table" "while collecting module imports"
     while lt idx n:
         do:
             set current match current:
@@ -241,7 +241,7 @@ pub fn selfhost_module_import_specs %impure fn &SelfhostModuleAst Result Vec Sel
                     match selfhost_module_ast_get ast pos:
                         Option::None:
                             v::free out
-                            Result::Err selfhost_import_diag (source_span_empty_unchecked 0 0) SelfhostParserDiagnosticCode::ImportAstIndex "the module item is missing" "the item index exceeds the module size"
+                            Result::Err selfhost_import_diag source_span_empty_unchecked 0 0 SelfhostParserDiagnosticCode::ImportAstIndex "the module item is missing" "the item index exceeds the module size"
                         Option::Some item:
                             if:
                                 selfhost_module_item_kind_is_import_directive item.kind

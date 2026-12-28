@@ -518,8 +518,8 @@ stdout: "保持"
 #import "std/streamio/writer/append/float" as digits
 
 fn main %impure fn void i32 \void:
-    let pending unwrap_ok write (open WriteStream::Stdio) "保持"
-    let value %f64 %f64 cast 1
+    let pending unwrap_ok write open WriteStream::Stdio "保持"
+    let value %f64 cast 1
     match digits::fixed pending value -1:
         Result::Ok bad:
             discard bad
@@ -555,8 +555,8 @@ stdout: "保持"
 #import "std/streamio/writer/append/float" as digits
 
 fn main %impure fn void i32 \void:
-    let pending unwrap_ok write (open WriteStream::Stdio) "保持"
-    let value %f64 div (%f64 cast 0) (%f64 cast 0)
+    let pending unwrap_ok write open WriteStream::Stdio "保持"
+    let value %f64 div %f64 cast 0 %f64 cast 0
     match digits::fixed pending value 3:
         Result::Ok bad:
             discard bad
@@ -592,8 +592,8 @@ stdout: "保持"
 #import "std/streamio/writer/append/float" as digits
 
 fn main %impure fn void i32 \void:
-    let pending unwrap_ok write (open WriteStream::Stdio) "保持"
-    let value %f64 div (%f64 cast 1) (%f64 cast 0)
+    let pending unwrap_ok write open WriteStream::Stdio "保持"
+    let value %f64 div %f64 cast 1 %f64 cast 0
     match digits::fixed pending value 3:
         Result::Ok bad:
             discard bad
@@ -629,8 +629,8 @@ stdout: "保持"
 #import "std/streamio/writer/append/float" as digits
 
 fn main %impure fn void i32 \void:
-    let pending unwrap_ok write (open WriteStream::Stdio) "保持"
-    let value %f64 %f64 cast (shl (%i64 cast 1) (%i64 cast 63))
+    let pending unwrap_ok write open WriteStream::Stdio "保持"
+    let value %f64 cast shl %i64 cast 1 %i64 cast 63
     match digits::fixed pending value 3:
         Result::Ok bad:
             discard bad
@@ -664,14 +664,14 @@ stdout: "-2147483648\n4294967295\n-9223372036854775808\n18446744073709551615\n4.
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
-    let minimum %i64 shl (%i64 cast 1) (%i64 cast 63)
+    let minimum %i64 shl %i64 cast 1 %i64 cast 63
     let sent:
         open WriteStream::Stdio
         |> writeln -2147483648
-        |> writeln (%u32 cast -1)
+        |> writeln %u32 cast -1
         |> writeln minimum
-        |> writeln (%u64 cast (%i64 cast -1))
-        |> writeln (%f64 cast 4.5)
+        |> writeln %u64 cast %i64 cast -1
+        |> writeln %f64 cast 4.5
         |> writeln 4.5
         |> close
     match sent:

@@ -23,7 +23,7 @@ pub(super) fn collect_direct_call_summary_ops(
     target: &ResourceCallTarget,
     args: &[Place],
     params: &[ResourceLocal],
-    raw_aliases: &RawCellAddressAliases,
+    state: &CollectionSlotSummaryBuildState,
     collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
 ) {
     let ResourceCallTarget::User { name, .. } = target else {
@@ -32,7 +32,7 @@ pub(super) fn collect_direct_call_summary_ops(
     let Some(summary) = collection_slot_summaries.get(name) else {
         return;
     };
-    translate_summary_ops_through_args(out, engine, args, params, raw_aliases, &summary.ops);
+    translate_summary_ops_through_args(out, engine, args, params, state, &summary.ops);
 }
 
 pub(super) fn collect_indirect_call_summary_ops(
@@ -53,7 +53,7 @@ pub(super) fn collect_indirect_call_summary_ops(
                 engine,
                 args,
                 params,
-                &state.raw_aliases,
+                state,
                 &summary.ops,
             );
         }
@@ -67,9 +67,10 @@ pub(super) fn translate_summary_ops_through_args(
     engine: &ResourceCheckEngine<'_>,
     args: &[Place],
     params: &[ResourceLocal],
-    raw_aliases: &RawCellAddressAliases,
+    state: &CollectionSlotSummaryBuildState,
     ops: &[CollectionSlotLifecycleSummaryOp],
 ) {
+    let raw_aliases = &state.raw_aliases;
     for op in ops {
         match op {
             CollectionSlotLifecycleSummaryOp::Event {
@@ -101,7 +102,9 @@ pub(super) fn translate_summary_ops_through_args(
                     Some(engine.types),
                     raw_aliases,
                     &actual,
-                ) {
+                ).or_else(|| state.collection_slots.transferred_storage_input(
+                    params, engine.types, raw_aliases, &actual,
+                )) {
                     out.push(CollectionSlotLifecycleSummaryOp::Event {
                         target,
                         event: *event,
@@ -158,7 +161,7 @@ pub(super) fn translate_summary_ops_through_args(
                     engine,
                     args,
                     params,
-                    raw_aliases,
+                    state,
                     storage,
                     initialized_count,
                     *expected_ty,
@@ -270,7 +273,7 @@ pub(super) fn translate_summary_ops_through_args(
                         engine,
                         args,
                         params,
-                        raw_aliases,
+                        state,
                         path,
                     );
                     translated_paths.push(translated);
@@ -289,7 +292,7 @@ pub(super) fn translate_summary_ops_through_args(
                     engine,
                     args,
                     params,
-                    raw_aliases,
+                    state,
                     condition_ops,
                 );
                 if loop_entry_is_impossible(engine, args, raw_aliases, entry_bound.as_ref()) {
@@ -302,7 +305,7 @@ pub(super) fn translate_summary_ops_through_args(
                     engine,
                     args,
                     params,
-                    raw_aliases,
+                    state,
                     body_ops,
                 );
                 if !translated_condition.is_empty() || !translated_body.is_empty() {

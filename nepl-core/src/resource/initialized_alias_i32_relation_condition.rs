@@ -5,7 +5,6 @@ use super::initialized_alias_i32::condition_implication;
 use super::initialized_alias_i32_condition_context::{
     I32ConditionQueryContext, I32RelationNeighbors,
 };
-use super::initialized_alias_relation_op::relation_reverse;
 use super::model::{I32ValueCondition, Place, ResourceI32RelationOp};
 
 impl RawCellAddressAliases {
@@ -49,22 +48,14 @@ impl RawCellAddressAliases {
         }
         let aliases = self.scalar_aliases_for_value_with_context(place, context);
         let mut neighbors = Vec::new();
-        let mut add = |op, other: &Place| {
+        self.i32_relations.for_each_neighbor(&aliases, |op, other| {
             if !neighbors
                 .iter()
                 .any(|(known, target)| *known == op && target == other)
             {
                 neighbors.push((op, other.clone()));
             }
-        };
-        for fact in &self.i32_relations.relations {
-            if aliases.contains(&fact.left) {
-                add(fact.op, &fact.right);
-            }
-            if aliases.contains(&fact.right) {
-                add(relation_reverse(fact.op), &fact.left);
-            }
-        }
+        });
         let neighbors = I32RelationNeighbors::from(neighbors);
         context.relations.insert(place.clone(), neighbors.clone());
         neighbors

@@ -431,7 +431,7 @@ pub fn gui_rgba8888_row_tile_rle_present_run_span_step %fn GuiRgba8888RowTileRle
                         else:
                             let x %i32 rem_s next_pixel_offset width
                             let row_remaining %i32 sub width x
-                            let span_width %i32 if lt remaining_pixel_count row_remaining remaining_pixel_count row_remaining
+                            let span_width %i32 min remaining_pixel_count row_remaining
                             if le span_width 0:
                                 then Result::Err gui_rgba8888_row_tile_rle_present_run_span_step_error GuiRgba8888RowTileRlePresentRunSpanStepErrorKind::SpanWidthInvalid cursor
                                 else:

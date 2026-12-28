@@ -27,14 +27,17 @@ pub(super) fn apply_param_initialization_summary(
         let Some(place) = instantiate_summary_suffix_on_base_with_types(
             types,
             args,
-            None,
+            Some(raw_aliases),
             &arg,
             &cell.suffix,
             cell_ty,
         ) else {
             continue;
         };
-        cells.mark_initialized(&place);
+        // 参照を介した位置は、間接参照とフィールドを付加した後に
+        // 呼び出し元の格納先へ対応付ける。
+        let place = raw_aliases.canonicalize_cell(&place);
+        cells.mark_initialized_param_cell(types, &place);
         if cell.holds_raw_address {
             mark_known_raw_address(raw_aliases, &place);
         }
@@ -48,7 +51,7 @@ pub(super) fn apply_param_initialization_summary(
         let Some(address) = instantiate_summary_suffix_on_base_with_types(
             types,
             args,
-            None,
+            Some(raw_aliases),
             &address_arg,
             &range.address_suffix,
             instantiate_summary_type(&summary.type_params, type_args, range.address_ty),
@@ -85,6 +88,7 @@ fn param_count_source_place(
     count: &RawCellInitializationParamCount,
 ) -> Option<Place> {
     match count {
+        RawCellInitializationParamCount::VariantPayloadI32 => None,
         RawCellInitializationParamCount::ParamProjection {
             param_index,
             suffix,
@@ -94,7 +98,7 @@ fn param_count_source_place(
             instantiate_summary_suffix_on_base_with_types(
                 types,
                 args,
-                None,
+                Some(raw_aliases),
                 &count_arg,
                 suffix,
                 instantiate_summary_type(summary_type_params, type_args, *ty),

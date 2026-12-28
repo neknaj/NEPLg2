@@ -53,30 +53,32 @@ impl BlockChecker<'_> {
     pub(super) fn expects_function_value(
         &mut self,
         mut types: impl Iterator<Item = TypeId>,
-        expected: Option<TypeId>,
+        expected: &[TypeId],
     ) -> bool {
-        let Some(target) = expected else {
+        if expected.is_empty() {
             return false;
-        };
+        }
         let mut producer = false;
         let value = types.any(|ty| {
             let ty = self.ctx.resolve_id(ty);
             if !matches!(self.ctx.get_ref(ty), TypeKind::Function { .. }) {
                 return false;
             }
-            let checkpoint = self.ctx.checkpoint();
-            let (signature, _, _) = self.ctx.instantiate(ty);
-            let compatible = self.ctx.unify(signature, target).is_ok();
-            self.ctx.rollback(checkpoint);
-            if !compatible && !producer {
+            expected.iter().any(|&target| {
                 let checkpoint = self.ctx.checkpoint();
                 let (signature, _, _) = self.ctx.instantiate(ty);
-                if let TypeKind::Function { result, .. } = self.ctx.get(signature) {
-                    producer = self.ctx.unify(result, target).is_ok();
-                }
+                let compatible = self.ctx.unify(signature, target).is_ok();
                 self.ctx.rollback(checkpoint);
-            }
-            compatible
+                if !compatible && !producer {
+                    let checkpoint = self.ctx.checkpoint();
+                    let (signature, _, _) = self.ctx.instantiate(ty);
+                    if let TypeKind::Function { result, .. } = self.ctx.get(signature) {
+                        producer = self.ctx.unify(result, target).is_ok();
+                    }
+                    self.ctx.rollback(checkpoint);
+                }
+                compatible
+            })
         });
         value || !producer
     }
@@ -228,10 +230,15 @@ impl BlockChecker<'_> {
                 if !args[index].is_overloaded_reference() {
                     continue;
                 }
+                // 未選択の関数にも式の型注釈が適用されている場合がある。
+                // 各候補の仮引数と照合し、両方を満たす関数型を求める。
                 let known = args
                     .iter()
                     .enumerate()
-                    .filter(|(_, arg)| !arg.is_overloaded_reference())
+                    .filter(|(_, arg)| {
+                        !arg.is_overloaded_reference()
+                            || !matches!(self.ctx.get_ref(self.ctx.resolve_id(arg.ty)), TypeKind::Var(_))
+                    })
                     .map(|(i, arg)| (i, arg.ty))
                     .collect::<Vec<_>>();
                 let mut expected = Vec::new();
@@ -243,6 +250,13 @@ impl BlockChecker<'_> {
                         &known,
                         Some(args.len()),
                     ) {
+                        expected.push(ty);
+                    }
+                }
+                // 外側の候補が尽きても、注釈だけで参照が確定すれば
+                // 不一致は関数値を受け取る呼び出しで診断できる。
+                if expected.is_empty() {
+                    if let Some(&(_, ty)) = known.iter().find(|&&(i, _)| i == index) {
                         expected.push(ty);
                     }
                 }
@@ -358,6 +372,18 @@ impl BlockChecker<'_> {
             else {
                 return false;
             };
+            if self.ctx.unify(entry.ty, identity.function_ty).is_err() {
+                self.diagnostics.push(type_error(
+                    TypeDiagnosticCode::AnnotationMismatch,
+                    format!(
+                        "expected `{}`, but `{name}` has type `{}`",
+                        type_name(self.ctx, entry.ty),
+                        type_name(self.ctx, identity.function_ty),
+                    ),
+                    span,
+                ));
+                return false;
+            }
             entry.ty = identity.function_ty;
             entry.expr.ty = entry.ty;
             entry.expr.kind = HirExprKind::FnValue(identity);

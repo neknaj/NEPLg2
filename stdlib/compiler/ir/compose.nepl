@@ -4,7 +4,7 @@
 //:
 //: 各言語で意味を確定した式を、評価する順に `input`、`literal`、`apply` で接続する。
 //: 呼び出しのたびに直前の実引数を消費し、結果を一つ残す。同じ値は何度参照しても一度だけ計算する。
-//: 引数を先に評価する純粋な単一関数が対象である。短絡評価を通常の引数渡しに変換してはならない。
+//: 純粋な単一関数を対象とする。apply は実引数を先に評価し、branch は選択した枝だけを評価する。
 //:
 //: 論理的な型番号の対応は合成中に検査する。完成した IrFunction は型番号を保持しない。
 //: 再利用時の型番号、値域と実装の対応は、関数を登録するフロントエンドが保証する。
@@ -39,6 +39,7 @@
 //: ```
 
 pub #import "./compose/types" as *
+#import "./compose/branch" as @merge
 #import "./compose/check" as check
 #import "./compose/check" as { Slot }
 #import "./compose/inline" as body
@@ -54,11 +55,12 @@ pub #import "./compose/types" as *
 #import "core/option" as *
 #import "core/result" as *
 
-//: 呼び出し元の型と位置は合成中に変化しない。失敗時には領域を保持しない。
+//: 呼び出し元の型と位置は合成中に変化しない。最初の分岐で初めて枝の記録領域を確保する。
 pub struct Composition:
     signature %IrContract
     span %IrSpan
     buffers %Result Buffers ComposeError
+    branches %Vec BranchFrame
 
 //: 二つの配列を空の状態で作る。二番目の確保に失敗しても最初の領域を回収する。
 fn allocate %impure fn IrSpan Result Buffers ComposeError \span:
@@ -74,8 +76,8 @@ fn allocate %impure fn IrSpan Result Buffers ComposeError \span:
 //: 宣言した引数の個数、型番号と位置を確認する。構築開始に必要な時間と初期領域は一定である。
 pub fn start %impure fn IrContract impure fn IrSpan Composition \signature\span:
     match check::contract signature span:
-        Option::Some kind: Composition signature span Result::Err ComposeError kind span
-        Option::None: Composition signature span allocate span
+        Option::Some kind: Composition signature span Result::Err ComposeError kind span v::empty
+        Option::None: Composition signature span allocate span v::empty
 
 //: 失敗が確定していれば、後続の関数を構築せずに finish から最初の診断を取得できる。
 pub fn failed %fn &Composition bool \state:
@@ -86,6 +88,7 @@ pub fn failed %fn &Composition bool \state:
 
 //: 途中の命令と実引数を全て破棄する。所有する元の関数は呼び出し元で解放する。
 pub fn cancel %impure fn Composition unit \state:
+    v::free field::get state "branches"
     match field::get state "buffers":
         Result::Err _: unit
         Result::Ok buffers: body::free buffers
@@ -94,6 +97,7 @@ pub fn cancel %impure fn Composition unit \state:
 fn leaf %impure fn Composition impure fn IrOp impure fn i32 impure fn IrSpan Composition \state\op\domain\span:
     let signature state.signature
     let outer state.span
+    let frames %Vec BranchFrame field::get state "branches"
     let next match field::get state "buffers":
         Result::Err error: Result::Err error
         Result::Ok buffers:
@@ -114,7 +118,7 @@ fn leaf %impure fn Composition impure fn IrOp impure fn i32 impure fn IrSpan Com
                     body::free buffers
                     Result::Err ComposeError kind span
                 Option::None: body::emit buffers IrInstruction op span domain
-    Composition signature outer next
+    Composition signature outer next frames
 
 //: 外側の関数の入力を参照する。index は 0 から始まり、同じ引数を複数回指定できる。
 pub fn input %impure fn Composition impure fn i32 impure fn IrSpan Composition \state\index\span:
@@ -131,24 +135,25 @@ pub fn literal %impure fn Composition impure fn i32 impure fn i32 impure fn IrSp
 pub fn apply %impure fn Composition impure fn &IrFunction impure fn IrContract impure fn IrSpan Composition \state\function\signature\span:
     let outer state.signature
     let origin state.span
+    let frames %Vec BranchFrame field::get state "branches"
     let next match field::get state "buffers":
         Result::Err error: Result::Err error
         Result::Ok buffers:
             let stack %&Vec Slot field::get_ref &buffers "stack"
-            match check::arguments stack ir::arity function signature span:
+            match check::arguments stack frame_base &frames ir::arity function signature span:
                 Option::Some kind:
                     body::free buffers
                     Result::Err ComposeError kind span
                 Option::None: body::append buffers function signature span
-    Composition outer origin next
+    Composition outer origin next frames
 
 //: 最後の値だけが残っていることを確認する。型の不一致には生成元も含める。
-fn output %fn &Vec Slot fn i32 Result IrValueId ComposeErrorKind \stack\expected:
-    let count v::len stack
+fn output %fn &Vec Slot fn i32 fn i32 Result IrValueId ComposeErrorKind \stack\base\expected:
+    let count sub v::len stack base
     if ne count 1:
         then: Result::Err ComposeErrorKind::ResultCount count
         else:
-            let slot unwrap v::get stack 0
+            let slot unwrap v::get stack base
             if ne expected slot.domain:
                 then:
                     let detail ComposeMismatch 0 expected slot.domain slot.span
@@ -173,15 +178,23 @@ fn verify %impure fn Vec IrInstruction impure fn i32 impure fn IrValueId impure 
 pub fn finish %impure fn Composition Result IrFunction ComposeError \state:
     let signature state.signature
     let span state.span
+    let frames %Vec BranchFrame field::get state "branches"
+    let pending current &frames
+    v::free frames
     match field::get state "buffers":
         Result::Err error: Result::Err error
         Result::Ok buffers:
             let stack %Vec Slot field::get buffers "stack"
             let code %Vec IrInstruction field::get buffers "code"
-            let result output &stack signature.result
+            let result match pending:
+                Option::Some frame: Result::Err ComposeError ComposeErrorKind::UnclosedBranch frame.span
+                Option::None:
+                    match output &stack 0 signature.result:
+                        Result::Ok id: Result::Ok id
+                        Result::Err kind: Result::Err ComposeError kind span
             v::free stack
             match result:
-                Result::Err kind:
+                Result::Err error:
                     v::free code
-                    Result::Err ComposeError kind span
+                    Result::Err error
                 Result::Ok id: verify code signature.arity id span

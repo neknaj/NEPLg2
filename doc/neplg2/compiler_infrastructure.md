@@ -76,7 +76,11 @@ NIR は、検証済みの共通 IR を保存するために定義した[バイ�
 
 ## 入力言語と検査方法
 
-[NEPL](../../stdlib/neplg2/core/lower/ir.nepl)は `#target core` で、0〜4 個の `i32` を受け取り `i32` を返す関数を対象とする。前置式とパイプの算術演算について呼び出し先を検査する。[逆ポーランド記法](../../examples/compiler/rpn/frontend.nepl)は `x0` から `x3` の引数、十進整数、算術、比較と `select` を扱う。`x` は `x0` を表す。NEPL 側で対象とする演算は `add`、`sub`、`mul`、`div_s`、`rem_s` である。
+[セルフホスト版 CLI](../../stdlib/neplg2/cli/main.nepl)は [`compile_module`](../../stdlib/neplg2/core/lower/ir/module.nepl) で全ての宣言と本体を検査し、検証済みの `IrModule` を [Wasm 生成器](../../stdlib/compiler/backend/wasm/module.nepl)に貸し出す。`#target core` で `#entry` を指定する。モジュール内部では `i32`、`bool`、関数値を引数や戻り値に使える。外部に公開する `main` の引数と戻り値は `i32` と `bool` に限る。間接呼び出しを使う場合に関数表を出力する。
+
+[単一関数の `compile`](../../stdlib/neplg2/core/lower/ir.nepl) は 0〜4 個の `i32` を受け取り `i32` を返す純粋関数を `IrFunction` に変換する。前置式とパイプで `add`、`sub`、`mul`、`div_s`、`rem_s`、`eq`、`lt` の定義を照合する。[逆ポーランド記法の実装例](../../examples/compiler/rpn/frontend.nepl)も同じ形式を返す。`x0` から `x3` の引数、十進整数、算術、比較と `select` を扱い、`x` は `x0` を表す。言語間の関数合成とネイティブコードの生成にはこの形式を使う。
+
+`wasm::emit` は引数の型から `&IrFunction` と `&IrModule` を区別する。単一関数の署名と定義には添字 0 を使い、命令列を複製せずに[共通の手順](../../stdlib/compiler/backend/wasm/code.nepl)で本体を出力する。[両形式の照合](../../tests/compiler/backend_wasm.n.md)では、関数本体の長さが 127 バイトと 132 バイトの場合に、入力を解放した後で出力の全バイトを比較する。
 
 [複数引数の検査](../../nodesrc/test_multilang_arguments.cts)では、引数の順序、未使用の仮引数、境界値と実行時エラーを照合する。例えば 4 引数の式 `add sub d b sub c a` と `x3 x1 - x2 x0 - +` は、引数に順に 1、2、3、42 を渡すと 42 を返す。`IrSignature 4` で引数の個数を指定し、参照実行には `&Vec i32` を渡す。開発用 JIT では引き続き `i32` 1 個を状態として受け渡す。
 

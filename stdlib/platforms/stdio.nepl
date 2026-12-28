@@ -1,59 +1,96 @@
 //: # platforms/stdio
-//: WASI Preview 1 と Linux x86-64 に[共通/きょうつう]の iovec [形式/けいしき]でファイル[記述子/きじゅつし]を[扱/あつか]う。
+//: WASI Preview 1、Linux x86-64、Windows x64 で[共通/きょうつう]の iovec [形式/けいしき]を[使/つか]う。
+//: Windows は[標準入力/ひょうじゅんにゅうりょく] 0、[標準出力/ひょうじゅんしゅつりょく] 1、[標準/ひょうじゅん]エラー[出力/しゅつりょく] 2 に[対応/たいおう]する。
 //: [各領域/かくりょういき]の[所有権/しょゆうけん]と[有効期間/ゆうこうきかん]は[呼/よ]び[出/だ]し[元/もと]が[管理/かんり]する。
 
 #indent 4
 
-#import "core/cast" as *
-#import "core/math/i32" as *
+#import "core/math/convert/width" as width
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/i64/compare" as *
 #import "core/math/bool" as *
 #import "core/mem/raw" as *
 #import "./linux/io" as *
+#import "./linux/errno" as linux
+#import "./windows/io" as windows
 
 #if[target=wasi]
 pub #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 #if[target=wasi]
 pub #extern "wasi_snapshot_preview1" "fd_write" fn fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-//: ## transfer
+//: Linux の read または write を一度呼び、転送量を返す。
+//: 失敗時は直後に errno を読み、WASI のエラー番号に負号を付けて返す。
+#if[target=linux]
+fn transfer_part %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\base\length:
+    let size __linux_syscall_rw operation fd base length
+    if lt size width::extend_s 0 sub 0 linux::last width::wrap size
+
+//: Windows の標準ハンドルで一度転送する。転送量と失敗の表現は Linux と共通である。
+#if[target=windows]
+fn transfer_part %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\base\length:
+    windows::transfer operation fd base length
+
+//: ## transfer_entries
+//: 呼び出し元が件数と配列全体、転送量の格納先を検査した後に実行する。
 //: [各要素/かくようそ]のアドレスと[長/なが]さを[順/じゅん]に[読/よ]み、[最初/さいしょ]の[部分転送/ぶぶんてんそう]またはエラーで[停止/ていし]する。
 //: [途中/とちゅう]で[失敗/しっぱい]しても、[転送済/てんそうず]みのバイトがあればその[合計/ごうけい]を[通知/つうち]する。
-//: [要素数/ようそすう]を n とするとシステムコールは[最大/さいだい] n [回/かい]である。
+//: 領域外のアドレスは EFAULT、無効な長さは EINVAL とする。
+//: [要素数/ようそすう]を n とすると[転送/てんそう]の[試行/しこう]は[最大/さいだい] n [回/かい]である。
 #if[target=llvm]
-fn transfer %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\iovs\count\result:
+fn transfer_entries %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\iovs\count\result:
     let mut total 0
     let mut index 0
-    let invalid_result or lt result 0 gt result 67108860
-    let invalid_array or lt iovs 0 gt iovs 67108864
-    let invalid_count or lt count 0 gt count 8388608
-    let overrun gt iovs sub 67108864 mul count 8
-    let mut failed or invalid_result or invalid_array or invalid_count overrun
-    let mut active not failed
+    let mut failure 0
+    let mut active true
     while and active lt index count:
         do:
             let slot add iovs mul index 8
             let base load_i32 slot
             let length load_i32 add slot 4
+            let invalid_length or lt length 0 gt length sub 2147483647 total
+            let invalid_span or lt base 0 gt length sub 67108864 base
             if:
-                or lt length 0 gt length sub 2147483647 total
+                or invalid_length invalid_span
                 then:
-                    set failed true
+                    set failure if invalid_length 28 21
                     set active false
                 else:
-                    let size __linux_syscall_rw operation fd base length
+                    let n transfer_part operation fd base length
                     if:
-                        lt size %i64 cast 0
+                        lt n 0
                         then:
-                            set failed true
+                            set failure sub 0 n
                             set active false
                         else:
-                            let n %i32 cast size
                             set total add total n
                             set active eq n length
             set index add index 1
-    if not invalid_result store_i32 result total unit
-    if and failed eq total 0 1 0
+    store_i32 result total
+    if eq total 0 failure 0
+
+//: ## transfer
+//: iovec の件数を検査してから必要なバイト数を求める。件数の異常は EINVAL を優先する。
+//: 配列と転送量の格納先の範囲が有効な場合に限り、配列の各要素を参照する。
+//: 転送しなかった場合も、有効な格納先には 0 を記録する。
+#if[target=llvm]
+fn transfer %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\iovs\count\result:
+    if or lt count 0 gt count 8388608:
+        then:
+            if and ge result 0 le result 67108860 store_i32 result 0 unit
+            28
+        else if or lt result 0 gt result 67108860:
+            then: 21
+            else if or lt iovs 0 gt iovs sub 67108864 mul count 8:
+                then:
+                    store_i32 result 0
+                    21
+                else if eq count 0:
+                    then:
+                        store_i32 result 0
+                        0
+                    else: transfer_entries operation fd iovs count result
 
 //: ## fd_read
 //: [入力/にゅうりょく]バイト[数/すう]を result が[指/さ]す 4 バイトの[領域/りょういき]に[記録/きろく]する。

@@ -353,9 +353,9 @@ fn main %impure fn void i32 \void:
             set checks checks_push checks Result::Err "alloc failed"
         Result::Ok region:
             let data %MemPtr u8 io_bytebuf_region_ptr &region
-            match store_u8 data 128:
+            match store data 128:
                 Result::Err e:
-                    match dealloc_region<u8> region:
+                    match dealloc_region region:
                         Result::Ok _:
                             unit
                         Result::Err _e:
@@ -559,4 +559,153 @@ fn main %impure fn void i32 \void:
         Result::Err e:
             discard e
             1
+```
+
+## stream_scanner_result_overloads_consume_one_value_each
+
+数値 6 型と文字列を同じ入力から順に読み取る。受け取り側の期待型が `unwrap_ok` を通して `read_result` に伝わることと、`f32` の読み取りが次の値を消費しないことを確認する。
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: "-12\n34\n-56\n78\n12.500000\n2.500000\ndone\n7.500000\n8\n"
+```neplg2
+#entry main
+#target std
+#import "core/result" as *
+#import "std/iotarget" as *
+#import "std/streamio" as *
+
+fn main %impure fn void i32 \void:
+    let sc unwrap_ok open ReadStream::Text "-12 +34 -56 +78 1.25e1 2.5 done 7.5 8"
+    let a %i32 unwrap_ok read_result &sc
+    let b %u32 unwrap_ok read_result &sc
+    let c %i64 unwrap_ok read_result &sc
+    let d %u64 unwrap_ok read_result &sc
+    let e %f32 unwrap_ok read_result &sc
+    let f %f64 unwrap_ok read_result &sc
+    let word %str unwrap_ok read_result &sc
+    let g %f32 read &sc
+    let h %i32 read &sc
+    close sc
+    let sent:
+        open WriteStream::Stdio
+        |> writeln a
+        |> writeln b
+        |> writeln c
+        |> writeln d
+        |> writeln e
+        |> writeln f
+        |> writeln word
+        |> writeln g
+        |> writeln h
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err err:
+            discard err
+            1
+```
+
+## stream_scanner_failure_preserves_the_owner_and_token_start
+
+符号なし整数の負号と指数部の欠落を検出した場合、空白を除いた先頭位置に留まる。別の型で同じ入力を読み直し、数値に続く文字と末尾の空白も確認する。位置の単位はバイトである。
+
+neplg2:test[stdio, normalize_newlines]
+exit_code: 0
+stdout: "MalformedToken\n2\n0\n-7\nMalformedToken\n6\n0.000000\n1e+\n2.500000\n13\nX\nEof\n17\n0\n"
+```neplg2
+#entry main
+#target std
+#import "core/result" as *
+#import "std/iotarget" as *
+#import "std/streamio" as *
+#import "std/streamio/scanner/state" as { stream_scanner_load_pos_result }
+
+fn main %impure fn void i32 \void:
+    let sc unwrap_ok open ReadStream::Text "  -7  1e+ 2.5X   "
+    let sign match %Result u32 StreamScannerError read_result &sc:
+        Result::Ok _: "Ok"
+        Result::Err err: stream_scanner_error_name err
+    let sign_pos unwrap_ok stream_scanner_load_pos_result &sc
+    let zero %u64 read &sc
+    let signed %i64 read &sc
+    let exponent match %Result f32 StreamScannerError read_result &sc:
+        Result::Ok _: "Ok"
+        Result::Err err: stream_scanner_error_name err
+    let exponent_pos unwrap_ok stream_scanner_load_pos_result &sc
+    let zero_float %f64 read &sc
+    let original %str read &sc
+    let fraction %f32 read &sc
+    let suffix_pos unwrap_ok stream_scanner_load_pos_result &sc
+    let suffix %str read &sc
+    let end match %Result i32 StreamScannerError read_result &sc:
+        Result::Ok _: "Ok"
+        Result::Err err: stream_scanner_error_name err
+    let end_pos unwrap_ok stream_scanner_load_pos_result &sc
+    let empty %i32 read &sc
+    close sc
+    let sent:
+        open WriteStream::Stdio
+        |> writeln sign
+        |> writeln sign_pos
+        |> writeln zero
+        |> writeln signed
+        |> writeln exponent
+        |> writeln exponent_pos
+        |> writeln zero_float
+        |> writeln original
+        |> writeln fraction
+        |> writeln suffix_pos
+        |> writeln suffix
+        |> writeln end
+        |> writeln end_pos
+        |> writeln empty
+        |> close
+    match sent:
+        Result::Ok _: 0
+        Result::Err err:
+            discard err
+            1
+```
+
+## stream_scanner_number_module_exposes_integer_and_float_overloads
+
+neplg2:test
+ret: 0
+```neplg2
+#entry main
+#target std
+#import "core/math" as *
+#import "core/result" as *
+#import "std/iotarget" as *
+#import "std/streamio/scanner" as { open, close }
+#import "std/streamio/scanner/number" as number
+
+fn main %impure fn void i32 \void:
+    let sc unwrap_ok open ReadStream::Text "4 1.25 5"
+    let first %i32 number::read &sc
+    let middle %f32 unwrap_ok number::read_result &sc
+    let last %i32 number::read &sc
+    close sc
+    if and eq middle 1.25 eq add first last 9 0 1
+```
+
+## stream_scanner_rejects_unsupported_result_type
+
+neplg2:test[compile_fail]
+diag_code: type.overload.no_match
+```neplg2
+#entry main
+#target std
+#import "core/result" as *
+#import "std/iotarget" as *
+#import "std/streamio/scanner" as *
+
+fn main %impure fn void i32 \void:
+    let sc unwrap_ok open ReadStream::Text "true"
+    let value %Result bool StreamScannerError read_result &sc
+    close sc
+    match value:
+        Result::Ok _: 0
+        Result::Err _: 1
 ```

@@ -65,7 +65,7 @@ stdout: mlstr:
 fn decode %fn &Vec SelfhostToken fn str fn i32 Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\index:
     let token unwrap v::get tokens index
     let item unwrap selfhost_expr_prefix_item_from_token token index
-    selfhost_literal_argument_checked_with_source tokens source item index (add index 1) (selfhost_type_id_new 52)
+    selfhost_literal_argument_checked_with_source tokens source item index add index 1 selfhost_type_id_new 52
 
 // 字句解析で拒否される入力からトークンを直接構築し、型検査の入力検証も独立に確認する。
 fn malformed %impure fn str Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source:
@@ -116,16 +116,16 @@ fn main %impure fn void i32 \void:
         Result::Ok tokens:
             let checks1:
                 checks0
-                |> checks_push string_payload_value_is (decode &tokens source 0) "line\nnext"
-                |> checks_push string_payload_value_is (decode &tokens source 1) "tab\tend"
-                |> checks_push string_payload_value_is (decode &tokens source 2) "carriage\rend"
-                |> checks_push string_payload_value_is (decode &tokens source 3) "slash\\tail"
-                |> checks_push string_payload_value_is (decode &tokens source 4) "say\"hi"
-                |> checks_push string_payload_value_is (decode &tokens source 5) "nul\0end"
-                |> checks_push string_payload_value_is (decode &tokens source 6) "AB"
-                |> checks_push string_payload_value_is (decode &tokens source 7) "あÿ𠮷\n\t終"
-                |> checks_push string_payload_value_is (decode &tokens source 8) ""
-                |> checks_push string_payload_value_is (decode &tokens source 9) "日本語"
+                |> checks_push string_payload_value_is decode &tokens source 0 "line\nnext"
+                |> checks_push string_payload_value_is decode &tokens source 1 "tab\tend"
+                |> checks_push string_payload_value_is decode &tokens source 2 "carriage\rend"
+                |> checks_push string_payload_value_is decode &tokens source 3 "slash\\tail"
+                |> checks_push string_payload_value_is decode &tokens source 4 "say\"hi"
+                |> checks_push string_payload_value_is decode &tokens source 5 "nul\0end"
+                |> checks_push string_payload_value_is decode &tokens source 6 "AB"
+                |> checks_push string_payload_value_is decode &tokens source 7 "あÿ𠮷\n\t終"
+                |> checks_push string_payload_value_is decode &tokens source 8 ""
+                |> checks_push string_payload_value_is decode &tokens source 9 "日本語"
                 |> checks_push string_payload_error_is_unsupported malformed "\"\\b\""
                 |> checks_push string_payload_error_is_unsupported malformed "\"\\f\""
                 |> checks_push string_payload_error_is_unsupported malformed "\"\\'\""
@@ -189,7 +189,7 @@ stdout: mlstr:
 fn decode %fn &Vec SelfhostToken fn str fn i32 Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\index:
     let token unwrap v::get tokens index
     let item unwrap selfhost_expr_prefix_item_from_token token index
-    selfhost_literal_argument_checked_with_source tokens source item index (add index 1) (selfhost_type_id_new 53)
+    selfhost_literal_argument_checked_with_source tokens source item index add index 1 selfhost_type_id_new 53
 
 fn value_is %fn Result SelfhostCheckedArgument SelfhostLiteralArgumentError fn i32 Result unit str \result\expected:
     match result:
@@ -220,28 +220,28 @@ fn main %impure fn void i32 \void:
         Result::Ok tokens:
             let checks1:
                 checks0
-                |> checks_push value_is (decode &tokens source 0) 42
-                |> checks_push value_is (decode &tokens source 1) 42
-                |> checks_push value_is (decode &tokens source 2) 42
-                |> checks_push value_is (decode &tokens source 3) 2147483647
-                |> checks_push invalid (decode &tokens source 4)
-                |> checks_push invalid (decode &tokens source 5)
-                |> checks_push invalid (decode &tokens source 6)
-                |> checks_push value_is (decode &tokens source 7) 42
-                |> checks_push value_is (decode &tokens source 8) 42
-                |> checks_push value_is (decode &tokens source 9) 42
-                |> checks_push value_is (decode &tokens source 10) 42
-                |> checks_push invalid (decode &tokens source 11)
-                |> checks_push invalid (decode &tokens source 12)
-                |> checks_push invalid (decode &tokens source 13)
-                |> checks_push invalid (decode &tokens source 14)
-                |> checks_push invalid (decode &tokens source 15)
-                |> checks_push invalid (decode &tokens source 16)
-                |> checks_push invalid (decode &tokens source 17)
-                |> checks_push value_is (decode &tokens source 18) 2147483647
-                |> checks_push invalid (decode &tokens source 19)
-                |> checks_push value_is (decode &tokens source 20) 2147483647
-                |> checks_push invalid (decode &tokens source 21)
+                |> checks_push value_is decode &tokens source 0 42
+                |> checks_push value_is decode &tokens source 1 42
+                |> checks_push value_is decode &tokens source 2 42
+                |> checks_push value_is decode &tokens source 3 2147483647
+                |> checks_push invalid decode &tokens source 4
+                |> checks_push invalid decode &tokens source 5
+                |> checks_push invalid decode &tokens source 6
+                |> checks_push value_is decode &tokens source 7 42
+                |> checks_push value_is decode &tokens source 8 42
+                |> checks_push value_is decode &tokens source 9 42
+                |> checks_push value_is decode &tokens source 10 42
+                |> checks_push invalid decode &tokens source 11
+                |> checks_push invalid decode &tokens source 12
+                |> checks_push invalid decode &tokens source 13
+                |> checks_push invalid decode &tokens source 14
+                |> checks_push invalid decode &tokens source 15
+                |> checks_push invalid decode &tokens source 16
+                |> checks_push invalid decode &tokens source 17
+                |> checks_push value_is decode &tokens source 18 2147483647
+                |> checks_push invalid decode &tokens source 19
+                |> checks_push value_is decode &tokens source 20 2147483647
+                |> checks_push invalid decode &tokens source 21
             v::free tokens
             let shown checks_print_report checks1
             checks_exit_code shown
@@ -383,7 +383,7 @@ stdout: mlstr:
 
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/math" as *
 #import "core/str" as text
 #import "core/option" as *
@@ -400,7 +400,7 @@ stdout: mlstr:
 fn decode %fn &Vec SelfhostToken fn str fn i32 Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\index:
     let token unwrap v::get tokens index
     let item unwrap selfhost_expr_prefix_item_from_token token index
-    selfhost_literal_argument_checked_with_source tokens source item index (add index 1) (selfhost_type_id_new 54)
+    selfhost_literal_argument_checked_with_source tokens source item index add index 1 selfhost_type_id_new 54
 
 // 字句解析で拒否される入力からトークンを直接構築し、型検査の入力検証も独立に確認する。
 fn malformed %impure fn str Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source:
@@ -416,7 +416,7 @@ fn char_payload_code_is %fn Result SelfhostCheckedArgument SelfhostLiteralArgume
         Result::Ok argument:
             match argument.kind:
                 SelfhostCheckedArgumentKind::CharLiteral value:
-                    check_eq expected char_to_i32 value
+                    check_eq expected cast value
                 _:
                     Result::Err "checked argument was not CharLiteral"
         Result::Err _error:
@@ -462,13 +462,13 @@ fn main %impure fn void i32 \void:
         Result::Ok tokens:
             let checks1:
                 checks0
-                |> checks_push char_payload_code_is (decode &tokens source 0) 10
-                |> checks_push char_payload_code_is (decode &tokens source 1) 0x3042
-                |> checks_push char_payload_code_is (decode &tokens source 2) 0x20BB7
-                |> checks_push char_payload_code_is (decode &tokens source 3) 255
-                |> checks_push char_payload_code_is (decode &tokens source 4) 0
-                |> checks_push char_payload_code_is (decode &tokens source 5) 0x10FFFF
-                |> checks_push char_payload_code_is (decode &tokens source 6) 8
+                |> checks_push char_payload_code_is decode &tokens source 0 10
+                |> checks_push char_payload_code_is decode &tokens source 1 0x3042
+                |> checks_push char_payload_code_is decode &tokens source 2 0x20BB7
+                |> checks_push char_payload_code_is decode &tokens source 3 255
+                |> checks_push char_payload_code_is decode &tokens source 4 0
+                |> checks_push char_payload_code_is decode &tokens source 5 0x10FFFF
+                |> checks_push char_payload_code_is decode &tokens source 6 8
                 |> checks_push char_payload_error_is_multiple_scalars malformed "'ab'"
                 |> checks_push char_payload_error_is_escape_unsupported malformed "'\\q'"
                 |> checks_push char_payload_error_is_invalid_scalar malformed "'\\u{110000}'"
@@ -499,7 +499,7 @@ stdout: mlstr:
 #target std
 #indent 4
 #import "core/math" as *
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/str" as text
 #import "neplg2/core/check/expr/argument_payload" as *
 #import "neplg2/core/infra/span" as *
@@ -511,13 +511,13 @@ fn selected %fn SelfhostCheckedArgument i32 \argument:
         SelfhostCheckedArgumentKind::BoolLiteral value:
             if value 1 0
         SelfhostCheckedArgumentKind::I32Literal value:
-            if (eq value 65) 2 0
+            if eq value 65 2 0
         SelfhostCheckedArgumentKind::F32Literal value:
-            if (eq value 1.5) 3 0
+            if eq value 1.5 3 0
         SelfhostCheckedArgumentKind::CharLiteral value:
-            if (eq (char_to_i32 value) 65) 4 0
+            if eq cast value 65 4 0
         SelfhostCheckedArgumentKind::StrLiteral value:
-            if (text::eq value "A") 5 0
+            if text::eq value "A" 5 0
         _:
             0
 
@@ -525,11 +525,11 @@ fn main %impure fn void i32 \void:
     let span source_span_new_unchecked 7 10 13
     let checks:
         checks_new
-        |> checks_push check_eq 1 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 51) span true
-        |> checks_push check_eq 2 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 53) span %i32 'A'
-        |> checks_push check_eq 3 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 55) span 1.5
-        |> checks_push check_eq 4 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 54) span %char 'A'
-        |> checks_push check_eq 5 selected selfhost_checked_argument_literal 2 3 (selfhost_type_id_new 52) span "A"
+        |> checks_push check_eq 1 selected selfhost_checked_argument_literal 2 3 selfhost_type_id_new 51 span true
+        |> checks_push check_eq 2 selected selfhost_checked_argument_literal 2 3 selfhost_type_id_new 53 span %i32 'A'
+        |> checks_push check_eq 3 selected selfhost_checked_argument_literal 2 3 selfhost_type_id_new 55 span 1.5
+        |> checks_push check_eq 4 selected selfhost_checked_argument_literal 2 3 selfhost_type_id_new 54 span %char 'A'
+        |> checks_push check_eq 5 selected selfhost_checked_argument_literal 2 3 selfhost_type_id_new 52 span "A"
     let shown checks_print_report checks
     checks_exit_code shown
 ```

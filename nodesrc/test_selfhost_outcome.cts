@@ -30,7 +30,7 @@ fn recover %impure fn Result Vec i32 Vec i32 i32 \result:
             sub 0 n
 
 fn owner %impure fn Vec i32 impure fn bool i32 \payload\success:
-    let carried %Result Vec i32 Vec i32 if success (Result::Ok payload) (Result::Err payload)
+    let carried %Result Vec i32 Vec i32 if success Result::Ok payload Result::Err payload
     let initial outcome carried
     let mut current %Result SelfhostOutcome Vec i32 Vec i32 DiagnosticPushError Vec i32 Vec i32 Result::Ok initial
     let mut i 0
@@ -60,7 +60,7 @@ fn owner %impure fn Vec i32 impure fn bool i32 \payload\success:
             if oom add 100 value 0
 
 fn replace %impure fn Vec i32 impure fn bool i32 \payload\success:
-    let carried %Result Vec i32 Vec i32 if success (Result::Ok payload) (Result::Err payload)
+    let carried %Result Vec i32 Vec i32 if success Result::Ok payload Result::Err payload
     let initial outcome carried
     match push_diagnostic empty_diagnostics warning:
         Result::Err _:
@@ -94,10 +94,10 @@ fn main %impure fn i32 i32 \mode:
             free items
             if failed 0 n
         _:
-            let empty %Vec i32 v::vec_empty
+            let empty %Vec i32 v::empty
             match v::push empty 42:
                 Result::Ok payload:
-                    if lt mode 4 (owner payload eq mode 1) (replace payload eq mode 4)
+                    if lt mode 4 owner payload eq mode 1 replace payload eq mode 4
                 Result::Err e:
                     v::free v::into_owner e
                     -1

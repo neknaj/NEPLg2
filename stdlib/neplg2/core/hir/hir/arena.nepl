@@ -199,7 +199,7 @@ pub fn selfhost_hir_module_add_expr %impure fn SelfhostHirModule impure fn Selfh
     let expr_children %Vec SelfhostHirExprId field::get module "expr_children"
     match v::push exprs expr:
         Result::Ok next_exprs:
-            Result::Ok selfhost_hir_module_add_expr_alloc_new (SelfhostHirModule functions params next_exprs expr_children) expr_id
+            Result::Ok selfhost_hir_module_add_expr_alloc_new SelfhostHirModule functions params next_exprs expr_children expr_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
@@ -220,7 +220,7 @@ pub fn selfhost_hir_module_add_function %impure fn SelfhostHirModule impure fn S
     let expr_children %Vec SelfhostHirExprId field::get module "expr_children"
     match v::push functions func:
         Result::Ok next_functions:
-            Result::Ok selfhost_hir_module_add_function_alloc_new (SelfhostHirModule next_functions params exprs expr_children) function_id
+            Result::Ok selfhost_hir_module_add_function_alloc_new SelfhostHirModule next_functions params exprs expr_children function_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
@@ -254,7 +254,7 @@ pub fn selfhost_hir_module_add_param_range %impure fn SelfhostHirModule impure f
                 Result::Ok next_params:
                     v::free params_to_add
                     let param_range %SelfhostHirParamRange selfhost_hir_param_range_new_unchecked first_param param_count
-                    Result::Ok selfhost_hir_module_add_param_range_alloc_new (SelfhostHirModule functions next_params exprs expr_children) param_range
+                    Result::Ok selfhost_hir_module_add_param_range_alloc_new SelfhostHirModule functions next_params exprs expr_children param_range
                 Result::Err e:
                     v::free functions
                     v::free exprs
@@ -287,7 +287,7 @@ pub fn selfhost_hir_module_add_child_range %impure fn SelfhostHirModule impure f
                 Result::Ok next_expr_children:
                     v::free children
                     let child_range %SelfhostHirChildRange selfhost_hir_child_range_new_unchecked first_child child_count
-                    Result::Ok selfhost_hir_module_add_child_range_alloc_new (SelfhostHirModule functions params exprs next_expr_children) child_range
+                    Result::Ok selfhost_hir_module_add_child_range_alloc_new SelfhostHirModule functions params exprs next_expr_children child_range
                 Result::Err e:
                     v::free functions
                     v::free params

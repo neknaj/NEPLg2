@@ -47,10 +47,10 @@ fn kind_is_invalid_max %fn GuiRgba8888SourceOverAlphaMaskErrorKind bool \kind:
             false
 
 fn color_eq %fn &Rgba8888 fn i32 fn i32 fn i32 fn i32 bool \color\r\g\b\a:
-    let rr %i32 cast rgba8888_r color
-    let gg %i32 cast rgba8888_g color
-    let bb %i32 cast rgba8888_b color
-    let aa %i32 cast rgba8888_a color
+    let rr %i32 cast r color
+    let gg %i32 cast g color
+    let bb %i32 cast b color
+    let aa %i32 cast a color
     let rg %bool and eq rr r eq gg g
     let ba %bool and eq bb b eq aa a
     and rg ba

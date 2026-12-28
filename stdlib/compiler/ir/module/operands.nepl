@@ -1,0 +1,119 @@
+#indent 4
+
+//: 値の定義順、分岐による有効範囲、呼び出し側と呼び出し先の署名を調べる。
+//: 引数は定義時の型を再利用するため、参照ごとに命令列を探索する必要がない。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module/tables" as t
+#import "compiler/ir/module/tables" as { IrTables }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "./declarations" as decl
+#import "core/traits/copy" as *
+
+//: 検査する本体の範囲と現在位置を保持する。
+pub struct IrLocation:
+    body %IrRange
+    index %i32
+
+impl Clone for IrLocation:
+    fn clone %fn &IrLocation IrLocation \self: *self
+
+impl Copy for IrLocation:
+    fn copy_mark %fn IrLocation IrLocation \self: self
+
+//: 値を生成しない制御命令を参照先から除外する。
+fn produces %fn IrOp bool \op:
+    match op:
+        IrOp::If _: false
+        IrOp::Else _: false
+        IrOp::Return _: false
+        _: true
+
+//: 同じ関数内で現在位置より前に定義された値だけを参照できる。
+pub fn operand %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrValueId Result IrType IrModuleErrorKind \data\at\limits\types\id:
+    let invalid IrModuleErrorKind::Instruction IrErrorKind::InvalidReference id
+    if not decl::contains at.index id.index:
+        then: Result::Err invalid
+        else:
+            let last unwrap v::get limits id.index
+            if gt at.index last:
+                then:
+                    let detail IrScopeError id last
+                    Result::Err IrModuleErrorKind::Instruction IrErrorKind::OutOfScope detail
+                else:
+                    let body at.body
+                    let item t::instruction data add body.start id.index
+                    if produces item.op:
+                        then: Result::Ok unwrap v::get types id.index
+                        else: Result::Err invalid
+
+//: 期待する型と異なる場合は、オペランドと両方の型を診断に残す。
+pub fn require %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrValueId fn IrType Option IrModuleErrorKind \data\at\limits\types\id\expected:
+    match operand data at limits types id:
+        Result::Err error: some error
+        Result::Ok actual:
+            if decl::equal expected actual:
+                then: none
+                else: some IrModuleErrorKind::TypeMismatch IrTypeError id expected actual
+
+//: 関数値の生成時にも宣言表を参照し、範囲外の定義番号を拒否する。
+pub fn reference %fn &IrTables fn IrFunctionId Result IrType IrModuleErrorKind \data\id:
+    if decl::contains t::definition_count data id.index:
+        then:
+            let item t::definition data id.index
+            Result::Ok IrType::Function item.signature
+        else: Result::Err IrModuleErrorKind::UnknownFunction id
+
+//: 直接呼び出しと間接呼び出しの両方で、実際の署名が要求された署名と一致することを調べる。
+fn callee %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrCall Option IrModuleErrorKind \data\at\limits\types\call:
+    match call.target:
+        IrCallee::Indirect id:
+            require data at limits types id IrType::Function call.signature
+        IrCallee::Direct id:
+            match reference data id:
+                Result::Err error: some error
+                Result::Ok actual:
+                    if decl::equal actual IrType::Function call.signature:
+                        then: none
+                        else: some IrModuleErrorKind::SignatureMismatch call.signature
+
+//: 定義時の仮引数順で引数型を照合し、最初に一致しなかったオペランドを報告する。
+fn arguments %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrRange fn IrRange Option IrModuleErrorKind \data\at\limits\types\params\args:
+    if not decl::within t::argument_count data args:
+        then: some IrModuleErrorKind::InvalidArguments args
+        else:
+            if ne params.count args.count:
+                then: some IrModuleErrorKind::ArgumentCount args.count
+                else:
+                    let mut failure %Option IrModuleErrorKind none
+                    let mut i 0
+                    while and lt i args.count is_none failure:
+                        do:
+                            let id t::argument data add args.start i
+                            let expected t::parameter data add params.start i
+                            set failure require data at limits types id expected
+                            set i add i 1
+                    failure
+
+//: 純粋な関数からの呼び出しを検査する。関数値を保持するだけなら呼び出しは発生しない。
+pub fn application %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn bool fn IrCall Result IrType IrModuleErrorKind \data\at\limits\types\pure\call:
+    let id call.signature
+    if not decl::contains t::signature_count data id.index:
+        then: Result::Err IrModuleErrorKind::UnknownSignature id
+        else:
+            let signature t::signature data id.index
+            match callee data at limits types call:
+                Option::Some error: Result::Err error
+                Option::None:
+                    if and pure not signature.pure:
+                        then: Result::Err IrModuleErrorKind::ImpureCall id
+                        else:
+                            match arguments data at limits types signature.parameters call.arguments:
+                                Option::Some error: Result::Err error
+                                Option::None: Result::Ok signature.result

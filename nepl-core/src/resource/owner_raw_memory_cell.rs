@@ -88,7 +88,7 @@ impl ResourceOwnerCheckEngine<'_> {
             ResourceOwnerOperation::RawMemoryLoadCell,
             span,
         );
-        let address = raw_aliases.canonicalize_owner_cell_address(address);
+        let address = self.owner_cell_address(raw_aliases, address);
         let cell_ty = match operation {
             RawMemoryOp::Load => output.ty,
             RawMemoryOp::LoadU8 => self.types.u8(),
@@ -153,7 +153,7 @@ impl ResourceOwnerCheckEngine<'_> {
             ResourceOwnerOperation::CallArgument,
             span,
         );
-        let address = raw_aliases.canonicalize_owner_cell_address(address);
+        let address = self.owner_cell_address(raw_aliases, address);
         let cell_ty = match operation {
             RawMemoryOp::Store => value.ty,
             RawMemoryOp::StoreU8 => self.types.u8(),

@@ -55,17 +55,17 @@ fn vm_rows_color %fn i32 fn i32 Rgba8888 \x\y:
     rgba8888_new red green blue alpha
 
 fn vm_rows_push_pixel %fn ByteBuilder fn Rgba8888 Result ByteBuilder ByteBuilderError \builder\color:
-    let red %i32 cast rgba8888_r &color
-    let green %i32 cast rgba8888_g &color
-    let blue %i32 cast rgba8888_b &color
-    let alpha %i32 cast rgba8888_a &color
-    match byte_builder_push_u8 builder red:
+    let red %i32 cast r &color
+    let green %i32 cast g &color
+    let blue %i32 cast b &color
+    let alpha %i32 cast a &color
+    match push builder red:
         Result::Ok b1:
-            match byte_builder_push_u8 b1 green:
+            match push b1 green:
                 Result::Ok b2:
-                    match byte_builder_push_u8 b2 blue:
+                    match push b2 blue:
                         Result::Ok b3:
-                            byte_builder_push_u8 b3 alpha
+                            push b3 alpha
                         Result::Err e:
                             Result::Err e
                 Result::Err e:
@@ -88,7 +88,7 @@ fn vm_rows_push_pixels %fn ByteBuilder fn i32 fn i32 Result ByteBuilder ByteBuil
                     Result::Err e
 
 fn vm_rows_builder_error %fn ByteBuilderError GuiError \error:
-    byte_builder_error_free error
+    free error
     GuiError::ResourceExhausted
 
 fn vm_rows_build_row %fn i32 Result ByteBuf GuiError \y:
@@ -100,21 +100,21 @@ fn vm_rows_build_row %fn i32 Result ByteBuf GuiError \y:
                 Result::Err error:
                     Result::Err vm_rows_builder_error error
                 Result::Ok filled:
-                    match byte_builder_finish filled:
+                    match finish filled:
                         Result::Ok bytes:
                             Result::Ok bytes
                         Result::Err error:
                             Result::Err vm_rows_builder_error error
 
 fn vm_rows_write_row_bytes %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn ByteBuf Result unit GuiError \surface\frame\y\bytes:
-    match io_bytebuf_ptr_ref &bytes:
-        Option::Some ptr:
+    match ptr &bytes:
+        Option::Some row_ptr:
             let origin %GuiPoint gui_point_new 0 y
-            let write_result %Result unit GuiError gui_web_video_memory_write_rgba8888_row surface frame origin vm_rows_width ptr
-            io_bytebuf_free bytes
+            let write_result %Result unit GuiError gui_web_video_memory_write_rgba8888_row surface frame origin vm_rows_width row_ptr
+            free bytes
             write_result
         Option::None:
-            io_bytebuf_free bytes
+            free bytes
             Result::Err GuiError::ResourceExhausted
 
 fn vm_rows_write_row %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 Result unit GuiError \surface\frame\y:

@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use crate::resource::{I32ArithmeticPrimitive, ResourceScalar};
 use alloc::{string::String, vec::Vec};
 
 use crate::types::TypeCtx;
@@ -23,6 +24,8 @@ fn records_i32_scale_result_for_mangled_mul_call() {
         &mut raw_aliases,
         &ResourceCallTarget::User {
             name: String::from("mul__i32_i32__i32__pure"),
+            scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Mul)),
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         &output,
@@ -48,6 +51,8 @@ fn records_i32_scale_result_preferring_literal_scale_over_known_index() {
         &mut raw_aliases,
         &ResourceCallTarget::User {
             name: String::from("mul__i32_i32__i32__pure"),
+            scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Mul)),
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         &output,

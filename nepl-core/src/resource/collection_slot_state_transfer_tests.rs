@@ -9,6 +9,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{Place, PlaceProjection, ResourceId, ResourceOffset};
 use crate::types::{TypeCtx, TypeId};
 use alloc::boxed::Box;
+use alloc::vec;
 
 fn test_types() -> (TypeCtx, TypeId) {
     let types = TypeCtx::new();
@@ -133,10 +134,15 @@ fn moved_slot_state_matches_stable_origin_queries() {
         )
         .expect("slot should initialize under the stable owner");
     aliases.record_raw_address_view_origin(&source, &temporary);
+    let input = super::summary_projection::SummaryPlace {
+        parameter_index: 0, suffix: vec![], ty: owned,
+    };
+    table.storage_inputs.push((source.clone(), input.clone()));
     table
         .transfer_storage_prefix_with_aliases(&source, &temporary, &aliases)
         .expect("slot state follows the moved owner value");
 
+    assert_eq!(table.storage_inputs, vec![(temporary.clone(), input)]);
     assert_eq!(
         table.state_with_aliases(&slot0, &aliases),
         CollectionSlotState::Initialized(owned),
@@ -181,4 +187,101 @@ fn storage_transfer_preserves_historical_index_when_new_len_is_offset() {
         CollectionSlotState::Uninitialized,
         "new_len denotes the next vacant slot when new_len = old_len + 1"
     );
+}
+
+#[test]
+fn owner_projection_survives_two_moves_without_proving_an_address_or_a_live_slot() {
+    use super::model::ResourceLocal;
+    use super::summary_projection::{SummaryOffset, SummaryPlace, SummaryProjection};
+
+    let (types, ty) = test_types();
+    let aliases = RawCellAddressAliases::default();
+    let source = source_storage(ty);
+    let params = [ResourceLocal {
+        name: String::from("source"), ty, mutable: false, place: source.clone(),
+    }];
+    let original = SummaryPlace { parameter_index: 0, suffix: vec![], ty };
+    let wrapper = temporary_storage(5, ty);
+    let payload = wrapper.clone().with_projection(
+        PlaceProjection::EnumPayload { variant: String::from("Ok") }, ty,
+    );
+    let target = target_storage(ty);
+    let mut slots = CollectionSlotStateTable::new();
+    slots.storage_inputs.push((source.clone(), original.clone()));
+    slots.transfer_storage_prefix_with_aliases(&source, &payload, &aliases).unwrap();
+    slots.transfer_storage_prefix(&payload, &target).unwrap();
+    assert!(slots.transferred_storage_input(&params, &types, &aliases, &source).is_none());
+    assert!(slots.transferred_storage_input(&params, &types, &aliases, &payload).is_none());
+    assert_eq!(slots.transferred_storage_input(&params, &types, &aliases, &target), Some(original));
+    assert!(!aliases.raw_address_aliases_for_value(&target).contains(&source));
+
+    let item = target_slot(ty, 4, ty).with_projection(PlaceProjection::Deref, ty);
+    let projected = slots.transferred_storage_input(&params, &types, &aliases, &item).unwrap();
+    assert_eq!(projected.parameter_index, 0);
+    assert_eq!(projected.suffix, vec![
+        SummaryProjection::StorageOffset(SummaryOffset::Known(4)),
+        SummaryProjection::Deref,
+    ]);
+    assert_eq!(slots.state(&item), CollectionSlotState::Uninitialized);
+    assert!(slots.apply_slot_event(
+        &types, &item, CollectionSlotLifecycleEvent::MoveOut { expected_ty: ty },
+    ).is_err());
+    slots.apply_slot_event(
+        &types, &item, CollectionSlotLifecycleEvent::InitializeEmpty { value_ty: ty },
+    ).unwrap();
+    assert!(slots.release_storage(&target).is_err());
+    assert!(slots.transferred_storage_input(&params, &types, &aliases, &target).is_some());
+    slots.apply_slot_event(
+        &types, &item, CollectionSlotLifecycleEvent::MoveOut { expected_ty: ty },
+    ).unwrap();
+    slots.release_storage(&target).unwrap();
+    assert!(slots.transferred_storage_input(&params, &types, &aliases, &target).is_none());
+}
+
+#[test]
+fn conditional_storage_provenance_cannot_satisfy_a_traversal_requirement() {
+    use super::model::ResourceLocal;
+    use super::summary_projection::SummaryPlace;
+
+    let (types, ty) = test_types();
+    let aliases = RawCellAddressAliases::default();
+    let target = target_storage(ty);
+    let params = ["left", "right"].map(|name| ResourceLocal {
+        name: String::from(name), ty, mutable: false, place: owner(name, ty),
+    });
+    let path = |index| {
+        let mut slots = CollectionSlotStateTable::new();
+        slots.storage_inputs.push((
+            target.clone(), SummaryPlace { parameter_index: index, suffix: vec![], ty },
+        ));
+        slots
+    };
+    let input = |slots: &CollectionSlotStateTable| {
+        slots.transferred_storage_input(&params, &types, &aliases, &target)
+    };
+    let same = CollectionSlotStateTable::merge_paths(&[path(0), path(0)]);
+    assert_eq!(input(&same).unwrap().parameter_index, 0);
+    let different = CollectionSlotStateTable::merge_paths(&[path(0), path(1)]);
+    assert!(input(&different).is_none());
+    let fresh = CollectionSlotStateTable::merge_paths(&[path(0), CollectionSlotStateTable::new()]);
+    assert!(input(&fresh).is_none());
+    let mut ambiguous = path(0);
+    ambiguous.storage_inputs.extend(path(1).storage_inputs);
+    assert!(input(&ambiguous).is_none());
+    let joined = CollectionSlotStateTable::merge_paths(&[path(0), ambiguous]);
+    assert!(input(&joined).is_none());
+    let mut cleared = path(0);
+    cleared.clear_storage_prefix_with_aliases(&target, &aliases);
+    assert!(input(&cleared).is_none());
+
+    // match の束縛先は移動元と同じ領域を指す。移動元を除くときに
+    // 同じ領域の所有権を得た束縛先の由来まで除かない。
+    let payload = temporary_storage(3, ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&target, &payload);
+    assert!(aliases.raw_address_aliases_for_value(&target).contains(&payload));
+    let mut moved = path(0);
+    moved.transfer_storage_prefix_with_aliases(&target, &payload, &aliases).unwrap();
+    assert_eq!(moved.storage_inputs.len(), 1);
+    assert_eq!(moved.storage_inputs[0].0, payload);
 }

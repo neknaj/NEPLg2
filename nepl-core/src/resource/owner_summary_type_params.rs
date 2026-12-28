@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::types::{TypeCtx, TypeId, TypeKind};
@@ -5,23 +6,32 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 use super::collection_slot_lifecycle::CollectionSlotLifecycleEvent;
 use super::model::{RawMemoryOp, ResourceCallTarget, ResourceFunction, ResourceOp};
 
+#[derive(Default)]
+struct TypeParameters {
+    ids: Vec<TypeId>,
+    completed_depth: BTreeMap<TypeId, usize>,
+}
+
 pub(super) fn owner_summary_type_params(
     types: &TypeCtx,
     function: &ResourceFunction,
 ) -> Vec<TypeId> {
-    let mut out = function.type_params.clone();
+    let mut out = TypeParameters {
+        ids: function.type_params.clone(),
+        ..TypeParameters::default()
+    };
     for param in &function.params {
         collect_type_vars(types, param.ty, &mut out, 0);
     }
     collect_type_vars(types, function.result, &mut out, 0);
     collect_owner_summary_body_type_vars(types, function, &mut out);
-    out
+    out.ids
 }
 
 fn collect_owner_summary_body_type_vars(
     types: &TypeCtx,
     function: &ResourceFunction,
-    out: &mut Vec<TypeId>,
+    out: &mut TypeParameters,
 ) {
     // raw-init summary の param cell value type は、callee summary や raw address view の
     // 先にある型として function signature の外側に現れることがある。ここで summary
@@ -38,7 +48,7 @@ fn collect_owner_summary_body_type_vars(
 fn collect_owner_summary_body_type_vars_from_op(
     types: &TypeCtx,
     op: &ResourceOp,
-    out: &mut Vec<TypeId>,
+    out: &mut TypeParameters,
 ) {
     match op {
         ResourceOp::RawMemory {
@@ -136,7 +146,7 @@ fn collect_owner_summary_body_type_vars_from_op(
 fn collect_call_target_type_vars(
     types: &TypeCtx,
     target: &ResourceCallTarget,
-    out: &mut Vec<TypeId>,
+    out: &mut TypeParameters,
 ) {
     match target {
         ResourceCallTarget::Builtin { .. } => {}
@@ -161,7 +171,7 @@ fn collect_call_target_type_vars(
 fn collect_collection_slot_event_type_vars(
     types: &TypeCtx,
     event: CollectionSlotLifecycleEvent,
-    out: &mut Vec<TypeId>,
+    out: &mut TypeParameters,
 ) {
     match event {
         CollectionSlotLifecycleEvent::InitializeEmpty { value_ty }
@@ -184,16 +194,24 @@ fn collect_collection_slot_event_type_vars(
     }
 }
 
-fn collect_type_vars(types: &TypeCtx, ty: TypeId, out: &mut Vec<TypeId>, depth: usize) {
+fn collect_type_vars(types: &TypeCtx, ty: TypeId, out: &mut TypeParameters, depth: usize) {
     if depth > 32 {
+        return;
+    }
+    // 同じ残り深さ以上で探索を完了した型は、型変数の列に新しい要素を加えない。
+    // 浅い経路から再訪するときは深さの上限まで改めて調べる。再帰中の型は完了扱いしない。
+    if out.completed_depth.get(&ty).is_some_and(|&previous| previous <= depth) {
         return;
     }
     match types.get_ref(ty) {
         TypeKind::Var(var) => {
             if let Some(binding) = var.binding {
                 collect_type_vars(types, binding, out, depth + 1);
-            } else if !out.contains(&ty) {
-                out.push(ty);
+            } else {
+                if !out.ids.contains(&ty) {
+                    out.ids.push(ty);
+                }
+                return;
             }
         }
         TypeKind::Apply { args, .. } => {
@@ -257,8 +275,9 @@ fn collect_type_vars(types: &TypeCtx, ty: TypeId, out: &mut Vec<TypeId>, depth: 
         | TypeKind::Char
         | TypeKind::Str
         | TypeKind::Never
-        | TypeKind::Named(_) => {}
+        | TypeKind::Named(_) => return,
     }
+    out.completed_depth.insert(ty, depth);
 }
 
 #[cfg(test)]
@@ -355,6 +374,8 @@ mod tests {
                 output: Place::local("out".to_string(), types.unit()),
                 target: ResourceCallTarget::User {
                     name: "callee".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![value_ty],
                 },
                 args: vec![Place::local("address".to_string(), types.i32())],
@@ -481,5 +502,39 @@ mod tests {
 
         assert!(boundary.contains(&first));
         assert!(boundary.contains(&second));
+    }
+
+    #[test]
+    fn shared_nested_types_are_visited_once_per_depth_without_changing_parameter_order() {
+        let mut types = TypeCtx::new();
+        let first = types.fresh_var(Some("T".to_string()));
+        let second = types.fresh_var(Some("T".to_string()));
+        let mut shared = types.tuple(vec![second, first, second]);
+        for _ in 0..17 {
+            shared = types.tuple(vec![shared, shared]);
+        }
+        let mut out = TypeParameters::default();
+        collect_type_vars(&types, shared, &mut out, 0);
+        assert_eq!(out.ids, vec![second, first]);
+        assert_eq!(out.completed_depth.len(), 18);
+        let mut function = function_with_ops(&types, vec![]);
+        function.type_params.push(first);
+        function.result = shared;
+        assert_eq!(owner_summary_type_params(&types, &function), vec![first, second]);
+    }
+
+    #[test]
+    fn shorter_paths_recover_variables_beyond_the_previous_depth_limit() {
+        let mut types = TypeCtx::new();
+        let first = types.fresh_var(Some("A".to_string()));
+        let second = types.fresh_var(Some("B".to_string()));
+        let pair = types.tuple(vec![first, second]);
+        let mut out = TypeParameters::default();
+        collect_type_vars(&types, pair, &mut out, 32);
+        assert!(out.ids.is_empty());
+        collect_type_vars(&types, second, &mut out, 0);
+        collect_type_vars(&types, pair, &mut out, 0);
+        assert_eq!(out.ids, vec![second, first]);
+        assert_eq!(out.completed_depth[&pair], 0);
     }
 }

@@ -50,24 +50,25 @@ pub(super) fn narrow_overload_candidates<'b>(
     }
 
     if candidates.len() > 1 {
-        // 表示用の関数型には trait 制約が含まれない。宣言時のシャドウ判定と
-        // 同じ規則で型パラメータを対応付け、異なる制約を持つ定義は両方残す。
+        // 同じ実体への複数の参照だけをまとめる。異なるモジュールの定義は
+        // シグネチャと trait 制約が一致しても別の候補として扱う。
         let mut dedup: Vec<OverloadCandidate<'_>> = Vec::new();
         for candidate in candidates {
             let binding = candidate.binding;
             let BindingKind::Func {
-                type_param_bounds, ..
+                symbol, type_param_bounds, ..
             } = &binding.kind
             else {
                 unreachable!("overload candidates are functions");
             };
             if !dedup.iter().any(|previous| {
-                same_callable_signature_and_bounds(
-                    ctx,
-                    previous.binding,
-                    binding.ty,
-                    type_param_bounds,
-                )
+                matches!(&previous.binding.kind, BindingKind::Func { symbol: other, .. } if other == symbol)
+                    && same_callable_signature_and_bounds(
+                        ctx,
+                        previous.binding,
+                        binding.ty,
+                        type_param_bounds,
+                    )
             }) {
                 dedup.push(candidate);
             }

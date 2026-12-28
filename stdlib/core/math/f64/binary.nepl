@@ -65,8 +65,8 @@ pub fn add %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value sub (%f64 cast 1.5) (%f64 cast 2.0)
-//:     if eq value (%f64 cast -0.5) 0 1
+//:     let value sub %f64 cast 1.5 %f64 cast 2.0
+//:     if eq value %f64 cast -0.5 0 1
 //: ```
 pub fn sub %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]
@@ -95,8 +95,8 @@ pub fn sub %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value mul (%f64 cast -1.5) (%f64 cast 0.25)
-//:     if eq value (%f64 cast -0.375) 0 1
+//:     let value mul %f64 cast -1.5 %f64 cast 0.25
+//:     if eq value %f64 cast -0.375 0 1
 //: ```
 pub fn mul %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]
@@ -125,8 +125,8 @@ pub fn mul %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value div (%f64 cast -3.0) (%f64 cast 2.0)
-//:     if eq value (%f64 cast -1.5) 0 1
+//:     let value div %f64 cast -3.0 %f64 cast 2.0
+//:     if eq value %f64 cast -1.5 0 1
 //: ```
 pub fn div %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]
@@ -155,8 +155,8 @@ pub fn div %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value min (%f64 cast 0.0) (%f64 cast -0.0)
-//:     if lt (div (%f64 cast 1.0) value) (%f64 cast 0.0) 0 1
+//:     let value min %f64 cast 0.0 %f64 cast -0.0
+//:     if lt div %f64 cast 1.0 value %f64 cast 0.0 0 1
 //: ```
 pub fn min %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]
@@ -186,8 +186,8 @@ pub fn min %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value max (%f64 cast -0.0) (%f64 cast 0.0)
-//:     if gt (div (%f64 cast 1.0) value) (%f64 cast 0.0) 0 1
+//:     let value max %f64 cast -0.0 %f64 cast 0.0
+//:     if gt div %f64 cast 1.0 value %f64 cast 0.0 0 1
 //: ```
 pub fn max %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]
@@ -217,8 +217,8 @@ pub fn max %fn f64 fn f64 f64 \a\b:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value copysign (%f64 cast 3.0) (%f64 cast -0.0)
-//:     if eq value (%f64 cast -3.0) 0 1
+//:     let value copysign %f64 cast 3.0 %f64 cast -0.0
+//:     if eq value %f64 cast -3.0 0 1
 //: ```
 pub fn copysign %fn f64 fn f64 f64 \a\b:
     #if[target=wasm]

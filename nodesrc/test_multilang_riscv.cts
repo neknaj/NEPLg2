@@ -13,7 +13,7 @@ const sources = compilerSources("alloc/io/endian/little");
 
 type Program = import("./ir_fixture.cts").Program;
 type Trap = import("./ir_fixture.cts").Trap;
-const { commonImports, support, makeRunner, sequence, vectors, pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
+const { commonImports, support, makeRunner, sequence, vectors, pack, branchCases, trapIndex }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
 const imports = commonImports + String.raw`#import "compiler/backend/riscv" as rv
 #import "compiler/backend/riscv" as { RiscvTarget, RiscvError }
 `;
@@ -32,13 +32,13 @@ fn report %impure fn RiscvError i32 \error:
                 IrBinaryOp::DivS: 2
                 IrBinaryOp::RemS: 3
                 _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
             limit kind info.index info.span.file_id info.span.start info.span.end
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn inspect %impure fn &IrFunction impure fn i32 impure fn RiscvTarget i32 \function\argument\target:
-    stack (unwrap_ok rv::stack_size function)
+    stack unwrap_ok rv::stack_size function
     match rv::emit function target:
         Result::Err error: report error
         Result::Ok code: reference function argument code
@@ -47,7 +47,7 @@ fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i
     let target match mode:
 ${targets.map((name, i) => `        ${i}: RiscvTarget::${name}`).join("\n")}
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
     let function build which literal count
     let value inspect &function argument target
     ir::free function
@@ -62,12 +62,13 @@ function forTarget(target: Target) {
         const frames = {
             identity: 0, constant: 0, add: 16, sub: 16, mul: 16, div: 16, rem: 16, eq: 16, min: 16,
             repeat: 16, eager: 16, transform: 16, chain: 16,
+            guarded: 32, nested: 32, trapped: 16, longArm: 16,
             slots: Math.ceil(count / 4) * 16, wide: Math.ceil((count + 1) / 4) * 16,
         };
         const frame = frames[name];
         assert.deepEqual(run.limits, []);
         assert.deepEqual(run.stacks, [frame]);
-        assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, 2]]);
+        assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, trapIndex(name, expected)]]);
         if (typeof expected === "number") assert.equal(run.result, expected);
         assert.equal(run.code.length % 4, 0);
         assert.equal(run.code.readUInt32LE(run.code.length - 4), 0x8067);
@@ -86,6 +87,22 @@ function words(code: Buffer) {
 }
 
 // 各命令の期待値は圧縮命令とリンク時の緩和を無効にした RV32IM、RV64IM のアセンブル結果と照合した。
+test("条件分岐は選んだ側の値か実行時エラーを返す", () => {
+    const cases = branchCases(forTarget("RV64IM"));
+    const code = words(cases[0].code);
+    assert.deepEqual(code.slice(10, 13), [0x00029663, 0x00000317, 0x02030067]);
+    assert.deepEqual(code.slice(17, 19), [0x00000317, 0x04c30067]);
+    assert.equal(code[11 + (code[12] >> 22)], 0x05400293);
+    assert.equal(code[17 + (code[18] >> 22)], 0x00012503);
+    // 下位 12 ビットの符号を補うため AUIPC の即値を 1 増やす。
+    assert.deepEqual(words(cases[8].code).slice(11, 13), [0x00001317, 0xc4830067]);
+    for (const target of ["RV32I", "RV64I"] as const) {
+        const base = forTarget(target);
+        base("nested", -7, -7, 42);
+        base("longArm", 0x12345678, 1, -7, 260);
+    }
+});
+
 test("定数の符号、下位 12 ビットの境界、RV64 の ADDIW と RET を確かめる", () => {
     for (const target of targets) {
         const sample = forTarget(target);
@@ -177,6 +194,8 @@ test("RV32 と RV64 で参照実行器の結果、停止理由、スタックと
         const sample = forTarget(width === 32 ? "RV32IM" : "RV64IM");
         const base = forTarget(width === 32 ? "RV32I" : "RV64I");
         const cases = vectors(sample);
+        cases.push(base("nested", -7, -7, 42), base("nested", -7, 19, 19),
+                   base("longArm", 0x12345678, 0, 0x12345678, 260), base("longArm", 0x12345678, 1, -7, 260));
         for (const count of [508, 512, 513, 1025, 2048]) {
             cases.push(base("slots", 42, -1, 42, count));
             cases.push(base("wide", -1, -2, -2, count), base("wide", -1, 0, -1, count));
@@ -203,7 +222,7 @@ const twice = imports + String.raw`
 fn unavailable %fn &IrFunction bool \function:
     match rv::emit function RiscvTarget::RV64I:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             false
         Result::Err reason:
             match reason:
@@ -213,8 +232,8 @@ fn unavailable %fn &IrFunction bool \function:
 fn attempt %fn &IrFunction i32 \function:
     match rv::emit function RiscvTarget::RV64IM:
         Result::Ok code:
-            let size io_bytebuf_len &code
-            io_bytebuf_free code
+            let size len &code
+            free code
             size
         Result::Err error:
             match error:
@@ -229,17 +248,17 @@ fn attempt %fn &IrFunction i32 \function:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
-    let pair IrBinary IrBinaryOp::Mul (IrValueId 0) (IrValueId 1)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) at)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+    let code unwrap_ok v::push code IrInstruction IrOp::Const literal at
+    let pair IrBinary IrBinaryOp::Mul IrValueId 0 IrValueId 1
+    let code unwrap_ok v::push code IrInstruction IrOp::Binary pair at
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 at
     let function unwrap_ok ir::verify code
     let denied unavailable &function
     let first attempt &function
     let second attempt &function
     ir::free function
-    if denied (if eq second 48 first -6) -7
+    if denied if eq second 48 first -6 -7
 `;
 
 test("外部関数なしでも生成でき、確保に失敗した後は同じ関数を再利用できる", () => {

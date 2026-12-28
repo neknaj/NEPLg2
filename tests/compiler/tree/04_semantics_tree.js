@@ -7,7 +7,7 @@ module.exports = {
 #indent 4
 #target core
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \\x:
     x
 
 fn main %fn void i32 \\void:
@@ -60,7 +60,7 @@ fn main %fn void i32 \\void:
 
 fn main %fn void i32 \\void:
     let outer_value 5;
-    let result <i32> block:
+    let result %i32 block:
         let outer_value 6;
         outer_value
     result

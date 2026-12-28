@@ -22,7 +22,7 @@ fn main %impure fn void i32 \void:
     let zero initial |> partition @is_even |> unwrap_ok
     assert_eq 0 cap matched &zero
     assert_eq 0 cap rest &zero
-    assert is_none get (rest &zero) 0
+    assert is_none get rest &zero 0
     free zero
     let evens %Vec i32:
         unwrap_ok new
@@ -30,7 +30,7 @@ fn main %impure fn void i32 \void:
         |> push 6 |> unwrap_ok
     let yes evens |> partition @is_even |> unwrap_ok
     assert_eq 2 cap matched &yes
-    assert_eq 6 unwrap get (matched &yes) 1
+    assert_eq 6 unwrap get matched &yes 1
     assert_eq 0 cap rest &yes
     free yes
     let odds %Vec i32:
@@ -40,9 +40,9 @@ fn main %impure fn void i32 \void:
     let no odds |> partition @is_even |> unwrap_ok
     assert_eq 0 cap matched &no
     assert_eq 2 cap rest &no
-    assert_eq 5 unwrap get (rest &no) 0
-    assert_eq 3 unwrap get (rest &no) 1
-    assert is_none get (rest &no) 2
+    assert_eq 5 unwrap get rest &no 0
+    assert_eq 3 unwrap get rest &no 1
+    assert is_none get rest &no 2
     free no
     44
 ```
@@ -70,21 +70,21 @@ impl Drop for Item:
         unit
 
 fn greater_5 %fn &Item bool \item:
-    gt (*field::get_ref item "rank") 5
+    gt *field::get_ref item "rank" 5
 
 fn main %impure fn void i32 \void:
     let left %Vec Item:
         unwrap_ok with_capacity 1
-        |> push (Item 7) |> unwrap_ok
+        |> push Item 7 |> unwrap_ok
     let right %Vec Item:
         unwrap_ok with_capacity 1
-        |> push (Item 2) |> unwrap_ok
-        |> push (Item 3) |> unwrap_ok
+        |> push Item 2 |> unwrap_ok
+        |> push Item 3 |> unwrap_ok
     let parts from_parts left right
     assert_eq 1 len matched &parts
     assert_eq 2 len rest &parts
-    assert all (matched &parts) @greater_5
-    assert not any (rest &parts) @greater_5
+    assert all matched &parts @greater_5
+    assert not any rest &parts @greater_5
     free parts
     43
 ```

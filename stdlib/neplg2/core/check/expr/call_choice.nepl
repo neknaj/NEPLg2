@@ -18,15 +18,66 @@
 #import "./call_candidate" as *
 #import "./checked_tree" as *
 #import "./checked_tree_id" as *
+#import "./expectation" as { accepts_expression }
 #import "./function_value_order" as *
+#import "./generic_result" as { type_determined }
 #import "./model" as *
+
+//: 結果型から候補を除外できるかを判定する。関数を返す関数は、続く適用で得られる型も調べる。
+//: 入力が必要な型変数を含む候補や、期待型が未確定の候補は、実引数の検査に残す。
+fn may_produce %fn &SelfhostTypeArena fn SelfhostCallableCandidate fn SelfhostTypeId bool \arena\candidate\expected:
+    if needs_inference candidate.generic_state:
+        then: true
+        else:
+            let mut callable candidate.callable_type
+            let mut more true
+            let mut found false
+            while more:
+                do:
+                    set more false
+                    match selfhost_type_arena_function_result arena callable:
+                        Option::None: unit
+                        Option::Some result:
+                            if accepts_expression arena result expected:
+                                then: set found true
+                                else:
+                                    if and lt result.index callable.index gt unwrap_or selfhost_type_arena_function_arg_count arena result 0 0:
+                                        then:
+                                            set callable result
+                                            set more true
+                                        else: unit
+            found
+
+//: 期待型と両立する候補が一つなら、アリーナを複製せずにその候補を検査する。
+pub fn only_matching_result %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate fn SelfhostTypeId Option SelfhostCallableCandidate \arena\candidates\expected:
+    let count v::len candidates
+    let mut index 0
+    let mut choice %Option SelfhostCallableCandidate none
+    if type_determined arena none expected:
+        then:
+            while lt index count:
+                do:
+                    match v::get candidates index:
+                        Option::None: set index count
+                        Option::Some candidate:
+                            if may_produce arena candidate expected:
+                                then:
+                                    if is_some choice:
+                                        then:
+                                            set choice none
+                                            set index count
+                                        else: set choice some candidate
+                                else: unit
+                    set index add index 1
+        else: unit
+    choice
 
 //: 検査中に追加された節点だけを逆順に調べ、対象の呼び出しが選択した具体的な関数型を返す。
 //: 候補間でアリーナを共有しないため、戻り値は同じ試行のアリーナ内で使用する。
 fn selected_type %fn &SelfhostCheckedExprTree fn i32 fn SelfhostSourceSpan fn SelfhostDefId Option SelfhostTypeId \tree\first\head\id:
     let mut index selfhost_checked_expr_tree_node_len tree
     let mut found %Option SelfhostTypeId none
-    while and (is_none found) (gt index first):
+    while and is_none found gt index first:
         do:
             set index sub index 1
             match selfhost_checked_expr_id_new_result index:
@@ -37,24 +88,27 @@ fn selected_type %fn &SelfhostCheckedExprTree fn i32 fn SelfhostSourceSpan fn Se
                         Option::Some node:
                             match node.kind:
                                 SelfhostCheckedExprNodeKind::DirectCall call:
-                                    let same and (eq call.callee_span.start head.start) (eq call.callee_span.end head.end)
-                                    if and same (eq call.candidate.def_id id):
+                                    let same and eq call.callee_span.start head.start eq call.callee_span.end head.end
+                                    if and same eq call.candidate.def_id id:
                                         then: set found some call.candidate.callable_type
                                         else: unit
                                 _: unit
     found
 
-//: 総称関数は検査した節点から型引数を得る。単相関数は宣言に記録された型を使用する。
-fn accepted_rank %impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \trial\candidate\first\head:
-    let arena %&SelfhostTypeArena field::get_ref trial "arena"
+//: 直接呼び出しと他の関数の引数になる呼び出しで、同じ候補順位を用いる。
+pub fn application_rank %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \arena\tree\candidate\first\head:
     let formal candidate.callable_type
     if needs_inference candidate.generic_state:
         then:
-            let tree selfhost_call_reduce_owned_result_checked_tree trial
             match selected_type tree first head candidate.def_id:
                 Option::None: Result::Err StdErrorKind::InvalidOperation
                 Option::Some actual: call_rank arena formal actual true
         else: call_rank arena formal formal false
+
+//: 呼び出しの結果が所有する型と式木を参照し、宣言に対する候補の順位を求める。
+fn accepted_rank %impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \trial\candidate\first\head:
+    let arena %&SelfhostTypeArena field::get_ref trial "arena"
+    application_rank arena selfhost_call_reduce_owned_result_checked_tree trial candidate first head
 
 //: 型の比較は宣言を共有するアリーナで行う。選択済みの結果と現在の試行は比較後も呼び出し側が所有する。
 pub fn choose_call %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn &Vec SelfhostCallableCandidate impure fn i32 impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn &SelfhostCallReduceOwnedResult Result Preference StdErrorKind \arena\initial\source\tokens\head\candidates\index\earlier\candidate\later:
@@ -68,4 +122,4 @@ pub fn choose_call %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprT
                     match accepted_rank later candidate first head:
                         Result::Err e: Result::Err e
                         Result::Ok right:
-                            Result::Ok compare arena left right source tokens (declared_bounds previous) (declared_bounds candidate)
+                            Result::Ok compare arena left right source tokens declared_bounds previous declared_bounds candidate

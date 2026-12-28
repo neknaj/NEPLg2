@@ -1,9 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(any(unix, windows))]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -25,9 +27,12 @@ use proof_cache::ResourceProofCacheProbe;
 use wasmi::{Caller, Engine, Linker, Module, Store};
 use wasmprinter::print_bytes;
 
+mod bundled_checks;
 mod check_cache;
 mod codegen_llvm;
 mod proof_cache;
+#[cfg(any(unix, windows))]
+mod wasi_fs;
 
 macro_rules! cli_verbose {
     ($enabled:expr, $($arg:tt)*) => {
@@ -39,19 +44,6 @@ macro_rules! cli_verbose {
 
 const WASI_ERRNO_BADF: i32 = 8;
 const WASI_ERRNO_FAULT: i32 = 21;
-const WASI_ERRNO_INVAL: i32 = 28;
-const WASI_ERRNO_NOENT: i32 = 44;
-const WASI_ERRNO_NOTCAPABLE: i32 = 76;
-const WASI_RIGHT_FD_READ: i64 = 1 << 1;
-const WASI_RIGHT_FD_WRITE: i64 = 1 << 6;
-const WASI_RIGHT_FD_READDIR: i64 = 1 << 14;
-const WASI_OFLAGS_CREAT: i32 = 1 << 0;
-const WASI_OFLAGS_DIRECTORY: i32 = 1 << 1;
-const WASI_OFLAGS_TRUNC: i32 = 1 << 3;
-const WASI_FILETYPE_UNKNOWN: u8 = 0;
-const WASI_FILETYPE_DIRECTORY: u8 = 3;
-const WASI_FILETYPE_REGULAR_FILE: u8 = 4;
-const WASI_FILETYPE_SYMBOLIC_LINK: u8 = 7;
 const NEPL_STDLIB_ROOT_ENV: &str = "NEPL_STDLIB_ROOT";
 const CLI_COMPILER_STACK_SIZE: usize = 32 * 1024 * 1024;
 
@@ -60,8 +52,11 @@ struct AllocState {
     stdin_pos: usize,
     stdin_eof: bool,
     args: Vec<Vec<u8>>,
-    preopens: BTreeMap<i32, PathBuf>,
+    #[cfg(any(unix, windows))]
+    preopen: Option<wasi_fs::Preopen>,
+    #[cfg(any(unix, windows))]
     files: BTreeMap<i32, FileState>,
+    #[cfg(any(unix, windows))]
     next_fd: i32,
     tty_cols: u32,
     tty_rows: u32,
@@ -81,22 +76,17 @@ struct AllocState {
     tty_original: libc::termios,
 }
 
+#[cfg(any(unix, windows))]
 enum FileState {
     Read { data: Vec<u8>, pos: usize },
     Write { file: fs::File },
     Dir { entries: Vec<DirEntryState> },
 }
 
-#[derive(Clone)]
+#[cfg(any(unix, windows))]
 struct DirEntryState {
     name: Vec<u8>,
     filetype: u8,
-}
-
-enum PathOpenMode {
-    Read,
-    WriteCreateTruncate,
-    ReadDir,
 }
 
 #[cfg(unix)]
@@ -254,146 +244,10 @@ fn write_wasi_u32(
     0
 }
 
-fn read_wasi_guest_path(
-    memory: wasmi::Memory,
-    caller: &Caller<'_, AllocState>,
-    path_ptr: i32,
-    path_len: i32,
-) -> Result<String, i32> {
-    if path_ptr < 0 || path_len < 0 {
-        return Err(WASI_ERRNO_FAULT);
-    }
-    let mem = memory.data(caller);
-    let start = path_ptr as usize;
-    let end = start
-        .checked_add(path_len as usize)
-        .ok_or(WASI_ERRNO_FAULT)?;
-    if end > mem.len() {
-        return Err(WASI_ERRNO_FAULT);
-    }
-    std::str::from_utf8(&mem[start..end])
-        .map(|path| path.to_string())
-        .map_err(|_| WASI_ERRNO_INVAL)
-}
-
-fn filetype_from_metadata(metadata: &fs::Metadata) -> u8 {
-    let ty = metadata.file_type();
-    if ty.is_dir() {
-        WASI_FILETYPE_DIRECTORY
-    } else if ty.is_file() {
-        WASI_FILETYPE_REGULAR_FILE
-    } else if ty.is_symlink() {
-        WASI_FILETYPE_SYMBOLIC_LINK
-    } else {
-        WASI_FILETYPE_UNKNOWN
-    }
-}
-
 fn write_host_stderr(bytes: &[u8]) -> io::Result<()> {
     let mut err = io::stderr().lock();
     err.write_all(bytes)?;
     err.flush()
-}
-
-fn default_preopens() -> BTreeMap<i32, PathBuf> {
-    let root = std::env::current_dir()
-        .ok()
-        .and_then(|p| p.canonicalize().ok())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let mut preopens = BTreeMap::new();
-    preopens.insert(3, root);
-    preopens
-}
-
-fn path_open_rights_within(rights_base: i64, rights_inherit: i64, allowed: i64) -> bool {
-    let base_ok = rights_base == 0 || (rights_base & !allowed) == 0;
-    let inherit_ok = rights_inherit == 0 || (rights_inherit & !allowed) == 0;
-    base_ok && inherit_ok
-}
-
-fn path_open_mode(oflags: i32, rights_base: i64, rights_inherit: i64) -> Result<PathOpenMode, i32> {
-    if oflags == 0 && path_open_rights_within(rights_base, rights_inherit, WASI_RIGHT_FD_READ) {
-        return Ok(PathOpenMode::Read);
-    }
-
-    if (oflags == 0 || oflags == WASI_OFLAGS_DIRECTORY)
-        && (rights_base & WASI_RIGHT_FD_READDIR) != 0
-        && path_open_rights_within(rights_base, rights_inherit, WASI_RIGHT_FD_READDIR)
-    {
-        return Ok(PathOpenMode::ReadDir);
-    }
-
-    let write_oflags = WASI_OFLAGS_CREAT | WASI_OFLAGS_TRUNC;
-    if oflags == write_oflags
-        && (rights_base & WASI_RIGHT_FD_WRITE) != 0
-        && path_open_rights_within(rights_base, rights_inherit, WASI_RIGHT_FD_WRITE)
-    {
-        return Ok(PathOpenMode::WriteCreateTruncate);
-    }
-
-    if oflags == 0 || oflags == WASI_OFLAGS_DIRECTORY || oflags == write_oflags {
-        Err(WASI_ERRNO_NOTCAPABLE)
-    } else {
-        Err(WASI_ERRNO_INVAL)
-    }
-}
-
-fn resolve_preopen_guest_path(root: &Path, guest_path: &str) -> Result<PathBuf, i32> {
-    let path = Path::new(guest_path);
-    if path.as_os_str().is_empty()
-        || path.components().any(|component| {
-            matches!(
-                component,
-                Component::Prefix(_) | Component::RootDir | Component::ParentDir
-            )
-        })
-    {
-        return Err(WASI_ERRNO_NOTCAPABLE);
-    }
-
-    Ok(root.join(path))
-}
-
-fn resolve_preopen_stat_path(root: &Path, guest_path: &str) -> Result<PathBuf, i32> {
-    let candidate = resolve_preopen_guest_path(root, guest_path)?;
-    let canonical = candidate.canonicalize().map_err(|_| WASI_ERRNO_NOENT)?;
-    if !canonical.starts_with(root) {
-        return Err(WASI_ERRNO_NOTCAPABLE);
-    }
-    Ok(canonical)
-}
-
-fn resolve_preopen_read_path(root: &Path, guest_path: &str) -> Result<PathBuf, i32> {
-    let canonical = resolve_preopen_stat_path(root, guest_path)?;
-    if !canonical.is_file() {
-        return Err(WASI_ERRNO_NOTCAPABLE);
-    }
-    Ok(canonical)
-}
-
-fn resolve_preopen_dir_path(root: &Path, guest_path: &str) -> Result<PathBuf, i32> {
-    let canonical = resolve_preopen_stat_path(root, guest_path)?;
-    if !canonical.is_dir() {
-        return Err(WASI_ERRNO_NOTCAPABLE);
-    }
-    Ok(canonical)
-}
-
-fn resolve_preopen_write_path(root: &Path, guest_path: &str) -> Result<PathBuf, i32> {
-    let candidate = resolve_preopen_guest_path(root, guest_path)?;
-    if let Ok(metadata) = candidate.symlink_metadata() {
-        if metadata.file_type().is_symlink() || metadata.is_dir() {
-            return Err(WASI_ERRNO_NOTCAPABLE);
-        }
-    }
-
-    let parent = candidate.parent().ok_or(WASI_ERRNO_NOTCAPABLE)?;
-    let canonical_parent = parent.canonicalize().map_err(|_| WASI_ERRNO_NOENT)?;
-    if !canonical_parent.starts_with(root) || !canonical_parent.is_dir() {
-        return Err(WASI_ERRNO_NOTCAPABLE);
-    }
-    let file_name = candidate.file_name().ok_or(WASI_ERRNO_NOTCAPABLE)?;
-    Ok(canonical_parent.join(file_name))
 }
 
 /// コマンドライン引数を定義するための構造体
@@ -453,6 +307,10 @@ struct Cli {
     )]
     gui_font_resource_root: Option<PathBuf>,
 
+    #[cfg(any(unix, windows))]
+    #[command(flatten)]
+    wasi_directories: wasi_fs::DirectoryOptions,
+
     #[arg(
         long,
         help = "Only check the code for errors without generating output"
@@ -471,7 +329,12 @@ struct Cli {
     )]
     lib: bool,
 
-    #[arg(long, value_name = "TARGET", value_parser = ["wasm", "wasi", "wasix", "llvm", "core", "std"], help = "Compilation target: wasm, wasi, wasix, llvm, core(alias wasm), std(alias wasi)")]
+    #[arg(
+        long,
+        value_name = "TARGET",
+        value_parser = ["wasm", "wasi", "wasix", "llvm", "llvm-windows", "core", "std"],
+        help = "Set the compilation target. llvm selects Linux and llvm-windows selects Windows x64. core and std are aliases for wasm and wasi."
+    )]
     target: Option<String>,
 
     #[arg(short, long, global = true, help = "Enable verbose compiler logging")]
@@ -589,11 +452,8 @@ fn execute_inner(cli: Cli) -> Result<i32> {
     let std_root = stdlib_root(cli.stdlib_root.as_deref())?;
     cli_stage_finish("stdlib_root", stage);
     let target_override = cli.target.as_deref().map(|t| match t {
-        "wasm" | "core" => CompileTarget::Wasm,
-        "wasi" | "std" => CompileTarget::Wasi,
-        "wasix" => CompileTarget::Wasix,
-        "llvm" => CompileTarget::Llvm,
-        _ => unreachable!(),
+        "llvm-windows" => CompileTarget::LlvmWindows,
+        _ => nepl_core::compiler::parse_target_name(t).expect("validated CLI target"),
     });
     let profile = cli.profile.map(|p| match p {
         ProfileArg::Debug => BuildProfile::Debug,
@@ -679,14 +539,14 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         .or(module_decl_target)
         .unwrap_or(CompileTarget::Wasm);
 
-    if matches!(run_target, CompileTarget::Llvm) {
+    if run_target.is_llvm() {
         if !emits.contains(&Emit::Llvm) && !emits.contains(&Emit::LlvmMin) {
             emits.insert(Emit::Llvm);
         }
     } else if cli.llvm_test_entry {
-        return Err(anyhow::anyhow!("--llvm-test-entry requires --target llvm or #target llvm"));
+        return Err(anyhow::anyhow!("--llvm-test-entry requires --target llvm, --target llvm-windows or #target llvm"));
     } else if cli.llvm_library {
-        return Err(anyhow::anyhow!("--llvm-library requires --target llvm or #target llvm"));
+        return Err(anyhow::anyhow!("--llvm-library requires --target llvm, --target llvm-windows or #target llvm"));
     }
 
     let is_check = cli.check;
@@ -794,17 +654,18 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             }
         }
     }
-    if matches!(run_target, CompileTarget::Llvm) {
+    if run_target.is_llvm() {
         if cli.run {
             return Err(anyhow::anyhow!(
-                "--run is not supported for --target llvm (emit .ll and execute with clang/lli)"
+                "--run is not supported for --target {} (emit .ll and execute with clang/lli)",
+                run_target.as_str()
             ));
         }
         codegen_llvm::ensure_llvm_toolchain_from_env()?;
         let output = cli
             .output
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("--output is required for --target llvm"))?;
+            .ok_or_else(|| anyhow::anyhow!("--output is required for --target {}", run_target.as_str()))?;
         let base = output_base_from_arg(output);
 
         use nepl_core::codegen_llvm::{
@@ -846,9 +707,11 @@ fn execute_inner(cli: Cli) -> Result<i32> {
 
     cli_verbose!(cli.verbose, "DEBUG: Calling compile_module");
     let include_wat_comments = emits.contains(&Emit::Wat);
-    let artifact = match compile_module_with_source_map_and_artifact_options(
+    let artifact = match bundled_checks::compile(
+        &loader,
+        &std_root,
         module,
-        Some(source_map),
+        run_target,
         options,
         CompilationArtifactOptions {
             include_wat_comments,
@@ -903,6 +766,8 @@ fn execute_inner(cli: Cli) -> Result<i32> {
             run_target,
             wasm_args,
             cli.gui_font_resource_root.as_deref(),
+            #[cfg(any(unix, windows))]
+            &cli.wasi_directories,
         )?;
         if matches!(run_target, CompileTarget::Wasi | CompileTarget::Wasix) {
             return Ok(result);
@@ -1048,7 +913,14 @@ fn run_test_file(path: &Path, std_root: &Path, verbose: bool) -> Result<()> {
     wasm_args.push(path.display().to_string());
     wasm_args.push("--flag".to_string());
     wasm_args.push("value".to_string());
-    let result = run_wasm(&artifact, CompileTarget::Wasi, wasm_args, None)?;
+    let result = run_wasm(
+        &artifact,
+        CompileTarget::Wasi,
+        wasm_args,
+        None,
+        #[cfg(any(unix, windows))]
+        &Default::default(),
+    )?;
     if result != 0 {
         return Err(anyhow::anyhow!("non-zero exit code: {result}"));
     }
@@ -1357,12 +1229,16 @@ fn run_wasm(
     target: CompileTarget,
     args: Vec<String>,
     gui_font_resource_root: Option<&Path>,
+    #[cfg(any(unix, windows))]
+    directories: &wasi_fs::DirectoryOptions,
 ) -> Result<i32> {
     run_wasm_bytes(
         artifact.wasm.as_slice(),
         target,
         args,
         gui_font_resource_root,
+        #[cfg(any(unix, windows))]
+        directories,
     )
 }
 
@@ -1371,6 +1247,8 @@ fn run_wasm_bytes(
     target: CompileTarget,
     args: Vec<String>,
     gui_font_resource_root: Option<&Path>,
+    #[cfg(any(unix, windows))]
+    directories: &wasi_fs::DirectoryOptions,
 ) -> Result<i32> {
     let engine = Engine::default();
     let module = Module::new(&engine, wasm).context("failed to compile wasm artifact")?;
@@ -1408,7 +1286,7 @@ fn run_wasm_bytes(
                 ));
             }
         }
-        CompileTarget::Llvm => {
+        CompileTarget::Llvm | CompileTarget::LlvmWindows => {
             return Err(anyhow::anyhow!(
                 "LLVM target cannot be executed by the wasm runner"
             ));
@@ -1580,238 +1458,8 @@ fn run_wasm_bytes(
                 0
             },
         )?;
-        linker.func_wrap(
-            "wasi_snapshot_preview1",
-            "path_open",
-            |mut caller: Caller<'_, AllocState>,
-             dirfd: i32,
-             dirflags: i32,
-             path_ptr: i32,
-             path_len: i32,
-             oflags: i32,
-             rights_base: i64,
-             rights_inherit: i64,
-             fdflags: i32,
-             fd_out: i32|
-             -> i32 {
-                let memory = match caller.get_export("memory").and_then(|e| e.into_memory()) {
-                    Some(m) => m,
-                    None => return WASI_ERRNO_FAULT,
-                };
-                if dirflags != 0 || fdflags != 0 {
-                    return WASI_ERRNO_INVAL;
-                }
-                let open_mode = match path_open_mode(oflags, rights_base, rights_inherit) {
-                    Ok(mode) => mode,
-                    Err(errno) => return errno,
-                };
-                if fd_out < 0 {
-                    return WASI_ERRNO_FAULT;
-                }
-                let root = match caller.data().preopens.get(&dirfd) {
-                    Some(root) => root.clone(),
-                    None => return WASI_ERRNO_BADF,
-                };
-                if fd_out as usize > memory.data(&caller).len().saturating_sub(4) {
-                    return WASI_ERRNO_FAULT;
-                }
-                let path = match read_wasi_guest_path(memory, &caller, path_ptr, path_len) {
-                    Ok(path) => path,
-                    Err(errno) => return errno,
-                };
-                let file_state = match open_mode {
-                    PathOpenMode::Read => {
-                        let path = match resolve_preopen_read_path(&root, &path) {
-                            Ok(path) => path,
-                            Err(errno) => return errno,
-                        };
-                        let data = match fs::read(path) {
-                            Ok(d) => d,
-                            Err(_) => return WASI_ERRNO_NOENT,
-                        };
-                        FileState::Read { data, pos: 0 }
-                    }
-                    PathOpenMode::WriteCreateTruncate => {
-                        let path = match resolve_preopen_write_path(&root, &path) {
-                            Ok(path) => path,
-                            Err(errno) => return errno,
-                        };
-                        let file = match fs::OpenOptions::new()
-                            .write(true)
-                            .create(true)
-                            .truncate(true)
-                            .open(path)
-                        {
-                            Ok(file) => file,
-                            Err(_) => return WASI_ERRNO_NOENT,
-                        };
-                        FileState::Write { file }
-                    }
-                    PathOpenMode::ReadDir => {
-                        let path = match resolve_preopen_dir_path(&root, &path) {
-                            Ok(path) => path,
-                            Err(errno) => return errno,
-                        };
-                        let mut entries = Vec::new();
-                        let read_dir = match fs::read_dir(path) {
-                            Ok(read_dir) => read_dir,
-                            Err(_) => return WASI_ERRNO_NOENT,
-                        };
-                        for entry in read_dir {
-                            let entry = match entry {
-                                Ok(entry) => entry,
-                                Err(_) => return WASI_ERRNO_FAULT,
-                            };
-                            let filetype = match entry.file_type() {
-                                Ok(filetype) if filetype.is_dir() => WASI_FILETYPE_DIRECTORY,
-                                Ok(filetype) if filetype.is_file() => WASI_FILETYPE_REGULAR_FILE,
-                                Ok(filetype) if filetype.is_symlink() => {
-                                    WASI_FILETYPE_SYMBOLIC_LINK
-                                }
-                                Ok(_) => WASI_FILETYPE_UNKNOWN,
-                                Err(_) => return WASI_ERRNO_FAULT,
-                            };
-                            entries.push(DirEntryState {
-                                name: entry.file_name().to_string_lossy().as_bytes().to_vec(),
-                                filetype,
-                            });
-                        }
-                        entries.sort_by(|a, b| a.name.cmp(&b.name));
-                        FileState::Dir { entries }
-                    }
-                };
-                let fd = caller.data().next_fd;
-                let fd_u32 = match u32::try_from(fd) {
-                    Ok(fd) => fd,
-                    Err(_) => return WASI_ERRNO_FAULT,
-                };
-                {
-                    let state = caller.data_mut();
-                    state.next_fd += 1;
-                    state.files.insert(fd, file_state);
-                }
-                write_wasi_u32(memory, &mut caller, fd_out, fd_u32)
-            },
-        )?;
-        linker.func_wrap(
-            "wasi_snapshot_preview1",
-            "path_filestat_get",
-            |mut caller: Caller<'_, AllocState>,
-             dirfd: i32,
-             flags: i32,
-             path_ptr: i32,
-             path_len: i32,
-             buf: i32|
-             -> i32 {
-                let memory = match caller.get_export("memory").and_then(|e| e.into_memory()) {
-                    Some(m) => m,
-                    None => return WASI_ERRNO_FAULT,
-                };
-                if flags != 0 || buf < 0 {
-                    return WASI_ERRNO_INVAL;
-                }
-                if (buf as usize)
-                    .checked_add(64)
-                    .is_none_or(|end| end > memory.data(&caller).len())
-                {
-                    return WASI_ERRNO_FAULT;
-                }
-                let root = match caller.data().preopens.get(&dirfd) {
-                    Some(root) => root.clone(),
-                    None => return WASI_ERRNO_BADF,
-                };
-                let path = match read_wasi_guest_path(memory, &caller, path_ptr, path_len) {
-                    Ok(path) => path,
-                    Err(errno) => return errno,
-                };
-                let path = match resolve_preopen_stat_path(&root, &path) {
-                    Ok(path) => path,
-                    Err(errno) => return errno,
-                };
-                let metadata = match fs::symlink_metadata(path) {
-                    Ok(metadata) => metadata,
-                    Err(_) => return WASI_ERRNO_NOENT,
-                };
-                let mut stat = [0u8; 64];
-                stat[16] = filetype_from_metadata(&metadata);
-                stat[32..40].copy_from_slice(&metadata.len().to_le_bytes());
-                if memory.write(&mut caller, buf as usize, &stat).is_err() {
-                    return WASI_ERRNO_FAULT;
-                }
-                0
-            },
-        )?;
-        linker.func_wrap(
-            "wasi_snapshot_preview1",
-            "fd_readdir",
-            |mut caller: Caller<'_, AllocState>,
-             fd: i32,
-             buf: i32,
-             buf_len: i32,
-             cookie: i64,
-             bufused: i32|
-             -> i32 {
-                let memory = match caller.get_export("memory").and_then(|e| e.into_memory()) {
-                    Some(m) => m,
-                    None => return WASI_ERRNO_FAULT,
-                };
-                if buf < 0 || buf_len < 0 || bufused < 0 || cookie < 0 {
-                    return WASI_ERRNO_FAULT;
-                }
-                let mem_len = memory.data(&caller).len();
-                let start = buf as usize;
-                let capacity = buf_len as usize;
-                if start.checked_add(capacity).is_none_or(|end| end > mem_len)
-                    || (bufused as usize)
-                        .checked_add(4)
-                        .is_none_or(|end| end > mem_len)
-                {
-                    return WASI_ERRNO_FAULT;
-                }
-                let entries = match caller.data().files.get(&fd) {
-                    Some(FileState::Dir { entries }) => entries.clone(),
-                    Some(FileState::Read { .. }) | Some(FileState::Write { .. }) => {
-                        return WASI_ERRNO_BADF;
-                    }
-                    None => return WASI_ERRNO_BADF,
-                };
-                let mut written = 0usize;
-                let start_index = match usize::try_from(cookie) {
-                    Ok(index) => index,
-                    Err(_) => return WASI_ERRNO_INVAL,
-                };
-                for (idx, entry) in entries.iter().enumerate().skip(start_index) {
-                    let record_len = match 24usize.checked_add(entry.name.len()) {
-                        Some(len) => len,
-                        None => return WASI_ERRNO_FAULT,
-                    };
-                    if written
-                        .checked_add(record_len)
-                        .is_none_or(|end| end > capacity)
-                    {
-                        break;
-                    }
-                    let name_len = match u32::try_from(entry.name.len()) {
-                        Ok(len) => len,
-                        Err(_) => return WASI_ERRNO_INVAL,
-                    };
-                    let next_cookie = match u64::try_from(idx + 1) {
-                        Ok(cookie) => cookie,
-                        Err(_) => return WASI_ERRNO_INVAL,
-                    };
-                    let mut record = vec![0u8; record_len];
-                    record[0..8].copy_from_slice(&next_cookie.to_le_bytes());
-                    record[16..20].copy_from_slice(&name_len.to_le_bytes());
-                    record[20] = entry.filetype;
-                    record[24..].copy_from_slice(&entry.name);
-                    if memory.write(&mut caller, start + written, &record).is_err() {
-                        return WASI_ERRNO_FAULT;
-                    }
-                    written += record_len;
-                }
-                write_wasi_u32(memory, &mut caller, bufused, written as u32)
-            },
-        )?;
+        #[cfg(any(unix, windows))]
+        wasi_fs::register(&mut linker)?;
         linker.func_wrap(
             "wasix_32v1",
             "tty_get",
@@ -1985,6 +1633,9 @@ fn run_wasm_bytes(
                     }
                     caller.data_mut().stdin_pos = pos;
                 } else {
+                    #[cfg(not(any(unix, windows)))]
+                    return WASI_ERRNO_BADF;
+                    #[cfg(any(unix, windows))]
                     for _ in 0..count {
                         if offset + 8 > data_snapshot.len() {
                             return 21;
@@ -2040,14 +1691,20 @@ fn run_wasm_bytes(
         linker.func_wrap(
             "wasi_snapshot_preview1",
             "fd_close",
-            |mut caller: Caller<'_, AllocState>, fd: i32| -> i32 {
+            |caller: Caller<'_, AllocState>, fd: i32| -> i32 {
                 if fd <= 2 {
                     return 0;
                 }
-                if caller.data_mut().files.remove(&fd).is_none() {
-                    return 8;
+                #[cfg(any(unix, windows))]
+                {
+                    let mut caller = caller;
+                    if caller.data_mut().files.remove(&fd).is_some() {
+                        return 0;
+                    }
                 }
-                0
+                #[cfg(not(any(unix, windows)))]
+                let _ = caller;
+                WASI_ERRNO_BADF
             },
         )?;
         linker.func_wrap(
@@ -2059,11 +1716,13 @@ fn run_wasm_bytes(
              iovs_len: i32,
              nwritten: i32|
              -> i32 {
-                if fd != 1
-                    && fd != 2
-                    && !matches!(caller.data().files.get(&fd), Some(FileState::Write { .. }))
-                {
+                if fd != 1 && fd != 2 {
+                    #[cfg(not(any(unix, windows)))]
                     return WASI_ERRNO_BADF;
+                    #[cfg(any(unix, windows))]
+                    if !matches!(caller.data().files.get(&fd), Some(FileState::Write { .. })) {
+                        return WASI_ERRNO_BADF;
+                    }
                 }
                 let memory = match caller.get_export("memory").and_then(|e| e.into_memory()) {
                     Some(m) => m,
@@ -2096,6 +1755,7 @@ fn run_wasm_bytes(
                         return WASI_ERRNO_FAULT;
                     }
                 } else {
+                    #[cfg(any(unix, windows))]
                     let result = {
                         let state = caller.data_mut();
                         match state.files.get_mut(&fd) {
@@ -2106,6 +1766,7 @@ fn run_wasm_bytes(
                             None => return WASI_ERRNO_BADF,
                         }
                     };
+                    #[cfg(any(unix, windows))]
                     if result.is_err() {
                         return WASI_ERRNO_FAULT;
                     }
@@ -2144,8 +1805,11 @@ fn run_wasm_bytes(
             stdin_pos: 0,
             stdin_eof: false,
             args: args_bytes,
-            preopens: default_preopens(),
+            #[cfg(any(unix, windows))]
+            preopen: directories.open(&module, target)?,
+            #[cfg(any(unix, windows))]
             files: BTreeMap::new(),
+            #[cfg(any(unix, windows))]
             next_fd: 4,
             tty_cols,
             tty_rows,
@@ -2200,13 +1864,7 @@ fn run_wasm_bytes(
 fn detect_module_target(module: &nepl_core::ast::Module) -> Option<CompileTarget> {
     if let Some(target) = module.directives.iter().find_map(|d| {
         if let nepl_core::ast::Directive::Target { target, .. } = d {
-            match target.as_str() {
-                "wasi" | "std" => Some(CompileTarget::Wasi),
-                "wasix" => Some(CompileTarget::Wasix),
-                "wasm" | "core" => Some(CompileTarget::Wasm),
-                "llvm" => Some(CompileTarget::Llvm),
-                _ => None,
-            }
+            nepl_core::compiler::parse_target_name(target.as_str())
         } else {
             None
         }
@@ -2219,13 +1877,7 @@ fn detect_module_target(module: &nepl_core::ast::Module) -> Option<CompileTarget
             target, ..
         }) = stmt
         {
-            match target.as_str() {
-                "wasi" | "std" => Some(CompileTarget::Wasi),
-                "wasix" => Some(CompileTarget::Wasix),
-                "wasm" | "core" => Some(CompileTarget::Wasm),
-                "llvm" => Some(CompileTarget::Llvm),
-                _ => None,
-            }
+            nepl_core::compiler::parse_target_name(target.as_str())
         } else {
             None
         }
@@ -2308,7 +1960,7 @@ mod tests {
 
     fn deep_identity_source(call_count: usize) -> String {
         let mut source = String::from(
-            "#entry main\n#indent 4\n#target core\n\nfn inc <(i32)->i32> (x):\n    x\n\nfn main <()->i32> ():\n    ",
+            "#entry main\n#indent 4\n#target core\n\nfn inc %fn i32 i32 \\x:\n    x\n\nfn main %fn void i32 \\void:\n    ",
         );
         for _ in 0..call_count {
             source.push_str("inc ");
@@ -2352,11 +2004,19 @@ mod tests {
                   (if (result i32) (i32.eq (i32.load (i32.const 32)) (i32.const 256))
                     (then (i32.const 0)) (else (i32.const 92)))))))"#).expect("wat");
         assert_eq!(
-            run_wasm_bytes(&wasm, CompileTarget::Wasi, Vec::new(), Some(root.path())).expect("run"),
+            run_wasm_bytes(
+                &wasm,
+                CompileTarget::Wasi,
+                Vec::new(),
+                Some(root.path()),
+                &Default::default(),
+            )
+            .expect("run"),
             0
         );
         assert_eq!(
-            run_wasm_bytes(&wasm, CompileTarget::Wasi, Vec::new(), None).expect("run"),
+            run_wasm_bytes(&wasm, CompileTarget::Wasi, Vec::new(), None, &Default::default())
+                .expect("run"),
             91
         );
     }
@@ -2372,9 +2032,27 @@ mod tests {
         )
         .expect("wat");
         assert_eq!(
-            run_wasm_bytes(&wasm, CompileTarget::Wasi, Vec::new(), None).expect("run"),
+            run_wasm_bytes(
+                &wasm,
+                CompileTarget::Wasi,
+                Vec::new(),
+                None,
+                #[cfg(any(unix, windows))]
+                &Default::default(),
+            )
+            .expect("run"),
             0
         );
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    #[test]
+    fn hosts_without_directory_support_do_not_offer_preopen_flags() {
+        for flag in ["--wasi-dir", "--wasi-work-dir"] {
+            let error = Cli::try_parse_from(["nepl-cli", "--run", flag, "."])
+                .expect_err("unavailable directory option");
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
     }
 
     #[test]
@@ -2383,7 +2061,7 @@ mod tests {
         let source = tmp.path().join("check.nepl");
         fs::write(
             &source,
-            "#entry main\n#indent 4\nfn main <()->i32> ():\n    0\n",
+            "#entry main\n#indent 4\nfn main %fn void i32 \\void:\n    0\n",
         )
         .expect("source");
         let missing = tmp.path().join("missing");
@@ -2434,8 +2112,8 @@ mod tests {
 #target core
 #indent 4
 
-fn main <()->i32> ():
-    let bad <i32> unknown_symbol;
+fn main %fn void i32 \void:
+    let bad %i32 unknown_symbol;
     bad
 "#,
         )
@@ -2461,13 +2139,13 @@ fn main <()->i32> ():
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         i32.store
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store 0 1
     0
 "#,

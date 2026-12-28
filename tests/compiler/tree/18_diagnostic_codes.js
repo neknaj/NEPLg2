@@ -67,8 +67,8 @@ fn main %fn void i32 \\void:
 #indent 4
 #target core
 
-fn cast <(i32)->i32> (x): x
-fn cast <(i32)->f32> (x): <f32> cast x
+fn cast %fn i32 i32 \\x: x
+fn cast %fn i32 f32 \\x: %f32 cast x
 fn main %fn void i32 \\void:
     let y cast 1
     0

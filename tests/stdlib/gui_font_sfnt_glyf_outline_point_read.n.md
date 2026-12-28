@@ -5,6 +5,7 @@
 ## point read composes coordinate endpoint and flag
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_read_failures_and_identity
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -227,11 +228,11 @@ fn prepare_full_storage %impure fn &GuiSfntSimpleGlyphOutlineStorageCapacity imp
                     push4_region_scalars storage_x y_cursor 20 25 30 35
 
 fn push_u8_or_free %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -239,9 +240,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -297,7 +298,7 @@ fn point_read_success_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 1:
                                 Result::Err _error:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Ok point:
@@ -305,7 +306,7 @@ fn point_read_success_ok %impure fn void bool \void:
                                     let y_ok %bool eq 25 gui_sfnt_simple_glyph_point_y &point
                                     let on_curve_ok %bool bool_matches gui_sfnt_simple_glyph_point_on_curve &point false
                                     let end_ok %bool bool_matches gui_sfnt_simple_glyph_point_end_of_contour &point true
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and x_ok and y_ok and on_curve_ok end_ok
         _:
@@ -332,12 +333,12 @@ fn point_read_glyph_mismatch_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 0:
                                 Result::Ok _point:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
                                     let kind_ok %bool point_read_error_kind_is &error GuiSfntSimpleGlyphOutlinePointReadErrorKind::StorageStreamGlyphMismatch
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     kind_ok
         _:
@@ -362,12 +363,12 @@ fn point_read_out_of_range_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 4:
                                 Result::Ok _point:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
                                     let kind_ok %bool point_read_error_kind_is &error GuiSfntSimpleGlyphOutlinePointReadErrorKind::PointIndexOutOfRange
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     kind_ok
         _:
@@ -392,7 +393,7 @@ fn point_read_coordinate_not_ready_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 0:
                                 Result::Ok _point:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
@@ -402,7 +403,7 @@ fn point_read_coordinate_not_ready_ok %impure fn void bool \void:
                                             false
                                         Option::Some coordinate_error:
                                             coordinate_error_kind_is &coordinate_error GuiSfntSimpleGlyphOutlinePointCoordinateReadErrorKind::CoordinateNotReady
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and kind_ok sub_ok
         _:
@@ -427,7 +428,7 @@ fn point_read_endpoint_topology_invalid_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 0:
                                 Result::Ok _point:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
@@ -437,7 +438,7 @@ fn point_read_endpoint_topology_invalid_ok %impure fn void bool \void:
                                             false
                                         Option::Some endpoint_error:
                                             endpoint_error_kind_is &endpoint_error GuiSfntSimpleGlyphOutlinePointEndpointMarkerReadErrorKind::EndpointTopologyInvalid
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and kind_ok sub_ok
         _:
@@ -462,7 +463,7 @@ fn point_read_flag_repeat_overrun_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match gui_sfnt_simple_glyph_outline_storage_read_point &bytes glyf stream &storage 0:
                                 Result::Ok _point:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
@@ -472,7 +473,7 @@ fn point_read_flag_repeat_overrun_ok %impure fn void bool \void:
                                             false
                                         Option::Some flag_error:
                                             parse_error_kind_is &flag_error GuiSfntParseErrorKind::MalformedGlyfRecord
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and kind_ok sub_ok
         _:

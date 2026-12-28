@@ -58,14 +58,14 @@
 //:     match selfhost_memo_trait_proof_store_stage0:
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_proof_store_lookup_result_is_accept summary.found
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.stale_policy) SelfhostMemoTraitProofStoreLookupErrorKind::PolicyMismatch
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.missing_key) SelfhostMemoTraitProofStoreLookupErrorKind::MissingProof
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.primitive_rejected) SelfhostMemoTraitProofStoreLookupErrorKind::ProducerRejected SelfhostMemoTraitEvidenceProduceRejectKind::PrimitiveNotAggregate
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.unsupported_kind) SelfhostMemoTraitProofStoreLookupErrorKind::ProofKindMismatch
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.stale_policy SelfhostMemoTraitProofStoreLookupErrorKind::PolicyMismatch
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.missing_key SelfhostMemoTraitProofStoreLookupErrorKind::MissingProof
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.primitive_rejected SelfhostMemoTraitProofStoreLookupErrorKind::ProducerRejected SelfhostMemoTraitEvidenceProduceRejectKind::PrimitiveNotAggregate
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.unsupported_kind SelfhostMemoTraitProofStoreLookupErrorKind::ProofKindMismatch
 //:             let checks6 checks_push checks5 check selfhost_memo_trait_proof_store_lookup_result_is_accept summary.stable_found
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.stable_legacy_missing) SelfhostMemoTraitProofStoreLookupErrorKind::RecordStableFingerprintMissing
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_proof_store_lookup_error_kind_eq (unwrap_err summary.stable_mismatch) SelfhostMemoTraitProofStoreLookupErrorKind::StableFingerprintMismatch
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_proof_store_push_error_kind_eq (unwrap_err summary.stable_duplicate) SelfhostMemoTraitProofStorePushErrorKind::StableDuplicate
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.stable_legacy_missing SelfhostMemoTraitProofStoreLookupErrorKind::RecordStableFingerprintMissing
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_proof_store_lookup_error_kind_eq unwrap_err summary.stable_mismatch SelfhostMemoTraitProofStoreLookupErrorKind::StableFingerprintMismatch
+//:             let checks9 checks_push checks8 check selfhost_memo_trait_proof_store_push_error_kind_eq unwrap_err summary.stable_duplicate SelfhostMemoTraitProofStorePushErrorKind::StableDuplicate
 //:             let checks10 checks_push checks9 check selfhost_memo_trait_proof_store_preseed_decision_eq summary.preseed_existing_matching SelfhostMemoTraitProofStorePreseedDecision::ExistingMatching
 //:             let checks11 checks_push checks10 check selfhost_memo_trait_proof_store_preseed_decision_eq summary.preseed_rejected_conflict SelfhostMemoTraitProofStorePreseedDecision::RejectedConflict
 //:             let shown checks_print_report checks11
@@ -125,7 +125,7 @@ pub struct SelfhostMemoTraitStoredAggregateProof:
 //:
 //: [目的/もくてき]:
 //: - `key_id` は、この store が所有する canonical key arena 内の root key です。
-//: - `stable_fingerprint` は serialized proof artifact 用の sidecar key です。既存 session-only push は `none` を保存し、stable push だけが `some(fingerprint)` を保存します。
+//: - `stable_fingerprint` は serialized proof artifact 用の sidecar key です。既存 session-only push は `none` を保存し、stable push だけが `some fingerprint` を保存します。
 //: - record は `SelfhostTypeId` を持たず、policy と stored proof だけを保持します。
 pub struct SelfhostMemoTraitProofStoreRecord:
     key_id %SelfhostCanonicalTypeKeyId
@@ -318,7 +318,7 @@ fn selfhost_memo_trait_stored_aggregate_proof_to_session %fn SelfhostMemoTraitSt
 //: selfhost_memo_trait_proof_store_record_new: store record を[作/つく]る
 //:
 //: [契約/けいやく]:
-//: - この constructor は private helper です。caller は stable artifact 用 record なら `some(fingerprint)`、session-only compatibility record なら `none` を明示します。
+//: - この constructor は private helper です。caller は stable artifact 用 record なら `some fingerprint`、session-only compatibility record なら `none` を明示します。
 fn selfhost_memo_trait_proof_store_record_new %fn SelfhostCanonicalTypeKeyId fn Option SelfhostMemoTraitCanonicalTypeFingerprint fn SelfhostMemoTraitProofStorePolicy fn SelfhostMemoTraitStoredProofKind fn SelfhostMemoTraitStoredAggregateProof SelfhostMemoTraitProofStoreRecord \key_id\stable_fingerprint\policy\proof_kind\proof:
     SelfhostMemoTraitProofStoreRecord key_id stable_fingerprint policy proof_kind proof
 
@@ -593,8 +593,8 @@ fn selfhost_memo_trait_aggregate_hazard_evidence_eq %fn SelfhostMemoTraitAggrega
 //: selfhost_memo_trait_result_payload_eq: MemoKey / MemoValue result payload が同じか[返/かえ]す
 //:
 //: [契約/けいやく]:
-//: - `Ok(unit)` 同士は一致します。
-//: - `Err(kind)` 同士は `SelfhostMemoTraitRejectKind` の typed equality で比較します。
+//: - `Result::Ok unit` 同士は一致します。
+//: - `Result::Err kind` 同士は `SelfhostMemoTraitRejectKind` の typed equality で比較します。
 //: - 成功と失敗は一致しません。
 fn selfhost_memo_trait_result_payload_eq %fn Result unit SelfhostMemoTraitRejectKind fn Result unit SelfhostMemoTraitRejectKind bool \a\b:
     match a:
@@ -973,7 +973,7 @@ pub fn selfhost_memo_trait_proof_store_push_with_kind_stable_key %impure fn &Sel
                             Result::Err SelfhostMemoTraitProofStorePushErrorKind::StableDuplicate
                         else:
                             let record_index %i32 v::len &records
-                            let record %SelfhostMemoTraitProofStoreRecord selfhost_memo_trait_proof_store_record_new key_id (some fingerprint) policy proof_kind proof
+                            let record %SelfhostMemoTraitProofStoreRecord selfhost_memo_trait_proof_store_record_new key_id some fingerprint policy proof_kind proof
                             match v::push records record:
                                 Result::Ok next_records:
                                     let index_entry %SelfhostMemoTraitProofStoreStableIndexEntry selfhost_memo_trait_proof_store_stable_index_entry_new fingerprint record_index
@@ -1037,7 +1037,7 @@ pub fn selfhost_memo_trait_proof_store_push_materialized_key %impure fn Selfhost
                     Result::Err SelfhostMemoTraitProofStorePushErrorKind::StableDuplicate
                 else:
                     let record_index %i32 v::len &records
-                    let record %SelfhostMemoTraitProofStoreRecord selfhost_memo_trait_proof_store_record_new copied_key (some candidate_fingerprint) policy proof_kind proof
+                    let record %SelfhostMemoTraitProofStoreRecord selfhost_memo_trait_proof_store_record_new copied_key some candidate_fingerprint policy proof_kind proof
                     match v::push records record:
                         Result::Ok next_records:
                             let index_entry %SelfhostMemoTraitProofStoreStableIndexEntry selfhost_memo_trait_proof_store_stable_index_entry_new candidate_fingerprint record_index
@@ -1252,7 +1252,7 @@ fn selfhost_memo_trait_proof_store_canonical_nodes_equal_cross %fn &SelfhostCano
         SelfhostCanonicalTypeKeyNode::Reference left:
             match b:
                 SelfhostCanonicalTypeKeyNode::Reference right:
-                    and (eq left.mutable right.mutable) (selfhost_memo_trait_proof_store_canonical_key_equal_cross a_arena left.target b_arena right.target)
+                    and eq left.mutable right.mutable selfhost_memo_trait_proof_store_canonical_key_equal_cross a_arena left.target b_arena right.target
                 _: false
         SelfhostCanonicalTypeKeyNode::Function a_function:
             match b:
@@ -1360,8 +1360,8 @@ fn selfhost_memo_trait_proof_store_find_projected_loop %fn &SelfhostTypeArena fn
 //: - `saw_policy_mismatch` の初期値を `false` にし、stale policy record を見つけたかどうかは loop 内だけで管理します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)` は key / policy / producer gate がすべて通った証拠です。
-//: - `Err(kind)` は missing、policy mismatch、proof kind mismatch、producer rejection のいずれかです。
+//: - `Result::Ok record` は key / policy / producer gate がすべて通った証拠です。
+//: - `Result::Err kind` は missing、policy mismatch、proof kind mismatch、producer rejection のいずれかです。
 fn selfhost_memo_trait_proof_store_find_projected %fn &SelfhostTypeArena fn &SelfhostMemoTraitProofStore fn SelfhostMemoTraitProofStorePolicy fn SelfhostTypeId fn &SelfhostCanonicalTypeKeyArena fn SelfhostCanonicalTypeKeyId Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind \types\store\expected_policy\type_id\lookup_arena\lookup_key:
     selfhost_memo_trait_proof_store_find_projected_loop types store expected_policy type_id lookup_arena lookup_key 0 false
 
@@ -1501,7 +1501,7 @@ fn selfhost_memo_trait_proof_store_find_projected_stable_index_loop %fn &Selfhos
 //: - stable index で受理できなかった lookup について、full stable scan の失敗分類を利用します。
 //:
 //: [契約/けいやく]:
-//: - full stable scan が `Err(kind)` を返した場合、その kind が既存の精密な失敗理由です。
+//: - full stable scan が `Result::Err kind` を返した場合、その kind が既存の精密な失敗理由です。
 //: - full stable scan が `Ok` を返した場合、受理可能な stable record が `records` 側にあるのに index に現れなかったことを意味するため、証拠を返さず `StableIndexMissing` で fail-closed にします。
 fn selfhost_memo_trait_proof_store_stable_full_scan_after_index %fn Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind \full_result:
     match full_result:
@@ -1553,8 +1553,8 @@ fn selfhost_memo_trait_proof_store_find_projected_stable %fn &SelfhostTypeArena 
 //: - 現在 arena の `type_id` を canonical key へ投影し、store に同じ canonical key と policy の proof がある場合だけ producer gate に通した evidence record を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: store proof は現在 arena の TypeId に投影でき、producer gate も通過しました。
-//: - `Err(kind)`: projection、key、policy、proof kind、producer gate のいずれかで fail-closed になりました。
+//: - `Result::Ok record`: store proof は現在 arena の TypeId に投影でき、producer gate も通過しました。
+//: - `Result::Err kind`: projection、key、policy、proof kind、producer gate のいずれかで fail-closed になりました。
 pub fn selfhost_memo_trait_proof_store_lookup_record %impure fn &SelfhostTypeArena impure fn &SelfhostMemoTraitProofStore impure fn SelfhostMemoTraitProofStorePolicy impure fn SelfhostTypeId Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind \types\store\expected_policy\type_id:
     match selfhost_canonical_type_key_project_from_arena types type_id:
         Result::Ok lookup_alloc:
@@ -1572,8 +1572,8 @@ pub fn selfhost_memo_trait_proof_store_lookup_record %impure fn &SelfhostTypeAre
 //: - 現在 arena の `type_id` を canonical key と stable fingerprint へ投影し、stored proof record が同じ stable input を持つ場合だけ producer gate へ戻します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: canonical key、stable fingerprint、policy、proof kind、producer gate がすべて通りました。
-//: - `Err(kind)`: type projection、fingerprint projection、legacy missing fingerprint、stable fingerprint mismatch、policy、proof kind、producer gate のいずれかで fail-closed になりました。
+//: - `Result::Ok record`: canonical key、stable fingerprint、policy、proof kind、producer gate がすべて通りました。
+//: - `Result::Err kind`: type projection、fingerprint projection、legacy missing fingerprint、stable fingerprint mismatch、policy、proof kind、producer gate のいずれかで fail-closed になりました。
 pub fn selfhost_memo_trait_proof_store_lookup_record_stable_key %impure fn &SelfhostTypeArena impure fn &SelfhostMemoTraitStableNominalKeyTable impure fn &SelfhostMemoTraitProofStore impure fn SelfhostMemoTraitProofStorePolicy impure fn SelfhostTypeId Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind \types\nominal_table\store\expected_policy\type_id:
     match selfhost_canonical_type_key_project_from_arena types type_id:
         Result::Ok lookup_alloc:
@@ -1610,7 +1610,7 @@ fn selfhost_memo_trait_proof_store_stage0_summary_new %fn Result SelfhostMemoTra
 //: - stage0 の named type は型引数を持たないため、stable key の `type_arity` は `0` です。
 fn selfhost_memo_trait_proof_store_stage0_build_nominal_table_with_definition %impure fn i32 Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \definition_fingerprint:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some definition_fingerprint) (some 1) 0:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some definition_fingerprint some 1 0:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:
@@ -1639,8 +1639,8 @@ fn selfhost_memo_trait_proof_store_stage0_build_mismatched_nominal_table %impure
 //:
 //: [契約/けいやく]:
 //: - この helper は本体の proof store を汚さないように、検査専用の短命 store を別に作成します。
-//: - duplicate が正しく拒否された場合、2回目の stable push は store owner を閉じて `Err(StableDuplicate)` を返します。
-//: - duplicate が誤って受理された場合は、受理された store を解放して `Ok(unit)` を返します。doctest は `unwrap_err` と typed equality により、この誤受理を失敗として検出します。
+//: - duplicate が正しく拒否された場合、2回目の stable push は store owner を閉じて `Result::Err SelfhostMemoTraitProofStorePushErrorKind::StableDuplicate` を返します。
+//: - duplicate が誤って受理された場合は、受理された store を解放して `Result::Ok unit` を返します。doctest は `unwrap_err` と typed equality により、この誤受理を失敗として検出します。
 fn selfhost_memo_trait_proof_store_stage0_duplicate_rejection %impure fn &SelfhostTypeArena impure fn &SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitProofStorePolicy impure fn SelfhostTypeId impure fn SelfhostMemoTraitStoredAggregateProof Result unit SelfhostMemoTraitProofStorePushErrorKind \types\nominal_table\policy\type_id\proof:
     match selfhost_memo_trait_proof_store_new:
         Result::Ok store0:
@@ -1779,16 +1779,16 @@ fn selfhost_memo_trait_proof_store_stage0_after_store %impure fn SelfhostTypeAre
                             let stale_rules %SelfhostMemoTraitRuleIdentity selfhost_memo_trait_rule_identity_new 1 2 30 31 32
                             let policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_proof_store_policy_new sources rules
                             let stale_policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_proof_store_policy_new sources stale_rules
-                            let ok_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+                            let ok_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
                             match selfhost_memo_trait_proof_store_push &arena store0 policy named_id ok_proof:
                                 Result::Ok store1:
                                     let stable_legacy_missing %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind selfhost_memo_trait_proof_store_lookup_record_stable_key &arena &nominal_table &store1 policy named_id
                                     match selfhost_memo_trait_proof_store_push_stable_key &arena &nominal_table store1 policy named_id ok_proof:
                                         Result::Ok store1_stable:
-                                            let primitive_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+                                            let primitive_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
                                             match selfhost_memo_trait_proof_store_push &arena store1_stable policy f32_id primitive_proof:
                                                 Result::Ok store2:
-                                                    let unsupported_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+                                                    let unsupported_proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
                                                     match selfhost_memo_trait_proof_store_push_with_kind &arena store2 policy unsupported_id SelfhostMemoTraitStoredProofKind::KeyOnlyUnsupported unsupported_proof:
                                                         Result::Ok store3:
                                                             let found %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitProofStoreLookupErrorKind selfhost_memo_trait_proof_store_lookup_record &arena &store3 policy named_id

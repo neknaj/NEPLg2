@@ -19,11 +19,19 @@ use super::place_utils::{
     place_suffix_after_prefix, replace_place_prefix,
 };
 
+/// 射影の要約では個々の引数との対応を保つ。選択の検査では同じ場所に到達する
+/// 引数の集合を経路ごとに求め、全経路で対応を証明できた場合に限り統合する。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ParameterSource {
+    Exact(usize),
+    Selection(Vec<usize>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ValueProjectionAlias {
     conditional: bool,
     place: Place,
-    parameter_index: usize,
+    source: ParameterSource,
     parameter_projection: Vec<PlaceProjection>,
     parameter_ty: TypeId,
 }
@@ -44,7 +52,7 @@ pub(super) fn function_value_projection_return_aliases(
         .map(|(index, param)| ValueProjectionAlias {
             place: param.place.clone(),
             conditional: false,
-            parameter_index: index,
+            source: ParameterSource::Exact(index),
             parameter_projection: Vec::new(),
             parameter_ty: param.place.ty,
         })
@@ -66,6 +74,100 @@ pub(super) fn function_value_projection_return_aliases(
         }
     }
     Vec::new()
+}
+
+/// 同型の引数から値を選ぶ分岐について、通常復帰する全経路を調べる。
+/// 戻り値に到達した引数だけを宣言順で返す。
+/// 戻り値の候補に新しい構築結果や由来不明の呼び出し結果を含む場合、対応は成立しない。
+pub(super) fn selected_parameters(
+    function: &ResourceFunction,
+    types: &TypeCtx,
+) -> Option<Vec<usize>> {
+    let [block] = function.blocks.as_slice() else {
+        return None;
+    };
+    let ResourceTerminator::Return {
+        value: Some(value), ..
+    } = &block.terminator
+    else {
+        return None;
+    };
+    if function.params.len() < 2
+        || !block
+            .ops
+            .iter()
+            .any(|op| matches!(op, ResourceOp::Branch { .. } | ResourceOp::Match { .. }))
+        || !type_can_seed_value_projection_summary(types, function.result)
+        || matches!(
+            types.get_ref(types.resolve_id(function.result)),
+            TypeKind::Reference(_, _)
+        )
+    {
+        return None;
+    }
+    let parameters: Vec<_> = function
+        .params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| types.same_type(p.place.ty, function.result).then_some(i))
+        .collect();
+    if parameters.len() < 2 || !block.ops.iter().all(selection_preserves_inputs) {
+        return None;
+    }
+    if !crate::resource_primitives::type_is_raw_pointer(types, function.result)
+        && (types.is_copy(function.result)
+            || !super::owner_summary_owner_token_type::type_contains_owner_token(
+                types,
+                function.result,
+            )
+            || super::collection_slot_owner_carrier::type_carries_collection_slot_owner(
+                types,
+                function.result,
+            ))
+    {
+        return None;
+    }
+    let mut aliases: Vec<_> = parameters
+        .iter()
+        .map(|&i| ValueProjectionAlias {
+            place: function.params[i].place.clone(),
+            parameter_ty: function.result,
+            source: ParameterSource::Selection(alloc::vec![i]),
+            parameter_projection: Vec::new(),
+            conditional: false,
+        })
+        .collect();
+    propagate_value_projection_ops(
+        &mut aliases,
+        &mut FunctionAliasTable::default(),
+        &block.ops,
+        &RawCellAddressReturnSummaryIndex::new(&[]),
+        types,
+    );
+    let returned = aliases
+        .into_iter()
+        .find(|a| a.place == *value && !a.conditional && a.parameter_projection.is_empty())?;
+    let ParameterSource::Selection(mut indices) = returned.source else {
+        return None;
+    };
+    indices.sort_unstable();
+    Some(indices)
+}
+
+fn selection_preserves_inputs(op: &ResourceOp) -> bool {
+    match op {
+        ResourceOp::Branch {
+            then_ops, else_ops, ..
+        } => then_ops
+            .iter()
+            .chain(else_ops)
+            .all(selection_preserves_inputs),
+        ResourceOp::Match { arms, .. } => arms
+            .iter()
+            .all(|a| a.ops.iter().all(selection_preserves_inputs)),
+        ResourceOp::Assign { target, .. } => target.projections.is_empty(),
+        _ => value_projection_op_is_simple(op),
+    }
 }
 
 fn function_allows_value_projection_summary(function: &ResourceFunction) -> bool {
@@ -373,13 +475,33 @@ fn merge_value_projection_alias_paths(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for alias in first {
-        if rest
-            .iter()
-            .all(|path| path.iter().any(|existing| existing == alias))
-        {
-            push_unique_value_projection_alias(&mut out, alias.clone());
+    'candidate: for alias in first {
+        let mut merged = alias.clone();
+        for path in rest {
+            let Some(other) = path.iter().find(|item| {
+                item.place == alias.place
+                    && item.parameter_projection == alias.parameter_projection
+                    && item.parameter_ty == alias.parameter_ty
+                    && item.conditional == alias.conditional
+                    && (item.source == alias.source
+                        || matches!(
+                            (&item.source, &alias.source),
+                            (ParameterSource::Selection(_), ParameterSource::Selection(_))
+                        ))
+            }) else {
+                continue 'candidate;
+            };
+            if let (ParameterSource::Selection(indices), ParameterSource::Selection(alternatives)) =
+                (&mut merged.source, &other.source)
+            {
+                for &index in alternatives {
+                    if !indices.contains(&index) {
+                        indices.push(index);
+                    }
+                }
+            }
         }
+        push_unique_value_projection_alias(&mut out, merged);
     }
     out
 }
@@ -393,10 +515,13 @@ fn value_projection_return_aliases(
         let Some(return_projection) = place_suffix_after_prefix(&alias.place, value) else {
             continue;
         };
+        let ParameterSource::Exact(parameter_index) = alias.source else {
+            continue;
+        };
         push_unique_return_alias(
             &mut out,
             RawCellAddressReturnAlias {
-                parameter_index: alias.parameter_index,
+                parameter_index,
                 conditional: alias.conditional,
                 parameter_projection: alias.parameter_projection.clone(),
                 parameter_ty: alias.parameter_ty,

@@ -61,7 +61,7 @@ pub struct SelfhostLoadedModuleTokens:
     path %str
     source %str
     file_id %i32
-    tokens %(Vec SelfhostToken)
+    tokens %Vec SelfhostToken
     ast %SelfhostModuleAst
 
 //: SelfhostLoadedModuleTokensErrorKind: exact lookup、lex、parse の失敗分類

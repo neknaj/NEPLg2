@@ -172,7 +172,7 @@ fn main %fn void i32 \void:
     1
 ```
 
-## wasm_precheck_rejects_unsupported_function_result
+## 非復帰を保証できない raw Wasm 本体を拒否する
 
 neplg2:test[compile_fail]
 diag_code: backend.wasm.function_signature_unsupported
@@ -182,5 +182,6 @@ diag_code: backend.wasm.function_signature_unsupported
 #indent 4
 
 fn main %fn void never \void:
-    #intrinsic "unreachable" <> ()
+    #wasm:
+        i32.const 1
 ```

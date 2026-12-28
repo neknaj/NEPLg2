@@ -15,7 +15,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { WASI } = require('node:wasi');
 const { candidateDistDirs } = require('./util_paths');
-const { loadCompilerFromCandidates, loadCompilerFromDist, invalidateCompiler, compilerIsInvalid } = require('./compiler_loader');
+const { loadCompilerFromCandidates, loadCompilerFromDist, invalidateCompiler, compilerIsInvalid, isCompilerTrap } = require('./compiler_loader');
 const { wasmerRunMountArgs } = require('./wasmer_args');
 const {
     loadStdlibVfsFromFs,
@@ -560,10 +560,6 @@ function loadStdlibVfsForCompile(metrics = null) {
             metrics.stdlib_vfs_ms = (metrics.stdlib_vfs_ms || 0) + (Date.now() - start);
         }
     }
-}
-
-function isCompilerTrap(error) {
-    return error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
 }
 
 function compilerSessionCacheStats(compilerApi) {

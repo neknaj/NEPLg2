@@ -113,8 +113,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'SegmentTree must not expose raw MemPtr 
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'SegmentTree must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'SegmentTree must not recover raw addresses for tree storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'SegmentTree must not allocate tree storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_i32\b/, 'SegmentTree must not read tree storage through raw i32 loads');
-assert.doesNotMatch(code, /\bstore_i32\b/, 'SegmentTree must not write tree storage through raw i32 stores');
+assert.doesNotMatch(code, /\bload(?:_i32)?\b/, 'SegmentTree must not read tree storage through raw i32 loads');
+assert.doesNotMatch(code, /\bstore(?:_i32)?\b/, 'SegmentTree must not write tree storage through raw i32 stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'SegmentTree must not deallocate tree storage through raw pointer APIs');
 assert.doesNotMatch(code, /dealloc_ptr/, 'SegmentTree must not use checked deallocation for owned internals');
 

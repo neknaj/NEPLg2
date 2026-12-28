@@ -29,3 +29,4 @@ mod top_level_raw_calls;
 mod walk;
 
 pub(crate) use proof::module_source_capabilities;
+pub(crate) use raw_operation_proof::selected_raw_body_supports_operation;

@@ -10,8 +10,10 @@ use super::collection_slot_summary_model::CollectionSlotLifecycleReturnPath;
 use super::collection_slot_summary_projection::instantiate_summary_suffix_on_base;
 use super::collection_slot_summary_return_model::CollectionSlotLifecycleReturnTransfer;
 use super::collection_slot_summary_return_path_variant::return_path_matches_callsite_variants;
-use super::collection_slot_summary_target::instantiate_summary_target_with_aliases;
-use super::i32_scalar_return_facts::apply_i32_scalar_return_facts;
+use super::collection_slot_summary_target::{
+    instantiate_summary_target_with_aliases, summary_place_for_params_with_aliases_and_types,
+};
+use super::i32_scalar_return_facts::apply_i32_scalar_return_facts_on_path;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_variant::PendingVariantRawCellInitializations;
@@ -30,6 +32,7 @@ pub(super) struct CollectionSlotReturnPathState {
 impl ResourceCheckEngine<'_> {
     pub(super) fn apply_collection_slot_return_transfers(
         &mut self,
+        cells: &mut CellTable,
         collection_slots: &mut CollectionSlotStateTable,
         raw_aliases: &RawCellAddressAliases,
         args: &[Place],
@@ -53,6 +56,58 @@ impl ResourceCheckEngine<'_> {
             ) else {
                 continue;
             };
+            let target = super::place_utils::projected_place_with_concrete_type(
+                self.types,
+                output,
+                &target.projections[output.projections.len()..],
+                target.ty,
+            );
+            if crate::resource_primitives::type_is_owner_token(self.types, source.ty)
+                && crate::resource_primitives::type_is_owner_token(self.types, target.ty)
+                && super::type_pattern::type_pattern_matches(self.types, target.ty, source.ty)
+            {
+                use super::compiler_memory_place::{
+                    region_token_raw_field_place, region_token_size_field_for_raw_owner,
+                };
+                let source_raw =
+                    region_token_raw_field_place(self.types, &source, self.types.i32());
+                if super::collection_slot_owner_carrier::type_carries_collection_slot_owner(
+                    self.types, source.ty,
+                ) {
+                    // 再確保後も要素の操作を元の引数に対応付ける。アドレスの同一性は仮定しない。
+                    let input = self.raw_init_summaries.read_inputs(self.function).and_then(|inputs| {
+                        summary_place_for_params_with_aliases_and_types(
+                            &inputs.function().params, Some(self.types), raw_aliases, &source_raw,
+                        )
+                    });
+                    if let Some(input) = input {
+                        let origin = (source_raw, input);
+                        if !collection_slots.storage_inputs.contains(&origin) {
+                            collection_slots.storage_inputs.push(origin);
+                        }
+                    }
+                } else {
+                    let target_raw =
+                        region_token_raw_field_place(self.types, &target, self.types.i32());
+                    let from = region_token_size_field_for_raw_owner(&source_raw);
+                    let to = region_token_size_field_for_raw_owner(&target_raw);
+                    // 元の所有者が戻る場合はその範囲を維持する。領域が変わる場合は
+                    // この返却経路の引数と戻り値の両方で保持できる長さを検査する。
+                    let sizes = from.as_ref().zip(to.as_ref());
+                    if !sizes.is_some_and(|(old, new)| {
+                        raw_aliases.scalar_aliases_for_value(new).contains(old)
+                    }) {
+                        cells.limit_initialized_raw_prefix(
+                            &source,
+                            &source_raw,
+                            sizes,
+                            raw_aliases,
+                            self.types,
+                        );
+                    }
+                    cells.rekey_raw_cells(&source, &target);
+                }
+            }
             self.transfer_slot_state_with_aliases(
                 collection_slots,
                 &source,
@@ -68,10 +123,6 @@ impl ResourceCheckEngine<'_> {
         cells: &mut CellTable,
         collection_slots: &mut CollectionSlotStateTable,
         raw_aliases: &mut RawCellAddressAliases,
-        initial_cells: &CellTable,
-        initial_collection_slots: &CollectionSlotStateTable,
-        initial_raw_aliases: &RawCellAddressAliases,
-        initial_variant_initializations: &PendingVariantRawCellInitializations,
         variant_initializations: &mut PendingVariantRawCellInitializations,
         output: &Place,
         args: &[Place],
@@ -85,16 +136,17 @@ impl ResourceCheckEngine<'_> {
             if !return_path_matches_callsite_variants(
                 self,
                 args,
-                initial_raw_aliases,
-                initial_variant_initializations,
+                raw_aliases,
+                variant_initializations,
                 path,
             ) {
                 continue;
             }
-            let mut cells = initial_cells.clone();
-            let mut slots = initial_collection_slots.clone();
-            let mut aliases = initial_raw_aliases.clone();
-            let mut variants = initial_variant_initializations.clone();
+            // 呼び出し元の表は全経路の検査後に更新する。到達できる経路だけが作業用の表を持つ。
+            let mut cells = cells.clone();
+            let mut slots = collection_slots.clone();
+            let mut aliases = raw_aliases.clone();
+            let mut variants = variant_initializations.clone();
             // return path ごとの slot lifecycle は、callee 内では検証済みであっても、
             // caller の現在状態に対しては改めて前提条件を満たす必要がある。
             // ここで diagnostic を抑制すると、同じ storage を複数回 move out する
@@ -103,7 +155,16 @@ impl ResourceCheckEngine<'_> {
                 &mut cells, &mut slots, &aliases, args, &path.ops, span,
             );
             slots.clear_storage_prefix(output);
+            apply_i32_scalar_return_facts_on_path(
+                &mut aliases,
+                output,
+                args,
+                &path.i32_scalar_facts,
+                self.types,
+                path.return_variant.as_deref(),
+            );
             self.apply_collection_slot_return_transfers(
+                &mut cells,
                 &mut slots,
                 &aliases,
                 args,
@@ -117,13 +178,6 @@ impl ResourceCheckEngine<'_> {
                 args,
                 output,
                 &path.return_slots,
-            );
-            apply_i32_scalar_return_facts(
-                &mut aliases,
-                output,
-                args,
-                &path.i32_scalar_facts,
-                self.types,
             );
             self.apply_collection_slot_return_ranges(
                 &mut slots,

@@ -1,6 +1,28 @@
 //: # streamio/writer/append/integer
 //: [整数/せいすう]を 10 [進/しん]で[追記/ついき]する。[符号/ふごう]と[各桁/かくけた]を[直接/ちょくせつ]バッファへ[書/か]き[込/こ]み、[途中/とちゅう]の[文字列/もじれつ]を[確保/かくほ]しない。
 //: [桁数/けたすう]を d とすると[計算量/けいさんりょう]と[呼/よ]び[出/だ]しの[深/ふか]さは O(d) である。d は[最大/さいだい] 20 である。
+//:
+//: 同じビット列を符号の有無に従って出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "-1/4294967295"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let first unwrap_ok integer::append writer %i32 -1
+//:     let separated unwrap_ok write first "/"
+//:     unwrap_ok close integer::append separated %u32 cast -1
+//:     0
+//: ```
 
 #indent 4
 
@@ -11,6 +33,26 @@
 
 //: ## digits
 //: 32 ビットの[値/あたい]を[符号/ふごう]なしと[見/み]なし、10 で[割/わ]った[商/しょう]を[先/さき]に[書/か]いてから[余/あま]りを 1 [桁/けた][書/か]く。
+//:
+//: 途中の桁が 0 でも省略しない。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "10002"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close integer::append writer %i32 10002
+//:     0
+//: ```
 fn digits %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWriterError \w\x:
     if ge_u x 10:
         then:
@@ -24,6 +66,28 @@ fn digits %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWriter
 
 //: ## digits
 //: 64 ビットの[値/あたい]を[符号/ふごう]なしで[割/わ]る。0 から 9 までの 1 [桁/けた]だけを i32 に[変換/へんかん]する。
+//:
+//: 32 ビットを超える値からすべての桁を取り出す。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "4294967296"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let value %i64 shl %i64 cast 1 %i64 cast 32
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close integer::append writer value
+//:     0
+//: ```
 fn digits %impure fn StreamWriter impure fn i64 Result StreamWriter StreamWriterError \w\x:
     let ten %i64 cast 10
     if ge_u x ten:
@@ -72,6 +136,28 @@ pub fn append %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWr
 
 //: ## append
 //: i64 が[負/ふ]ならマイナス[記号/きごう]を[書/か]き、[絶対値/ぜったいち]を[符号/ふごう]なしの 64 ビットとして[扱/あつか]う。
+//:
+//: 符号付き 64 ビット整数の最小値を負号と 19 桁の数字で表す。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "-9223372036854775808"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//:| #import "core/math" as *
+//: fn main %impure fn void i32 \void:
+//:     let minimum %i64 shl %i64 cast 1 %i64 cast 63
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close integer::append writer minimum
+//:     0
+//: ```
 pub fn append %impure fn StreamWriter impure fn i64 Result StreamWriter StreamWriterError \w\v:
     let zero %i64 cast 0
     if lt v zero:
@@ -86,10 +172,50 @@ pub fn append %impure fn StreamWriter impure fn i64 Result StreamWriter StreamWr
 
 //: ## append
 //: u32 のビット[列/れつ]を[保/たも]ち、[符号/ふごう]なしの[除算/じょざん]で[各桁/かくけた]を[求/もと]める。
+//:
+//: すべてのビットが 1 の場合も、符号なしの値を維持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "4294967295"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close integer::append writer %u32 cast -1
+//:     0
+//: ```
 pub fn append %impure fn StreamWriter impure fn u32 Result StreamWriter StreamWriterError \w\v:
-    digits w (%i32 cast v)
+    digits w %i32 cast v
 
 //: ## append
 //: u64 のビット[列/れつ]を[保/たも]ち、[最大値/さいだいち] 18446744073709551615 までを[出力/しゅつりょく]する。
+//:
+//: 符号なし 64 ビット整数の最大値は 20 桁である。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "18446744073709551615"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/integer" as integer
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close integer::append writer %u64 cast %i64 cast -1
+//:     0
+//: ```
 pub fn append %impure fn StreamWriter impure fn u64 Result StreamWriter StreamWriterError \w\v:
-    digits w (%i64 cast v)
+    digits w %i64 cast v

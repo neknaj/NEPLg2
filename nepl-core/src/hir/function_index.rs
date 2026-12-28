@@ -12,6 +12,7 @@ pub(crate) struct FunctionIndex<'a> {
 
 pub(crate) enum FunctionRef<'a> {
     Local(&'a HirFunction),
+    Import,
     Missing,
     Ambiguous,
 }
@@ -39,7 +40,7 @@ impl<'a> FunctionIndex<'a> {
             return FunctionRef::Local(function);
         }
         if self.imports.contains(name) {
-            return FunctionRef::Missing;
+            return FunctionRef::Import;
         }
         let mut prefix = String::from(name);
         prefix.push_str("__");

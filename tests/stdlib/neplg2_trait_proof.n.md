@@ -157,10 +157,10 @@ fn run_with_types %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure f
     let fact_duplicate %SelfhostTraitImplPairFact selfhost_trait_impl_pair_fact_new &arena impl_trait0_i32 impl_trait0_i32 span
     let fact_invalid_candidate %SelfhostTraitImplPairFact selfhost_trait_impl_pair_fact_new &arena impl_trait0_invalid impl_trait0_i32 span
     let checks0 checks_new
-    let checks1 checks_push checks0 check_non_overlap_relation (selfhost_proof_trait_impl_non_overlapping fact_different_type) SelfhostTraitImplRelation::SameTraitDifferentSelfType
-    let checks2 checks_push checks1 check_non_overlap_relation (selfhost_proof_trait_impl_non_overlapping fact_different_trait) SelfhostTraitImplRelation::DifferentTrait
-    let checks3 checks_push checks2 check_coherence_error (selfhost_proof_trait_impl_non_overlapping fact_duplicate) check_duplicate_issue
-    let checks4 checks_push checks3 check_coherence_error (selfhost_proof_trait_impl_non_overlapping fact_invalid_candidate) check_invalid_candidate_issue
+    let checks1 checks_push checks0 check_non_overlap_relation selfhost_proof_trait_impl_non_overlapping fact_different_type SelfhostTraitImplRelation::SameTraitDifferentSelfType
+    let checks2 checks_push checks1 check_non_overlap_relation selfhost_proof_trait_impl_non_overlapping fact_different_trait SelfhostTraitImplRelation::DifferentTrait
+    let checks3 checks_push checks2 check_coherence_error selfhost_proof_trait_impl_non_overlapping fact_duplicate check_duplicate_issue
+    let checks4 checks_push checks3 check_coherence_error selfhost_proof_trait_impl_non_overlapping fact_invalid_candidate check_invalid_candidate_issue
     let shown checks_print_report checks4
     let code %i32 checks_exit_code shown
     selfhost_type_arena_free arena

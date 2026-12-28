@@ -70,25 +70,43 @@ fn type_error(
 }
 
 pub fn precheck_wasm_codegen(ctx: &TypeCtx, module: &HirModule) -> Vec<Diagnostic> {
-    let mut out = Vec::new();
-    let wasm_sig_set = wasm_shared::collect_wasm_signature_set(ctx, module);
+    let mut out = precheck_wasm_imports(ctx, module);
+    out.extend(precheck_wasm_definitions(ctx, module));
+    out
+}
 
+/// 宣言の型は呼び出しの有無に依存しない。未使用の import を除去する前に検査する。
+pub(crate) fn precheck_wasm_imports(ctx: &TypeCtx, module: &HirModule) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
     for ext in &module.externs {
-        if wasm_shared::wasm_sig_ids(ctx, ext.result, &ext.params).is_none() {
-            out.push(wasm_error(
+        if wasm_shared::wasm_import_sig(ctx, ext).is_none() {
+            let diagnostic = wasm_error(
                 WasmDiagnosticCode::ExternSignatureUnsupported,
-                "unsupported extern signature for wasm",
+                alloc::format!("cannot use the signature of external function `{}` in Wasm", ext.local_name),
                 ext.span,
-            ));
+            );
+            out.push(if ctx.resolve_id(ext.result) == ctx.never() {
+                diagnostic
+                    .with_note("A Wasm import cannot guarantee that a call never returns.")
+                    .with_help("Declare the result the host provides. For a host function with no return value, use `unit`.")
+            } else {
+                diagnostic
+            });
         }
     }
+    out
+}
+
+pub(crate) fn precheck_wasm_definitions(ctx: &TypeCtx, module: &HirModule) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let wasm_sig_set = wasm_shared::collect_wasm_signature_set(ctx, module);
 
     let reachable_functions = wasm_shared::collect_reachable_wasm_functions(ctx, module);
     for f in &module.functions {
         if !reachable_functions.contains(&f.name) {
             continue;
         }
-        if wasm_shared::wasm_sig(ctx, f.result, &f.params).is_none()
+        if wasm_shared::wasm_sig(ctx, f).is_none()
             && !wasm_shared::should_skip_wasm_codegen_for_generic(ctx, f)
         {
             out.push(wasm_error(
@@ -239,6 +257,10 @@ fn check_llvm_expr(expr: &HirExpr, out: &mut Vec<Diagnostic>) {
 fn block_produces_value(ctx: &TypeCtx, block: &HirBlock) -> bool {
     let mut last_non_drop_line_ty_is_value = false;
     for line in &block.lines {
+        // 非復帰の式には後続の返却経路がない。文の末尾で値を破棄しても同じである。
+        if ctx.resolve_id(line.expr.ty) == ctx.never() {
+            return true;
+        }
         if line.drop_result {
             continue;
         }
@@ -276,7 +298,7 @@ fn check_indirect_sig_expr(
                 args,
                 ..
             } => {
-                if let Some(sig) = wasm_shared::wasm_sig_ids(ctx, *result, params) {
+                if let Some(sig) = wasm_shared::wasm_indirect_sig(ctx, *result, params) {
                     if !wasm_sig_set.contains(&sig) {
                         out.push(wasm_error(
                             WasmDiagnosticCode::IndirectSignatureMissing,

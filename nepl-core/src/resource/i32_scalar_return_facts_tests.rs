@@ -11,6 +11,87 @@ use super::super::model::{I32ValueCondition, Place, ResourceI32RelationOp, Resou
 use super::super::owner_summary_i32_condition_leaf::I32LeafProjectionCache;
 use super::*;
 
+/// 同じ型の射影を再利用しても、値・別名・出力先の接頭辞は各呼び出しに固有である。
+#[test]
+fn slot_return_leaf_cache_does_not_reuse_values_across_paths() {
+    let mut types = TypeCtx::new();
+    let int = types.i32();
+    let pair = types.tuple(vec![int, int]);
+    let mut cache = I32LeafProjectionCache::default();
+    for (name, value) in [("first", Some(7)), ("first", None), ("second", Some(11))] {
+        let output = Place::local(String::from(name), pair);
+        let leaves = cache.leaf_places_for_conditions(&types, &output);
+        let mut aliases = RawCellAddressAliases::default();
+        if let Some(value) = value {
+            aliases.set_i32_value(&leaves[0].place, value);
+            aliases.set_i32_value(&leaves[1].place, value);
+        }
+        let prefix = [PlaceProjection::EnumPayload { variant: String::from(name) }];
+        let facts = collect_i32_scalar_return_facts_for_value_suffix_cached(
+            &[], &types, &aliases, &output, &prefix, &mut cache, None,
+        );
+        let expected = collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filter(
+            &[],
+            &types,
+            &aliases,
+            &output,
+            &prefix,
+            &mut I32LeafProjectionCache::default(),
+            |_| true,
+        );
+        assert_eq!(facts, expected);
+        if let Some(value) = value {
+            assert_eq!(facts.constants.len(), 2);
+            for fact in &facts.constants {
+                assert_eq!(fact.value, value);
+                assert!(fact.return_projection.starts_with(&prefix));
+            }
+        } else {
+            assert!(facts.is_empty());
+        }
+    }
+}
+
+/// 相手側の射影数や由来の向きによらず、別名の直積から求めた候補と一致する。
+#[test]
+fn i32_return_candidates_preserve_alias_order_and_both_origin_directions() {
+    let mut types = TypeCtx::new();
+    let int = types.i32();
+    let tuple = types.tuple(vec![int; 5]);
+    let result = Place::local(String::from("result"), tuple);
+    let unrelated = Place::local(String::from("other"), int);
+    let param = ResourceLocal {
+        name: String::from("input"),
+        ty: tuple,
+        mutable: false,
+        place: Place::local(String::from("input"), tuple),
+    };
+    let mut cache = I32LeafProjectionCache::default();
+    let returned = cache.leaf_places_for_conditions(&types, &result);
+    let arguments = cache.leaf_places_for_conditions(&types, &param.place);
+    let mut aliases = RawCellAddressAliases::default();
+    let source = &arguments[0].place;
+    aliases.copy_explicit_raw_address_alias(source, &arguments[1].place);
+    aliases.copy_explicit_raw_address_alias(source, &returned[1].place);
+    aliases.copy_explicit_raw_address_alias(source, &returned[0].place);
+    aliases.record_scalar_projection(&returned[2].place, &arguments[2].place);
+    aliases.record_scalar_projection(&arguments[3].place, &returned[3].place);
+    aliases.record_scalar_projection(&returned[4].place, &unrelated);
+
+    let pairs = aliases.projected_aliases_between(&result, &param.place);
+    assert_eq!(pairs.len(), 4);
+    let mut expected = Vec::new();
+    for pair in pairs {
+        push_unique_i32_scalar_projection(&mut expected, pair.left_projection);
+    }
+    expected.push(returned[2].suffix.clone());
+    expected.push(returned[3].suffix.clone());
+    let candidates = I32ScalarReturnCandidates::new(&[param], &aliases, &result);
+    assert_eq!(candidates.parameters, expected);
+    assert!(!candidates.parameters.contains(&returned[4].suffix));
+    assert!(I32ScalarReturnCandidates::new(&[], &aliases, &result).parameters.is_empty());
+}
+
 /// 同じ経路が離れた位置に現れる場合も、従来の線形検索と同じ順に残す。
 /// 根と型が異なる葉でも、経路が一致すれば出力する射影は一つである。
 #[test]
@@ -195,11 +276,13 @@ fn i32_return_facts_preserve_large_relation_groups() {
     let mut condition_context = I32ConditionQueryContext::default();
     let leaf_indices: Vec<usize> = (0..leaves.len()).collect();
     let relation_index = I32ScalarReturnRelationIndex::new(&source_aliases);
+    let candidates = I32ScalarReturnCandidates::new(&[], &source_aliases, &returned_value);
     let profiles = i32_scalar_return_relation_leaf_profiles(
         &source_aliases,
         &leaves,
         &leaf_indices,
         &relation_index,
+        &candidates.condition_places,
         &mut condition_context,
     );
     assert_eq!(
@@ -1065,6 +1148,18 @@ fn i32_return_facts_projection_filter_preserves_parameter_conditions() {
         |projection| projection == leaves[0].suffix.as_slice(),
     );
 
+    let hidden = collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filter(
+        &[param],
+        &types,
+        &source_aliases,
+        &returned_value,
+        &[],
+        &mut leaf_cache,
+        |_| false,
+    );
+    assert!(hidden.constants.is_empty());
+    assert!(hidden.relations.is_empty());
+    assert_eq!(hidden.parameter_conditions, facts.parameter_conditions);
     assert!(
         !facts.constants.iter().any(|constant| {
             constant.return_projection == leaves[1].suffix && constant.value == 20
@@ -1182,6 +1277,139 @@ fn i32_return_facts_projection_filter_keeps_possible_offset_relation() {
         }),
         "到達不能な Err payload leaf を含む relation は収集しない"
     );
+}
+
+#[test]
+fn variant_specific_return_conditions_cannot_constrain_the_input_or_another_variant() {
+    let mut types = TypeCtx::new();
+    let scalar_ty = types.i32();
+    let result_ty = result_i32_i32_type(&mut types, scalar_ty);
+    let arg = Place::local("x".into(), scalar_ty);
+    let result = Place::temporary(crate::resource::model::ResourceId(0), result_ty);
+    let ok = PlaceProjection::EnumPayload { variant: "Ok".into() };
+    let err = PlaceProjection::EnumPayload { variant: "Err".into() };
+    let projection = |tag: &PlaceProjection| result.clone().with_projection(tag.clone(), scalar_ty);
+    let alias = |tag: &PlaceProjection| I32ScalarReturnAlias {
+        return_projection: vec![tag.clone()],
+        parameter_index: 0,
+        parameter_projection: Vec::new(),
+        scalar_ty,
+    };
+    // 入力が 0 なら Ok x、それ以外は Err x を返す。どちらも x を格納するが、
+    // 呼び出しただけでは x の値を一つに決定できない。
+    let facts = I32ScalarReturnFacts {
+        aliases: vec![alias(&ok), alias(&err)],
+        constants: vec![I32ScalarReturnConstant {
+            return_projection: vec![ok.clone()],
+            scalar_ty,
+            value: 0,
+        }],
+        return_conditions: vec![I32ScalarReturnCondition {
+            return_projection: vec![err.clone()],
+            scalar_ty,
+            condition: I32ValueCondition::NeZero,
+        }],
+        ..Default::default()
+    };
+    let mut aliases = RawCellAddressAliases::default();
+    assert!(apply_i32_scalar_return_facts(
+        &mut aliases, &result, core::slice::from_ref(&arg), &facts, &types,
+    ));
+    assert_eq!(aliases.i32_value(&arg), None);
+    assert_eq!(aliases.i32_value(&projection(&ok)), Some(0));
+    assert_eq!(aliases.i32_value(&projection(&err)), None);
+    assert!(aliases.i32_condition_is_known_true(&projection(&err), I32ValueCondition::NeZero));
+    assert!(!aliases.i32_condition_is_known_true(&arg, I32ValueCondition::NeZero));
+
+    for (tag, expected) in [("Ok", Some(0)), ("Err", None)] {
+        let mut path = RawCellAddressAliases::default();
+        assert!(apply_i32_scalar_return_facts_on_path(
+            &mut path, &result, core::slice::from_ref(&arg), &facts, &types, Some(tag),
+        ));
+        assert_eq!(path.i32_value(&arg), expected);
+        assert_eq!(path.i32_condition_is_known_true(&arg, I32ValueCondition::NeZero), tag == "Err");
+    }
+}
+
+#[test]
+fn a_selected_variant_retains_the_known_length_offset_only_in_its_own_scope() {
+    let mut types = TypeCtx::new();
+    let scalar_ty = types.i32();
+    let result_ty = result_i32_i32_type(&mut types, scalar_ty);
+    let arg = Place::local("before".into(), scalar_ty);
+    let result = Place::local("out".into(), result_ty);
+    let ok = PlaceProjection::EnumPayload { variant: "Ok".into() };
+    let after = result.clone().with_projection(ok.clone(), scalar_ty);
+    let facts = I32ScalarReturnFacts {
+        offsets: vec![I32ScalarReturnOffset {
+            return_projection: vec![ok.clone()],
+            parameter_index: 0,
+            parameter_projection: Vec::new(),
+            scalar_ty,
+            offset: 1,
+        }],
+        return_conditions: vec![I32ScalarReturnCondition {
+            return_projection: vec![ok.clone()],
+            scalar_ty,
+            condition: I32ValueCondition::NonNegative,
+        }],
+        ..Default::default()
+    };
+    for (selected, expected) in [(None, false), (Some("Ok"), true), (Some("Err"), false)] {
+        let mut path = RawCellAddressAliases::default();
+        apply_i32_scalar_return_facts_on_path(
+            &mut path, &result, core::slice::from_ref(&arg), &facts, &types, selected,
+        );
+        assert_eq!(path.i32_offsets.has_offset_for_aliases(core::slice::from_ref(&after)), expected);
+        assert_eq!(
+            path.i32_condition_is_known_true(&after, I32ValueCondition::NonNegative),
+            selected != Some("Err"),
+        );
+    }
+    let inner = PlaceProjection::EnumPayload { variant: "Some".into() };
+    assert_eq!(variant::active(&[ok, inner], Some("Ok")), Some(false));
+}
+
+#[test]
+fn scalar_equalities_require_the_same_enum_value_and_tag() {
+    let mut types = TypeCtx::new();
+    let i32_ty = types.i32();
+    let result_ty = result_i32_i32_type(&mut types, i32_ty);
+    let tuple = types.tuple(vec![result_ty, result_ty, i32_ty]);
+    let result = Place::local(String::from("out"), tuple);
+    let base = Place::local(String::from("base"), i32_ty);
+    let mut cache = I32LeafProjectionCache::default();
+    let leaves = cache.leaf_places_for_conditions(&types, &result);
+    assert_eq!(leaves.len(), 5);
+    let mut aliases = RawCellAddressAliases::default();
+    for leaf in &leaves {
+        aliases.add_i32_offset(&base, &leaf.place, 1);
+    }
+    // 同じ式から長さを作る経路があっても、別の経路で成功時だけ長さが変わり得る。
+    // 同じタグを持つ別の列挙値や、常に存在する外側の値も区別する。
+    let facts = collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filter(
+        &[], &types, &aliases, &result, &[], &mut cache, |_| true,
+    );
+    assert!(facts.relations.is_empty(), "{:?}", facts.relations);
+
+    let relation = I32ScalarReturnRelation {
+        left_return_projection: leaves[0].suffix.clone(),
+        op: ResourceI32RelationOp::Eq,
+        right_return_projection: leaves[1].suffix.clone(),
+        scalar_ty: i32_ty,
+    };
+    let merged = super::super::initialized_scalar_flow_return_facts::merge_i32_scalar_return_relation_paths(
+        vec![vec![relation.clone()], vec![]],
+        &[vec![leaves[0].suffix.clone(), leaves[1].suffix.clone()], vec![leaves[0].suffix.clone()]],
+    );
+    assert!(merged.is_empty());
+    let cached = I32ScalarReturnFacts {
+        relations: vec![relation],
+        ..Default::default()
+    };
+    assert!(!apply_i32_scalar_return_facts(
+        &mut RawCellAddressAliases::default(), &result, &[], &cached, &types,
+    ));
 }
 
 fn result_i32_i32_type(types: &mut TypeCtx, i32_ty: crate::types::TypeId) -> crate::types::TypeId {

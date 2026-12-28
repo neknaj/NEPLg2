@@ -55,14 +55,14 @@
 //:     let checks4 checks_push checks3 check summary.registry_is_current
 //:     let checks5 checks_push checks4 check summary.memo_key_materialized
 //:     let checks6 checks_push checks5 check summary.memo_value_materialized
-//:     let checks7 checks_push checks6 check selfhost_memo_trait_source_materialize_error_kind_eq (unwrap_err summary.kind_mismatch_rejected) SelfhostMemoTraitSourceMaterializeErrorKind::KindMismatch
-//:     let checks8 checks_push checks7 check selfhost_memo_trait_source_materialize_error_kind_eq (unwrap_err summary.signature_missing_rejected) SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
-//:     let checks9 checks_push checks8 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_missing_key_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeyDefinitionMissing
-//:     let checks10 checks_push checks9 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_missing_value_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueDefinitionMissing
-//:     let checks11 checks_push checks10 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_duplicate_key_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeyDefinitionDuplicate
-//:     let checks12 checks_push checks11 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_duplicate_value_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueDefinitionDuplicate
-//:     let checks13 checks_push checks12 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_key_source_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeySourceRejected SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
-//:     let checks14 checks_push checks13 check selfhost_memo_trait_trusted_source_registry_error_kind_eq (unwrap_err summary.table_value_source_rejected) SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueSourceRejected SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
+//:     let checks7 checks_push checks6 check selfhost_memo_trait_source_materialize_error_kind_eq unwrap_err summary.kind_mismatch_rejected SelfhostMemoTraitSourceMaterializeErrorKind::KindMismatch
+//:     let checks8 checks_push checks7 check selfhost_memo_trait_source_materialize_error_kind_eq unwrap_err summary.signature_missing_rejected SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
+//:     let checks9 checks_push checks8 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_missing_key_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeyDefinitionMissing
+//:     let checks10 checks_push checks9 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_missing_value_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueDefinitionMissing
+//:     let checks11 checks_push checks10 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_duplicate_key_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeyDefinitionDuplicate
+//:     let checks12 checks_push checks11 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_duplicate_value_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueDefinitionDuplicate
+//:     let checks13 checks_push checks12 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_key_source_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoKeySourceRejected SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
+//:     let checks14 checks_push checks13 check selfhost_memo_trait_trusted_source_registry_error_kind_eq unwrap_err summary.table_value_source_rejected SelfhostMemoTraitTrustedSourceRegistryErrorKind::MemoValueSourceRejected SelfhostMemoTraitSourceMaterializeErrorKind::SignatureMissing
 //:     let shown checks_print_report checks14
 //:     checks_exit_code shown
 //: ```
@@ -111,8 +111,8 @@ pub struct SelfhostMemoTraitDefinitionSourceRecord:
 //: - 欠落と重複を source identity materialization の前に typed error として分類し、proof store policy に不完全な source set が入らないようにします。
 //:
 //: [契約/けいやく]:
-//: - `memo_key` は `SelfhostMemoTraitSourceKind::MemoKeyTrait` record が 1 件だけ見つかった場合に `some(record)` です。
-//: - `memo_value` は `SelfhostMemoTraitSourceKind::MemoValueTrait` record が 1 件だけ見つかった場合に `some(record)` です。
+//: - `memo_key` は `SelfhostMemoTraitSourceKind::MemoKeyTrait` record が 1 件だけ見つかった場合に `some record` です。
+//: - `memo_value` は `SelfhostMemoTraitSourceKind::MemoValueTrait` record が 1 件だけ見つかった場合に `some record` です。
 //: - duplicate flag が true の場合、対応する source kind は複数 record を持つため registry へ進めません。
 //:
 //: [現状/げんじょう]:
@@ -309,7 +309,7 @@ fn selfhost_memo_trait_definition_source_table_with_key %fn SelfhostMemoTraitDef
         Option::Some _existing:
             SelfhostMemoTraitDefinitionSourceTable table.memo_key table.memo_value true table.duplicate_memo_value
         Option::None:
-            SelfhostMemoTraitDefinitionSourceTable (some record) table.memo_value table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitDefinitionSourceTable some record table.memo_value table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_definition_source_table_with_value: MemoValue record を table に[入/い]れる
 fn selfhost_memo_trait_definition_source_table_with_value %fn SelfhostMemoTraitDefinitionSourceTable fn SelfhostMemoTraitDefinitionSourceRecord SelfhostMemoTraitDefinitionSourceTable \table\record:
@@ -317,7 +317,7 @@ fn selfhost_memo_trait_definition_source_table_with_value %fn SelfhostMemoTraitD
         Option::Some _existing:
             SelfhostMemoTraitDefinitionSourceTable table.memo_key table.memo_value table.duplicate_memo_key true
         Option::None:
-            SelfhostMemoTraitDefinitionSourceTable table.memo_key (some record) table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitDefinitionSourceTable table.memo_key some record table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_definition_source_table_add_record: source record を kind に従って table へ[追加/ついか]する
 //:

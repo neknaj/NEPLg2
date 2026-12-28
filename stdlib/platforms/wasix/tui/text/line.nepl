@@ -61,7 +61,7 @@ pub fn line_clip_to_cols %impure fn str impure fn i32 str \s\cols:
             let mut done %bool false;
             while and lt i n not done:
                 do:
-                    let b %i32 str_byte_at s i;
+                    let b %i32 byte_at_or s i -1;
                     let kind %TuiTextByteKind tui_text_byte_kind b;
                     let ch_len %i32 tui_text_byte_len kind;
                     let ch_w %i32 tui_text_byte_width kind;

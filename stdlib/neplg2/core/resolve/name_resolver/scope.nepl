@@ -24,13 +24,13 @@
 //:                     let parent selfhost_name_scope_add_result_into_scope added
 //:                     match selfhost_name_scope_fork &parent:
 //:                         Result::Err _e:
-//:                             selfhost_name_scope_free parent
+//:                             free parent
 //:                             1
 //:                         Result::Ok child0:
 //:                             let local selfhost_name_binding_pending "value" SelfhostDefKind::Local source_span_empty_unchecked 0 0
 //:                             match selfhost_name_scope_add_binding child0 local:
 //:                                 Result::Err _e:
-//:                                     selfhost_name_scope_free parent
+//:                                     free parent
 //:                                     1
 //:                                 Result::Ok local_added:
 //:                                     let local_id selfhost_name_scope_add_result_def_id &local_added
@@ -45,8 +45,8 @@
 //:                                         Option::None: true
 //:                                         Option::Some _binding: false
 //:                                     let length_ok %bool and eq selfhost_name_scope_len &parent 1 eq selfhost_name_scope_len &child 2
-//:                                     selfhost_name_scope_free child
-//:                                     selfhost_name_scope_free parent
+//:                                     free child
+//:                                     free parent
 //:                                     if and and and length_ok inherited_ok local_ok parent_ok 0 1
 //: ```
 #import "alloc/collections/vec" as v
@@ -83,8 +83,8 @@ pub fn selfhost_name_scope_new %impure fn void Result SelfhostNameScope StdError
         Result::Err e:
             Result::Err e
 
-//: selfhost_name_scope_free: scope の binding table を[解放/かいほう]する
-pub fn selfhost_name_scope_free %impure fn SelfhostNameScope unit \scope:
+//: `SelfhostNameScope` の所有権を受け取り、名前と定義の対応を保持する表を[解放/かいほう]する。
+pub fn free %impure fn SelfhostNameScope unit \scope:
     v::free field::get scope "bindings"
 
 //: selfhost_name_scope_len: scope 内の binding 数を[返/かえ]す
@@ -125,7 +125,7 @@ pub fn selfhost_name_scope_add_binding %impure fn SelfhostNameScope impure fn Se
     let item %SelfhostNameBinding selfhost_name_binding_new binding.name some def_id binding.kind binding.span
     match v::push bindings item:
         Result::Ok next_bindings:
-            Result::Ok selfhost_name_scope_add_result_new (SelfhostNameScope next_bindings) def_id
+            Result::Ok selfhost_name_scope_add_result_new SelfhostNameScope next_bindings def_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
@@ -144,7 +144,7 @@ pub fn selfhost_name_scope_get %fn &SelfhostNameScope fn SelfhostDefId Option Se
 //: 親スコープの束縛を[宣言/せんげん]順に[複製/ふくせい]し、各 `DefId` と束縛の対応を維持する。
 //: 子スコープに[追加/ついか]した[名前/なまえ]は親に影響しない。時間と[追加/ついか][領域/りょういき]は束縛の数に比例する。
 pub fn selfhost_name_scope_fork %impure fn &SelfhostNameScope Result SelfhostNameScope StdErrorKind \scope:
-    match v::try_clone (field::get_ref scope "bindings"):
+    match v::try_clone field::get_ref scope "bindings":
         Result::Err e: Result::Err e
         Result::Ok bindings: Result::Ok SelfhostNameScope bindings
 
@@ -162,7 +162,7 @@ fn find_binding %fn &SelfhostNameScope fn str fn i32 fn i32 fn Option SelfhostDe
                     let eligible match kind:
                         Option::None: true
                         Option::Some expected: eq binding.kind expected
-                    if and eligible (string::range_eq source start end binding.name):
+                    if and eligible string::range_eq source start end binding.name:
                         then: set found some binding
                         else: unit
             set idx sub idx 1
@@ -170,7 +170,7 @@ fn find_binding %fn &SelfhostNameScope fn str fn i32 fn i32 fn Option SelfhostDe
 
 //: [指定/してい]した添字から[先頭/せんとう]に向かって[名前/なまえ]を[照合/しょうごう]し、最初に一致する束縛を[返/かえ]す。
 pub fn selfhost_name_scope_find_loop %fn &SelfhostNameScope fn str fn i32 Option SelfhostNameBinding \scope\name\idx:
-    find_binding scope name 0 (string::len name) none idx
+    find_binding scope name 0 string::len name none idx
 
 //: [名前/なまえ]を[文字列/もじれつ]で[指定/してい]し、最も新しい束縛を[取得/しゅとく]する。同名の変数が[関数/かんすう]の後に[宣言/せんげん]されていれば変数を[返/かえ]す。
 pub fn selfhost_name_scope_find %fn &SelfhostNameScope fn str Option SelfhostNameBinding \scope\name:
@@ -185,7 +185,7 @@ pub fn selfhost_name_scope_find %fn &SelfhostNameScope fn SelfhostSourceSpan fn 
 
 //: [指定/してい]した添字から[先頭/せんとう]に向かって[名前/なまえ]と[定義/ていぎ]の種類を[照合/しょうごう]し、最初に一致する束縛を[返/かえ]す。
 pub fn selfhost_name_scope_find_kind_loop %fn &SelfhostNameScope fn str fn SelfhostDefKind fn i32 Option SelfhostNameBinding \scope\name\kind\idx:
-    find_binding scope name 0 (string::len name) (some kind) idx
+    find_binding scope name 0 string::len name some kind idx
 
 //: [名前/なまえ]と[定義/ていぎ]の種類を[指定/してい]し、その両方に一致する最新の束縛を[取得/しゅとく]する。
 pub fn selfhost_name_scope_find_kind %fn &SelfhostNameScope fn str fn SelfhostDefKind Option SelfhostNameBinding \scope\name\kind:

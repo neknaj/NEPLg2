@@ -11,6 +11,12 @@ impl ResourceOwnerCheckEngine<'_> {
     ) {
         match kind {
             ResourceExprKind::LiteralI32(value) => raw_aliases.set_i32_value(output, value),
+            ResourceExprKind::LiteralStrBytes(bytes) => {
+                raw_aliases.clear(output);
+                super::initialized_str_layout::record_literal_length(
+                    self.types, raw_aliases, output, bytes,
+                );
+            }
             ResourceExprKind::LayoutSizeOf(ty) => raw_aliases.set_i32_type_size(output, ty),
             ResourceExprKind::LocalRead
             | ResourceExprKind::Call

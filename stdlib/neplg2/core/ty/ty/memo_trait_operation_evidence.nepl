@@ -257,8 +257,8 @@ pub fn selfhost_memo_trait_operation_evidence_record_for_type_operation_result %
 //: selfhost_memo_trait_operation_evidence_status_for_type_operation_result: TypeId / operation kind の status を[返/かえ]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(status)`: table 内に対応 evidence がありました。
-//: - `Err(RecordMissing)`: table に operation evidence がありません。caller は必要なら `Missing` status へ畳みます。
+//: - `Result::Ok status`: table 内に対応 evidence がありました。
+//: - `Result::Err SelfhostMemoTraitOperationEvidenceErrorKind::RecordMissing`: table に operation evidence がありません。caller は必要なら `Missing` status へ畳みます。
 pub fn selfhost_memo_trait_operation_evidence_status_for_type_operation_result %fn &SelfhostMemoTraitOperationEvidenceTable fn SelfhostTypeId fn SelfhostMemoTraitOperationEvidenceKind Result SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitOperationEvidenceErrorKind \table\type_id\operation:
     match selfhost_memo_trait_operation_evidence_record_for_type_operation_result table type_id operation:
         Result::Ok record:
@@ -269,7 +269,7 @@ pub fn selfhost_memo_trait_operation_evidence_status_for_type_operation_result %
 //: selfhost_memo_trait_operation_evidence_status_for_type_operation_or_missing_result: evidence 欠落だけを Missing status へ[畳/たた]む
 //:
 //: [契約/けいやく]:
-//: - `RecordMissing` だけを `Ok(Missing)` に変換します。
+//: - `RecordMissing` だけを `Result::Ok SelfhostMemoTraitAggregateProofStatus::Missing` に変換します。
 //: - `DuplicateRecord` と `RecordPushFailed` は table consistency の失敗なので、Missing に潰さず typed error として返します。
 pub fn selfhost_memo_trait_operation_evidence_status_for_type_operation_or_missing_result %fn &SelfhostMemoTraitOperationEvidenceTable fn SelfhostTypeId fn SelfhostMemoTraitOperationEvidenceKind Result SelfhostMemoTraitAggregateProofStatus SelfhostMemoTraitOperationEvidenceErrorKind \table\type_id\operation:
     match selfhost_memo_trait_operation_evidence_status_for_type_operation_result table type_id operation:

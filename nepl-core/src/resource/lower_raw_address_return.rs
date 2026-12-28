@@ -24,6 +24,7 @@ use super::lower_raw_address_return_util::{
     raw_address_offset_from_return_expr,
 };
 use super::lower_raw_address_source::{push_raw_address_op, RawAddressSource};
+use super::memory_definition::intrinsic_memory_helper;
 use super::model::{Place, ResourceOp};
 use super::scalar_primitive::I32ArithmeticPrimitive;
 
@@ -38,13 +39,12 @@ pub(super) fn push_transparent_raw_address_return_projection(
     env: &LoweringEnvironment,
     span: Span,
 ) {
-    let FuncRef::User(name, _, _) = callee else {
-        return;
-    };
-    if function_has_dedicated_raw_address_lowering(name) {
+    if env.memory.operation(callee, hir_args, output.ty, env.types)
+        .is_some_and(MemoryHelperPrimitive::has_dedicated_raw_address_lowering)
+    {
         return;
     }
-    let Some(function) = env.function(name) else {
+    let Some(function) = env.function(callee) else {
         return;
     };
     if function.params.len() != hir_args.len() || hir_args.len() != arg_places.len() {
@@ -83,11 +83,6 @@ pub(super) fn push_transparent_raw_address_return_projection(
         ops,
         span,
     );
-}
-
-fn function_has_dedicated_raw_address_lowering(name: &str) -> bool {
-    MemoryHelperPrimitive::from_symbol(name)
-        .is_some_and(MemoryHelperPrimitive::has_dedicated_raw_address_lowering)
 }
 
 fn function_return_expr(function: &HirFunction) -> Option<&HirExpr> {
@@ -141,7 +136,7 @@ fn raw_address_source_from_return_expr(
             depth,
         ),
         HirExprKind::Intrinsic { name, args, .. } => raw_address_source_from_return_named_call(
-            &FuncRef::Builtin(helper_base_name(name).into()),
+            &FuncRef::Builtin(name.clone()),
             args,
             expr.ty,
             RawAddressReturnCalleeEvidence::Intrinsic,
@@ -222,7 +217,13 @@ fn raw_address_source_from_return_named_call(
     depth: usize,
 ) -> Option<RawAddressSource> {
     let name = func_ref_base_name(callee)?;
-    match MemoryHelperPrimitive::from_symbol(name) {
+    let memory = match callee_evidence {
+        RawAddressReturnCalleeEvidence::OrdinaryCall => {
+            env.memory.operation(callee, args, return_ty, env.types)
+        }
+        RawAddressReturnCalleeEvidence::Intrinsic => intrinsic_memory_helper(name),
+    };
+    match memory {
         Some(MemoryHelperPrimitive::MemPtrAddr) if args.len() == 1 => {
             return raw_address_source_from_return_operand_expr(
                 &args[0], function, hir_args, arg_places, env,
@@ -270,8 +271,17 @@ fn raw_address_source_from_return_named_call(
         }
         _ => {}
     }
+    let arithmetic = match (callee_evidence, callee) {
+        (RawAddressReturnCalleeEvidence::Intrinsic, FuncRef::Builtin(intrinsic)) => {
+            I32ArithmeticPrimitive::from_codegen_intrinsic_name(intrinsic)
+        }
+        (RawAddressReturnCalleeEvidence::Intrinsic, _) => None,
+        (RawAddressReturnCalleeEvidence::OrdinaryCall, _) => {
+            env.scalars.arithmetic(callee, args, return_ty, env.types)
+        }
+    };
     if let Some(source) = raw_address_source_from_return_arithmetic_expr(
-        name, args, function, hir_args, arg_places, env,
+        arithmetic, args, function, hir_args, arg_places, env,
     ) {
         return Some(source);
     }
@@ -320,10 +330,7 @@ fn raw_address_source_from_transparent_user_call(
     if depth >= TRANSPARENT_RAW_ADDRESS_RETURN_DEPTH_LIMIT {
         return None;
     }
-    let FuncRef::User(name, _, _) = callee else {
-        return None;
-    };
-    let callee_function = env.function(name)?;
+    let callee_function = env.function(callee)?;
     if callee_function.params.len() != args.len() {
         return None;
     }
@@ -385,15 +392,27 @@ fn deref_projection_type(
 }
 
 fn raw_address_source_from_return_arithmetic_expr(
-    name: &str,
+    arithmetic: Option<I32ArithmeticPrimitive>,
     args: &[HirExpr],
     function: &HirFunction,
     hir_args: &[HirExpr],
     arg_places: &[Place],
     env: &LoweringEnvironment,
 ) -> Option<RawAddressSource> {
-    match I32ArithmeticPrimitive::from_symbol(name) {
+    match arithmetic {
         Some(I32ArithmeticPrimitive::Add) if args.len() == 2 => {
+            let left = i32_const_from_return_expr(&args[0], function, hir_args, env);
+            let constant_first = || {
+                let offset = RawAddressOffset::Known(i64::from(left?));
+                raw_address_source_from_return_operand_expr(
+                    &args[1], function, hir_args, arg_places, env,
+                )
+                .map(|source| source.with_added_offset(offset))
+            };
+            // 左辺が仮引数を含む定数式でも、右辺のアドレスを基点とする。
+            if left.is_some() && i32_const_from_return_expr(&args[1], function, hir_args, env).is_none() {
+                return constant_first();
+            }
             raw_address_source_from_return_operand_expr(
                 &args[0], function, hir_args, arg_places, env,
             )
@@ -402,13 +421,7 @@ fn raw_address_source_from_return_arithmetic_expr(
                     &args[1], function, hir_args, arg_places, env,
                 ))
             })
-            .or_else(|| {
-                let offset = i32_const_from_return_expr(&args[0], function, hir_args, env)?;
-                raw_address_source_from_return_operand_expr(
-                    &args[1], function, hir_args, arg_places, env,
-                )
-                .map(|source| source.with_added_offset(RawAddressOffset::Known(offset)))
-            })
+            .or_else(constant_first)
         }
         Some(I32ArithmeticPrimitive::Sub) if args.len() == 2 => {
             raw_address_source_from_return_operand_expr(
@@ -448,19 +461,7 @@ fn raw_address_source_from_region_token_raw_expr(
             })
         }
         HirExprKind::Call { callee, args }
-            if func_ref_base_name(callee).and_then(MemoryHelperPrimitive::from_base_name)
-                == Some(MemoryHelperPrimitive::RegionNew) =>
-        {
-            raw_address_source_from_return_operand_expr(
-                args.first()?,
-                function,
-                hir_args,
-                arg_places,
-                env,
-            )
-        }
-        HirExprKind::Intrinsic { name, args, .. }
-            if MemoryHelperPrimitive::from_symbol(name)
+            if env.memory.operation(callee, args, expr.ty, env.types)
                 == Some(MemoryHelperPrimitive::RegionNew) =>
         {
             raw_address_source_from_return_operand_expr(

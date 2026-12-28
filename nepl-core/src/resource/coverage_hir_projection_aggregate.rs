@@ -3,7 +3,7 @@ extern crate alloc;
 use alloc::string::String;
 
 use crate::hir::{HirExpr, HirExprKind};
-use crate::layout::aggregate_fields_with_offsets;
+use crate::layout::{aggregate_field_index, aggregate_fields_with_offsets};
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::type_pattern::field_type_matches_result;
@@ -51,27 +51,6 @@ pub(super) fn aggregate_field_matches_selector(
                 .copied()
         })
         .is_some_and(|field| field_type_matches_result(types, owner_ty, field.ty, field_ty))
-}
-
-fn aggregate_field_index(types: &TypeCtx, owner_ty: TypeId, field_name: &str) -> Option<usize> {
-    let resolved = types.resolve_named_type_id(types.resolve_id(owner_ty));
-    match types.get_ref(resolved) {
-        TypeKind::Struct { field_names, .. } => {
-            field_names.iter().position(|name| name == field_name)
-        }
-        TypeKind::Tuple { .. } => field_name.parse::<usize>().ok(),
-        TypeKind::Apply { base, .. } => {
-            let base = types.resolve_named_type_id(*base);
-            match types.get_ref(base) {
-                TypeKind::Struct { field_names, .. } => {
-                    field_names.iter().position(|name| name == field_name)
-                }
-                TypeKind::Tuple { .. } => field_name.parse::<usize>().ok(),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
 }
 
 fn is_aggregate_projection_owner(types: &TypeCtx, ty: TypeId) -> bool {

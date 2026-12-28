@@ -219,13 +219,13 @@ pub fn gui_bare_display_driver_byte_echo_channel_for_byte_offset %fn i32 Result 
 pub fn gui_bare_display_driver_byte_echo_channel_value %fn GuiBareDisplayDriverByteChannel fn Rgba8888 i32 \channel\color:
     match channel:
         GuiBareDisplayDriverByteChannel::Red:
-            cast rgba8888_r &color
+            cast r &color
         GuiBareDisplayDriverByteChannel::Green:
-            cast rgba8888_g &color
+            cast g &color
         GuiBareDisplayDriverByteChannel::Blue:
-            cast rgba8888_b &color
+            cast b &color
         GuiBareDisplayDriverByteChannel::Alpha:
-            cast rgba8888_a &color
+            cast a &color
 
 fn gui_bare_display_driver_byte_echo_expected_for_offset %fn i32 fn Rgba8888 Result GuiBareDisplayDriverByteEchoExpected GuiBareDisplayDriverByteEchoErrorKind \offset\color:
     match gui_bare_display_driver_byte_echo_channel_for_byte_offset offset:

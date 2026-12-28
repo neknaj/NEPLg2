@@ -12,18 +12,34 @@
 |---|---|---|
 | 整数の桁の検査 | `core/str/number` と `core/str/integer/parse` | `IntegerParseError` が不正な桁の位置と桁あふれを区別する |
 | 浮動小数点数の解析 | `core/str/number` と `core/str/float/parse` | 目的の `f32` または `f64` へ直接丸める |
-| `deserialize` | `core/traits/deserialize` と `core/result` | 復元できない場合は `StdErrorKind::ParseError` を返す |
+| `deserialize` | `core/traits/deserialize` と `core/result` | `str`、`bool`、`u8`、`i32`、`i64`、`u128`、`i128`、`f32`、`f64` を復元する。失敗時には `StdErrorKind::ParseError` を返す |
 | 文字列と真偽値の `stringify`、`serialize` | `core/traits/stringify`、`core/traits/serialize` | 入力の文字列または真偽値に対応する定数を返す |
 | 真偽値と独自型の `debug_string` | `core/traits/debug` | 独自型は `Debug` を実装する |
 | 数値の書式化、診断用の引用符付き文字列 | `alloc/traits/stringify`、`alloc/traits/serialize`、`alloc/traits/debug` | 対応する `core` の定義を再公開し、出力領域を必要とする実装を追加する |
 
-数値を文字列に変換する場合は、必要な trait の import 先を `core/traits/` から `alloc/traits/` に変更する。浮動小数点数の標準書式は小数部を最大 6 桁で打ち切るため、`deserialize (serialize value)` で元の値を常に復元できるとは限らない。
+数値を文字列に変換する場合は、必要な trait の import 先を `core/traits/` から `alloc/traits/` に変更する。浮動小数点数の標準書式は小数部を最大 6 桁で打ち切るため、`deserialize serialize value` で元の値を常に復元できるとは限らない。
 
 ### 整数の区間と型
 
-`parse digits` は十進数を、`parse radix digits` は指定した基数の整数を解析する。どちらの形式も `u8`、`i32`、`i64`、`u128`、`i128` の戻り値に対応する。戻り値の型だけで候補を区別するため、呼び出し結果を使わない場合やエラーだけを検査する場合は、`let result %Result i64 IntegerParseError parse digits` のように整数型を指定する。
+[整数の解析](../../stdlib/core/str/integer/parse.nepl)では `parse text` が十進数を、`parse radix text` が基数 2、8、10、16 の整数を扱う。整数型は式の期待型から決まる。標準の `ParseInteger` 実装は `u8`、`i32`、`i64`、`u128`、`i128` に対応する。
 
-符号なし整数に負号を指定すると、絶対値が 0 の場合も `IntegerParseError::NegativeUnsigned` を返す。負号だけで本体が空なら `SignWithoutDigits` を返す。符号付き整数は負の最小値を含めて受理する。不正な桁の区間は `NumberText` の元の文字列に対する UTF-8 バイト位置を保持する。[各型の境界例](../../nodesrc/test_core_integer_parse.cts)では多バイト文字の位置と 4 基数の上限・下限を検査する。従来の `to_i32`、`to_i64`、`to_u128`、`to_i128` と基数・区間の指定版は公開関数の境界でエラーを `Result::Err 1` に変換する。
+| 入力 | 式 | 失敗時の値 |
+|---|---|---|
+| 文字列全体 | `%Result i64 IntegerParseError parse text` | 原因を示す `IntegerParseError` |
+| 負号を含む区間 | `%Result i64 IntegerParseError parse number_text text start end` | 原因を示す `IntegerParseError` |
+| 符号と本体を別々に指定した十六進数 | `%Result i64 IntegerParseError parse 16 NumberText text start end negative` | 原因を示す `IntegerParseError` |
+
+`text` が `"2147483648"` のとき、`is_err %Result i32 IntegerParseError parse text` と `is_ok %Result i64 IntegerParseError parse text` はともに真である。[関数値と利用側の型の例](../../tests/stdlib/string_number.n.md)では、`parse` に要求する関数型や、パイプ全体の期待型からも実装を選択する。
+
+[`number_text`](../../stdlib/core/str/number.nepl) は UTF-8 バイト位置 `start` 以上 `end` 未満の区間から先頭の負号を分離する。正号や基数の接頭辞は本体に残る。`parse` は文字境界の誤りを `InvalidRange`、空区間を `EmptyInput`、符号 1 文字だけの区間を `SignWithoutDigits` として区別する。不正な桁の位置は元の文字列を基準にする。たとえば符号付き整数として `"--"` や `"-+"` を読むと、2 文字目のバイト区間を含む `InvalidDigit` が返る。
+
+符号なし整数の解析では `-0` も `NegativeUnsigned` となる。`deserialize` による `u8` の復元は符号付き十進数を読み、値が 0 から 255 の範囲なら `-0` も受理する。文字列全体の解析でも区間の解析でも、失敗原因と不正な桁の位置を保持する。[境界値の検査](../../nodesrc/test_core_integer_parse.cts)では 5 型と 4 基数の上限・下限、文字列全体と同じ区間を渡した場合の結果の一致、多バイト文字の位置を検証する。
+
+### 浮動小数点数と真偽値の解析
+
+[浮動小数点数の解析](../../stdlib/core/str/float/parse.nepl)では `%Result f32 FloatParseError parse "1.25"` のように結果型を指定する。`str` と `NumberText` は同じ規則に従う。`f32` と `f64` はそれぞれの精度に直接丸める。`1e+` のように指数の数字を欠く場合は `MissingExponentDigits` を返す。仮数と指数の不正な文字には元の UTF-8 バイト区間を記録する。`nan` と `inf` の記号は `UnsupportedSymbol` とし、有限の十進数を対象の精度に丸めた結果が無限大になる場合と区別する。
+
+[真偽値の解析](../../stdlib/core/str/integer/common/bool.nepl)は `"true"` と `"false"` を受理する。`%Result bool BoolParseError parse text` で空の入力は `EmptyInput`、それ以外の誤った表記は `InvalidLiteral` となる。`deserialize` は各型の解析結果を標準のエラー型に変換する。解析の失敗理由が必要な場合は `parse` を使う。
 
 ### 数値と真偽値の書式化
 
@@ -68,6 +84,24 @@
 
 UTF-8 として不正なバイト列は `InvalidUtf8`、範囲外の添字は `IndexOutOfBounds` である。[文字列の回帰テスト](../../nepl-core/tests/string.rs)は元のバッファを解放してから返り値を読む。[確保と解放の検査](../../nodesrc/test_bytebuf_range.cts)は変換に使う領域の確保に失敗した場合も扱う。
 
+## StringBuilder への追記
+
+[`sb_append` と `sb_append_result`](../../stdlib/alloc/string/builder/append.nepl) は第 2 引数の型で文字列と整数を区別する。`str` は UTF-8 のバイト列をそのまま複製し、`i32` は符号を含む十進表記を直接書き込む。整数 65 を 1 バイトとして書き込む場合は `sb_append_byte` を使う。
+
+```neplg2
+#import "alloc/string/builder" as *
+
+fn example %fn void str \void:
+    string_builder_empty
+    |> sb_append "n="
+    |> sb_append 65
+    |> sb_append ":"
+    |> sb_append_byte 65
+    |> sb_build
+```
+
+結果は `"n=65:A"` となる。どちらの追記関数も入力の所有権を受け取り、失敗した場合は領域を解放する。`sb_append` は空のビルダーを返すため、既存の内容も失われる。失敗を検出するには `sb_append_result` の `Result::Err` で説明文を受け取る。`try_append` はエラーの種類を `StdErrorKind` で返し、`char` も受け取る。[再確保に失敗する場合の検査](../../nodesrc/test_string_builder_append.cts)では、元の領域の解放回数と各関数の戻り値を照合する。
+
 ## JSON と HTML は置換規則を分け、UTF-8 の走査を共有する
 
 [append_escaped](../../stdlib/alloc/string/escape.nepl) は、置換する ASCII 文字の前後で入力を分割する。ASCII 文字の境界は UTF-8 の文字境界に一致するため、未変換の区間をまとめて追記できる。1 バイトずつ部分文字列を作ると、たとえば 3 バイトの「┌」はすべての切り出しが文字の途中にかかり、テスト報告から消えていた。[罫線の検査](../../tests/stdlib/features_tui.n.md) は期待値と実際の値の両方に罫線を含める。
@@ -87,17 +121,19 @@ UTF-8 として不正なバイト列は `InvalidUtf8`、範囲外の添字は `I
 fn example %fn void str \void:
     let items:
         json_array_new |> unwrap_ok
-        |> push (json_number 7) |> unwrap_ok
-        |> push (json_bool true) |> unwrap_ok
+        |> push json 7 |> unwrap_ok
+        |> push json true |> unwrap_ok
         |> finish |> unwrap_ok
     let record:
         json_object_new |> unwrap_ok
-        |> push (json_member "値" (json_array items)) |> unwrap_ok
+        |> push json_member "値" json items |> unwrap_ok
         |> finish |> unwrap_ok
     serialize record
 ```
 
-返り値は `{"値":[7,true]}` になる。旧 `json_array_push` は `push`、旧 `json_object_push` は `push` と `json_member` に置き換える。確定後の `JsonArray` と `JsonObject` は括弧を含む永続文字列を持つ。`serialize` で O(1) で取得でき、入れ子にするときは `json_array` や `json_object` で `JsonValue` に包む。旧 `json_serialize` に相当する `serialize` は `JsonValue` を受け取るときに `Result str StdErrorKind` を返す。数値と文字列の変換では確保が必要になる。
+返り値は `{"値":[7,true]}` になる。旧 `json_array_push` は `push`、旧 `json_object_push` は `push` と `json_member` に置き換える。確定後の `JsonArray` と `JsonObject` は直列化した文字列を保持する。`serialize` はこの文字列を定数時間で返す。`JsonValue` を受け取る場合は、数値と文字列の変換でメモリ確保が必要になるため、戻り型は `Result str StdErrorKind` である。
+
+[`json`](../../stdlib/alloc/encoding/json/builders.nepl) は `bool`、`i32`、`str`、`JsonArray`、`JsonObject` の値を型に応じて `JsonValue` に格納する。[`extract`](../../stdlib/alloc/encoding/json/access.nepl) は戻り型に対応する値を取り出す。`%Option bool extract json false` は `Option::Some false`、`%Option bool extract json 0` は `Option::None` を返す。文字列と確定済みの配列、オブジェクトは元の値と文字列を共有する。
 
 この例は失敗時に `unwrap_ok` で停止する。失敗を処理するときは `match` で `Result::Err` を受け取る。`push` と `finish` が失敗した場合、ビルダーは内部のバッファを解放済みであり、呼び出し側は再使用や解放を行わない。`try_append_slice` は文字境界と範囲を区別して検査し、`try_append` は十進整数を一時文字列を作らずに書き込む。
 

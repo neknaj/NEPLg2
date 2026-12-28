@@ -38,6 +38,7 @@ struct ImportedTypes {
 pub(super) struct LabelEnv {
     bindings: Vec<LabelBinding>,
     imported_types: Rc<ImportedTypes>,
+    function_boundaries: Option<alloc::sync::Arc<super::function_boundaries::Boundaries>>,
 }
 
 impl LabelEnv {
@@ -49,6 +50,7 @@ impl LabelEnv {
     ) -> Self {
         Self {
             bindings: Vec::new(),
+            function_boundaries: None,
             imported_types: Rc::new(ImportedTypes {
                 names,
                 local_names,
@@ -57,6 +59,11 @@ impl LabelEnv {
                 diagnostics: RefCell::default(),
             }),
         }
+    }
+
+    pub(super) fn with_function_boundaries(mut self, plan: &super::function_boundaries::Plan) -> Self {
+        self.function_boundaries = plan.resolved.clone();
+        self
     }
 
     pub(super) fn local_type_key<'a>(&'a self, name: &'a String, span: Span) -> &'a String {
@@ -145,6 +152,10 @@ impl LabelEnv {
         self.imported_types.diagnostics.take().into_values().collect()
     }
 
+    pub(super) fn has_import_diagnostics(&self) -> bool {
+        !self.imported_types.diagnostics.borrow().is_empty()
+    }
+
     fn binding(&self, name: &str) -> Option<&LabelBinding> {
         self.bindings.iter().rev().find(|b| b.name == name)
     }
@@ -196,7 +207,7 @@ impl LabelEnv {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct StringTable {
     map: BTreeMap<String, u32>,
     items: Vec<String>,
@@ -311,7 +322,14 @@ pub(super) fn type_from_annotation(
             for ty in params {
                 p.push(type_from_annotation(ctx, labels, ty, label_used));
             }
-            let r = type_from_annotation(ctx, labels, result, label_used);
+            let mut r = type_from_annotation(ctx, labels, result, label_used);
+            if let Some(boundaries) = &labels.function_boundaries {
+                for i in (1..params.len()).rev() {
+                    if boundaries.before(&params[i]) {
+                        r = ctx.function(Vec::new(), p.split_off(i), r, *effect);
+                    }
+                }
+            }
             ctx.function(Vec::new(), p, r, *effect)
         }
         TypeExpr::Tuple(items) => {

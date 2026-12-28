@@ -50,9 +50,9 @@ function packed(records: Buffer[], count = records.length) {
     return seal(Buffer.concat([Buffer.of(78, 73, 82, 1), words(count, body.length), body]));
 }
 
-function packedParameters(arity: number, records: Buffer[]) {
+function packedParameters(arity: number, records: Buffer[], version = 2) {
     const body = Buffer.concat(records);
-    return seal(Buffer.concat([Buffer.of(78, 73, 82, 2), words(records.length, body.length, arity), body]));
+    return seal(Buffer.concat([Buffer.of(78, 73, 82, version), words(records.length, body.length, arity), body]));
 }
 
 const input = record(0);
@@ -67,6 +67,7 @@ const statuses = {
     tooLarge: 11, missingInstruction: 12, missingReturn: 13, earlyReturn: 14, invalidSpan: 15,
     invalidReference: 16, expectedI32: 17, expectedBool: 18, divisionByZero: 19, overflow: 20, runtimeStorage: 21,
     invalidArity: 22, invalidInput: 23, argumentCount: 24,
+    invalidBranch: 25, unexpectedMarker: 26, outOfScope: 27, verifierStorage: 28, moduleRequired: 29,
 } as const;
 
 // 検査専用の外部関数にはバイト、診断の各フィールド、評価結果を整数で渡す。
@@ -110,6 +111,7 @@ fn report %impure fn CacheError i32 \error:
             capture diagnostic.span.start
             capture diagnostic.span.end
             match diagnostic.kind:
+                IrErrorKind::ModuleRequired: ${statuses.moduleRequired}
                 IrErrorKind::MissingReturn: ${statuses.missingReturn}
                 IrErrorKind::EarlyReturn: ${statuses.earlyReturn}
                 IrErrorKind::InvalidSpan: ${statuses.invalidSpan}
@@ -128,17 +130,28 @@ fn report %impure fn CacheError i32 \error:
                 IrErrorKind::ExpectedBool id:
                     capture id.index
                     ${statuses.expectedBool}
+                IrErrorKind::InvalidBranch position:
+                    capture position
+                    ${statuses.invalidBranch}
+                IrErrorKind::UnexpectedMarker expected:
+                    capture expected
+                    ${statuses.unexpectedMarker}
+                IrErrorKind::OutOfScope scope:
+                    capture scope.value.index
+                    capture scope.last
+                    ${statuses.outOfScope}
+                IrErrorKind::Storage: ${statuses.verifierStorage}
 
 fn inspect %impure fn &IrFunction i32 \function:
     match encode function:
         Result::Err error: report error
         Result::Ok output:
             let mut i 0
-            while lt i (io_bytebuf_len &output):
+            while lt i len &output:
                 do:
-                    capture (unwrap io_bytebuf_byte_at &output i)
+                    capture unwrap byte_at &output i
                     set i add i 1
-            io_bytebuf_free output
+            free output
             match interpreter::evaluate function 42:
                 Result::Ok value:
                     capture value
@@ -162,11 +175,11 @@ fn main %impure fn i32 i32 \size:
     let mut i 0
     while lt i size:
         do:
-            set buffer unwrap_ok byte_builder_push_u8 buffer (read i)
+            set buffer unwrap_ok push buffer read i
             set i add i 1
-    let data unwrap_ok byte_builder_finish buffer
+    let data unwrap_ok finish buffer
     let result decode &data
-    io_bytebuf_free data
+    free data
     match result:
         Result::Err error: report error
         Result::Ok function:
@@ -241,6 +254,114 @@ test("第 2 版の引数の個数と添字を復元し、呼び出しの個数�
     check(packedParameters(4, [record(14), returned(0)]), "invalidTag", [0, 16, 14]);
 });
 
+// 条件、対応する Else と End の位置、合流する値を独立に符号化する。
+const branch = (condition: number, otherwise: number, merge: number) => record(14, [condition, otherwise, merge]);
+const alternative = (value: number, merge: number) => record(15, [value, merge]);
+const end = (value: number) => record(16, [value]);
+const flow = (records: Buffer[], arity = 1) => packedParameters(arity, records, 3);
+function changed(items: Buffer[], index: number, value: Buffer) {
+    const copy = items.slice();
+    copy[index] = value;
+    return copy;
+}
+const choice = [
+    input, constant(42), record(7, [0, 1]), branch(2, 5, 7), constant(7),
+    alternative(4, 7), constant(-9), end(6), returned(7),
+];
+
+test("第 3 版の条件分岐を復元し、再保存後の全バイト、選択結果と引数の個数を照合する", () => {
+    for (const [condition, expected] of [[42, 7], [0, -9]]) {
+        const records = changed(choice, 1, constant(condition));
+        const bytes = flow(records);
+        check(bytes, "ok", [...bytes, expected]);
+        for (const arity of [0, 2, 3, 4]) {
+            const first = arity === 0 ? constant(42) : record(arity + 9);
+            const data = flow(changed(records, 0, first), arity);
+            check(data, "argumentCount", [...data, 0, ...span, arity, 1]);
+        }
+    }
+    const bytes = flow(choice);
+    for (let n = 0; n < bytes.length; n++) {
+        const run = check(bytes.subarray(0, n), "truncated", [n]);
+        assert.equal(run.requests.length, Number(n > 0));
+    }
+    for (const tag of [14, 15, 16]) {
+        check(packed([record(tag)]), "invalidTag", [0, 12, tag]);
+        check(packedParameters(1, [record(tag)]), "invalidTag", [0, 16, tag]);
+    }
+    check(flow([record(17)]), "invalidTag", [0, 16, 17]);
+    const damaged = Buffer.from(bytes);
+    damaged[16 + 13 + 17 + 21 + 17] ^= 1;
+    assert.deepEqual(check(damaged, "checksumMismatch").requests, [bytes.length]);
+});
+
+test("検査値を更新してあっても終端の交差、無効な添字、別の側への参照を拒否する", () => {
+    for (const i of [-2147483648, -1, 3, 4, 6, 7, 8, 2147483647]) {
+        check(flow(changed(choice, 3, branch(2, i, 7))), "invalidBranch", [3, ...span, i]);
+    }
+    for (const i of [-1, 3, 5, 6, 8, 2147483647]) {
+        check(flow(changed(choice, 3, branch(2, 5, i))), "invalidBranch", [3, ...span, i]);
+    }
+    check(flow(changed(choice, 5, alternative(4, 6))), "invalidBranch", [3, ...span, 5]);
+    check(flow(changed(choice, 7, constant(20))), "invalidBranch", [3, ...span, 7]);
+    check(flow(changed(choice, 4, branch(2, 5, 7))), "invalidBranch", [4, ...span, 5]);
+    check(flow(changed(choice, 4, alternative(0, 7))), "unexpectedMarker", [4, ...span, 5]);
+    check(flow(changed(choice, 6, end(0))), "unexpectedMarker", [6, ...span, 7]);
+    for (const marker of [alternative(0, 1), end(0)]) {
+        check(flow([input, marker, returned(0)]), "unexpectedMarker", [1, ...span, -1]);
+    }
+    check(flow(changed(choice, 3, branch(1, 5, 7))), "expectedBool", [3, ...span, 1]);
+    check(flow(changed(choice, 5, alternative(2, 7))), "expectedI32", [5, ...span, 2]);
+    check(flow(changed(choice, 7, end(2))), "expectedI32", [7, ...span, 2]);
+    check(flow(changed(choice, 4, returned(0))), "earlyReturn", [4, ...span]);
+    for (const id of [-1, 3, 5, 8, 99]) {
+        check(flow(changed(choice, 8, returned(id))), "invalidReference", [8, ...span, id]);
+    }
+    check(flow(changed(choice, 6, record(2, [0, 4]))), "outOfScope", [6, ...span, 4, 5]);
+    check(flow(changed(choice, 7, end(4))), "outOfScope", [7, ...span, 4, 5]);
+    check(flow(changed(choice, 8, returned(4))), "outOfScope", [8, ...span, 4, 5]);
+    check(flow(changed(choice, 8, returned(6))), "outOfScope", [8, ...span, 6, 7]);
+    const nested = [
+        ...choice.slice(0, 3), branch(2, 8, 9), branch(2, 6, 7), constant(6),
+        alternative(5, 7), end(0), alternative(7, 9), end(1), returned(9),
+    ];
+    check(flow(changed(nested, 4, branch(2, 6, 9))), "invalidBranch", [4, ...span, 9]);
+    check(flow(changed(nested, 8, alternative(5, 9))), "outOfScope", [8, ...span, 5, 6]);
+    check(flow(changed(nested, 9, end(7))), "outOfScope", [9, ...span, 7, 8]);
+    const valid = flow(nested);
+    check(valid, "ok", [...valid, 6]);
+});
+
+test("分岐の検証用領域を一度だけ確保し、各段階での確保失敗後も未解放の領域を残さない", () => {
+    const data = flow(choice);
+    const normal = check(data, "ok", [...data, 7]);
+    assert.equal(normal.requests.length, 5);
+    assert.equal(normal.requests[2], 4 * choice.length);
+    check(data, "outOfMemory", [], 2);
+    check(data, "verifierStorage", [3, ...span], 3);
+    check(data, "outOfMemory", [], 4);
+    check(data, "runtimeStorage", [...data, 0, ...span], 5);
+
+    // 内側の End が返す値を外側の Else に渡す。偽の側には外側の値だけを使う。
+    const levels = 256;
+    const nested = choice.slice(0, 3);
+    for (let i = levels - 1; i >= 0; i--) {
+        const e = 3 + levels + 2 * i;
+        nested.push(branch(2, e, e + 1));
+    }
+    let value = 0;
+    for (let i = 0; i < levels; i++) {
+        const merge = nested.length + 1;
+        nested.push(alternative(value, merge), end(1));
+        value = merge;
+    }
+    nested.push(returned(value));
+    const deep = flow(nested);
+    const run = check(deep, "ok", [...deep, 42]);
+    assert.equal(run.requests.length, normal.requests.length);
+    assert.equal(run.requests[2], 4 * nested.length);
+});
+
 test("ヘッダと各命令の長さを配列の確保前に検査する", () => {
     for (let length = 0; length < identity.length; ++length) {
         const run = check(identity.subarray(0, length), "truncated", [length]);
@@ -269,7 +390,7 @@ test("未知の版とタグ、検査値の不一致を区別し、破損時に�
         bytes[index] ^= 0x80;
         check(bytes, "invalidMagic");
     }
-    for (const version of [0, 3, 255]) {
+    for (const version of [0, 4, 255]) {
         const bytes = Buffer.from(identity);
         bytes[3] = version;
         check(bytes, "unsupportedVersion", [version]);
@@ -341,7 +462,7 @@ fn roundtrip %impure fn &IrFunction i32 \source:
                 _: -5
         Result::Ok data:
             let result decode &data
-            io_bytebuf_free data
+            free data
             match result:
                 Result::Err _: -6
                 Result::Ok function:
@@ -354,8 +475,8 @@ fn roundtrip %impure fn &IrFunction i32 \source:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 0 0 1
     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+    let code unwrap_ok v::push code IrInstruction IrOp::Const literal at
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
     let function unwrap_ok ir::verify code
     let first roundtrip &function
     let second roundtrip &function

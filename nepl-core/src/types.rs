@@ -4,8 +4,9 @@ extern crate std;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write;
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use crate::ast::Effect;
@@ -162,6 +163,12 @@ pub enum TypeKind {
 enum NominalApplyKind {
     Enum,
     Struct,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeVarScope {
+    Definition,
+    CodegenSignature,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,6 +331,58 @@ impl TypeCtx {
         }
     }
 
+    /// Wasm の関数本体が参照する各 `TypeId` と型定義の対応を、格納順も含めて比較する。
+    /// Copy 判定と格納サイズは現在の型から再計算できる。巻き戻し用の履歴は現在の型に影響しない。
+    /// 全フィールドを列挙し、型情報の追加時に比較の要否を明示する。
+    #[deny(unused_variables)]
+    pub(crate) fn same_codegen_types(&self, previous: &Self) -> bool {
+        let Self {
+            arena,
+            rigid_parameters,
+            unit,
+            i32_ty,
+            u8_ty,
+            f32_ty,
+            bool_ty,
+            char_ty,
+            str_ty,
+            never_ty,
+            named,
+            nominal_identities,
+            copy_impl_targets,
+            copy_cache: _,
+            storage_size_cache: _,
+            clone_impl_targets,
+            copy_trait_enabled,
+            drop_impl_targets,
+            compiler_memory_types,
+            undo_log: _,
+            active_snapshots: _,
+        } = self;
+        arena == &previous.arena
+            && rigid_parameters == &previous.rigid_parameters
+            && unit == &previous.unit
+            && i32_ty == &previous.i32_ty
+            && u8_ty == &previous.u8_ty
+            && f32_ty == &previous.f32_ty
+            && bool_ty == &previous.bool_ty
+            && char_ty == &previous.char_ty
+            && str_ty == &previous.str_ty
+            && never_ty == &previous.never_ty
+            && named == &previous.named
+            && nominal_identities == &previous.nominal_identities
+            && copy_impl_targets == &previous.copy_impl_targets
+            && clone_impl_targets == &previous.clone_impl_targets
+            && copy_trait_enabled == &previous.copy_trait_enabled
+            && drop_impl_targets == &previous.drop_impl_targets
+            && compiler_memory_types == &previous.compiler_memory_types
+    }
+
+    /// 推論中の試行を閉じた位置だけを、次回の型検査の開始点にできる。
+    pub(crate) fn at_snapshot_boundary(&self) -> bool {
+        self.active_snapshots == 0 && self.undo_log.is_empty()
+    }
+
     pub fn checkpoint(&mut self) -> TypeCtxCheckpoint {
         let checkpoint = TypeCtxCheckpoint {
             arena_len: self.arena.len(),
@@ -364,8 +423,11 @@ impl TypeCtx {
             }
         }
         self.arena.truncate(checkpoint.arena_len);
-        self.nominal_identities
-            .retain(|id, _| id.0 < checkpoint.arena_len);
+        // 名義型の追加と上書きはともに履歴から復元し、再利用する ID に定義を残さない。
+        debug_assert!(self
+            .nominal_identities
+            .last_key_value()
+            .map_or(true, |(id, _)| id.0 < self.arena.len()));
         self.copy_impl_targets
             .truncate(checkpoint.copy_impl_targets_len);
         self.clone_impl_targets
@@ -408,16 +470,6 @@ impl TypeCtx {
         self.undo_log.push(TypeCtxUndo::Named {
             name: name.clone(),
             previous: self.named.get(name).copied(),
-        });
-    }
-
-    fn record_nominal_identity_update(&mut self, id: TypeId) {
-        if self.active_snapshots == 0 {
-            return;
-        }
-        self.undo_log.push(TypeCtxUndo::NominalIdentity {
-            id,
-            previous: self.nominal_identities.get(&id).cloned(),
         });
     }
 
@@ -506,8 +558,10 @@ impl TypeCtx {
         ty: TypeId,
     ) -> alloc::collections::BTreeMap<TypeId, Option<TypeId>> {
         let mut out = alloc::collections::BTreeMap::new();
-        let mut seen = BTreeSet::new();
-        self.collect_type_var_bindings(ty, &mut seen, &mut out);
+        self.any_type_var_binding(ty, TypeVarScope::Definition, |id, binding| {
+            out.insert(id, binding);
+            false
+        });
         out
     }
 
@@ -523,86 +577,92 @@ impl TypeCtx {
         }
     }
 
-    fn collect_type_var_bindings(
+    /// 単相化では定義本体のフィールドや variant の payload も検査する。
+    pub(crate) fn type_has_unbound_var(&self, ty: TypeId) -> bool {
+        self.any_type_var_binding(ty, TypeVarScope::Definition, |_, binding| binding.is_none())
+    }
+
+    /// コード生成時の署名では、型適用済みの構造体と列挙型は実型引数を調べる。
+    /// 列挙型の payload は定義側で検査済みであり、署名には型引数だけが現れる。
+    pub(crate) fn codegen_type_has_unbound_var(&self, ty: TypeId) -> bool {
+        self.any_type_var_binding(ty, TypeVarScope::CodegenSignature, |_, binding| {
+            binding.is_none()
+        })
+    }
+
+    /// 型グラフの各変数を一度だけ調べ、条件を満たした時点で走査を終了する。
+    /// 束縛済みの変数も保存できるよう、解決前の ID から参照先をたどる。
+    fn any_type_var_binding(
         &self,
-        ty: TypeId,
-        seen: &mut BTreeSet<TypeId>,
-        out: &mut alloc::collections::BTreeMap<TypeId, Option<TypeId>>,
-    ) {
-        if !seen.insert(ty) {
-            return;
-        }
-        match &self.arena[ty.0] {
-            TypeKind::Unit
-            | TypeKind::I32
-            | TypeKind::U8
-            | TypeKind::F32
-            | TypeKind::Bool
-            | TypeKind::Char
-            | TypeKind::Str
-            | TypeKind::Never
-            | TypeKind::Named(_) => {}
-            TypeKind::Var(tv) => {
-                out.insert(ty, tv.binding);
-                if let Some(binding) = tv.binding {
-                    self.collect_type_var_bindings(binding, seen, out);
+        root: TypeId,
+        scope: TypeVarScope,
+        mut visit: impl FnMut(TypeId, Option<TypeId>) -> bool,
+    ) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut pending = Vec::new();
+        let mut current = Some(root);
+        while let Some(id) = current.take().or_else(|| pending.pop()) {
+            match &self.arena[id.0] {
+                TypeKind::Unit
+                | TypeKind::I32
+                | TypeKind::U8
+                | TypeKind::F32
+                | TypeKind::Bool
+                | TypeKind::Char
+                | TypeKind::Str
+                | TypeKind::Never
+                | TypeKind::Named(_) => {}
+                _ if !seen.insert(id) => {}
+                TypeKind::Var(v) => {
+                    if visit(id, v.binding) {
+                        return true;
+                    }
+                    current = v.binding;
                 }
-            }
-            TypeKind::Enum {
-                type_params,
-                variants,
-                ..
-            } => {
-                for tp in type_params {
-                    self.collect_type_var_bindings(*tp, seen, out);
+                TypeKind::Enum {
+                    type_params,
+                    variants,
+                    ..
+                } => {
+                    if scope == TypeVarScope::Definition {
+                        pending.extend(variants.iter().rev().filter_map(|v| v.payload));
+                    }
+                    pending.extend(type_params.iter().rev().copied());
                 }
-                for variant in variants {
-                    if let Some(payload) = variant.payload {
-                        self.collect_type_var_bindings(payload, seen, out);
+                TypeKind::Struct {
+                    type_params,
+                    fields,
+                    ..
+                } => {
+                    pending.extend(fields.iter().rev().copied());
+                    pending.extend(type_params.iter().rev().copied());
+                }
+                TypeKind::Function {
+                    type_params,
+                    params,
+                    result,
+                    ..
+                } => {
+                    pending.push(*result);
+                    pending.extend(params.iter().rev().copied());
+                    pending.extend(type_params.iter().rev().copied());
+                }
+                TypeKind::Tuple { items } => pending.extend(items.iter().rev().copied()),
+                TypeKind::Apply { base, args } => {
+                    pending.extend(args.iter().rev().copied());
+                    if scope == TypeVarScope::Definition
+                        || !matches!(
+                            self.get_ref(self.resolve_id(*base)),
+                            TypeKind::Struct { .. } | TypeKind::Enum { .. }
+                        )
+                    {
+                        current = Some(*base);
                     }
                 }
-            }
-            TypeKind::Struct {
-                type_params,
-                fields,
-                ..
-            } => {
-                for tp in type_params {
-                    self.collect_type_var_bindings(*tp, seen, out);
-                }
-                for field in fields {
-                    self.collect_type_var_bindings(*field, seen, out);
-                }
-            }
-            TypeKind::Function {
-                type_params,
-                params,
-                result,
-                ..
-            } => {
-                for tp in type_params {
-                    self.collect_type_var_bindings(*tp, seen, out);
-                }
-                for param in params {
-                    self.collect_type_var_bindings(*param, seen, out);
-                }
-                self.collect_type_var_bindings(*result, seen, out);
-            }
-            TypeKind::Tuple { items } => {
-                for item in items {
-                    self.collect_type_var_bindings(*item, seen, out);
-                }
-            }
-            TypeKind::Apply { base, args } => {
-                self.collect_type_var_bindings(*base, seen, out);
-                for arg in args {
-                    self.collect_type_var_bindings(*arg, seen, out);
-                }
-            }
-            TypeKind::Box(inner) | TypeKind::Reference(inner, _) => {
-                self.collect_type_var_bindings(*inner, seen, out);
+                TypeKind::Box(inner) | TypeKind::Reference(inner, _) => current = Some(*inner),
             }
         }
+        false
     }
 
     pub fn register_named(&mut self, name: alloc::string::String, kind: TypeKind) -> TypeId {
@@ -633,8 +693,11 @@ impl TypeCtx {
         identity: NominalStableTypeIdentity,
     ) -> TypeId {
         let id = self.register_named(name, kind);
-        self.record_nominal_identity_update(id);
-        self.nominal_identities.insert(id, identity);
+        let previous = self.nominal_identities.insert(id, identity);
+        if self.active_snapshots != 0 {
+            self.undo_log
+                .push(TypeCtxUndo::NominalIdentity { id, previous });
+        }
         id
     }
 
@@ -1739,15 +1802,37 @@ impl TypeCtx {
         &self.arena[id.0]
     }
 
+    pub(crate) fn resolved_kind(&self, id: TypeId) -> &TypeKind {
+        self.get_ref(self.resolve_id(id))
+    }
+
     pub fn get(&self, id: TypeId) -> TypeKind {
-        let resolved = self.resolve_id(id);
-        match &self.arena[resolved.0] {
-            TypeKind::Var(tv) => TypeKind::Var(tv.clone()),
-            other => other.clone(),
+        self.resolved_kind(id).clone()
+    }
+
+    /// 値を返さない式は任意の結果を要求する箇所で使用できる。逆に、通常の
+    /// 値に `never` を指定しても、その式の制御フローは変化しない。
+    pub(crate) fn unify_expression(
+        &mut self,
+        actual: TypeId,
+        expected: TypeId,
+    ) -> Result<TypeId, UnifyError> {
+        if self.resolve_id(expected) == self.never() && self.resolve_id(actual) != self.never() {
+            return Err(UnifyError::Mismatch);
         }
+        self.unify(actual, expected)
     }
 
     pub fn unify(&mut self, a: TypeId, b: TypeId) -> Result<TypeId, UnifyError> {
+        self.unify_inner(a, b, true)
+    }
+
+    fn unify_inner(
+        &mut self,
+        a: TypeId,
+        b: TypeId,
+        allow_divergence: bool,
+    ) -> Result<TypeId, UnifyError> {
         // recursion guard to avoid native stack overflow in pathological cases
         let depth = GLOBAL_UNIFY_DEPTH.fetch_add(1, Ordering::SeqCst) + 1;
         let _guard = UnifyDepthGuard;
@@ -1758,7 +1843,7 @@ impl TypeCtx {
         let ra = self.resolve_id(a);
         let rb = self.resolve_id(b);
         if ra != a || rb != b {
-            return self.unify(ra, rb);
+            return self.unify_inner(ra, rb, allow_divergence);
         }
         if crate::log::is_verbose() {
             type_log!("unify: {:?} with {:?}", self.get(ra), self.get(rb));
@@ -1766,7 +1851,7 @@ impl TypeCtx {
         let ra = self.resolve(ra);
         let rb = self.resolve(rb);
         if ra != a || rb != b {
-            return self.unify(ra, rb);
+            return self.unify_inner(ra, rb, allow_divergence);
         }
         if ra == rb {
             return Ok(ra);
@@ -1778,8 +1863,8 @@ impl TypeCtx {
         let bk = self.arena[rb.0].clone();
 
         match (ak, bk) {
-            (TypeKind::Var(_), TypeKind::Never) => Ok(a),
-            (TypeKind::Never, TypeKind::Var(_)) => Ok(b),
+            (TypeKind::Var(_), TypeKind::Never) if allow_divergence => Ok(a),
+            (TypeKind::Never, TypeKind::Var(_)) if allow_divergence => Ok(b),
             (TypeKind::Var(va), TypeKind::Var(vb)) => {
                 // Equal ids have already returned. Distinct bound parameters
                 // cannot be identified, even when both are spelled `.T`.
@@ -1846,8 +1931,8 @@ impl TypeCtx {
             (TypeKind::Bool, TypeKind::Bool) => Ok(self.bool_ty),
             (TypeKind::Char, TypeKind::Char) => Ok(self.char_ty),
             (TypeKind::Str, TypeKind::Str) => Ok(self.str_ty),
-            (TypeKind::Never, _) => Ok(b),
-            (_, TypeKind::Never) => Ok(a),
+            (TypeKind::Never, _) if allow_divergence => Ok(b),
+            (_, TypeKind::Never) if allow_divergence => Ok(a),
             (TypeKind::Named(na), TypeKind::Named(nb)) => {
                 if na == nb {
                     Ok(a)
@@ -1940,13 +2025,15 @@ impl TypeCtx {
                 if ea != eb || pa.len() != pb.len() || ta.len() != tb.len() {
                     return Err(UnifyError::Mismatch);
                 }
+                // 関数値の受け渡しでは本体を実行しない。呼び出し規約を保つため、
+                // 引数型と結果型の `never` は関数型の一部として照合する。
                 for (xa, xb) in ta.iter().zip(tb.iter()) {
-                    self.unify(*xa, *xb)?;
+                    self.unify_inner(*xa, *xb, false)?;
                 }
                 for (xa, xb) in pa.iter().zip(pb.iter()) {
-                    self.unify(*xa, *xb)?;
+                    self.unify_inner(*xa, *xb, false)?;
                 }
-                self.unify(ra, rb)?;
+                self.unify_inner(ra, rb, false)?;
                 Ok(self.function(ta.clone(), pa.clone(), ra, ea))
             }
             (TypeKind::Named(na), TypeKind::Enum { name: nb, .. })
@@ -2166,18 +2253,17 @@ impl TypeCtx {
         if let Some(target) = mapping.get(&ty) {
             return *target;
         }
-        let ty = self.resolve_id(ty);
-        if let Some(target) = mapping.get(&ty) {
-            return *target;
+        let resolved = self.resolve_id(ty);
+        if resolved != ty {
+            if let Some(target) = mapping.get(&resolved) {
+                return *target;
+            }
         }
+        let ty = resolved;
         if let Some(&previous) = memo.get(&ty) {
             return previous;
         }
-        // A recursive edge keeps its existing identity while the parent is
-        // being rebuilt. Later uses of a shared child get its substitution.
-        memo.insert(ty, ty);
-        let kind = self.arena[ty.0].clone();
-        let substituted = match kind {
+        let mut kind = match self.get_ref(ty) {
             TypeKind::Unit
             | TypeKind::I32
             | TypeKind::U8
@@ -2185,182 +2271,88 @@ impl TypeCtx {
             | TypeKind::Bool
             | TypeKind::Char
             | TypeKind::Str
-            | TypeKind::Never => ty,
-            TypeKind::Named(_) => ty,
-            TypeKind::Var(_) => ty,
+            | TypeKind::Never
+            | TypeKind::Named(_)
+            | TypeKind::Var(_) => return ty,
+            kind => kind.clone(),
+        };
+
+        // 再帰辺には元の ID を用い、共有された子の置換が完了した後は置換先を再利用する。
+        // 型の複製に含まれる配列をそのまま使い、型 ID 以外の情報を保持する。
+        memo.insert(ty, ty);
+        let mut changed = false;
+        let mut replace = |slot: &mut TypeId| {
+            let next = self.substitute_inner(*slot, mapping, memo);
+            changed |= next != *slot;
+            *slot = next;
+        };
+        match &mut kind {
             TypeKind::Enum {
-                is_linear,
-                name,
                 type_params,
                 variants,
+                ..
             } => {
-                let mut new_tps = Vec::new();
-                let mut changed = false;
-                for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, memo);
-                    if nt != tp {
-                        changed = true;
+                for param in type_params {
+                    replace(param);
+                }
+                for variant in variants {
+                    if let Some(payload) = &mut variant.payload {
+                        replace(payload);
                     }
-                    new_tps.push(nt);
-                }
-                let mut new_vars = Vec::new();
-                for v in variants {
-                    let new_payload = v.payload.map(|p| {
-                        let np = self.substitute_inner(p, mapping, memo);
-                        if np != p {
-                            changed = true;
-                        }
-                        np
-                    });
-                    new_vars.push(EnumVariantInfo {
-                        name: v.name.clone(),
-                        payload: new_payload,
-                    });
-                }
-                if changed {
-                    self.store(TypeKind::Enum {
-                        is_linear,
-                        name: name.clone(),
-                        type_params: new_tps,
-                        variants: new_vars,
-                    })
-                } else {
-                    ty
                 }
             }
             TypeKind::Struct {
-                name,
                 type_params,
                 fields,
-                field_names,
+                ..
             } => {
-                let mut new_tps = Vec::new();
-                let mut changed = false;
-                for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, memo);
-                    if nt != tp {
-                        changed = true;
-                    }
-                    new_tps.push(nt);
-                }
-                let mut new_fs = Vec::new();
-                for f in fields {
-                    let nf = self.substitute_inner(f, mapping, memo);
-                    if nf != f {
-                        changed = true;
-                    }
-                    new_fs.push(nf);
-                }
-                if changed {
-                    self.store(TypeKind::Struct {
-                        name: name.clone(),
-                        type_params: new_tps,
-                        fields: new_fs,
-                        field_names: field_names.clone(),
-                    })
-                } else {
-                    ty
+                for slot in type_params.iter_mut().chain(fields) {
+                    replace(slot);
                 }
             }
             TypeKind::Tuple { items } => {
-                let mut new_items = Vec::new();
-                let mut changed = false;
                 for item in items {
-                    let ni = self.substitute_inner(item, mapping, memo);
-                    if ni != item {
-                        changed = true;
-                    }
-                    new_items.push(ni);
-                }
-                if changed {
-                    self.store(TypeKind::Tuple { items: new_items })
-                } else {
-                    ty
+                    replace(item);
                 }
             }
             TypeKind::Function {
                 type_params,
                 params,
                 result,
-                effect,
+                ..
             } => {
-                let mut new_tps = Vec::new();
-                let mut changed = false;
-                for tp in type_params {
-                    let nt = self.substitute_inner(tp, mapping, memo);
-                    if nt != tp {
-                        changed = true;
-                    }
-                    new_tps.push(nt);
+                for slot in type_params.iter_mut().chain(params) {
+                    replace(slot);
                 }
-                let mut new_ps = Vec::new();
-                for p in params {
-                    let np = self.substitute_inner(p, mapping, memo);
-                    if np != p {
-                        changed = true;
-                    }
-                    new_ps.push(np);
-                }
-                let new_r = self.substitute_inner(result, mapping, memo);
-                if new_r != result {
-                    changed = true;
-                }
-
-                if changed {
-                    self.function(new_tps, new_ps, new_r, effect)
-                } else {
-                    ty
-                }
+                replace(result);
             }
             TypeKind::Apply { base, args } => {
-                let mut new_args = Vec::new();
-                let mut changed = false;
-                for a in args {
-                    let na = self.substitute_inner(a, mapping, memo);
-                    if na != a {
-                        changed = true;
-                    }
-                    new_args.push(na);
+                for arg in args {
+                    replace(arg);
                 }
-                let new_base = self
-                    .nominal_apply_base(base)
+                // 名義型の適用では定義元の ID を保持する。
+                let next = self
+                    .nominal_apply_base(*base)
                     .map(|(_, _, _, base_id)| base_id)
-                    .unwrap_or_else(|| self.substitute_inner(base, mapping, memo));
-                if new_base != base {
-                    changed = true;
-                }
-
-                if changed {
-                    self.apply(new_base, new_args)
-                } else {
-                    ty
-                }
+                    .unwrap_or_else(|| self.substitute_inner(*base, mapping, memo));
+                changed |= next != *base;
+                *base = next;
             }
-            TypeKind::Box(inner) => {
-                let ni = self.substitute_inner(inner, mapping, memo);
-                if ni != inner {
-                    self.box_ty(ni)
-                } else {
-                    ty
-                }
-            }
-            TypeKind::Reference(inner, is_mut) => {
-                let ni = self.substitute_inner(inner, mapping, memo);
-                if ni != inner {
-                    self.reference(ni, is_mut)
-                } else {
-                    ty
-                }
-            }
-        };
+            TypeKind::Box(inner) | TypeKind::Reference(inner, _) => replace(inner),
+            _ => unreachable!(),
+        }
+        if !changed {
+            return ty;
+        }
+        let substituted = self.store(kind);
         memo.insert(ty, substituted);
         substituted
     }
 
     pub fn resolve(&mut self, ty: TypeId) -> TypeId {
-        match self.get(ty) {
+        match self.resolved_kind(ty) {
             TypeKind::Named(name) => {
-                if let Some(actual) = self.named.get(&name).copied() {
+                if let Some(actual) = self.named.get(name).copied() {
                     if actual == ty {
                         return ty;
                     }
@@ -2381,107 +2373,97 @@ impl TypeCtx {
         alloc::collections::BTreeMap<TypeId, TypeId>,
     ) {
         let ty = self.resolve_id(ty);
-        if let TypeKind::Function {
-            type_params,
-            params,
-            result,
-            effect,
-        } = self.get(ty)
-        {
-            if type_params.is_empty() {
-                return (ty, Vec::new(), alloc::collections::BTreeMap::new());
+        let (mut fresh_args, mut params, result, effect) = match self.resolved_kind(ty) {
+            TypeKind::Function {
+                type_params,
+                params,
+                result,
+                effect,
+            } if !type_params.is_empty() => (type_params.clone(), params.clone(), *result, *effect),
+            _ => return (ty, Vec::new(), BTreeMap::new()),
+        };
+        let mut mapping = BTreeMap::new();
+        for tp in &mut fresh_args {
+            let fresh = self.fresh_var(None);
+            if let TypeKind::Var(tv) = self.resolved_kind(self.resolve_id(*tp)) {
+                self.set_var_capabilities(fresh, tv.copy_cap, tv.clone_cap, tv.drop_cap);
             }
-            let mut mapping = alloc::collections::BTreeMap::new();
-            let mut fresh_args = Vec::new();
-            for tp in &type_params {
-                let fresh = self.fresh_var(None);
-                if let TypeKind::Var(tv) = self.get(self.resolve_id(*tp)) {
-                    self.set_var_capabilities(fresh, tv.copy_cap, tv.clone_cap, tv.drop_cap);
-                }
-                mapping.insert(*tp, fresh);
-                fresh_args.push(fresh);
-            }
-            let new_params = params
-                .iter()
-                .map(|p| self.substitute(*p, &mapping))
-                .collect();
-            let new_result = self.substitute(result, &mapping);
-            (
-                self.function(Vec::new(), new_params, new_result, effect),
-                fresh_args,
-                mapping,
-            )
-        } else {
-            (ty, Vec::new(), alloc::collections::BTreeMap::new())
+            mapping.insert(*tp, fresh);
+            *tp = fresh;
         }
+        for param in &mut params {
+            *param = self.substitute(*param, &mapping);
+        }
+        let result = self.substitute(result, &mapping);
+        (
+            self.function(Vec::new(), params, result, effect),
+            fresh_args,
+            mapping,
+        )
     }
 
     pub fn type_to_string(&self, ty: TypeId) -> String {
-        let mut seen = BTreeSet::new();
-        self.type_to_string_inner(ty, &mut seen)
+        let mut out = String::new();
+        self.append_type_string(&mut out, ty);
+        out
     }
 
-    fn type_to_string_inner(&self, ty: TypeId, seen: &mut BTreeSet<TypeId>) -> String {
+    /// 型をシンボル名や診断と同じバッファに出力する。名義型は名前と型引数だけを参照する。
+    pub(crate) fn append_type_string(&self, out: &mut String, ty: TypeId) {
+        self.append_type_string_inner(out, ty, &mut BTreeSet::new());
+    }
+
+    fn append_type_list(&self, out: &mut String, items: &[TypeId], seen: &mut BTreeSet<TypeId>) {
+        for (index, &item) in items.iter().enumerate() {
+            if index > 0 {
+                out.push('_');
+            }
+            self.append_type_string_inner(out, item, seen);
+        }
+    }
+
+    fn append_type_string_inner(&self, out: &mut String, ty: TypeId, seen: &mut BTreeSet<TypeId>) {
         let ty = self.resolve_id(ty);
-        if !seen.insert(ty) {
+        let kind = self.resolved_kind(ty);
+        // 子を展開する間だけ経路を記録する。同じ型を兄弟要素に再利用しても循環にはならない。
+        let nested = match kind {
+            TypeKind::Enum { type_params, .. } | TypeKind::Struct { type_params, .. } => {
+                !type_params.is_empty()
+            }
+            TypeKind::Tuple { .. }
+            | TypeKind::Function { .. }
+            | TypeKind::Apply { .. }
+            | TypeKind::Box(_)
+            | TypeKind::Reference(..) => true,
+            _ => false,
+        };
+        if nested && !seen.insert(ty) {
             if crate::log::is_verbose() {
                 type_log!("CYCLE DETECTED in type_to_string: {:?}", ty);
             }
-            return String::from("cycle");
+            out.push_str("cycle");
+            return;
         }
-        let res = match self.get(ty) {
-            TypeKind::Unit => String::from("unit"),
-            TypeKind::I32 => String::from("i32"),
-            TypeKind::U8 => String::from("u8"),
-            TypeKind::F32 => String::from("f32"),
-            TypeKind::Bool => String::from("bool"),
-            TypeKind::Char => String::from("char"),
-            TypeKind::Str => String::from("str"),
-            TypeKind::Never => String::from("never"),
-            TypeKind::Named(name) => name.clone(),
-            TypeKind::Enum {
-                name, type_params, ..
-            } => {
-                if type_params.is_empty() {
-                    name.clone()
-                } else {
-                    let mut s = name.clone();
-                    s.push('_');
-                    for (i, tp) in type_params.iter().enumerate() {
-                        if i > 0 {
-                            s.push('_');
-                        }
-                        s.push_str(&self.type_to_string_inner(*tp, seen));
-                    }
-                    s
-                }
-            }
-            TypeKind::Struct {
-                name, type_params, ..
-            } => {
-                if type_params.is_empty() {
-                    name.clone()
-                } else {
-                    let mut s = name.clone();
-                    s.push('_');
-                    for (i, tp) in type_params.iter().enumerate() {
-                        if i > 0 {
-                            s.push('_');
-                        }
-                        s.push_str(&self.type_to_string_inner(*tp, seen));
-                    }
-                    s
+        match kind {
+            TypeKind::Unit => out.push_str("unit"),
+            TypeKind::I32 => out.push_str("i32"),
+            TypeKind::U8 => out.push_str("u8"),
+            TypeKind::F32 => out.push_str("f32"),
+            TypeKind::Bool => out.push_str("bool"),
+            TypeKind::Char => out.push_str("char"),
+            TypeKind::Str => out.push_str("str"),
+            TypeKind::Never => out.push_str("never"),
+            TypeKind::Named(name) => out.push_str(name),
+            TypeKind::Enum { name, type_params, .. } | TypeKind::Struct { name, type_params, .. } => {
+                out.push_str(name);
+                if !type_params.is_empty() {
+                    out.push('_');
+                    self.append_type_list(out, type_params, seen);
                 }
             }
             TypeKind::Tuple { items } => {
-                let mut s = String::from("tuple_");
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        s.push('_');
-                    }
-                    s.push_str(&self.type_to_string_inner(*item, seen));
-                }
-                s
+                out.push_str("tuple_");
+                self.append_type_list(out, items, seen);
             }
             TypeKind::Function {
                 type_params,
@@ -2489,61 +2471,46 @@ impl TypeCtx {
                 result,
                 effect,
             } => {
-                let mut s = String::from("fn");
+                out.push_str("fn");
                 if !type_params.is_empty() {
-                    s.push_str("_gen_");
-                    s.push_str(&type_params.len().to_string());
+                    let _ = write!(out, "_gen_{}", type_params.len());
                 }
-                s.push_str("__");
+                out.push_str("__");
                 if params.is_empty() {
-                    s.push_str("void");
+                    out.push_str("void");
                 } else {
-                    for (i, p) in params.iter().enumerate() {
-                        if i > 0 {
-                            s.push('_');
-                        }
-                        s.push_str(&self.type_to_string_inner(*p, seen));
-                    }
+                    self.append_type_list(out, params, seen);
                 }
-                s.push_str("__");
-                s.push_str(&self.type_to_string_inner(result, seen));
-                match effect {
-                    Effect::Pure => s.push_str("__pure"),
-                    Effect::Impure => s.push_str("__imp"),
-                }
-                s
+                out.push_str("__");
+                self.append_type_string_inner(out, *result, seen);
+                out.push_str(match effect {
+                    Effect::Pure => "__pure",
+                    Effect::Impure => "__imp",
+                });
             }
-            TypeKind::Var(tv) => match tv.label {
-                Some(ref label) => label.clone(),
-                None => format!("var_{}", ty.0),
+            TypeKind::Var(tv) => match &tv.label {
+                Some(label) => out.push_str(label),
+                None => {
+                    let _ = write!(out, "var_{}", ty.0);
+                }
             },
             TypeKind::Apply { base, args } => {
-                let mut s = self.type_to_string_inner(base, seen);
-                s.push('_');
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        s.push('_');
-                    }
-                    s.push_str(&self.type_to_string_inner(*arg, seen));
-                }
-                s
+                self.append_type_string_inner(out, *base, seen);
+                out.push('_');
+                self.append_type_list(out, args, seen);
             }
             TypeKind::Box(inner) => {
-                let mut s = String::from("box_");
-                s.push_str(&self.type_to_string_inner(inner, seen));
-                s
+                out.push_str("box_");
+                self.append_type_string_inner(out, *inner, seen);
             }
             TypeKind::Reference(inner, is_mut) => {
-                let mut s = String::from("ref_");
-                if is_mut {
-                    s.push_str("mut_");
-                }
-                s.push_str(&self.type_to_string_inner(inner, seen));
-                s
+                out.push_str(if *is_mut { "ref_mut_" } else { "ref_" });
+                self.append_type_string_inner(out, *inner, seen);
             }
-        };
-        seen.remove(&ty);
-        res
+        }
+        if nested {
+            seen.remove(&ty);
+        }
     }
 
     fn store(&mut self, kind: TypeKind) -> TypeId {
@@ -2553,8 +2520,8 @@ impl TypeCtx {
     }
 
     fn apply_arity_mismatch(&self, ty: TypeId) -> bool {
-        match self.get(ty) {
-            TypeKind::Apply { base, args } => match self.get(base) {
+        match self.resolved_kind(ty) {
+            TypeKind::Apply { base, args } => match self.resolved_kind(*base) {
                 TypeKind::Enum { type_params, .. }
                 | TypeKind::Struct { type_params, .. }
                 | TypeKind::Function { type_params, .. } => type_params.len() != args.len(),
@@ -2569,10 +2536,7 @@ impl TypeCtx {
         if ty == var {
             return true;
         }
-        if !seen.insert(ty) {
-            return false;
-        }
-        match self.get(ty) {
+        match self.resolved_kind(ty) {
             TypeKind::Unit
             | TypeKind::I32
             | TypeKind::U8
@@ -2582,6 +2546,7 @@ impl TypeCtx {
             | TypeKind::Str
             | TypeKind::Never
             | TypeKind::Named(_) => false,
+            _ if !seen.insert(ty) => false,
             TypeKind::Var(tv) => {
                 if let Some(b) = tv.binding {
                     self.occurs_in(var, b, seen)
@@ -2594,7 +2559,7 @@ impl TypeCtx {
                 variants,
                 ..
             } => {
-                for tp in type_params {
+                for &tp in type_params {
                     if self.occurs_in(var, tp, seen) {
                         return true;
                     }
@@ -2613,12 +2578,12 @@ impl TypeCtx {
                 fields,
                 ..
             } => {
-                for tp in type_params {
+                for &tp in type_params {
                     if self.occurs_in(var, tp, seen) {
                         return true;
                     }
                 }
-                for f in fields {
+                for &f in fields {
                     if self.occurs_in(var, f, seen) {
                         return true;
                     }
@@ -2626,7 +2591,7 @@ impl TypeCtx {
                 false
             }
             TypeKind::Tuple { items } => {
-                for item in items {
+                for &item in items {
                     if self.occurs_in(var, item, seen) {
                         return true;
                     }
@@ -2639,31 +2604,31 @@ impl TypeCtx {
                 result,
                 ..
             } => {
-                for tp in type_params {
+                for &tp in type_params {
                     if self.occurs_in(var, tp, seen) {
                         return true;
                     }
                 }
-                for p in params {
+                for &p in params {
                     if self.occurs_in(var, p, seen) {
                         return true;
                     }
                 }
-                self.occurs_in(var, result, seen)
+                self.occurs_in(var, *result, seen)
             }
             TypeKind::Apply { base, args } => {
-                if self.occurs_in(var, base, seen) {
+                if self.occurs_in(var, *base, seen) {
                     return true;
                 }
-                for a in args {
+                for &a in args {
                     if self.occurs_in(var, a, seen) {
                         return true;
                     }
                 }
                 false
             }
-            TypeKind::Box(inner) => self.occurs_in(var, inner, seen),
-            TypeKind::Reference(inner, _) => self.occurs_in(var, inner, seen),
+            TypeKind::Box(inner) => self.occurs_in(var, *inner, seen),
+            TypeKind::Reference(inner, _) => self.occurs_in(var, *inner, seen),
         }
     }
 }
@@ -2719,6 +2684,457 @@ fn stable_text_component(text: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnifyError {
     Mismatch,
+}
+
+#[cfg(test)]
+mod type_binding_tests {
+    use super::{EnumVariantInfo, TypeCtx, TypeKind};
+    use alloc::vec;
+
+    #[test]
+    fn a_recursive_field_does_not_hide_an_unbound_sibling() {
+        let mut types = TypeCtx::new();
+        let frame = types.register_named("Frame".into(), TypeKind::Named("Frame".into()));
+        let parent = types.reference(frame, false);
+        let link = types.register_named(
+            "Link".into(),
+            TypeKind::Enum {
+                is_linear: false,
+                name: "Link".into(),
+                type_params: vec![],
+                variants: vec![EnumVariantInfo {
+                    name: "Parent".into(),
+                    payload: Some(parent),
+                }],
+            },
+        );
+        let value = types.fresh_var(None);
+        types.register_named(
+            "Frame".into(),
+            TypeKind::Struct {
+                name: "Frame".into(),
+                type_params: vec![],
+                fields: vec![link, value],
+                field_names: vec!["parent".into(), "value".into()],
+            },
+        );
+
+        assert!(types.type_has_unbound_var(frame));
+        let before = types.snapshot_type_var_bindings(frame);
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[&value], None);
+
+        let int = types.i32();
+        types.unify(value, int).unwrap();
+        assert!(!types.type_has_unbound_var(parent));
+        assert_eq!(types.snapshot_type_var_bindings(frame)[&value], Some(int));
+
+        types.restore_type_var_bindings(&before);
+        assert!(types.type_has_unbound_var(link));
+    }
+
+    #[test]
+    fn codegen_checks_recursive_type_arguments_and_remaining_fields() {
+        let mut types = TypeCtx::new();
+        let frame = types.register_named("Frame".into(), TypeKind::Named("Frame".into()));
+        let parent = types.reference(frame, false);
+        let parameter = types.fresh_var(None);
+        let link = types.register_named(
+            "Link".into(),
+            TypeKind::Enum {
+                is_linear: false,
+                name: "Link".into(),
+                type_params: vec![parameter],
+                variants: vec![EnumVariantInfo {
+                    name: "Parent".into(),
+                    payload: Some(parameter),
+                }],
+            },
+        );
+        let applied = types.apply(link, vec![parent]);
+        let value = types.fresh_var(None);
+        types.register_named(
+            "Frame".into(),
+            TypeKind::Struct {
+                name: "Frame".into(),
+                type_params: vec![],
+                fields: vec![applied, value],
+                field_names: vec!["parent".into(), "value".into()],
+            },
+        );
+
+        assert!(types.codegen_type_has_unbound_var(parent));
+        let int = types.i32();
+        types.unify(value, int).unwrap();
+        assert!(!types.codegen_type_has_unbound_var(parent));
+        assert!(types.codegen_type_has_unbound_var(link));
+        assert!(types.type_has_unbound_var(parent));
+
+        let arg = types.fresh_var(None);
+        let pending = types.apply(link, vec![arg]);
+        assert!(types.codegen_type_has_unbound_var(pending));
+        let unknown = types.apply(arg, vec![int]);
+        assert!(types.codegen_type_has_unbound_var(unknown));
+    }
+
+    #[test]
+    fn nested_references_do_not_consume_the_host_call_stack() {
+        let mut types = TypeCtx::new();
+        let mut ty = types.i32();
+        for _ in 0..8192 {
+            ty = types.reference(ty, false);
+        }
+        assert!(!types.type_has_unbound_var(ty));
+        assert!(!types.codegen_type_has_unbound_var(ty));
+        assert!(types.snapshot_type_var_bindings(ty).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod substitution_tests {
+    use super::{EnumVariantInfo, TypeCtx, TypeKind};
+    use crate::ast::Effect;
+    use alloc::collections::BTreeMap;
+    use alloc::vec;
+
+    #[test]
+    fn recursive_nominal_substitution_preserves_sharing_and_metadata() {
+        let mut types = TypeCtx::new();
+        let param = types.fresh_var(Some("T".into()));
+        let borrowed = types.reference(param, true);
+        let node = types.register_named("Node".into(), TypeKind::Named("Node".into()));
+        let next = types.box_ty(node);
+        types.register_named(
+            "Node".into(),
+            TypeKind::Enum {
+                name: "Node".into(),
+                is_linear: true,
+                type_params: vec![param],
+                variants: vec![
+                    EnumVariantInfo { name: "End".into(), payload: None },
+                    EnumVariantInfo { name: "Value".into(), payload: Some(borrowed) },
+                    EnumVariantInfo { name: "Next".into(), payload: Some(next) },
+                ],
+            },
+        );
+        let pair = types.register_named(
+            "Pair".into(),
+            TypeKind::Struct {
+                name: "Pair".into(),
+                type_params: vec![param],
+                fields: vec![node, node, borrowed],
+                field_names: vec!["left".into(), "right".into(), "value".into()],
+            },
+        );
+        let int = types.i32();
+        let before = types.clone();
+        let checkpoint = types.checkpoint();
+        let result = types.substitute(pair, &BTreeMap::from([(param, int)]));
+        let TypeKind::Struct { name, type_params, fields, field_names } = types.get_ref(result) else {
+            panic!("expected a struct");
+        };
+        assert_eq!(name, "Pair");
+        assert_eq!(type_params, &[int]);
+        assert!(field_names.iter().map(|s| s.as_str()).eq(["left", "right", "value"]));
+        assert_eq!(fields[0], fields[1]);
+        assert_ne!(fields[0], node);
+        assert_eq!(types.get_ref(fields[2]), &TypeKind::Reference(int, true));
+        let TypeKind::Enum { name, is_linear, type_params, variants } = types.get_ref(fields[0]) else {
+            panic!("expected an enum");
+        };
+        assert_eq!(name, "Node");
+        assert!(*is_linear);
+        assert_eq!(type_params, &[int]);
+        assert!(variants.iter().map(|v| v.name.as_str()).eq(["End", "Value", "Next"]));
+        assert_eq!(variants[0].payload, None);
+        assert_eq!(variants[1].payload, Some(fields[2]));
+        assert_eq!(variants[2].payload, Some(next));
+        types.rollback(checkpoint);
+        assert!(types.same_codegen_types(&before));
+    }
+
+    #[test]
+    fn nominal_application_preserves_the_base_and_checks_arity_and_occurrence() {
+        let mut types = TypeCtx::new();
+        let param = types.fresh_var(None);
+        let record = types.register_named(
+            "Record".into(),
+            TypeKind::Struct {
+                name: "Record".into(),
+                type_params: vec![param],
+                fields: vec![param],
+                field_names: vec!["value".into()],
+            },
+        );
+        let alias = types.store(TypeKind::Named("Record".into()));
+        assert_eq!(types.resolve(alias), record);
+        let application = types.apply(alias, vec![param]);
+        let mapping = BTreeMap::from([(param, types.u8()), (record, types.i32())]);
+        let resolved = types.substitute(application, &mapping);
+        assert_eq!(
+            types.get_ref(resolved),
+            &TypeKind::Apply { base: record, args: vec![types.u8()] },
+        );
+        let missing = types.apply(record, vec![]);
+        let hole = types.fresh_var(None);
+        assert!(types.unify(hole, missing).is_err());
+        let boxed = types.box_ty(hole);
+        let tuple = types.tuple(vec![resolved, boxed]);
+        let recursive = types.function(vec![], vec![resolved], tuple, Effect::Pure);
+        assert!(types.unify(hole, recursive).is_err());
+        assert_eq!(types.resolve_id(hole), hole);
+        types.unify(hole, resolved).unwrap();
+        assert_eq!(types.resolve_id(hole), resolved);
+    }
+
+    #[test]
+    fn instantiation_preserves_constraints_argument_order_and_distinct_fresh_variables() {
+        let mut types = TypeCtx::new();
+        let first = types.fresh_var(Some("A".into()));
+        let second = types.fresh_var(Some("B".into()));
+        types.set_var_capabilities(first, true, true, false);
+        types.set_var_capabilities(second, false, false, true);
+        let callback = types.function(vec![], vec![second], first, Effect::Pure);
+        let generic = types.function(
+            vec![first, second],
+            vec![callback, second],
+            first,
+            Effect::Impure,
+        );
+        let (instance, args, mapping) = types.instantiate(generic);
+        assert_eq!(args, [mapping[&first], mapping[&second]]);
+        assert_ne!(args[0], args[1]);
+        let TypeKind::Var(a) = types.get_ref(args[0]) else { panic!("expected A") };
+        let TypeKind::Var(b) = types.get_ref(args[1]) else { panic!("expected B") };
+        assert!(a.copy_cap && a.clone_cap && !a.drop_cap);
+        assert!(!b.copy_cap && !b.clone_cap && b.drop_cap);
+        let TypeKind::Function { type_params, params, result, effect } = types.get_ref(instance) else {
+            panic!("expected a function");
+        };
+        assert!(type_params.is_empty());
+        assert_eq!(params[1], args[1]);
+        assert_eq!(*result, args[0]);
+        assert_eq!(*effect, Effect::Impure);
+        assert_eq!(
+            types.get_ref(params[0]),
+            &TypeKind::Function {
+                type_params: vec![],
+                params: vec![args[1]],
+                result: args[0],
+                effect: Effect::Pure,
+            },
+        );
+        assert_eq!(types.instantiate(instance), (instance, vec![], BTreeMap::new()));
+        let (_, another, _) = types.instantiate(generic);
+        assert!(another.iter().all(|arg| !args.contains(arg)));
+    }
+}
+
+#[cfg(test)]
+mod codegen_type_tests {
+    use super::{NominalStableTypeIdentity, NominalStableTypeKind, TypeCtx, TypeKind};
+    use crate::ast::Effect;
+    use crate::layout::storage_size_bytes;
+    use crate::source_map::CompilerMemoryType;
+    use alloc::vec;
+
+    #[track_caller]
+    fn assert_invalidated(previous: &TypeCtx, change: impl FnOnce(&mut TypeCtx)) {
+        let mut current = previous.clone();
+        change(&mut current);
+        assert!(!current.same_codegen_types(previous));
+        assert!(!previous.same_codegen_types(&current));
+    }
+
+    #[test]
+    fn slot_order_field_order_and_function_effect_must_match() {
+        let mut types = TypeCtx::new();
+        let byte = types.u8();
+        let int = types.i32();
+        let pair = types.tuple(vec![byte, int]);
+        let other = types.tuple(vec![int, byte]);
+        let function = types.function(vec![], vec![pair], int, Effect::Pure);
+        assert!(types.same_codegen_types(&types.clone()));
+        assert_eq!(
+            storage_size_bytes(&types, pair),
+            storage_size_bytes(&types, other)
+        );
+
+        assert_invalidated(&types, |ctx| ctx.arena.swap(pair.0, other.0));
+        assert_invalidated(&types, |ctx| {
+            ctx.arena[pair.0] = ctx.arena[other.0].clone();
+        });
+        assert_invalidated(&types, |ctx| {
+            let TypeKind::Function { effect, .. } = &mut ctx.arena[function.0] else {
+                unreachable!()
+            };
+            *effect = Effect::Impure;
+        });
+        assert_invalidated(&types, |ctx| {
+            ctx.fresh_var(None);
+        });
+    }
+
+    #[test]
+    fn equal_arena_alone_does_not_identify_names_or_capabilities() {
+        let mut types = TypeCtx::new();
+        let param = types.fresh_var(None);
+        let record = register_record(&mut types, "Record", "a.nepl");
+        assert!(types.same_codegen_types(&types.clone()));
+        assert_invalidated(&types, |ctx| ctx.i32_ty = ctx.u8());
+        assert_invalidated(&types, |ctx| ctx.rigid_parameters.push(param));
+        assert_invalidated(&types, |ctx| {
+            ctx.named.remove("Record");
+        });
+        assert_invalidated(&types, |ctx| {
+            let identity = ctx.nominal_identities.get_mut(&record).unwrap();
+            identity.source_path = "b.nepl".into();
+        });
+        assert_invalidated(&types, |ctx| ctx.register_copy_impl_target(record));
+        assert_invalidated(&types, |ctx| ctx.register_clone_impl_target(record));
+        assert_invalidated(&types, |ctx| ctx.register_drop_impl_target(record));
+        assert_invalidated(&types, |ctx| ctx.set_copy_trait_enabled(true));
+        assert_invalidated(&types, |ctx| {
+            ctx.mark_compiler_memory_type(record, CompilerMemoryType::OwnerToken);
+        });
+    }
+
+    fn register_record(types: &mut TypeCtx, name: &str, path: &str) -> super::TypeId {
+        types.register_named_with_stable_identity(
+            name.into(),
+            TypeKind::Struct {
+                name: name.into(),
+                type_params: vec![],
+                fields: vec![types.i32()],
+                field_names: vec!["value".into()],
+            },
+            NominalStableTypeIdentity::new(
+                NominalStableTypeKind::Struct,
+                path.into(),
+                name.into(),
+                0,
+                7,
+            ),
+        )
+    }
+
+    #[test]
+    fn outer_rollback_restores_nominal_identities_after_inner_commit() {
+        let mut types = TypeCtx::new();
+        let existing = register_record(&mut types, "Existing", "original.nepl");
+        let before = types.clone();
+        let outer = types.checkpoint();
+        assert_eq!(
+            register_record(&mut types, "Existing", "first.nepl"),
+            existing
+        );
+        let inner = types.checkpoint();
+        register_record(&mut types, "Existing", "second.nepl");
+        let added = register_record(&mut types, "Added", "second.nepl");
+        types.commit(inner);
+        assert_eq!(
+            types.nominal_stable_identity(existing).unwrap().source_path(),
+            "second.nepl"
+        );
+        assert_eq!(types.lookup_named("Added"), Some(added));
+
+        types.rollback(outer);
+        assert!(types.same_codegen_types(&before));
+        let reused = types.fresh_var(None);
+        assert_eq!(reused, added);
+        assert_eq!(types.nominal_stable_identity(reused), None);
+    }
+
+    #[test]
+    fn inner_rollback_restores_placeholder_and_outer_nominal_definition() {
+        let mut types = TypeCtx::new();
+        let outer = types.checkpoint();
+        let kept = register_record(&mut types, "Kept", "outer.nepl");
+        let pending = types.register_named("Pending".into(), TypeKind::Named("Pending".into()));
+        let before = types.clone();
+        let inner = types.checkpoint();
+        register_record(&mut types, "Kept", "inner.nepl");
+        assert_eq!(register_record(&mut types, "Pending", "inner.nepl"), pending);
+        assert!(types.nominal_stable_identity(pending).is_some());
+        types.rollback(inner);
+        types.commit(outer);
+
+        assert!(types.same_codegen_types(&before));
+        assert_eq!(types.nominal_stable_identity(pending), None);
+        assert_eq!(
+            types.nominal_stable_identity(kept).unwrap().source_path(),
+            "outer.nepl"
+        );
+    }
+
+    #[test]
+    fn type_names_preserve_generic_arguments_effects_and_shared_subtrees() {
+        let mut types = TypeCtx::new();
+        let param = types.fresh_var(Some("T".into()));
+        let record = register_record(&mut types, "Record", "test.nepl");
+        let option = types.register_named(
+            "Option".into(),
+            TypeKind::Enum {
+                is_linear: false,
+                name: "Option".into(),
+                type_params: vec![param],
+                variants: vec![super::EnumVariantInfo {
+                    name: "Some".into(),
+                    payload: Some(param),
+                }],
+            },
+        );
+        let applied = types.apply(option, vec![record]);
+        let value = types.box_ty(applied);
+        let pair = types.tuple(vec![value, value]);
+        let target = types.reference(pair, true);
+        let get = types.function(vec![], vec![], types.i32(), Effect::Pure);
+        let callback = types.function(vec![param], vec![target, get], param, Effect::Impure);
+        let mut name = alloc::string::String::from("run__");
+        types.append_type_string(&mut name, callback);
+        assert_eq!(
+            name,
+            concat!(
+                "run__fn_gen_1__ref_mut_tuple_box_Option_T_Record_box_Option_T_Record_",
+                "fn__void__i32__pure__T__imp"
+            )
+        );
+        assert_eq!(types.type_to_string(callback), &name["run__".len()..]);
+    }
+
+    #[test]
+    fn type_names_detect_cycles_without_leaking_between_arguments() {
+        let mut types = TypeCtx::new();
+        let recursive = types.fresh_var(None);
+        assert_eq!(
+            types.type_to_string(recursive),
+            alloc::format!("var_{}", recursive.0)
+        );
+        types.arena[recursive.0] = TypeKind::Reference(recursive, false);
+        let pair = types.tuple(vec![recursive, recursive]);
+        assert_eq!(types.type_to_string(pair), "tuple_ref_cycle_ref_cycle");
+    }
+
+    #[test]
+    fn current_bindings_matter_independently_of_caches_and_undo_history() {
+        let mut types = TypeCtx::new();
+        let var = types.fresh_var(None);
+        let int = types.i32();
+        let checkpoint = types.checkpoint();
+        types.unify(var, int).unwrap();
+        let current = types.clone();
+        assert!(!types.undo_log.is_empty());
+        assert!(current.undo_log.is_empty());
+
+        types.with_resource_type_cache(|cached| {
+            assert_eq!(cached.is_copy(int), current.is_copy(int));
+            assert_eq!(storage_size_bytes(cached, int), 4);
+            assert!(cached.same_codegen_types(&current));
+            assert!(current.same_codegen_types(cached));
+        });
+        types.rollback(checkpoint);
+        assert!(!types.same_codegen_types(&current));
+    }
 }
 
 #[cfg(test)]

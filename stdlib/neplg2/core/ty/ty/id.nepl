@@ -155,8 +155,8 @@ pub fn selfhost_type_parameter_binding_is_valid %fn SelfhostTypeParameterBinding
 
 //: 同じ推論の過程で作成された二つの変数を[照合/しょうごう]する。負の番号は無効であり、番号が一致しても偽を[返/かえ]す。
 pub fn same_binding %fn SelfhostInferenceVariableId fn SelfhostInferenceVariableId bool \a\b:
-    and (selfhost_inference_variable_id_is_valid a) (eq a b)
+    and selfhost_inference_variable_id_is_valid a eq a b
 
 //: 同じ[型/かた]パラメータを[参照/さんしょう]する有効な束縛か[判定/はんてい]する。深さまたは[位置/いち]が負の場合は、両方に同じ[値/あたい]を渡しても偽を[返/かえ]す。
 pub fn same_binding %fn SelfhostTypeParameterBinding fn SelfhostTypeParameterBinding bool \a\b:
-    and (selfhost_type_parameter_binding_is_valid a) (eq a b)
+    and selfhost_type_parameter_binding_is_valid a eq a b

@@ -1,10 +1,11 @@
 use crate::types::{TypeId, TypeKind};
 
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{OwnerState, Place, RawAddressViewKind};
+use super::model::{OwnerState, Place, PlaceProjection, RawAddressViewKind, ResourceOffset};
 use super::owner_check::ResourceOwnerCheckEngine;
 pub(super) use super::owner_raw_view_table::RawAddressViewTable;
 use super::owner_state::OwnerTable;
+use super::owner_summary_raw_transfer::{raw_owner_alias_transfer_kind, RawOwnerAliasTransferKind};
 use super::place_utils::{place_suffix_after_prefix, raw_address_view_candidate_bases};
 use super::storage_origin::StorageOriginTable;
 
@@ -27,21 +28,65 @@ impl ResourceOwnerCheckEngine<'_> {
         } else {
             raw_aliases.clear_raw_address_facts(target);
             storage_origins.clear(target);
+            // 整数の加算はカウンタの更新にも使われる。格納先の確定に必要な
+            // 引数フィールドと定数オフセットだけを、整数の由来として保持する。
+            if kind == RawAddressViewKind::Offset {
+                if let Some(origin) = self.parameter_field_origin(raw_aliases, source) {
+                    raw_aliases.record_scalar_projection(target, &origin);
+                }
+            }
         }
-        if matches!(
-            kind,
-            RawAddressViewKind::NonOwningProjection | RawAddressViewKind::InternalHelper
-        ) {
-            raw_views.mark_non_owning_projection(target);
-        } else if raw_views.contains_non_owning_projection(source) {
-            raw_views.mark_non_owning_projection(target);
-        } else if raw_views.contains_non_owning(source) {
-            raw_views.mark_non_owning(target);
-        } else if source_is_known {
-            raw_views.mark(target);
-        } else {
-            raw_views.clear(target);
+        match raw_owner_alias_transfer_kind(raw_views, source, kind) {
+            RawOwnerAliasTransferKind::NonOwningProjection => {
+                raw_views.mark_non_owning_projection(target);
+            }
+            RawOwnerAliasTransferKind::NonOwning => raw_views.mark_non_owning(target),
+            RawOwnerAliasTransferKind::OwnerAlias if source_is_known => raw_views.mark(target),
+            RawOwnerAliasTransferKind::OwnerAlias => raw_views.clear(target),
         }
+    }
+
+    /// 不変の値引数から取り出した整数と、その値からの定数オフセットを扱う。
+    /// 間接参照や変化し得る添字を経た値は、同一の格納先を証明できない。
+    fn parameter_field_origin(
+        &self,
+        raw_aliases: &RawCellAddressAliases,
+        source: &Place,
+    ) -> Option<Place> {
+        if self.params.is_empty() || self.types.resolve_id(source.ty) != self.types.i32() {
+            return None;
+        }
+        let origin = raw_aliases.stable_scalar_origin(source);
+        let suffix = self
+            .params
+            .iter()
+            .filter(|param| !param.mutable)
+            .find_map(|param| origin.suffix_after(&param.place))?;
+        let mut fields = false;
+        for projection in suffix {
+            match projection {
+                PlaceProjection::Field { .. } | PlaceProjection::TupleField { .. } => fields = true,
+                PlaceProjection::EnumPayload { .. } => {}
+                PlaceProjection::StorageOffset(ResourceOffset::Known(_)) if fields => {}
+                _ => return None,
+            }
+        }
+        fields.then_some(origin)
+    }
+
+    /// load と store のアドレス引数に限り、由来を格納先へ対応付ける。
+    /// 既知のアドレスには既存の所有者と同じ正規化規則を適用する。
+    pub(super) fn owner_cell_address(
+        &self,
+        raw_aliases: &RawCellAddressAliases,
+        address: &Place,
+    ) -> Place {
+        let canonical = raw_aliases.canonicalize_owner_cell_address(address);
+        if canonical != *address || raw_aliases.contains_exact(address) {
+            return canonical;
+        }
+        self.parameter_field_origin(raw_aliases, address)
+            .unwrap_or(canonical)
     }
 
     pub(super) fn raw_address_view_source_is_known(

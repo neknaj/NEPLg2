@@ -10,7 +10,7 @@ use crate::backend_scalar_type::BackendScalarType;
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::{BackendDiagnosticCode, DiagnosticCode, WasmDiagnosticCode};
 use crate::hir::function_index::{FunctionIndex, FunctionRef};
-use crate::hir::{FuncRef, HirBody, HirExpr, HirExprKind, HirFunction, HirModule, HirParam};
+use crate::hir::{FuncRef, HirBody, HirExpr, HirExprKind, HirExtern, HirFunction, HirModule};
 use crate::intrinsic_kinds::{CoreIntrinsicKind, FieldAccessorKind, ScalarIntrinsicKind};
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
 use crate::scalar_primitives::I32ArithmeticPrimitive;
@@ -52,130 +52,76 @@ fn valtype(kind: &TypeKind) -> Option<ValType> {
     }
 }
 
-fn param_valtype(kind: &TypeKind) -> Option<Option<ValType>> {
-    match kind {
-        TypeKind::Unit => Some(None),
-        _ => valtype(kind).map(Some),
-    }
-}
-
-pub(crate) fn wasm_sig(
+/// `unit` と `never` の結果はともに空の結果列を使う。`never` の値を
+/// 呼び出し側から渡すことはできないため、引数の省略は `unit` に限る。
+fn signature(
     ctx: &TypeCtx,
     result: TypeId,
-    params: &[HirParam],
+    params: impl Iterator<Item = TypeId>,
 ) -> Option<(Vec<ValType>, Vec<ValType>)> {
     let mut param_types = Vec::new();
     for p in params {
-        let vk = ctx.get(ctx.resolve_id(p.ty));
-        match param_valtype(&vk) {
-            Some(Some(v)) => param_types.push(v),
-            Some(None) => {}
-            None => return None,
+        let kind = ctx.get_ref(ctx.resolve_id(p));
+        if !matches!(kind, TypeKind::Unit) {
+            param_types.push(valtype(kind)?);
         }
     }
-    let res_kind = ctx.get(ctx.resolve_id(result));
-    let res = if let Some(v) = valtype(&res_kind) {
-        vec![v]
-    } else {
-        if !matches!(res_kind, TypeKind::Unit) {
-            return None;
-        }
-        Vec::new()
+    let results = match ctx.get_ref(ctx.resolve_id(result)) {
+        TypeKind::Unit | TypeKind::Never => Vec::new(),
+        kind => vec![valtype(kind)?],
     };
-    Some((param_types, res))
+    Some((param_types, results))
 }
 
-pub(crate) fn wasm_sig_ids(
+/// 通常の関数では型検査済みの本体に終了しない式が必要である。
+/// 型付きの本体を持たない raw Wasm から非復帰性を推論しない。
+pub(crate) fn wasm_sig(
+    ctx: &TypeCtx,
+    function: &HirFunction,
+) -> Option<(Vec<ValType>, Vec<ValType>)> {
+    if ctx.resolve_id(function.result) == ctx.never() {
+        let HirBody::Block(block) = &function.body else {
+            return None;
+        };
+        if !block.lines.iter().any(|line| ctx.resolve_id(line.expr.ty) == ctx.never()) {
+            return None;
+        }
+    }
+    signature(ctx, function.result, function.params.iter().map(|p| p.ty))
+}
+
+/// インポートの空の結果列から、外部関数が復帰しないことは保証できない。
+pub(crate) fn wasm_import_sig(
+    ctx: &TypeCtx,
+    import: &HirExtern,
+) -> Option<(Vec<ValType>, Vec<ValType>)> {
+    if ctx.resolve_id(import.result) == ctx.never() {
+        return None;
+    }
+    signature(ctx, import.result, import.params.iter().copied())
+}
+
+pub(crate) fn wasm_indirect_sig(
     ctx: &TypeCtx,
     result: TypeId,
     params: &[TypeId],
 ) -> Option<(Vec<ValType>, Vec<ValType>)> {
-    let mut param_types = Vec::new();
-    for p in params {
-        let vk = ctx.get(ctx.resolve_id(*p));
-        match param_valtype(&vk) {
-            Some(Some(v)) => param_types.push(v),
-            Some(None) => {}
-            None => return None,
-        }
-    }
-    let res_kind = ctx.get(ctx.resolve_id(result));
-    let res = if let Some(v) = valtype(&res_kind) {
-        vec![v]
-    } else {
-        if !matches!(res_kind, TypeKind::Unit) {
-            return None;
-        }
-        Vec::new()
-    };
-    Some((param_types, res))
-}
-
-fn has_unbound_type_var(ctx: &TypeCtx, ty: TypeId) -> bool {
-    let resolved = ctx.resolve_id(ty);
-    match ctx.get(resolved) {
-        TypeKind::Var(tv) => match tv.binding {
-            Some(next) => has_unbound_type_var(ctx, next),
-            None => true,
-        },
-        TypeKind::Enum { type_params, .. } => {
-            type_params.iter().any(|t| has_unbound_type_var(ctx, *t))
-        }
-        TypeKind::Struct {
-            type_params,
-            fields,
-            ..
-        } => {
-            type_params.iter().any(|t| has_unbound_type_var(ctx, *t))
-                || fields.iter().any(|t| has_unbound_type_var(ctx, *t))
-        }
-        TypeKind::Tuple { items } => items.iter().any(|t| has_unbound_type_var(ctx, *t)),
-        TypeKind::Function {
-            type_params,
-            params,
-            result,
-            ..
-        } => {
-            type_params.iter().any(|t| has_unbound_type_var(ctx, *t))
-                || params.iter().any(|t| has_unbound_type_var(ctx, *t))
-                || has_unbound_type_var(ctx, result)
-        }
-        TypeKind::Apply { base, args } => match ctx.get(ctx.resolve_id(base)) {
-            TypeKind::Enum { .. } | TypeKind::Struct { .. } => {
-                args.iter().any(|t| has_unbound_type_var(ctx, *t))
-            }
-            _ => {
-                has_unbound_type_var(ctx, base)
-                    || args.iter().any(|t| has_unbound_type_var(ctx, *t))
-            }
-        },
-        TypeKind::Box(inner) | TypeKind::Reference(inner, _) => has_unbound_type_var(ctx, inner),
-        _ => false,
-    }
+    signature(ctx, result, params.iter().copied())
 }
 
 pub(crate) fn should_skip_wasm_codegen_for_generic(ctx: &TypeCtx, f: &HirFunction) -> bool {
-    let fty = ctx.get(ctx.resolve_id(f.func_ty));
-    if let TypeKind::Function {
+    let TypeKind::Function {
         type_params,
         params,
         result,
         ..
-    } = fty
-    {
-        if !type_params.is_empty() {
-            return true;
-        }
-        if has_unbound_type_var(ctx, result) {
-            return true;
-        }
-        for p in params {
-            if has_unbound_type_var(ctx, p) {
-                return true;
-            }
-        }
-    }
-    false
+    } = ctx.get_ref(ctx.resolve_id(f.func_ty))
+    else {
+        return false;
+    };
+    !type_params.is_empty()
+        || ctx.codegen_type_has_unbound_var(*result)
+        || params.iter().any(|&ty| ctx.codegen_type_has_unbound_var(ty))
 }
 
 fn collect_called_functions_from_expr(
@@ -186,7 +132,7 @@ fn collect_called_functions_from_expr(
 ) {
     let mut stack = vec![expr];
     while let Some(expr) = stack.pop() {
-        if let Some(name) = allocation.take_for(expr) {
+        for name in allocation.take_for(expr) {
             out.insert(String::from(name));
         }
         match &expr.kind {
@@ -306,7 +252,7 @@ pub(crate) fn collect_reachable_wasm_functions(ctx: &TypeCtx, module: &HirModule
                             stack.push(target);
                         }
                     }
-                    FunctionRef::Missing => {}
+                    FunctionRef::Import | FunctionRef::Missing => {}
                     FunctionRef::Ambiguous => return functions.names(),
                 }
             }
@@ -326,7 +272,7 @@ pub(crate) fn collect_wasm_signature_set(
     let mut out = BTreeSet::new();
     let reachable_functions = collect_reachable_wasm_functions(ctx, module);
     for ext in &module.externs {
-        if let Some((params, results)) = wasm_sig_ids(ctx, ext.result, &ext.params) {
+        if let Some((params, results)) = wasm_import_sig(ctx, ext) {
             out.insert((params, results));
         }
     }
@@ -334,7 +280,7 @@ pub(crate) fn collect_wasm_signature_set(
         if !reachable_functions.contains(&f.name) {
             continue;
         }
-        if let Some((params, results)) = wasm_sig(ctx, f.result, &f.params) {
+        if let Some((params, results)) = wasm_sig(ctx, f) {
             out.insert((params, results));
         }
     }

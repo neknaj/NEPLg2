@@ -273,7 +273,7 @@ pub fn value_slots <.K,.V: Copy> %fn &BTreeMapStorage .K .V &Vec Option .V \stor
 //:     test_report_exit_code shown
 //: ```
 pub fn key_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .K \storage\idx:
-    slots::get (key_slots storage) idx
+    slots::get key_slots storage idx
 
 //: 指定位置のキーを O(1) で更新する。呼び出し元は `0 <= idx < cap` を満たす位置を渡す。
 //:
@@ -305,7 +305,7 @@ pub fn key_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .K \s
 //:     test_report_exit_code shown
 //: ```
 pub fn store_key <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn i32 impure fn Option .K unit \storage\idx\key:
-    vec::replace (key_slots storage) idx key
+    vec::replace key_slots storage idx key
 
 //: 指定位置の値を O(1) で取得する。範囲外または未使用の場合は `Option::None` を返す。
 //:
@@ -337,7 +337,7 @@ pub fn store_key <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn
 //:     test_report_exit_code shown
 //: ```
 pub fn value_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .V \storage\idx:
-    slots::get (value_slots storage) idx
+    slots::get value_slots storage idx
 
 //: 指定位置の値を O(1) で更新する。呼び出し元は `0 <= idx < cap` を満たす位置を渡す。
 //:
@@ -369,7 +369,7 @@ pub fn value_at <.K: Copy,.V: Copy> %fn &BTreeMapStorage .K .V fn i32 Option .V 
 //:     test_report_exit_code shown
 //: ```
 pub fn store_value <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn i32 impure fn Option .V unit \storage\idx\value:
-    vec::replace (value_slots storage) idx value
+    vec::replace value_slots storage idx value
 
 //: 配列の所有権を受け取り、確保した領域を一度ずつ解放する。要素は `Copy` に限る。
 //:
@@ -452,7 +452,7 @@ pub fn free <.K: Copy,.V: Copy> %impure fn BTreeMapStorage .K .V unit \storage:
 //: ```
 pub fn allocate <.K: Copy,.V: Copy> %impure fn i32 Result BTreeMapStorage .K .V Diag \cap:
     if:
-        and (slots::capacity_fits cap (size_of %Option .K)) (slots::capacity_fits cap (size_of %Option .V))
+        and slots::capacity_fits cap size_of %Option .K slots::capacity_fits cap size_of %Option .V
         then:
             match %Result Vec Option .K StdErrorKind vec::filled cap none:
                 Result::Err _: diag_err diag_out_of_memory
@@ -505,8 +505,8 @@ pub fn allocate <.K: Copy,.V: Copy> %impure fn i32 Result BTreeMapStorage .K .V 
 //:     test_report_exit_code shown
 //: ```
 pub fn copy_live_slots <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn &BTreeMapStorage .K .V impure fn i32 unit \src\dst\len0:
-    slots::copy_live_slots (key_slots src) (key_slots dst) len0
-    slots::copy_live_slots (value_slots src) (value_slots dst) len0
+    slots::copy_live_slots key_slots src key_slots dst len0
+    slots::copy_live_slots value_slots src value_slots dst len0
 
 //: 区間 `[i, end)` を未使用に戻す。`0 <= i <= end <= cap` を前提とする。
 //: 要素数を n とすると時間計算量は O(n)、追加領域は O(1) である。
@@ -548,8 +548,8 @@ pub fn copy_live_slots <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V imp
 //:     test_report_exit_code shown
 //: ```
 pub fn clear_slots <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn i32 impure fn i32 unit \storage\end\i:
-    slots::clear_slots (key_slots storage) i end
-    slots::clear_slots (value_slots storage) i end
+    slots::clear_slots key_slots storage i end
+    slots::clear_slots value_slots storage i end
 
 //: 挿入位置以降の要素を末尾側へ一つずつ移動する。`0 <= idx <= len0 < cap` を前提とする。
 //: 時間計算量は O(len0 − idx)、追加領域は O(1) である。
@@ -592,8 +592,8 @@ pub fn clear_slots <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure 
 //:     test_report_exit_code shown
 //: ```
 pub fn shift_right <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn i32 impure fn i32 unit \storage\idx\len0:
-    slots::shift_right (key_slots storage) idx len0
-    slots::shift_right (value_slots storage) idx len0
+    slots::shift_right key_slots storage idx len0
+    slots::shift_right value_slots storage idx len0
 
 //: 削除位置より後の要素を前方へ一つずつ移動し、元の末尾を未使用に戻す。
 //: `0 <= idx < len0 <= cap` を前提とする。時間計算量は O(len0 − idx)、追加領域は O(1) である。
@@ -635,8 +635,8 @@ pub fn shift_right <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure 
 //:     test_report_exit_code shown
 //: ```
 pub fn shift_left_after_remove <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .K .V impure fn i32 impure fn i32 unit \storage\idx\len0:
-    slots::shift_left_after_remove (key_slots storage) idx len0
-    slots::shift_left_after_remove (value_slots storage) idx len0
+    slots::shift_left_after_remove key_slots storage idx len0
+    slots::shift_left_after_remove value_slots storage idx len0
 
 //: 容量を 2 倍に拡張する。容量 0 の場合は 1 とする。確保と複製が完了してから元の配列を解放する。
 //: 容量が i32 の範囲を超える場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` の診断を返す。

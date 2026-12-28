@@ -3,11 +3,11 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
 #import "core/field" as field
 #import "core/gui/error" as *
 #import "core/math" as *
@@ -19,14 +19,15 @@
 #import "std/gui/compositor_tile_present_dispatch_loop" as *
 #import "std/gui/compositor_tile_present_schedule" as *
 
+#test
 fn gui_font_web_registered_begin_frame_retry_success_phase_test_schedule %fn &GuiRgba8888CompositorTileRlePresentDispatchLoopState GuiRgba8888CompositorTileRlePresentScheduleState \state:
     let dispatch %GuiRgba8888CompositorTileRlePresentDispatchState gui_rgba8888_compositor_tile_rle_present_dispatch_loop_state_dispatch state
     gui_rgba8888_compositor_tile_rle_present_dispatch_state_schedule &dispatch
 
 //: host importがstatus 0を返す実行環境で旧retry contextと未resume Yieldを検証する
 #test
-pub fn gui_font_web_registered_begin_frame_retry_success_phase_test_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner _unit:
+pub fn gui_font_web_registered_begin_frame_retry_success_phase_test_contract %impure fn void i32 \void:
+    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner:
         Result::Err evidence: evidence
         Result::Ok ready:
             match gui_font_web_registered_begin_frame_retry_execute ready:

@@ -69,22 +69,11 @@ impl HostSizeFacts {
     }
 
     pub(super) fn merge_paths<'a>(
-        paths: impl IntoIterator<Item = &'a HostSizeFacts>,
-    ) -> HostSizeFacts {
-        let paths = paths.into_iter().collect::<Vec<_>>();
-        let mut out = HostSizeFacts::default();
-        if let Some(first) = paths.first() {
-            for fact in &first.facts {
-                if paths
-                    .iter()
-                    .skip(1)
-                    .all(|path| path.facts.iter().any(|existing| existing == fact))
-                {
-                    out.push_fact(fact.clone());
-                }
-            }
+        paths: impl Iterator<Item = &'a Self> + Clone,
+    ) -> Self {
+        Self {
+            facts: super::initialized_alias::common_facts(paths.map(|p| p.facts.as_slice())),
         }
-        out
     }
 
     fn push_fact(&mut self, fact: HostSizeFact) {

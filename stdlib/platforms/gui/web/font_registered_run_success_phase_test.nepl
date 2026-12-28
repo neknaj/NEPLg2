@@ -9,8 +9,9 @@
 #import "platforms/gui/web/font_registered_run_success_phase" as *
 #import "std/gui/compositor_tile_present_dispatch_loop" as *
 
-fn gui_font_web_registered_run_success_phase_test_continue %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_success_owner _unit 2 32:
+#test
+fn gui_font_web_registered_run_success_phase_test_continue %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_success_owner 2 32:
         Result::Err _: 0
         Result::Ok success:
             match gui_font_web_registered_run_execution_success_into_phase success:
@@ -29,8 +30,9 @@ fn gui_font_web_registered_run_success_phase_test_continue %impure fn unit i32 \
                         Result::Err _: sub 0 1
                         Result::Ok _: 0
 
-fn gui_font_web_registered_run_success_phase_test_yield %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_success_owner _unit 1 32:
+#test
+fn gui_font_web_registered_run_success_phase_test_yield %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_success_owner 1 32:
         Result::Err _: 0
         Result::Ok success:
             match gui_font_web_registered_run_execution_success_into_phase success:
@@ -49,7 +51,7 @@ fn gui_font_web_registered_run_success_phase_test_yield %impure fn unit i32 \_un
                         Result::Ok _: 0
 
 #test
-pub fn gui_font_web_registered_run_success_phase_test_contract %impure fn unit i32 \_unit:
-    let continue_evidence %i32 gui_font_web_registered_run_success_phase_test_continue _unit
-    let yield_evidence %i32 gui_font_web_registered_run_success_phase_test_yield _unit
+pub fn gui_font_web_registered_run_success_phase_test_contract %impure fn void i32 \void:
+    let continue_evidence %i32 gui_font_web_registered_run_success_phase_test_continue
+    let yield_evidence %i32 gui_font_web_registered_run_success_phase_test_yield
     add continue_evidence yield_evidence

@@ -1,0 +1,193 @@
+#indent 4
+
+//: # 前置順の宣言と式から共通 IR のモジュールを構築する
+//:
+//: 宣言表は全ての本体から参照できる。関数本体の語は先頭から一度ずつ消費し、
+//: 呼び出しの署名は定義番号から取得する。引数と戻り値の型、effect、参照範囲は
+//: 未使用の定義を含めてモジュールの検証器が照合する。
+
+#import "./types" as *
+#import "./storage" as storage
+#import "../assemble" as body
+#import "../types" as { PrefixOp, PrefixIrError }
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/module/declarations" as decl
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/mem/layout" as { size_of }
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 命令と実引数の総数、および一つの本体で必要な親のスタックの上限を保持する。
+struct Capacity:
+    code %i32
+    arguments %i32
+    slots %i32
+
+impl Clone for Capacity:
+    fn clone %fn &Capacity Capacity \self: *self
+
+impl Copy for Capacity:
+    fn copy_mark %fn Capacity Capacity \self: self
+
+//: 仮引数型の列が宣言順に一度ずつ現れることを確認する。
+//: 関数型の参照先と公開署名の制約は共通 IR の宣言検査で照合する。
+fn signatures %fn &ModuleInput Option PrefixModuleError \input:
+    let types storage::parameters input
+    let items storage::signatures input
+    let mut next 0
+    let mut i 0
+    let mut error %Option PrefixModuleError none
+    while and lt i v::len items is_none error:
+        do:
+            let signature unwrap v::get items i
+            let range signature.parameters
+            if or ne range.start next not decl::within v::len types range:
+                then:
+                    let reason IrModuleErrorKind::InvalidParameters range
+                    set error some PrefixModuleError::Verification IrModuleError reason IrFunctionId -1 i IrSpan 0 0 0
+                else:
+                    set next add range.start range.count
+            set i add i 1
+    if and is_none error ne next v::len types:
+        then:
+            let reason IrModuleErrorKind::InvalidParameters IrRange next sub v::len types next
+            some PrefixModuleError::Verification IrModuleError reason IrFunctionId -1 i IrSpan 0 0 0
+        else: error
+
+//: 本体の区間を確認してから命令数と実引数数を求める。let と ref は命令を追加しない。
+//: 各実引数には少なくとも一語が必要である。個数を加算する前に残りの語数と比較し、
+//: 不完全な呼び出しが過大な領域確保を要求することを防ぐ。
+fn inspect %fn &ModuleInput Result Capacity PrefixModuleError \input:
+    let words storage::words input
+    let declarations storage::definitions input
+    let n v::len words
+    let mut count n
+    let mut args 0
+    let mut slots 0
+    let mut i 0
+    let mut next 0
+    let mut error signatures input
+    while and lt i v::len declarations is_none error:
+        do:
+            let item unwrap v::get declarations i
+            let range item.words
+            if or ne range.start next not decl::within n range:
+                then: set error some PrefixModuleError::Prefix PrefixIrError::Unexpected item.span
+                else:
+                    let end add next range.count
+                    let mut reserved 0
+                    if gt range.count slots:
+                        then: set slots range.count
+                        else: unit
+                    while and lt next end is_none error:
+                        do:
+                            let word unwrap v::get words next
+                            set next add next 1
+                            match word.op:
+                                ModuleOp::Common op:
+                                    match op:
+                                        PrefixOp::Bind _: set count sub count 1
+                                        PrefixOp::Use _: set count sub count 1
+                                        _: unit
+                                ModuleOp::Bool _: unit
+                                ModuleOp::Function _: unit
+                                ModuleOp::Indirect call:
+                                    if lt call.count 0:
+                                        then: set error some PrefixModuleError::Prefix PrefixIrError::InvalidInteger word.at
+                                        else:
+                                            if or ge call.count sub end next gt call.count sub range.count reserved:
+                                                then: set error some PrefixModuleError::Prefix PrefixIrError::Truncated item.eof
+                                                else: set reserved add reserved call.count
+                                ModuleOp::Call call:
+                                    if lt call.count 0:
+                                        then: set error some PrefixModuleError::Prefix PrefixIrError::InvalidInteger word.at
+                                        else:
+                                            if or gt call.count sub end next gt call.count sub range.count reserved:
+                                                then: set error some PrefixModuleError::Prefix PrefixIrError::Truncated item.eof
+                                                else: set reserved add reserved call.count
+                    set args add args reserved
+            set i add i 1
+    match error:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            if lt next n:
+                then:
+                    let extra unwrap v::get words next
+                    Result::Err PrefixModuleError::Prefix PrefixIrError::Unexpected extra.at
+                else:
+                    let code_limit div_s 2147483647 size_of %IrInstruction
+                    let arg_limit div_s 2147483647 size_of %IrValueId
+                    let def_limit div_s 2147483647 size_of %IrDefinition
+                    if or gt count code_limit or gt args arg_limit gt v::len declarations def_limit:
+                        then: Result::Err PrefixModuleError::Prefix PrefixIrError::TooLarge
+                        else: Result::Ok Capacity count args slots
+
+//: 入力の語と宣言を解放し、仮引数型と署名の列をそのまま検証器へ移す。
+//: 検証器は成功時に全ての列を引き受け、失敗時に全てを解放する。
+fn verify %impure fn ModuleInput impure fn Vec IrDefinition impure fn Vec IrInstruction impure fn Vec IrValueId Result IrModule PrefixModuleError \input\definitions\code\arguments:
+    let entry storage::entry &input
+    let span storage::entry_span &input
+    v::free field::get input "words"
+    v::free field::get input "definitions"
+    let params field::get input "parameters"
+    let types field::get input "signatures"
+    match ir::verify params types definitions code arguments entry:
+        Result::Ok program: Result::Ok program
+        Result::Err reason:
+            let detail match reason.kind:
+                IrModuleErrorKind::InvalidEntry _: IrModuleError reason.kind reason.function reason.index span
+                _: reason
+            Result::Err PrefixModuleError::Verification detail
+
+//: 本体ごとに局所番号を付け、宣言と同じ順序で定義を確定する。
+//: 途中で失敗した場合、入力列と出力列はまだ組み立て処理が所有している。
+fn assemble %impure fn ModuleInput impure fn i32 impure fn Vec IrDefinition impure fn Vec IrInstruction impure fn Vec IrValueId Result IrModule PrefixModuleError \input\slots\definitions\code\arguments:
+    let words storage::words &input
+    let declarations storage::definitions &input
+    match body::write_bodies words declarations slots &definitions &code &arguments:
+        Option::Some error:
+            v::free arguments
+            v::free code
+            v::free definitions
+            storage::free input
+            Result::Err error
+        Option::None: verify input definitions code arguments
+
+//: 前置順のモジュールを消費し、検査済みのモジュールを返す。入力の各列を一度だけ消費する。
+//: 組み立ての時間と追加領域は語と宣言の総数に比例する。入れ子の深さによる再帰はない。
+//: 成功時は呼び出し側がモジュールを解放する。
+pub fn lower %impure fn ModuleInput Result IrModule PrefixModuleError \input:
+    match inspect &input:
+        Result::Err error:
+            storage::free input
+            Result::Err error
+        Result::Ok size:
+            let span IrSpan 0 0 0
+            let empty IrDefinition IrSignatureId 0 IrRange 0 0 span
+            match v::filled v::len storage::definitions &input empty:
+                Result::Err kind:
+                    storage::free input
+                    Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                Result::Ok definitions:
+                    match v::filled size.code IrInstruction IrOp::Const 0 span:
+                        Result::Err kind:
+                            v::free definitions
+                            storage::free input
+                            Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                        Result::Ok code:
+                            match v::filled size.arguments IrValueId 0:
+                                Result::Err kind:
+                                    v::free code
+                                    v::free definitions
+                                    storage::free input
+                                    Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                                Result::Ok arguments:
+                                    assemble input size.slots definitions code arguments

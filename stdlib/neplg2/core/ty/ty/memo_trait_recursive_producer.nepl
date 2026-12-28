@@ -125,7 +125,7 @@ impl Copy for SelfhostMemoTraitRecursiveProducerStage0Summary:
 //:
 //: [目的/もくてき]:
 //: - doctest や後続 gate が accepted record の有無だけを確認したい場合に使います。
-//: - 拒否理由を検査する必要がある場所では `Err(kind)` を match し、この helper の bool だけで診断を作りません。
+//: - 拒否理由を検査する必要がある場所では `Result::Err kind` を match し、この helper の bool だけで診断を作りません。
 pub fn selfhost_memo_trait_recursive_producer_record_result_is_accept %fn Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind bool \result:
     match result:
         Result::Ok _record:
@@ -209,8 +209,8 @@ pub fn selfhost_memo_trait_recursive_producer_aggregate_proof_result %impure fn 
 //: - aggregate proof input construction と producer record conversion を 1 つの public boundary として束ねます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: recursive traversal、layout evidence、operation proof status の合流、producer record 化が成功した consumer evidence record です。key/value payload はそれぞれ `Ok` または typed `Err` を持ちます。
-//: - `Err(kind)`: どの stage で fail-closed になったかを nested enum payload として保持します。
+//: - `Result::Ok record`: recursive traversal、layout evidence、operation proof status の合流、producer record 化が成功した consumer evidence record です。key/value payload はそれぞれ `Ok` または typed `Err` を持ちます。
+//: - `Result::Err kind`: どの stage で fail-closed になったかを nested enum payload として保持します。
 pub fn selfhost_memo_trait_recursive_producer_record_result %impure fn &SelfhostTypeArena impure fn &SelfhostMemoTraitLayoutEvidenceTable impure fn &SelfhostMemoTraitOperationProofTable impure fn SelfhostTypeId impure fn i32 impure fn SelfhostMemoTraitAggregateHazardEvidence impure fn Result unit SelfhostMemoTraitRejectKind impure fn Result unit SelfhostMemoTraitRejectKind Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind \types\layout_table\operation_table\type_id\max_depth\hazard\key_result\value_result:
     match selfhost_memo_trait_recursive_producer_aggregate_proof_result types layout_table operation_table type_id max_depth hazard key_result value_result:
         Result::Ok proof:
@@ -244,10 +244,10 @@ fn selfhost_memo_trait_recursive_producer_stage0_abort_tables %impure fn Selfhos
 
 //: selfhost_memo_trait_recursive_producer_stage0_after_tables: stage0 の代表結果を[計算/けいさん]する
 fn selfhost_memo_trait_recursive_producer_stage0_after_tables %impure fn SelfhostTypeArena impure fn SelfhostMemoTraitLayoutEvidenceTable impure fn SelfhostMemoTraitOperationProofTable impure fn SelfhostMemoTraitOperationProofTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostMemoTraitRecursiveProducerStage0Summary StdErrorKind \arena\layout_table\proven_table\empty_table\root_id\cycle_id:
-    let produced_record %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
-    let recursive_cycle_rejected %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table cycle_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
-    let operation_missing_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &empty_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
-    let hazard_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::ExternalHandle (Result::Ok unit) (Result::Ok unit)
+    let produced_record %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
+    let recursive_cycle_rejected %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table cycle_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
+    let operation_missing_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &empty_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
+    let hazard_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitRecursiveProducerErrorKind selfhost_memo_trait_recursive_producer_record_result &arena &layout_table &proven_table root_id 4 SelfhostMemoTraitAggregateHazardEvidence::ExternalHandle Result::Ok unit Result::Ok unit
     let summary %SelfhostMemoTraitRecursiveProducerStage0Summary selfhost_memo_trait_recursive_producer_stage0_summary_new produced_record recursive_cycle_rejected operation_missing_produced hazard_produced
     selfhost_memo_trait_recursive_producer_stage0_finish arena layout_table proven_table empty_table summary
 

@@ -22,7 +22,7 @@ const fixtures = [
     {
         relPath: 'stdlib/tests/error.n.md',
         forbiddenPatterns: [
-            ['Outcome helper postfix', /\b(?:outcome_ok|outcome_err|result_to_outcome)<[^>\r\n]+>/],
+            ['Outcome helper postfix', /\b(?:outcome_ok|outcome_err|result_to_outcome|convert|with_diags|is_ok|is_err|diags_or_empty|has_errors)<[^>\r\n]+>/],
         ],
     },
     {

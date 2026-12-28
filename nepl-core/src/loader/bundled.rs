@@ -10,10 +10,9 @@ mod build;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
-const MAGIC: &[u8; 8] = b"NEPLSTD1";
+const MAGIC: &[u8; 8] = b"NEPLSTD2";
 const HEADER: usize = 12;
 const INDEX_ENTRY: usize = 44;
-const LOCAL_FILE: FileId = FileId(0);
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct SourceOutline {
@@ -24,12 +23,19 @@ pub(super) struct SourceOutline {
 
 impl SourceOutline {
     pub(super) fn resolve(self, loader: &Loader, base: &PathBuf) -> CachedAritySurface {
+        self.resolve_with(&mut |spec| loader.resolve_path(base, spec))
+    }
+
+    pub(super) fn resolve_with(
+        self,
+        resolve: &mut dyn FnMut(&str) -> PathBuf,
+    ) -> CachedAritySurface {
         let edges = self
             .edges
             .into_iter()
             .map(|edge| SourceImportEdge {
                 kind: edge.kind,
-                target_path: loader.resolve_path(base, &edge.target_path),
+                target_path: resolve(&edge.target_path),
                 visibility: edge.visibility,
                 import_clause: edge.import_clause,
                 test_dependency: edge.test_dependency,
@@ -39,7 +45,7 @@ impl SourceOutline {
         CachedAritySurface {
             local_type_arity_hints: self.local_type_arity_hints,
             edges,
-            default_prelude_path: loader.resolve_path(base, "std/prelude_base"),
+            default_prelude_path: resolve("std/prelude_base"),
             no_prelude: self.no_prelude,
             implicit_default_prelude: true,
         }
@@ -52,6 +58,45 @@ impl SourceOutline {
 pub struct BundledAnalysis<'a> {
     index: &'a [u8],
     data: &'a [u8],
+}
+
+/// 同梱データは不変である。宣言一覧の復元時にレコード全体を照合し、
+/// 同じデータから構文木を復元する場合もソースとの一致は毎回確認する。
+#[derive(Debug)]
+pub(super) struct BundledRecords {
+    bundle: BundledAnalysis<'static>,
+    checked: core::cell::RefCell<BTreeSet<usize>>,
+    #[cfg(test)]
+    checksum_scans: core::cell::Cell<usize>,
+}
+
+impl BundledRecords {
+    pub(super) fn slices(&self) -> (&'static [u8], &'static [u8]) {
+        (self.bundle.index, self.bundle.data)
+    }
+
+    fn new(bundle: BundledAnalysis<'static>) -> Self {
+        Self {
+            bundle,
+            checked: core::cell::RefCell::default(),
+            #[cfg(test)]
+            checksum_scans: core::cell::Cell::default(),
+        }
+    }
+
+    fn lookup(&self, path: &Path, src: &LoaderSource<'_>) -> Option<Record<'static>> {
+        let (index, record) = self.bundle.find(path, src)?;
+        let mut checked = self.checked.borrow_mut();
+        if !checked.contains(&index) {
+            #[cfg(test)]
+            self.checksum_scans.set(self.checksum_scans.get() + 1);
+            if record.checksum != record.checksum() {
+                return None;
+            }
+            checked.insert(index);
+        }
+        Some(record)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,7 +157,13 @@ impl<'a> BundledAnalysis<'a> {
         })
     }
 
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     fn lookup(self, path: &Path, source: &str) -> Option<Record<'a>> {
+        let (_, record) = self.find(path, &LoaderSource::new(source))?;
+        (record.checksum == record.checksum()).then_some(record)
+    }
+
+    fn find(self, path: &Path, source: &LoaderSource<'_>) -> Option<(usize, Record<'a>)> {
         let path = path.to_str()?;
         #[cfg(windows)]
         let path = path.replace('\\', "/");
@@ -124,12 +175,7 @@ impl<'a> BundledAnalysis<'a> {
                 core::cmp::Ordering::Less => hi = mid,
                 core::cmp::Ordering::Greater => lo = mid + 1,
                 core::cmp::Ordering::Equal => {
-                    if record.source_hash != fnv1a64(source.as_bytes())
-                        || record.checksum != record.checksum()
-                    {
-                        return None;
-                    }
-                    return Some(record);
+                    return (record.source_hash == source.hash()).then_some((mid, record));
                 }
             }
         }
@@ -169,14 +215,16 @@ impl Record<'_> {
         {
             return None;
         }
-        remap_module_file_id(&mut module, LOCAL_FILE, file);
+        if file != LOCAL_FILE {
+            remap_module_file_id(&mut module, LOCAL_FILE, file);
+        }
         Some(module)
     }
 }
 
 impl Loader {
     pub fn with_bundled_analysis(mut self, bytes: &'static [u8]) -> Self {
-        self.bundled = BundledAnalysis::open(bytes);
+        self.bundled = BundledAnalysis::open(bytes).map(BundledRecords::new);
         self
     }
 
@@ -184,12 +232,16 @@ impl Loader {
         self.bundled_stats.get()
     }
 
-    fn bundled_record(&self, path: &Path, src: &str) -> Option<Record<'static>> {
-        self.bundled?
+    fn bundled_record(&self, path: &Path, src: &LoaderSource<'_>) -> Option<Record<'static>> {
+        self.bundled.as_ref()?
             .lookup(path.strip_prefix(&self.stdlib_root).ok()?, src)
     }
 
-    pub(super) fn bundled_outline(&self, path: &PathBuf, src: &str) -> Option<CachedAritySurface> {
+    pub(super) fn bundled_outline(
+        &self,
+        path: &PathBuf,
+        src: &LoaderSource<'_>,
+    ) -> Option<SourceOutline> {
         let entry = self.bundled_record(path, src)?;
         let (outline, rest) = postcard::take_from_bytes::<SourceOutline>(entry.outline).ok()?;
         if !rest.is_empty() {
@@ -198,19 +250,19 @@ impl Loader {
         let mut stats = self.bundled_stats.get();
         stats.outlines += 1;
         self.bundled_stats.set(stats);
-        Some(outline.resolve(self, path))
+        Some(outline)
     }
 
     pub(super) fn bundled_module(
         &self,
         path: &Path,
         file: FileId,
-        src: &str,
+        src: &LoaderSource<'_>,
         hints: &[(String, usize)],
     ) -> Option<Module> {
         let module = self
             .bundled_record(path, src)
-            .and_then(|entry| entry.restore(file, src, hints));
+            .and_then(|entry| entry.restore(file, src.text, hints));
         let mut stats = self.bundled_stats.get();
         if module.is_some() {
             stats.modules += 1;

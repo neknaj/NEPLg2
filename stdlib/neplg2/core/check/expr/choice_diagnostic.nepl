@@ -1,0 +1,126 @@
+#indent 4
+
+//: # オーバーロードの診断位置
+//:
+//: 候補ごとに検査した引数と式全体の期待型を参照し、候補の宣言順によらず原因の箇所を特定する。
+
+#import "alloc/collections/vec" as v
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "./argument_payload" as *
+#import "./call_candidate" as *
+#import "./checked_tree" as *
+#import "./checked_tree_id" as *
+#import "./expectation" as *
+#import "./model" as *
+
+//: 関数値または呼び出しの定義と、その名前が現れた位置を保持する。
+//: 引数の区間は、この候補を検査した式木だけで有効である。
+struct ArgumentDefinition:
+    definition %SelfhostDefId
+    span %SelfhostSourceSpan
+    arguments %SelfhostCheckedArgumentRange
+
+//: 検査済みの式木から実際に選択した定義を取得する。名前解決や型推論は繰り返さない。
+fn argument_definition %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument Option ArgumentDefinition \tree\argument:
+    match argument.kind:
+        SelfhostCheckedArgumentKind::FunctionValue candidate:
+            some ArgumentDefinition candidate.def_id argument.span SelfhostCheckedArgumentRange::Empty
+        SelfhostCheckedArgumentKind::NestedDirectCall candidate:
+            some ArgumentDefinition candidate.def_id argument.span SelfhostCheckedArgumentRange::Empty
+        SelfhostCheckedArgumentKind::CheckedExpr id:
+            match selfhost_checked_expr_tree_get_node tree id:
+                Option::None: none
+                Option::Some node:
+                    match node.kind:
+                        SelfhostCheckedExprNodeKind::DirectCall call:
+                            some ArgumentDefinition call.candidate.def_id call.callee_span call.arguments
+                        _: none
+        _: none
+
+//: 同じ式を検査した二つの候補が異なる定義を選んだ場合は、その関数名を示す。
+//: 同じ総称関数を経由する場合も、各試行の式木で対応する引数を順に照合する。
+fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
+    if or ne a.start_index b.start_index ne a.next_index b.next_index:
+        then: none
+        else:
+            match argument_definition left a:
+                Option::None: none
+                Option::Some first:
+                    match argument_definition right b:
+                        Option::None: none
+                        Option::Some second:
+                            if not eq first.span second.span:
+                                then: none
+                                else:
+                                    if not eq first.definition second.definition:
+                                        then: some first.span
+                                        else: differing_child left right first.arguments second.arguments
+
+//: 子の式は親の呼び出しより先に式木へ登録される。比較時間は調べた引数の総数に比例する。
+fn differing_child %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgumentRange fn SelfhostCheckedArgumentRange Option SelfhostSourceSpan \left\right\a\b:
+    let count selfhost_checked_argument_range_count a
+    let mut index 0
+    let mut found %Option SelfhostSourceSpan none
+    while and is_none found lt index count:
+        do:
+            match selfhost_checked_expr_tree_get_argument left a index:
+                Option::None: set index count
+                Option::Some first:
+                    match selfhost_checked_expr_tree_get_argument right b index:
+                        Option::None: set index count
+                        Option::Some second: set found differing_definition left right first second
+            set index add index 1
+    found
+
+//: 曖昧な引数があればその関数名を示し、各引数の定義が一致するときは外側の関数名を示す。
+pub fn ambiguous_argument_span %fn &SelfhostCallReduceOwnedResult fn &SelfhostCallReduceOwnedResult fn SelfhostSourceSpan SelfhostSourceSpan \first\second\head:
+    let left selfhost_call_reduce_owned_result_checked_arguments first
+    let right selfhost_call_reduce_owned_result_checked_arguments second
+    let left_tree selfhost_call_reduce_owned_result_checked_tree first
+    let right_tree selfhost_call_reduce_owned_result_checked_tree second
+    let n v::len left
+    let mut index 0
+    let mut found %Option SelfhostSourceSpan none
+    while and is_none found lt index n:
+        do:
+            match v::get left index:
+                Option::None: set index n
+                Option::Some a:
+                    match v::get right index:
+                        Option::None: set index n
+                        Option::Some b: set found differing_definition left_tree right_tree a b
+            set index add index 1
+    unwrap_or found head
+
+//: 引数の型注釈を受理する候補がない場合、注釈が制約する式の先頭を示す。
+pub fn annotated_argument_span %fn &SelfhostExprPrefixList fn SelfhostSourceSpan SelfhostSourceSpan \prefix\annotation:
+    let count selfhost_expr_prefix_list_len prefix
+    let mut i 0
+    let mut found %Option SelfhostSourceSpan none
+    while and lt i count is_none found:
+        do:
+            match selfhost_expr_prefix_list_get prefix i:
+                Option::None: set i count
+                Option::Some item:
+                    if ge item.span.start annotation.end:
+                        then:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::AtMarker: unit
+                                _: set found some item.span
+                        else: unit
+            set i add i 1
+    unwrap_or found annotation
+
+//: 途中の呼び出しをすべて検査でき、式全体の期待型だけが一致しなかった場合を判定する。
+pub fn result_mismatch %fn Option SelfhostTypeExpectation fn SelfhostCallReduceError bool \expected\error:
+    match error.kind:
+        SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
+            match expected:
+                Option::None: false
+                Option::Some target: and eq error.span.start target.span.start eq error.span.end target.span.end
+        _: false

@@ -22,13 +22,18 @@ pub(super) fn translate_drop_traversal_summary_op(
     engine: &ResourceCheckEngine<'_>,
     args: &[Place],
     params: &[ResourceLocal],
-    raw_aliases: &RawCellAddressAliases,
+    state: &super::collection_slot_summary_build_state::CollectionSlotSummaryBuildState,
     storage: &CollectionSlotLifecycleSummaryPlace,
     initialized_count: &CollectionSlotLifecycleSummaryI32Operand,
     expected_ty: TypeId,
     coverage: &CollectionSlotLifecycleSummaryDropTraversalCoverage,
 ) {
-    let Some(storage) = translate_summary_place(engine, args, params, raw_aliases, storage) else {
+    let raw_aliases = &state.raw_aliases;
+    let storage = translate_summary_place(engine, args, params, raw_aliases, storage).or_else(|| {
+        let actual = instantiate_summary_target_with_aliases(engine, args, raw_aliases, storage)?;
+        state.collection_slots.transferred_storage_input(params, engine.types, raw_aliases, &actual)
+    });
+    let Some(storage) = storage else {
         return;
     };
     let Some(initialized_count) =

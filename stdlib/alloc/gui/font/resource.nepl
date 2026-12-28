@@ -565,7 +565,7 @@ pub fn gui_font_resource_request_decode_policy %fn &GuiFontResourceRequest GuiFo
 //:     match from_str "a":
 //:         Result::Ok bytes:
 //:             let hash gui_font_resource_bytes_hash &bytes
-//:             io_bytebuf_free bytes
+//:             free bytes
 //:             gui_resource_hash_raw &hash
 //:         Result::Err _: 0
 //: ```
@@ -603,7 +603,7 @@ pub fn gui_font_resource_validate_request_bytes_hash %fn &GuiFontResourceRequest
 //:
 //: neplg2:test[skip]
 pub fn gui_font_resource_bytes_new %fn GuiFontResourceRequest fn GuiFontResourceSource fn ByteBuf GuiFontResourceBytes \request\source\bytes:
-    let byte_len %i32 io_bytebuf_len_ref &bytes
+    let byte_len %i32 len &bytes
     let actual_hash %GuiResourceHash gui_font_resource_bytes_hash &bytes
     let decode_policy %GuiFontDecodePolicy gui_font_resource_request_decode_policy &request
     GuiFontResourceBytes request source byte_len actual_hash decode_policy bytes
@@ -654,4 +654,4 @@ pub fn gui_font_resource_bytes_finish %fn GuiFontResourceBytes ByteBuf \resource
 //:
 //: neplg2:test[skip]
 pub fn gui_font_resource_bytes_free %fn GuiFontResourceBytes unit \resource:
-    io_bytebuf_free gui_font_resource_bytes_finish resource
+    free gui_font_resource_bytes_finish resource

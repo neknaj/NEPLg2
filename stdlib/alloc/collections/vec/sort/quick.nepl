@@ -44,16 +44,118 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_quick_get_data: quick sort の検査済み range 内で raw data view から Copy 要素を読む
+//: 有効な区間内にある要素を読み取る。要素の大きさからバイト位置を求める。
+//:
+//: 符号ビットを含む 1 バイトの要素を読み、最小値と最大値を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec u8:
+//:         unwrap_ok v::new
+//:         |> v::push %u8 cast 255 |> unwrap_ok
+//:         |> v::push %u8 cast 0 |> unwrap_ok
+//:         |> v::push %u8 cast 128 |> unwrap_ok
+//:         |> v::push %u8 cast 0 |> unwrap_ok
+//:         |> v::push %u8 cast 1 |> unwrap_ok
+//:     let ordered unwrap_ok v::sort_quick input
+//:     assert_eq 5 v::len &ordered
+//:     assert v::is_sorted &ordered
+//:     assert_eq %u8 cast 0 unwrap v::get &ordered 0
+//:     assert_eq %u8 cast 0 unwrap v::get &ordered 1
+//:     assert_eq %u8 cast 1 unwrap v::get &ordered 2
+//:     assert_eq %u8 cast 128 unwrap v::get &ordered 3
+//:     assert_eq %u8 cast 255 unwrap v::get &ordered 4
+//:     v::free ordered
+//:     0
+//: ```
 fn sort_quick_get_data <.T: Copy> %fn MemPtr .T fn i32 .T \data_ptr\idx:
     load add mem_ptr_addr data_ptr mul idx size_of %.T
 
-//: sort_quick_set_data: quick sort の検査済み range 内で raw data view へ Copy 要素を書く
+//: 検査済みの領域で指定位置の要素を置き換える。複製可能な要素に限定する。
+//:
+//: 同じ下位 32 ビットを持つ 64 ビットの整数を並べ替え、上位の桁を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64" as *
+//: fn main %impure fn void i32 \void:
+//:     let wide %i64 shl %i64 cast 1 %i64 cast 32
+//:     let negative %i64 sub %i64 cast 0 wide
+//:     let input %Vec i64:
+//:         unwrap_ok v::new
+//:         |> v::push %i64 cast 0 |> unwrap_ok
+//:         |> v::push wide |> unwrap_ok
+//:         |> v::push negative |> unwrap_ok
+//:         |> v::push wide |> unwrap_ok
+//:     unwrap_ok v::sort_quick &input
+//:     assert_eq 4 v::len &input
+//:     assert v::is_sorted &input
+//:     assert_eq negative unwrap v::get &input 0
+//:     assert_eq %i64 cast 0 unwrap v::get &input 1
+//:     assert_eq wide unwrap v::get &input 2
+//:     assert_eq wide unwrap v::get &input 3
+//:     v::free input
+//:     0
+//: ```
 fn sort_quick_set_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn .T unit \data_ptr\idx\val:
     store add mem_ptr_addr data_ptr mul idx size_of %.T val;
     unit
 
-//: sort_quick_swap_data: quick sort の検査済み range 内で 2 要素を入れ替える
+//: 同じ格納領域の 2 要素を交換する。添字が一致する場合は読み書きを省く。
+//:
+//: 逆順で長さが奇数の場合、中央の要素を保持して両端から対になる位置を交換する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec i32:
+//:         unwrap_ok v::new
+//:         |> v::push 9 |> unwrap_ok
+//:         |> v::push 7 |> unwrap_ok
+//:         |> v::push 5 |> unwrap_ok
+//:         |> v::push 3 |> unwrap_ok
+//:         |> v::push 1 |> unwrap_ok
+//:     unwrap_ok v::sort_quick &input
+//:     assert_eq 5 v::len &input
+//:     assert v::is_sorted &input
+//:     assert_eq 1 unwrap v::get &input 0
+//:     assert_eq 3 unwrap v::get &input 1
+//:     assert_eq 5 unwrap v::get &input 2
+//:     assert_eq 7 unwrap v::get &input 3
+//:     assert_eq 9 unwrap v::get &input 4
+//:     v::free input
+//:     0
+//: ```
 fn sort_quick_swap_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\i\j:
     if:
         eq i j
@@ -69,12 +171,49 @@ fn sort_quick_swap_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn 
 //: `[left, lower)` は[基準/きじゅん]より[小/ちい]さく、`[lower, i)` は[同順位/どうじゅんい]、`[upper, right)` は[大/おお]きい。
 //: [未処理/みしょり]の `[i, upper)` が[空/から]になったら、[同順位/どうじゅんい]の[区間/くかん]を[除外/じょがい]する。
 //: [短/みじか]い[側/がわ]だけを[再帰/さいき][処理/しょり]し、スタックの[深/ふか]さを O(log n) に[抑/おさ]える。
+//:
+//: 先頭、中央、末尾が同順位でも、途中の要素を両側へ正しく分割する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec i32:
+//:         unwrap_ok v::new
+//:         |> v::push 2 |> unwrap_ok
+//:         |> v::push 4 |> unwrap_ok
+//:         |> v::push -1 |> unwrap_ok
+//:         |> v::push 2 |> unwrap_ok
+//:         |> v::push 3 |> unwrap_ok
+//:         |> v::push 0 |> unwrap_ok
+//:         |> v::push 2 |> unwrap_ok
+//:     let ordered unwrap_ok v::sort_quick input
+//:     assert_eq 7 v::len &ordered
+//:     assert v::is_sorted &ordered
+//:     assert_eq -1 unwrap v::get &ordered 0
+//:     assert_eq 0 unwrap v::get &ordered 1
+//:     assert_eq 2 unwrap v::get &ordered 2
+//:     assert_eq 2 unwrap v::get &ordered 3
+//:     assert_eq 2 unwrap v::get &ordered 4
+//:     assert_eq 3 unwrap v::get &ordered 5
+//:     assert_eq 4 unwrap v::get &ordered 6
+//:     v::free ordered
+//:     0
+//: ```
 fn sort_quick_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\lo\hi:
     let mut left lo
     let mut right hi
-    while gt (sub right left) 1:
+    while gt sub right left 1:
         do:
-            let middle add left (div_s (sub right left) 2)
+            let middle add left div_s sub right left 2
             sort_quick_swap_data data_ptr left middle
             let pivot %.T sort_quick_get_data data_ptr left
             let mut lower left
@@ -95,7 +234,7 @@ fn sort_quick_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 impur
                                     sort_quick_swap_data data_ptr i upper
                                 else:
                                     set i add i 1
-            if lt (sub lower left) (sub right upper):
+            if lt sub lower left sub right upper:
                 then:
                     sort_quick_range_data data_ptr left lower
                     set left upper
@@ -106,6 +245,37 @@ fn sort_quick_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 impur
 //: [長/なが]さ 2 [以上/いじょう]の[列/れつ]が[単調/たんちょう]なら[昇順/しょうじゅん]にそろえ、`true` を[返/かえ]す。
 //: [両端/りょうたん]の[比較/ひかく]で[方向/ほうこう]を[定/さだ]め、[隣接/りんせつ]する[組/くみ]がその[順序/じゅんじょ]に[従/したが]うかを[検査/けんさ]する。
 //: [逆転/ぎゃくてん]を[検出/けんしゅつ]したら[列/れつ]を[変更/へんこう]せずに[分割/ぶんかつ][処理/しょり]へ[戻/もど]る。
+//:
+//: 両端が等しい場合も途中の逆転を検出し、単調列と誤認しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec str:
+//:         unwrap_ok v::new
+//:         |> v::push "a" |> unwrap_ok
+//:         |> v::push "ab" |> unwrap_ok
+//:         |> v::push "" |> unwrap_ok
+//:         |> v::push "a" |> unwrap_ok
+//:     unwrap_ok v::sort_quick &input
+//:     assert_eq 4 v::len &input
+//:     assert v::is_sorted &input
+//:     assert_eq "" unwrap v::get &input 0
+//:     assert_eq "a" unwrap v::get &input 1
+//:     assert_eq "a" unwrap v::get &input 2
+//:     assert_eq "ab" unwrap v::get &input 3
+//:     v::free input
+//:     0
+//: ```
 fn normalize_monotone <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 bool \data\n:
     let last sub n 1
     let mut prev %.T sort_quick_get_data data 0
@@ -113,10 +283,10 @@ fn normalize_monotone <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 bool \da
     let descending lt tail prev
     let mut monotone true
     let mut i 1
-    while and monotone (lt i n):
+    while and monotone lt i n:
         do:
             let current %.T sort_quick_get_data data i
-            set monotone if descending (le current prev) (le prev current)
+            set monotone if descending le current prev le prev current
             set prev current
             set i add i 1
     if and monotone descending:
@@ -125,7 +295,7 @@ fn normalize_monotone <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 bool \da
             let half div_s n 2
             while lt left half:
                 do:
-                    sort_quick_swap_data data left (sub last left)
+                    sort_quick_swap_data data left sub last left
                     set left add left 1
         else unit
     monotone

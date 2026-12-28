@@ -40,7 +40,7 @@ fn parameter_score %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn fn &Selfho
             match argument arena owner index:
                 Option::Some child:
                     if lt child.index owner.index:
-                        then: set score add score (specificity arena child)
+                        then: set score add score specificity arena child
                         else: unit
                 Option::None: unit
             set index add index 1
@@ -55,20 +55,20 @@ fn specificity %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\ty:
             match record:
                 SelfhostTypeRecord::InferenceVariable _: 0
                 SelfhostTypeRecord::Reference ref:
-                    if (lt ref.target.index ty.index) (add 1 (specificity arena ref.target)) 0
+                    if lt ref.target.index ty.index add 1 specificity arena ref.target 0
                 SelfhostTypeRecord::Function function:
                     let count selfhost_function_type_arg_range_count function.args
                     let args parameter_score arena ty count @selfhost_type_arena_function_arg
-                    let output if (lt function.result.index ty.index) (specificity arena function.result) 0
-                    add 1 (add args output)
+                    let output if lt function.result.index ty.index specificity arena function.result 0
+                    add 1 add args output
                 SelfhostTypeRecord::Applied application:
-                    let count selfhost_applied_type_arg_range_count (selfhost_applied_type_record_args application)
-                    add 6 (parameter_score arena ty count @selfhost_type_arena_applied_arg)
+                    let count selfhost_applied_type_arg_range_count selfhost_applied_type_record_args application
+                    add 6 parameter_score arena ty count @selfhost_type_arena_applied_arg
                 _: 2
 
 //: 呼び出しが受け付ける引数の型だけを具体度に反映する。
 fn argument_score %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\ty:
-    let count unwrap_or (selfhost_type_arena_function_arg_count arena ty) 0
+    let count unwrap_or selfhost_type_arena_function_arg_count arena ty 0
     parameter_score arena ty count @selfhost_type_arena_function_arg
 
 //: 具体型に一致する署名の型パラメータ数と先頭の番号を求める。
@@ -90,7 +90,7 @@ pub fn rank %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn Option
                                 then: set first item.variable_id.index
                                 else: unit
                     set index add index 1
-            FunctionRank formal count first (argument_score arena actual) score
+            FunctionRank formal count first argument_score arena actual score
 
 //: 複数の候補が呼び出し全体に一致した場合だけ宣言から型パラメータの対応を復元する。
 //: 具体化された型の ID は各候補で独立しているため、比較には宣言時の ID と計算済みの具体度を渡す。
@@ -103,7 +103,7 @@ pub fn call_rank %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure f
                         SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
                         _: Result::Err StdErrorKind::InvalidOperation
                 Result::Ok bindings:
-                    let result rank arena formal actual (some &bindings)
+                    let result rank arena formal actual some &bindings
                     selfhost_inference_binding_table_free bindings
                     Result::Ok result
         else: Result::Ok rank arena formal actual none
@@ -112,7 +112,7 @@ pub fn call_rank %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure f
 fn same_arguments %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i32 fn i32 fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId bool \arena\left\right\offset\count\argument:
     let mut index 0
     let mut same true
-    while and same (lt index count):
+    while and same lt index count:
         do:
             let a argument arena left index
             let b argument arena right index
@@ -122,7 +122,7 @@ fn same_arguments %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn 
                     match b:
                         Option::None: false
                         Option::Some y:
-                            if and (lt x.index left.index) (lt y.index right.index):
+                            if and lt x.index left.index lt y.index right.index:
                                 then: same_pattern arena x y offset
                                 else: false
             set index add index 1
@@ -140,14 +140,14 @@ fn same_pattern %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i3
                         Option::None: false
                         Option::Some variable:
                             let id selfhost_inference_variable_record_id value
-                            eq (sub id.index variable.index) offset
+                            eq sub id.index variable.index offset
                 SelfhostTypeRecord::Reference x:
                     match selfhost_type_arena_get_record arena right:
                         Option::None: false
                         Option::Some b:
                             match b:
                                 SelfhostTypeRecord::Reference y:
-                                    if and (eq x.mutable y.mutable) (and (lt x.target.index left.index) (lt y.target.index right.index)):
+                                    if and eq x.mutable y.mutable and lt x.target.index left.index lt y.target.index right.index:
                                         then: same_pattern arena x.target y.target offset
                                         else: false
                                 _: false
@@ -158,9 +158,9 @@ fn same_pattern %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i3
                             match b:
                                 SelfhostTypeRecord::Function y:
                                     let count selfhost_function_type_arg_range_count x.args
-                                    let shape and (eq x.effect y.effect) (eq count (selfhost_function_type_arg_range_count y.args))
-                                    if and shape (and (lt x.result.index left.index) (lt y.result.index right.index)):
-                                        then: and (same_pattern arena x.result y.result offset) (same_arguments arena left right offset count @selfhost_type_arena_function_arg)
+                                    let shape and eq x.effect y.effect eq count selfhost_function_type_arg_range_count y.args
+                                    if and shape and lt x.result.index left.index lt y.result.index right.index:
+                                        then: and same_pattern arena x.result y.result offset same_arguments arena left right offset count @selfhost_type_arena_function_arg
                                         else: false
                                 _: false
                 SelfhostTypeRecord::Applied x:
@@ -170,7 +170,7 @@ fn same_pattern %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId fn i3
                             match b:
                                 SelfhostTypeRecord::Applied y:
                                     let count selfhost_applied_type_arg_range_count x.args
-                                    if and (eq x.nominal_id y.nominal_id) (eq count (selfhost_applied_type_arg_range_count y.args)):
+                                    if and eq x.nominal_id y.nominal_id eq count selfhost_applied_type_arg_range_count y.args:
                                         then: same_arguments arena left right offset count @selfhost_type_arena_applied_arg
                                         else: false
                                 _: false
@@ -186,13 +186,13 @@ pub enum Preference:
 //: 型パラメータ名だけが異なる宣言は一つと数える。trait 制約が異なる宣言は区別する。
 pub fn compare %fn &SelfhostTypeArena fn FunctionRank fn FunctionRank fn str fn &Vec SelfhostToken fn Option TypeBounds fn Option TypeBounds Preference \arena\previous\current\source\tokens\left\right:
     if ne previous.count current.count:
-        then: if (lt previous.count current.count) Preference::Earlier Preference::Later
+        then: if lt previous.count current.count Preference::Earlier Preference::Later
         else:
             if ne previous.matched current.matched:
-                then: if (gt previous.matched current.matched) Preference::Earlier Preference::Later
+                then: if gt previous.matched current.matched Preference::Earlier Preference::Later
                 else:
                     if ne previous.score current.score:
-                        then: if (gt previous.score current.score) Preference::Earlier Preference::Later
+                        then: if gt previous.score current.score Preference::Earlier Preference::Later
                         else:
-                            let duplicate and (gt current.count 0) (same_pattern arena previous.formal current.formal (sub previous.first current.first))
-                            if and duplicate (same_bounds source tokens left right) Preference::Earlier Preference::Ambiguous
+                            let duplicate and gt current.count 0 same_pattern arena previous.formal current.formal sub previous.first current.first
+                            if and duplicate same_bounds source tokens left right Preference::Earlier Preference::Ambiguous

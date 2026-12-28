@@ -60,6 +60,37 @@ fn param_cell_summary_instantiates_symbolic_offset_with_caller_argument() {
 }
 
 #[test]
+fn a_borrowed_argument_writes_through_the_reference_at_the_callers_index() {
+    let mut types = TypeCtx::new();
+    let ty = types.i32();
+    let reference_ty = types.reference(ty, false);
+    let storage = Place::local("storage".to_string(), ty);
+    let reference = Place::local("borrow".to_string(), reference_ty);
+    let borrowed = reference.clone().with_projection(PlaceProjection::Deref, ty);
+    let index = Place::local("index".to_string(), ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&storage, &borrowed);
+    aliases.set_i32_value(&index, 3);
+    let mut suffix = vec![SummaryProjection::Deref];
+    suffix.extend(scaled_cell_suffix(ty, 1));
+    let summary = summary_with_param_cell(RawCellInitializationParamCell {
+        param_index: 0,
+        suffix,
+        ty,
+        holds_raw_address: false,
+    });
+    let mut cells = CellTable::default();
+    apply_param_initialization_summary(
+        &types, &mut cells, &mut aliases, &[reference, index], &[], &summary,
+    );
+    let at = |offset| storage.clone()
+        .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(offset)), ty)
+        .with_projection(PlaceProjection::Deref, ty);
+    assert_eq!(cells.availability_state(&at(12)), CellState::Initialized(ty));
+    assert_eq!(cells.availability_state(&at(8)), CellState::Uninit);
+}
+
+#[test]
 fn param_byte_range_summary_instantiates_symbolic_address_offset_with_caller_argument() {
     let types = TypeCtx::new();
     let i32_ty = types.i32();
@@ -190,6 +221,70 @@ fn projected_range_uses_the_address_alias_and_preserves_its_extent() {
         );
         assert!(!cells.raw_cell_initialized_by_byte_range(&other, ty, &raw_aliases, &types));
         assert!(!cells.raw_cell_initialized_by_byte_range(&next, ty, &raw_aliases, &types));
+    }
+}
+
+#[test]
+fn a_variant_initializes_the_index_passed_before_the_match() {
+    use super::initialized_summary_byte_range_model::RawCellInitializationVariantParamByteRange;
+    use super::initialized_summary_variant_model::RawCellInitializationVariantParamCell;
+    use super::initialized_variant::PendingVariantRawCellInitializations;
+    use super::model::ResourceMatchPattern;
+
+    let types = TypeCtx::new();
+    let ty = types.i32();
+    let storage = Place::local("storage".to_string(), ty);
+    let index = Place::local("index".to_string(), ty);
+    let result = Place::local("result".to_string(), ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.set_i32_value(&index, 3);
+    let mut summary = empty_summary();
+    summary.variant_param_cells.push(RawCellInitializationVariantParamCell {
+        variant: "Ok".to_string(),
+        param_index: 0,
+        suffix: scaled_cell_suffix(ty, 1),
+        ty,
+        holds_raw_address: false,
+    });
+    summary.variant_param_byte_ranges.push(RawCellInitializationVariantParamByteRange {
+        variant: "Ok".to_string(),
+        address_param_index: 0,
+        address_suffix: scaled_address_suffix(ty, 1),
+        address_ty: ty,
+        count: RawCellInitializationParamCount::KnownI32 { value: 4, ty },
+        unit: InitializedRawRangeUnit::Bytes,
+        ty,
+    });
+    let mut pending = PendingVariantRawCellInitializations::default();
+    pending.record_call(
+        &types, &aliases, &result, &[storage.clone(), index.clone()], &[], &summary, None,
+    );
+    aliases.clear_scalar_facts(&index);
+    aliases.set_i32_value(&index, 1);
+    for variant in ["Ok", "Err"] {
+        let mut cells = CellTable::default();
+        pending.apply_match_arm(
+            &types,
+            &mut cells,
+            &mut aliases,
+            &result,
+            &ResourceMatchPattern::Variant(variant.to_string()),
+        );
+        for offset in [4, 12] {
+            let address = storage.clone().with_projection(
+                PlaceProjection::StorageOffset(ResourceOffset::Known(offset)), ty,
+            );
+            let cell = address.clone().with_projection(PlaceProjection::Deref, ty);
+            let initialized = variant == "Ok" && offset == 12;
+            assert_eq!(
+                cells.availability_state(&cell) == CellState::Initialized(ty),
+                initialized
+            );
+            assert_eq!(
+                cells.raw_cell_initialized_by_byte_range(&address, ty, &aliases, &types),
+                initialized
+            );
+        }
     }
 }
 

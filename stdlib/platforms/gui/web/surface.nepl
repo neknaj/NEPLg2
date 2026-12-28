@@ -214,8 +214,8 @@ pub fn gui_web_video_memory_write_rgba8888_row %impure fn &GuiWebVideoMemorySurf
         else:
             let raw_surface %i32 gui_web_video_memory_surface_raw surface
             let raw_frame %i32 frame_id_raw &frame
-            let x %i32 gui_point_x &origin
-            let y %i32 gui_point_y &origin
+            let x %i32 x &origin
+            let y %i32 y &origin
             let src_raw %i32 mem_internal::mem_ptr_addr src
             gui_web_video_memory_status_unit gui_web_video_memory_write_rgba8888_row_raw raw_surface raw_frame x y width src_raw
 
@@ -231,14 +231,14 @@ pub fn gui_web_video_memory_write_rgba8888_row %impure fn &GuiWebVideoMemorySurf
 pub fn gui_web_video_memory_fill_rect_rgba8888 %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn GuiRect impure fn Rgba8888 Result unit GuiError \surface\frame\rect\color:
     let raw_surface %i32 gui_web_video_memory_surface_raw surface
     let raw_frame %i32 frame_id_raw &frame
-    let x %i32 gui_rect_x &rect
-    let y %i32 gui_rect_y &rect
-    let width %i32 gui_rect_width &rect
-    let height %i32 gui_rect_height &rect
-    let r %i32 cast rgba8888_r &color
-    let g %i32 cast rgba8888_g &color
-    let b %i32 cast rgba8888_b &color
-    let a %i32 cast rgba8888_a &color
+    let x %i32 x &rect
+    let y %i32 y &rect
+    let width %i32 width &rect
+    let height %i32 height &rect
+    let r %i32 cast r &color
+    let g %i32 cast g &color
+    let b %i32 cast b &color
+    let a %i32 cast a &color
     gui_web_video_memory_status_unit gui_web_video_memory_fill_rect_rgba8888_raw raw_surface raw_frame x y width height r g b a
 
 //: gui_web_video_memory_discard_write_frame: 未公開の write frame を[破棄/はき]して slot を[返/かえ]す
@@ -280,10 +280,10 @@ pub fn gui_web_video_memory_publish_rect %impure fn &GuiWebVideoMemorySurface im
         Result::Ok _dirty:
             let raw_surface %i32 gui_web_video_memory_surface_raw surface
             let raw_frame %i32 frame_id_raw &frame
-            let x %i32 gui_rect_x &dirty_rect
-            let y %i32 gui_rect_y &dirty_rect
-            let width %i32 gui_rect_width &dirty_rect
-            let height %i32 gui_rect_height &dirty_rect
+            let x %i32 x &dirty_rect
+            let y %i32 y &dirty_rect
+            let width %i32 width &dirty_rect
+            let height %i32 height &dirty_rect
             gui_web_video_memory_status_unit gui_web_video_memory_publish_slot_raw raw_surface raw_frame 2 x y width height
         Result::Err error:
             Result::Err error

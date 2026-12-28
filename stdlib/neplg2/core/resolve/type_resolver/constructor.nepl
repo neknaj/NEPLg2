@@ -495,7 +495,7 @@ pub fn selfhost_type_constructor_table_error_kind_eq %fn SelfhostTypeConstructor
 //: - vector allocation に失敗した場合は `StdErrorKind` をそのまま返し、部分的な table owner は作りません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(table)` は空の `SelfhostTypeConstructorTable`、`Err(e)` は vector allocation の `StdErrorKind` です。
+//: - `Result::Ok table` は空の `SelfhostTypeConstructorTable`、`Result::Err e` は vector allocation の `StdErrorKind` です。
 //:
 //: [計算量/けいさんりょう]:
 //: - vector 初期化の allocation cost を除いて `O(1)` です。
@@ -512,6 +512,20 @@ pub fn selfhost_type_constructor_table_new %impure fn void Result SelfhostTypeCo
             Result::Ok SelfhostTypeConstructorTable entries
         Result::Err e:
             Result::Err e
+
+//: 単独の式を検査する場合に、追加のメモリを確保せず空の型構築子表を作る。
+pub fn empty_constructors %fn void SelfhostTypeConstructorTable \void:
+    SelfhostTypeConstructorTable v::empty
+
+//: スコープを分岐する際に登録順を保存する。同じ型構築子は両方の表で同じ型 ID を持つ。
+//: 型構築子の個数に比例する時間と領域を使用する。空の表では領域を確保しない。
+pub fn fork_constructors %impure fn &SelfhostTypeConstructorTable Result SelfhostTypeConstructorTable StdErrorKind \table:
+    if eq selfhost_type_constructor_table_len table 0:
+        then: Result::Ok empty_constructors
+        else:
+            match v::try_clone field::get_ref table "entries":
+                Result::Err e: Result::Err e
+                Result::Ok entries: Result::Ok SelfhostTypeConstructorTable entries
 
 //: selfhost_type_constructor_table_free: constructor table の buffer を[解放/かいほう]する
 //:
@@ -645,15 +659,15 @@ fn selfhost_type_constructor_name_is_reserved %fn str bool \name:
 //: selfhost_type_constructor_kind_from_arity_checked: source header の arity を checked kind に[変換/へんかん]する
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(Type)`: `arity == 0` です。
-//: - `Ok(TypeConstructor(n))`: `arity > 0` です。
-//: - `Err(NegativeConstructorArity)`: `arity < 0` です。
+//: - `Result::Ok SelfhostTypeConstructorKind::Type`: `arity == 0` です。
+//: - `Result::Ok SelfhostTypeConstructorKind::TypeConstructor arity`: `arity > 0` です。
+//: - `Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity span`: `arity < 0` です。
 //:
 //: [契約/けいやく]:
 //: - 戻り値の kind payload は reducer / projection へ渡してよい検査済み値です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeConstructorKind::Type)`、`Ok(SelfhostTypeConstructorKind::TypeConstructor(arity))`、または `Err(SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity)` を返します。
+//: - 成功時は `Result::Ok SelfhostTypeConstructorKind::Type` または `Result::Ok SelfhostTypeConstructorKind::TypeConstructor arity` を返す。負の arity に対しては `Result::Err error` を返し、`error.kind` に `SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity` を設定する。
 //:
 //: [計算量/けいさんりょう]:
 //: - `O(1)` です。
@@ -682,7 +696,7 @@ fn selfhost_type_constructor_kind_from_arity_checked %fn i32 fn SelfhostSourceSp
 //: - caller は `Err` を受け取った後に同じ table owner を使えません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - 必ず `Err(SelfhostTypeConstructorTableError { kind, span })` を返します。
+//: - 必ず `Result::Err SelfhostTypeConstructorTableError kind span` を返します。
 //:
 //: [計算量/けいさんりょう]:
 //: - vector 解放コストを除き `O(1)` です。
@@ -703,11 +717,11 @@ fn selfhost_type_constructor_table_add_fail %impure fn SelfhostTypeConstructorTa
 //: - parser / declaration checker が読んだ named type header を、kind 検査済みの constructor table entry として追加します。
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(result)`: `name` が予約語でなく、`arity >= 0` で、同名 constructor がなく、vector 追加に成功しました。
-//: - `Err(NegativeConstructorArity)`: `arity < 0` です。
-//: - `Err(DuplicateTypeConstructor)`: 同じ table に `name` がすでにあります。
-//: - `Err(ReservedTypeConstructorName)`: `name` が primitive / marker 名です。
-//: - `Err(OutOfMemory)`: vector 追加に失敗しました。
+//: - `Result::Ok result`: `name` が予約語でなく、`arity >= 0` で、同名 constructor がなく、vector 追加に成功しました。
+//: - `Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::NegativeConstructorArity span`: `arity < 0` です。
+//: - `Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::DuplicateTypeConstructor span`: 同じ table に `name` がすでにあります。
+//: - `Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::ReservedTypeConstructorName span`: `name` が primitive / marker 名です。
+//: - `Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::OutOfMemory span`: vector 追加に失敗しました。
 //:
 //: [契約/けいやく]:
 //: - 失敗時は入力 table owner をこの関数が解放します。
@@ -854,7 +868,7 @@ pub fn selfhost_type_constructor_table_add_checked %impure fn SelfhostTypeConstr
                             let item %SelfhostTypeConstructor selfhost_type_constructor_new name nominal_id constructor_kind span
                             match v::push entries item:
                                 Result::Ok next_entries:
-                                    Result::Ok SelfhostTypeConstructorAddResult (SelfhostTypeConstructorTable next_entries) nominal_id
+                                    Result::Ok SelfhostTypeConstructorAddResult SelfhostTypeConstructorTable next_entries nominal_id
                                 Result::Err e:
                                     v::free v::into_owner e
                                     Result::Err SelfhostTypeConstructorTableError SelfhostTypeConstructorTableErrorKind::OutOfMemory span
@@ -911,7 +925,7 @@ pub fn selfhost_type_constructor_table_get %fn &SelfhostTypeConstructorTable fn 
 fn selfhost_type_constructor_table_find_loop %fn &SelfhostTypeConstructorTable fn str fn i32 fn i32 Option SelfhostTypeConstructor \table\source\start\end:
     let mut index selfhost_type_constructor_table_len table
     let mut found %Option SelfhostTypeConstructor none
-    while and (gt index 0) (is_none found):
+    while and gt index 0 is_none found:
         do:
             set index sub index 1
             match selfhost_type_constructor_table_get table selfhost_named_type_id_new index:

@@ -1,0 +1,142 @@
+#indent 4
+
+//: # ホストの作業ディレクトリ
+//:
+//: 読み取りはディレクトリを借用する。結果の期待型で文字列とバイト列を選択できる。
+//: 更新は OsFs の所有権を受け取る。失敗時は診断を確認し、into_owner で所有者を回収する。
+//: OS が既に受理した書き込みは残る場合がある。
+//: WASI ではホストが指定した作業ディレクトリ、Linux ではカレントディレクトリを使用する。
+//: Linux では属性照会、列挙、ディレクトリの作成および項目の削除をサポートしない。
+//:
+//: ## 読み取りの結果型
+//: 同じファイルから取得したテキストとバイト列を照合する。読み取り専用の値には更新権限が含まれない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//:| #import "core/str" as text
+//: fn main %impure fn void i32 \void:
+//:     let fs host::directory
+//:     let path "tests/fixtures/fs/./read_sample.txt"
+//:     let data %Result ByteBuf VfsError read &fs path
+//:     let reader into_read_only fs
+//:     let value %Result str VfsError read &reader path
+//:     free reader
+//:     match data:
+//:         Result::Err _: 1
+//:         Result::Ok buf:
+//:             match bytes::from_utf8 buf:
+//:                 Result::Err _: 2
+//:                 Result::Ok decoded:
+//:                     match value:
+//:                         Result::Err _: 3
+//:                         Result::Ok contents: if text::eq contents decoded 0 4
+//: ```
+//:
+//: ## エラーの確認と所有者の回収
+//: ルートを越えるパスはファイルを開く前に拒否する。借用したバッファも引き続き利用できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "A"
+//:     let denied unwrap_err write host::directory "../file" &data
+//:     let kind error_kind &denied
+//:     let size bytes::len &data
+//:     bytes::free data
+//:     let fs into_owner denied
+//:     let root unwrap_err remove fs "a/.."
+//:     let cause error &root
+//:     free into_owner root
+//:     match kind:
+//:         VfsErrorKind::InvalidPath:
+//:             match cause.kind:
+//:                 VfsErrorKind::InvalidOperation: size
+//:                 _: 2
+//:         _: 3
+//: ```
+//:
+//: ## ストリームとの併用
+//: 同じ名前で読み書きする操作を、接続先の型と引数の個数に従って選択する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/traits" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs host::directory
+//:     let read_error unwrap_err %Result str VfsError read read_only &fs "."
+//:     let write_error unwrap_err write fs "." "x"
+//:     let kind error_kind &write_error
+//:     free into_owner write_error
+//:     match read_error.kind:
+//:         VfsErrorKind::IsDirectory:
+//:             match kind:
+//:                 VfsErrorKind::IsDirectory: 0
+//:                 _: 1
+//:         _: 2
+//: ```
+//:
+//: ## 更新する権限の制約
+//: 読み取り専用のディレクトリを渡しても、ファイルの書き込みは選択できない。
+//:
+//: neplg2:test[compile_fail]
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     let result write reader "file" "value"
+//:     free unwrap_ok result
+//:     0
+//: ```
+//:
+//: 所有者から借りた読み取り専用の値でも削除は選択できない。
+//:
+//: neplg2:test[compile_fail]
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs host::directory
+//:     let result remove read_only &fs "file"
+//:     free unwrap_ok result
+//:     free fs
+//:     0
+//: ```
+
+pub #import "alloc/fs/error" as *
+pub #import "platforms/fs" as { OsFs, ReadOnlyDir, read_only, into_read_only, free }
+pub #import "./os/read" as *
+pub #import "./os/write" as *
+pub #import "./os/directory" as *

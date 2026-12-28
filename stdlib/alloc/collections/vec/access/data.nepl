@@ -132,7 +132,7 @@ pub enum VecDataView<.T>:
 //: struct NonCopyPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let v %Vec NonCopyPayload vec_empty;
+//:     let v %Vec NonCopyPayload empty;
 //:     let _view %VecDataView NonCopyPayload data_mem_view &v;
 //:     0
 //: ```

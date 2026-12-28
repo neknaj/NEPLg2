@@ -99,7 +99,7 @@ impl DrawTarget<Rgba8888> for MockDrawTarget:
             else Result::Ok target
 
     fn fill_solid %fn MockDrawTarget fn GuiRect fn Rgba8888 Result MockDrawTarget GuiError \target\rect\color:
-        if or lt gui_rect_width &rect 0 lt gui_rect_height &rect 0:
+        if or lt width &rect 0 lt height &rect 0:
             then Result::Err GuiError::InvalidGeometry
             else Result::Ok:
                 MockDrawTarget:
@@ -162,8 +162,8 @@ pub fn mock_draw_target_flush_count %fn &MockDrawTarget i32 \target:
 //: mock_draw_target_contains_point: point が target bounds [内/ない]か[判定/はんてい]する
 pub fn mock_draw_target_contains_point %fn &MockDrawTarget fn GuiPoint bool \target\point:
     and:
-        and ge gui_point_x &point 0 lt gui_point_x &point mock_draw_target_width target
-        and ge gui_point_y &point 0 lt gui_point_y &point mock_draw_target_height target
+        and ge x &point 0 lt x &point mock_draw_target_width target
+        and ge y &point 0 lt y &point mock_draw_target_height target
 
 //: draw_pixel: `DrawTarget` trait [経由/けいゆ]で pixel を[描/か]く
 pub fn draw_pixel <.Target: DrawTarget<.Color>, .Color> %fn .Target fn Pixel .Color Result .Target GuiError \target\pixel:

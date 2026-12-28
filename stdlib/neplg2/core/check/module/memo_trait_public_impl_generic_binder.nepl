@@ -375,7 +375,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_mix2 %fn i32 fn i32 i32 \a\b:
 
 //: selfhost_memo_trait_public_impl_generic_binder_mix4: generic binder hash 用の 4 field [混合/こんごう]
 fn selfhost_memo_trait_public_impl_generic_binder_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_public_impl_generic_binder_mix2 (selfhost_memo_trait_public_impl_generic_binder_mix2 a b) (selfhost_memo_trait_public_impl_generic_binder_mix2 c d)
+    selfhost_memo_trait_public_impl_generic_binder_mix2 selfhost_memo_trait_public_impl_generic_binder_mix2 a b selfhost_memo_trait_public_impl_generic_binder_mix2 c d
 
 //: selfhost_memo_trait_public_impl_generic_binder_parameter_hash: parameter shape hash を[作/つく]る
 fn selfhost_memo_trait_public_impl_generic_binder_parameter_hash %fn SelfhostMemoTraitPublicImplGenericParameter i32 \parameter:
@@ -438,7 +438,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_validate_bound_range_loop %fn 
                 Option::Some bound:
                     match selfhost_memo_trait_public_impl_generic_binder_validate_bound_result bound index parameter_ordinal type_parameter_count:
                         Result::Ok bound_hash:
-                            selfhost_memo_trait_public_impl_generic_binder_validate_bound_range_loop bounds (add index 1) end parameter_ordinal type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc bound_hash
+                            selfhost_memo_trait_public_impl_generic_binder_validate_bound_range_loop bounds add index 1 end parameter_ordinal type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc bound_hash
                         Result::Err e:
                             Result::Err e
                 Option::None:
@@ -524,7 +524,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_validate_parameter_loop %fn &S
                 Option::Some parameter:
                     match selfhost_memo_trait_public_impl_generic_binder_validate_parameter_result bounds parameter index next_bound_index type_parameter_count bound_table_len:
                         Result::Ok parameter_evidence:
-                            selfhost_memo_trait_public_impl_generic_binder_validate_parameter_loop parameters bounds type_parameter_count bound_table_len (add index 1) parameter_evidence.type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc parameter_evidence.shape_hash
+                            selfhost_memo_trait_public_impl_generic_binder_validate_parameter_loop parameters bounds type_parameter_count bound_table_len add index 1 parameter_evidence.type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc parameter_evidence.shape_hash
                         Result::Err e:
                             Result::Err e
                 Option::None:
@@ -541,7 +541,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_parameter_table_hash_loop %fn 
             match v::get records index:
                 Option::Some parameter:
                     let parameter_hash %i32 selfhost_memo_trait_public_impl_generic_binder_parameter_hash parameter
-                    selfhost_memo_trait_public_impl_generic_binder_parameter_table_hash_loop parameters (add index 1) n selfhost_memo_trait_public_impl_generic_binder_mix2 acc parameter_hash
+                    selfhost_memo_trait_public_impl_generic_binder_parameter_table_hash_loop parameters add index 1 n selfhost_memo_trait_public_impl_generic_binder_mix2 acc parameter_hash
                 Option::None:
                     Result::Err SelfhostMemoTraitPublicImplGenericBinderErrorKind::ParameterReadFailed index
 
@@ -557,7 +557,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_bound_table_hash_loop %fn &Sel
                 Option::Some bound:
                     match selfhost_memo_trait_public_impl_generic_binder_validate_bound_result bound index bound.parameter_ordinal type_parameter_count:
                         Result::Ok bound_hash:
-                            selfhost_memo_trait_public_impl_generic_binder_bound_table_hash_loop bounds (add index 1) n type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc bound_hash
+                            selfhost_memo_trait_public_impl_generic_binder_bound_table_hash_loop bounds add index 1 n type_parameter_count selfhost_memo_trait_public_impl_generic_binder_mix2 acc bound_hash
                         Result::Err e:
                             Result::Err e
                 Option::None:
@@ -837,15 +837,15 @@ fn selfhost_memo_trait_public_impl_generic_binder_stage0_empty %impure fn i32 im
 fn selfhost_memo_trait_public_impl_generic_binder_stage0_generic %impure fn void Result Result SelfhostMemoTraitPublicImplGenericBinderEvidence SelfhostMemoTraitPublicImplGenericBinderErrorKind SelfhostMemoTraitPublicImplGenericBinderErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_parameter_table_new:
         Result::Ok parameters0:
-            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7001 0 1:
+            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7001 0 1:
                 Result::Ok parameters1:
-                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 (selfhost_type_parameter_binding_new_unchecked 0 1) 7002 1 1:
+                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 selfhost_type_parameter_binding_new_unchecked 0 1 7002 1 1:
                         Result::Ok parameters2:
                             match selfhost_memo_trait_public_impl_generic_bound_table_new:
                                 Result::Ok bounds0:
-                                    match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 1 1 (some 8101) 0:
+                                    match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 1 1 some 8101 0:
                                         Result::Ok bounds1:
-                                            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds1 selfhost_memo_trait_public_impl_generic_bound_new 2 2 (some 8102) 0:
+                                            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds1 selfhost_memo_trait_public_impl_generic_bound_new 2 2 some 8102 0:
                                                 Result::Ok bounds2:
                                                     Result::Ok selfhost_memo_trait_public_impl_generic_binder_stage0_eval_and_free 2 2 parameters2 bounds2
                                                 Result::Err e:
@@ -868,7 +868,7 @@ fn selfhost_memo_trait_public_impl_generic_binder_stage0_generic %impure fn void
 fn selfhost_memo_trait_public_impl_generic_binder_stage0_single_parameter %impure fn i32 impure fn i32 impure fn i32 impure fn Option i32 Result Result SelfhostMemoTraitPublicImplGenericBinderEvidence SelfhostMemoTraitPublicImplGenericBinderErrorKind SelfhostMemoTraitPublicImplGenericBinderErrorKind \symbol_hash\first_bound_index\bound_count\shape_hash:
     match selfhost_memo_trait_public_impl_generic_parameter_table_new:
         Result::Ok parameters0:
-            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) symbol_hash first_bound_index bound_count:
+            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 symbol_hash first_bound_index bound_count:
                 Result::Ok parameters1:
                     match selfhost_memo_trait_public_impl_generic_bound_table_new:
                         Result::Ok bounds0:

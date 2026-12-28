@@ -150,7 +150,7 @@ pub fn some <.T> %fn .T Option .T \v:
 //:| #no_prelude
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
-//:     if is_some (some false) 0 1
+//:     if is_some some false 0 1
 //: ```
 pub fn is_some <.T> %fn Option .T bool \o:
     match o:
@@ -170,7 +170,7 @@ pub fn is_some <.T> %fn Option .T bool \o:
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
 //:     let missing %Option bool none
-//:     if is_none missing (if is_none (some false) 1 0) 2
+//:     if is_none missing if is_none some false 1 0 2
 //: ```
 pub fn is_none <.T> %fn Option .T bool \o:
     match o:
@@ -189,14 +189,14 @@ pub fn is_none <.T> %fn Option .T bool \o:
 //:| #no_prelude
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
-//:     unwrap (some -7)
+//:     unwrap some -7
 //: ```
 pub fn unwrap <.T> %fn Option .T .T \o:
     match o:
         Option::Some v:
             v
         Option::None:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 //: `unwrap_or value fallback` は `Some` の値を取り出し、`None` なら `fallback` を返す。引数の式は両方とも呼び出し前に評価する。
 //:
@@ -212,7 +212,9 @@ pub fn unwrap <.T> %fn Option .T .T \o:
 //: fn main %fn void i32 \void:
 //:     let missing %Option i32 none
 //:     let present %Result i32 str ok 12
-//:     add (missing |> unwrap_or 5) (present |> unwrap_or 9)
+//:     let a missing |> unwrap_or 5
+//:     let b present |> unwrap_or 9
+//:     add a b
 //: ```
 pub fn unwrap_or <.T> %fn Option .T fn .T .T \o\default:
     match o:
@@ -254,11 +256,60 @@ pub fn map <.T,.U> %fn Option .T fn fn .T .U Option .U \o\f:
 //:| #import "core/option" as *
 //:| #import "core/math/i32/compare" as *
 //: fn nonnegative %fn i32 Option i32 \x:
-//:     if lt x 0 none (some x)
+//:     if lt x 0 none some x
 //: fn main %fn void i32 \void:
 //:     some -1 |> and_then @nonnegative |> unwrap_or 5
 //: ```
 pub fn and_then <.T,.U> %fn Option .T fn fn .T Option .U Option .U \o\f:
+    match o:
+        Option::Some v:
+            f v
+        Option::None:
+            none
+
+//: `and_then` に `impure` 関数を渡すと、`Some` のときだけその関数を一度呼び、戻り値をそのまま返す。
+//: `None` では入出力も行わない。呼び出し元には `impure` が必要である。
+//: 下の例は 2 倍した値が `i32` に収まる場合だけ十進表記を出力する。
+//:
+//: neplg2:test[stdio]
+//: stdout: "42\n"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/option" as *
+//:| #import "core/result" as { Result }
+//:| #import "core/math/checked" as checked
+//:| #import "std/io/write" as { write_decimal }
+//: fn twice %fn i32 Option i32 \x:
+//:     checked::mul x 2
+//: fn show %impure fn i32 Option i32 \x:
+//:     match write_decimal 1 x true:
+//:         Result::Ok _: some x
+//:         Result::Err _: none
+//: fn main %impure fn void i32 \void:
+//:     match some 21 |> and_then @twice |> and_then @show:
+//:         Option::Some _: 0
+//:         Option::None: 1
+//: ```
+//:
+//: `None` を渡す場合も、関数の effect は型検査で確認する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: effect.pure.calls_impure
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/option" as *
+//: fn observe %impure fn i32 Option i32 \x:
+//:     some x
+//: fn main %fn void i32 \void:
+//:     let empty %Option i32 none
+//:     empty |> and_then @observe |> unwrap_or -1
+//: ```
+pub fn and_then <.T,.U> %impure fn Option .T impure fn impure fn .T Option .U Option .U \o\f:
     match o:
         Option::Some v:
             f v

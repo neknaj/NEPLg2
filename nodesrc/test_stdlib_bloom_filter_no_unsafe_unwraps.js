@@ -72,8 +72,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'BloomFilter must not expose raw MemPtr 
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'BloomFilter must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'BloomFilter must not recover raw addresses for bit storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'BloomFilter must not allocate bit storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_u8\b/, 'BloomFilter must not read bit storage through raw byte loads');
-assert.doesNotMatch(code, /\bstore_u8\b/, 'BloomFilter must not write bit storage through raw byte stores');
+assert.doesNotMatch(code, /\bload(?:_u8)?\b/, 'BloomFilter must not read bit storage through raw byte loads');
+assert.doesNotMatch(code, /\bstore(?:_u8)?\b/, 'BloomFilter must not write bit storage through raw byte stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'BloomFilter must not deallocate bit storage through raw pointer APIs');
 assert.doesNotMatch(code, /fn\s+free\s+<\.T,\.H>\s+<\(BloomFilter<\.T,\.H>\)->unit>[\s\S]*dealloc_ptr/, 'BloomFilter.free must not unwrap checked deallocation for owned storage');
 assert.doesNotMatch(apiCode, /fn\s+clear\s+<\.T,\.H>\s+<\(BloomFilter<\.T,\.H>\)\*>BloomFilter<\.T,\.H>>/, 'BloomFilter.clear must not accept unconstrained key/hasher payloads');

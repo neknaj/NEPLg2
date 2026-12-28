@@ -266,10 +266,10 @@ fn main %fn void i32 \void:
     if true then 9 else 0
 ```
 
-## iftarget_target_expr_or_and_paren
+## iftarget_target_expr_or_and_precedence
 
-`#if[target=...]` で `|` / `&` / `unit` の式が使えることを確認します。
-`core&(wasm|llvm)` は wasm/llvm のどちらでも true になるため、`gated` が有効になって 77 を返す必要があります。
+`#if[target=...]` では `&` を `|` より優先する。
+`core&wasm|core&llvm` は wasm/llvm のどちらでも true になるため、`gated` が有効になって 77 を返す必要があります。
 
 neplg2:test
 ret: 77
@@ -277,7 +277,7 @@ ret: 77
 #entry main
 #target core
 
-#if[target=core&(wasm|llvm)]
+#if[target=core&wasm|core&llvm]
 fn gated %fn void i32 \void:
     77
 
@@ -288,7 +288,7 @@ fn main %fn void i32 \void:
 ## iftarget_target_expr_false_branch_skips
 
 false になる target 式では、直後 1 式だけがスキップされることを確認します。
-`core&(wasi&llvm)` は常に false のため、未定義識別子を含む関数は無視され、main は 3 を返す必要があります。
+`core&wasi&llvm` は常に false のため、未定義識別子を含む関数は無視され、main は 3 を返す必要があります。
 
 neplg2:test
 ret: 3
@@ -296,7 +296,7 @@ ret: 3
 #entry main
 #target core
 
-#if[target=core&(wasi&llvm)]
+#if[target=core&wasi&llvm]
 fn skipped_bad %fn void i32 \void:
     unknown_symbol
 
@@ -403,7 +403,7 @@ fn main %fn void i32 \void:
 ## pipe_requires_callable_target
 
 neplg2:test[compile_fail]
-diag_codes: type.pipe.invalid, type.stack.extra_values
+diag_codes: type.pipe.invalid
 ```neplg2
 
 #entry main
@@ -452,7 +452,7 @@ fn main %fn void i32 \void:
 ## pipe_target_missing_after_annotation_is_error
 
 neplg2:test[compile_fail]
-diag_codes: type.pipe.invalid, type.stack.extra_values
+diag_codes: type.pipe.invalid
 ```neplg2
 
 #entry main
@@ -543,7 +543,7 @@ fn main %fn void i32 \void:
 ターゲットを `#target core` と明示し、`compile_fail` として検証します。
 
 neplg2:test[compile_fail, wasm_only]
-diag_codes: resolve.identifier.undefined, type.stack.extra_values, effect.pure.calls_impure
+diag_codes: resolve.identifier.undefined, effect.pure.calls_impure
 ```neplg2
 #entry main
 #indent 4
@@ -866,7 +866,7 @@ fn pick <.T> %fn .T .T \x:
         then:
             x
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     pick 1

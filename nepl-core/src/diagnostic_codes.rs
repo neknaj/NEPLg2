@@ -47,6 +47,8 @@ pub enum ParserDiagnosticCode {
     IdentifierReservedKeyword,
     ExternSignatureInvalid,
     ImplVisibilityInvalid,
+    ParenthesesNotAllowed,
+    LegacySyntaxToken,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -350,6 +352,8 @@ pub const ALL_DIAGNOSTIC_CODES: &[DiagnosticCode] = &[
     DiagnosticCode::Parser(ParserDiagnosticCode::IdentifierReservedKeyword),
     DiagnosticCode::Parser(ParserDiagnosticCode::ExternSignatureInvalid),
     DiagnosticCode::Parser(ParserDiagnosticCode::ImplVisibilityInvalid),
+    DiagnosticCode::Parser(ParserDiagnosticCode::ParenthesesNotAllowed),
+    DiagnosticCode::Parser(ParserDiagnosticCode::LegacySyntaxToken),
     DiagnosticCode::Resolve(ResolveDiagnosticCode::IdentifierUndefined),
     DiagnosticCode::Resolve(ResolveDiagnosticCode::InitializerCycle),
     DiagnosticCode::Resolve(ResolveDiagnosticCode::InitializerMutableDependency),
@@ -819,6 +823,8 @@ impl ParserDiagnosticCode {
             ParserDiagnosticCode::IdentifierReservedKeyword => "parser.identifier.reserved_keyword",
             ParserDiagnosticCode::ExternSignatureInvalid => "parser.extern_signature.invalid",
             ParserDiagnosticCode::ImplVisibilityInvalid => "parser.impl.visibility_invalid",
+            ParserDiagnosticCode::ParenthesesNotAllowed => "parser.parentheses_not_allowed",
+            ParserDiagnosticCode::LegacySyntaxToken => "parser.syntax.legacy_token",
         }
     }
 
@@ -833,6 +839,8 @@ impl ParserDiagnosticCode {
             }
             ParserDiagnosticCode::ExternSignatureInvalid => "invalid #extern signature",
             ParserDiagnosticCode::ImplVisibilityInvalid => "impl declarations cannot be public",
+            ParserDiagnosticCode::ParenthesesNotAllowed => "NEPL does not allow parentheses",
+            ParserDiagnosticCode::LegacySyntaxToken => "unexpected legacy syntax",
         }
     }
 }
@@ -1114,7 +1122,7 @@ impl TypeDiagnosticCode {
             TypeDiagnosticCode::IntrinsicUnknown => "unknown intrinsic",
             TypeDiagnosticCode::LiteralIntInvalid => "invalid integer literal",
             TypeDiagnosticCode::LiteralCharOutOfRange => {
-                "char literal is outside current i32-backed codegen range"
+                "character literal is out of range for its type"
             }
             TypeDiagnosticCode::PipeInvalid => "pipe usage error",
             TypeDiagnosticCode::StackExtraValues => "expression left extra values on the stack",
@@ -1159,8 +1167,8 @@ impl TypeDiagnosticCode {
             TypeDiagnosticCode::MatchVariantUnknown => "unknown enum variant in match",
             TypeDiagnosticCode::MatchPayloadBindingInvalid => "variant has no payload to bind",
             TypeDiagnosticCode::MatchArmsMismatch => "match arms have incompatible types",
-            TypeDiagnosticCode::IntrinsicTypeArgArityMismatch => "callsite_span expects 1 type arg",
-            TypeDiagnosticCode::IntrinsicArgArityMismatch => "intrinsic expects 1 argument",
+            TypeDiagnosticCode::IntrinsicTypeArgArityMismatch => "incorrect number of intrinsic type arguments",
+            TypeDiagnosticCode::IntrinsicArgArityMismatch => "incorrect number of intrinsic arguments",
             TypeDiagnosticCode::IntrinsicArgTypeMismatch => "intrinsic argument type mismatch",
             TypeDiagnosticCode::CopyImplTargetNotCopy => "copy impl target type is not copyable",
             TypeDiagnosticCode::CopyImplRequiresClone => {

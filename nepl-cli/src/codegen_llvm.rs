@@ -5,6 +5,7 @@ use anyhow::{anyhow, Context, Result};
 #[derive(Debug, Clone)]
 struct LlvmToolchainConfig {
     clang_bin: String,
+    explicit_clang: bool,
     required_version_exact: Option<String>,
     required_version_prefix: Option<String>,
     required_host_os: Option<String>,
@@ -29,6 +30,7 @@ impl LlvmToolchainConfig {
             .or_else(|| legacy_require_linux.then(|| "linux".to_string()));
         Self {
             clang_bin,
+            explicit_clang: std::env::var_os("NEPL_LLVM_CLANG_BIN").is_some(),
             required_version_exact,
             required_version_prefix,
             required_host_os,
@@ -57,60 +59,63 @@ fn ensure_llvm_toolchain(cfg: &LlvmToolchainConfig) -> Result<()> {
         }
     }
 
-    let version_out = Command::new(&cfg.clang_bin)
-        .arg("--version")
-        .output()
-        .with_context(|| format!("failed to execute {} --version", cfg.clang_bin))?;
-    if !version_out.status.success() {
-        return Err(anyhow!(
-            "{} --version failed with status {}",
-            cfg.clang_bin,
-            version_out.status
-        ));
-    }
-    let version_text = String::from_utf8_lossy(&version_out.stdout);
-    let first_line = version_text.lines().next().unwrap_or_default().trim();
-    if let Some(exact) = &cfg.required_version_exact {
-        if !first_line.contains(&format!("clang version {}", exact)) {
+    if cfg.explicit_clang || cfg.required_version_exact.is_some() || cfg.required_version_prefix.is_some() {
+        let version_out = Command::new(&cfg.clang_bin)
+            .arg("--version")
+            .output()
+            .with_context(|| format!("failed to execute {} --version", cfg.clang_bin))?;
+        if !version_out.status.success() {
             return Err(anyhow!(
-                "llvm target requires clang version {}, but got: {}",
-                exact,
-                first_line,
+                "{} --version failed with status {}",
+                cfg.clang_bin,
+                version_out.status
             ));
         }
-    }
-    if let Some(prefix) = &cfg.required_version_prefix {
-        let needle = format!("clang version {}", prefix);
-        if !first_line.contains(&needle) {
-            return Err(anyhow!(
-                "llvm target requires clang version prefix '{}', but got: {}",
-                prefix,
-                first_line
-            ));
+        let version_text = String::from_utf8_lossy(&version_out.stdout);
+        let first_line = version_text.lines().next().unwrap_or_default().trim();
+        if let Some(exact) = &cfg.required_version_exact {
+            if !first_line.contains(&format!("clang version {}", exact)) {
+                return Err(anyhow!(
+                    "llvm target requires clang version {}, but got: {}",
+                    exact,
+                    first_line,
+                ));
+            }
+        }
+        if let Some(prefix) = &cfg.required_version_prefix {
+            let needle = format!("clang version {}", prefix);
+            if !first_line.contains(&needle) {
+                return Err(anyhow!(
+                    "llvm target requires clang version prefix '{}', but got: {}",
+                    prefix,
+                    first_line
+                ));
+            }
         }
     }
-
-    let triple_out = Command::new(&cfg.clang_bin)
-        .arg("-dumpmachine")
-        .output()
-        .with_context(|| format!("failed to execute {} -dumpmachine", cfg.clang_bin))?;
-    if !triple_out.status.success() {
-        return Err(anyhow!(
-            "{} -dumpmachine failed with status {}",
-            cfg.clang_bin,
-            triple_out.status
-        ));
-    }
-    let triple = String::from_utf8_lossy(&triple_out.stdout)
-        .trim()
-        .to_string();
-    if let Some(needle) = &cfg.triple_must_contain {
-        if !triple.contains(needle) {
+    if cfg.triple_must_contain.is_some() || cfg.explicit_clang {
+        let triple_out = Command::new(&cfg.clang_bin)
+            .arg("-dumpmachine")
+            .output()
+            .with_context(|| format!("failed to execute {} -dumpmachine", cfg.clang_bin))?;
+        if !triple_out.status.success() {
             return Err(anyhow!(
-                "llvm target requires clang triple containing '{}', but got: {}",
-                needle,
-                triple,
+                "{} -dumpmachine failed with status {}",
+                cfg.clang_bin,
+                triple_out.status
             ));
+        }
+        let triple = String::from_utf8_lossy(&triple_out.stdout)
+            .trim()
+            .to_string();
+        if let Some(needle) = &cfg.triple_must_contain {
+            if !triple.contains(needle) {
+                return Err(anyhow!(
+                    "llvm target requires clang triple containing '{}', but got: {}",
+                    needle,
+                    triple,
+                ));
+            }
         }
     }
     Ok(())
@@ -119,7 +124,7 @@ fn ensure_llvm_toolchain(cfg: &LlvmToolchainConfig) -> Result<()> {
 /// LLVM toolchain が利用可能かを検証する。
 ///
 /// 既定値では `clang` が実行でき、target triple を取得できることだけを検証する。
-/// CI などで厳密な toolchain を固定したい場合は以下の環境変数で条件を明示する:
+/// CI のツールチェーンを固定する条件は、次の環境変数で指定する。
 /// - `NEPL_LLVM_CLANG_BIN`
 /// - `NEPL_LLVM_STRICT` (`NEPL_LLVM_CLANG_VERSION` 未指定時に 21.1.0 exact match)
 /// - `NEPL_LLVM_CLANG_VERSION` (exact match)
@@ -202,6 +207,23 @@ mod tests {
             assert_eq!(cfg.required_version_prefix, None);
             assert_eq!(cfg.required_host_os, None);
             assert_eq!(cfg.triple_must_contain, None);
+        });
+    }
+
+    #[test]
+    fn standalone_ir_requires_only_the_requested_toolchain_properties() {
+        let missing = "nepl-missing-toolchain-for-ir-test";
+        with_llvm_env(&[], || {
+            let mut cfg = LlvmToolchainConfig::current_default();
+            cfg.clang_bin = missing.to_owned();
+            ensure_llvm_toolchain(&cfg).expect("the compiler itself emits LLVM IR");
+            cfg.triple_must_contain = Some("msvc".into());
+            assert!(ensure_llvm_toolchain(&cfg).unwrap_err().to_string().contains("-dumpmachine"));
+            cfg.required_version_prefix = Some("21.".into());
+            assert!(ensure_llvm_toolchain(&cfg).unwrap_err().to_string().contains("--version"));
+        });
+        with_llvm_env(&[("NEPL_LLVM_CLANG_BIN", missing)], || {
+            assert!(ensure_llvm_toolchain_from_env().is_err());
         });
     }
 

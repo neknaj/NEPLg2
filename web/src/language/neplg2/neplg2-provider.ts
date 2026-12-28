@@ -1,6 +1,9 @@
 // @ts-nocheck
 
 class NEPLg2LanguageProvider {
+    // 同期解析ではコードを生成せず、同じ Wasm の読み込み済みの依存先を再利用する。
+    static semanticSessions = new WeakMap();
+
     constructor(options = {}) {
         this.options = options || {};
         this.vfs = this.options.vfs || null;
@@ -368,6 +371,14 @@ class NEPLg2LanguageProvider {
 
     _analyzeSemantics(wasm, path = this.path, text = this.text) {
         const vfsSnapshot = this._vfsSnapshotForAnalysis(path, text);
+        if (vfsSnapshot && typeof wasm.CompilerSession?.prototype?.analyze_semantics_with_vfs === 'function') {
+            let session = NEPLg2LanguageProvider.semanticSessions.get(wasm);
+            if (!session) {
+                session = new wasm.CompilerSession();
+                NEPLg2LanguageProvider.semanticSessions.set(wasm, session);
+            }
+            return session.analyze_semantics_with_vfs(path, text, vfsSnapshot);
+        }
         if (vfsSnapshot && typeof wasm.analyze_semantics_with_vfs === 'function') {
             return wasm.analyze_semantics_with_vfs(path, text, vfsSnapshot);
         }

@@ -40,7 +40,7 @@ pub fn buffer_set_wrapped_text %impure fn i32 impure fn i32 impure fn i32 impure
             while and lt i n lt row_i height:
                 do:
                     let row %i32 add start_row row_i;
-                    let b0 %i32 str_byte_at text i;
+                    let b0 %i32 byte_at_or text i -1;
                     if:
                         eq b0 '\n'
                         then:

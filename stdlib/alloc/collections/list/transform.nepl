@@ -26,7 +26,7 @@ pub fn map <.T: Copy,.U: Copy> %impure fn List .T impure fn fn .T .U Result List
     let out_result %Result Vec .U StdErrorKind vec::with_capacity n
     match out_result:
         Result::Err e:
-            Result::Err ListTransformError (List items) (list_diag_from_vec_error e)
+            Result::Err ListTransformError List items list_diag_from_vec_error e
         Result::Ok out0:
             let mut out %Vec .U out0
             let mut i %i32 0
@@ -53,7 +53,7 @@ pub fn map <.T: Copy,.U: Copy> %impure fn List .T impure fn fn .T .U Result List
                 failed
                 then:
                     vec::free out
-                    Result::Err ListTransformError (List items) (list_diag_from_vec_error failure)
+                    Result::Err ListTransformError List items list_diag_from_vec_error failure
                 else:
                     vec::free items
                     Result::Ok List out
@@ -65,7 +65,7 @@ pub fn filter <.T: Copy> %impure fn List .T impure fn fn .T bool Result List .T 
     let out_result %Result Vec .T StdErrorKind vec::with_capacity n
     match out_result:
         Result::Err e:
-            Result::Err ListTransformError (List items) (list_diag_from_vec_error e)
+            Result::Err ListTransformError List items list_diag_from_vec_error e
         Result::Ok out0:
             let mut out %Vec .T out0
             let mut i %i32 0
@@ -96,7 +96,7 @@ pub fn filter <.T: Copy> %impure fn List .T impure fn fn .T bool Result List .T 
                 failed
                 then:
                     vec::free out
-                    Result::Err ListTransformError (List items) (list_diag_from_vec_error failure)
+                    Result::Err ListTransformError List items list_diag_from_vec_error failure
                 else:
                     vec::free items
                     Result::Ok List out

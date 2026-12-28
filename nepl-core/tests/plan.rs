@@ -39,8 +39,8 @@ fn plan_block_returns_last_statement_value() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let y <i32> block:
+fn main %fn void i32 \void:
+    let y %i32 block:
         add 1 2;
         add 3 4
         add 5 6
@@ -63,7 +63,7 @@ fn plan_block_trailing_semicolon_makes_unit_and_breaks_i32_return() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2;
 "#;
 
@@ -80,7 +80,7 @@ fn plan_semicolon_requires_exactly_one_value_growth() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2 3;
     0
 "#;
@@ -97,7 +97,7 @@ fn plan_multiple_semicolons_allowed() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2;;
     add 3 4;;;
     add 5 6
@@ -118,7 +118,7 @@ fn plan_block_used_as_function_argument() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 block:
         add 2 3
 "#;
@@ -135,7 +135,7 @@ fn plan_if_one_line_basic() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true 10 20
 "#;
 
@@ -151,7 +151,7 @@ fn plan_if_one_line_then_else_keywords() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true then 10 else 20
 "#;
 
@@ -167,7 +167,7 @@ fn plan_if_multiline_then_else() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true:
         then 10
         else 20
@@ -186,7 +186,7 @@ fn plan_if_multiline_then_else_with_blocks() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true:
         then:
             add 1 2
@@ -207,7 +207,7 @@ fn plan_if_colon_form_three_exprs() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if:
         lt 1 2
         10
@@ -227,7 +227,7 @@ fn plan_if_colon_form_with_cond_then_else_keywords() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if:
         cond lt 1 2
         then 10
@@ -247,7 +247,7 @@ fn plan_if_colon_form_with_then_else_keywords() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if:
         lt 1 2
         then 10
@@ -268,7 +268,7 @@ fn plan_if_nested_inline_forms() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true 0 if true 1 2
 "#;
 
@@ -286,7 +286,7 @@ fn plan_if_else_if_inline_chain() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if false then 0 else if true then 1 else 2
 "#;
 
@@ -310,8 +310,8 @@ fn plan_while_is_unit_and_works_as_statement() {
 #target wasm
 #import "core/math" as *
 
-fn main <()*>i32> ():
-    let mut x <i32> 0;
+fn main %impure fn void i32 \void:
+    let mut x %i32 0;
 
     while lt x 10:
         set x add x 1;
@@ -340,8 +340,8 @@ fn plan_nested_colon_blocks_in_set_expression() {
 #target wasm
 #import "core/math" as *
 
-fn main <()*>i32> ():
-    let mut x <i32> 0;
+fn main %impure fn void i32 \void:
+    let mut x %i32 0;
 
     while lt x 10:
         do:
@@ -369,8 +369,8 @@ fn plan_if_expression_used_as_argument() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let x <i32> 7;
+fn main %fn void i32 \void:
+    let x %i32 7;
     add 100 if lt x 10 1 2
 "#;
 
@@ -387,8 +387,8 @@ fn plan_if_expression_used_as_argument_multiline() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let x <i32> 7;
+fn main %fn void i32 \void:
+    let x %i32 7;
     add 100:
         if:
             lt x 10
@@ -410,17 +410,17 @@ fn plan_compile_only_if_layout_variants() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let a <i32> if true 1 2;
-    let b <i32> if true then 1 else 2;
-    let c <i32> if true:
+fn main %fn void i32 \void:
+    let a %i32 if true 1 2;
+    let b %i32 if true then 1 else 2;
+    let c %i32 if true:
         then 1
         else 2
-    let d <i32> if:
+    let d %i32 if:
         true
         1
         2
-    let e <i32> if:
+    let e %i32 if:
         cond:
             true
         then:

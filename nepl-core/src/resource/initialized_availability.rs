@@ -5,7 +5,7 @@ use crate::span::Span;
 use super::cell_state::CellTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{CellState, Place};
+use super::model::{BorrowKind, CellState, Place};
 use super::place_utils::should_track;
 use super::report::ResourceCheckOperation;
 
@@ -102,10 +102,51 @@ impl ResourceCheckEngine<'_> {
         operation: ResourceCheckOperation,
         span: Span,
     ) -> bool {
+        self.ensure_available_with_aliases(cells, place, None, operation, span)
+    }
+
+    pub(super) fn ensure_available_with_aliases(
+        &mut self,
+        cells: &CellTable,
+        place: &Place,
+        aliases: Option<&RawCellAddressAliases>,
+        operation: ResourceCheckOperation,
+        span: Span,
+    ) -> bool {
         if !should_track(place) {
             return true;
         }
-        match cells.availability_state_with_types(self.types, place) {
+        let state = cells.availability_state_with_aliases(self.types, place, aliases);
+        let state = if operation == ResourceCheckOperation::RawMemoryLoadCell {
+            cells.read_failure_state(place, state)
+        } else {
+            state
+        };
+        self.check_available_state(place, state, operation, span)
+    }
+
+    pub(super) fn ensure_borrow_source_available(
+        &mut self,
+        cells: &CellTable,
+        place: &Place,
+        kind: BorrowKind,
+        span: Span,
+    ) -> bool {
+        if !should_track(place) {
+            return true;
+        }
+        let state = cells.availability_state_for_borrow(self.types, place, kind);
+        self.check_available_state(place, state, ResourceCheckOperation::Borrow, span)
+    }
+
+    fn check_available_state(
+        &mut self,
+        place: &Place,
+        state: CellState,
+        operation: ResourceCheckOperation,
+        span: Span,
+    ) -> bool {
+        match state {
             CellState::Initialized(_) => true,
             state => {
                 self.push_unavailable(operation, place, state, span);

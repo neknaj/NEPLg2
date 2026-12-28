@@ -79,6 +79,8 @@ fn inspect %impure fn &IrFunction unit \f:
                 IrOp::Binary op: replay tag op.kind op.left.index op.right.index 0 span.file_id span.start span.end
                 IrOp::Select op: replay 9 op.condition.index op.when_true.index op.when_false.index span.file_id span.start span.end
                 IrOp::Return id: replay 10 id.index 0 0 span.file_id span.start span.end
+                _:
+                    #intrinsic "unreachable"
             set i add i 1
 
 fn main %impure fn i32 i32 \count:
@@ -116,9 +118,12 @@ fn main %impure fn i32 i32 \count:
                         PrefixOp::Use id: output 12 id span.file_id span.start span.end
                         PrefixOp::Arg n: output 0 n span.file_id span.start span.end
                         PrefixOp::I32 n: output 1 n span.file_id span.start span.end
+                        PrefixOp::Bool flag: output if flag 30 29 0 span.file_id span.start span.end
                         PrefixOp::Binary op: output tag op 0 span.file_id span.start span.end
                         PrefixOp::Select: output 9 0 span.file_id span.start span.end
                         PrefixOp::Return: output 10 0 span.file_id span.start span.end
+                        PrefixOp::If: output 25 0 span.file_id span.start span.end
+                        PrefixOp::Yield: output 26 0 span.file_id span.start span.end
                     set i add i 1
             let decoded assemble::lower IrSignature 4 &stream IrSpan 0 0 0
             v::free stream

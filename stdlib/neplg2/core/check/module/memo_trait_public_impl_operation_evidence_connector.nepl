@@ -176,9 +176,9 @@ fn selfhost_memo_trait_public_impl_operation_evidence_connector_operation_error_
 //: selfhost_memo_trait_public_impl_operation_evidence_connector_push_operation_result: 1 operation の impl evidence を table へ[追加/ついか]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(table)`: record を追加したか、CandidateMissing のため何も追加せず同じ table owner を返しました。
-//: - `Err(OperationImplRejected(_))`: Missing 以外の impl table error です。この関数は返る前に evidence table owner を閉じます。
-//: - `Err(EvidenceTablePushRejected(_))`: push が table owner を消費して失敗しました。push boundary が owner vec を閉じるため、この関数では追加の free を行いません。
+//: - `Result::Ok table`: record を追加したか、CandidateMissing のため何も追加せず同じ table owner を返しました。
+//: - `Result::Err SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::OperationImplRejected reason`: Missing 以外の impl table error です。この関数は返る前に evidence table owner を閉じます。
+//: - `Result::Err SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind::EvidenceTablePushRejected reason`: push が table owner を消費して失敗しました。push boundary が owner vec を閉じるため、この関数では追加の free を行いません。
 fn selfhost_memo_trait_public_impl_operation_evidence_connector_push_operation_result %impure fn SelfhostMemoTraitOperationEvidenceTable impure fn &SelfhostMemoTraitOperationImplTable impure fn SelfhostTypeId impure fn SelfhostMemoTraitOperationEvidenceKind Result SelfhostMemoTraitOperationEvidenceTable SelfhostMemoTraitPublicImplOperationEvidenceConnectorErrorKind \table\impls\type_id\operation:
     match selfhost_memo_trait_operation_impl_record_for_type_operation_result impls type_id operation:
         Result::Ok record:

@@ -1,29 +1,6 @@
-#indent 4
-#target std
-
-#import "core/math" as *
-#import "core/option" as *
-#import "core/result" as *
-#import "core/field" as field
-#import "alloc/diag/error" as *
-#import "alloc/collections/vec" as vec
-#import "alloc/collections/vec" as { Vec }
-
-//: kpprefix: 競技プログラミング向け累積和ユーティリティ
-//:
-//: [目的/もくてき]:
-//: - 1 次元累積和の構築と区間和クエリを定型化します。
-//: - 公開 API は raw pointer ではなく `Vec i32` owner を保持する `PrefixI32` を扱います。
-//:
-//: [実装/じっそう]:
-//: - `pref[0]=0`, `pref[i+1]=pref[i]+a[i]` で長さ `n+1` の `Vec i32` を構築します。
-//: - 入力 `Vec i32` は構築関数が消費し、成功時は prefix buffer の owner を `PrefixI32` に移します。
-//: - raw memory 操作は `Vec` の実装境界に閉じ、ここでは `vec::filled` / `vec::get` / `vec::replace` / `vec::free` だけを使います。
-//:
-//: [注意/ちゅうい]:
-//: - 値型は `i32` です。総和が大きい場合は `i64` 版へ拡張してください。
-//: - `PrefixI32` は内部 `Vec i32` の owner であり、`Copy` / `Clone` しません。使い終わったら `prefix_free_i32` で解放します。
-//: - 構築失敗や範囲外 query は trap ではなく `Result::Err Diag` として返します。
+//: # kpprefix
+//: [整数列/せいすうれつ]の[累積和/るいせきわ]を[求/もと]め、[任意/にんい]の[半開区間/はんかいくかん]の[和/わ]を[定数時間/ていすうじかん]で[計算/けいさん]する。
+//: [要素/ようそ]と[累積和/るいせきわ]には `i32` を[用/もち]いる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: "6 14\n"
@@ -33,110 +10,89 @@
 //:| #import "kp/kpprefix" as *
 //:| #import "alloc/collections/vec" as v
 //:| #import "alloc/collections/vec" as { Vec }
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
-//:| #import "std/stdio" as *
+//:| #import "std/stdio/print" as *
 //: fn main %impure fn void unit \void:
 //:     let data %Vec i32:
-//:         unwrap_ok %Result Vec i32 StdErrorKind v::new
+//:         v::with_capacity 5 |> unwrap_ok
 //:         |> v::push 1 |> unwrap_ok
 //:         |> v::push 2 |> unwrap_ok
 //:         |> v::push 3 |> unwrap_ok
 //:         |> v::push 4 |> unwrap_ok
 //:         |> v::push 5 |> unwrap_ok
-//:     let pref %PrefixI32 unwrap_ok prefix_build_vec_i32 data;
-//:     &pref |> prefix_sum_i32 0 3 |> unwrap_ok |> print;
+//:     let pref data |> new |> unwrap_ok;
+//:     &pref |> sum_range 0 3 |> unwrap_ok |> print;
 //:     print " ";
-//:     &pref |> prefix_sum_i32 1 5 |> unwrap_ok |> println;
-//:     prefix_free_i32 pref
+//:     &pref |> sum_range 1 5 |> unwrap_ok |> println;
+//:     free pref
 //: ```
 
-//: PrefixI32: i32 用累積和 buffer の owner handle
-//:
-//: [目的/もくてき]:
-//: - 累積和 `Vec i32` の free obligation を 1 つの handle にまとめます。
-//:
-//: [注意/ちゅうい]:
-//: - `data` は公開利用者が直接組み立てる field ではありません。`prefix_build_vec_i32` で作り、`prefix_sum_i32` と `prefix_free_i32` で扱います。
+#indent 4
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/field" as field
+#import "alloc/diag/error" as *
+#import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
+
+//: `data[i]` は[元/もと]の[列/れつ]の[先頭/せんとう]から[添字/そえじ] `i` までの[和/わ]を[保持/ほじ]する。
+//: [入力/にゅうりょく]の[領域/りょういき]を[所有/しょゆう]するため、[使用後/しようご]に `free` で[解放/かいほう]する。
 pub struct PrefixI32:
     data %Vec i32
 
-fn prefix_diag_capacity %impure fn void Diag \void:
-    diag_error StdErrorKind::CapacityExceeded "prefix length exceeds i32 capacity"
-
-fn prefix_diag_range %impure fn void Diag \void:
+//: [区間/くかん]の[端点/たんてん]が[範囲外/はんいがい]の[場合/ばあい]に[返/かえ]す[診断/しんだん]を[生成/せいせい]する。
+fn range_error %impure fn void Diag \void:
     diag_error StdErrorKind::IndexOutOfBounds "prefix range out of bounds"
 
-fn prefix_diag_std_error %impure fn StdErrorKind Diag \kind:
-    diag_error kind "prefix storage operation failed"
-
-fn prefix_build_loop_i32 %impure fn &Vec i32 impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 Result unit Diag \input\pref\n\idx\acc:
-    if:
-        lt idx n
-        then:
-            match vec::get input idx:
-                Option::Some cur:
-                    let next_acc %i32 add acc cur
-                    vec::replace pref add idx 1 next_acc;
-                    prefix_build_loop_i32 input pref n add idx 1 next_acc
+//: [入力/にゅうりょく]を[消費/しょうひ]し、[先頭/せんとう]から[順/じゅん]に[各/かく][要素/ようそ]を[累積和/るいせきわ]で[置換/ちかん]する。
+//: [計算量/けいさんりょう]は O(n) であり、[配列/はいれつ]の[追加/ついか][確保/かくほ]と[再帰/さいき]を[要/よう]しない。
+//: [要素/ようそ]を[取得/しゅとく]できない[場合/ばあい]は[領域/りょういき]を[解放/かいほう]し、[診断/しんだん]を[返/かえ]す。
+pub fn new %impure fn Vec i32 Result PrefixI32 Diag \input:
+    let n vec::len &input
+    let mut i 0
+    let mut total 0
+    let mut valid true
+    while and valid lt i n:
+        do:
+            match vec::get &input i:
+                Option::Some value:
+                    set total add total value
+                    vec::replace &input i total
+                    set i add i 1
                 Option::None:
-                    diag_err prefix_diag_range
-        else:
-            ok unit
-
-//: prefix_build_vec_i32: `Vec i32` から累積和ハンドルを作る
-//:
-//: [実装/じっそう]:
-//: - 入力 `Vec i32` の長さを読み、`n+1` 個の初期化済み prefix buffer を `Vec` API で確保します。
-//: - 構築中の読み書きも `Vec` API を通すため、この module は raw storage identity を公開面にも実装面にも保持しません。
-//: - 成功・失敗のどちらでも入力 `Vec i32` owner をこの関数内で閉じます。
-pub fn prefix_build_vec_i32 %impure fn Vec i32 Result PrefixI32 Diag \input:
-    let n %i32 vec::len &input
+                    set valid false
     if:
-        gt n 2147483646
+        valid
         then:
+            ok PrefixI32 input
+        else:
             vec::free input
-            diag_err prefix_diag_capacity
-        else:
-            let pref_len %i32 add n 1
-            let pref_data_result %Result Vec i32 StdErrorKind vec::filled pref_len 0
-            match pref_data_result:
-                Result::Ok pref_data:
-                    match prefix_build_loop_i32 &input &pref_data n 0 0:
-                        Result::Ok _:
-                            vec::free input
-                            ok PrefixI32 pref_data
-                        Result::Err d:
-                            vec::free input
-                            vec::free pref_data
-                            err d
-                Result::Err e:
-                    vec::free input
-                    diag_err prefix_diag_std_error e
+            diag_err diag_error StdErrorKind::InvalidOperation "invalid prefix storage"
 
-//: prefix_sum_i32: ハンドルから半開区間 `[l,r)` の和を返す
-//:
-//: [仕様/しよう]:
-//: - `0 <= l <= r <= 元の長さ` のとき、`a[l] + ... + a[r-1]` を返します。
-//: - 範囲外は `Diag` を返し、raw load や `unreachable` には落としません。
-pub fn prefix_sum_i32 %impure fn &PrefixI32 impure fn i32 impure fn i32 Result i32 Diag \pref\l\r:
+//: [先頭/せんとう]から `end` [個/こ]の[和/わ]を[返/かえ]す。[空区間/くうくかん]の[和/わ]は 0 とする。
+fn sum_prefix %fn &Vec i32 fn i32 Option i32 \data\end:
+    if eq end 0 Option::Some 0 vec::get data sub end 1
+
+//: [半開区間/はんかいくかん] `[l, r)` の[和/わ]を、[両端/りょうたん]に[対応/たいおう]する[累積和/るいせきわ]の[差/さ]から O(1) で[求/もと]める。
+//: `0 <= l <= r <= n` を[満/み]たさない[場合/ばあい]は `IndexOutOfBounds` を[返/かえ]す。
+pub fn sum_range %impure fn &PrefixI32 impure fn i32 impure fn i32 Result i32 Diag \pref\l\r:
     let data %&Vec i32 field::get_ref pref "data"
-    let pref_len %i32 vec::len data
     if:
-        and and le 0 l le l r lt r pref_len
+        and and le 0 l le l r le r vec::len data
         then:
-            match vec::get data l:
+            match sum_prefix data l:
                 Option::Some left:
-                    match vec::get data r:
+                    match sum_prefix data r:
                         Option::Some right:
                             ok sub right left
                         Option::None:
-                            diag_err prefix_diag_range
+                            diag_err range_error
                 Option::None:
-                    diag_err prefix_diag_range
+                    diag_err range_error
         else:
-            diag_err prefix_diag_range
+            diag_err range_error
 
-//: prefix_free_i32 は[累積和/るいせきわ]を[格納/かくのう]した Vec を[解放/かいほう]する。
-pub fn prefix_free_i32 %impure fn PrefixI32 unit \pref:
+//: [累積和/るいせきわ]を[保持/ほじ]する `Vec i32` の[領域/りょういき]を[解放/かいほう]する。
+pub fn free %impure fn PrefixI32 unit \pref:
     vec::free field::get pref "data"

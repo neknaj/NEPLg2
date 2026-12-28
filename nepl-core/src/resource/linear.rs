@@ -139,7 +139,8 @@ pub(crate) fn check_linear_definitions(
         })
         .collect::<Vec<_>>();
     if selected.iter().any(|needed| *needed) {
-        let env = super::lower::LoweringEnvironment::new(module, types);
+        let definitions = super::HirDefinitionIndex::new(module, types);
+        let env = super::lower::LoweringEnvironment::new(&definitions);
         let functions = module.functions.iter().chain(
             module
                 .impls

@@ -166,7 +166,9 @@ stdout: "test_report name=\"block_sl_arg_position_complex\" count=1 failed=0\nas
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let actual %i32 add (block 1) (block 2)
+    let left block 1
+    let right block 2
+    let actual %i32 add left right
     let report:
         test_report_new "block_sl_arg_position_complex"
         |> test_report_push assert_eq "single-line block complex arguments" 3 actual
@@ -188,7 +190,9 @@ stdout: "test_report name=\"block_sl_if_branch\" count=1 failed=0\nassertion ind
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let actual %i32 if true (block 1) else (block 2)
+    let actual %i32 if true:
+        then: block 1
+        else: block 2
     let report:
         test_report_new "block_sl_if_branch"
         |> test_report_push assert_eq "single-line block if branch" 1 actual
@@ -211,7 +215,7 @@ stdout: "test_report name=\"block_sl_while_body\" count=1 failed=0\nassertion in
 
 fn main %impure fn void i32 \void:
     let mut i 0
-    // while lt i 5 (block set i add i 1) と解釈され、正しい
+    // block から行末までが while の本体に当たる。
     while lt i 5 block set i add i 1
     let report:
         test_report_new "block_sl_while_body"
@@ -472,7 +476,7 @@ fn main %fn void i32 \void:
 
 ## 単行ブロックの引数の境界
 
-単行の `block` は行末までを含む。二つのブロックを別の引数として渡すには `add (block 1) (block 2)` と記述する。
+単行の `block` は行末までを含む。二つのブロックを別の引数として渡す場合は、それぞれの結果を `let` で変数に束縛し、`add left right` のように渡す。
 
 neplg2:test[compile_fail]
 diag_code: type.stack.extra_values
@@ -486,7 +490,7 @@ fn main %fn void i32 \void: add block 1 block 2
 
 ## 分岐の前で単行ブロックを閉じる
 
-`else` は条件式と同じ式に属する。最初の分岐に単行ブロックを渡す場合は `if true (block 1) else block 2` と記述する。
+単行の `block` の後に同じ行で `else` を置くと、その `else` はブロック内の要素になる。`if true:` の下で `then: block 1` と `else: block 2` を別の行に記し、同じ深さに字下げする。
 
 neplg2:test[compile_fail]
 diag_code: parser.token.unexpected
@@ -510,9 +514,9 @@ diag_code: resolve.identifier.undefined
 fn main %fn void i32 \void: 1_000
 ```
 
-## 括弧内の余分な値
+## 単一行の式に残る余分な値
 
-括弧に含まれる式の値は一つである。後続の値を破棄すると、誤った結果で実行が続く。
+一つの式に値が二つ残った場合、後続の値の位置を診断する。
 
 neplg2:test[compile_fail]
 diag_code: type.stack.extra_values
@@ -520,7 +524,7 @@ diag_code: type.stack.extra_values
 #entry main
 #target core
 
-fn main %fn void i32 \void: (1 2)
+fn main %fn void i32 \void: 1 2
 ```
 
 ## セミコロンと明示的な分岐

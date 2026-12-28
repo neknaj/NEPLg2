@@ -25,12 +25,12 @@ fn main %fn i32 i32 \start:
                 StdErrorKind::OutOfMemory: -3
                 _: -4
         Result::Ok buf:
-            let n bytes::io_bytebuf_len &buf
+            let n bytes::len &buf
             let same bytes::eq &buf &buf
-            let correct if eq n 0 (bytes::eq &buf "") (bytes::eq &buf "あ𠮷")
-            let size bytes::io_bytebuf_len &buf
-            bytes::io_bytebuf_free buf
-            if same (if correct size -5) -6
+            let correct if eq n 0 bytes::eq &buf "" bytes::eq &buf "あ𠮷"
+            let size bytes::len &buf
+            bytes::free buf
+            if same if correct size -5 -6
 `, {
         ...allocatorFiles(),
         "/stdlib/alloc/io/bytebuf.nepl": fs.readFileSync(path.join(__dirname, "../stdlib/alloc/io/bytebuf.nepl"), "utf8"),
@@ -56,12 +56,12 @@ fn main %impure fn i32 i32 \byte:
         Result::Err _:
             -1
         Result::Ok region:
-            match store_u8 (region_ptr &region) byte:
+            match store region_ptr &region byte:
                 Result::Err _:
-                    let _ dealloc_region<u8> region
+                    let _ dealloc_region region
                     -2
                 Result::Ok _:
-                    match bytes::from_utf8 (bytes::io_bytebuf_finish_region region 1):
+                    match bytes::from_utf8 bytes::io_bytebuf_finish_region region 1:
                         Result::Err error:
                             match error:
                                 StdErrorKind::InvalidUtf8: -3

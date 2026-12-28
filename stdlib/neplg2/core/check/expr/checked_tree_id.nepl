@@ -193,8 +193,8 @@ fn selfhost_checked_expr_id_new_unchecked %fn i32 SelfhostCheckedExprId \index:
 //: selfhost_checked_expr_id_new_result: checked expression id を検査して[作/つく]る
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(id)`: `index` は負ではありません。
-//: - `Err(NegativeFirst)`: id index が負でした。
+//: - `Result::Ok id`: `index` は負ではありません。
+//: - `Result::Err SelfhostCheckedTreeRangeBuildError::NegativeFirst`: id index が負でした。
 pub fn selfhost_checked_expr_id_new_result %fn i32 Result SelfhostCheckedExprId SelfhostCheckedTreeRangeBuildError \index:
     if:
         lt index 0

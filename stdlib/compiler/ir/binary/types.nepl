@@ -13,7 +13,7 @@
 //:| #no_prelude
 //:| #import "compiler/ir/binary/types" as *
 //: fn main %fn void i32 \void:
-//:     let reason CacheError::InvalidTag (CacheTag 1 25 255)
+//:     let reason CacheError::InvalidTag CacheTag 1 25 255
 //:     match reason:
 //:         CacheError::InvalidTag tag: tag.offset
 //:         _: -1

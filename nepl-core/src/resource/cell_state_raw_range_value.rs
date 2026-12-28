@@ -4,14 +4,14 @@ use alloc::vec::Vec;
 
 use super::cell_state::CellTable;
 use super::cell_state_raw_range_model::InitializedRawByteRange;
-use super::model::{Place, PlaceProjection};
+use super::model::{Place, PlaceProjection, ResourceOffset};
 use super::place_utils::{place_suffix_after_prefix, place_with_suffix, replace_place_prefix};
 
 impl CellTable {
     pub(super) fn clear_initialized_raw_byte_ranges_through_value(&mut self, place: &Place) {
         self.initialized_raw_byte_ranges.retain(|range| {
-            place_suffix_after_prefix(&range.address, place).is_none()
-                && place_suffix_after_prefix(&range.count, place).is_none()
+            !range_value_depends_on(&range.address, place)
+                && !range_value_depends_on(&range.count, place)
         });
     }
 
@@ -40,6 +40,24 @@ impl CellTable {
             }
         }
     }
+}
+
+/// 変位を与えた整数への代入では、変更前の値を使った範囲も失効する。
+pub(super) fn range_value_depends_on(value: &Place, changed: &Place) -> bool {
+    value.suffix_after(changed).is_some()
+        || displacement_depends_on(&value.projections, changed)
+}
+
+pub(super) fn displacement_depends_on(path: &[PlaceProjection], changed: &Place) -> bool {
+    path.iter().any(|step| match step {
+        PlaceProjection::StorageOffset(
+            ResourceOffset::Symbolic { place }
+            | ResourceOffset::ScaledSymbolic { place, .. }
+            | ResourceOffset::Offset { place, .. }
+            | ResourceOffset::ScaledOffset { place, .. },
+        ) => range_value_depends_on(place, changed),
+        _ => false,
+    })
 }
 
 pub(super) fn replace_raw_range_count_value_prefix(

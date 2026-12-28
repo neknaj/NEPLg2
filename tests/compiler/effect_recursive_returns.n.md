@@ -18,19 +18,19 @@ struct Counts:
 
 fn bump %fn Counts fn i32 Counts \counts\tag:
     if eq tag 0:
-        then Counts (add counts.left 1) counts.right
+        then Counts add counts.left 1 counts.right
         else:
             if eq tag 1:
-                then Counts counts.left (add counts.right 1)
+                then Counts counts.left add counts.right 1
                 else counts
 
 fn visit %fn Counts fn i32 Result Counts i32 \counts\idx:
     if ge idx 3:
         then Result::Ok counts
-        else visit (bump counts idx) (add idx 1)
+        else visit bump counts idx add idx 1
 
 fn main %fn void i32 \void:
-    match visit (Counts 10 30) 0:
+    match visit Counts 10 30 0:
         Result::Ok totals: add totals.left totals.right
         Result::Err error: error
 ```

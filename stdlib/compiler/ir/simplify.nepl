@@ -1,0 +1,88 @@
+#indent 4
+
+//: # 共通 IR の定数伝播と分岐条件による比較の簡約
+//:
+//: 各命令の結果が確定する場合だけ、同じ型の即値に置き換える。
+//: 命令の個数、定義位置、分岐先、入力中の位置を維持する。
+//: 評価済みの値を受け取る命令に限るため、呼び出しやトラップの順序も保存される。
+
+#import "compiler/ir/model" as *
+#import "./simplify/binary" as binary
+#import "./simplify/binary" as { Term, Expression }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+
+//: 値の添字は関数内でのみ有効である。同じ仮引数を別の位置で読み出しても同じ項とする。
+fn term %fn &Vec IrInstruction fn i32 fn IrValueId Term \code\base\id:
+    let row unwrap v::get code add base id.index
+    match row.op:
+        IrOp::Const n: Term::Constant n
+        IrOp::Input n: Term::Parameter n
+        _: Term::Definition id.index
+
+fn expression %fn &Vec IrInstruction fn i32 fn IrBinary Expression \code\base\pair:
+    Expression pair.kind term code base pair.left term code base pair.right
+
+//: 比較で得た真偽値を条件にする場合に限り、分岐先で使う関係を取得する。
+fn condition %fn &Vec IrInstruction fn i32 fn IrValueId Option Expression \code\base\id:
+    let row unwrap v::get code add base id.index
+    match row.op:
+        IrOp::Binary pair: some expression code base pair
+        _: none
+
+//: Select は両側の値を先に評価する。選択そのものを定数化しても、両側の命令を残す。
+fn selected %fn &Vec IrInstruction fn i32 fn IrChoice Option IrOp \code\base\choice:
+    let row unwrap v::get code add base choice.condition.index
+    match row.op:
+        IrOp::Bool flag:
+            let id if flag choice.when_true choice.when_false
+            let chosen unwrap v::get code add base id.index
+            match chosen.op:
+                IrOp::Const n: some IrOp::Const n
+                IrOp::Bool b: some IrOp::Bool b
+                _: none
+        _: none
+
+//: 区間の直下にある命令だけを定義順に処理し、最初の内側の If の位置を返す。
+//: 内側の節は合流先まで飛ばす。節の条件はその節の外へ持ち出さない。
+fn section %impure fn &Vec IrInstruction impure fn i32 impure fn i32 impure fn i32 impure fn Option Expression impure fn bool i32 \code\base\start\end\guard\truth:
+    let mut first end
+    let mut i start
+    while lt i end:
+        do:
+            let offset add base i
+            let row unwrap v::get code offset
+            let replacement %Option IrOp match row.op:
+                IrOp::Binary pair:
+                    binary::fold expression code base pair guard truth
+                IrOp::Select choice: selected code base choice
+                IrOp::If branch:
+                    set first min first i
+                    set i branch.merge
+                    none
+                _: none
+            match replacement:
+                Option::Some op: v::replace code offset IrInstruction op row.span
+                Option::None: unit
+            set i add i 1
+    first
+
+//: 対象は検証済みの関数が単独で所有する命令範囲である。
+//: 外側から順に各 If の直下の二つの節を処理する。入れ子の深さにかかわらず
+//: 各命令を処理する節は一つであり、時間は命令数に比例し、追加領域は一定である。
+pub fn simplify %impure fn &Vec IrInstruction impure fn IrRange unit \code\body:
+    let base body.start
+    let mut i section code base 0 body.count none false
+    while lt i body.count:
+        do:
+            let row unwrap v::get code add base i
+            match row.op:
+                IrOp::If branch:
+                    let guard condition code base branch.condition
+                    let _ section code base add i 1 branch.otherwise guard true
+                    let _ section code base add branch.otherwise 1 branch.merge guard false
+                _: unit
+            set i add i 1

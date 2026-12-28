@@ -11,11 +11,11 @@ fn cli_command() -> Command {
 }
 
 fn ok_source() -> &'static str {
-    "#entry main\n#indent 4\n\nfn main <()->i32> ():\n    0\n"
+    "#entry main\n#indent 4\n\nfn main %fn void i32 \\void:\n    0\n"
 }
 
 fn llvm_source() -> &'static str {
-    "#target llvm\n#entry main\n#indent 4\n\nfn main <()->i32> ():\n    0\n"
+    "#target llvm\n#entry main\n#indent 4\n\nfn main %fn void i32 \\void:\n    0\n"
 }
 
 fn stderr_fd_write_source() -> &'static str {
@@ -24,10 +24,10 @@ fn stderr_fd_write_source() -> &'static str {
 #indent 4
 
 #import "core/result" as *
-#import "std/stdio" as *
+#import "std/streamio/output" as *
 
-fn main <()*>i32> ():
-    match stdio_write_stderr_str_result "err":
+fn main %impure fn void i32 \void:
+    match write StderrStream unit "err":
         Result::Ok _:
             0
         Result::Err _e:
@@ -44,8 +44,8 @@ fn fs_read_allowed_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    match fs_read_to_string "allowed.txt":
+fn main %impure fn void i32 \void:
+    match %Result str FsError fs_read "allowed.txt":
         Result::Ok text:
             if eq text "sandbox-ok" 0 91
         Result::Err e:
@@ -62,12 +62,11 @@ fn fs_read_parent_escape_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    match fs_read_to_string "../outside.txt":
+fn main %impure fn void i32 \void:
+    match %Result str i32 fs_read_errno "../outside.txt":
         Result::Ok _content:
             95
-        Result::Err e:
-            let errno <i32> fs_error_to_errno e;
+        Result::Err errno:
             if eq errno 76 0 95
 "#
 }
@@ -81,12 +80,11 @@ fn fs_read_missing_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    match fs_read_to_string "missing.txt":
+fn main %impure fn void i32 \void:
+    match %Result str i32 fs_read_errno "missing.txt":
         Result::Ok _content:
             94
-        Result::Err e:
-            let errno <i32> fs_error_to_errno e;
+        Result::Err errno:
             if eq errno 44 0 94
 "#
 }
@@ -99,8 +97,8 @@ fn fs_write_create_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    match fs_write_to_string "out.txt" "made":
+fn main %impure fn void i32 \void:
+    match fs_write "out.txt" "made":
         Result::Ok _:
             0
         Result::Err e:
@@ -117,12 +115,11 @@ fn fs_write_parent_escape_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    match fs_write_to_string "../outside.txt" "changed":
+fn main %impure fn void i32 \void:
+    match fs_write_errno "../outside.txt" "changed":
         Result::Ok _:
             95
-        Result::Err e:
-            let errno <i32> fs_error_to_errno e;
+        Result::Err errno:
             if eq errno 76 0 95
 "#
 }
@@ -136,14 +133,14 @@ fn fs_path_filestat_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
-    let ok_dir <bool> fs_is_dir "dir";
-    let ok_file <bool> fs_is_file "dir/alpha.nepl";
-    let ok_escape <bool> match fs_path_filetype "../outside.txt":
+fn main %impure fn void i32 \void:
+    let ok_dir %bool fs_is_dir "dir";
+    let ok_file %bool fs_is_file "dir/alpha.nepl";
+    let ok_escape %bool match fs_path_filetype "../outside.txt":
         Result::Ok _filetype:
             false
         Result::Err e:
-            let errno <i32> fs_error_to_errno e;
+            let errno %i32 fs_error_to_errno e;
             eq errno 76
     if and ok_dir and ok_file ok_escape 0 91
 "#
@@ -161,23 +158,23 @@ fn fs_readdir_source() -> &'static str {
 #import "core/result" as *
 #import "std/fs" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match fs_read_dir "dir":
         Result::Err e:
             fs_error_to_errno e
         Result::Ok entries:
-            let ok_len <bool> eq v::len<str> &entries 3;
-            let ok0 <bool> match v::get<str> &entries 0:
+            let ok_len %bool eq v::len<str> &entries 3;
+            let ok0 %bool match v::get<str> &entries 0:
                 Option::Some entry0:
                     eq entry0 "alpha.nepl"
                 Option::None:
                     false
-            let ok1 <bool> match v::get<str> &entries 1:
+            let ok1 %bool match v::get<str> &entries 1:
                 Option::Some entry1:
                     eq entry1 "beta.n.md"
                 Option::None:
                     false
-            let ok2 <bool> match v::get<str> &entries 2:
+            let ok2 %bool match v::get<str> &entries 2:
                 Option::Some entry2:
                     eq entry2 "zeta.txt"
                 Option::None:
@@ -199,24 +196,24 @@ fn fs_std_read_dir_source() -> &'static str {
 #import "alloc/collections/vec" as v
 #import "alloc/string" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match fs_read_dir "dir":
         Result::Err e:
-            let errno <i32> fs_error_to_errno e;
+            let errno %i32 fs_error_to_errno e;
             add 90 errno
         Result::Ok entries:
-            let ok_len <bool> eq v::len<str> &entries 3;
-            let ok0 <bool> match v::get<str> &entries 0:
+            let ok_len %bool eq v::len<str> &entries 3;
+            let ok0 %bool match v::get<str> &entries 0:
                 Option::Some entry0:
                     eq entry0 "alpha.nepl"
                 Option::None:
                     false
-            let ok1 <bool> match v::get<str> &entries 1:
+            let ok1 %bool match v::get<str> &entries 1:
                 Option::Some entry1:
                     eq entry1 "beta.n.md"
                 Option::None:
                     false
-            let ok2 <bool> match v::get<str> &entries 2:
+            let ok2 %bool match v::get<str> &entries 2:
                 Option::Some entry2:
                     eq entry2 "zeta.txt"
                 Option::None:
@@ -227,15 +224,15 @@ fn main <()*>i32> ():
 }
 
 fn extra_answer_source() -> &'static str {
-    "#indent 4\n\npub fn answer <()->i32> ():\n    42\n"
+    "#indent 4\n\npub fn answer %fn void i32 \\void:\n    42\n"
 }
 
 fn source_using_extra_stdlib() -> &'static str {
-    "#entry main\n#indent 4\n\n#import \"extra/answer\" as *\n\nfn main <()->i32> ():\n    answer\n"
+    "#entry main\n#indent 4\n\n#import \"extra/answer\" as *\n\nfn main %fn void i32 \\void:\n    answer\n"
 }
 
 fn test_source_using_extra_stdlib() -> &'static str {
-    "#entry main\n#indent 4\n\n#import \"extra/answer\" as *\n#import \"core/math\" as *\n\nfn main <()*>i32> ():\n    if eq answer 42 0 1\n"
+    "#entry main\n#indent 4\n\n#import \"extra/answer\" as *\n#import \"core/math\" as *\n\nfn main %impure fn void i32 \\void:\n    if eq answer 42 0 1\n"
 }
 
 fn write_source_at(dir: &Path, name: &str, source: &str) -> PathBuf {
@@ -581,6 +578,64 @@ fn llvm_target_default_accepts_available_clang_without_fixed_linux_version() {
         output_text(&output.stdout)
     );
     assert!(output_base.with_extension("ll").exists());
+}
+
+#[test]
+fn llvm_windows_overrides_std_without_inheriting_the_clang_host_os() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = write_source(
+        &temp,
+        "portable.nepl",
+        r#"#target std
+#no_prelude
+#entry main
+#indent 4
+
+fn main %fn void i32 \void:
+    #if[target=llvm&linux]
+    #llvmir:
+        define i32 @main() {
+        entry:
+            ret i32 19
+        }
+    #if[target=llvm&windows]
+    #llvmir:
+        define i32 @main() {
+        entry:
+            ret i32 37
+        }
+"#,
+    );
+    for (target, host, selected, excluded) in [
+        ("llvm", "x86_64-pc-windows-msvc", 19, 37),
+        ("llvm-windows", "x86_64-pc-linux-gnu", 37, 19),
+    ] {
+        let fake = write_fake_clang(&temp, "21.1.0", host);
+        let output = cli_command()
+            .env("NEPL_LLVM_CLANG_BIN", &fake)
+            .env_remove("NEPL_LLVM_REQUIRED_HOST_OS")
+            .env_remove("NEPL_LLVM_REQUIRE_LINUX")
+            .env_remove("NEPL_LLVM_TRIPLE_CONTAINS")
+            .env_remove("NEPL_LLVM_CLANG_VERSION")
+            .env_remove("NEPL_LLVM_CLANG_VERSION_PREFIX")
+            .args(["--target", target, "--emit", "llvm,llvm-min", "-i"])
+            .arg(&source)
+            .arg("-o")
+            .arg(temp.path().join(target))
+            .output()
+            .unwrap();
+        assert_success(&output);
+        for suffix in ["ll", "min.ll"] {
+            let ir = fs::read_to_string(temp.path().join(format!("{target}.{suffix}"))).unwrap();
+            assert!(ir.contains(&format!("ret i32 {selected}")), "{ir}");
+            assert!(!ir.contains(&format!("ret i32 {excluded}")), "{ir}");
+            if target == "llvm-windows" {
+                assert!(ir.starts_with("target triple = \"x86_64-pc-windows-msvc\"\n"), "{ir}");
+            } else {
+                assert!(!ir.contains("target triple"), "{ir}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -1064,7 +1119,7 @@ fn check_reports_the_conflicting_source_sites_and_a_concrete_repair() {
             "shared.nepl",
             include_str!("fixtures/diagnostics/shared.nepl"),
             "resource.borrow.assign_during_shared",
-            ":11:5",
+            ":11:9",
             ":10:14",
             "this borrow starts here",
         ),

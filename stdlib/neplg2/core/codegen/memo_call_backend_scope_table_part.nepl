@@ -25,7 +25,7 @@ enum ResourceTableUpdate<.Record>:
 trait ResourceTableRecord:
     //: `update` が示す[操作/そうさ]と実装先のレコード[型/かた]から[診断/しんだん]の種類を[選択/せんたく]し、`cause` をそのまま[格納/かくのう]する。
     fn table_error %fn ResourceTableUpdate Self fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:
-        #intrinsic "unreachable" ()
+        #intrinsic "unreachable"
 
 //: [戻/もど]り[値/ち]からレコード[型/かた]を決定して空の表を[確保/かくほ]する。[失敗/しっぱい]時はその[型/かた]の `Allocate` に対応する[診断/しんだん]を[返/かえ]す。
 fn new <.Record: ResourceTableRecord&Copy> %impure fn void Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \void:
@@ -59,7 +59,7 @@ fn push <.Record: ResourceTableRecord&Copy> %impure fn ResourceTable .Record imp
         Result::Err failure:
             let cause v::error_kind &failure
             v::free v::into_owner failure
-            Result::Err ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause
+            Result::Err ResourceTableRecord::table_error ResourceTableUpdate::Push record cause
 
 impl ResourceTableRecord for SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord:
     fn table_error %fn ResourceTableUpdate SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord fn StdErrorKind SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \update\cause:

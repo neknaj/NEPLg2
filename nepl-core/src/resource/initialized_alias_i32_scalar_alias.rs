@@ -17,12 +17,7 @@ impl RawCellAddressAliases {
         place: &Place,
         context: &mut I32ConditionQueryContext,
     ) -> Vec<Place> {
-        if let Some(aliases) = context.scalar_aliases(place) {
-            return aliases;
-        }
-        let aliases = self.scalar_aliases_for_value(place);
-        context.memoize_scalar_aliases(place, aliases.clone());
-        aliases
+        context.with_scalar_aliases(self, place, |entry| entry.aliases.clone())
     }
 
     pub(super) fn canonicalize_scalar_with_context(
@@ -30,10 +25,21 @@ impl RawCellAddressAliases {
         place: &Place,
         context: &mut I32ConditionQueryContext,
     ) -> Place {
-        Self::canonical_scalar(
-            place,
-            self.scalar_aliases_for_value_with_context(place, context),
-        )
+        context.with_scalar_aliases(self, place, |entry| {
+            Self::canonical_scalar_index(&entry.aliases)
+                .map(|index| &entry.aliases[index])
+                .unwrap_or(place)
+                .clone()
+        })
+    }
+
+    pub(super) fn canonical_scalar_index(aliases: &[Place]) -> Option<usize> {
+        aliases
+            .iter()
+            .enumerate()
+            .filter(|(_, alias)| !place_has_raw_address_projection(alias))
+            .min_by_key(|(_, alias)| scalar_alias_rank(alias))
+            .map(|(index, _)| index)
     }
 
     pub(super) fn scalar_fact_recording_sources(&self, place: &Place) -> Vec<Place> {
@@ -45,12 +51,7 @@ impl RawCellAddressAliases {
         place: &Place,
         mut aliases: Vec<Place>,
     ) -> Vec<Place> {
-        let canonical = aliases
-            .iter()
-            .enumerate()
-            .filter(|(_, alias)| !place_has_raw_address_projection(alias))
-            .min_by_key(|(_, alias)| scalar_alias_rank(alias))
-            .map(|(index, _)| index)
+        let canonical = Self::canonical_scalar_index(&aliases)
             .or_else(|| aliases.iter().position(|alias| alias == place));
         if let Some(index) = canonical {
             aliases[..=index].rotate_right(1);

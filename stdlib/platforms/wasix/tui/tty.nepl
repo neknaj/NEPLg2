@@ -80,7 +80,7 @@ fn tty_state_raw %fn &TtyState i32 \state:
 //: [目的/もくてき]:
 //: - `TtyState` が持つ `RegionToken u8` を消費し、24 byte state buffer の free obligation を閉じます。
 fn tty_state_free %impure fn TtyState Result unit str \state:
-    dealloc_region<u8> tty_state_region state
+    dealloc_region tty_state_region state
 
 //: tty_copy_state: TTY state buffer を byte 単位で複製する
 //:
@@ -104,7 +104,7 @@ fn tty_copy_state %impure fn &TtyState impure fn &TtyState unit \dst\src:
 //: [注意/ちゅうい]:
 //: - `Result::Ok state` の owner は呼び出し側が `restore_mode` または内部 cleanup で閉じます。
 fn get_tty_state_result %impure fn void Result TtyState i32 \void:
-    match alloc_region_bytes<u8> 24:
+    match %Result RegionToken u8 str alloc_region_bytes 24:
         Result::Ok region:
             let state_ptr %MemPtr u8 region_ptr &region
             let state_raw %i32 mem_ptr_addr state_ptr
@@ -123,7 +123,7 @@ fn get_tty_state_result %impure fn void Result TtyState i32 \void:
                     let state %TtyState TtyState region cols rows
                     Result::Ok state
                 else:
-                    match dealloc_region<u8> region:
+                    match dealloc_region region:
                         Result::Ok _:
                             Result::Err errno
                         Result::Err _:
@@ -159,7 +159,7 @@ fn set_line_buffered %impure fn &TtyState impure fn bool unit \state\enable:
 pub fn enter_raw_mode %impure fn void Result TtyState i32 \void:
     match get_tty_state_result:
         Result::Ok state:
-            match alloc_region_bytes<u8> 24:
+            match %Result RegionToken u8 str alloc_region_bytes 24:
                 Result::Ok old_region:
                     let old_cols %i32 get_cols &state
                     let old_rows %i32 get_rows &state

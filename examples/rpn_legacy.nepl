@@ -3,7 +3,7 @@
 //: stdin: "1 2 +\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
-//:     ##: enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).
+//:     ##: Enter tokens separated by spaces, such as 3 4 +. Send EOF to exit. In Playground, press Ctrl+D.
 //:     ##:
 //:     ##: > ok: result = 3
 //:     ##: > bye
@@ -11,13 +11,13 @@
 //: rpn_legacy: 互換用の簡潔な RPN REPL
 //:
 //: [目的/もくてき]:
-//: - 以前の小さな RPN REPL example と同じ出力仕様を、現行 stdlib の public API だけで示します。
+//: - 標準ライブラリの公開 API で従来の RPN REPL の計算結果とエラーの表示形式を再現する。
 //: - `rpn.nepl` より表示を控えめにし、tokenize / stack / result 表示の最小構成を読みやすく保ちます。
 //:
 //: [実装/じっそう]:
 //: - 入力行は space 区切りで走査し、token ごとに `str_slice_result` で取り出します。
 //: - 計算スタックは `Stack i32` を使い、`push` / `pop_top` の更新後 owner を受け取り直します。
-//: - 数値解析は `to_i32` に委譲し、文字列や stack の内部 layout は直接読みません。
+//: - 数値は `parse` の結果に `Result i32 IntegerParseError` を指定して読み取る。
 //:
 //: [注意/ちゅうい]:
 //: - 対応演算子は `+` `-` `*` の 3 種です。
@@ -33,11 +33,11 @@
 #import "std/stdio" as *
 #import "core/str" as string
 #import "alloc/string/slice" as string_slice
-#import "core/str/integer/parse" as string_parse
+#import "core/str/integer/parse" as { IntegerParseError, parse }
 #import "alloc/string/integer/format" as string_format
 #import "alloc/string/concat" as string_concat
 #import "alloc/collections/stack" as stk
-#import "alloc/collections/stack" as { Stack, StackPop }
+#import "alloc/collections/stack" as { Stack }
 #import "alloc/diag/error" as *
 
 //: RpnLegacyOp: 互換 RPN REPL が対応する二項演算子
@@ -129,7 +129,7 @@ fn push_or_report %impure fn Stack i32 impure fn i32 Result Stack i32 str \stack
         Result::Ok next_stack:
             ok next_stack
         Result::Err e:
-            let returned %Stack i32 stk::stack_push_error_stack e
+            let returned stk::stack_push_error_stack e
             stk::free returned;
             print_error "out of memory";
             err "out of memory"
@@ -146,17 +146,17 @@ fn apply_op %impure fn Stack i32 impure fn RpnLegacyOp Result Stack i32 str \sta
             print_error "stack underflow";
             ok stack
         else:
-            let popped_b %StackPop i32 stk::pop_top stack
-            let b_opt %Option i32 stk::stack_pop_item &popped_b
-            let stack_b %Stack i32 stk::stack_pop_stack popped_b
+            let popped_b stk::pop_top stack
+            let b_opt stk::stack_pop_item &popped_b
+            let stack_b stk::stack_pop_stack popped_b
             match b_opt:
                 Option::Some b:
-                    let popped_a %StackPop i32 stk::pop_top stack_b
-                    let a_opt %Option i32 stk::stack_pop_item &popped_a
-                    let stack_a %Stack i32 stk::stack_pop_stack popped_a
+                    let popped_a stk::pop_top stack_b
+                    let a_opt stk::stack_pop_item &popped_a
+                    let stack_a stk::stack_pop_stack popped_a
                     match a_opt:
                         Option::Some a:
-                            let res %i32 apply_op_values op a b
+                            let res apply_op_values op a b
                             push_or_report stack_a res
                         Option::None:
                             print_error "stack underflow";
@@ -180,7 +180,7 @@ fn process_token %impure fn Stack i32 impure fn str Result Stack i32 str \stack\
                 Option::Some op:
                     apply_op stack op
                 Option::None:
-                    match string_parse::to_i32 token:
+                    match %Result i32 IntegerParseError parse token:
                         Result::Ok val:
                             push_or_report stack val
                         Result::Err _:
@@ -217,8 +217,8 @@ fn token_error_state %impure fn Result Stack i32 str impure fn str Result Stack 
 //: - スペース区切りの RPN 式を評価し、結果または stack 個数エラーを表示します。
 //: - token 配列を作らず、処理中の `Stack i32` owner だけを明示的に受け渡します。
 fn eval_line %impure fn str unit \line:
-    let trimmed %str string_slice::str_trim line;
-    let n %i32 string::len trimmed;
+    let trimmed string_slice::str_trim line;
+    let n string::len trimmed;
 
     let stack_init %Result Stack i32 Diag stk::new;
     match stack_init:
@@ -254,13 +254,13 @@ fn eval_line %impure fn str unit \line:
 
             match stack_state:
                 Result::Ok stack:
-                    let sp %i32 stk::len &stack;
+                    let sp stk::len &stack;
                     if:
                         eq sp 1
                         then:
-                            let popped %StackPop i32 stk::pop_top stack
-                            let val_opt %Option i32 stk::stack_pop_item &popped
-                            let next_stack %Stack i32 stk::stack_pop_stack popped
+                            let popped stk::pop_top stack
+                            let val_opt stk::stack_pop_item &popped
+                            let next_stack stk::stack_pop_stack popped
                             match val_opt:
                                 Option::Some val:
                                     print_result val
@@ -288,7 +288,7 @@ fn eval_line %impure fn str unit \line:
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "RPN REPL";
-    println_color AnsiColor::Gray "enter space-separated tokens (e.g. 3 4 +). Send EOF to exit (Ctrl+D in Playground).";
+    println_color AnsiColor::Gray "Enter tokens separated by spaces, such as 3 4 +. Send EOF to exit. In Playground, press Ctrl+D.";
     println "";
 
     let mut running %bool true;

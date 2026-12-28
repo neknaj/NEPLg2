@@ -75,7 +75,7 @@ export function local(storage: Storage, area: string): Backend {
     const locks = navigator.locks;
     if (!locks) return ordered(entries);
     return {
-        run<T>(write: boolean, action: (entries: Entries) => Promise<T>) {
+        async run<T>(write: boolean, action: (entries: Entries) => Promise<T>): Promise<T> {
             const mode = write ? "exclusive" : "shared";
             return locks.request(area, { mode }, () => action(entries));
         },

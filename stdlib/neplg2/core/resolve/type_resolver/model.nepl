@@ -89,6 +89,7 @@
 //:
 //: [契約/けいやく]:
 //: - `FunctionMarker` は `fn` token、`VoidMarker` は `fn void T` の 0 引数 marker、`NamedType` は primitive / constructor / type parameter 候補を表します。
+//: - `OpenGroup` と `CloseGroup` は型式を囲む丸括弧である。関数の戻り型を囲むと、その関数型を独立した戻り値として扱う。
 //: - `DotMarker` は `.` または識別子が直後に続く型ラベルを表す。`PathSeparator`、`BorrowMarker`、`PointerMarker` の解釈は型式の検査段階で行う。
 //:
 //: [計算量/けいさんりょう]:

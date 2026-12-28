@@ -103,11 +103,11 @@ fn prepare_full_storage %impure fn &GuiSfntSimpleGlyphOutlineStorageCapacity imp
                                                             push4_region_scalars storage3 y_cursor 20 25 30 35
 
 fn push_u8_or_free %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -115,9 +115,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -432,7 +432,7 @@ fn item_collection_drain_wraps_item_drain_failure_ok %impure fn void bool \void:
                         Result::Ok bytes:
                             match alloc_collection_or_false &capacity 4:
                                 Result::Err _message:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Ok collection:
@@ -463,7 +463,7 @@ fn item_collection_drain_wraps_item_drain_failure_ok %impure fn void bool \void:
                                             let count_ok %bool eq 0 gui_sfnt_simple_glyph_outline_point_stream_item_collection_item_count &recovered
                                             gui_sfnt_simple_glyph_outline_point_stream_item_collection_free recovered
                                             and kind_ok and lower_ok count_ok
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     result
         _:
@@ -536,7 +536,7 @@ fn item_collection_drain_budget_states_ok %impure fn void bool \void:
                             let zero_terminal_ok %bool item_collection_drain_zero_budget_terminal_ok &bytes glyf stream &storage &capacity
                             let cursor_mismatch_ok %bool item_collection_drain_cursor_mismatch_ok &bytes glyf stream &storage &capacity
                             let push_failure_ok %bool item_collection_drain_push_failure_ok &bytes glyf stream &storage glyph
-                            io_bytebuf_free bytes
+                            free bytes
                             gui_sfnt_simple_glyph_outline_storage_free storage
                             and full_ok and partial_ok and zero_nonterminal_ok and zero_terminal_ok and cursor_mismatch_ok push_failure_ok
         _:

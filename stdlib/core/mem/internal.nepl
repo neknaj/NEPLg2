@@ -69,6 +69,29 @@ pub fn mem_ptr_wrap <.T> %fn i32 MemPtr .T \raw:
 pub fn mem_ptr_addr <.T> %fn MemPtr .T i32 \p:
     get p "raw"
 
+//: mem_ptr_addr
+//:
+//: 共有借用からアドレスを読み出す。ポインタの複製と領域の確保を伴わず、計算量は O(1) である。
+//: 返値は元の領域を所有しない。利用範囲は値を受け取る定義と同じく、メモリ操作を実装するモジュールの内部に限る。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.raw.memory_outside_boundary
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/mem" as *
+//:| #import "core/mem/internal" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let region %RegionToken u8 unwrap_ok alloc_region 8
+//:     let p region_ptr &region
+//:     let address mem_ptr_addr &p
+//:     unwrap_ok dealloc_region region
+//:     address
+//: ```
+pub fn mem_ptr_addr <.T> %fn &MemPtr .T i32 \p:
+    *get_ref p "raw"
+
 //: region_token_raw_ref: RegionToken の raw owner identity を内部境界で借用する
 //:
 //: 目的:
@@ -79,7 +102,7 @@ pub fn mem_ptr_addr <.T> %fn MemPtr .T i32 \p:
 //: - 返される参照は non-owning raw view の構築や owner-consuming raw boundary へ渡すための内部表現です。
 //: - caller はこの raw identity を public API result として返してはいけません。
 pub fn region_token_raw_ref <.T> %fn &RegionToken .T &i32 \token:
-    #intrinsic "get_field_ref" <> (token,"raw")
+    #intrinsic "get_field_ref" token "raw"
 
 //: region_new: RegionToken を構築する
 //:
@@ -107,9 +130,9 @@ pub fn region_token_raw_ref <.T> %fn &RegionToken .T &i32 \token:
 //:         Result::Err _e:
 //:             0
 //:         Result::Ok raw:
-//:             let token %RegionToken u8 region_new<u8> raw 4
+//:             let token %RegionToken u8 region_new raw 4
 //:             let ok %i32 if eq region_size &token 4 1 0
-//:             match dealloc_region<u8> token:
+//:             match dealloc_region token:
 //:                 Result::Err _cleanup:
 //:                     0
 //:                 Result::Ok _:

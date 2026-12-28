@@ -1,4 +1,3 @@
-use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use crate::span::Span;
@@ -12,7 +11,6 @@ use super::owner_raw_view::RawAddressViewTable;
 use super::owner_return_apply_extent::apply_returned_owner_extent;
 use super::owner_return_apply_place::owner_projection_source_place;
 use super::owner_state::OwnerTable;
-use super::owner_summary_leaf::cached_owner_leaf_places;
 use super::owner_variant::PendingVariantOwnerEffects;
 use super::place_utils::place_with_suffix;
 use super::report::ResourceOwnerOperation;
@@ -38,10 +36,31 @@ impl ResourceOwnerCheckEngine<'_> {
             raw_aliases,
             raw_views,
             args,
-            &summary.memory_span_requirements,
+            summary,
             span,
         ) {
             return;
+        }
+        // 所有権を持たない MemPtr も、列挙値から取り出した後の境界検査で
+        // 元の所有者とバイト位置を参照する。
+        if crate::resource_primitives::type_is_raw_pointer(self.types, output.ty) {
+            for variant in &summary.resolved_parameter_variants {
+                if !variant.returns_payload {
+                    continue;
+                }
+                let Some(arg) = args.get(variant.parameter_index) else {
+                    continue;
+                };
+                let source = arg.clone().with_projection(
+                    super::model::PlaceProjection::EnumPayload {
+                        variant: variant.variant.clone(),
+                    },
+                    output.ty,
+                );
+                raw_aliases.copy_alias_if_tracked(&source, output);
+                raw_views.copy(&source, output);
+                storage_origins.copy_origin(&source, output);
+            }
         }
         for marker in &summary.host_size_returns {
             let marker_place = place_with_suffix(output, &marker.suffix, marker.ty);
@@ -235,28 +254,22 @@ impl ResourceOwnerCheckEngine<'_> {
                 }
             }
         }
-        let output_owner_leaf_keys =
-            cached_owner_leaf_places(self.types, &mut self.owner_leaf_projection_cache, output)
-                .into_iter()
-                .fold(BTreeMap::<_, BTreeSet<_>>::new(), |mut keys, leaf| {
-                    keys.entry(leaf.suffix).or_default().insert(leaf.place.ty);
-                    keys
-                });
         let mut raw_leaves = None;
         for projection in &summary.projection_returns {
-            let output_projection = place_with_suffix(output, &projection.suffix, projection.ty);
-            if !output_owner_leaf_keys
-                .get(&projection.suffix)
-                .is_some_and(|types| types.contains(&output_projection.ty))
-                && !super::owner_summary_i32_leaf::matches_raw_owner_return(
-                    self.types,
-                    output,
-                    projection,
-                    &mut raw_leaves,
-                )
-            {
+            if !self.owner_leaf_projection_cache.contains(
+                self.types,
+                output.ty,
+                &projection.suffix,
+                projection.ty,
+            ) && !super::owner_summary_i32_leaf::matches_raw_owner_return(
+                self.types,
+                output,
+                projection,
+                &mut raw_leaves,
+            ) {
                 continue;
             }
+            let output_projection = place_with_suffix(output, &projection.suffix, projection.ty);
             self.apply_owner_projection_return_summary(
                 owners,
                 raw_aliases,

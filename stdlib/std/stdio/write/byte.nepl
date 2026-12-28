@@ -1,30 +1,13 @@
 //: # std/stdio/write/byte
-//: 1 byte stdout output helper
-//:
-//: ### 目的
-//: - `print_byte` の 1 byte scratch buffer を text / ByteBuf adapter から分離します。
-//: - 実際の partial write 処理と 1 byte scratch owner は `write/fd` の typed byte wrapper に委譲します。
+//: [整数/せいすう]の[下位/かい] 8 ビットを[標準出力/ひょうじゅんしゅつりょく]へ[書/か]き[込/こ]む。
 
 #indent 4
 
-#import "core/result" as *
 #import "./fd" as *
 
-//: print_byte: 1 byte を stdout へ出力する
-//:
-//: [目的/もくてき]:
-//: - binary/VM 系の処理で、`str` を組み立てずに 1 byte だけを stdout へ書き出します。
-//:
-//: [実装/じっそう]:
-//: - `write/fd` の typed byte wrapper に委譲し、1 byte scratch owner と raw fd write loop を fd 境界に閉じます。
-//: - この関数自体は raw `MemPtr` を生成せず、stdout 向けの unit API だけを提供します。
-//:
-//: [注意/ちゅうい]:
-//: - `b` の下位 8 bit が出力されます。
-//: - UTF-8 文字列としての妥当性は検証しません。text 出力には `print` / `println` を使います。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: ## print_byte
+//: `write_fd` にファイル[記述子/きじゅつし] 1 と[値/あたい]を[渡/わた]し、1 バイトを[出力/しゅつりょく]する。[計算量/けいさんりょう]は O(1) である。
+//: UTF-8 の[検証/けんしょう]は[行/おこな]わない。[十進表記/じっしんひょうき]には `print`、[失敗/しっぱい]の[検出/けんしゅつ]には `write_fd` を[使/つか]う。
 //:
 //: neplg2:test[normalize_newlines]
 //: stdout: "A"
@@ -36,8 +19,5 @@
 //:     print_byte 'A'
 //: ```
 pub fn print_byte %impure fn i32 unit \b:
-    match stdio_write_fd_byte_result 1 b:
-        Result::Ok _:
-            unit
-        Result::Err _e:
-            unit
+    let _ write_fd 1 b
+    unit

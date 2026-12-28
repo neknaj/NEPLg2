@@ -260,10 +260,12 @@ function collectTestsFromPath(inputPath) {
         const p = parseFile(f);
         for (let i = 0; i < p.doctests.length; i++) {
             const dt = p.doctests[i];
+            const file = path.relative(process.cwd(), dt.origin?.file ?? f);
+            const index = dt.origin?.index ?? i + 1;
             cases.push({
-                id: `${path.relative(process.cwd(), f)}::doctest#${i + 1}`,
-                file: path.relative(process.cwd(), f),
-                index: i + 1,
+                id: `${file}::doctest#${index}`,
+                file,
+                index,
                 tags: dt.tags,
                 source: dt.code,
                 stdin: dt.stdin ?? '',
@@ -279,6 +281,15 @@ function collectTestsFromPath(inputPath) {
     }
 
     return cases;
+}
+
+function collectTestCases(inputs) {
+    // 同じ実行例を複数の宣言と入力パスが参照しても、割り当てと実行は一度に限る。
+    const byId = new Map();
+    for (const input of inputs) {
+        for (const test of collectTestsFromPath(input)) byId.set(test.id, test);
+    }
+    return sortCasesForSharding([...byId.values()]);
 }
 
 function runGitNameOnly(args) {
@@ -1685,16 +1696,12 @@ async function main() {
         return;
     }
 
-    let allCases = [];
     const scanInputs = effectiveInputs.slice();
     const stdlibRoot = resolveStdlibRoot();
     if (effectiveIncludeStdlib && !scanInputs.some((p) => path.resolve(p) === stdlibRoot)) {
         scanInputs.push(path.relative(process.cwd(), stdlibRoot) || '.');
     }
-    for (const p of scanInputs) {
-        allCases.push(...collectTestsFromPath(p));
-    }
-    allCases = sortCasesForSharding(allCases);
+    let allCases = collectTestCases(scanInputs);
     const allCasesBeforeShard = allCases.length;
     allCases = applyCaseShard(allCases, shard);
     const allCasesAfterShard = allCases.length;
@@ -1998,6 +2005,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+    collectTestCases,
     applyDoctestExpectations,
     buildLlvmRunResult,
     compareWasmLlvmResults,

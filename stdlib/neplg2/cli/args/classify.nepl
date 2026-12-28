@@ -1,6 +1,7 @@
 //: # args/classify
 //: [引数/ひきすう]をオプション、[入力/にゅうりょく]パス、区切り記号などに分類し、`--target`、`--emit`、`--profile` の[値/あたい]を列挙[型/かた]に[変換/へんかん]する。
 //: [文字列/もじれつ]のハッシュ[値/あたい]で[候補/こうほ]を絞り、元の[文字列/もじれつ]を `eq` で[照合/しょうごう]する。ハッシュ[値/あたい]が一致しても綴りが異なる場合は[候補/こうほ]を棄却する。
+//: 同じ[文字列/もじれつ]を受け取る `parse` の候補は、`Result` の成功時の[型/かた]で区別する。
 //: 未登録の[引数/ひきすう]は、[先頭/せんとう]の `-` の有無に応じて未知のオプションまたは[入力/にゅうりょく]パスとして扱う。
 //:
 //: neplg2:test
@@ -11,7 +12,7 @@
 //:| #import "neplg2/cli/args/types" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     match selfhost_cli_parse_target_value "std":
+//:     match %Result SelfhostCliTarget SelfhostCliErrorKind parse "std":
 //:         Result::Ok target:
 //:             match target:
 //:                 SelfhostCliTarget::Wasi:
@@ -25,7 +26,7 @@
 #indent 4
 
 #import "core/hash/hash32" as *
-#import "alloc/string" as *
+#import "core/str" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "./types" as *
@@ -137,83 +138,72 @@ pub fn selfhost_cli_arg_kind %fn str SelfhostCliArgKind \arg:
         _:
             selfhost_cli_arg_kind_fallback arg
 
-//: selfhost_cli_parse_target_if_eq: target hash arm の候補を実文字列で検証する
-pub fn selfhost_cli_parse_target_if_eq %fn str fn str fn SelfhostCliTarget Result SelfhostCliTarget SelfhostCliErrorKind \value\expected\target:
+//: ハッシュ[値/あたい]が一致した候補と入力を照合する。綴りが異なる場合は `InvalidTarget` を返す。
+pub fn parse_if_eq %fn str fn str fn SelfhostCliTarget Result SelfhostCliTarget SelfhostCliErrorKind \value\expected\target:
     match eq value expected:
         true:
             ok target
         false:
             err SelfhostCliErrorKind::InvalidTarget
 
-//: selfhost_cli_parse_target_value: `--target` の値を enum へ変換する
-//:
-//: [目的/もくてき]:
-//: - CLI 表面の alias を内部 target enum へ正規化します。
-//: - 有限の value 集合を scalar `match` で表し、alias の追加/削除を arm 単位でレビューできるようにします。
-//:
-//: [注意/ちゅうい]:
-//: - `core` は `wasm`、`std` は `wasi` として扱います。
-pub fn selfhost_cli_parse_target_value %fn str Result SelfhostCliTarget SelfhostCliErrorKind \value:
+//: `--target` の[値/あたい]を[解析/かいせき]する。`core` は `wasm`、`std` は `wasi` に対応する。
+pub fn parse %fn str Result SelfhostCliTarget SelfhostCliErrorKind \value:
     match selfhost_cli_string_match_key value:
         1210069335:
-            selfhost_cli_parse_target_if_eq value "wasm" SelfhostCliTarget::Wasm
+            parse_if_eq value "wasm" SelfhostCliTarget::Wasm
         495192238:
-            selfhost_cli_parse_target_if_eq value "core" SelfhostCliTarget::Wasm
+            parse_if_eq value "core" SelfhostCliTarget::Wasm
         53171433:
-            selfhost_cli_parse_target_if_eq value "wasi" SelfhostCliTarget::Wasi
+            parse_if_eq value "wasi" SelfhostCliTarget::Wasi
         1580422520:
-            selfhost_cli_parse_target_if_eq value "std" SelfhostCliTarget::Wasi
+            parse_if_eq value "std" SelfhostCliTarget::Wasi
         37322532:
-            selfhost_cli_parse_target_if_eq value "wasix" SelfhostCliTarget::Wasix
+            parse_if_eq value "wasix" SelfhostCliTarget::Wasix
         343592226:
-            selfhost_cli_parse_target_if_eq value "llvm" SelfhostCliTarget::Llvm
+            parse_if_eq value "llvm" SelfhostCliTarget::Llvm
         _:
             err SelfhostCliErrorKind::InvalidTarget
 
-//: selfhost_cli_parse_emit_if_eq: emit hash arm の候補を実文字列で検証する
-pub fn selfhost_cli_parse_emit_if_eq %fn str fn str fn SelfhostCliEmit Result SelfhostCliEmit SelfhostCliErrorKind \value\expected\emit:
+//: ハッシュ[値/あたい]が一致した候補と入力を照合する。綴りが異なる場合は `InvalidEmit` を返す。
+pub fn parse_if_eq %fn str fn str fn SelfhostCliEmit Result SelfhostCliEmit SelfhostCliErrorKind \value\expected\emit:
     match eq value expected:
         true:
             ok emit
         false:
             err SelfhostCliErrorKind::InvalidEmit
 
-//: selfhost_cli_parse_emit_value: `--emit` の値を enum へ変換する
-//:
-//: [目的/もくてき]:
-//: - artifact writer が扱う出力種別を enum へ閉じ込めます。
-//: - 出力種別の有限集合を `match` arm として固定し、nested `if` の順序依存を避けます。
-pub fn selfhost_cli_parse_emit_value %fn str Result SelfhostCliEmit SelfhostCliErrorKind \value:
+//: `--emit` で指定する[出力/しゅつりょく]形式を 1 件[解析/かいせき]する。
+pub fn parse %fn str Result SelfhostCliEmit SelfhostCliErrorKind \value:
     match selfhost_cli_string_match_key value:
         1210069335:
-            selfhost_cli_parse_emit_if_eq value "wasm" SelfhostCliEmit::Wasm
+            parse_if_eq value "wasm" SelfhostCliEmit::Wasm
         139754043:
-            selfhost_cli_parse_emit_if_eq value "wat" SelfhostCliEmit::Wat
+            parse_if_eq value "wat" SelfhostCliEmit::Wat
         149843404:
-            selfhost_cli_parse_emit_if_eq value "wat-min" SelfhostCliEmit::WatMin
+            parse_if_eq value "wat-min" SelfhostCliEmit::WatMin
         343592226:
-            selfhost_cli_parse_emit_if_eq value "llvm" SelfhostCliEmit::Llvm
+            parse_if_eq value "llvm" SelfhostCliEmit::Llvm
         1495051790:
-            selfhost_cli_parse_emit_if_eq value "llvm-min" SelfhostCliEmit::LlvmMin
+            parse_if_eq value "llvm-min" SelfhostCliEmit::LlvmMin
         688645933:
-            selfhost_cli_parse_emit_if_eq value "all" SelfhostCliEmit::All
+            parse_if_eq value "all" SelfhostCliEmit::All
         _:
             err SelfhostCliErrorKind::InvalidEmit
 
-//: selfhost_cli_parse_profile_if_eq: profile hash arm の候補を実文字列で検証する
-pub fn selfhost_cli_parse_profile_if_eq %fn str fn str fn SelfhostCliProfile Result SelfhostCliProfile SelfhostCliErrorKind \value\expected\profile:
+//: ハッシュ[値/あたい]が一致した候補と入力を照合する。綴りが異なる場合は `InvalidProfile` を返す。
+pub fn parse_if_eq %fn str fn str fn SelfhostCliProfile Result SelfhostCliProfile SelfhostCliErrorKind \value\expected\profile:
     match eq value expected:
         true:
             ok profile
         false:
             err SelfhostCliErrorKind::InvalidProfile
 
-//: selfhost_cli_parse_profile_value: `--profile` の値を enum へ変換する
-pub fn selfhost_cli_parse_profile_value %fn str Result SelfhostCliProfile SelfhostCliErrorKind \value:
+//: `--profile` の[値/あたい]を[解析/かいせき]する。
+pub fn parse %fn str Result SelfhostCliProfile SelfhostCliErrorKind \value:
     match selfhost_cli_string_match_key value:
         97528863:
-            selfhost_cli_parse_profile_if_eq value "debug" SelfhostCliProfile::Debug
+            parse_if_eq value "debug" SelfhostCliProfile::Debug
         322158401:
-            selfhost_cli_parse_profile_if_eq value "release" SelfhostCliProfile::Release
+            parse_if_eq value "release" SelfhostCliProfile::Release
         _:
             err SelfhostCliErrorKind::InvalidProfile

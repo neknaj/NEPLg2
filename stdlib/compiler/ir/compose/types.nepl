@@ -26,6 +26,17 @@ impl Clone for IrContract:
 impl Copy for IrContract:
     fn copy_mark %fn IrContract IrContract \self: self
 
+//: 分岐条件に使う二項述語。比較の対象は符号付き 32 ビット整数である。
+pub enum BranchTest:
+    Equal
+    LessSigned
+
+impl Clone for BranchTest:
+    fn clone %fn &BranchTest BranchTest \self: *self
+
+impl Copy for BranchTest:
+    fn copy_mark %fn BranchTest BranchTest \self: self
+
 //: 宣言または呼び出しで要求された個数と、実際に利用できる個数。
 pub struct ComposeCount:
     expected %i32
@@ -64,6 +75,9 @@ pub enum ComposeErrorKind:
     ArgumentType %ComposeMismatch
     ResultType %ComposeMismatch
     ResultCount %i32
+    UnexpectedElse
+    UnexpectedEnd
+    UnclosedBranch
     Unsupported %i32
     Storage %StdErrorKind
     Verification %IrError

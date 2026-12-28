@@ -2112,7 +2112,7 @@ mod tests {
     fn typed_public_surface_keeps_field_accessor_kind_for_callable() {
         let checked = typecheck_source_with_path(
             "project/core/field.nepl",
-            "pub fn get <.T,.I,.R> %fn .T fn .I .R \\obj\\idx:\n    #intrinsic \"get_field\" <> (obj,idx)\n",
+            "pub fn get <.T,.I,.R> %fn .T fn .I .R \\obj\\idx:\n    #intrinsic \"get_field\" obj idx\n",
         );
 
         let get = checked
@@ -2140,7 +2140,7 @@ mod tests {
     fn typed_public_surface_does_not_mark_specialized_field_ref_wrapper_as_accessor() {
         let checked = typecheck_source_with_path(
             "project/core/mem/types.nepl",
-            "pub struct RegionToken<.T>:\n    raw %i32\n    size %i32\npub fn region_token_size_ref <.T> %fn &RegionToken .T &i32 \\token:\n    #intrinsic \"get_field_ref\" <> (token,\"size\")\n",
+            "pub struct RegionToken<.T>:\n    raw %i32\n    size %i32\npub fn region_token_size_ref <.T> %fn &RegionToken .T &i32 \\token:\n    #intrinsic \"get_field_ref\" token \"size\"\n",
         );
 
         let entry = checked
@@ -2500,17 +2500,18 @@ impl Copy for Holder:
         x
 "#,
         );
-        let mut ctx = TypeCtx::new();
-        let mut env = Env::new();
-        let mut structs = BTreeMap::new();
-        let mut enums = BTreeMap::new();
-        let mut traits = BTreeMap::new();
-        let mut impls = Vec::new();
         for policy in [
             PublicStructConstructorPolicy::OwnerBackedAggregate,
             PublicStructConstructorPolicy::RawMemoryOwnerToken,
+            PublicStructConstructorPolicy::RawMemoryPointer,
             PublicStructConstructorPolicy::Public,
         ] {
+            let mut ctx = TypeCtx::new();
+            let mut env = Env::new();
+            let mut structs = BTreeMap::new();
+            let mut enums = BTreeMap::new();
+            let mut traits = BTreeMap::new();
+            let mut impls = Vec::new();
             let mut entries = checked.public_surface.entries.clone();
             for entry in &mut entries {
                 if let PublicSurfaceShape::Struct(surface) = &mut entry.surface {
@@ -2527,9 +2528,14 @@ impl Copy for Holder:
                 &TypedPublicSurfaceTable::new(entries),
                 Span::dummy(),
             );
-            if policy == PublicStructConstructorPolicy::Public {
-                result.expect("ordinary struct can be copied");
-                assert!(ctx.is_copy(ctx.lookup_named("Holder").unwrap()));
+            if matches!(
+                policy,
+                PublicStructConstructorPolicy::Public | PublicStructConstructorPolicy::RawMemoryPointer
+            ) {
+                result.expect("plain fields and raw pointers can be copied");
+                let holder = ctx.lookup_named("Holder").unwrap();
+                assert!(ctx.is_copy(holder));
+                assert!(ctx.compiler_memory_type(holder).is_none());
             } else {
                 assert_eq!(
                     result.unwrap_err().reason,

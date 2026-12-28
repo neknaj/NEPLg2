@@ -33,10 +33,7 @@ pub(in crate::parser) fn parse_type_expr_str(
     let (eff, split_idx) = effect;
     let (params_part, ret_part) = inner.split_at(split_idx);
     let ret_part = &ret_part[2..];
-    let params_clean = params_part
-        .trim()
-        .trim_start_matches('(')
-        .trim_end_matches(')');
+    let params_clean = params_part.trim();
     let mut params = Vec::new();
     if !params_clean.is_empty() {
         for p in params_clean.split(',') {
@@ -169,7 +166,6 @@ fn simple_type_atom(t: &str, span: Span, diags: &mut Vec<Diagnostic>) -> Option<
         "never" => TypeExpr::Never,
         "str" => TypeExpr::Str,
         "unit" => TypeExpr::Unit,
-        "()" => TypeExpr::Unit,
         "void" => {
             diags.push(signature_error(
                 "void is only allowed as a zero-argument function marker",

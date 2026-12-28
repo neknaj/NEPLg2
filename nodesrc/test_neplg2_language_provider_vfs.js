@@ -103,6 +103,27 @@ function main() {
     assert.equal(calls[0].vfs["/examples/helper.nepl"], "fn helper %fn i32 i32 \\x:\n    x\n");
     assert.equal(calls[0].vfs["/examples/main.nepl"], currentText);
 
+    // 同期経路は解析専用のセッションを Wasm ごとに再利用する。
+    let sessions = 0;
+    class CompilerSession {
+        constructor() { this.id = ++sessions; }
+        analyze_semantics_with_vfs(path, source, files) {
+            assert.equal(path, "/examples/main.nepl");
+            assert.equal(files[path], source);
+            assert.equal(files["/examples/helper.nepl"], calls[0].vfs["/examples/helper.nepl"]);
+            return { id: this.id, source };
+        }
+        analyze_and_prepare_with_vfs() {
+            throw new Error("the synchronous provider must not generate Wasm");
+        }
+    }
+    const bindings = { ...context.window.wasmBindings, CompilerSession };
+    const edited = currentText.replace("    1", "    2");
+    assert.equal(provider._analyzeSemantics(bindings, provider.path, currentText).id, 1);
+    assert.deepEqual(provider._analyzeSemantics(bindings, provider.path, edited), { id: 1, source: edited });
+    assert.equal(provider._analyzeSemantics({ ...bindings }, provider.path, edited).id, 2);
+    assert.equal(calls.length, 1);
+
     console.log("NEPLg2 language provider VFS regression passed");
 }
 

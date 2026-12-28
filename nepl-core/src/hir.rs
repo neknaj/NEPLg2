@@ -1,6 +1,10 @@
 extern crate alloc;
 
+mod codegen_input;
+#[cfg(test)]
+mod codegen_input_tests;
 pub(crate) mod function_index;
+pub(crate) mod selected_definitions;
 
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};

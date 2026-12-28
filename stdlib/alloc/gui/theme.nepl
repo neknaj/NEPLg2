@@ -40,7 +40,7 @@
 //:     let color %GuiColor theme_palette_color &palette ThemeColorRole::Accent
 //:     match theme_color_as_rgba8888 color:
 //:         Result::Ok rgba:
-//:             cast rgba8888_b &rgba
+//:             cast b &rgba
 //:         Result::Err _error:
 //:             0
 //:

@@ -74,7 +74,7 @@ pub fn lower_bound %fn &Vec SelfhostToken fn i32 i32 \tokens\offset:
     let mut end v::len tokens
     while lt first end:
         do:
-            let middle add first (shr_u (sub end first) 1)
+            let middle add first shr_u sub end first 1
             match v::get tokens middle:
                 Option::None: set end first
                 Option::Some token:

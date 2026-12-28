@@ -32,16 +32,16 @@ fn path_test %impure fn i32 i32 \mode:
         6: "/stdlib_local/name"
         7: "../../outside"
         _: "./name"
-    match selfhost_module_path_resolve_import &map "user/app/main.nepl" (source_span_empty_unchecked 0 0) spec:
+    match selfhost_module_path_resolve_import &map "user/app/main.nepl" source_span_empty_unchecked 0 0 spec:
         Result::Ok resolved:
-            let from_stdlib or (eq mode 1) (eq mode 2)
+            let from_stdlib or eq mode 1 eq mode 2
             let expected match mode:
                 1: "stdlib/core/name.nepl"
                 2: "stdlib/core/name.nepl"
                 3: "user/name.nepl"
                 6: "stdlib_local/name.nepl"
                 _: "user/app/name.nepl"
-            let valid and (eq from_stdlib (selfhost_resolved_module_path_is_stdlib resolved)) (text::eq expected resolved.path)
+            let valid and eq from_stdlib selfhost_resolved_module_path_is_stdlib resolved text::eq expected resolved.path
             if valid 1 0
         Result::Err diag:
             match diag.code:
@@ -65,7 +65,7 @@ fn scan_test %impure fn i32 i32 \mode:
                     match code:
                         SelfhostParserDiagnosticCode::OutOfMemory:
                             match diag.primary_label:
-                                Option::Some label: if (eq label.span.file_id 7) -1 -99
+                                Option::Some label: if eq label.span.file_id 7 -1 -99
                                 Option::None: -98
                         SelfhostParserDiagnosticCode::ImportPathQuoteExpected: -2
                         _: -97
@@ -79,16 +79,16 @@ fn scan_test %impure fn i32 i32 \mode:
                     match v::get &entries 0:
                         Option::None: -95
                         Option::Some entry:
-                            let valid and (eq count 1) and (eq entry.span.file_id 7) (selfhost_import_record_is_public &entry)
-                            let names and (text::eq entry.path "辞書") (text::eq entry.alias "検索")
-                            let position eq entry.import_span.start (add entry.span.start 4)
+                            let valid and eq count 1 and eq entry.span.file_id 7 selfhost_import_record_is_public &entry
+                            let names and text::eq entry.path "辞書" text::eq entry.alias "検索"
+                            let position eq entry.import_span.start add entry.span.start 4
                             let alias text::range_eq source entry.alias_span.start entry.alias_span.end "検索"
-                            if (and (and valid names) (and position alias)) entry.span.start -94
+                            if and and valid names and position alias entry.span.start -94
             v::free entries
             result
 
 fn main %impure fn i32 i32 \mode:
-    if (lt mode 10) (scan_test mode) (path_test (sub mode 10))
+    if lt mode 10 scan_test mode path_test sub mode 10
 `;
 
 let compiled: WebAssembly.Module | undefined;

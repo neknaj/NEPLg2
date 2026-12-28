@@ -28,24 +28,24 @@ ret: 42
 #import "core/result" as *
 
 fn check %fn ByteBuf fn i32 fn i32 fn i32 bool \bytes\size\index\expected:
-    let length eq (io_bytebuf_len &bytes) size
-    let value eq (byte_at_or &bytes index -1) expected
-    io_bytebuf_free bytes
+    let length eq len &bytes size
+    let value eq byte_at_or &bytes index -1 expected
+    free bytes
     and length value
 
 fn main %impure fn void i32 \void:
     let function unwrap_ok rpn::compile 0 "x"
-    let w check (unwrap_ok wasm::emit &function) 45 1 0x61
-    let t check (unwrap_ok thumb::emit &function) 2 1 0x47
-    let a check (unwrap_ok arm::emit &function) 4 3 0xD6
-    let r32 check (unwrap_ok rv::emit &function RiscvTarget::RV32I) 4 0 0x67
-    let r64 check (unwrap_ok rv::emit &function RiscvTarget::RV64I) 4 1 0x80
-    let i check (unwrap_ok x::emit &function X86Target::I386SysV) 5 3 4
-    let s check (unwrap_ok x::emit &function X86Target::AMD64SysV) 3 1 0xF8
-    let c check (unwrap_ok x::emit &function X86Target::WindowsX64) 3 1 0xC8
+    let w check unwrap_ok wasm::emit &function 45 1 0x61
+    let t check unwrap_ok thumb::emit &function 2 1 0x47
+    let a check unwrap_ok arm::emit &function 4 3 0xD6
+    let r32 check unwrap_ok rv::emit &function RiscvTarget::RV32I 4 0 0x67
+    let r64 check unwrap_ok rv::emit &function RiscvTarget::RV64I 4 1 0x80
+    let i check unwrap_ok x::emit &function X86Target::I386SysV 5 3 4
+    let s check unwrap_ok x::emit &function X86Target::AMD64SysV 3 1 0xF8
+    let c check unwrap_ok x::emit &function X86Target::WindowsX64 3 1 0xC8
     let value unwrap_ok interpreter::evaluate &function 42
     ir::free function
-    if (and w and t and a and r32 and r64 and i and s c) value -1
+    if and w and t and a and r32 and r64 and i and s c value -1
 ```
 
 ## 一つの対象で失敗した後に別の対象を選ぶ
@@ -73,21 +73,21 @@ fn main %impure fn void i32 \void:
     let function unwrap_ok rpn::compile 3 "x 3 * 1 +"
     let failed match rv::emit &function RiscvTarget::RV32I:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             false
         Result::Err reason:
             match reason:
                 RiscvError::RequiresM op:
-                    and (eq op.index 2) and (eq op.span.file_id 3) and (eq op.span.start 4) (eq op.span.end 5)
+                    and eq op.index 2 and eq op.span.file_id 3 and eq op.span.start 4 eq op.span.end 5
                 _: false
     let code unwrap_ok rv::emit &function RiscvTarget::RV64IM
     let binary unwrap_ok wasm::emit &function
-    let generated and (gt (io_bytebuf_len &code) 4) (gt (io_bytebuf_len &binary) 45)
-    io_bytebuf_free binary
-    io_bytebuf_free code
+    let generated and gt len &code 4 gt len &binary 45
+    free binary
+    free code
     let result unwrap_ok interpreter::evaluate &function 7
     ir::free function
-    if (and failed generated) result -1
+    if and failed generated result -1
 ```
 
 ## 実行結果と停止条件を照合する

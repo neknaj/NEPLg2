@@ -1,7 +1,7 @@
 // nodesrc/parser.ts
 // 目的:
 // - .n.md（拡張 Markdown）から doctest と本文を抽出する
-// - .nepl 内のドキュメントコメント（//:）から doctest と本文を抽出する
+// - .nepl 内のドキュメントコメント（//: と ///）から doctest と本文を抽出する
 // - HTML 生成向けに、.n.md を AST（見出しネスト / ルビ / Gloss / リンク / コードフェンス /
 //   table / strong / em / strike / blockquote / ordered list 等）へ変換する
 //
@@ -11,6 +11,7 @@
 // - 外部ライブラリを使用しない
 
 import * as fs from "node:fs";
+import * as path from "node:path";
 
 // ===== Inline Node Types =====
 
@@ -58,6 +59,8 @@ interface DiagSpan {
 }
 
 interface Doctest {
+  example?: { id: string; source: string; title: string };
+  origin?: { file: string; index: number };
   tags: string[];
   code: string;
   hiddenMap: boolean[];
@@ -168,6 +171,15 @@ function parseMlstrMeta(lines: string[], start: number, opts: ScanOptions): { va
 
 // ===== Doctest Scanner =====
 
+const exampleName = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+function updateFence(fence: string, line: string): string {
+  const match = line.trimStart().match(/^(`{3,}|~{3,})(.*)$/);
+  if (!match) return fence;
+  if (!fence) return match[1];
+  return match[1].startsWith(fence) && !match[2].trim() ? "" : fence;
+}
+
 interface ScanOptions {
   lineTransform: (raw: string) => string;
   isHiddenLine: (raw: string) => boolean;
@@ -177,20 +189,21 @@ interface ScanOptions {
 
 function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
   const doctests: Doctest[] = [];
-  const fallbackCode = typeof opts.fallbackCode === "string"
-    ? (opts.fallbackCode.endsWith("\n") ? opts.fallbackCode : opts.fallbackCode + "\n")
-    : null;
-  const fallbackHiddenMap = fallbackCode
-    ? fallbackCode.replace(/\r\n/g, "\n").split("\n").slice(0, -1).map(() => false)
-    : [];
+  const ids = new Set<string>();
+  let title = "";
+  let fence = "";
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     const line = opts.lineTransform(raw);
 
-    const m = line.match(/^\s*neplg2:test(?:\[[^\]]+\])?\s*$/);
-    if (!m) continue;
+    fence = updateFence(fence, line);
+    if (fence) continue;
+    const heading = line.match(/^\s*#{1,6}\s+(.+?)\s*$/);
+    if (heading) title = heading[1];
+    if (!/^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(line)) continue;
 
+    let caseId: string | undefined;
     const tags = parseTags(line);
     const meta: {
       stdin: string | null;
@@ -218,12 +231,18 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
       const l2 = opts.lineTransform(raw2);
       if (/^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(l2)) break;
       const mm = l2.match(
-        /^\s*(stdin|argv|stdout|stderr|ret|exit_code|diag_code|diag_codes|diag_span|diag_spans)\s*:\s*(.*?)\s*$/,
+        /^\s*(case|stdin|argv|stdout|stderr|ret|exit_code|diag_code|diag_codes|diag_span|diag_spans)\s*:\s*(.*?)\s*$/,
       );
       if (mm) {
         const k = mm[1];
         const rawValue = mm[2] ?? "";
-        if ((k === "stdin" || k === "stdout" || k === "stderr") && String(rawValue).trim() === "mlstr:") {
+        if (k === "case") {
+          if (caseId || !exampleName.test(rawValue) || ids.has(rawValue)) {
+            throw new Error("invalid or duplicate doctest case at line " + (j + 1) + ": " + rawValue);
+          }
+          ids.add(rawValue);
+          caseId = rawValue;
+        } else if ((k === "stdin" || k === "stdout" || k === "stderr") && String(rawValue).trim() === "mlstr:") {
           const parsed = parseMlstrMeta(lines, j + 1, opts);
           meta[k] = parsed.value;
           j = parsed.nextIndex - 1;
@@ -261,11 +280,14 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
     }
     const hasFence = j < lines.length && /^\s*```\s*neplg2\s*$/.test(opts.lineTransform(lines[j]));
     if (!hasFence) {
-      if (fallbackCode !== null) {
+      if (caseId) throw new Error("missing code fence for doctest case " + caseId);
+      if (typeof opts.fallbackCode === "string") {
+        const fallbackCode = opts.fallbackCode.endsWith("\n") ? opts.fallbackCode : opts.fallbackCode + "\n";
+        const fallbackHiddenMap = fallbackCode.replace(/\r\n/g, "\n").split("\n").slice(0, -1).map(() => false);
         doctests.push({
           tags,
           code: fallbackCode,
-          hiddenMap: fallbackHiddenMap.slice(),
+          hiddenMap: fallbackHiddenMap,
           stdin: meta.stdin,
           argv: meta.argv,
           stdout: meta.stdout,
@@ -294,7 +316,15 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
       j++;
     }
 
+    if (caseId && (j >= lines.length || !codeLines.join("").trim())) {
+      throw new Error("unclosed or empty code fence for doctest case " + caseId);
+    }
     doctests.push({
+      ...(caseId ? { example: {
+        id: caseId,
+        source: lines.slice(i, j + 1).map(opts.lineTransform).join("\n"),
+        title: title || caseId,
+      } } : {}),
       tags,
       code: codeLines.join("\n") + "\n",
       hiddenMap,
@@ -326,119 +356,122 @@ function parseNmdText(text: string): { doctests: Doctest[] } {
   return { doctests };
 }
 
-function parseNeplText(text: string): { doctests: Doctest[]; docText: string } {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+interface NeplDocBlock {
+  sourceLines: string[];
+  declaration: number | null;
+  name?: string;
+  kind?: string;
+  typeInfo?: string;
+}
 
-  const doctests = scanForDoctests(lines, {
-    lineTransform: (raw) => {
-      const m = raw.match(/^\s*\/\/:(\|)?\s?(.*)$/);
-      if (!m) return "";
-      return (m[1] ? "|" : "") + m[2];
-    },
-    isHiddenLine: (raw) => /^\s*\/\/:\|/.test(raw),
-    isDocLine: (raw) => /^\s*\/\/:/.test(raw),
-    fallbackCode: text,
+const { collectNeplDocumentation, neplDocLine, renderNeplDocBlock } = require("./nepl_documentation") as {
+  collectNeplDocumentation(lines: string[]): NeplDocBlock[];
+  neplDocLine(raw: string): string | null;
+  renderNeplDocBlock(block: NeplDocBlock): string[];
+};
+
+type ExampleIndex = Map<string, { test: Doctest; index: number }>;
+
+function indexExamples(tests: Doctest[]): ExampleIndex {
+  const named: ExampleIndex = new Map();
+  tests.forEach((test, i) => {
+    if (!test.example) return;
+    const id = test.example.id;
+    if (named.has(id)) throw new Error("duplicate doctest case " + id);
+    named.set(id, { test, index: i + 1 });
   });
+  return named;
+}
 
-  const docLines: string[] = [];
-  let inDocBlock = false;
-  let currentBlock: string[] = [];
-  let isFirstBlock = true;
+// 参照先は同じ文書内、またはリポジトリ内の文書テストに限定する。
+// テスト結果の識別子には、参照先でのファイル名と通し番号を使用する。
+function externalExampleFile(file: string): string {
+  if (!/^tests\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.n\.md$/.test(file)) {
+    throw new Error("invalid doctest path " + file);
+  }
+  const root = fs.realpathSync(path.join(__dirname, "..", "tests"));
+  const target = fs.realpathSync(path.join(__dirname, "..", file));
+  const relative = path.relative(root, target);
+  if (path.isAbsolute(relative) || relative.split(path.sep)[0] === "..") {
+    throw new Error("doctest is outside the tests directory: " + file);
+  }
+  return target;
+}
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const m = raw.match(/^\s*\/\/:(\|)?\s?(.*)$/);
+function hasExpectation(test: Doctest): boolean {
+  if (test.tags.includes("compile_fail")) return test.diag_codes.length > 0;
+  return test.tags.includes("should_panic") || test.ret != null || test.exit_code != null ||
+    test.stdout != null || test.stderr != null;
+}
 
-    if (m) {
-      inDocBlock = true;
-      currentBlock.push((m[1] ? "|" : "") + m[2]);
-    } else {
-      if (inDocBlock) {
-        let kind: string | null = null;
-        let typeInfo: string | null = null;
-        for (let j = i; j < lines.length; j++) {
-          const codeLine = lines[j].trim();
-          if (codeLine === "" || codeLine.startsWith("//")) continue;
-          if (codeLine.startsWith("fn ")) {
-            kind = "fn";
-            const typeMatch = codeLine.match(/<.*>/);
-            if (typeMatch) typeInfo = typeMatch[0];
-          } else if (codeLine.startsWith("struct ")) kind = "struct";
-          else if (codeLine.startsWith("enum ")) kind = "enum";
-          else if (codeLine.startsWith("trait ")) kind = "trait";
-          else if (codeLine.startsWith("impl ")) kind = "impl";
-          else if (codeLine.startsWith("let ")) kind = "let";
-          break;
-        }
-
-        if (isFirstBlock && !kind) {
-          const hasH1 = currentBlock.some(l => /^#\s/.test(l));
-          if (hasH1) kind = "module";
-        }
-
-        if (kind) {
-          const hasHeading = currentBlock.some(l => /^#{1,6}\s/.test(l));
-          if (!hasHeading && currentBlock.length > 0) {
-            const firstLine = currentBlock[0];
-            const metaMatch = firstLine.match(/^\|?([a-zA-Z0-9_.]+):\s?(.*)$/);
-            if (metaMatch) {
-              const name = metaMatch[1];
-              const desc = metaMatch[2];
-              let attr = `{kind=${kind}`;
-              if (typeInfo) attr += ` type=${typeInfo}`;
-              attr += `}`;
-              currentBlock[0] = `## ${name} ${attr}`;
-              if (desc.trim()) currentBlock.splice(1, 0, desc);
-            } else if (isFirstBlock) {
-              currentBlock[0] = `# ${firstLine} {kind=module}`;
-              kind = "module";
-            } else {
-              let attr = `{kind=${kind}`;
-              if (typeInfo) attr += ` type=${typeInfo}`;
-              attr += `}`;
-              currentBlock.unshift(`## [unknown] ${attr}`);
-            }
-          } else {
-            for (let k = 0; k < currentBlock.length; k++) {
-              if (/^#{1,6}\s/.test(currentBlock[k])) {
-                let attr = `{kind=${kind}`;
-                if (typeInfo) attr += ` type=${typeInfo}`;
-                attr += `}`;
-                currentBlock[k] += ` ${attr}`;
-                break;
-              }
-            }
-          }
-        }
-
-        docLines.push(...currentBlock);
-        currentBlock = [];
-        isFirstBlock = false;
-        inDocBlock = false;
-      }
-    }
+function parseNeplDocumentation(text: string, blocks: NeplDocBlock[]) {
+  const registered = new Set<NeplDocBlock>();
+  const runnable = new Set<NeplDocBlock>();
+  const doctests: Doctest[] = [];
+  for (const block of blocks) {
+    const tests = scanForDoctests(block.sourceLines, {
+      lineTransform: raw => neplDocLine(raw) ?? "",
+      isHiddenLine: raw => /^\s*\/\/(?::|\/)\|/.test(raw),
+      isDocLine: raw => neplDocLine(raw) !== null,
+      fallbackCode: text,
+    });
+    if (tests.length) registered.add(block);
+    if (tests.some(test => !test.tags.includes("skip") && hasExpectation(test))) runnable.add(block);
+    doctests.push(...tests);
   }
 
-  if (inDocBlock) {
-    let kind: string | null = null;
-    if (isFirstBlock) kind = "module";
-    if (kind) {
-      const hasHeading = currentBlock.some(l => /^#{1,6}\s/.test(l));
-      if (!hasHeading && currentBlock.length > 0) {
-        currentBlock[0] = `# ${currentBlock[0]} {kind=${kind}}`;
-      } else {
-        for (let k = 0; k < currentBlock.length; k++) {
-          if (/^#{1,6}\s/.test(currentBlock[k])) {
-            currentBlock[k] += ` {kind=${kind}}`;
-            break;
-          }
+  const local = indexExamples(doctests);
+  const files = new Map<string, { file: string; cases: ExampleIndex }>();
+  const selected = new Map<string, Doctest>();
+  const lines: string[] = [];
+  for (const block of blocks) {
+    let fence = "";
+    for (const line of renderNeplDocBlock(block)) {
+      fence = updateFence(fence, line);
+      if (fence || !/^\s*neplg2:example\b/.test(line)) {
+        lines.push(line);
+        continue;
+      }
+      const match = line.match(/^\s*neplg2:example\s+([^#\s]*)#(\S+)\s*$/);
+      if (!match || !exampleName.test(match[2])) throw new Error("invalid doctest reference " + line);
+      const [, external, id] = match;
+      let catalog = files.get(external);
+      if (external && !catalog) {
+        const file = externalExampleFile(external);
+        catalog = { file, cases: indexExamples(parseNmdText(fs.readFileSync(file, "utf-8")).doctests) };
+        files.set(external, catalog);
+      }
+      const found = (catalog?.cases ?? local).get(id);
+      if (!found) throw new Error("unknown doctest case " + external + "#" + id);
+      const { test, index } = found;
+      if (test.tags.includes("skip") || !hasExpectation(test)) {
+        throw new Error("referenced doctest must run and check its result: " + id);
+      }
+      if (catalog) {
+        if (local.has(id) || (selected.has(id) && selected.get(id) !== test)) {
+          throw new Error("ambiguous doctest case " + id);
+        }
+        if (!selected.has(id)) {
+          selected.set(id, test);
+          doctests.push({ ...test, origin: { file: catalog.file, index } });
         }
       }
+      registered.add(block);
+      runnable.add(block);
+      lines.push("", "[実行例](#example-" + id + ")", "");
     }
-    docLines.push(...currentBlock);
   }
+  if (selected.size) lines.push("", "# 実行例");
+  for (const { example } of selected.values()) {
+    if (example) lines.push("", "## " + example.title, "", example.source, "");
+  }
+  return { doctests, docText: lines.join("\n") + "\n", registered, runnable };
+}
 
-  return { doctests, docText: docLines.join("\n") + "\n" };
+function parseNeplText(text: string): { doctests: Doctest[]; docText: string } {
+  const blocks = collectNeplDocumentation(text.replace(/\r\n/g, "\n").split("\n"));
+  const { doctests, docText } = parseNeplDocumentation(text, blocks);
+  return { doctests, docText };
 }
 
 // ===== Inline Parser =====
@@ -934,7 +967,10 @@ function parseNmdAstFromLines(lines: string[]): BlockNode[] {
       j++;
     }
     if (para.length > 0) {
-      curContainer().children.push({ type: "paragraph", inlines: parseInlines(para.join("\n")) });
+      const content = para.join("\n");
+      const inlines: InlineNode[] = /^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(para[0])
+        ? [{ type: "text", text: content }] : parseInlines(content);
+      curContainer().children.push({ type: "paragraph", inlines });
     }
     i = j;
   }
@@ -961,6 +997,7 @@ function parseFile(filePath: string): { kind: "nmd" | "nepl" | "unknown"; doctes
 
 module.exports = {
   parseFile,
+  parseNeplDocumentation,
   parseNmdText,
   parseNeplText,
   parseNmdAst,

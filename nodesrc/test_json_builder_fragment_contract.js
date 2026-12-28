@@ -39,8 +39,16 @@ for (const [name, type, item] of [['array', 'JsonArray', 'JsonValue'], ['object'
 assert.doesNotMatch(builders, /\b(?:concat\d*|sb_append|sb_build)\b/, 'appends must preserve allocation failures');
 assert.match(builders, /\bappend_value\b/, 'write each new value into the existing buffer');
 
-assert.match(access, /json_as_array %fn JsonValue Option JsonArray/, 'json_as_array must return JsonArray');
-assert.match(access, /json_as_object %fn JsonValue Option JsonObject/, 'json_as_object must return JsonObject');
+for (const [type, variant] of [
+    ['bool', 'Bool'], ['i32', 'Number'], ['str', 'String'],
+    ['JsonArray', 'Array'], ['JsonObject', 'Object'],
+]) {
+    assert.ok(types.includes(variant + ' %' + type), variant + ' must store ' + type);
+    assert.ok(builders.includes('pub fn json %fn ' + type + ' JsonValue '), 'json must accept ' + type);
+    assert.ok(access.includes('pub fn extract %fn JsonValue Option ' + type + ' '), 'extract must return Option ' + type);
+}
+assert.doesNotMatch(builders, /\bpub fn json_(?:bool|number|string|array|object)\b/);
+assert.doesNotMatch(access, /\bpub fn json_as_(?:bool|number|string|array|object)\b/);
 
 assert.doesNotMatch(serialize, /#import "core\/mem/, 'JSON serialize must not import raw memory modules');
 assert.doesNotMatch(serialize, /\bmem_ptr_addr\b/, 'JSON serialize must not expose raw addresses');

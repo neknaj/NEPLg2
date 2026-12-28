@@ -62,9 +62,7 @@ fn register_proc_exit<T: 'static>(linker: &mut Linker<T>) {
         .func_wrap(
             "wasi_snapshot_preview1",
             "proc_exit",
-            |code: i32| -> Result<(), wasmi::core::Trap> {
-                Err(wasmi::core::Trap::i32_exit(code))
-            },
+            |code: i32| -> Result<(), wasmi::core::Trap> { Err(wasmi::core::Trap::i32_exit(code)) },
         )
         .unwrap();
 }

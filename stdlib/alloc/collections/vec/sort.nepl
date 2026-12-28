@@ -71,7 +71,7 @@
 //:     fn le %fn NonCopyOrd fn NonCopyOrd bool \a\b:
 //:         le get a "value" get b "value"
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec NonCopyOrd vec_empty;
+//:     let v0 %Vec NonCopyOrd empty;
 //:     sort &v0;
 //:     0
 //: ```

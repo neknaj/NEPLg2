@@ -242,7 +242,7 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 %fn i32 fn i3
 
 //: selfhost_memo_trait_public_impl_generic_substitution_trace_mix4: trace hash 用の 4 field [混合/こんごう]
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 (selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 a b) (selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 c d)
+    selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 a b selfhost_memo_trait_public_impl_generic_substitution_trace_mix2 c d
 
 //: selfhost_memo_trait_public_impl_generic_substitution_trace_binder_hash_result: binder evidence を[検査/けんさ]する
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_binder_hash_result %fn SelfhostMemoTraitPublicImplGenericBinderEvidence Result i32 SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind \evidence:
@@ -679,7 +679,7 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_summary_new
 
 //: selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry: stage0 用 type argument entry
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry %fn i32 fn i32 fn i32 SelfhostMemoTraitStableTypeArgumentIdentityEntry \ordinal\fingerprint_hash\payload_hash:
-    SelfhostMemoTraitStableTypeArgumentIdentityEntry ordinal (SelfhostMemoTraitCanonicalTypeFingerprint 1 fingerprint_hash) (SelfhostMemoTraitCanonicalKeyPayloadHash 1 payload_hash)
+    SelfhostMemoTraitStableTypeArgumentIdentityEntry ordinal SelfhostMemoTraitCanonicalTypeFingerprint 1 fingerprint_hash SelfhostMemoTraitCanonicalKeyPayloadHash 1 payload_hash
 
 //: selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_identity_base_hash: stage0 fixture の entry vector に対応する aggregate hash を[返/かえ]す
 //:
@@ -752,9 +752,9 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_eval_and_fr
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_parameters %impure fn void Result SelfhostMemoTraitPublicImplGenericParameterTable SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_parameter_table_new:
         Result::Ok parameters0:
-            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7001 0 0:
+            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7001 0 0:
                 Result::Ok parameters1:
-                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 (selfhost_type_parameter_binding_new_unchecked 0 1) 7002 0 1:
+                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 selfhost_type_parameter_binding_new_unchecked 0 1 7002 0 1:
                         Result::Ok parameters2:
                             Result::Ok parameters2
                         Result::Err e:
@@ -768,7 +768,7 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_param
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_bounds %impure fn void Result SelfhostMemoTraitPublicImplGenericBoundTable SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_bound_table_new:
         Result::Ok bounds0:
-            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 2 1 (some 7101) 1:
+            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 2 1 some 7101 1:
                 Result::Ok bounds1:
                     Result::Ok bounds1
                 Result::Err e:
@@ -780,9 +780,9 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_bound
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_trace %impure fn i32 impure fn i32 Result SelfhostMemoTraitPublicImplGenericSubstitutionTraceTable SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind \binding_index1\fingerprint_hash0:
     match selfhost_memo_trait_public_impl_generic_substitution_trace_table_new:
         Result::Ok trace0:
-            match selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace0 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7001 0 (selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 0 fingerprint_hash0 9201):
+            match selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace0 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7001 0 selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 0 fingerprint_hash0 9201:
                 Result::Ok trace1:
-                    match selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace1 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 2 (selfhost_type_parameter_binding_new_unchecked 0 binding_index1) 7002 1 (selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 1 9102 9202):
+                    match selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace1 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 2 selfhost_type_parameter_binding_new_unchecked 0 binding_index1 7002 1 selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 1 9102 9202:
                         Result::Ok trace2:
                             Result::Ok trace2
                         Result::Err e:
@@ -796,7 +796,7 @@ fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_trace
 fn selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_build_one_trace %impure fn void Result SelfhostMemoTraitPublicImplGenericSubstitutionTraceTable SelfhostMemoTraitPublicImplGenericSubstitutionTraceErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_substitution_trace_table_new:
         Result::Ok trace0:
-            selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace0 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7001 0 (selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 0 9101 9201)
+            selfhost_memo_trait_public_impl_generic_substitution_trace_table_push trace0 selfhost_memo_trait_public_impl_generic_substitution_trace_record_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7001 0 selfhost_memo_trait_public_impl_generic_substitution_trace_stage0_entry 0 9101 9201
         Result::Err e:
             Result::Err e
 

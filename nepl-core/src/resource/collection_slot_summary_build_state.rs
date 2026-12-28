@@ -86,9 +86,9 @@ impl CollectionSlotSummaryBuildState {
         types: &TypeCtx,
         op: &ResourceOp,
     ) {
-        let raw_aliases = self.raw_aliases.clone();
+        let raw_aliases = &self.raw_aliases;
         self.drop_traversal_range_certificates.retain(|candidate| {
-            drop_traversal_range_certificate_survives_op(types, &raw_aliases, candidate, op)
+            drop_traversal_range_certificate_survives_op(types, raw_aliases, candidate, op)
         });
     }
 
@@ -97,9 +97,9 @@ impl CollectionSlotSummaryBuildState {
         types: &TypeCtx,
         op: &ResourceOp,
     ) {
-        let raw_aliases = self.raw_aliases.clone();
+        let raw_aliases = &self.raw_aliases;
         self.transform_range_certificates.retain(|candidate| {
-            transform_range_certificate_survives_op(types, &raw_aliases, candidate, op)
+            transform_range_certificate_survives_op(types, raw_aliases, candidate, op)
         });
     }
 }

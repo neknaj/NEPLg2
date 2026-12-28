@@ -55,12 +55,12 @@ pub(super) fn collection_slot_summary_match_arm_entry_state(
             arm_state.variant_initializations.clear_result(bind_local);
         }
     }
-    arm_state.variant_initializations.apply_match_arm(
+    arm_state.variant_initializations.apply_bound_arm(
         arm_engine.types,
         &mut arm_state.cells,
         &mut arm_state.raw_aliases,
         scrutinee,
-        &arm.pattern,
+        arm,
     );
     Some(arm_state)
 }

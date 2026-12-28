@@ -179,7 +179,7 @@ fn run_case %impure fn void i32 \void:
                         let depth %i32 layout_tree_arena_node_depth &node
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let y %i32 gui_rect_y &bounds
+                        let y %i32 y &bounds
                         and:
                             eq depth 2
                             eq y 2
@@ -302,7 +302,7 @@ fn run_case %impure fn void i32 \void:
                         let depth %i32 layout_tree_arena_node_depth &node
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let y %i32 gui_rect_y &bounds
+                        let y %i32 y &bounds
                         and:
                             and eq parent_index 0 eq depth 1
                             eq y 3
@@ -376,7 +376,7 @@ fn run_case %impure fn void i32 \void:
                         let depth %i32 layout_tree_arena_node_depth &node
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let y %i32 gui_rect_y &bounds
+                        let y %i32 y &bounds
                         and:
                             and eq parent_index 1 eq depth 2
                             eq y 0
@@ -493,7 +493,7 @@ fn run_case %impure fn void i32 \void:
                     Option::Some node:
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let x %i32 gui_rect_x &bounds
+                        let x %i32 x &bounds
                         eq x 8
                     Option::None:
                         false
@@ -556,7 +556,7 @@ fn run_case %impure fn void i32 \void:
                     Option::Some node:
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let width %i32 gui_rect_width &bounds
+                        let width %i32 width &bounds
                         eq width 20
                     Option::None:
                         false
@@ -620,7 +620,7 @@ fn run_case %impure fn void i32 \void:
                     Option::Some node:
                         let placed %LayoutNode layout_tree_arena_node_layout &node
                         let bounds %GuiRect layout_node_bounds &placed
-                        let y %i32 gui_rect_y &bounds
+                        let y %i32 y &bounds
                         eq y 8
                     Option::None:
                         false

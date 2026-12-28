@@ -38,10 +38,11 @@ fn mapped %fn &Vec Slot fn i32 fn IrValueId Option IrValueId \stack\base\id:
             let slot unwrap v::get stack add base id.index
             some slot.value
 
-//: 二項演算と選択命令の全ての参照に同じ対応表を適用する。
+//: 合成前の命令が参照する値を置換する。後続の命令を指す分岐先は対応表の完成後に変換する。
 fn relocate %fn &Vec Slot fn i32 fn IrOp Option IrOp \stack\base\op:
     match op:
         IrOp::Const _: some op
+        IrOp::Bool _: some op
         IrOp::Binary pair:
             match mapped stack base pair.left:
                 Option::None: none
@@ -59,7 +60,39 @@ fn relocate %fn &Vec Slot fn i32 fn IrOp Option IrOp \stack\base\op:
                             match mapped stack base choice.when_false:
                                 Option::None: none
                                 Option::Some no: some IrOp::Select IrChoice condition yes no
+        IrOp::If branch:
+            match mapped stack base branch.condition:
+                Option::None: none
+                Option::Some id: some IrOp::If IrBranch id branch.otherwise branch.merge
+        IrOp::Else arm:
+            match mapped stack base arm.when_true:
+                Option::None: none
+                Option::Some id: some IrOp::Else IrElse id arm.merge
+        IrOp::End value:
+            match mapped stack base value:
+                Option::None: none
+                Option::Some id: some IrOp::End id
         _: none
+
+//: 検証済みの分岐先は同じ関数内の Else または End であり、対応表に必ず登録される。
+//: 各枝で Input を除いた個数が異なるため、分岐先ごとに合成後の命令番号を求める。
+fn targets %impure fn &Vec IrInstruction impure fn &Vec Slot impure fn i32 impure fn i32 unit \code\stack\base\first:
+    let mut index first
+    while lt index v::len code:
+        do:
+            let instruction unwrap v::get code index
+            match instruction.op:
+                IrOp::If branch:
+                    let alternate unwrap v::get stack add base branch.otherwise
+                    let finish unwrap v::get stack add base branch.merge
+                    let jump IrBranch branch.condition alternate.value.index finish.value.index
+                    v::replace code index IrInstruction IrOp::If jump instruction.span
+                IrOp::Else arm:
+                    let finish unwrap v::get stack add base arm.merge
+                    let jump IrElse arm.when_true finish.value.index
+                    v::replace code index IrInstruction IrOp::Else jump instruction.span
+                _: unit
+            set index add index 1
 
 //: 入力と定数を含む一つの値を構築する。値の登録にも成功したときだけ両方を返す。
 pub fn emit %impure fn Buffers impure fn IrInstruction impure fn i32 Result Buffers ComposeError \buffers\instruction\domain:
@@ -94,7 +127,8 @@ fn reduce %impure fn Vec Slot impure fn i32 impure fn Slot Result Vec Slot Compo
             v::free v::into_owner failure
             Result::Err ComposeError ComposeErrorKind::Storage cause result.span
 
-//: 参照を先頭から一度ずつ変換する。時間と追加領域は関数の命令数に比例する。
+//: 値の参照を先頭から変換し、分岐が存在する場合に限り分岐先を補正する。
+//: 時間と追加領域は関数の命令数に比例する。合成済みの他の関数は走査しない。
 //: 個数と型を検査した後で呼ぶ。各命令は元のソース位置を保持する。
 pub fn append %impure fn Buffers impure fn &IrFunction impure fn IrContract impure fn IrSpan Result Buffers ComposeError \buffers\function\signature\span:
     let mut code %Vec IrInstruction field::get buffers "code"
@@ -102,6 +136,8 @@ pub fn append %impure fn Buffers impure fn &IrFunction impure fn IrContract impu
     let base v::len &stack
     let start sub base signature.arity
     let last sub ir::len function 1
+    let offset v::len &code
+    let mut branched false
     let mut index 0
     let mut error %Option ComposeError none
     while and lt index last is_none error:
@@ -120,6 +156,9 @@ pub fn append %impure fn Buffers impure fn &IrFunction impure fn IrContract impu
                         Option::None:
                             set error some ComposeError ComposeErrorKind::Unsupported index instruction.span
                         Option::Some op:
+                            match op:
+                                IrOp::If _: set branched true
+                                _: unit
                             set code match v::push code IrInstruction op instruction.span:
                                 Result::Err failure:
                                     let cause v::error_kind &failure
@@ -154,6 +193,9 @@ pub fn append %impure fn Buffers impure fn &IrFunction impure fn IrContract impu
                     v::free stack
                     Result::Err ComposeError ComposeErrorKind::Unsupported last span
                 Option::Some value:
+                    if branched:
+                        then: targets &code &stack base offset
+                        else: unit
                     match reduce stack start Slot value signature.result span:
                         Result::Ok values: Result::Ok Buffers code values
                         Result::Err failure:

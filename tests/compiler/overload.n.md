@@ -100,10 +100,10 @@ fn main %impure fn void i32 \void:
     // Use <type> prefix expression to explicitly select overload
     // This is useful when type cannot be inferred from context
 
-    // Force selection of (i32)->i32
+    // 戻り値の型から %fn i32 i32 を選択する。
     let v1 %i32 magic 10
 
-    // Force selection of (i32)->bool
+    // 戻り値の型から %fn i32 bool を選択する。
     let v2 %bool magic 10
 
     let actual %i32 if:
@@ -211,6 +211,31 @@ fn main %impure fn void i32 \void:
 
 ## overload_zero_arg_result_ambiguous_without_expected_type
 
+期待型を指定しないと、戻り値だけが異なる二つの候補が残る。両方が impure であっても呼び出し先は一つに定まらない。
+
+neplg2:test[compile_fail]
+diag_code: type.overload.ambiguous
+```neplg2
+#entry main
+#indent 4
+#target core
+#import "core/result" as *
+
+fn build %impure fn void Result i32 str \void:
+    Result::Ok 1
+
+fn build %impure fn void Result bool str \void:
+    Result::Ok true
+
+fn main %fn void i32 \void:
+    let x build
+    0
+```
+
+## overload_zero_arg_selected_impure_in_pure_context
+
+期待型を指定すると呼び出し先が一つに定まる。pure 関数から impure 関数を呼ぶため、effect 検査で拒否する。
+
 neplg2:test[compile_fail]
 diag_code: effect.pure.calls_impure
 ```neplg2
@@ -226,7 +251,7 @@ fn build %impure fn void Result bool str \void:
     Result::Ok true
 
 fn main %fn void i32 \void:
-    let x build
+    let x %Result i32 str build
     0
 ```
 

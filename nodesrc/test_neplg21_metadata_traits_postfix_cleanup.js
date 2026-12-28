@@ -10,7 +10,7 @@ const fixtures = [
     {
         relPath: 'tests/stdlib/collection_cleanup_contract.n.md',
         forbiddenPatterns: [
-            ['Vec empty metadata postfix', /\bvec_empty<CleanupPayload>/],
+            ['Vec empty metadata postfix', /\b(?:vec_empty|empty)<CleanupPayload>/],
             ['Vec empty observer postfix', /\bis_empty<CleanupPayload>/],
             ['Vec metadata observer postfix', /\b(?:len|cap|matched|rest)<CleanupPayload>/],
             ['DropPayload positive Vec lifecycle postfix', /\b(?:new|push|len|free)<DropPayload>/],

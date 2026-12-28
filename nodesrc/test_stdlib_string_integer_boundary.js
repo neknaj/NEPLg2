@@ -52,7 +52,8 @@ for (const importPath of [
     assert.match(parseSrc, new RegExp(`#import "${importPath}" as \\*`), `string/integer/parse must import ${importPath} directly`);
 }
 
-for (const pattern of [/^pub fn format %fn bool str /m, /^pub fn to_bool %fn str Result bool i32 /m]) {
+assert.doesNotMatch(commonBoolSrc, /\bfn\s+to_bool\b|\bResult::Err 1\b/);
+for (const pattern of [/^pub fn format %fn bool str /m, /^pub fn parse %fn str Result bool BoolParseError /m]) {
     assert.match(commonBoolSrc, pattern, `${commonBoolRelPath} must own the bool conversion`);
     for (const source of [rootSrc, integerSrc, commonSrc, commonRadixSrc, commonU128Src, formatSrc, parseSrc]) {
         assert.doesNotMatch(source, pattern);
@@ -103,15 +104,8 @@ for (const type of ['i32', 'i64', 'u8', 'i128', 'u128']) {
 assert.doesNotMatch(formatCode, /\bfrom_(?:i32|i64|u128|i128)(?:_radix)?\b/);
 assert.match(formatCode, /enum IntegerFormatError:[\s\S]*InvalidRadix\s+%?i32[\s\S]*OutOfMemory/);
 
-for (const name of [
-    'to_i64_radix',
-    'to_u128_radix',
-    'to_i128_radix',
-]) {
-    assert.doesNotMatch(rootCode, new RegExp(`fn\\s+${name}\\b`), `${rootRelPath} must not own ${name}`);
-    assert.doesNotMatch(integerCode, new RegExp(`fn\\s+${name}\\b`), `${integerRelPath} facade must not own ${name}`);
-    assert.doesNotMatch(formatCode, new RegExp(`fn\\s+${name}\\b`), `${formatRelPath} must not own parse API ${name}`);
-    assert.match(parseCode, new RegExp(`fn\\s+${name}\\b`), `${parseRelPath} must own ${name}`);
+for (const code of [rootCode, integerCode, formatCode, parseCode]) {
+    assert.doesNotMatch(code, /\bfn\s+to_(?:i32|i64|u8|i128|u128)(?:_range|_radix)?\b/);
 }
 
 for (const name of [
@@ -136,11 +130,16 @@ assert.match(
     'signed and unsigned conversions must share a single allocation that includes the sign',
 );
 
-const integerChecks = parseCode.slice(parseCode.indexOf("pub enum IntegerParseError:"), parseCode.indexOf("fn legacy_integer "));
+const integerChecks = parseCode.slice(parseCode.indexOf("pub enum IntegerParseError:"));
+assert.match(integerChecks, /trait ParseInteger:\s+fn parse %fn i32 fn NumberText Result Self IntegerParseError /);
 for (const type of ["u8", "i32", "i64", "u128", "i128"]) {
-    for (const argument of ["NumberText", "i32 fn NumberText"]) {
-        const signature = `pub fn parse %fn ${argument} Result ${type} IntegerParseError `;
-        assert.equal(integerChecks.split(signature).length - 1, 1, signature);
+    const impl = new RegExp(`^impl ParseInteger for ${type}:\\s+fn parse %fn i32 fn NumberText Result ${type} IntegerParseError `, "gm");
+    assert.equal((integerChecks.match(impl) || []).length, 1, "integer parser for " + type);
+}
+for (const input of ["NumberText", "str"]) {
+    for (const argument of [input, `i32 fn ${input}`]) {
+        const signature = `pub fn parse <.T: ParseInteger> %fn ${argument} Result .T IntegerParseError `;
+        assert.equal(parseCode.split(signature).length - 1, 1, signature);
     }
 }
 assert.doesNotMatch(integerChecks, /Result::Err\s+1\b/, 'the typed integer parsers must preserve the cause of failure');
@@ -158,28 +157,32 @@ assert.match(
 );
 assert.match(
     integerChecks,
-    /fn\s+parse_integer_digits\b[\s\S]*digit_or\s+\(byte_at_or\s+digits\.source\s+i\s+-1\)\s+-1[\s\S]*ge\s+digit\s+0\s+lt\s+digit\s+radix/,
+    /fn\s+parse_integer_digits\b[\s\S]*digit_or\s+byte_at_or\s+digits\.source\s+i\s+-1\s+-1[\s\S]*ge\s+digit\s+0\s+lt\s+digit\s+radix/,
     'the i32 parser must reject out-of-range bytes, invalid digits and digits outside the radix',
 );
 assert.match(
     integerChecks,
-    /fn\s+parse_integer_digits\b[\s\S]*div_s\s+bound\s+radix[\s\S]*rem_s\s+bound\s+radix[\s\S]*le\s+digit\s+remainder[\s\S]*set\s+value\s+sub\s+\(mul\s+value\s+radix\)\s+digit/,
+    /fn\s+parse_integer_digits\b[\s\S]*div_s\s+bound\s+radix[\s\S]*rem_s\s+bound\s+radix[\s\S]*le\s+digit\s+remainder[\s\S]*set\s+value\s+sub\s+mul\s+value\s+radix\s+digit/,
     'the i32 parser must check the bounds before multiplying and subtracting each digit',
 );
-assert.match(parseSrc, /fn legacy_integer <\.T> %fn Result \.T IntegerParseError Result \.T i32 [\s\S]*Result::Err _:\s*Result::Err 1/);
-assert.equal((parseCode.match(/Result::Err\s+1\b/g) || []).length, 1, 'only the compatibility adapter can erase error details');
-assert.equal((parseCode.match(/^\s*legacy_integer parsed$/gm) || []).length, 5, 'each range or radix adapter converts the typed result once');
+assert.doesNotMatch(parseCode, /\blegacy_integer\b/);
+assert.match(parseCode, /^\s*parse radix number_text s 0 len s\s*$/m);
+assert.match(parseCode, /^\s*parse 10 s\s*$/m);
 assert.match(
     integerChecks,
     /fn\s+parse_magnitude[\s\S]*validate_integer_input radix digits unsigned[\s\S]*u128_divrem_small u128_max radix[\s\S]*u128_can_mul_add_small[\s\S]*u128_add_small[\s\S]*u128_mul_small/,
     'check the whole input interval, then check overflow before each multiply-add',
 );
-assert.match(integerChecks, /if i128_fits_i64 value:[\s\S]*Result::Ok \(%i64 cast value\)/);
-assert.match(integerChecks, /if i128_magnitude_allowed magnitude digits\.negative:[\s\S]*i128_from_u128_bits magnitude/);
+assert.match(integerChecks, /if i128_fits_i64 value:[\s\S]*Result::Ok %i64 cast value/);
+assert.match(
+    integerChecks,
+    /if i128_magnitude_allowed magnitude digits\.negative:\s+then:\s+let value cast magnitude\s+Result::Ok if digits\.negative i128_neg value value/,
+    'the signed 128-bit parser must check the magnitude before casting its bits and applying the sign',
+);
 assert.doesNotMatch(parseCode, /\bstr_slice(?:_result)?\b/, 'the integer parser must borrow the source interval');
 
 assert.doesNotMatch(commonCode, /\b(?:fn|struct|enum)\s+/, `${commonRelPath} must stay as a small common facade`);
 assert.match(formatCode, /\b(?:mem_ptr_addr|store_u8|RegionToken)\b/, 'string/integer/format must carry source-level raw memory evidence');
-assert.doesNotMatch(integerCode, /\b(?:mem_ptr_addr|store_u8|load_u8|mem_copy|RegionToken)\b/, 'string/integer facade must not carry direct raw memory evidence');
+assert.doesNotMatch(integerCode, /\b(?:mem_ptr_addr|(?:load|store)(?:_u8)?|mem_copy|RegionToken)\b/, 'string/integer facade must not carry direct raw memory evidence');
 
 console.log('alloc/string integer boundary regression passed');

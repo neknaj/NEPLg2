@@ -68,7 +68,7 @@ impl Copy for SelfhostBodySegment:
 //:
 //: [目的/もくてき]:
 //: - segmenter が作った `Vec SelfhostBodySegment` を所有し、checker へ渡せる形にします。
-//: - caller は使用後に `selfhost_body_segment_list_free` で buffer を解放します。
+//: - 呼び出し側は使用後に `free` で区間列を[解放/かいほう]する。
 pub struct SelfhostBodySegmentList:
     items %Vec SelfhostBodySegment
 
@@ -192,8 +192,8 @@ pub fn selfhost_body_segment_list_get %fn &SelfhostBodySegmentList fn i32 Option
     let items %&Vec SelfhostBodySegment field::get_ref list "items"
     v::get items idx
 
-//: selfhost_body_segment_list_free: segment buffer を[解放/かいほう]する
-pub fn selfhost_body_segment_list_free %impure fn SelfhostBodySegmentList unit \list:
+//: `SelfhostBodySegmentList` の所有権を受け取り、関数本体の区間列を[解放/かいほう]する。
+pub fn free %impure fn SelfhostBodySegmentList unit \list:
     v::free field::get list "items"
 
 //: selfhost_body_segment_skip_separators: top-level separator を[読/よ]み[飛/と]ばす
@@ -220,7 +220,7 @@ fn selfhost_body_segment_skip_separators %fn &Vec SelfhostToken fn i32 fn i32 fn
                     idx
 
 //: 行の先頭から文の終端と、複行ブロックを導入する最初のコロンを一度に求める。
-//: 丸括弧内の区切りは内側の式に属する。単行の `block` は後続の文も行末まで含む。
+//: 単行の `block` はセミコロンで区切った後続の文も行末まで含む。
 struct StatementBounds:
     after %i32
     colon %Option i32
@@ -232,7 +232,7 @@ fn statement_bounds %fn &Vec SelfhostToken fn i32 fn i32 StatementBounds \tokens
     let mut colon %Option i32 none
     let mut inline false
     let mut scanning true
-    while and scanning (lt index end):
+    while and scanning lt index end:
         do:
             match v::get tokens index:
                 Option::None: set scanning false
@@ -251,7 +251,7 @@ fn statement_bounds %fn &Vec SelfhostToken fn i32 fn i32 StatementBounds \tokens
                     if scanning:
                         then:
                             match delimiter::expression_end tokens index token:
-                                Result::Ok next: set index if (lt next end) next end
+                                Result::Ok next: set index if lt next end next end
                                 Result::Err _diag: set index add index 1
                         else: unit
     StatementBounds index colon
@@ -449,7 +449,7 @@ fn selfhost_body_segment_block_intro %fn &Vec SelfhostToken fn i32 fn i32 fn i32
 fn body_header_start %fn &Vec SelfhostToken fn i32 fn SelfhostToken Option i32 \tokens\start\token:
     match token.kind:
         TokenKind::KwFn: some selfhost_parser_after_parameters tokens start
-        _: if (selfhost_token_is_expr_start token) (some start) none
+        _: if selfhost_token_is_expr_start token some start none
 
 //: selfhost_body_segment_loop: envelope から top-level segment を[列挙/れっきょ]する
 //:

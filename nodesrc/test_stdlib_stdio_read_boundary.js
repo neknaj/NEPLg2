@@ -141,42 +141,28 @@ for (const helper of [
         `${helper} must not exist because it exposes caller-chosen MemPtr/length pairs`,
     );
 }
-for (const helper of [
-    'stdio_write_fd_str_result',
-    'stdio_write_fd_bytebuf_result',
-    'stdio_write_fd_bytebuilder_prefix_result',
-    'stdio_write_fd_byte_result',
+const checkedWrite = 'Result unit StdErrorKind';
+for (const [source, name, args, result, noshadow = false] of [
+    [writeFdCode, 'write_fd', ['i32', 'str'], checkedWrite],
+    [writeFdCode, 'write_fd', ['i32', 'ByteBuf'], checkedWrite],
+    [writeFdCode, 'write_fd', ['i32', 'i32'], checkedWrite],
+    [writeFdCode, 'write_fd_prefix', ['i32', '&ByteBuilder', 'i32'], checkedWrite],
+    [writeTextCode, 'write_stdout', ['str'], checkedWrite],
+    [writeTextCode, 'write_stderr', ['str'], checkedWrite],
+    [writeBytesCode, 'write_stdout', ['ByteBuf'], checkedWrite],
+    [writeBytesCode, 'write_stderr', ['ByteBuf'], checkedWrite],
+    [writeBytesCode, 'print', ['ByteBuf'], 'unit', true],
+    [writeBytesCode, 'eprint', ['ByteBuf'], 'unit'],
+    [writeByteCode, 'print_byte', ['i32'], 'unit'],
 ]) {
-    assert.match(
-        writeFdCode,
-        new RegExp(`\\bpub\\s+fn\\s+${helper}\\b`),
-        `${helper} must be the public typed fd_write wrapper`,
-    );
+    const signature = fnSignaturePattern(name, args, result, { public: true, effect: 'impure', noshadow });
+    assert.match(source, new RegExp(signature + '\\b'), name + ' must accept ' + args.join(' and ') + ' and return ' + result);
+    const definition = new RegExp('\\bfn\\s+(?:noshadow\\s+)?' + name + '\\b');
+    assert.doesNotMatch(code, definition, name + ' must stay below stdio/write');
+    assert.doesNotMatch(writeCode, definition, name + ' must stay in the appropriate implementation module');
 }
-for (const helper of [
-    'stdio_write_str_result',
-    'stdio_write_stderr_str_result',
-]) {
-    assert.doesNotMatch(code, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay below stdio/write`);
-    assert.doesNotMatch(writeCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay in stdio/write/text`);
-    assert.match(writeTextCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must exist in stdio/write/text`);
-}
-for (const helper of [
-    'stdio_write_bytes_result',
-    'stdio_write_stderr_bytes_result',
-    'stdio_write_bytes',
-    'stdio_write_stderr_bytes',
-]) {
-    assert.doesNotMatch(code, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay below stdio/write`);
-    assert.doesNotMatch(writeCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay in stdio/write/bytes`);
-    assert.match(writeBytesCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must exist in stdio/write/bytes`);
-}
-for (const helper of [
-    'print_byte',
-]) {
-    assert.doesNotMatch(code, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay below stdio/write`);
-    assert.doesNotMatch(writeCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must stay in stdio/write/byte`);
-    assert.match(writeByteCode, new RegExp(`\\bfn\\s+${helper}\\b`), `${helper} must exist in stdio/write/byte`);
+for (const source of [code, writeCode, writeFdCode, writeTextCode, writeBytesCode, writeByteCode]) {
+    assert.doesNotMatch(source, /\bfn\s+(?:noshadow\s+)?stdio_write_\w+\b/, 'stdio must select typed writes by argument type');
 }
 for (const submodule of ['fd', 'text', 'bytes', 'byte']) {
     assert.match(
@@ -213,8 +199,8 @@ assert.match(
     /#import\s+"alloc\/io\/bytebuf"\s+as\s+\*/,
     'std/stdio/write/bytes must import ByteBuf from the direct bytebuf submodule',
 );
-assert.match(outputCode, /\b(?:alloc_region|alloc_region_bytes)<u8>/u, 'scratch storage must have an owner');
-assert.match(outputCode, /\bdealloc_region(?:<u8>)?\s+\w+/);
+assert.match(outputCode, /\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+(?:12|13|24):/u, 'scratch storage must have an owner');
+assert.match(outputCode, /\bdealloc_region\s+scratch\b/);
 assert.doesNotMatch(
     outputCode,
     /\b(?:alloc_ptr|dealloc_ptr|dealloc_raw|std_free|region_new|mem_ptr_wrap)\b/,
@@ -222,7 +208,7 @@ assert.doesNotMatch(
 );
 assert.match(
     writeTextCode,
-    /\bstdio_write_fd_str_result\s+1\s+s\b[\s\S]*\bstdio_write_fd_str_result\s+2\s+s\b/,
+    /\bwrite_fd\s+1\s+s\b[\s\S]*\bwrite_fd\s+2\s+s\b/,
     'stdio text writes must derive their MemPtr/len pair through the typed str wrapper',
 );
 assert.doesNotMatch(
@@ -232,17 +218,17 @@ assert.doesNotMatch(
 );
 assert.match(
     writeBytesCode,
-    /\bstdio_write_fd_bytebuf_result\s+1\s+bytes\b[\s\S]*\bstdio_write_fd_bytebuf_result\s+2\s+bytes\b/,
+    /\bwrite_fd\s+1\s+bytes\b[\s\S]*\bwrite_fd\s+2\s+bytes\b/,
     'stdio ByteBuf writes must consume the ByteBuf through the typed fd wrapper',
 );
 assert.doesNotMatch(
     writeBytesCode,
-    /\b(?:stdio_write_mem_result|stdio_write_stderr_mem_result|io_bytebuf_ptr_ref)\b/,
+    /\b(?:stdio_write_mem_result|stdio_write_stderr_mem_result|ptr|data_ptr)\b/,
     'stdio ByteBuf writes must not expose raw ByteBuf pointers outside write/fd',
 );
 assert.match(
     writeByteCode,
-    /\bstdio_write_fd_byte_result\s+1\s+b\b/,
+    /\bwrite_fd\s+1\s+b\b/,
     'print_byte must use the typed one-byte fd wrapper',
 );
 assert.doesNotMatch(
@@ -284,7 +270,7 @@ assert.match(
 );
 assert.match(
     readBufferCode,
-    /\bfn\s+stdio_read_all_buffer_result\b[\s\S]*\balloc_region<u8>\s+8[\s\S]*\balloc_region<u8>\s+4[\s\S]*\brealloc_region_bytes_keep<u8>[\s\S]*\bstdio_fd_read_into_result\b[\s\S]*\bdealloc_region<u8>\s+nread_region[\s\S]*\bdealloc_region<u8>\s+iov_region[\s\S]*\bstdio_finish_read_buffer\b/,
+    /\bfn\s+stdio_read_all_buffer_result\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+8:[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+4:[\s\S]*\bmatch\s+realloc_region_bytes_keep\s+buf_region\s+new_cap:[\s\S]*\bstdio_fd_read_into_result\b[\s\S]*\bmatch\s+dealloc_region\s+nread_region[\s\S]*\bmatch\s+dealloc_region\s+iov_region[\s\S]*\bstdio_finish_read_buffer\b/,
     'read-all buffer boundary must own fd_read scratch allocation, growth, cleanup, and exact-size ByteBuf finalization',
 );
 assert.match(
@@ -299,8 +285,23 @@ assert.doesNotMatch(
 );
 assert.match(
     readBufferCode,
-    /\bfn\s+stdio_read_line_buffer_result\b[\s\S]*\balloc_region<u8>\s+8[\s\S]*\balloc_region<u8>\s+4[\s\S]*\bstdio_fd_read_into_result\b[\s\S]*\bload_u8\s+write_ptr[\s\S]*\bdealloc_region<u8>\s+nread_region[\s\S]*\bdealloc_region<u8>\s+iov_region[\s\S]*\bstdio_finish_read_buffer\b/,
-    'read-line buffer boundary must own fd_read scratch allocation, byte inspection, cleanup, and ByteBuf finalization',
+    /\bfn\s+read_line_byte\b[\s\S]*\bstdio_fd_read_into_result\s+0\s+iov\s+nread\s+slot\s+1\b[\s\S]*\bload\s+slot\b/,
+    'line reads must inspect one validated byte at a time without consuming the next line',
+);
+assert.match(
+    readBufferCode,
+    /\bfn\s+read_line_bytes\b[\s\S]*\brealloc_region_bytes_keep\s+region\s+next\b[\s\S]*\bregion_realloc_error_region\s+e\b[\s\S]*\bstdio_discard_read_buffer\s+region\s+e\b[\s\S]*\bstdio_finish_read_buffer\s+region\s+size\b/,
+    'line growth must recover the region after a failed allocation and consume it on both exit paths',
+);
+assert.match(
+    readBufferCode,
+    /\bfn\s+read_line_buffer\b[\s\S]*\balloc_region\s+13\b[\s\S]*\bread_line_bytes\s+whole_line\s+iov\s+nread\s+probe\b[\s\S]*\bdealloc_region\s+scratch\b/,
+    'the iovec, read count and boundary byte must share a scratch region released after the read',
+);
+assert.match(
+    readBufferCode,
+    /\bfn\s+stdio_read_complete_line_buffer_result\b[\s\S]*\bread_line_buffer\s+true\b[\s\S]*\bfn\s+stdio_read_line_buffer_result\b[\s\S]*\bread_line_buffer\s+false\b/,
+    'text and bounded byte reads must retain distinct stopping conditions',
 );
 
 assert.match(
@@ -367,7 +368,7 @@ assert.match(
 );
 assert.match(
     readBufferCode,
-    /\brealloc_region_bytes_keep<u8>/,
+    /\bmatch\s+realloc_region_bytes_keep\s+region\s+data_len:/,
     'stdio read finish helper must shrink through owner-preserving RegionToken realloc',
 );
 assert.match(
@@ -449,7 +450,7 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
     readAllMatch[1],
-    /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr|mem_ptr_addr|store_i32|load_i32)\b/,
+    /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr|mem_ptr_addr|(?:load|store)(?:_i32)?)\b/,
     'read_all must not directly own low-level MemPtr allocation or raw layout operations',
 );
 assert.doesNotMatch(
@@ -464,12 +465,12 @@ assert.doesNotMatch(
 );
 assert.match(
     readTextCode,
-    new RegExp(`${fnSignaturePattern('stdio_read_line_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*\\bmatch\\s+stdio_read_line_buffer_result\\b[\\s\\S]*\\bfrom_utf8\\s+bytes\\b`),
+    new RegExp(`${fnSignaturePattern('stdio_read_line_result', [], 'Result str StdErrorKind', { effect: 'impure' })}\\s+\\\\void:[\\s\\S]*\\bmatch\\s+stdio_read_complete_line_buffer_result\\b[\\s\\S]*\\bfrom_utf8\\s+bytes\\b`),
     'stdio_read_line_result must delegate raw line reading to read/buffer and only perform UTF-8 conversion',
 );
 assert.doesNotMatch(
     readTextCode,
-    /\b(?:stdio_fd_read_into_result|stdio_fd_read_region_slice_result|alloc_region|dealloc_region|region_ptr|mem_ptr_add|store_u8|load_u8)\b/,
+    /\b(?:stdio_fd_read_into_result|stdio_fd_read_region_slice_result|alloc_region|dealloc_region|region_ptr|mem_ptr_add|(?:load|store)(?:_u8)?)\b/,
     'read/text must not own fd_read scratch, raw views, or byte inspection after read_line moves to read/buffer',
 );
 
@@ -497,8 +498,8 @@ for (const pattern of [
     /\bstd_free\b/,
     /\bstring_from_addr_unchecked\b/,
     /\bfd_read\b/,
-    /\bstore_i32\b/,
-    /\bload_i32\b/,
+    /\bstore(?:_i32)?\b/,
+    /\bload(?:_i32)?\b/,
 ]) {
     assert.doesNotMatch(
         readLineBody,

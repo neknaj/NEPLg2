@@ -21,7 +21,7 @@ impl TextReader for Source:
         Result::Ok "A"
 
 fn main %impure fn void i32 \void:
-    match read (Source 1):
+    match read Source 1:
         Result::Ok _:
             23
         Result::Err _:
@@ -51,7 +51,7 @@ impl ByteReader for Source:
         from_str "BC"
 
 fn main %impure fn void i32 \void:
-    match %Result str StdErrorKind read (Source 1):
+    match %Result str StdErrorKind read Source 1:
         Result::Ok _:
             23
         Result::Err _:
@@ -81,10 +81,10 @@ impl ByteReader for Source:
         from_str "BC"
 
 fn main %impure fn void i32 \void:
-    match %Result ByteBuf StdErrorKind read (Source 0):
+    match %Result ByteBuf StdErrorKind read Source 0:
         Result::Ok bytes:
-            let n io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let n len &bytes
+            free bytes
             n
         Result::Err _:
             1
@@ -113,7 +113,7 @@ impl ByteReader for Source:
         from_str "BC"
 
 fn main %impure fn void i32 \void:
-    match read (Source 1):
+    match read Source 1:
         Result::Ok _:
             23
         Result::Err _:
@@ -145,10 +145,10 @@ impl TextWriter for Sink:
                 Result::Err StdErrorKind::IoError
             else:
                 let digit if eq text "\n" 2 1
-                Result::Ok Sink add (mul sink.state 10) digit
+                Result::Ok Sink add mul sink.state 10 digit
 
 fn main %impure fn void i32 \void:
-    match writeln (Sink 0) "line":
+    match writeln Sink 0 "line":
         Result::Ok done:
             done.state
         Result::Err _:
@@ -180,10 +180,10 @@ impl TextWriter for Sink:
                 Result::Err StdErrorKind::IoError
             else:
                 let digit if eq text "\n" 2 1
-                Result::Ok Sink add (mul sink.state 10) digit
+                Result::Ok Sink add mul sink.state 10 digit
 
 fn main %impure fn void i32 \void:
-    match (Sink 0) |> writeln "line":
+    match Sink 0 |> writeln "line":
         Result::Ok done:
             done.state
         Result::Err _:
@@ -215,10 +215,10 @@ impl TextWriter for Sink:
                 Result::Err StdErrorKind::IoError
             else:
                 let digit if eq text "\n" 2 1
-                Result::Ok Sink add (mul sink.state 10) digit
+                Result::Ok Sink add mul sink.state 10 digit
 
 fn main %impure fn void i32 \void:
-    match (Sink 0) |> writeln "fail":
+    match Sink 0 |> writeln "fail":
         Result::Ok _:
             0
         Result::Err e:

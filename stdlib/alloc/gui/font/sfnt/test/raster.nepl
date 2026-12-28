@@ -1,0 +1,69 @@
+//: 字形の輪郭からマスクを生成する検査で、入力の座標と所有者の初期化を共有する。
+//: 直線の左側に 1 画素、右側に 1 画素を置き、走査とアルファ値の変換を別々に検査できるようにする。
+
+#indent 4
+#import "../glyf" as @merge with tests
+#import "core/result" as *
+#import "core/test" as *
+
+#test
+//: 始点から終点まで垂直な辺を 1 本記録する。座標は画素位置の 2 倍であり、現在位置は終点となる。
+//: 返された所有者は辺の変換に渡すか、`raster_mask_writer_owner_free` で解放する。
+fn test_vertical_writer %impure fn void GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterMaskWriterOwner \void:
+    let plan gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan 2 2 1 1 1 0 0 2 1 1
+    let sink unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_alloc &plan
+    let writer unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_start sink
+    let move_tag GuiSfntSimpleGlyphPathCommandTag::MoveTo
+    let line_tag GuiSfntSimpleGlyphPathCommandTag::LineTo
+    let start GuiSfntSimpleGlyphPathCommand::MoveTo gui_sfnt_simple_glyph_path_move_to 0 0 2 0
+    let end GuiSfntSimpleGlyphPathCommand::LineTo gui_sfnt_simple_glyph_path_line_to 0 0 2 2
+    let first gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_value 0 0 0 0 GuiSfntSimpleGlyphPathSinkEventSlot::First move_tag move_tag start
+    let second gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_value 1 0 0 0 GuiSfntSimpleGlyphPathSinkEventSlot::Second line_tag line_tag end
+    let prefix unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue writer first
+    let full unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue prefix second
+    let initial unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_mask_writer_owner_start full
+    match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_mask_writer_owner_push_value initial first:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterMaskWriterStep::MovedCurrentPoint moved:
+            match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_mask_writer_owner_push_value moved second:
+                GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterMaskWriterStep::WrittenLineEdge done: done
+                _: test_fail "expected a line"
+        _: test_fail "expected a move"
+
+#test
+//: 縦線 1 本分の 5 個の値を読み込み、直線の両端を保持する領域の所有権を返す。
+fn test_vertical_edges %impure fn void GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterEdgeOwner \void:
+    let input unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_edge_drain_owner_start test_vertical_writer
+    match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_edge_drain_to_complete_budget input 1:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterEdgeDrainTerminal::RasterEdgesCompleted done: done
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionRasterEdgeDrainTerminal::StepBudgetExhausted unfinished:
+            gui_sfnt_simple_glyph_outline_point_stream_item_collection_raster_edge_drain_owner_free unfinished
+            test_fail "expected one edge"
+
+#test
+//: 2 画素を各 4 点で標本化する設定で、まだ画素を記録していない所有者を返す。
+fn test_coverage_writer %impure fn void GuiSfntSimpleGlyphRasterCoverageMaskWriterOwner \void:
+    let config gui_sfnt_simple_glyph_raster_coverage_config 0 0 2 1 2 2
+    unwrap_ok gui_sfnt_simple_glyph_raster_coverage_mask_writer_owner_start test_vertical_edges config
+
+#test
+//: 走査処理から独立してアルファ値を検査するため、各画素の被覆数を直接与える。
+//: 入力は 0 以上 4 以下である。2 件の書込みと完了確認に成功すると領域の所有権を返す。
+fn test_coverage_cells %impure fn i32 impure fn i32 GuiSfntSimpleGlyphRasterCoverageMaskOwner \first\second:
+    let left unwrap_ok gui_sfnt_simple_glyph_raster_coverage_mask_writer_owner_push_cell test_coverage_writer first
+    let both unwrap_ok gui_sfnt_simple_glyph_raster_coverage_mask_writer_owner_push_cell left second
+    match unwrap_ok gui_sfnt_simple_glyph_raster_coverage_mask_writer_owner_complete both:
+        GuiSfntSimpleGlyphRasterCoverageCompletionTerminal::CoverageMaskCompleted complete: complete
+        GuiSfntSimpleGlyphRasterCoverageCompletionTerminal::CoverageMaskIncomplete partial:
+            gui_sfnt_simple_glyph_raster_coverage_mask_writer_owner_free partial
+            test_fail "expected two cells"
+
+#test
+//: 2 画素の被覆数を 0 から 255 までの値に正規化する。返された領域は描画側で消費する。
+fn test_packed_cells %impure fn i32 impure fn i32 GuiSfntSimpleGlyphRasterPackedMaskOwner \first\second:
+    let raw test_coverage_cells first second
+    let pack unwrap_ok gui_sfnt_simple_glyph_raster_packed_mask_pack_owner_start raw GuiSfntSimpleGlyphRasterPackedMaskConfig 255
+    match unwrap_ok gui_sfnt_simple_glyph_raster_packed_mask_pack_owner_drain_to_complete_budget pack 2:
+        GuiSfntSimpleGlyphRasterPackedMaskPackTerminal::PackedMaskCompleted done: done
+        GuiSfntSimpleGlyphRasterPackedMaskPackTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_raster_packed_mask_pack_owner_free partial
+            test_fail "expected two alpha values"

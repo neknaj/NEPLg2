@@ -7,8 +7,13 @@ use super::function_alias::FunctionAliasTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_flow::{same_fixed_projection_suffix, RawCellAddressReturnSummaryIndex};
 use super::initialized_alias_flow_projection::substitute_summary_projection_offsets;
-use super::model::{AggregateKind, Place, PlaceProjection, ResourceCallTarget, ResourceOffset};
+use super::model::{
+    AggregateKind, Place, PlaceProjection, PlaceRoot, ResourceCallTarget, ResourceOffset,
+};
 use super::place_utils::{construct_aggregate_field_place, projected_place_with_concrete_type};
+
+mod selected;
+pub(super) use selected::selected_return_mappings;
 
 pub(super) fn construct_raw_cell_address_alias_fields(
     raw_aliases: &mut RawCellAddressAliases,
@@ -19,7 +24,7 @@ pub(super) fn construct_raw_cell_address_alias_fields(
     for (index, input) in inputs.iter().enumerate() {
         let field = construct_aggregate_field_place(output, kind, index, input);
         // 集約値の各フィールドに、長さやバイト位置に関する整数の制約も引き継ぐ。
-        raw_aliases.copy_aggregate_field_aliases(input, &field);
+        raw_aliases.copy_value_aliases(input, &field);
     }
 }
 
@@ -33,7 +38,7 @@ pub(super) fn apply_direct_call_raw_alias_summary(
 ) -> bool {
     let mappings =
         direct_return_mappings(Some(raw_aliases), output, target, args, summaries, types);
-    apply_mappings(raw_aliases, mappings)
+    apply_mappings(raw_aliases, &mappings)
 }
 
 pub(super) fn apply_indirect_call_raw_alias_summary(
@@ -54,7 +59,7 @@ pub(super) fn apply_indirect_call_raw_alias_summary(
         summaries,
         types,
     );
-    apply_mappings(raw_aliases, mappings)
+    apply_mappings(raw_aliases, &mappings)
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -206,11 +211,21 @@ fn same_projected_transfer(a: &ReturnMapping, b: &ReturnMapping, types: &TypeCtx
         && types.same_type(child.source.ty, child.target.ty)
 }
 
-fn apply_mappings(aliases: &mut RawCellAddressAliases, mappings: Vec<ReturnMapping>) -> bool {
+pub(super) fn apply_mappings(
+    aliases: &mut RawCellAddressAliases,
+    mappings: &[ReturnMapping],
+) -> bool {
     let mut possible = Vec::new();
-    for mapping in &mappings {
+    for mapping in mappings {
         if mapping.conditional {
             possible.push((&mapping.source, &mapping.target));
+        } else if let (PlaceRoot::I32Constant(value), []) =
+            (&mapping.source.root, mapping.source.projections.as_slice())
+        {
+            // 集約値の移動では、移動元の各フィールドに属する事実を引き継ぐ。
+            // 定数に別名を付けると代表が定数自身になり、移動元に値が残らない。
+            aliases.clear(&mapping.target);
+            aliases.set_i32_value(&mapping.target, *value);
         } else {
             aliases.copy_alias_if_tracked(&mapping.source, &mapping.target);
         }

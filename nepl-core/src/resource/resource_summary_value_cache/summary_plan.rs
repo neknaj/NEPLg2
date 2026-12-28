@@ -597,6 +597,8 @@ mod tests {
             },
             target: ResourceCallTarget::User {
                 name: name.to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: Vec::new(),

@@ -245,8 +245,8 @@ fn selfhost_memo_trait_operation_proof_find_loop %fn &SelfhostMemoTraitOperation
 //: selfhost_memo_trait_operation_proof_record_for_type_result: TypeId に対応する operation proof record を[返/かえ]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: table 内に対応 record がありました。
-//: - `Err(RecordMissing)`: table に record がありません。caller が proof を作る場合は missing status として fail-closed に畳みます。
+//: - `Result::Ok record`: table 内に対応 record がありました。
+//: - `Result::Err SelfhostMemoTraitOperationProofErrorKind::RecordMissing`: table に record がありません。caller が proof を作る場合は missing status として fail-closed に畳みます。
 pub fn selfhost_memo_trait_operation_proof_record_for_type_result %fn &SelfhostMemoTraitOperationProofTable fn SelfhostTypeId Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationProofErrorKind \table\type_id:
     selfhost_memo_trait_operation_proof_find_loop table type_id 0 none
 
@@ -355,7 +355,7 @@ fn selfhost_memo_trait_operation_proof_stage0_summary_new %fn Result SelfhostMem
 //: - stage0 が proof status lookup と producer rejection taxonomy を同じ経路で確認できるようにします。
 fn selfhost_memo_trait_operation_proof_stage0_record_to_producer_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitOperationProofTable fn SelfhostTypeId Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind \arena\table\type_id:
     let fields %SelfhostMemoTraitAggregateFieldEvidence SelfhostMemoTraitAggregateFieldEvidence::Known selfhost_memo_trait_aggregate_field_range_new 0 0
-    match selfhost_memo_trait_aggregate_proof_from_operation_table_result arena table type_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit):
+    match selfhost_memo_trait_aggregate_proof_from_operation_table_result arena table type_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit:
         Result::Ok proof:
             selfhost_memo_trait_aggregate_proof_to_record arena proof
         Result::Err _e:
@@ -385,9 +385,9 @@ fn selfhost_memo_trait_operation_proof_stage0_after_table %impure fn SelfhostTyp
     let eq_impure_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind selfhost_memo_trait_operation_proof_stage0_record_to_producer_result &arena &table eq_impure_id
     let hash_unknown_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind selfhost_memo_trait_operation_proof_stage0_record_to_producer_result &arena &table hash_unknown_id
     let fields %SelfhostMemoTraitAggregateFieldEvidence SelfhostMemoTraitAggregateFieldEvidence::Known selfhost_memo_trait_aggregate_field_range_new 0 0
-    let duplicate_rejected %Result SelfhostMemoTraitAggregateProof SelfhostMemoTraitOperationProofErrorKind selfhost_memo_trait_aggregate_proof_from_operation_table_result &arena &table duplicate_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
+    let duplicate_rejected %Result SelfhostMemoTraitAggregateProof SelfhostMemoTraitOperationProofErrorKind selfhost_memo_trait_aggregate_proof_from_operation_table_result &arena &table duplicate_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
     let fake_type_id %SelfhostTypeId selfhost_type_id_new 9999
-    let fake_type_rejected %Result SelfhostMemoTraitAggregateProof SelfhostMemoTraitOperationProofErrorKind selfhost_memo_trait_aggregate_proof_from_operation_table_result &arena &table fake_type_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
+    let fake_type_rejected %Result SelfhostMemoTraitAggregateProof SelfhostMemoTraitOperationProofErrorKind selfhost_memo_trait_aggregate_proof_from_operation_table_result &arena &table fake_type_id fields SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
     let direct_missing %Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationProofErrorKind selfhost_memo_trait_operation_proof_record_for_type_result &table missing_id
     let summary %SelfhostMemoTraitOperationProofStage0Summary selfhost_memo_trait_operation_proof_stage0_summary_new produced_record missing_record_produced copy_missing_produced eq_impure_produced hash_unknown_produced duplicate_rejected fake_type_rejected direct_missing
     selfhost_memo_trait_operation_proof_stage0_finish arena table summary

@@ -3,7 +3,8 @@
 //: # 検証済みの命令列を前置順に配置する
 //:
 //: 同じ式を復元したときに、命令の評価順とソース位置を維持する。
-//: 直前にある一度しか参照しない値だけを引数の位置に展開する。
+//: 直線的な関数では、直前にある一度しか参照しない値だけを引数の位置に展開する。
+//: 分岐がある関数では、すべての定義と参照を命令順に記録する。
 //: 残る値は未使用でも独立した定義として保持し、除算などの停止を保存する。
 
 #import "./types" as *
@@ -20,7 +21,7 @@
 #import "core/traits/copy" as *
 
 //: 一つの演算と、評価順に並べた最大三つの参照先を表す。
-struct Form:
+pub struct Form:
     op %PrefixOp
     arity %i32
     first %i32
@@ -33,18 +34,23 @@ impl Clone for Form:
 impl Copy for Form:
     fn copy_mark %fn Form Form \self: self
 
-//: 前置式に対応する命令だけを受理する。Select は条件と両候補を順に評価する。
-fn form %fn IrOp Option Form \op:
+//: Select は条件と両候補を順に評価する。If のここでの引数は条件の参照だけである。
+//: 真の場合の式は Else、偽の場合の式は End に対応する Yield まで続く。
+pub fn form %fn IrOp Option Form \op:
     match op:
         IrOp::Input index: some Form PrefixOp::Arg index 0 0 0 0
         IrOp::Const value: some Form PrefixOp::I32 value 0 0 0 0
+        IrOp::Bool flag: some Form PrefixOp::Bool flag 0 0 0 0
         IrOp::Binary pair: some Form PrefixOp::Binary pair.kind 2 pair.left.index pair.right.index 0
         IrOp::Select choice: some Form PrefixOp::Select 3 choice.condition.index choice.when_true.index choice.when_false.index
+        IrOp::If branch: some Form PrefixOp::If 1 branch.condition.index 0 0
+        IrOp::Else arm: some Form PrefixOp::Yield 1 arm.when_true.index 0 0
+        IrOp::End id: some Form PrefixOp::Yield 1 id.index 0 0
         IrOp::Return id: some Form PrefixOp::Return 1 id.index 0 0
         _: none
 
-//: arity 未満の引数位置を元の命令番号に変換する。
-fn operand %fn Form fn i32 i32 \expr\index:
+//: form で得た式について、0 以上 arity 未満の引数位置を元の命令番号に変換する。
+pub fn operand %fn Form fn i32 i32 \expr\index:
     match index:
         0: expr.first
         1: expr.second
@@ -65,10 +71,18 @@ impl Clone for Layout:
 impl Copy for Layout:
     fn copy_mark %fn Layout Layout \self: self
 
-//: 同じ命令で同じ値を複数回使う場合も、引数ごとに一度ずつ数える。
-//: 検証済みの命令列なので、参照先の番号は必ずその命令より小さい。
-fn collect %impure fn &IrFunction impure fn &Vec Layout Option PrefixIrError \function\table:
+//: 分岐の有無と、すべての定義を独立して出力した場合の語数を表す。
+struct Analysis:
+    branched %bool
+    width %i32
+
+//: 定義は Bind と演算、両分岐の終端と返却は演算と Use で各二語を占める。
+//: 定義の引数に必要な Use を加算する。最初の If までは式の展開に備えて
+//: 同じ値を複数回使う場合も引数ごとに一度ずつ参照を数える。
+fn collect %impure fn &IrFunction impure fn &Vec Layout Result Analysis PrefixIrError \function\table:
     let mut i 0
+    let mut branched false
+    let mut width mul 2 v::len table
     let mut error %Option PrefixIrError none
     while and lt i v::len table is_none error:
         do:
@@ -76,8 +90,15 @@ fn collect %impure fn &IrFunction impure fn &Vec Layout Option PrefixIrError \fu
             match form item.op:
                 Option::None: set error some PrefixIrError::Unsupported i
                 Option::Some expr:
+                    match expr.op:
+                        PrefixOp::If:
+                            set branched true
+                            set width add width 1
+                        PrefixOp::Yield: unit
+                        PrefixOp::Return: unit
+                        _: set width add width expr.arity
                     let mut j 0
-                    while lt j expr.arity:
+                    while and not branched lt j expr.arity:
                         do:
                             let id operand expr j
                             let row unwrap v::get table id
@@ -86,7 +107,9 @@ fn collect %impure fn &IrFunction impure fn &Vec Layout Option PrefixIrError \fu
                                 else: unit
                             set j add j 1
             set i add i 1
-    error
+    match error:
+        Option::Some reason: Result::Err reason
+        Option::None: Result::Ok Analysis branched width
 
 //: 各命令に一語、返却以外の各定義に Bind 一語を見込んでから、
 //: 右端の引数から順に、直前の部分式を展開できれば Bind を除き、
@@ -165,12 +188,43 @@ fn write %impure fn &IrFunction impure fn &Vec Layout impure fn &Vec PrefixWord 
             v::replace out pos PrefixWord expr.op item.span
             children table out expr item.span row.first add pos 1
 
+//: If の式全体が定義する値の番号は対応する End の命令番号である。
+//: Else と End はそれぞれの分岐で選んだ値を引き渡す。
+pub fn binding %fn IrOp fn i32 Option i32 \op\index:
+    match op:
+        IrOp::If branch: some branch.merge
+        IrOp::Else _: none
+        IrOp::End _: none
+        IrOp::Return _: none
+        _: some index
+
+//: 各命令を一度ずつ順に出力する。式の先頭を現在の命令番号とすれば、
+//: 検証済みの引数はすべて先行する値なので、children は各引数を Use として記録する。
+//: If には既に合流点の番号があり、分岐の深さに応じた作業領域を必要としない。
+fn write_branches %impure fn &IrFunction impure fn &Vec Layout impure fn &Vec PrefixWord unit \function\table\out:
+    let mut i 0
+    let mut pos 0
+    while lt i v::len table:
+        do:
+            let item unwrap ir::get function i
+            let expr unwrap form item.op
+            match binding item.op i:
+                Option::Some id:
+                    v::replace out pos PrefixWord PrefixOp::Bind id item.span
+                    set pos add pos 1
+                Option::None: unit
+            v::replace out pos PrefixWord expr.op item.span
+            set pos add pos 1
+            children table out expr item.span i pos
+            set pos add pos expr.arity
+            set i add i 1
+
 //: 入力の対応を確認した後で必要な語数を確定し、出力を一度だけ確保する。
 fn encode %impure fn &IrFunction impure fn &Vec Layout Result Vec PrefixWord PrefixIrError \function\table:
     match collect function table:
-        Option::Some error: Result::Err error
-        Option::None:
-            let total measure function table
+        Result::Err error: Result::Err error
+        Result::Ok plan:
+            let total if plan.branched plan.width measure function table
             if gt total div_s 2147483647 size_of %PrefixWord:
                 then: Result::Err PrefixIrError::TooLarge
                 else:
@@ -178,7 +232,9 @@ fn encode %impure fn &IrFunction impure fn &Vec Layout Result Vec PrefixWord Pre
                     match v::filled total empty:
                         Result::Err kind: Result::Err PrefixIrError::Storage kind
                         Result::Ok out:
-                            write function table &out
+                            if plan.branched:
+                                then: write_branches function table &out
+                                else: write function table &out
                             Result::Ok out
 
 //: ## words
@@ -186,6 +242,9 @@ fn encode %impure fn &IrFunction impure fn &Vec Layout Result Vec PrefixWord Pre
 //: ### 契約
 //: 検証済みの関数を借用し、前置順の語を返す。呼び出し元が出力を所有する。
 //: Bind と Use は元の命令番号を持つ。Bind は定義、Use は参照元の位置を持つ。
+//: 分岐を含む関数は、合流点の番号を指定する Bind と If に続けて条件の Use を置く。
+//: 真の分岐の Yield には Else、偽の分岐の Yield には End の位置を記録する。
+//: 合流点の Bind と If にはどちらも元の If の位置を記録する。
 //: 未対応の命令には Unsupported と命令番号を返す。表や出力のバイト数が
 //: i32 の上限を超えると TooLarge、確保に失敗すると Storage を返す。
 //:

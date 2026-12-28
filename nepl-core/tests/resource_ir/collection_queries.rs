@@ -20,7 +20,7 @@ fn inspect %fn &RegionToken Item fn i32 fn i32 unit \storage\n\offset:
     while lt i n:
         do:
             let slot %&Item:
-                #intrinsic "collection_slot_borrow_ref" <Item> (storage, offset)
+                #intrinsic "collection_slot_borrow_ref" <Item> storage offset
             set i add i 1
 
 fn forward %fn &RegionToken Item unit \storage:
@@ -44,13 +44,13 @@ fn unknown %fn i32 unit \n:
 
 fn insert_item %fn &RegionToken Item fn Item unit \storage\payload:
     let data %MemPtr Item region_ptr storage
-    store (mem_ptr_addr data) payload
-    #intrinsic "collection_slot_initialize_empty" <Item> (storage, 0)
+    store mem_ptr_addr data payload
+    #intrinsic "collection_slot_initialize_empty" <Item> storage 0
 
 fn take_item %fn &RegionToken Item Item \storage:
     let data %MemPtr Item region_ptr storage
     let loaded %Item load mem_ptr_addr data
-    #intrinsic "collection_slot_move_out" <Item> (storage, 0)
+    #intrinsic "collection_slot_move_out" <Item> storage 0
     loaded
 
 fn valid %fn Item Item \payload:
@@ -83,7 +83,7 @@ fn shifted %fn &RegionToken Item fn i32 unit \storage\n:
     while lt i n:
         do:
             let slot %&Item:
-                #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+                #intrinsic "collection_slot_borrow_ref" <Item> storage 0
             set i add i 1
 
 fn nonzero_start %fn void unit \void:
@@ -93,10 +93,10 @@ fn nonzero_start %fn void unit \void:
 
 fn either %fn &RegionToken Item fn i32 unit \storage\n:
     let mut i 0
-    while or (lt i n) (eq i 0):
+    while or lt i n eq i 0:
         do:
             let slot %&Item:
-                #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+                #intrinsic "collection_slot_borrow_ref" <Item> storage 0
             set i add i 1
 
 fn disjunction %fn void unit \void:
@@ -178,13 +178,13 @@ struct Item:
 
 fn insert_item %fn &RegionToken Item fn Item unit \storage\payload:
     let data %MemPtr Item region_ptr storage
-    store (mem_ptr_addr data) payload
-    #intrinsic "collection_slot_initialize_empty" <Item> (storage, 0)
+    store mem_ptr_addr data payload
+    #intrinsic "collection_slot_initialize_empty" <Item> storage 0
 
 fn take_item %fn &RegionToken Item Item \storage:
     let data %MemPtr Item region_ptr storage
     let loaded %Item load mem_ptr_addr data
-    #intrinsic "collection_slot_move_out" <Item> (storage, 0)
+    #intrinsic "collection_slot_move_out" <Item> storage 0
     loaded
 
 fn observe %fn &Item unit \_:
@@ -193,7 +193,7 @@ fn observe %fn &Item unit \_:
 fn borrowed %fn &RegionToken Item fn Item Item \storage\payload:
     insert_item storage payload
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let loaded take_item storage
     observe slot
     loaded
@@ -201,36 +201,36 @@ fn borrowed %fn &RegionToken Item fn Item Item \storage\payload:
 fn direct %fn &RegionToken Item fn Item Item \storage\payload:
     insert_item storage payload
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let data %MemPtr Item region_ptr storage
     let loaded %Item load mem_ptr_addr data
-    #intrinsic "collection_slot_move_out" <Item> (storage, 0)
+    #intrinsic "collection_slot_move_out" <Item> storage 0
     observe slot
     loaded
 
 fn shared %fn &RegionToken Item fn Item Item \storage\payload:
     insert_item storage payload
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     observe slot
     take_item storage
 
 fn take_next %fn &RegionToken Item Item \storage:
     let data %MemPtr Item region_ptr storage
-    let loaded %Item load add (mem_ptr_addr data) 4
-    #intrinsic "collection_slot_move_out" <Item> (storage, 4)
+    let loaded %Item load add mem_ptr_addr data 4
+    #intrinsic "collection_slot_move_out" <Item> storage 4
     loaded
 
 fn other_slot %fn &RegionToken Item Item \storage:
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let loaded take_next storage
     observe slot
     loaded
 
 fn other_region %fn &RegionToken Item fn &RegionToken Item Item \left\right:
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (left, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> left 0
     let loaded take_item right
     observe slot
     loaded
@@ -240,14 +240,14 @@ fn forward %fn &RegionToken Item Item \storage:
 
 fn forwarded %fn &RegionToken Item Item \storage:
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let loaded forward storage
     observe slot
     loaded
 
 fn indirect %fn &RegionToken Item Item \storage:
     let slot %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let callback %fn &RegionToken Item Item @take_item
     let loaded callback storage
     observe slot
@@ -255,9 +255,9 @@ fn indirect %fn &RegionToken Item Item \storage:
 
 fn two_reads %fn &RegionToken Item Item \storage:
     let first %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     let second %&Item:
-        #intrinsic "collection_slot_borrow_ref" <Item> (storage, 0)
+        #intrinsic "collection_slot_borrow_ref" <Item> storage 0
     observe first
     observe second
     take_item storage

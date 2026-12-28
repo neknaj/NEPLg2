@@ -1,0 +1,44 @@
+#indent 4
+
+//: # メモリ上のファイルシステムの保存と復元
+//:
+//: 正常終了時に `encode` が返したバイト列を、保存先で前回分と区別して書き込む。
+//: 書き込み完了後に新しい版を公開する。次回開始時には保存したバイト列と今回の
+//: 容量制限を `decode` に渡す。失敗した場合は直前の版を試すか、空の状態から再計算する。
+//: ファイルの種類と内容を保存する。入力や生成条件に対するキャッシュの有効性は利用側が判定する。
+//:
+//: 識別子は ASCII の NMFS、版は 1 である。版、項目数、全ファイルの本文の総バイト数が続く。
+//: 各項目を親が子に先行する登録順に並べる。種別、パス長、本文長、UTF-8 の正規化済み
+//: 相対パス、本文の順に記録する。種別 1 はディレクトリ、2 はファイルである。ルートは省略する。
+//: 末尾には先頭から最後の項目までの FNV-1a 32 を記録する。整数はすべてリトルエンディアンの
+//: 4 バイトである。件数と長さは非負の i32 とし、長さの単位はバイトである。
+//: 照合値は偶発的な破損の検出に使用する。真正性の保証には使用できない。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snapshot
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let bound MemoryLimits 1 1 2
+//:     let empty unwrap_ok fs::new bound
+//:     let original unwrap_ok fs::write empty "a" "xy"
+//:     let saved unwrap_ok snapshot::encode &original
+//:     fs::free original
+//:     let restored unwrap_ok snapshot::decode &saved bound
+//:     buf::free saved
+//:     let used fs::data_len &restored
+//:     fs::free restored
+//:     used
+//: ```
+
+#target core
+pub #import "./snapshot/format" as { SnapshotError }
+pub #import "./snapshot/encode" as { encode }
+pub #import "./snapshot/decode" as { decode }

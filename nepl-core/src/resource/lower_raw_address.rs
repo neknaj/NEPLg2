@@ -1,17 +1,13 @@
 use alloc::vec::Vec;
 
-use crate::hir::{FuncRef, HirExpr, HirExprKind};
-use crate::resource_primitives::MemoryHelperPrimitive;
-use crate::runtime_helpers::helper_base_name;
+use crate::hir::{HirExpr, HirExprKind};
+use crate::resource_primitives::{type_is_raw_pointer, MemoryHelperPrimitive};
 use crate::span::Span;
 use crate::types::TypeId;
 
 use super::compiler_memory_place::{mem_ptr_raw_field_place, region_token_raw_field_place};
 use super::lower::LoweringEnvironment;
-use super::lower_call::func_ref_base_name;
-use super::lower_layout_intrinsic::{
-    layout_intrinsic_i64_value, layout_intrinsic_i64_value_from_callee,
-};
+use super::lower_layout_intrinsic::{layout_expr_from_callee, layout_intrinsic_i32_value};
 use super::lower_raw_address_offset::RawAddressOffset;
 use super::lower_raw_address_place::{
     raw_address_alias_target, raw_address_place_from_actual_argument, reference_target_type,
@@ -20,15 +16,15 @@ use super::lower_raw_address_place::{
 pub(super) use super::lower_raw_address_return::push_transparent_raw_address_return_projection;
 use super::lower_raw_address_source::{push_raw_address_op, RawAddressSource};
 use super::model::{
-    Place, PlaceProjection, RawAddressAliasKind, RawAddressViewKind, ResourceOffset, ResourceOp,
-    StorageOrigin,
+    Place, PlaceProjection, RawAddressAliasKind, RawAddressViewKind, ResourceExprKind, ResourceOffset,
+    ResourceOp, StorageOrigin,
 };
 use super::place_utils::reference_target_place;
 use super::result_variant::ResultVariant;
 use super::scalar_primitive::I32ArithmeticPrimitive;
 
 pub(super) fn push_core_mem_wrapper_semantics(
-    callee: &FuncRef,
+    memory: Option<MemoryHelperPrimitive>,
     hir_args: &[HirExpr],
     arg_places: &[Place],
     output: &Place,
@@ -36,7 +32,7 @@ pub(super) fn push_core_mem_wrapper_semantics(
     env: &LoweringEnvironment,
     span: Span,
 ) -> bool {
-    match func_ref_base_name(callee).and_then(MemoryHelperPrimitive::from_base_name) {
+    match memory {
         Some(MemoryHelperPrimitive::MemPtrWrap) => {
             let Some(raw) = arg_places.first() else {
                 return false;
@@ -50,11 +46,17 @@ pub(super) fn push_core_mem_wrapper_semantics(
             true
         }
         Some(MemoryHelperPrimitive::MemPtrAddr) => {
-            let Some(ptr) = arg_places.first() else {
+            let (Some(arg), Some(ptr)) = (hir_args.first(), arg_places.first()) else {
                 return false;
             };
+            let target_ty = reference_target_type(env.types, ptr.ty).unwrap_or(ptr.ty);
+            if !type_is_raw_pointer(env.types, target_ty)
+                || env.types.resolve_id(output.ty) != env.types.i32()
+            {
+                return false;
+            }
             push_raw_address_op(
-                mem_ptr_raw_field_place(env.types, ptr, output.ty),
+                raw_address_place_from_actual_argument(arg, ptr, env),
                 output.clone(),
                 Some(RawAddressViewKind::InternalHelper),
                 ops,
@@ -66,6 +68,9 @@ pub(super) fn push_core_mem_wrapper_semantics(
             let Some(ptr) = arg_places.first() else {
                 return false;
             };
+            if !type_is_raw_pointer(env.types, ptr.ty) {
+                return false;
+            }
             let mut raw = mem_ptr_raw_field_place(env.types, ptr, env.types.i32());
             let view_kind = Some(RawAddressViewKind::MemPtrOffset);
             raw = raw_address_place_with_offset(
@@ -158,15 +163,13 @@ pub(super) fn push_core_mem_wrapper_semantics(
 }
 
 pub(super) fn push_core_mem_owner_storage_origin(
-    callee: &FuncRef,
+    memory: Option<MemoryHelperPrimitive>,
     output: &Place,
     ops: &mut Vec<ResourceOp>,
     env: &LoweringEnvironment,
     span: Span,
 ) {
-    if func_ref_base_name(callee).and_then(MemoryHelperPrimitive::from_base_name)
-        != Some(MemoryHelperPrimitive::RegionNew)
-    {
+    if memory != Some(MemoryHelperPrimitive::RegionNew) {
         return;
     }
     ops.push(ResourceOp::StorageOrigin {
@@ -177,7 +180,8 @@ pub(super) fn push_core_mem_owner_storage_origin(
 }
 
 pub(super) fn push_named_raw_address_semantics(
-    name: &str,
+    memory: Option<MemoryHelperPrimitive>,
+    arithmetic: Option<I32ArithmeticPrimitive>,
     hir_args: &[HirExpr],
     arg_places: &[Place],
     output: &Place,
@@ -185,7 +189,8 @@ pub(super) fn push_named_raw_address_semantics(
     env: &LoweringEnvironment,
     span: Span,
 ) {
-    let Some(source) = raw_address_source_from_actual_named_expr(name, hir_args, arg_places, env)
+    let Some(source) =
+        raw_address_source_from_actual_named_expr(memory, arithmetic, hir_args, arg_places, env)
     else {
         return;
     };
@@ -199,53 +204,62 @@ pub(super) fn push_named_raw_address_semantics(
     );
 }
 
-pub(super) fn i32_const_from_actual_arg(expr: &HirExpr, env: &LoweringEnvironment) -> Option<i64> {
-    match &expr.kind {
-        HirExprKind::LiteralI32(value) => Some(i64::from(*value)),
+pub(super) fn i32_const_from_actual_arg(expr: &HirExpr, env: &LoweringEnvironment) -> Option<i32> {
+    i32_const_from_expr(expr, env, &|_| None)
+}
+
+/// 各演算で下位 32 ビットを取り、評価後の値をアドレスの変位に用いる。
+/// 戻り式の仮引数だけを呼び出し側の定数に置き換える。
+pub(super) fn i32_const_from_expr(
+    expr: &HirExpr,
+    env: &LoweringEnvironment,
+    parameter: &impl Fn(&str) -> Option<i32>,
+) -> Option<i32> {
+    let (op, args) = match &expr.kind {
+        HirExprKind::LiteralI32(value) => return Some(*value),
+        HirExprKind::Var(name) => return parameter(name),
         HirExprKind::Call { callee, args } => {
-            i32_const_from_actual_named_expr(func_ref_base_name(callee)?, args, env)
-                .or_else(|| layout_intrinsic_i64_value_from_callee(callee, env))
+            let Some(op) = env.scalars.arithmetic(callee, args, expr.ty, env.types) else {
+                return match layout_expr_from_callee(callee, env)? {
+                    ResourceExprKind::LiteralI32(value) => Some(value),
+                    _ => None,
+                };
+            };
+            (op, args)
         }
         HirExprKind::Intrinsic {
             name,
             type_args,
             args,
-        } => layout_intrinsic_i64_value(name, type_args, env)
-            .or_else(|| i32_const_from_actual_named_expr(helper_base_name(name), args, env)),
-        _ => None,
+        } => {
+            if let Some(value) = layout_intrinsic_i32_value(name, type_args, env) {
+                return Some(value);
+            }
+            (I32ArithmeticPrimitive::from_codegen_intrinsic_name(name)?, args)
+        }
+        _ => return None,
+    };
+    let [left, right] = args.as_slice() else { return None };
+    let value = |arg| i32_const_from_expr(arg, env, parameter);
+    match (op, value(left)) {
+        (I32ArithmeticPrimitive::Mul, Some(0)) => Some(0),
+        (I32ArithmeticPrimitive::Mul, None) => (value(right) == Some(0)).then_some(0),
+        (_, left) => Some(op.wrapping_i32(left?, value(right)?)),
     }
 }
 
 fn raw_address_source_from_actual_named_expr(
-    name: &str,
+    memory: Option<MemoryHelperPrimitive>,
+    arithmetic: Option<I32ArithmeticPrimitive>,
     args: &[HirExpr],
     arg_places: &[Place],
     env: &LoweringEnvironment,
 ) -> Option<RawAddressSource> {
-    match MemoryHelperPrimitive::from_symbol(name) {
-        Some(MemoryHelperPrimitive::MemPtrAddr) if args.len() == 1 && arg_places.len() == 1 => {
-            return raw_address_source_from_actual_arg(0, args, arg_places, env)
-                .map(RawAddressSource::into_internal_view);
-        }
-        Some(MemoryHelperPrimitive::MemPtrWrap) if args.len() == 1 && arg_places.len() == 1 => {
-            return raw_address_source_from_actual_arg(0, args, arg_places, env);
-        }
-        Some(MemoryHelperPrimitive::StrAddr) if args.len() == 1 && arg_places.len() == 1 => {
-            return raw_address_source_from_actual_arg(0, args, arg_places, env)
-                .map(RawAddressSource::into_internal_view);
-        }
-        Some(MemoryHelperPrimitive::MemPtrAdd) if args.len() >= 2 && arg_places.len() >= 2 => {
-            return raw_address_source_from_actual_arg(0, args, arg_places, env).map(|source| {
-                source
-                    .with_added_offset(raw_address_offset_from_actual_arg(1, args, arg_places, env))
-            });
-        }
-        Some(MemoryHelperPrimitive::RegionNew) if args.len() >= 2 && !arg_places.is_empty() => {
-            return raw_address_source_from_actual_arg(0, args, arg_places, env);
-        }
-        _ => {}
+    if memory == Some(MemoryHelperPrimitive::StrAddr) && args.len() == 1 && arg_places.len() == 1 {
+        return raw_address_source_from_actual_arg(0, args, arg_places, env)
+            .map(RawAddressSource::into_internal_view);
     }
-    match I32ArithmeticPrimitive::from_symbol(name) {
+    match arithmetic {
         Some(I32ArithmeticPrimitive::Add) if args.len() == 2 && arg_places.len() == 2 => {
             if i32_const_from_actual_arg(&args[0], env).is_some()
                 && i32_const_from_actual_arg(&args[1], env).is_none()
@@ -284,7 +298,7 @@ pub(super) fn raw_address_offset_from_actual_arg(
         .get(index)
         .and_then(|arg| i32_const_from_actual_arg(arg, env))
     {
-        return RawAddressOffset::Known(value);
+        return RawAddressOffset::Known(i64::from(value));
     }
     arg_places
         .get(index)
@@ -361,32 +375,4 @@ fn region_token_raw_source_from_actual_arg(
         non_owning_view: false,
         internal_view: false,
     })
-}
-
-fn i32_const_from_actual_named_expr(
-    name: &str,
-    args: &[HirExpr],
-    env: &LoweringEnvironment,
-) -> Option<i64> {
-    if args.len() != 2 {
-        return None;
-    }
-    let op = I32ArithmeticPrimitive::from_symbol(name)?;
-    match op {
-        I32ArithmeticPrimitive::Mul => {
-            let left = i32_const_from_actual_arg(&args[0], env);
-            if matches!(left, Some(0)) {
-                return Some(0);
-            }
-            let right = i32_const_from_actual_arg(&args[1], env);
-            if matches!(right, Some(0)) {
-                return Some(0);
-            }
-            left?.checked_mul(right?)
-        }
-        I32ArithmeticPrimitive::Add | I32ArithmeticPrimitive::Sub => op.checked_i64(
-            i32_const_from_actual_arg(&args[0], env)?,
-            i32_const_from_actual_arg(&args[1], env)?,
-        ),
-    }
 }

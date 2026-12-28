@@ -1,0 +1,284 @@
+#indent 4
+
+//: # 仮想ファイルシステムの相対パス
+//: ルートを `.`、成分の区切りを `/` とする。名前は UTF-8 のバイト列で識別する。
+//: ファイルの存在やディレクトリの種別は、正規化の後で各ファイルシステムが検査する。
+//: この字句処理は OS のシンボリックリンクを解決しない。
+//:
+//: 正規化した相対パスから直上の親と末尾の名前を判定する。共通の接頭辞だけでは親子関係を認めない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let key unwrap_ok path::normalize "src//lib/../main.nepl"
+//:     assert path::parent_is key "src"
+//:     assert not path::parent_is key "sr"
+//:     assert_eq "main.nepl" unwrap_ok path::name key
+//:     assert is_err path::name "."
+//:     0
+//: ```
+
+pub #import "core/fs/path" as { PathError }
+#import "core/fs/path" as check
+#import "./path/ranges" as ranges
+#import "alloc/string/builder" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/ord" as order
+
+//: ビルダーの構築または文字列の確定に失敗した場合、元のエラー種別を保持する。
+//: 成否にかかわらずビルダーの領域を解放する。
+//:
+//: 正規化が必要な場合にも文字列の末尾に区切りを残さない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let result unwrap_ok path::normalize "a/./b/../日本語//"
+//:     assert_eq "a/日本語" result
+//:     assert path::is_normalized result
+//:     0
+//: ```
+fn complete %fn Result StringBuilder StdErrorKind Result str PathError \result:
+    match result:
+        Result::Err kind: Result::Err PathError::Storage kind
+        Result::Ok builder:
+            match try_build builder:
+                Result::Err kind: Result::Err PathError::Storage kind
+                Result::Ok value: Result::Ok value
+
+//: ファイルシステムに問い合わせずに正規形かを検査する。
+//: `.` は正規形である。空文字列はルートを指すが正規形と異なる。
+//:
+//: ルートの正規形はドット 1 文字である。空文字列は正規化でルートになる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert path::is_normalized "."
+//:     assert not path::is_normalized ""
+//:     assert not path::is_normalized "a/../b"
+//:     assert_eq "." unwrap_ok path::normalize ""
+//:     0
+//: ```
+pub fn is_normalized %fn str bool \path:
+    match check::inspect path:
+        Result::Err _: false
+        Result::Ok shape: shape.canonical
+
+//: 空成分と `.` を除き、`..` ごとに直前の成分を一つ除く。残りが空なら `.` を返す。
+//: 先頭の `/`、NUL、逆斜線、コロン、ルートを越える移動には `InvalidPath` を返す。
+//: 入力のバイト数に比例する時間で処理する。正規形なら領域を確保せず元の文字列を返す。
+//: 書き換えが必要な場合だけ、一時領域に各成分の開始位置と終了位置を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq "." unwrap_ok path::normalize ""
+//:     assert_eq "." unwrap_ok path::normalize "a/.."
+//:     assert_eq "資料/絵🙂" unwrap_ok path::normalize "./資料//下書き/../絵🙂/"
+//:     assert path::is_normalized "資料/絵🙂"
+//:     assert is_err path::normalize "資料/../../絵"
+//:     assert is_err path::normalize "C:/file"
+//:     assert is_err path::normalize "a\x00b"
+//:     0
+//: ```
+pub fn normalize %impure fn str Result str PathError \path:
+    match check::inspect path:
+        Result::Err reason: Result::Err reason
+        Result::Ok shape:
+            if shape.canonical:
+                then: Result::Ok path
+                else if eq shape.depth 0:
+                    then: Result::Ok "."
+                    else: complete ranges::rebuild path shape.peak
+
+//: OS の呼び出しなどに使う独立したバッファを作る。成功時は呼び出し側が所有し、
+//: 使用後に `string_builder_free` で解放する。正規形では成分の配列を確保しない。
+//:
+//: 正規化した文字列を確定する前に、別の成分を追加する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/string/builder" as *
+//: fn main %impure fn void i32 \void:
+//:     let prefix unwrap_ok path::prepare "src/./tmp/.."
+//:     let file unwrap_ok try_append prefix "/main.nepl"
+//:     assert_eq "src/main.nepl" unwrap_ok try_build file
+//:     0
+//: ```
+pub fn prepare %impure fn str Result StringBuilder PathError \path:
+    match check::inspect path:
+        Result::Err reason: Result::Err reason
+        Result::Ok shape:
+            let result if shape.canonical:
+                then: try_append string_builder_empty path
+                else if eq shape.depth 0:
+                    then: try_append string_builder_empty "."
+                    else: ranges::rebuild path shape.peak
+            match result:
+                Result::Err kind: Result::Err PathError::Storage kind
+                Result::Ok builder: Result::Ok builder
+
+//: ASCII の `/` は UTF-8 の多バイト文字に現れない。末尾から最初の区切りを探し、
+//: 直後の成分の開始位置を返す。区切りがなければ 0 を返す。
+//:
+//: 複数バイトの成分が続いても、最後の区切り以降だけを取り出す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq "図" unwrap_ok path::name "資料/章/図"
+//:     assert_eq "図" unwrap_ok path::name "図"
+//:     0
+//: ```
+fn last_start %fn str i32 \path:
+    let mut start text::len path
+    while and gt start 0 ne text::byte_at_or path sub start 1 -1 '/':
+        do: set start sub start 1
+    start
+
+//: 正規形の子パスの直上が指定の親であるかを調べる。ルート自体に親はない。
+//: 親の末尾までを区切りの位置と照合し、`a` と `ab` を区別する。追加の確保は行わない。
+//:
+//: 直上の親だけを認める。ルートには親が存在しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert path::parent_is "a" "."
+//:     assert path::parent_is "a/b/c" "a/b"
+//:     assert not path::parent_is "a/b/c" "a"
+//:     assert not path::parent_is "ab/c" "a"
+//:     assert not path::parent_is "." "."
+//:     0
+//: ```
+pub fn parent_is %fn str fn str bool \child\parent:
+    match check::inspect child:
+        Result::Err _: false
+        Result::Ok shape:
+            if or not shape.canonical eq shape.depth 0:
+                then: false
+                else:
+                    let start last_start child
+                    if eq start 0:
+                        then: text::eq parent "."
+                        else: text::range_eq child 0 sub start 1 parent
+
+//: 正規形のパスから末尾の名前を取り出す。ルートと正規形以外の入力には `InvalidPath` を返す。
+//: 成分が一つなら元の文字列を返す。区切りがある場合は末尾の一成分だけを複製する。
+//:
+//: 末尾の名前を得るには、余分な区切りとドットを先に除去する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert is_err path::name "./src/main.nepl/"
+//:     let key unwrap_ok path::normalize "./src/main.nepl/"
+//:     assert_eq "main.nepl" unwrap_ok path::name key
+//:     assert is_err path::name "."
+//:     0
+//: ```
+pub fn name %fn str Result str PathError \path:
+    match check::inspect path:
+        Result::Err reason: Result::Err reason
+        Result::Ok shape:
+            if or not shape.canonical eq shape.depth 0:
+                then: Result::Err PathError::InvalidPath
+                else:
+                    let start last_start path
+                    if eq start 0:
+                        then: Result::Ok path
+                        else: complete try_append_slice string_builder_empty path start text::len path
+
+//: UTF-8 のバイト列を辞書順に比較する。共通部分が一致した場合は短い方を先に置く。
+//: 大文字と小文字を区別し、Unicode 正規化は行わない。比較したバイト数に比例する時間を要する。
+//:
+//: 大小文字と UTF-8 のバイト列を区別する。同じ名前は自身より小さくない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path" as path
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert path::less "A" "a"
+//:     assert path::less "あ" "あい"
+//:     assert path::less "z" "あ"
+//:     assert not path::less "あ" "あ"
+//:     assert not path::less "あい" "あ"
+//:     0
+//: ```
+pub fn less %fn str fn str bool \left\right:
+    order::lt left right

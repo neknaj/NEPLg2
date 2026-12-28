@@ -1,7 +1,7 @@
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_i32::condition_implication;
 use super::initialized_alias_i32_condition_context::{
-    i32_condition_contradictors, I32ConditionQueryContext,
+    condition_index, i32_condition_contradictors, I32ConditionQueryContext,
 };
 use super::model::{I32ValueCondition, Place};
 
@@ -66,25 +66,35 @@ impl RawCellAddressAliases {
         derive_false: bool,
         context: &mut I32ConditionQueryContext,
     ) -> Option<bool> {
-        if let Some(result) = context.memo_result(place, condition, depth, derive_false) {
-            return result;
-        }
-        if !context.push_active(place, condition, derive_false) {
-            return None;
-        }
-        let result = self.i32_condition_truth_inner_unvisited(
+        context.resolve_condition(
             place,
             condition,
             depth,
             derive_false,
-            context,
-        );
-        context.pop_active();
-        context.memoize(place, condition, depth, derive_false, result);
-        result
+            |context| self.direct_i32_condition_truth(place, condition, context),
+            |context| self.derive_i32_condition_truth(place, condition, depth, derive_false, context),
+        )
     }
 
-    fn i32_condition_truth_inner_unvisited(
+    fn direct_i32_condition_truth(
+        &self,
+        place: &Place,
+        condition: I32ValueCondition,
+        context: &mut I32ConditionQueryContext,
+    ) -> Option<bool> {
+        if let Some(value) = self.direct_i32_value_with_context(place, context) {
+            return Some(condition.holds(value));
+        }
+        if let Some(truth) = self
+            .known_i32_conditions_with_context(place, context)
+            .truth(condition)
+        {
+            return Some(truth);
+        }
+        self.i32_value_with_context(place, context).map(|value| condition.holds(value))
+    }
+
+    fn derive_i32_condition_truth(
         &self,
         place: &Place,
         condition: I32ValueCondition,
@@ -92,19 +102,6 @@ impl RawCellAddressAliases {
         derive_false: bool,
         context: &mut I32ConditionQueryContext,
     ) -> Option<bool> {
-        if let Some(value) = self.direct_i32_value_with_context(place, context) {
-            return Some(condition.holds(value));
-        }
-        let aliases = self.scalar_aliases_for_value_with_context(place, context);
-        if let Some(truth) = self
-            .i32_facts
-            .condition_truth_for_aliases(&aliases, condition)
-        {
-            return Some(truth);
-        }
-        if let Some(value) = self.i32_value_with_context(place, context) {
-            return Some(condition.holds(value));
-        }
         if depth >= I32_CONDITION_DERIVATION_DEPTH {
             return None;
         }
@@ -118,6 +115,21 @@ impl RawCellAddressAliases {
         {
             return Some(truth);
         }
+        if !derive_false {
+            // 再帰が発生したときに限り、同じ比較表に対する照会で判定を共有する。
+            if depth > 0
+                && context.equality_sources.is_none()
+                && self.i32_relations.relations.len() > 1
+            {
+                context.equality_sources = Some(self.equality_condition_sources(context));
+            }
+            if context
+                .equality_sources
+                .is_some_and(|sources| !sources[condition_index(condition)])
+            {
+                return None;
+            }
+        }
         if let Some(truth) =
             self.i32_relation_condition_truth(place, condition, depth + 1, derive_false, context)
         {
@@ -127,6 +139,48 @@ impl RawCellAddressAliases {
             return None;
         }
         self.i32_implied_condition_truth(place, condition, depth + 1, context)
+    }
+
+    /// 等号が条件を伝えるには、比較表のいずれかの端点でその条件が成立する必要がある。
+    /// 直接判定以外に倍率・変位・大小比較からの導出があり得るときは通常の探索を使う。
+    /// 残る再帰は同じ条件の等号の照会だけである。深さ上限では直接判定しか使えず、
+    /// どの端点でも真を導けない条件は、一段浅い照会でも真にならない。
+    fn equality_condition_sources(
+        &self,
+        context: &mut I32ConditionQueryContext,
+    ) -> [bool; I32_CONDITIONS.len()] {
+        use alloc::collections::BTreeSet;
+        use super::model::ResourceI32RelationOp::{Eq, Ne};
+
+        let relations = &self.i32_relations.relations;
+        let fallback = [true; I32_CONDITIONS.len()];
+        if relations.iter().any(|fact| !matches!(fact.op, Eq | Ne)) {
+            return fallback;
+        }
+        let mut seen = BTreeSet::new();
+        let mut sources = [false; I32_CONDITIONS.len()];
+        for fact in relations.iter().filter(|fact| fact.op == Eq) {
+            for place in fact.operands.iter().flatten() {
+                if !seen.insert(place) {
+                    continue;
+                }
+                if self.i32_scaled_source_with_context(place, context).is_some()
+                    || !self.i32_offset_sources_with_context(place, context).is_empty()
+                {
+                    return fallback;
+                }
+                for condition in I32_CONDITIONS {
+                    let source = &mut sources[condition_index(condition)];
+                    if !*source {
+                        *source = self.direct_i32_condition_truth(place, condition, context) == Some(true);
+                    }
+                }
+                if sources == fallback {
+                    return fallback;
+                }
+            }
+        }
+        sources
     }
 
     fn i32_scaled_condition_truth(
@@ -181,7 +235,7 @@ impl RawCellAddressAliases {
         context: &mut I32ConditionQueryContext,
     ) -> Option<bool> {
         for (source, offset) in self.i32_offset_sources_with_context(place, context) {
-            for source_condition in I32_OFFSET_SOURCE_CONDITIONS {
+            for source_condition in I32_CONDITIONS {
                 if !offset_condition_implication(source_condition, offset, condition) {
                     continue;
                 }
@@ -216,7 +270,7 @@ impl RawCellAddressAliases {
     }
 }
 
-const I32_OFFSET_SOURCE_CONDITIONS: [I32ValueCondition; 6] = [
+const I32_CONDITIONS: [I32ValueCondition; 6] = [
     I32ValueCondition::EqZero,
     I32ValueCondition::NeZero,
     I32ValueCondition::Positive,
@@ -246,5 +300,149 @@ fn offset_condition_implication(
             condition_implication(I32ValueCondition::NonPositive, target_condition) == Some(true)
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::String;
+
+    use super::super::initialized_alias::RawCellAddressAliases;
+    use super::super::model::ResourceI32RelationOp;
+    use super::*;
+    use crate::types::TypeCtx;
+    use I32ValueCondition::{Negative, Positive};
+
+    fn unexpected(_: &mut I32ConditionQueryContext) -> Option<bool> {
+        panic!("既知の判定を再実行した")
+    }
+
+    #[test]
+    fn condition_cache_distinguishes_depth_from_an_active_cycle() {
+        let ty = TypeCtx::new().i32();
+        let input = Place::local(String::from("input"), ty);
+        let mut context = I32ConditionQueryContext::default();
+        let first = context.resolve_condition(&input, Positive, 0, false, |_| None, |_| Some(true));
+        assert_eq!(first, Some(true));
+        let nested = context.resolve_condition(&input, Positive, 1, false, unexpected, |context| {
+            // 計算済みの深さでは循環検出より結果を優先する。
+            assert_eq!(
+                context.resolve_condition(&input, Positive, 0, false, unexpected, unexpected),
+                Some(true)
+            );
+            // 再入を打ち切った時点では深さ 2 の結果は未確定である。
+            assert_eq!(
+                context.resolve_condition(&input, Positive, 2, false, unexpected, unexpected),
+                None
+            );
+            assert_eq!(
+                context.resolve_condition(&input, Positive, 1, true, unexpected, |_| Some(false)),
+                Some(false)
+            );
+            for index in 0..32 {
+                let other = Place::i32_constant(index, ty);
+                assert_eq!(
+                    context.resolve_condition(&other, Positive, 0, false, |_| Some(index > 0), unexpected),
+                    Some(index > 0)
+                );
+            }
+            None
+        });
+        assert_eq!(nested, None);
+        assert_eq!(
+            context.resolve_condition(&input, Positive, 1, false, unexpected, unexpected),
+            None
+        );
+        assert_eq!(
+            context.resolve_condition(&input, Positive, 2, false, unexpected, |_| Some(true)),
+            Some(true)
+        );
+        assert_eq!(
+            context.resolve_condition(&input, Negative, 1, false, |_| Some(false), unexpected),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn equality_needs_a_source_and_preserves_the_derivation_limit() {
+        let ty = TypeCtx::new().i32();
+        let length = Place::local(String::from("len"), ty);
+        let capacity = Place::local(String::from("cap"), ty);
+        let next = Place::local(String::from("next"), ty);
+        let mut aliases = RawCellAddressAliases::default();
+        aliases.add_i32_offset(&length, &next, 1);
+        aliases.add_i32_condition(&next, Positive);
+        aliases.add_i32_relation(&length, ResourceI32RelationOp::Eq, &capacity);
+
+        // 長さに 1 を加えた値が正でも、元の長さは 0 であり得る。
+        let mut context = I32ConditionQueryContext::default();
+        for place in [&length, &capacity] {
+            assert_eq!(aliases.i32_condition_truth_inner(place, Positive, 0, false, &mut context), None);
+        }
+
+        aliases.add_i32_condition(&capacity, Positive);
+        let mut context = I32ConditionQueryContext::default();
+        let limit = I32_CONDITION_DERIVATION_DEPTH;
+        assert_eq!(aliases.i32_condition_truth_inner(&length, Positive, limit, false, &mut context), None);
+        assert_eq!(aliases.i32_condition_truth_inner(&length, Positive, limit - 1, false, &mut context), Some(true));
+        assert_eq!(aliases.i32_condition_truth_inner(&length, Positive, limit, false, &mut context), None);
+        assert_eq!(aliases.i32_condition_truth_inner(&length, Negative, 0, false, &mut context), None);
+        assert_eq!(aliases.i32_condition_truth_inner(&length, Negative, 0, true, &mut context), Some(false));
+    }
+
+    #[test]
+    fn equality_shortcut_preserves_each_source_of_evidence() {
+        let ty = TypeCtx::new().i32();
+        let left = Place::local(String::from("left"), ty);
+        let middle = Place::local(String::from("middle"), ty);
+        let right = Place::local(String::from("right"), ty);
+        let extra = Place::local(String::from("extra"), ty);
+        let mut base = RawCellAddressAliases::default();
+        base.add_i32_relation(&left, ResourceI32RelationOp::Eq, &middle);
+        base.add_i32_relation(&middle, ResourceI32RelationOp::Eq, &right);
+        let mut context = I32ConditionQueryContext::default();
+        assert_eq!(base.i32_condition_truth_inner(&left, Positive, 0, false, &mut context), None);
+        assert_eq!(context.equality_sources, Some([false; I32_CONDITIONS.len()]));
+
+        let mut alias = base.clone();
+        alias.copy_explicit_raw_address_alias(&right, &extra);
+        alias.i32_facts.add_condition(&extra, Positive);
+        let mut offset = RawCellAddressAliases::default();
+        offset.add_i32_offset(&extra, &right, 1);
+        offset.add_i32_condition(&extra, I32ValueCondition::EqZero);
+        offset.add_i32_relation(&left, ResourceI32RelationOp::Eq, &middle);
+        offset.add_i32_relation(&middle, ResourceI32RelationOp::Eq, &right);
+        let mut scale = RawCellAddressAliases::default();
+        scale.add_i32_scale(&extra, &right, 1);
+        scale.add_i32_condition(&extra, Positive);
+        scale.add_i32_relation(&left, ResourceI32RelationOp::Eq, &middle);
+        scale.add_i32_relation(&middle, ResourceI32RelationOp::Eq, &right);
+        let mut greater = base.clone();
+        greater.add_i32_relation(&right, ResourceI32RelationOp::Gt, &extra);
+        greater.add_i32_condition(&extra, I32ValueCondition::NonNegative);
+        for (aliases, expected) in [
+            (&base, None),
+            (&alias, Some(true)),
+            (&offset, Some(true)),
+            (&scale, Some(true)),
+            (&greater, Some(true)),
+        ] {
+            let mut optimized = I32ConditionQueryContext::default();
+            let mut full = I32ConditionQueryContext::default();
+            full.equality_sources = Some([true; I32_CONDITIONS.len()]);
+            for candidate in [&mut optimized, &mut full] {
+                assert_eq!(aliases.i32_condition_truth_inner(&left, Positive, 0, false, candidate), expected);
+            }
+            for place in [&left, &middle, &right] {
+                for condition in I32_CONDITIONS {
+                    for derive_false in [false, true] {
+                        let query = |context: &mut I32ConditionQueryContext| {
+                            aliases.i32_condition_truth_inner(place, condition, 0, derive_false, context)
+                        };
+                        assert_eq!(query(&mut optimized), query(&mut full));
+                    }
+                }
+            }
+        }
     }
 }

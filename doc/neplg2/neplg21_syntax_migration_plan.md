@@ -15,9 +15,9 @@ NEPLg2.1 では、型注釈、型式、関数リテラルを NEPL の前置記�
 - 型注釈は `<T>` ではなく `%T` と書く。
 - 型適用は `Vec<i32>` ではなく `Vec i32` と書く。
 - 関数型は `fn A B` の前置形で書き、複数引数は `fn A fn B C` と表示する。
-- unit 型・unit 値は `()` ではなく `unit` と書く。
+- unit 型と unit 値は `unit` と書く。
 - 0 引数関数 marker は `unit` ではなく `void` と書く。
-- 関数リテラルの引数は `(a,b):` ではなく `\a\b:` と書く。
+- 関数リテラルの引数は `\a\b:` と書く。
 - 関数呼び出し側の明示 generic postfix `f<T>` は撤廃し、周辺の型注釈・引数・戻り値期待型から解決する。
 
 これは表層構文の移行であり、Resource IR、ownership、borrow、drop、monomorphize、codegen の意味論を変えるものではない。frontend は NEPLg2.1 構文を既存の typed HIR へ正規化し、後続 phase へ構文差分を漏らさない。
@@ -34,7 +34,7 @@ let values %Vec . unwrap_ok filled 3 7
 
 型注釈 `%T expr` は `expr` に期待する型 `T` を伝える。構文解析器は `PrefixItem::TypeAnnotation` を作り、型検査器は `TypeExpectation::explicit_ascription` を通じて引数と結果の型を照合する。型注釈自体は実行時に命令を生成しない。
 
-パイプの左辺は右辺の呼び出しの第一引数になる。次の式では最後の `unwrap_ok` が `Result (Stack i32) .` を受け取る。これで `Stack` の `push` が選ばれ、その第一引数から先頭の `new` まで型が伝わる。`Vec` の同名の関数を同時に読み込んでも、各段に型を書く必要はない。
+パイプの左辺は右辺の呼び出しの第一引数になる。次の式では最後の `unwrap_ok` が `Result Stack i32 .` を受け取る。これで `Stack` の `push` が選ばれ、その第一引数から先頭の `new` まで型が伝わる。`Vec` の同名の関数を同時に読み込んでも、各段に型を書く必要はない。
 
 ```neplg2
 let st %Stack i32:
@@ -50,7 +50,7 @@ let st %Stack i32:
 
 `%Vec .` はコレクションを `Vec` に絞り、要素型を推論に委ねる。上の `filled 3 7` では第2引数の `7` から要素型が `i32` に決まる。`filled 3 3.5` なら `f32`、`filled 3 "abc"` なら `str` に決まる。`let xs %Vec . unwrap_ok new` は要素の型を決める情報を含まない。この場合は `let xs %Vec i32 unwrap_ok new` と書く。後の行に現れる `push` を使って先の `new` の型を決めることはできない。
 
-`.` は出現ごとに新しい型変数を表す。二つの型引数を取る `Duo` で `%Duo . .` は `Duo 4 true` を受け入れる。`%Duo .T .T` は同じ型を要求するため、この値を受け入れない。`.` の直後に空白があればラベル名は続かない。`%Vec (.)` の括弧は型式のグループ化を表し、`%Vec .` と同じ意味になる。小数点や `v.len` のフィールド選択はそれぞれの構文に従う。
+`.` は出現ごとに新しい型変数を表す。二つの型引数を取る `Duo` で `%Duo . .` は `Duo 4 true` を受け入れる。`%Duo .T .T` は同じ型を要求するため、この値を受け入れない。`.` の直後に空白があればラベル名は続かない。`%Vec .` は要素型の推論を要求する。小数点や `v.len` のフィールド選択はそれぞれの構文に従う。
 
 関数の型パラメータ `<.T>` は呼び出す側が決める。例えば `fn id <.T> %fn .T .T \x: x` は引数を返せるが、同じシグネチャで常に `42` を返す定義は `id true` の結果型を満たせない。宣言のないラベルを局所注釈で使うと、その位置で推論した型を同じブロックと内側のブロックで共有する。内側で初めて使ったラベルは外側や隣の `match` の腕には伝わらない。別の関数の `.T` や型名 `T` とも区別する。
 
@@ -77,27 +77,31 @@ fn i32 fn i32 i32
 impure fn void i32
 ```
 
-`fn i32 fn i32 i32` は表記としてはカリー化されているが、NEPLg2.1 では部分適用を導入しない。frontend は既存の複数引数関数型へ正規化し、`add 1` のような unsaturated call を有効な関数値として扱わない。
+### 関数を返す定義
 
-```text
-surface:
-    %fn i32 fn i32 i32
+関数の定義では、仮引数の個数によって引数型と結果型の境界が決まる。次の `first` は二つの整数を受け取る。`select` は一つの整数を受け取り、整数から整数への関数を返す。両者の型注釈は一致する。
 
-frontend normalized:
-    Function(params = [i32, i32], result = i32, effect = Pure)
+```neplg2
+fn id %fn i32 i32 \x: x
+fn first %fn i32 fn i32 i32 \x\_: x
+fn select %fn i32 fn i32 i32 \_: @id
 ```
 
-関数を返す関数型は、戻り値側の関数型を括弧で明示する。括弧で grouping された戻り値関数型は複数引数関数へ flatten しない。
+`select 0 7` では `select 0` の結果を `7` に適用する。`first 0 7` では二つの引数をまとめて `first` に渡す。`first 0` による部分適用は許可しない。関数値を引数として渡す場合には `@id` のように記述する。[関数値の回帰検査](../../nepl-core/tests/overload/function_values.rs)は、返却と直接の適用、パイプ、引数の個数と診断位置を検査する。
 
-```text
-surface:
-    %fn bool (fn i32 fn i32 i32)
+### 丸括弧の診断
 
-frontend normalized:
-    Function(params = [bool], result = Function(params = [i32, i32], result = i32, effect = Pure), effect = Pure)
+NEPL の式、型、宣言、コンパイル指令に丸括弧は使用できない。[構文解析器](../../nepl-core/src/parser.rs)は最初の該当文字を `parser.parentheses_not_allowed` で示し、構文木の生成を中止する。文字列、文字リテラル、コメントと埋め込み先の言語に含まれる丸括弧はこの規則の対象外である。
+
+前置式は引数の個数と型によって区切る。中間値には `let` で名前を付けられる。`#intrinsic` の単純な引数は空白で区切り、呼び出しを含む引数は字下げして一行に一式を記す。
+
+```neplg2
+#intrinsic "store" <i32>:
+    ptr
+    add x 1
 ```
 
-副作用を持つ関数型は NEPLg2.1 では `impure fn A B` を正とする。過去の draft や `doc/examples/` に残る `%fn*` は NEPLg2.1 の正規表記ではなく、移行対象である。
+外部への作用を伴う関数型は `impure fn A B` と書く。過去の draft や `doc/examples/` に残る `%fn*` は NEPLg2.1 の正規表記ではなく、移行対象である。
 
 `unit` は NEPLg2.1 の unit 型・unit 値を表す keyword である。0 引数関数 marker は `void` を使う。`fn void T` は「0 引数で `T` を返す関数」として正規化し、`\void` は 0 引数の関数リテラルを表す。`fn unit T` は `unit` 型の引数を 1 個取る関数型である。この詳細は [zero_arg_void_marker_spec.md](./zero_arg_void_marker_spec.md) を正とする。
 

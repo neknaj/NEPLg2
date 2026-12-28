@@ -100,7 +100,7 @@ fn combine %fn i32 fn i32 i32 \a\b:
 fn apply %fn fn i32 fn i32 i32 i32 \f:
     f 90 48
 fn main %fn i32 fn i32 i32 \a\b:
-    combine (combine a b) (apply @combine)
+    combine combine a b apply @combine
 "#;
     let bytes = compile_src(source);
     assert_eq!(calls(&bytes), (1, 1));
@@ -120,7 +120,7 @@ fn combine %fn i32 fn i32 i32 \a\b:
         local.get $b
         i32.sub
 fn main %impure fn void i32 \void:
-    combine (visit 67) (visit 25)
+    combine visit 67 visit 25
 "#,
     );
     assert_eq!(calls(&bytes), (2, 0));

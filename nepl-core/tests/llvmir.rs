@@ -70,7 +70,7 @@ fn llvmir_function_body_is_recognized() {
 #indent 4
 #target llvm
 
-fn f <()->i32> ():
+fn f %fn void i32 \void:
     #llvmir:
         define i32 @f() {
         entry:

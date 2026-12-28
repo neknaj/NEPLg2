@@ -5,9 +5,9 @@ use nepl_core::{compile_module_with_source_map, CompileOptions, CompileTarget};
 use std::fs;
 use std::path::PathBuf;
 
-// plan.md より:
-// 型注釈 `<T>` は何もしない関数 `(.T)->.T` と見做され、型推論で関数と纏めて処理される。
-// つまり、型注釈は続く「式」に対して、関数呼び出しと同じように振舞う。
+// 型注釈は plan.md に従い、直後の式全体に適用する。
+// NEPLg2.1 の `%T e` は、式 `e` に期待型 `T` を与える。
+// 式の値を維持し、入れ子の式にも同じ規則を適用する。
 
 #[test]
 fn test_neplg21_percent_type_annot_basic() {
@@ -355,11 +355,11 @@ fn test_type_annot_basic() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 基本的なリテラルへの型注釈
     // 式 `123` は i32
-    // `<i32>` を前置しても値は変わらず、型がチェックされる
-    let a <i32> 123
+    // `%i32` は値を保持し、リテラルの型を指定する。
+    let a %i32 123
 
     // 式の結果をそのまま返す
     a
@@ -375,14 +375,14 @@ fn test_type_annot_nested_expr() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 計算式全体への型注釈
     // add 10 20 は i32 を返す
-    let a <i32> add 10 20
+    let a %i32 add 10 20
 
     // 部分式への型注釈も可能
-    // `<i32> 10` も `<i32> 20` もただの i32 として振る舞う
-    let b add <i32> 10 <i32> 20
+    // `%i32 10` と `%i32 20` はそれぞれ加算の引数となる。
+    let b add %i32 10 %i32 20
 
     add a b
 "#;
@@ -398,14 +398,14 @@ fn test_type_annot_on_let() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
-    // plan.md 94行目の例: let mut neg <bool> lt n 0
-    // let 宣言の右辺式全体に対する型注釈
+fn main %impure fn void i32 \void:
+    // `let neg %bool lt n 0` の右辺全体に型注釈を適用する。
+    // `lt` の引数は注釈の対象となる式に含まれる。
 
     let n 10
 
-    // `<bool>` は `lt n 0` という式にかかる
-    let neg <bool> lt n 0
+    // `%bool` は比較式 `lt n 0` の結果型を指定する。
+    let neg %bool lt n 0
 
     if:
         neg
@@ -424,11 +424,11 @@ fn test_type_annot_block() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // ブロック式全体への型注釈
     // ブロックの評価結果（最後の式の値）に対して型注釈がかかる
 
-    let v <i32> block:
+    let v %i32 block:
         let x 1
         let y 2
         add x y
@@ -447,11 +447,11 @@ fn test_type_annot_nested_annot() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 型注釈は重ねても良い
-    // <i32> (<i32> 100) -> 100
+    // `%i32 %i32 100` の値は 100 である。
 
-    let v <i32> <i32> 100
+    let v %i32 %i32 100
     v
 "#;
     let v = run_main_i32(src);
@@ -465,14 +465,14 @@ fn test_type_annot_function_call() {
 #indent 4
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 関数適用の結果に対する型注釈
-    // id 123 は i32 を返すので <i32> で注釈可能
+    // `%i32 id 123` は `id` の結果に型を指定する。
 
-    let v <i32> id 123
+    let v %i32 id 123
     v
 "#;
     let v = run_main_i32(src);
@@ -486,11 +486,11 @@ fn test_type_annot_complex_expr() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 複雑な式の中での型注釈
-    // add (mul <i32> 2 3) (<i32> 4)
+    // `%i32 add mul %i32 2 3 %i32 4` は乗算の第 1 引数と加算の第 2 引数にも型を指定する。
 
-    let v <i32> add mul <i32> 2 3 <i32> 4
+    let v %i32 add mul %i32 2 3 %i32 4
     v
 "#;
     // (2*3) + 4 = 10
@@ -505,13 +505,13 @@ fn test_type_annot_if_expr() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // if式全体、あるいは各ブランチへの型注釈
 
-    let v <i32> if:
-        <bool> true
-        then <i32> 10
-        else <i32> 20
+    let v %i32 if:
+        %bool true
+        then %i32 10
+        else %i32 20
     v
 "#;
     let v = run_main_i32(src);
@@ -525,15 +525,15 @@ fn test_type_annot_while_condition() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     let mut i 0
     let mut sum 0
 
     // while の条件式に型注釈
-    while <bool> lt i 3:
+    while %bool lt i 3:
         do:
             set sum add sum i
-            set i add i <i32> 1
+            set i add i %i32 1
 
     sum
 "#;
@@ -550,11 +550,11 @@ fn test_type_annot_generic_like() {
 #import "core/math" as *
 #import "core/option" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // ジェネリック型に対する型注釈
-    // Option<i32> 型の値を生成し、それに型注釈をつける
+    // `%Option i32` を `some<i32> 42` に適用する。
 
-    let opt <Option<i32>> some<i32> 42
+    let opt %Option i32 some<i32> 42
 
     match opt:
         Option::Some v:
@@ -573,11 +573,11 @@ fn test_type_annot_deeply_nested() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // 深くネストされた関数呼び出しと型注釈
-    // add( add( <i32>1, <i32>2 ), <i32>3 )
+    // `%i32 add %i32 add %i32 1 %i32 2 %i32 3` は各引数と各加算の結果に型を指定する。
 
-    let v <i32> add <i32> add <i32> 1 <i32> 2 <i32> 3
+    let v %i32 add %i32 add %i32 1 %i32 2 %i32 3
     v
 "#;
     // (1+2)+3 = 6
@@ -592,14 +592,14 @@ fn test_type_annot_mixed_with_blocks() {
 #indent 4
 #import "core/math" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     // ブロックとインラインの混在
 
-    let v <i32> add: // 関数の引数で改行しているのは正しい インデントは各引数の先頭が+1で揃う
-        <i32> block: // 型注釈付きの無名ブロックも正しい ブロックなので返り値はx
+    let v %i32 add: // 関数の引数で改行しているのは正しい インデントは各引数の先頭が+1で揃う
+        %i32 block: // 型注釈付きの無名ブロックも正しい ブロックなので返り値はx
             let x 10
             x
-        <i32> 20
+        %i32 20
     v
 "#;
     // 10 + 20 = 30

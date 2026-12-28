@@ -61,11 +61,11 @@ fn main %impure fn void i32 \void:
                                                     let checks4 checks_push checks3 check_eq 3 selfhost_type_id_index f64_id
                                                     let checks5 checks_push checks4 check_eq 4 selfhost_type_id_index never_id
                                                     let checks6 checks_push checks5 check_eq 5 selfhost_type_arena_len &arena5
-                                                    let checks7 check_kind checks6 (selfhost_type_arena_get_kind &arena5 unit_id) SelfhostTypeKind::Unit
-                                                    let checks8 check_kind checks7 (selfhost_type_arena_get_kind &arena5 bool_id) SelfhostTypeKind::Bool
-                                                    let checks9 check_kind checks8 (selfhost_type_arena_get_kind &arena5 f32_id) SelfhostTypeKind::F32
-                                                    let checks10 check_kind checks9 (selfhost_type_arena_get_kind &arena5 f64_id) SelfhostTypeKind::F64
-                                                    let checks11 check_kind checks10 (selfhost_type_arena_get_kind &arena5 never_id) SelfhostTypeKind::Never
+                                                    let checks7 check_kind checks6 selfhost_type_arena_get_kind &arena5 unit_id SelfhostTypeKind::Unit
+                                                    let checks8 check_kind checks7 selfhost_type_arena_get_kind &arena5 bool_id SelfhostTypeKind::Bool
+                                                    let checks9 check_kind checks8 selfhost_type_arena_get_kind &arena5 f32_id SelfhostTypeKind::F32
+                                                    let checks10 check_kind checks9 selfhost_type_arena_get_kind &arena5 f64_id SelfhostTypeKind::F64
+                                                    let checks11 check_kind checks10 selfhost_type_arena_get_kind &arena5 never_id SelfhostTypeKind::Never
                                                     selfhost_type_arena_free arena5
                                                     let shown checks_print_report checks11
                                                     checks_exit_code shown
@@ -156,10 +156,10 @@ fn main %impure fn void i32 \void:
                                                             let arena3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc3
                                                             let checks1 checks_push checks0 check_eq 3 selfhost_type_arena_len &arena3
                                                             let checks2 checks_push checks1 check_eq 2 selfhost_type_arena_function_arg_len &arena3
-                                                            let checks3 check_i32_option checks2 (selfhost_type_arena_function_arg_count &arena3 fn_id) 2
-                                                            let checks4 check_type_id checks3 (selfhost_type_arena_function_arg &arena3 fn_id 0) i32_id
-                                                            let checks5 check_type_id checks4 (selfhost_type_arena_function_arg &arena3 fn_id 1) bool_id
-                                                            let checks6 check_type_id checks5 (selfhost_type_arena_function_result &arena3 fn_id) bool_id
+                                                            let checks3 check_i32_option checks2 selfhost_type_arena_function_arg_count &arena3 fn_id 2
+                                                            let checks4 check_type_id checks3 selfhost_type_arena_function_arg &arena3 fn_id 0 i32_id
+                                                            let checks5 check_type_id checks4 selfhost_type_arena_function_arg &arena3 fn_id 1 bool_id
+                                                            let checks6 check_type_id checks5 selfhost_type_arena_function_result &arena3 fn_id bool_id
                                                             selfhost_type_arena_free arena3
                                                             let shown checks_print_report checks6
                                                             checks_exit_code shown
@@ -505,9 +505,9 @@ fn main %impure fn void i32 \void:
                                                     let box_bool %SelfhostTypeId selfhost_type_arena_alloc_type_id &alloc5
                                                     let arena5 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc5
                                                     let checks1 checks_push checks0 check_type_kind_option &arena5 box_i32_a SelfhostTypeKind::Named
-                                                    let checks2 checks_push checks1 check_named_id_option (selfhost_type_arena_applied_constructor_id &arena5 box_i32_a) box_id
-                                                    let checks3 checks_push checks2 check_i32_option (selfhost_type_arena_applied_arg_count &arena5 box_i32_a) 1
-                                                    let checks4 checks_push checks3 check_type_id_option (selfhost_type_arena_applied_arg &arena5 box_i32_a 0) i32_id
+                                                    let checks2 checks_push checks1 check_named_id_option selfhost_type_arena_applied_constructor_id &arena5 box_i32_a box_id
+                                                    let checks3 checks_push checks2 check_i32_option selfhost_type_arena_applied_arg_count &arena5 box_i32_a 1
+                                                    let checks4 checks_push checks3 check_type_id_option selfhost_type_arena_applied_arg &arena5 box_i32_a 0 i32_id
                                                     let checks5 checks_push checks4 check is_none selfhost_type_arena_named_id &arena5 box_i32_a
                                                     let checks6 checks_push checks5 check is_none selfhost_type_arena_function_arg_count &arena5 box_i32_a
                                                     let checks7 checks_push checks6 check selfhost_type_arena_types_equal &arena5 box_i32_a box_i32_b
@@ -612,7 +612,7 @@ fn main %impure fn void i32 \void:
                                     let e_type %SelfhostTypeId selfhost_type_arena_alloc_type_id &alloc3
                                     let arena3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc3
                                     let checks1 checks_push checks0 check_type_kind_option &arena3 t_first SelfhostTypeKind::Parameter
-                                    let checks2 checks_push checks1 check_binding_option (selfhost_type_arena_type_parameter_binding &arena3 t_first) t_binding
+                                    let checks2 checks_push checks1 check_binding_option selfhost_type_arena_type_parameter_binding &arena3 t_first t_binding
                                     let checks3 checks_push checks2 check selfhost_type_arena_types_equal &arena3 t_first t_second
                                     let checks4 checks_push checks3 check not selfhost_type_arena_types_equal &arena3 t_first e_type
                                     let checks5 checks_push checks4 check is_none selfhost_type_arena_named_id &arena3 t_first
@@ -765,19 +765,19 @@ fn main %fn void i32 \void:
     let invalid sub 0 1
     let ty selfhost_type_id_new 1
     let named selfhost_named_type_id_new 1
-    let same_indices and (eq ty (selfhost_type_id_new 1)) (eq named (selfhost_named_type_id_new 1))
-    let other_indices and (ne ty (selfhost_type_id_new 2)) (ne named (selfhost_named_type_id_new 2))
+    let same_indices and eq ty selfhost_type_id_new 1 eq named selfhost_named_type_id_new 1
+    let other_indices and ne ty selfhost_type_id_new 2 ne named selfhost_named_type_id_new 2
     let variable selfhost_inference_variable_id_new_unchecked 0
     let bad_var selfhost_inference_variable_id_new_unchecked invalid
-    let valid_var and (same_binding variable variable) (not same_binding variable bad_var)
-    let invalid_var and (eq bad_var bad_var) (not same_binding bad_var bad_var)
+    let valid_var and same_binding variable variable not same_binding variable bad_var
+    let invalid_var and eq bad_var bad_var not same_binding bad_var bad_var
     let slot selfhost_type_parameter_binding_new_unchecked 0 1
     let outer selfhost_type_parameter_binding_new_unchecked 1 1
     let adjacent selfhost_type_parameter_binding_new_unchecked 0 2
-    let valid_slot and (same_binding slot slot) (and (not same_binding slot outer) (not same_binding slot adjacent))
+    let valid_slot and same_binding slot slot and not same_binding slot outer not same_binding slot adjacent
     let bad_depth selfhost_type_parameter_binding_new_unchecked invalid 1
     let bad_index selfhost_type_parameter_binding_new_unchecked 0 invalid
-    let invalid_depth and (eq bad_depth bad_depth) (not same_binding bad_depth bad_depth)
-    let invalid_slot and (eq bad_index bad_index) (not same_binding bad_index bad_index)
+    let invalid_depth and eq bad_depth bad_depth not same_binding bad_depth bad_depth
+    let invalid_slot and eq bad_index bad_index not same_binding bad_index bad_index
     if and and same_indices other_indices and and valid_var invalid_var and valid_slot and invalid_depth invalid_slot 0 1
 ```

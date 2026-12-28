@@ -56,16 +56,16 @@
 //:     match selfhost_memo_trait_neplproof_decoded_artifact_stage0:
 //:         Result::Ok summary:
 //:             let expected_range SelfhostMemoTraitNeplProofIndexCandidateRange 0 1
-//:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok summary.accepted_lookup) expected_range
+//:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok summary.accepted_lookup expected_range
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_decoded_candidate_record_result_is_ok summary.accepted_candidate_record
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq (unwrap_err summary.candidate_range_error) SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateRangeInvalid
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq (unwrap_err summary.candidate_offset_error) SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateOffsetOutOfRange
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq (unwrap_err summary.candidate_target_error) SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateTargetFingerprintMismatch
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq unwrap_err summary.candidate_range_error SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateRangeInvalid
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq unwrap_err summary.candidate_offset_error SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateOffsetOutOfRange
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq unwrap_err summary.candidate_target_error SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateTargetFingerprintMismatch
 //:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_decoded_candidate_record_result_is_ok summary.accepted_collision_candidate_record
 //:             let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_decoded_artifact_record_result_is_ok summary.accepted_record
 //:             let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_decoded_artifact_index_result_is_ok summary.accepted_index
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq (unwrap_err summary.missing_lookup) SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateMissing
-//:             let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq (unwrap_err summary.invalid_record) SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::IndexBuildInvalid SelfhostMemoTraitNeplProofIndexProducerErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
+//:             let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq unwrap_err summary.missing_lookup SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateMissing
+//:             let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_decoded_artifact_error_kind_eq unwrap_err summary.invalid_record SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::IndexBuildInvalid SelfhostMemoTraitNeplProofIndexProducerErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
 //:             let shown checks_print_report checks10
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -254,8 +254,8 @@ pub fn selfhost_memo_trait_neplproof_decoded_artifact_validate_result %fn &Selfh
 //: - reader が decoded record vector を得た直後に、同じ record vector から sorted sidecar index と header を作り、1 つの owner として返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(artifact)`: record owner と generated index owner は artifact に移動しています。caller は `selfhost_memo_trait_neplproof_decoded_artifact_free` で閉じます。
-//: - `Err(kind)`: 入力 record owner と生成済み index owner はこの関数が閉じています。
+//: - `Result::Ok artifact`: record owner と generated index owner は artifact に移動しています。caller は `selfhost_memo_trait_neplproof_decoded_artifact_free` で閉じます。
+//: - `Result::Err kind`: 入力 record owner と生成済み index owner はこの関数が閉じています。
 pub fn selfhost_memo_trait_neplproof_decoded_artifact_from_records %impure fn Vec SelfhostMemoTraitNeplProofRecord Result SelfhostMemoTraitNeplProofDecodedArtifact SelfhostMemoTraitNeplProofDecodedArtifactErrorKind \records:
     match selfhost_memo_trait_neplproof_sorted_index_build_result &records:
         Result::Ok indexes:
@@ -324,7 +324,7 @@ pub fn selfhost_memo_trait_neplproof_decoded_artifact_from_record_and_index_tabl
 //:
 //: [契約/けいやく]:
 //: - lookup 前に sorted index module の public lookup boundary を通します。これは header / table / sorted order を再検査します。
-//: - `Ok(range)` は proof acceptance ではありません。caller は range 内の record に対して canonical payload decode、payload hash、policy、proof kind、preseed decision、producer gate を続けて検査します。
+//: - `Result::Ok range` は proof acceptance ではありません。caller は range 内の record に対して canonical payload decode、payload hash、policy、proof kind、preseed decision、producer gate を続けて検査します。
 pub fn selfhost_memo_trait_neplproof_decoded_artifact_lookup_result %fn &SelfhostMemoTraitNeplProofDecodedArtifact fn SelfhostMemoTraitCanonicalTypeFingerprint Result SelfhostMemoTraitNeplProofIndexCandidateRange SelfhostMemoTraitNeplProofDecodedArtifactErrorKind \artifact\target:
     let header %SelfhostMemoTraitNeplProofHeader *field::get_ref artifact "header"
     let records %&Vec SelfhostMemoTraitNeplProofRecord field::get_ref artifact "records"
@@ -356,7 +356,7 @@ pub fn selfhost_memo_trait_neplproof_decoded_artifact_lookup_result %fn &Selfhos
 //: - artifact invariant を再検査した後、range、offset、target fingerprint、index entry と record の対応を fail-closed に確認します。
 //: - `target` は `selfhost_memo_trait_neplproof_decoded_artifact_lookup_result` に渡した fingerprint と同じ値を渡します。この検査により、任意の range を proof authority として扱う誤用を防ぎます。
 //: - 戻り値は proof acceptance ではありません。caller は canonical payload decode、payload hash 再計算、policy、proof kind、preseed decision、producer gate を続けて検査します。
-//: - `Ok(candidate)` の `index_entry` と `record` は Copy payload です。artifact owner の storage location や参照は外に出ません。
+//: - `Result::Ok candidate` の `index_entry` と `record` は Copy payload です。artifact owner の storage location や参照は外に出ません。
 pub fn selfhost_memo_trait_neplproof_decoded_artifact_candidate_record_at_result %fn &SelfhostMemoTraitNeplProofDecodedArtifact fn SelfhostMemoTraitCanonicalTypeFingerprint fn SelfhostMemoTraitNeplProofIndexCandidateRange fn i32 Result SelfhostMemoTraitNeplProofDecodedCandidateRecord SelfhostMemoTraitNeplProofDecodedArtifactErrorKind \artifact\target\range\candidate_offset:
     match selfhost_memo_trait_neplproof_decoded_artifact_validate_result artifact:
         Result::Ok _valid:
@@ -897,7 +897,7 @@ fn selfhost_memo_trait_neplproof_decoded_artifact_stage0_run_artifact %impure fn
             let accepted_index %Result SelfhostMemoTraitNeplProofIndexEntry SelfhostMemoTraitNeplProofDecodedArtifactErrorKind selfhost_memo_trait_neplproof_decoded_artifact_index_at_result &artifact 0
             let missing_lookup %Result SelfhostMemoTraitNeplProofIndexCandidateRange SelfhostMemoTraitNeplProofDecodedArtifactErrorKind selfhost_memo_trait_neplproof_decoded_artifact_lookup_result &artifact missing_fingerprint
             selfhost_memo_trait_neplproof_decoded_artifact_free artifact
-            Result::Ok selfhost_memo_trait_neplproof_decoded_artifact_stage0_summary_new accepted_lookup accepted_candidate_record candidate_range_error candidate_offset_error candidate_target_error accepted_collision_candidate_record accepted_record accepted_index missing_lookup (Result::Ok unit)
+            Result::Ok selfhost_memo_trait_neplproof_decoded_artifact_stage0_summary_new accepted_lookup accepted_candidate_record candidate_range_error candidate_offset_error candidate_target_error accepted_collision_candidate_record accepted_record accepted_index missing_lookup Result::Ok unit
         Result::Err kind:
             Result::Err kind
 

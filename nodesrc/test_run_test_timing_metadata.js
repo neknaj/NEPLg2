@@ -8,7 +8,7 @@ const { runSingle } = require('./run_test');
     const result = await runSingle(
         {
             id: 'nodesrc/run_test/timing-metadata',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
         },
         {

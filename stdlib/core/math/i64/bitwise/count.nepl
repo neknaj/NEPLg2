@@ -33,7 +33,7 @@
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (clz (%i64 cast 0)) (%i64 cast 64) 0 1
+//:     if eq clz %i64 cast 0 %i64 cast 64 0 1
 //: ```
 pub fn clz %fn i64 i64 \a:
     #if[target=wasm]
@@ -61,7 +61,7 @@ pub fn clz %fn i64 i64 \a:
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (ctz (%i64 cast 0)) (%i64 cast 64) 0 1
+//:     if eq ctz %i64 cast 0 %i64 cast 64 0 1
 //: ```
 pub fn ctz %fn i64 i64 \a:
     #if[target=wasm]
@@ -89,7 +89,7 @@ pub fn ctz %fn i64 i64 \a:
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (popcnt (%i64 cast -1)) (%i64 cast 64) 0 1
+//:     if eq popcnt %i64 cast -1 %i64 cast 64 0 1
 //: ```
 pub fn popcnt %fn i64 i64 \a:
     #if[target=wasm]

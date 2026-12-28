@@ -28,8 +28,8 @@
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if eq (%f64 cast 0.0) (%f64 cast -0.0) (if eq invalid (%f64 cast 1.0) 2 0) 1
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if eq %f64 cast 0.0 %f64 cast -0.0 if eq invalid %f64 cast 1.0 2 0 1
 //: ```
 pub fn eq %fn f64 fn f64 bool \a\b:
     #if[target=wasm]
@@ -58,8 +58,8 @@ pub fn eq %fn f64 fn f64 bool \a\b:
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if ne (%f64 cast 1.0) (%f64 cast 1.0) 1 (if ne invalid (%f64 cast 1.0) 0 2)
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if ne %f64 cast 1.0 %f64 cast 1.0 1 if ne invalid %f64 cast 1.0 0 2
 //: ```
 pub fn ne %fn f64 fn f64 bool \a\b:
     #if[target=wasm]
@@ -88,8 +88,8 @@ pub fn ne %fn f64 fn f64 bool \a\b:
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if lt (%f64 cast -1.0) (%f64 cast -0.0) (if lt invalid (%f64 cast 1.0) 2 0) 1
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if lt %f64 cast -1.0 %f64 cast -0.0 if lt invalid %f64 cast 1.0 2 0 1
 //: ```
 pub fn lt %fn f64 fn f64 bool \a\b:
     #if[target=wasm]
@@ -118,8 +118,8 @@ pub fn lt %fn f64 fn f64 bool \a\b:
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if le (%f64 cast -0.0) (%f64 cast 0.0) (if le invalid (%f64 cast 1.0) 2 0) 1
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if le %f64 cast -0.0 %f64 cast 0.0 if le invalid %f64 cast 1.0 2 0 1
 //: ```
 pub fn le %fn f64 fn f64 bool \a\b:
     #if[target=wasm]
@@ -148,8 +148,8 @@ pub fn le %fn f64 fn f64 bool \a\b:
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if gt (%f64 cast -1.0) (%f64 cast -2.0) (if gt invalid (%f64 cast 1.0) 2 0) 1
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if gt %f64 cast -1.0 %f64 cast -2.0 if gt invalid %f64 cast 1.0 2 0 1
 //: ```
 pub fn gt %fn f64 fn f64 bool \a\b:
     #if[target=wasm]
@@ -178,8 +178,8 @@ pub fn gt %fn f64 fn f64 bool \a\b:
 //:| #import "core/math/f64/binary" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let invalid div (%f64 cast 0.0) (%f64 cast 0.0)
-//:     if ge (%f64 cast 0.0) (%f64 cast -0.0) (if ge invalid (%f64 cast 1.0) 2 0) 1
+//:     let invalid div %f64 cast 0.0 %f64 cast 0.0
+//:     if ge %f64 cast 0.0 %f64 cast -0.0 if ge invalid %f64 cast 1.0 2 0 1
 //: ```
 pub fn ge %fn f64 fn f64 bool \a\b:
     #if[target=wasm]

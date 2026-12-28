@@ -95,15 +95,15 @@ fn main %impure fn void i32 \void:
                         Option::Some v:
                             v
                         Option::None:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                 else:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
             let cur %i32 add prev a;
             if and ge i 0 lt i pref_len:
                 then:
                     replace &pref i cur
                 else:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
             set i add i 1;
 
     let mut w open WriteStream::Stdio;
@@ -274,30 +274,20 @@ stdout: "2 3\n1 2 5\n"
 #import "alloc/collections/vec" as *
 
 fn main %impure fn void unit \void:
-    let len %i32 6;
-    let count_data %Vec i32:
-        unwrap_ok with_capacity len
+    let data %Vec i32:
+        unwrap_ok with_capacity 6
         |> push 1 |> unwrap_ok
         |> push 1 |> unwrap_ok
         |> push 2 |> unwrap_ok
         |> push 2 |> unwrap_ok
         |> push 5 |> unwrap_ok
         |> push 5 |> unwrap_ok
-    let cnt2 %i32 count_equal_range_vec_i32 &count_data 2;
-    let unique_data %Vec i32:
-        unwrap_ok with_capacity len
-        |> push 1 |> unwrap_ok
-        |> push 1 |> unwrap_ok
-        |> push 2 |> unwrap_ok
-        |> push 2 |> unwrap_ok
-        |> push 5 |> unwrap_ok
-        |> push 5 |> unwrap_ok
-    let unique %UniqueSortedVecI32 unique_sorted_vec_i32 unique_data;
-    let new_len %i32 unique_sorted_vec_i32_len &unique;
+    let cnt2 count_equal_range &data 2
+    let unique data |> unique_sorted
+    let new_len len &unique
     print cnt2;
     print " ";
     println new_len;
-    free count_data;
 
     let mut i %i32 0;
     while lt i new_len:
@@ -305,7 +295,7 @@ fn main %impure fn void unit \void:
             if gt i 0:
                 then print " "
                 else unit
-            match unique_sorted_vec_i32_get &unique i:
+            match get &unique i:
                 Option::Some value:
                     print value
                 Option::None:

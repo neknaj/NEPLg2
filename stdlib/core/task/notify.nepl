@@ -1,0 +1,212 @@
+//: # 通知を保持するタスクの待機
+//: 各タスクに `i64` の通知記録を一つ用意する。上位 60 ビットに登録時の通知先、
+//: 下位 4 ビットに通知の種類を保持する。各種類には 1、2、4、8 のいずれかを割り当てる。
+//: 同種の通知は統合するため、入力データや発生回数は別に保持する。
+//: 各操作は純粋関数であり、実行時間と追加領域は一定である。
+//:
+//: 通知側はデータの格納後に `send`、`resume`、`executor::update` の順に状態を更新する。
+//: 実行側は `read` と `clear` で通知を引き取る。新たに通知先を登録した直後には入力と
+//: 期限を再確認し、すでに条件を満たしていれば `send` で記録してから `suspend` に
+//: 最新の通知記録を渡す。待機中に受け取った別の種類の通知も、明示的に消去するまで残る。
+//:
+//: 一つのイベントループで操作を直列に行える場合は追加の同期を要しない。
+//: 共有状態を割り込みなどから直接更新する場合は、通知側の更新、実行側の通知の取得と消去、
+//: 待機条件の登録から実行可能集合の更新までを相互に排他する。休止直前の再確認と休止への
+//: 移行にはプラットフォーム側の同期を要する。タスク本体の実行中は排他を解除する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 0
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let inbox notify::send notify::empty active id 1
+//:     let next notify::suspend active id inbox 1
+//:     if task::ready next notify::read inbox id 0
+//: ```
+
+#indent 4
+
+#import "./state" as task
+#import "core/math/bool" as *
+#import "core/math/convert/width" as *
+#import "core/math/i32/bitwise" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i64/bitwise" as *
+#import "core/math/i64/compare" as *
+
+//: 未処理の通知がない初期値を返す。
+//: 新しい通知先を割り当てても、通知を送るまでは読み取り結果が 0 である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let active task::spawn task::new 4
+//:     notify::read notify::empty task::token active
+//: ```
+pub fn empty %fn void i64 \void:
+    extend_u 0
+
+//: 一つ以上の通知種別を指定し、予約領域を含まないことを確認する。
+//: 下位 4 ビットの同時指定を許し、空集合と予約ビットを含む値を拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     if notify::valid 0:
+//:         then: 0
+//:         else: if notify::valid 16 0 if notify::valid 15 1 0
+//: ```
+pub fn valid %fn i32 bool \bits:
+    and gt bits 0 le bits 15
+
+//: 指定した通知先に対応する未処理の種類を返す。別の枠や旧世代の記録は 0 とする。
+//: 同じ枠にタスクを再登録しても、前の世代宛ての通知は現世代に届かない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let old task::spawn task::new 2
+//:     let id task::token old
+//:     let inbox notify::send notify::empty old id 8
+//:     let next task::spawn task::cancel old id
+//:     if eq notify::read inbox id 8 notify::read inbox task::token next -1
+//: ```
+pub fn read %fn i64 fn i64 i32 \inbox\id:
+    let owner shr_u inbox extend_u 4
+    if and gt id extend_u 0 eq id owner and wrap inbox 15 0
+
+//: 登録時の通知先と現在の世代を照合してから、対応する種類を追加する。
+//: 再登録後の最初の通知で旧世代の記録を置き換える。無効な通知は既存の記録を変更しない。
+//: 同一種別の再通知を一つにまとめる。異なる種別は同時に保持する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 3
+//:     let id task::token initial
+//:     let first notify::send notify::empty initial id 1
+//:     let again notify::send first initial id 1
+//:     let combined notify::send again initial id 4
+//:     notify::read combined id
+//: ```
+pub fn send %fn i64 fn i64 fn i64 fn i32 i64 \inbox\state\id\bits:
+    if and valid bits and gt id extend_u 0 eq task::token state id:
+        then:
+            let merged or read inbox id bits
+            or shl id extend_u 4 extend_u merged
+        else: inbox
+
+//: 現在の処理で受け取る種類だけを消去する。`read` と `clear` の間に通知を挟まない。
+//: 入力データの一部を残す場合は処理を継続できるよう再通知する。
+//: 入力と期限の通知を同時に保持している場合に、処理済みの入力だけを消去する。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 3
+//:     let id task::token initial
+//:     let inbox notify::send notify::empty initial id 5
+//:     let remaining notify::clear inbox id 1
+//:     notify::read remaining id
+//: ```
+pub fn clear %fn i64 fn i64 fn i32 i64 \inbox\id\bits:
+    if and valid bits ne and read inbox id bits 0:
+        then: and inbox extend_s xor bits -1
+        else: inbox
+
+//: 通知先と待機条件が一致するときだけ待機中のタスクを実行可能にする。
+//: 実行中は通知記録に保持し、実行側が `suspend` で確認する。
+//: 待機条件に含まれない通知は記録に残る。条件に対応する通知を追加すると実行可能になる。
+//:
+//: neplg2:test
+//: ret: 10
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 6
+//:     let id task::token initial
+//:     let paused task::pending task::begin initial id id
+//:     let other notify::send notify::empty paused id 2
+//:     let still notify::resume paused other 8
+//:     let both notify::send other still id 8
+//:     if task::waiting still:
+//:         then: if task::ready notify::resume still both 8 notify::read both id 0
+//:         else: 0
+//: ```
+pub fn resume %fn i64 fn i64 fn i32 i64 \state\inbox\interest:
+    if and task::waiting state valid interest:
+        then:
+            let id task::token state
+            let selected and read inbox id interest
+            if eq selected 0 state task::wake state id
+        else: state
+
+//: 実行を終えて待機に移る際に、待機条件と未処理の通知を再照合する。
+//: 本体が入力を確認した直後から待機直前までに届いた通知も次の実行対象になる。
+//: 取消要求と `task::wake` による再通知は `task::pending` の規則に従う。
+//: 無効な待機条件、実行中の本体と異なる通知先、実行中以外の状態は受理しない。
+//: 実行中に取消要求と通知が競合した場合、待機への移行時に取消が確定する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/notify" as notify
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 1
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let inbox notify::send notify::empty active id 2
+//:     let stopping task::cancel active id
+//:     let final notify::suspend stopping id inbox 2
+//:     if task::cancelled final 1 0
+//: ```
+pub fn suspend %fn i64 fn i64 fn i64 fn i32 i64 \state\id\inbox\interest:
+    if and valid interest and task::running state eq task::token state id:
+        then: resume task::pending state id inbox interest
+        else: state

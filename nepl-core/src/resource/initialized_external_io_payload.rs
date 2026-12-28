@@ -31,9 +31,10 @@ impl ResourceCheckEngine<'_> {
         };
         let nread_count = raw_memory_cell_place(&raw_aliases.canonicalize(nread), self.types.i32());
         let iov_aliases = raw_aliases.raw_address_aliases_for_value(&iovs);
-        let Some(iov_buffer_cell) = iov_buffer_pointer_cells(raw_aliases, &iovs, self.types.i32())
-            .into_iter()
-            .find(|cell| *cell == raw_memory_cell_place(&iovs, self.types.i32()))
+        let Some(iov_buffer_cell) =
+            iov_buffer_pointer_cells(raw_aliases, &iovs, iov_count, self.types.i32())
+                .into_iter()
+                .find(|cell| *cell == raw_memory_cell_place(&iovs, self.types.i32()))
         else {
             return;
         };

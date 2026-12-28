@@ -29,7 +29,7 @@ ${arms}
 fn main %fn i32 fn i32 i32 \left\right:
     let a variant left
     let b variant right
-    if (eq a b) (if (ne a b) -1 1) (if (ne a b) 0 -1)
+    if eq a b if ne a b -1 1 if ne a b 0 -1
 `, loadStdlibVfsFromFs(root));
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     const { main } = new WebAssembly.Instance(module, {}).exports;
@@ -57,11 +57,11 @@ fn compare <.T: Eq> %fn .T fn .T bool \a\b:
     Eq::eq a b
 
 fn main %fn bool fn i32 fn i64 fn u8 fn f32 fn f64 i32 \b\x\y\z\f\g:
-    let integers and (compare x x) (and (compare y y) (compare z z))
-    let floats and (compare f f) (compare g g)
-    let scalars and (compare b b) (and (eq x x) (eq "あ" "あ"))
+    let integers and compare x x and compare y y compare z z
+    let floats and compare f f compare g g
+    let scalars and compare b b and eq x x eq "あ" "あ"
     let errors ne StdErrorKind::OutOfMemory StdErrorKind::Other
-    if (and integers (and floats (and scalars errors))) 1 0
+    if and integers and floats and scalars errors 1 0
 `, loadStdlibVfsFromFs(root));
     assert.deepEqual(WebAssembly.Module.imports(module), []);
     const { main } = new WebAssembly.Instance(module, {}).exports;

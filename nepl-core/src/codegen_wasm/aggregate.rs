@@ -8,7 +8,7 @@ pub(super) fn aggregate_field_layout(
     ctx: &TypeCtx,
     base_ty: TypeId,
     field_expr: &HirExpr,
-    strings: &StringDataLayout,
+    strings: &mut StringDataLayout,
 ) -> Option<(TypeId, u32)> {
     match &field_expr.kind {
         HirExprKind::LiteralI32(index) if *index >= 0 => {

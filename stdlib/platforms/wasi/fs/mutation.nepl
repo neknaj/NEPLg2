@@ -1,0 +1,33 @@
+#indent 4
+
+//: # WASI のディレクトリ更新
+//:
+//: [WASI Preview 1](https://github.com/WebAssembly/WASI/blob/snapshot-01/phases/snapshot/witx/wasi_snapshot_preview1.witx) の相対パス操作を宣言する。
+//: パスには NUL を含めず、文字列先頭のアドレスと UTF-8 のバイト長を渡す。操作の許可はホストが記述子ごとに判定する。
+
+//: 直前の親ディレクトリに新しいディレクトリを一つ作成する。
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "path_create_directory" fn wasi_path_create_directory %impure fn i32 impure fn i32 impure fn i32 i32
+
+//: 空である場合に限ってディレクトリを削除する。子の項目には操作を行わない。
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "path_remove_directory" fn wasi_path_remove_directory %impure fn i32 impure fn i32 impure fn i32 i32
+
+//: ディレクトリ以外の項目名を削除する。
+#if[target=wasi]
+pub #extern "wasi_snapshot_preview1" "path_unlink_file" fn wasi_path_unlink_file %impure fn i32 impure fn i32 impure fn i32 i32
+
+//: ホストを使用しない Wasm ではディレクトリの作成要求に ENOSYS を返す。
+#if[target=bare_wasm]
+pub fn wasi_path_create_directory %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52
+
+//: ホストを使用しない Wasm ではディレクトリの削除要求に ENOSYS を返す。
+#if[target=bare_wasm]
+pub fn wasi_path_remove_directory %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52
+
+//: ホストを使用しない Wasm ではファイルの削除要求に ENOSYS を返す。
+#if[target=bare_wasm]
+pub fn wasi_path_unlink_file %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52

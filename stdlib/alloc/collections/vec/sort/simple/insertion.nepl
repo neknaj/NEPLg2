@@ -99,7 +99,7 @@ pub fn sort_insertion <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind
                                     let mut j %i32 sub i 1;
 
                                     let mut searching true
-                                    while and searching (le 0 j):
+                                    while and searching le 0 j:
                                         do:
                                             let x %.T load add mem_ptr_addr data mul j size_of %.T
                                             if lt key x:

@@ -36,9 +36,9 @@ assert.deepEqual(doctest.tags, ["stdio", "normalize_newlines"], "json_main must 
 assert.equal(doctest.stdout, expectedStdout, "json_main must pin the std/test report stdout");
 assert.match(doctest.code, /checks_print_report[\s\S]*checks_exit_code/, "json_main must print the report before returning its exit code");
 assert.match(doctest.code, /\bjson_is_null\b/, "json_main must keep null constructor assertions");
-assert.match(doctest.code, /\bjson_as_bool\b/, "json_main must keep bool accessor assertions");
-assert.match(doctest.code, /\bjson_as_number\b/, "json_main must keep number accessor assertions");
-assert.match(doctest.code, /\bjson_as_string\b/, "json_main must keep string accessor assertions");
+assert.match(doctest.code, /%Option\s+bool\s+extract\b/, "json_main must keep bool accessor assertions");
+assert.match(doctest.code, /%Option\s+i32\s+extract\b/, "json_main must keep number accessor assertions");
+assert.match(doctest.code, /%Option\s+str\s+extract\b/, "json_main must keep string accessor assertions");
 assert.match(doctest.code, /\bjson_array_new\b/, "json_main must keep array constructor assertions");
 assert.match(doctest.code, /\bjson_object_new\b/, "json_main must keep object constructor assertions");
 

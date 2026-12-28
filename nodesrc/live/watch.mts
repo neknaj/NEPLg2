@@ -5,6 +5,7 @@ import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { EditSession } from "../../web/src/runtime/live-program.ts";
 import { FileInputs, type UnitFile } from "./inputs.mts";
+import { ProofCheckpoint } from "./checkpoint.mts";
 import { encode, type Event } from "./protocol.mts";
 
 // 同じ作業ディレクトリの実行側だけが接続する。TCP の待ち受けは行わない。
@@ -19,6 +20,8 @@ export function endpoint() {
 }
 
 export async function watchInputs(entries: UnitFile[], verbose: boolean) {
+    const checkpoint = entries.length === 1 && entries[0].compiler === "rust"
+        ? ProofCheckpoint.configured(entries[0].path, verbose) : undefined;
     const input = new FileInputs(entries);
     const session = new EditSession();
     const clients = new Set<Socket>();
@@ -78,6 +81,7 @@ export async function watchInputs(entries: UnitFile[], verbose: boolean) {
             const result = session.update(units);
             notify({ type: "pending", revision: session.revision });
             const preparation = await result;
+            if (stopped) return;
             if (!input.unchanged()) {
                 // 検査の開始と完了の間に保存があった。未公開の版を次の差分の基準にしない。
                 lastPublished = 0;
@@ -133,17 +137,25 @@ export async function watchInputs(entries: UnitFile[], verbose: boolean) {
     if (process.platform !== "win32") chmodSync(path, 0o600);
     const fallback = setInterval(() => void refresh(), 1000);
     function close() {
+        if (stopped) return;
         stopped = true;
+        process.off("SIGINT", close);
+        process.off("SIGTERM", close);
         clearTimeout(timer);
         clearInterval(fallback);
         for (const watcher of directories.values()) watcher.close();
         for (const client of clients) client.end();
         server.close();
+        // 保存直後の終了では監視通知に先行してファイルが変わっている場合がある。
+        if (checkpoint && !checking && Number(process.exitCode ?? 0) === 0 &&
+            latest?.type === "ready" && latest.batch.revision === session.revision && input.unchanged()) {
+            checkpoint.save();
+        }
     }
     process.once("SIGINT", close);
     process.once("SIGTERM", close);
     try {
-        await input.initialize();
+        await input.initialize(checkpoint);
     } catch (error) {
         close();
         throw error;

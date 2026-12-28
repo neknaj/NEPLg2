@@ -9,7 +9,7 @@ fn checked_load(body: &str) -> Vec<ResourceCheckDiagnostic> {
                 Result::Err _:
                     0
                 Result::Ok _:
-                    match load_i32 p:
+                    match load p:
                         Option::None:
                             0
                         Option::Some x:
@@ -288,7 +288,7 @@ fn nested_return_owners(on_ok: &str, on_err: &str) -> ResourceOwnerCheckReport {
 #import "core/result" as *
 
 fn wrap <.T, .E> %fn Result .T .E fn bool Result Result .T .E Result .T .E \value\success:
-    if success (Result::Ok value) (Result::Err value)
+    if success Result::Ok value Result::Err value
 
 fn release %impure fn Result Vec i32 Vec i32 unit \result:
     match result:
@@ -299,7 +299,7 @@ fn release %impure fn Result Vec i32 Vec i32 unit \result:
 
 fn main %impure fn bool impure fn bool i32 \inner\outer:
     let payload %Vec i32 unwrap_ok v::new
-    let carried %Result Vec i32 Vec i32 if inner (Result::Ok payload) (Result::Err payload)
+    let carried %Result Vec i32 Vec i32 if inner Result::Ok payload Result::Err payload
     match wrap carried outer:
         Result::Ok value:
             {on_ok}

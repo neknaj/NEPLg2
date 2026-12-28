@@ -21,15 +21,20 @@ fn main %impure fn void i32 \void:
     let bytes unwrap_ok from_str "あ"
 `;
 
-function check(body: string, requests: number[], failAt = 0, input = "あ") {
-    const module = compile(header.replace('"あ"', JSON.stringify(input)) + body, allocatorFiles());
-    const writes: number[] = [];
+function outputImports(module: WebAssembly.Module): WebAssembly.ModuleImports {
     const wasi: WebAssembly.ModuleImports = {};
     for (const { module: name, name: field } of WebAssembly.Module.imports(module)) {
         if (name === "wasi_snapshot_preview1") {
             wasi[field] = () => { throw new Error(`unexpected WASI call to ${field}`); };
         }
     }
+    return wasi;
+}
+
+function check(body: string, requests: number[], failAt = 0, input = "あ") {
+    const module = compile(header.replace('"あ"', JSON.stringify(input)) + body, allocatorFiles());
+    const writes: number[] = [];
+    const wasi = outputImports(module);
     wasi.fd_write = (fd: number) => { writes.push(fd); return 29; };
     const observed = observe(module, 0, failAt, { wasi_snapshot_preview1: wasi });
     assert.equal(observed.result, 17);
@@ -41,7 +46,7 @@ function check(body: string, requests: number[], failAt = 0, input = "あ") {
     return observed.requests;
 }
 
-for (const input of ["open bytes", "(ReadStream::Bytes bytes)"]) {
+for (const input of ["open bytes", "ReadStream::Bytes bytes"]) {
     test(`未読の入力を閉じるとバッファを解放する ${input}`, () => {
         check(`    match close ${input}:
             Result::Ok _:
@@ -98,7 +103,7 @@ for (const [target, reason, fds, failAt, expected] of [
 }
 
 test("初期化で領域を確保できない場合は回収する出力先がない", () => {
-    const sizes = check(`    match close write (open WriteStream::Stdio) bytes:
+    const sizes = check(`    match close write open WriteStream::Stdio bytes:
         Result::Ok _: 1
         Result::Err e:
             match recover e:
@@ -111,8 +116,8 @@ test("初期化で領域を確保できない場合は回収する出力先が�
 });
 
 for (const [operation, size, pending] of [
-    ['write (write (open WriteStream::Stderr) "先頭") bytes', 4097, 6],
-    ["writeln (open WriteStream::Stderr) bytes", 4096, 4096],
+    ['write write open WriteStream::Stderr "先頭" bytes', 4097, 6],
+    ["writeln open WriteStream::Stderr bytes", 4096, 4096],
 ] as const) {
     test(`再確保に失敗したら追記済みの ${pending} バイトを回収し、入力と出力先を解放する`, () => {
         const sizes = check(`    match close ${operation}:
@@ -138,3 +143,70 @@ for (const [operation, size, pending] of [
         assert.ok(sizes[2] >= 4097);
     });
 }
+
+// 負の入力は出力エラーを通知しない print と eprint、正の入力は Result を返す出力を選ぶ。
+test("ByteBuf の出力は成功、ホストエラー、作業領域の確保失敗の各経路で入力を一度だけ解放する", () => {
+    const module = compile(String.raw`#entry main
+#target std
+#import "alloc/io/bytebuf" as *
+#import "alloc/diag/error" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "std/stdio" as *
+
+#extern "test" "route" fn test_route %impure fn void i32
+
+fn main %impure fn void i32 \void:
+    let route test_route
+    let bytes unwrap_ok from_str "あ"
+    if lt route 0:
+        then:
+            if eq route -1:
+                then: print bytes
+                else: eprint bytes
+            23
+        else:
+            let sent:
+                if eq route 1:
+                    then: write_stdout bytes
+                    else: if eq route 2 write_stderr bytes write_fd route bytes
+            match sent:
+                Result::Ok _: 0
+                Result::Err cause:
+                    match cause:
+                        StdErrorKind::IoError: 1
+                        StdErrorKind::OutOfMemory: 2
+                        _: 3
+`, allocatorFiles());
+    const input = Buffer.from("あ");
+    for (const route of [1, 2, 9, -1, -2]) {
+        for (const [failAt, errno, expected] of [[0, 0, 0], [0, 29, 1], [2, 0, 2]] as const) {
+            const context = "route=" + route + " failAt=" + failAt + " errno=" + errno;
+            const writes: number[] = [];
+            let memory: WebAssembly.Memory | undefined;
+            const wasi = outputImports(module);
+            wasi.fd_write = (fd: number, iov: number, count: number, written: number) => {
+                writes.push(fd);
+                assert.equal(writes.length, 1, context);
+                assert.equal(count, 1, context);
+                assert.ok(memory);
+                const view = new DataView(memory.buffer);
+                const ptr = view.getUint32(iov, true);
+                const size = view.getUint32(iov + 4, true);
+                assert.deepEqual(Buffer.from(memory.buffer, ptr, size), input, context);
+                if (errno) return errno;
+                view.setUint32(written, size, true);
+                return 0;
+            };
+            const run = observe(module, 0, failAt, {
+                test: { route: () => route },
+                wasi_snapshot_preview1: wasi,
+            }, value => { memory = value; });
+            assert.equal(run.result, route < 0 ? 23 : expected, context);
+            assert.deepEqual(writes, failAt ? [] : [Math.abs(route)], context);
+            assert.deepEqual(run.requests, [input.length, 12], context);
+            assert.equal(run.frees, failAt ? 1 : 2, context);
+            assert.equal(run.live.size, 0, context);
+        }
+    }
+});

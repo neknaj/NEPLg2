@@ -1,0 +1,335 @@
+//: # 総称関数の引数から得る型制約
+//:
+//: 同じ型変数を共有する各引数の情報を集約する。型が既知の実引数と期待型を
+//: 先に使い、未確定の型に限って関数値と入れ子の呼び出しを照合する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "./argument" as *
+#import "./expectation" as *
+#import "./generic_result" as *
+#import "./call_candidate" as *
+#import "./trait_bounds" as *
+#import "./candidate_collection" as *
+#import "./model" as *
+#import "./value_evidence" as *
+
+//: 後続の引数を持つ最も外側の呼び出しまで、結果型を各段で照合する。
+//: 各段の呼び出しが自身の情報を保持し、内側の検査中だけ参照を渡す。
+pub struct OperandContinuation:
+    callable %SelfhostTypeId
+    count %i32
+    index %i32
+    parents %Option &OperandContinuation
+
+//: 未確定の型を補う段階を区別する。実引数とパイプ入力の調査では、外側の制約を得るまで既定型を適用しない。
+pub enum InferenceTarget:
+    Call
+    NestedArgument %Option &OperandContinuation
+    NestedResult
+    PipeInput
+
+impl Clone for InferenceTarget:
+    fn clone %fn &InferenceTarget InferenceTarget \self: *self
+
+impl Copy for InferenceTarget:
+    fn copy_mark %fn InferenceTarget InferenceTarget \self: self
+
+//: 実引数の列を収集するときと各要素の仮引数を参照するときに同じ開始位置を用いる。
+pub fn first_parameter %fn InferenceTarget i32 \target:
+    match target:
+        InferenceTarget::Call: 0
+        InferenceTarget::NestedArgument _: 0
+        InferenceTarget::NestedResult: 0
+        InferenceTarget::PipeInput: 1
+
+//: 型注釈の直後から、当該の実引数の末尾の直後までの前置式の範囲である。
+pub struct OperandRange:
+    first %i32
+    end %i32
+
+impl Clone for OperandRange:
+    fn clone %fn &OperandRange OperandRange \self:
+        *self
+
+impl Copy for OperandRange:
+    fn copy_mark %fn OperandRange OperandRange \self:
+        self
+
+//: 引数の範囲が候補ごとに異なる場合、呼び出し側の仮引数と未検査の範囲を一緒に渡す。
+//: パイプの左辺だけは演算子の直前までを一つの式として消費する。
+pub struct OperandSite:
+    candidate %SelfhostCallableCandidate
+    parameter %SelfhostTypeId
+    index %i32
+    range %OperandRange
+    pipe_left %bool
+    parents %Option &OperandContinuation
+
+//: 内側の式の終端と結果型は、通常の引数検査と同じ候補選択で求める。
+//: 終端の調査では位置だけを返し、結果型の調査では独立した型アリーナを返す。
+pub struct OperandEvaluator:
+    check %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn OperandRange impure fn InferenceTarget Result SelfhostTypeArenaAlloc SelfhostCallReduceError
+    boundary %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn OperandSite Result i32 SelfhostCallReduceError
+
+//: 型が既知の値、文脈に依存する文字、関数値、未確定の呼び出しを区別する。
+pub enum Operand:
+    Typed %SelfhostTypeId
+    Contextual %SelfhostTypeId
+    Reference %SelfhostExprPrefixItem
+    Deferred %OperandRange
+
+impl Clone for Operand:
+    fn clone %fn &Operand Operand \self:
+        *self
+
+impl Copy for Operand:
+    fn copy_mark %fn Operand Operand \self:
+        self
+
+//: 型推論を進める根拠が不足している場合は元の候補の状態を保存する。
+pub fn pending %fn SelfhostCallableCandidate SelfhostCallReduceError \candidate:
+    selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing candidate.span candidate.generic_state
+
+//: 一つの制約を追加する。失敗は型の矛盾、未確定の型、内部エラー、領域不足に分ける。
+pub fn constrain %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostCallableCandidate Result SelfhostInferenceBindingTable SelfhostCallReduceError \arena\table\parameter\actual\candidate:
+    match match_evidence arena table parameter actual:
+        Result::Ok next: Result::Ok next
+        Result::Err error:
+            match error:
+                SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable: Result::Err pending candidate
+                SelfhostInferenceMatchErrorKind::BindingConflict: Result::Err selfhost_call_reduce_error_generic SelfhostCallReduceErrorKind::GenericInferenceConflict candidate.span SelfhostGenericInferenceState::Conflict
+                SelfhostInferenceMatchErrorKind::InvalidTypeId: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+                SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory candidate.span
+
+//: 既知の型変数の束縛を満たす単相関数を一つ選ぶ。複数の候補があれば次の反復まで選択を保留する。
+fn choose_reference %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn SelfhostCallableCandidate Result Option SelfhostTypeId SelfhostCallReduceError \arena\tokens\source\scope\signatures\bindings\parameter\name\candidate:
+    match collect_candidates source tokens name scope signatures SelfhostCandidatePosition::Operand:
+        Result::Err e:
+            match e.kind:
+                SelfhostCallableCandidateCollectErrorKind::OutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory e.span
+                _: Result::Err pending candidate
+        Result::Ok overloads:
+            let target selfhost_type_expectation_new parameter SelfhostTypeExpectationSource::CandidateArgument name.span
+            let choice select_function_value arena &overloads some target some bindings name.span source tokens trait_facts signatures
+            v::free overloads
+            match choice:
+                Result::Ok callee: Result::Ok some callee.callable_type
+                Result::Err e:
+                    match e.kind:
+                        SelfhostExprArgumentMatchErrorKind::TraitBoundUnsatisfied: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::TraitBoundUnsatisfied name.span
+                        SelfhostExprArgumentMatchErrorKind::FunctionValueAmbiguous: Result::Ok none
+                        SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch name.span
+                        SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory name.span
+                        SelfhostExprArgumentMatchErrorKind::InternalInvariant: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant name.span
+                        _: Result::Err pending candidate
+
+//: 他の実引数から型制約を得れば解消し得る曖昧さだけを次の反復まで保留する。
+fn waits_for_evidence %fn SelfhostCallReduceError bool \error:
+    match error.kind:
+        SelfhostCallReduceErrorKind::OverloadAmbiguous: true
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous: true
+        SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType: true
+        _: false
+
+//: 一意の関数値は既存の型を使う。入れ子の推論で構築した型には、それを含むアリーナが必要である。
+enum Evidence:
+    Known
+    Contextual
+    Pending %SelfhostCallReduceError
+    Existing %SelfhostTypeId
+    Checked %SelfhostTypeArenaAlloc
+
+//: 引数を一つ調べ、既に確定した仮引数は通常の適用時の検査に委ねる。
+//: 追加の型を構築する候補は独立したアリーナで検査する。
+fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn Option SelfhostTypeId impure fn Option Operand impure fn bool impure fn &OperandEvaluator Result Evidence SelfhostCallReduceError \arena\tokens\source\prefix\scope\values\signatures\table\candidate\parameter\projected\operand\defaults\evaluator:
+    match operand:
+        Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+        Option::Some arg:
+            if type_determined arena some table parameter:
+                then: Result::Ok Evidence::Known
+                else:
+                    match arg:
+                        Operand::Typed _: Result::Ok Evidence::Known
+                        Operand::Contextual ty:
+                            if defaults:
+                                then: Result::Ok Evidence::Existing ty
+                                else: Result::Ok Evidence::Contextual
+                        Operand::Reference name:
+                            match choose_reference arena tokens source scope signatures table parameter name candidate:
+                                Result::Err e: Result::Err e
+                                Result::Ok resolved:
+                                    match resolved:
+                                        Option::None: Result::Ok Evidence::Pending selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous name.span
+                                        Option::Some ty: Result::Ok Evidence::Existing ty
+                        Operand::Deferred range:
+                            let run *field::get_ref evaluator "check"
+                            let target if defaults InferenceTarget::Call InferenceTarget::NestedResult
+                            let trial match projected:
+                                Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+                                Option::Some shape: run tokens source arena prefix scope values signatures table shape range target
+                            match trial:
+                                Result::Ok checked: Result::Ok Evidence::Checked checked
+                                Result::Err e:
+                                    match e.kind:
+                                        SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing:
+                                            if defaults:
+                                                then: Result::Ok Evidence::Pending e
+                                                else: Result::Ok Evidence::Contextual
+                                        _:
+                                            if waits_for_evidence e:
+                                                then: Result::Ok Evidence::Pending e
+                                                else: Result::Err e
+
+//: 型変数の束縛を trait の制約と照合し、適合した候補の型だけを具体化する。
+fn complete_inference %impure fn SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn Result SelfhostInferenceBindingTable SelfhostCallReduceError Result SelfhostTypeArenaAlloc SelfhostCallReduceError \checked_arena\tokens\source\signatures\candidate\state:
+    let resolved match state:
+        Result::Err e: Result::Err e
+        Result::Ok inferred:
+            let proof match candidate.generic_state:
+                SelfhostGenericInferenceState::Constrained bounds:
+                    verify_bounds source tokens trait_facts signatures &checked_arena bounds some &inferred
+                _: BoundStatus::Satisfied
+            match proof:
+                BoundStatus::Satisfied: Result::Ok inferred
+                BoundStatus::Unsatisfied:
+                    selfhost_inference_binding_table_free inferred
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::TraitBoundUnsatisfied candidate.span
+                _:
+                    selfhost_inference_binding_table_free inferred
+                    Result::Err pending candidate
+    match resolved:
+        Result::Err e:
+            selfhost_type_arena_free checked_arena
+            Result::Err e
+        Result::Ok table:
+            let result if eq selfhost_inference_binding_table_len &table 0:
+                then:
+                    selfhost_type_arena_free checked_arena
+                    Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
+                else: instantiate_result checked_arena &table candidate.callable_type
+            selfhost_inference_binding_table_free table
+            match result:
+                Result::Err e:
+                    match e:
+                        SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory candidate.span
+                        SelfhostInferenceMatchErrorKind::InvalidTypeId: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+                        _: Result::Err pending candidate
+                Result::Ok allocated: Result::Ok allocated
+
+//: 未確定の型変数を含む場合は仮引数の型を維持し、左辺と合わせて検査する。
+fn projected_argument %impure fn SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn Result SelfhostInferenceBindingTable SelfhostCallReduceError Result SelfhostTypeArenaAlloc SelfhostCallReduceError \arena\candidate\state:
+    match state:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok table:
+            let result match selfhost_type_arena_function_arg &arena candidate.callable_type 0:
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+                Option::Some formal:
+                    if type_determined &arena some &table formal:
+                        then:
+                            match instantiate_result arena &table formal:
+                                Result::Ok allocated: Result::Ok allocated
+                                Result::Err e:
+                                    let kind match e:
+                                        SelfhostInferenceMatchErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                                        _: SelfhostCallReduceErrorKind::InternalInvariant
+                                    Result::Err selfhost_call_reduce_error_new kind candidate.span
+                        else: Result::Ok selfhost_type_arena_alloc_new arena formal
+            selfhost_inference_binding_table_free table
+            result
+
+//: 未確定の引数が具体化された場合に限り、保留中の候補を再検査する。
+//: 文字リテラルの既定型は、入れ子の呼び出しを含めて全引数の制約を検査してから適用する。
+//: パイプの入力型の調査では曖昧さの診断を保留し、左辺と合わせて型と trait の制約を検査する。
+pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec Operand impure fn SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn &OperandEvaluator impure fn InferenceTarget Result SelfhostTypeArenaAlloc SelfhostCallReduceError \signature\tokens\source\prefix\scope\values\signatures\operands\initial\candidate\evaluator\target:
+    let first first_parameter target
+    let complete match target:
+        InferenceTarget::PipeInput: false
+        _: true
+    let allow_defaults match target:
+        InferenceTarget::Call: true
+        InferenceTarget::NestedArgument _: true
+        _: false
+    let shape selfhost_type_arena_alloc_type_id &signature
+    let mut arena selfhost_type_arena_alloc_into_arena signature
+    let n v::len operands
+    let mut retry true
+    let mut defaults false
+    let mut state %Result SelfhostInferenceBindingTable SelfhostCallReduceError Result::Ok initial
+    while retry:
+        do:
+            let mut contextual false
+            let mut progress false
+            let mut waiting %Option SelfhostCallReduceError none
+            let mut index 0
+            while lt index n:
+                do:
+                    set state match state:
+                        Result::Err e:
+                            set index n
+                            Result::Err e
+                        Result::Ok table:
+                            let formal selfhost_type_arena_function_arg &arena candidate.callable_type add first index
+                            match formal:
+                                Option::None:
+                                    selfhost_inference_binding_table_free table
+                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
+                                Option::Some parameter:
+                                    let operand v::get operands index
+                                    let projected if eq shape.index candidate.callable_type.index:
+                                        then: some parameter
+                                        else: selfhost_type_arena_function_arg &arena shape add first index
+                                    match inspect_operand &arena tokens source prefix scope values signatures &table candidate parameter projected operand defaults evaluator:
+                                        Result::Err e:
+                                            selfhost_inference_binding_table_free table
+                                            Result::Err e
+                                        Result::Ok evidence:
+                                            match evidence:
+                                                Evidence::Known: Result::Ok table
+                                                Evidence::Contextual:
+                                                    set contextual true
+                                                    Result::Ok table
+                                                Evidence::Pending e:
+                                                    if is_none waiting:
+                                                        then: set waiting some e
+                                                        else: unit
+                                                    Result::Ok table
+                                                Evidence::Existing ty:
+                                                    v::replace operands index Operand::Typed ty
+                                                    set progress true
+                                                    constrain &arena table parameter ty candidate
+                                                Evidence::Checked checked:
+                                                    let ty selfhost_type_arena_alloc_type_id &checked
+                                                    selfhost_type_arena_free arena
+                                                    set arena selfhost_type_arena_alloc_into_arena checked
+                                                    v::replace operands index Operand::Typed ty
+                                                    set progress true
+                                                    constrain &arena table parameter ty candidate
+                    set index add index 1
+            set defaults and allow_defaults and contextual is_none waiting
+            set retry or defaults and progress is_some waiting
+            if and complete and not progress is_some waiting:
+                then:
+                    set state match state:
+                        Result::Err e: Result::Err e
+                        Result::Ok table:
+                            selfhost_inference_binding_table_free table
+                            Result::Err unwrap waiting
+                else: unit
+    if complete:
+        then: complete_inference arena tokens source signatures candidate state
+        else: projected_argument arena candidate state

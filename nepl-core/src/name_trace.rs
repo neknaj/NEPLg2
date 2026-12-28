@@ -376,9 +376,6 @@ fn trace_prefix_expr(trace: &mut TraceBuilder, expr: &PrefixExpr) {
                     trace_prefix_expr(trace, item);
                 }
             }
-            PrefixItem::Group(inner, _) => {
-                trace_prefix_expr(trace, inner);
-            }
             PrefixItem::Intrinsic(intrinsic, _) => {
                 for arg in &intrinsic.args {
                     trace_prefix_expr(trace, arg);

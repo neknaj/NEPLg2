@@ -8,10 +8,10 @@ const { runSingle } = require("./run_test");
 const sourceFor = (contract) => `#entry main
 #indent 4
 #target std
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_host_request_test" as * with tests
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_host_request_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    ${contract} unit
+    ${contract}
 `;
 
 async function run() {

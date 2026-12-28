@@ -23,7 +23,6 @@ use super::drop_point_path::{ResourceDropPointPath, ResourceDropPointStep};
 use super::function_alias::FunctionAliasTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_flow::{
-    apply_direct_call_raw_alias_summary,
     compute_raw_cell_address_return_summaries_with_recomputations, expr_kind_preserves_raw_alias,
     expr_kind_preserves_read_scalar_facts, RawCellAddressReturnSummaryIndex,
 };
@@ -39,13 +38,13 @@ use super::initialized_path_state::{
 use super::initialized_scalar_flow::{
     compute_i32_scalar_return_summaries, I32ScalarReturnSummaryIndex,
 };
-use super::initialized_str_layout::seed_str_storage_layout;
+use super::initialized_str_layout::{record_literal_length, seed_str_storage_layout};
 use super::initialized_summary::RawCellInitializationFunctionSummaryIndex;
 use super::initialized_summary_build::compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations;
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{
-    CellStateEntry, Place, PlaceRoot, ResourceBlock, ResourceCallTarget, ResourceExprKind,
-    ResourceFunction, ResourceModule, ResourceOp, ResourceTerminator,
+    CellStateEntry, Place, PlaceRoot, ResourceBlock, ResourceExprKind, ResourceFunction,
+    ResourceModule, ResourceOp, ResourceTerminator,
 };
 use super::place_utils::{reference_target_place, type_preserves_raw_address_alias};
 use super::raw_realloc::PendingRawReallocs;
@@ -54,7 +53,8 @@ use super::report::{
     ResourceFunctionCheck,
 };
 use super::resource_summary_value_cache::{
-    ResourceSummaryComputationStage, ResourceSummaryValueCache, ResourceSummaryValueCacheContext,
+    OwnerFingerprintInput, ResourceSummaryComputationStage, ResourceSummaryValueCache,
+    ResourceSummaryValueCacheContext,
 };
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
@@ -65,7 +65,15 @@ pub fn check_resource_initialized_moves(
     module: &ResourceModule,
     types: &TypeCtx,
 ) -> ResourceCheckReport {
-    check_resource_initialized_moves_inner(module, types, None, None)
+    check_resource_initialized_moves_inner(
+        module,
+        types,
+        &ResourceSummaryDependencyGraph::build(module),
+        None,
+        None,
+        None,
+        &mut |_| {},
+    )
 }
 
 /// Resource summary value cache の観測を伴う initialized-state checker。
@@ -83,22 +91,31 @@ pub fn check_resource_initialized_moves_with_summary_cache(
     check_resource_initialized_moves_inner(
         module,
         types,
+        &ResourceSummaryDependencyGraph::build(module),
         Some(summary_value_cache),
         Some(summary_value_cache_context),
+        None,
+        &mut |_| {},
     )
 }
 
-fn check_resource_initialized_moves_inner(
+pub(super) fn check_resource_initialized_moves_inner(
     module: &ResourceModule,
     types: &TypeCtx,
+    dependency_graph: &ResourceSummaryDependencyGraph,
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
+    owner_fingerprints: Option<&mut OwnerFingerprintInput>,
+    checkpoint: &mut dyn FnMut(&'static str),
 ) -> ResourceCheckReport {
+    let mut finish = |timer: ResourceStageTimer, stage: &'static str| {
+        timer.log(stage);
+        checkpoint(stage);
+    };
     let stage_start = ResourceStageTimer::start();
     let mut functions = Vec::new();
     let mut diagnostics = Vec::new();
     let mut deferred = ResourceCheckDeferred::default();
-    let dependency_graph = ResourceSummaryDependencyGraph::build(module);
     if let Some(cache) = summary_value_cache.as_deref_mut() {
         let op_count = module
             .functions
@@ -111,7 +128,7 @@ fn check_resource_initialized_moves_inner(
         match compute_raw_cell_address_return_summaries_with_recomputations(
             module,
             types,
-            &dependency_graph,
+            dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
         ) {
@@ -134,13 +151,13 @@ fn check_resource_initialized_moves_inner(
         );
     }
     let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(&raw_alias_summaries);
-    stage_start.log("resource_initialized_raw_alias_summaries");
+    finish(stage_start, "resource_initialized_raw_alias_summaries");
     let stage_start = ResourceStageTimer::start();
     let (i32_scalar_summaries, i32_scalar_recomputations) = match compute_i32_scalar_return_summaries(
         module,
         types,
         &raw_alias_summary_index,
-        &dependency_graph,
+        dependency_graph,
         summary_value_cache.as_deref_mut(),
         summary_value_cache_context,
     ) {
@@ -158,15 +175,18 @@ fn check_resource_initialized_moves_inner(
         );
     }
     let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(&i32_scalar_summaries);
-    stage_start.log("resource_initialized_i32_scalar_summaries");
+    finish(stage_start, "resource_initialized_i32_scalar_summaries");
     let stage_start = ResourceStageTimer::start();
+    // 関数本体と確定済みの要約を借用し、初期化、格納域、各関数の検査で索引を共有する。
+    let return_flow_facts = super::initialized_summary::ReturnFlowFacts::new(module, types);
     let (raw_init_summaries, raw_init_recomputations) =
         match compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations(
             module,
             types,
-            &raw_alias_summaries,
-            &i32_scalar_summaries,
-            &dependency_graph,
+            &raw_alias_summary_index,
+            &i32_scalar_summary_index,
+            &return_flow_facts,
+            dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
         ) {
@@ -183,18 +203,20 @@ fn check_resource_initialized_moves_inner(
             raw_init_summaries.len(),
         );
     }
-    let raw_init_summary_index =
-        RawCellInitializationFunctionSummaryIndex::new(&raw_init_summaries);
-    stage_start.log("resource_initialized_raw_init_summaries");
+    let raw_init_summary_index = RawCellInitializationFunctionSummaryIndex::with_flow_facts(
+        super::summary_index::SummaryIndex::new(&raw_init_summaries),
+        &return_flow_facts,
+    );
+    finish(stage_start, "resource_initialized_raw_init_summaries");
     let stage_start = ResourceStageTimer::start();
     let (collection_slot_summaries, collection_slot_recomputations) =
         match compute_collection_slot_lifecycle_function_summaries_with_recomputations(
             module,
             types,
-            &raw_alias_summaries,
-            &i32_scalar_summaries,
-            &raw_init_summaries,
-            &dependency_graph,
+            &raw_alias_summary_index,
+            &i32_scalar_summary_index,
+            &raw_init_summary_index,
+            dependency_graph,
             summary_value_cache.as_deref_mut(),
             summary_value_cache_context,
         ) {
@@ -213,7 +235,7 @@ fn check_resource_initialized_moves_inner(
     }
     let collection_slot_summary_index =
         CollectionSlotLifecycleFunctionSummaryIndex::new(&collection_slot_summaries);
-    stage_start.log("resource_initialized_collection_slot_summaries");
+    finish(stage_start, "resource_initialized_collection_slot_summaries");
     let stage_start = ResourceStageTimer::start();
     let mut final_check_pass_plan = match (
         summary_value_cache.as_deref_mut(),
@@ -227,7 +249,7 @@ fn check_resource_initialized_moves_inner(
                 context,
                 types,
                 module,
-                &dependency_graph,
+                dependency_graph,
             ))
         }
         _ => None,
@@ -300,6 +322,19 @@ fn check_resource_initialized_moves_inner(
                 cache.record_initialized_function_check_replay_miss_function();
             }
         }
+        if let (Some(cache), Some(pass)) = (
+            summary_value_cache.as_deref_mut(),
+            summary_value_cache_context.and_then(|ctx| ctx.bundled.get(function_index)).copied().flatten(),
+        ) {
+            let checked = cache.replay_bundled_initialized_check(function, pass, function_op_count);
+            merge_deferred(&mut deferred, pass);
+            if let Some(plan) = final_check_pass_plan.as_mut() {
+                plan.record_pass(function_index, pass);
+            }
+            functions.push(checked);
+            function_start.log("resource_initialized_function_check", function);
+            continue;
+        }
         if let Some(cache) = summary_value_cache.as_deref_mut() {
             cache.record_initialized_function_check(function_op_count);
         }
@@ -353,9 +388,9 @@ fn check_resource_initialized_moves_inner(
         function_start.log("resource_initialized_function_check", function);
     }
     if let (Some(cache), Some(plan)) = (summary_value_cache.as_deref_mut(), final_check_pass_plan) {
-        cache.finish_initialized_function_check_pass_plan(plan);
+        cache.finish_initialized_function_check_pass_plan(plan, owner_fingerprints);
     }
-    stage_start.log("resource_initialized_function_checks");
+    finish(stage_start, "resource_initialized_function_checks");
 
     ResourceCheckReport {
         functions,
@@ -468,6 +503,7 @@ pub(super) fn apply_path_preserving_fast_op(
                     raw_aliases.set_i32_type_size(output, *ty);
                 }
                 ResourceExprKind::Literal
+                | ResourceExprKind::LiteralStrBytes(_)
                 | ResourceExprKind::Block
                 | ResourceExprKind::Let
                 | ResourceExprKind::Set
@@ -476,6 +512,9 @@ pub(super) fn apply_path_preserving_fast_op(
                     cells.mark_initialized(output);
                     raw_aliases.clear(output);
                     seed_str_storage_layout(types, cells, raw_aliases, output);
+                    if let ResourceExprKind::LiteralStrBytes(bytes) = kind {
+                        record_literal_length(types, raw_aliases, output, *bytes);
+                    }
                 }
                 _ => return false,
             }
@@ -545,6 +584,7 @@ fn expr_can_use_path_preserving_fast_op(kind: ResourceExprKind, output: &Place) 
     matches!(
         kind,
         ResourceExprKind::Literal
+            | ResourceExprKind::LiteralStrBytes(_)
             | ResourceExprKind::LiteralI32(_)
             | ResourceExprKind::LayoutSizeOf(_)
             | ResourceExprKind::Block
@@ -660,9 +700,13 @@ impl ResourceCheckEngine<'_> {
         let mut function_aliases = FunctionAliasTable::default();
         let mut pending_reallocs = PendingRawReallocs::default();
         let mut variant_initializations = PendingVariantRawCellInitializations::default();
-        for param in &function.params {
+        for (index, param) in function.params.iter().enumerate() {
             cells.mark_initialized(&param.place);
-            self.seed_external_raw_storage_parameter(&mut cells, &mut raw_aliases, &param.place);
+            if !super::initialized_summary_read_range::seed_owned_prefixes(
+                self, function, index, &mut cells, &mut raw_aliases,
+            ) {
+                self.seed_external_raw_storage_parameter(&mut cells, &mut raw_aliases, &param.place);
+            }
             seed_str_storage_layout(self.types, &mut cells, &mut raw_aliases, &param.place);
             if let Some(target_ty) = self.reference_target_type(param.place.ty) {
                 let target = reference_target_place(&param.place, target_ty);
@@ -1102,23 +1146,6 @@ impl ResourceCheckEngine<'_> {
         });
     }
 
-    pub(super) fn apply_call_return_raw_alias(
-        &self,
-        raw_aliases: &mut RawCellAddressAliases,
-        output: &Place,
-        target: &ResourceCallTarget,
-        args: &[Place],
-    ) -> bool {
-        apply_direct_call_raw_alias_summary(
-            raw_aliases,
-            output,
-            target,
-            args,
-            self.raw_alias_summaries,
-            self.types,
-        )
-    }
-
     pub(super) fn check_expr(
         &mut self,
         cells: &mut CellTable,
@@ -1136,6 +1163,7 @@ impl ResourceCheckEngine<'_> {
                 raw_aliases.set_i32_type_size(output, ty);
             }
             ResourceExprKind::Literal
+            | ResourceExprKind::LiteralStrBytes(_)
             | ResourceExprKind::Block
             | ResourceExprKind::Let
             | ResourceExprKind::Set
@@ -1166,6 +1194,9 @@ impl ResourceCheckEngine<'_> {
             }
         }
         seed_str_storage_layout(self.types, cells, raw_aliases, output);
+        if let ResourceExprKind::LiteralStrBytes(bytes) = kind {
+            record_literal_length(self.types, raw_aliases, output, bytes);
+        }
     }
 
     pub(super) fn reference_target_type(&self, ty: TypeId) -> Option<TypeId> {

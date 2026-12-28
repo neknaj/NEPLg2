@@ -107,8 +107,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'BitSet must not expose raw MemPtr stora
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'BitSet must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'BitSet must not recover raw addresses for bit storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'BitSet must not allocate bit storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_u8\b/, 'BitSet must not read bit storage through raw byte loads');
-assert.doesNotMatch(code, /\bstore_u8\b/, 'BitSet must not write bit storage through raw byte stores');
+assert.doesNotMatch(code, /\bload(?:_u8)?\b/, 'BitSet must not read bit storage through raw byte loads');
+assert.doesNotMatch(code, /\bstore(?:_u8)?\b/, 'BitSet must not write bit storage through raw byte stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'BitSet must not deallocate bit storage through raw pointer APIs');
 assert.doesNotMatch(code, /\bdealloc_ptr\b/, 'BitSet.free must not unwrap checked deallocation for owned storage');
 

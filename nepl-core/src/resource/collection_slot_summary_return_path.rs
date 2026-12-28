@@ -32,5 +32,6 @@ pub(super) fn collect_return_paths_from_ops(
         value,
         &[],
         value.ty,
+        &mut Default::default(),
     );
 }

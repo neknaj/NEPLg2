@@ -1,0 +1,999 @@
+//: # 指定範囲の部分転送
+//: `read &source transfer destination start end` は予約済みのビルダーに読み込む。
+//: `write &target transfer source start end` はバイト列の指定範囲を送信する。
+//: `start` を含み `end` を含まない。1 回の呼び出しで機器を最大 1 回操作する。
+//: 機器は借用し、バッファの所有権は転送中も停止時も `Transfer` が保持する。
+//: `into_owner` でバッファを一度だけ回収できる。本文の符号化と通信規約には依存しない。
+//: 先頭と末尾の記号を除いた範囲を指定する。1 回に 1 バイト受理する機器に対して未送信分だけを再度渡す。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct OneByte:
+//:     marker %unit
+//:
+//: impl Transmit for OneByte:
+//:     fn write %impure fn &OneByte impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 1 TransferState::Open
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target OneByte unit
+//:     let data unwrap_ok from_str "[ab]"
+//:     let first write &target transfer data 1 3
+//:     let second write &target first
+//:     let count progress &second
+//:     let result state &second
+//:     free into_owner second
+//:     match result:
+//:         TransferState::Complete: count
+//:         _: 0
+//: ```
+
+#indent 4
+
+#import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder/types" as builder
+#import "alloc/io/bytebuilder/types" as { ByteBuilder }
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/mem/types" as *
+#import "core/mem/pointer/view" as *
+#import "core/mem/pointer/scalar" as scalar
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 呼び出し側の範囲指定、機器の報告値、進捗の欠落、機器とホストの失敗を区別する。
+//: 未処理のデータが残る場合は、0 バイトの成功を最初の報告で拒否する。待機するときは `Waiting` を返す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Stalled:
+//:     marker %unit
+//:
+//: impl Transmit for Stalled:
+//:     fn write %impure fn &Stalled impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 0 TransferState::Open
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Stalled unit
+//:     let data unwrap_ok from_str "a"
+//:     let job write &target transfer data 0 1
+//:     let result state &job
+//:     free into_owner job
+//:     match result:
+//:         TransferState::Failed reason:
+//:             match reason:
+//:                 TransferError::NoProgress: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub enum TransferError:
+    InvalidRange
+    InvalidCount
+    NoProgress
+    Device %StdErrorKind
+    Host %i32
+
+impl Clone for TransferError:
+    fn clone %fn &TransferError TransferError \e: *e
+
+impl Copy for TransferError:
+    fn copy_mark %fn TransferError TransferError \e: e
+
+//: `Open` だけが次の転送を許す。`Complete` は指定範囲の処理完了を表す。
+//: `Boundary` は現在のメッセージの末尾、`End` はストリームの終端を表す。
+//: `Waiting` は次の入出力機会を待つ状態である。自動的な再試行は行わない。
+//: 空メッセージを受信した場合は、入力終端と区別して `Boundary` を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct EmptyMessage:
+//:     marker %unit
+//:
+//: impl Receive for EmptyMessage:
+//:     fn read %impure fn &EmptyMessage impure fn &Transfer ByteBuilder TransferStep \_\_:
+//:         TransferStep 0 TransferState::Boundary
+//:
+//: fn main %impure fn void i32 \void:
+//:     let source EmptyMessage unit
+//:     let data unwrap_ok byte_builder_with_capacity 1
+//:     let job read &source transfer data 0 1
+//:     let status state &job
+//:     let count progress &job
+//:     free into_owner job
+//:     match status:
+//:         TransferState::Boundary: count
+//:         _: -1
+//: ```
+pub enum TransferState:
+    Open
+    Complete
+    Waiting
+    Boundary
+    End
+    Failed %TransferError
+
+impl Clone for TransferState:
+    fn clone %fn &TransferState TransferState \state: *state
+
+impl Copy for TransferState:
+    fn copy_mark %fn TransferState TransferState \state: state
+
+//: 機器が今回確認したバイト数と直後の状態である。部分転送に続く失敗も 1 回の報告で表せる。
+//: `Open` では 1 バイト以上を要する。`Complete` は共通処理が残量から決定する。
+//: 2 バイトを受理した後の機器の失敗を 1 回の報告で表す。原因と進捗を同時に参照できる。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/math/i32/compare" as *
+//: struct Disconnect:
+//:     marker %unit
+//:
+//: impl Transmit for Disconnect:
+//:     fn write %impure fn &Disconnect impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 2 TransferState::Failed TransferError::Host 7
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Disconnect unit
+//:     let data unwrap_ok from_str "abc"
+//:     let job write &target transfer data 0 3
+//:     let count progress &job
+//:     let result state &job
+//:     free into_owner job
+//:     match result:
+//:         TransferState::Failed reason:
+//:             match reason:
+//:                 TransferError::Host code: if eq code 7 count 0
+//:                 _: 0
+//:         _: 0
+//: ```
+pub struct TransferStep:
+    count %i32
+    state %TransferState
+
+//: バッファと処理位置を一括して移動する。`position` は次に転送するバイトの絶対位置である。
+//: 転送範囲が先頭から始まらない場合も、所有者は範囲外のバイトを含む全体である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok from_str "abcde"
+//:     let window %Transfer ByteBuf transfer data 1 3
+//:     let available remaining &window
+//:     let full into_owner window
+//:     let unchanged eq &full "abcde"
+//:     free full
+//:     if unchanged available 0
+//: ```
+pub struct Transfer<.B>:
+    owner %.B
+    start %i32
+    position %i32
+    end %i32
+    state %TransferState
+
+//: 機器は先頭から受信順に格納し、初期化した連続範囲の長さだけを報告する。
+//: 受信先の所有者を借用し、`remaining` バイト以内を初期化する。借用終了後は領域を参照できない。
+//: 入力機器は格納を完了した範囲だけを報告する。予約済みの残りの領域は未初期化のまま残る。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct InputByte:
+//:     marker %unit
+//:
+//: impl Receive for InputByte:
+//:     fn read %impure fn &InputByte impure fn &Transfer ByteBuilder TransferStep \_\window:
+//:         match store window 0 65:
+//:             Result::Ok _: TransferStep 1 TransferState::Open
+//:             Result::Err reason: TransferStep 0 TransferState::Failed TransferError::Device reason
+//:
+//: fn main %impure fn void i32 \void:
+//:     let source InputByte unit
+//:     let data unwrap_ok byte_builder_with_capacity 5
+//:     let job read &source transfer data 0 5
+//:     let status state &job
+//:     let used into_owner job
+//:     let size len &used
+//:     free used
+//:     match status:
+//:         TransferState::Open: size
+//:         _: 0
+//: ```
+trait Receive:
+    fn read %impure fn &Self impure fn &Transfer ByteBuilder TransferStep \source\window:
+        TransferStep 0 TransferState::Failed TransferError::Device StdErrorKind::InvalidOperation
+
+//: 機器は送信元を変更せず、先頭から受理した連続範囲の長さだけを報告する。
+//: 読み取り、フラッシュ、終了の操作を要求しない。
+//: 出力機器は指定された送信範囲だけを受理する。範囲の先頭は元のバイト列の途中に置ける。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/math/i32/compare" as *
+//: struct ExpectedByte:
+//:     marker %unit
+//:
+//: impl Transmit for ExpectedByte:
+//:     fn write %impure fn &ExpectedByte impure fn &Transfer ByteBuf TransferStep \_\window:
+//:         match byte_at window 0:
+//:             Option::Some byte:
+//:                 if eq byte 66:
+//:                     then: TransferStep 1 TransferState::Open
+//:                     else: TransferStep 0 TransferState::Failed TransferError::InvalidCount
+//:             Option::None: TransferStep 0 TransferState::Failed TransferError::InvalidRange
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target ExpectedByte unit
+//:     let data unwrap_ok from_str "ABC"
+//:     let job write &target transfer data 1 2
+//:     let status state &job
+//:     free into_owner job
+//:     match status:
+//:         TransferState::Complete: 1
+//:         _: 0
+//: ```
+trait Transmit:
+    fn write %impure fn &Self impure fn &Transfer ByteBuf TransferStep \target\window:
+        TransferStep 0 TransferState::Failed TransferError::Device StdErrorKind::InvalidOperation
+
+//: 受信先の未処理範囲を先頭から 0 起算で指定して 1 バイト格納する。
+//: 値の範囲は 0 以上 255 以下である。不正な値の格納に失敗しても初期化済みの範囲は変化しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok byte_builder_with_capacity 1
+//:     let job transfer data 0 1
+//:     let bad unwrap_err store &job 0 256
+//:     let original into_owner job
+//:     let count len &original
+//:     free original
+//:     match bad:
+//:         StdErrorKind::InvalidOperation: count
+//:         _: -1
+//: ```
+pub fn store %fn &Transfer ByteBuilder fn i32 fn i32 Result unit StdErrorKind \window\index\value:
+    let length remaining window
+    if:
+        or lt index 0 ge index length
+        then: Result::Err StdErrorKind::IndexOutOfBounds
+        else:
+            if:
+                or lt value 0 gt value 255
+                then: Result::Err StdErrorKind::InvalidOperation
+                else:
+                    match ptr window:
+                        Option::None: Result::Err StdErrorKind::InvalidOperation
+                        Option::Some data:
+                            match scalar::store mem_ptr_add data index value:
+                                Result::Ok _: Result::Ok unit
+                                Result::Err _: Result::Err StdErrorKind::InvalidOperation
+
+//: 送信元の未処理範囲を先頭から 0 起算で指定して 1 バイト取得する。
+//: 送信範囲からの相対位置を指定する。範囲の直後に実データがあっても読み出しを拒否する。
+//:
+//: neplg2:test
+//: ret: 98
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok from_str "abc"
+//:     let job transfer bytes 1 2
+//:     let first byte_at &job 0
+//:     let outside byte_at &job 1
+//:     free into_owner job
+//:     match outside:
+//:         Option::None:
+//:             match first:
+//:                 Option::Some n: n
+//:                 Option::None: 0
+//:         Option::Some _: 0
+//: ```
+pub fn byte_at %fn &Transfer ByteBuf fn i32 Option i32 \window\index:
+    let length remaining window
+    if:
+        or lt index 0 ge index length
+        then: none
+        else:
+            bytes::byte_at field::get_ref window "owner" add position window index
+
+//: 指定範囲の先頭から処理済みのバイト数を取得する。失敗前に受理された分を含む。
+//: 開始位置の分は進捗に含めない。先頭から 2 バイト離れた範囲で 1 バイト受理した場合を示す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct SingleStep:
+//:     marker %unit
+//:
+//: impl Transmit for SingleStep:
+//:     fn write %impure fn &SingleStep impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 1 TransferState::Waiting
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target SingleStep unit
+//:     let data unwrap_ok from_str "..abc"
+//:     let job write &target transfer data 2 5
+//:     let sent progress &job
+//:     free into_owner job
+//:     sent
+//: ```
+pub fn progress <.B> %fn &Transfer .B i32 \job:
+    sub *field::get_ref job "position" *field::get_ref job "start"
+
+//: 次に転送する位置をバッファの先頭からのバイト数で返す。
+//: 転送開始時の絶対位置は指定範囲の先頭である。待機時にも、受理したバイト数だけ位置を進める。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Busy:
+//:     marker %unit
+//:
+//: impl Transmit for Busy:
+//:     fn write %impure fn &Busy impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 2 TransferState::Waiting
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Busy unit
+//:     let data unwrap_ok from_str "abXYZ"
+//:     let job write &target transfer data 2 5
+//:     let next position &job
+//:     free into_owner job
+//:     next
+//: ```
+pub fn position <.B> %fn &Transfer .B i32 \job:
+    *field::get_ref job "position"
+
+//: 指定範囲のうち未処理の長さを返す。範囲外の位置は計算に用いない。
+//: 待機時の残量は要求の長さから受理済みのバイト数を引いた値である。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Slow:
+//:     marker %unit
+//:
+//: impl Transmit for Slow:
+//:     fn write %impure fn &Slow impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 1 TransferState::Waiting
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Slow unit
+//:     let data unwrap_ok from_str "#abcd!"
+//:     let job write &target transfer data 1 5
+//:     let left remaining &job
+//:     free into_owner job
+//:     left
+//: ```
+pub fn remaining <.B> %fn &Transfer .B i32 \job:
+    let cursor position job
+    let end *field::get_ref job "end"
+    if or lt cursor 0 lt end cursor 0 sub end cursor
+
+//: 所有者を消費せずに転送状態を取得する。
+//: 指定範囲の終点より始点が後なら、機器へのアクセス前に `InvalidRange` が確定する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok from_str "abc"
+//:     let invalid transfer data 2 1
+//:     let status state &invalid
+//:     free into_owner invalid
+//:     match status:
+//:         TransferState::Failed reason:
+//:             match reason:
+//:                 TransferError::InvalidRange: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub fn state <.B> %fn &Transfer .B TransferState \job:
+    *field::get_ref job "state"
+
+//: 転送を終了し、受信先または送信元を複製せずに返す。停止中も回収できる。
+//: 所有者を回収した時点で転送を消費する。同じ転送からの二度目の回収を拒否する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok from_str "x"
+//:     let job transfer data 0 1
+//:     free into_owner job
+//:     free into_owner job
+//:     0
+//: ```
+pub fn into_owner <.B> %fn Transfer .B .B \job:
+    field::get job "owner"
+
+//: 範囲外の要求を転送前に拒否し、空の範囲は機器にアクセスせず完了する。
+//: 空の範囲でも位置の検査を行う。有効な空範囲の場合だけ即座に完了する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok from_str "ab"
+//:     let valid transfer data 2 2
+//:     let first state &valid
+//:     let beyond transfer into_owner valid 3 3
+//:     let second state &beyond
+//:     free into_owner beyond
+//:     match first:
+//:         TransferState::Complete:
+//:             match second:
+//:                 TransferState::Failed reason:
+//:                     match reason:
+//:                         TransferError::InvalidRange: 1
+//:                         _: 0
+//:                 _: 0
+//:         _: 0
+//: ```
+fn begin <.B> %fn .B fn i32 fn i32 fn bool Transfer .B \owner\start\end\valid:
+    let initial if:
+        or not valid or lt start 0 lt end start
+        then: TransferState::Failed TransferError::InvalidRange
+        else: if eq start end TransferState::Complete TransferState::Open
+    Transfer owner start start end initial
+
+//: 読み取り先を指定する。未初期化の空隙が生じないように開始位置を既存の長さ以下に制限する。
+//: 既存内容の上書きと末尾への追記を許可し、転送中は領域を拡張しない。
+//: 読み込み先の容量を予約していても、既存の末尾を超える始点には未初期化の空隙が生じるため拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok byte_builder_with_capacity 5
+//:     let initialized unwrap_ok push data "a"
+//:     let gap transfer initialized 2 4
+//:     let status state &gap
+//:     let back into_owner gap
+//:     let count len &back
+//:     free back
+//:     match status:
+//:         TransferState::Failed reason:
+//:             match reason:
+//:                 TransferError::InvalidRange: count
+//:                 _: 0
+//:         _: 0
+//: ```
+pub fn transfer %fn ByteBuilder fn i32 fn i32 Transfer ByteBuilder \destination\start\end:
+    let fits and le start builder::len &destination le end builder::cap &destination
+    let valid and fits builder::has_valid_storage &destination
+    begin destination start end valid
+
+//: 初期化済みのバイト列から送信範囲を指定する。範囲外の内容は送信しない。
+//: 送信する末尾の 2 バイトを指定する。範囲指定で元のバイト列を切り詰めない。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok from_str "abcd"
+//:     let tail transfer data 2 4
+//:     let amount remaining &tail
+//:     let original into_owner tail
+//:     let same eq &original "abcd"
+//:     free original
+//:     if same amount 0
+//: ```
+pub fn transfer %fn ByteBuf fn i32 fn i32 Transfer ByteBuf \source\start\end:
+    let valid le end bytes::len &source
+    begin source start end valid
+
+//: 確認済みの位置と所有者を保持して状態を更新する。
+//: 待機から再開する操作は状態だけを変更する。最後に確認した絶対位置を引き継ぐ。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Paused:
+//:     marker %unit
+//:
+//: impl Transmit for Paused:
+//:     fn write %impure fn &Paused impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 1 TransferState::Waiting
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Paused unit
+//:     let data unwrap_ok from_str "[xyz]"
+//:     let paused write &target transfer data 1 4
+//:     let resumed retry paused
+//:     let result state &resumed
+//:     let cursor position &resumed
+//:     free into_owner resumed
+//:     match result:
+//:         TransferState::Open: cursor
+//:         _: 0
+//: ```
+fn transition <.B> %fn Transfer .B fn TransferState Transfer .B \job\next:
+    let start job.start
+    let cursor job.position
+    let end job.end
+    Transfer into_owner job start cursor end next
+
+//: 待機または機器の失敗から明示的に再開する。範囲違反や不正な報告値からの自動再送は行わない。
+//: 終端とメッセージ境界では現在の範囲を閉じる。次のメッセージには新しい範囲を指定する。
+//: 失敗前に受理された 1 バイトを再送しない。再開直後の送信範囲の先頭が 2 バイト目であることを確認する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/math/i32/compare" as *
+//: struct RetrySink:
+//:     marker %unit
+//:
+//: impl Transmit for RetrySink:
+//:     fn write %impure fn &RetrySink impure fn &Transfer ByteBuf TransferStep \_\window:
+//:         match byte_at window 0:
+//:             Option::Some value:
+//:                 if eq value 65:
+//:                     then: TransferStep 1 TransferState::Failed TransferError::Host 5
+//:                     else: TransferStep 1 TransferState::Open
+//:             Option::None: TransferStep 0 TransferState::Failed TransferError::InvalidRange
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target RetrySink unit
+//:     let data unwrap_ok from_str "AB"
+//:     let first write &target transfer data 0 2
+//:     let done write &target retry first
+//:     let status state &done
+//:     let n progress &done
+//:     free into_owner done
+//:     match status:
+//:         TransferState::Complete: n
+//:         _: 0
+//: ```
+pub fn retry <.B> %fn Transfer .B Transfer .B \job:
+    let resume match state &job:
+        TransferState::Waiting: true
+        TransferState::Failed reason:
+            match reason:
+                TransferError::Device _: true
+                TransferError::Host _: true
+                _: false
+        _: false
+    if:
+        resume
+        then:
+            let next if eq job.position job.end TransferState::Complete TransferState::Open
+            transition job next
+        else: job
+
+//: 機器の報告を指定範囲と照合する。過大な報告は位置に加算しない。
+//: 短い受信は終端を意味しない。終端や失敗の情報は残量が 0 の場合も保持する。
+//: 残量より長い受理報告は進捗に含めない。報告値の違反は `retry` を適用しても解消しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Overcount:
+//:     marker %unit
+//:
+//: impl Transmit for Overcount:
+//:     fn write %impure fn &Overcount impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 2 TransferState::Open
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Overcount unit
+//:     let data unwrap_ok from_str "ab"
+//:     let invalid write &target transfer data 1 2
+//:     let stopped retry invalid
+//:     let next position &stopped
+//:     let status state &stopped
+//:     free into_owner stopped
+//:     match status:
+//:         TransferState::Failed reason:
+//:             match reason:
+//:                 TransferError::InvalidCount: next
+//:                 _: 0
+//:         _: 0
+//: ```
+fn checked %fn TransferStep fn i32 TransferStep \step\available:
+    let count step.count
+    if:
+        or lt count 0 gt count available
+        then: TransferStep 0 TransferState::Failed TransferError::InvalidCount
+        else:
+            let outcome step.state
+            match outcome:
+                TransferState::Open:
+                    if:
+                        eq count 0
+                        then: TransferStep 0 TransferState::Failed TransferError::NoProgress
+                        else:
+                            let next if eq count available TransferState::Complete TransferState::Open
+                            TransferStep count next
+                TransferState::Complete:
+                    if:
+                        eq count available
+                        then: TransferStep count TransferState::Complete
+                        else: TransferStep 0 TransferState::Failed TransferError::InvalidCount
+                _: TransferStep count outcome
+
+//: 取り出した所有者を再構成する前に、各回の位置を検査する。手動で構築された不正な範囲も拒否する。
+//: 予約済みの領域が残っていても、転送が完了した場合は機器にポインタを渡さない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok byte_builder_with_capacity 2
+//:     let done transfer data 0 0
+//:     let closed match ptr &done:
+//:         Option::None: true
+//:         Option::Some _: false
+//:     free into_owner done
+//:     if closed 1 0
+//: ```
+fn valid <.B> %fn &Transfer .B fn i32 fn i32 bool \job\used\capacity:
+    let start *field::get_ref job "start"
+    let cursor position job
+    let end *field::get_ref job "end"
+    match state job:
+        TransferState::Open:
+            and and ge start 0 le start cursor and le cursor used and lt cursor end le end capacity
+        _: false
+
+//: 受信先の所有者を借用し、容量と初期化済み範囲を確認して未処理範囲の先頭を取得する。
+//: 返されたポインタは借用中に限り、`remaining` バイトの範囲内で使用する。
+//: 追記可能な先頭でポインタを取得しても、書き込みの報告があるまでは初期化済みの長さを増やさない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok byte_builder_with_capacity 3
+//:     let buf unwrap_ok push initial "A"
+//:     let job transfer buf 1 3
+//:     let open match ptr &job:
+//:         Option::Some _: true
+//:         Option::None: false
+//:     let kept into_owner job
+//:     let n len &kept
+//:     free kept
+//:     if open n 0
+//: ```
+pub fn ptr %fn &Transfer ByteBuilder Option MemPtr u8 \job:
+    let data field::get_ref job "owner"
+    if:
+        valid job builder::len data builder::cap data
+        then:
+            match builder::ptr data:
+                Option::Some base: some mem_ptr_add base position job
+                Option::None: none
+        else: none
+
+//: 送信元の所有者を借用し、初期化済み範囲と実際の領域を確認して未処理範囲の先頭を取得する。
+//: 返されたポインタは借用中に限り、`remaining` バイトの読み取りに使用する。
+//: 送信の待機中は未転送のデータが残っていてもポインタを取得できない。明示的な再開後に取得できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: struct Pause:
+//:     marker %unit
+//:
+//: impl Transmit for Pause:
+//:     fn write %impure fn &Pause impure fn &Transfer ByteBuf TransferStep \_\_:
+//:         TransferStep 0 TransferState::Waiting
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target Pause unit
+//:     let data unwrap_ok from_str "abc"
+//:     let stopped write &target transfer data 0 3
+//:     let blocked match ptr &stopped:
+//:         Option::None: true
+//:         Option::Some _: false
+//:     let resumed retry stopped
+//:     let allowed match ptr &resumed:
+//:         Option::Some _: true
+//:         Option::None: false
+//:     free into_owner resumed
+//:     if blocked if allowed 1 0 0
+//: ```
+pub fn ptr %fn &Transfer ByteBuf Option MemPtr u8 \job:
+    let data field::get_ref job "owner"
+    let used bytes::len data
+    if:
+        valid job used used
+        then:
+            match bytes::ptr data:
+                Option::Some base: some mem_ptr_add base position job
+                Option::None: none
+        else: none
+
+//: 受信した連続範囲だけを初期化済みとする。既存の末尾を上書きしなかった場合は長さを保持する。
+//: 既存の中央 1 バイトだけを上書きしたとき、入力の前後にあるバイトを保存する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct Letter:
+//:     marker %unit
+//:
+//: impl Receive for Letter:
+//:     fn read %impure fn &Letter impure fn &Transfer ByteBuilder TransferStep \_\window:
+//:         match store window 0 66:
+//:             Result::Ok _: TransferStep 1 TransferState::Open
+//:             Result::Err reason: TransferStep 0 TransferState::Failed TransferError::Device reason
+//:
+//: fn main %impure fn void i32 \void:
+//:     let source Letter unit
+//:     let buf unwrap_ok push byte_builder_empty "A-C"
+//:     let job read &source transfer buf 1 2
+//:     let data unwrap_ok finish into_owner job
+//:     let same eq &data "ABC"
+//:     free data
+//:     if same 1 0
+//: ```
+fn advance %fn Transfer ByteBuilder fn TransferStep Transfer ByteBuilder \job\report:
+    let start job.start
+    let end job.end
+    let cursor job.position
+    let step checked report sub end cursor
+    let next add cursor step.count
+    let destination into_owner job
+    let used builder::len &destination
+    let data if gt next used builder::byte_builder_with_len destination next destination
+    Transfer data start next end step.state
+
+//: 送信元の内容を保存し、受理済みのバイト数だけ次の位置を進める。
+//: 指定範囲をすべて受理した直後の境界を保持する。残量 0 でも `Boundary` を `Complete` に置き換えない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct BoundarySink:
+//:     marker %unit
+//:
+//: impl Transmit for BoundarySink:
+//:     fn write %impure fn &BoundarySink impure fn &Transfer ByteBuf TransferStep \_\window:
+//:         TransferStep remaining window TransferState::Boundary
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target BoundarySink unit
+//:     let data unwrap_ok from_str "abc"
+//:     let job write &target transfer data 1 3
+//:     let status state &job
+//:     let left remaining &job
+//:     free into_owner job
+//:     match status:
+//:         TransferState::Boundary: left
+//:         _: -1
+//: ```
+fn advance %fn Transfer ByteBuf fn TransferStep Transfer ByteBuf \job\report:
+    let start job.start
+    let end job.end
+    let cursor job.position
+    let step checked report sub end cursor
+    Transfer into_owner job start add cursor step.count end step.state
+
+//: 未処理範囲を 1 回読み込む。停止中の値を再度渡しても機器にはアクセスしない。
+//: 最後の 1 バイトと入力終端を同時に受け取る。終端後の再呼び出しはデータを追加しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//: struct LastByte:
+//:     marker %unit
+//:
+//: impl Receive for LastByte:
+//:     fn read %impure fn &LastByte impure fn &Transfer ByteBuilder TransferStep \_\window:
+//:         match store window 0 90:
+//:             Result::Ok _: TransferStep 1 TransferState::End
+//:             Result::Err reason: TransferStep 0 TransferState::Failed TransferError::Device reason
+//:
+//: fn main %impure fn void i32 \void:
+//:     let source LastByte unit
+//:     let data unwrap_ok byte_builder_with_capacity 3
+//:     let first read &source transfer data 0 3
+//:     let done read &source first
+//:     let status state &done
+//:     let bytes unwrap_ok finish into_owner done
+//:     let content eq &bytes "Z"
+//:     free bytes
+//:     match status:
+//:         TransferState::End: if content 1 0
+//:         _: 0
+//: ```
+pub fn read <.T: Receive> %impure fn &.T impure fn Transfer ByteBuilder Transfer ByteBuilder \source\job:
+    match state &job:
+        TransferState::Open:
+            match ptr &job:
+                Option::Some _:
+                    let report Receive::read source &job
+                    advance job report
+                Option::None: transition job TransferState::Failed TransferError::InvalidRange
+        _: job
+
+//: 未処理範囲を 1 回書き込む。再開時は直前に確認した位置から送信する。
+//: 待機状態の転送を再び渡しても機器を操作しない。明示的な再開時にだけ残りを受理する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io" as *
+//:| #import "core/result" as *
+//:| #import "core/math/i32/compare" as *
+//: struct PausingSink:
+//:     marker %unit
+//:
+//: impl Transmit for PausingSink:
+//:     fn write %impure fn &PausingSink impure fn &Transfer ByteBuf TransferStep \_\window:
+//:         if eq progress window 0:
+//:             then: TransferStep 1 TransferState::Waiting
+//:             else: TransferStep 1 TransferState::Open
+//:
+//: fn main %impure fn void i32 \void:
+//:     let target PausingSink unit
+//:     let data unwrap_ok from_str "AB"
+//:     let first write &target transfer data 0 2
+//:     let unchanged write &target first
+//:     let before progress &unchanged
+//:     let last write &target retry unchanged
+//:     let after progress &last
+//:     free into_owner last
+//:     if eq before 1 after 0
+//: ```
+pub fn write <.T: Transmit> %impure fn &.T impure fn Transfer ByteBuf Transfer ByteBuf \target\job:
+    match state &job:
+        TransferState::Open:
+            match ptr &job:
+                Option::Some _:
+                    let report Transmit::write target &job
+                    advance job report
+                Option::None: transition job TransferState::Failed TransferError::InvalidRange
+        _: job

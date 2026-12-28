@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const { readDiagSource } = require('./selfhost_diag_sources');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { stripNeplComments, fnSignaturePattern } = require('./source_policy/nepl_source_view');
 
 const root = path.resolve(__dirname, '..');
 
@@ -43,6 +43,22 @@ function functionBody(fnName) {
   );
 }
 
+// 同じ診断は両処理系で識別子を共有する。内部の列挙名が異なるものだけ対応を記録する。
+const checkerVariants = new Map([
+  ['InvalidDereference', 'DerefInvalid'],
+  ['CapturingFunctionValue', 'FunctionValueCapturingUnsupported'],
+  ['FunctionReferenceRequiresCallable', 'FunctionRefRequiresCallable'],
+  ['InvalidInteger', 'LiteralIntInvalid'],
+  ['InvalidField', 'FieldInvalidAccess'],
+]);
+const rustCodes = new Map();
+for (const [, variant, code] of read('nepl-core/src/diagnostic_codes.rs').matchAll(
+  /\b(?:Type|Effect)DiagnosticCode::(\w+)\s*=>\s*\{?\s*"((?:type|effect)\.[\w.]+)"/g,
+)) {
+  assert(!rustCodes.has(variant), 'duplicate Rust diagnostic variant ' + variant);
+  rustCodes.set(variant, code);
+}
+
 function assertLeafCodeMapping({ enumName, functionName, prefix }) {
   const variants = enumVariants(enumName);
   assert(variants.length > 0, `${enumName} must declare diagnostic variants`);
@@ -59,22 +75,32 @@ function assertLeafCodeMapping({ enumName, functionName, prefix }) {
       `${functionName} must map ${enumName}::${variant} exactly once`,
     );
   }
-  const stringCodes = [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-  assert(stringCodes.length > 0, `${functionName} must return stable string codes`);
-  for (const code of stringCodes) {
-    assert(
-      code.startsWith(prefix),
-      `${functionName} returned ${code}; expected ${prefix} prefix`,
-    );
+  const arms = [...body.matchAll(new RegExp(
+    escapeRegExp(enumName) + '::(\\w+)\\s*:\\s*"([^"]+)"',
+    'g',
+  ))];
+  assert.equal(arms.length, variants.length, functionName + ' must return one code per variant');
+  const seen = new Set();
+  for (const [, variant, code] of arms) {
+    assert(!seen.has(code), functionName + ' repeats the code ' + code);
+    seen.add(code);
+    if (enumName === 'SelfhostCheckerDiagnosticCode') {
+      const expected = rustCodes.get(checkerVariants.get(variant) ?? variant);
+      if (expected !== undefined) {
+        assert.equal(code, expected, 'Rust and self-host disagree on ' + variant);
+        continue;
+      }
+    }
+    assert(code.startsWith(prefix), functionName + ' returned ' + code + ', expected ' + prefix);
   }
 }
 
-const diag = legacyTypeSyntaxView(readDiagSource(root));
+const diag = stripNeplComments(readDiagSource(root));
 const reporter = [
   read('stdlib/neplg2/cli/reporter/render/single.nepl'),
   read('stdlib/neplg2/cli/reporter/render/collection.nepl'),
-].map(legacyTypeSyntaxView).join('\n');
-const lexer = legacyTypeSyntaxView(read('stdlib/neplg2/core/syntax/lexer.nepl'));
+].map(stripNeplComments).join('\n');
+const lexer = stripNeplComments(read('stdlib/neplg2/core/syntax/lexer.nepl'));
 const neplg2Files = [];
 
 function walk(dir) {
@@ -90,33 +116,29 @@ function walk(dir) {
 
 walk('stdlib/neplg2');
 
-assert.match(
-  diag,
-  /(?:pub\s+)?enum\s+SelfhostDiagnosticCode:[\s\S]*Loader\s+<SelfhostLoaderDiagnosticCode>[\s\S]*Lexer\s+<SelfhostLexerDiagnosticCode>[\s\S]*Parser\s+<SelfhostParserDiagnosticCode>[\s\S]*Resolve\s+<SelfhostResolveDiagnosticCode>[\s\S]*Checker\s+<SelfhostCheckerDiagnosticCode>[\s\S]*Cli\s+<SelfhostCliDiagnosticCode>/,
-  'SelfhostDiagnosticCode must be a hierarchical enum',
-);
+const categories = ['Loader', 'Lexer', 'Parser', 'Resolve', 'Checker', 'Cli'];
 assert.deepEqual(
   enumVariants('SelfhostDiagnosticCode'),
-  ['Loader', 'Lexer', 'Parser', 'Resolve', 'Checker', 'Cli'],
+  categories,
   'SelfhostDiagnosticCode category additions must update the self-host diagnostic policy',
 );
-assert.match(diag, /code\s+<SelfhostDiagnosticCode>/, 'SelfhostDiagnostic.code must be typed');
-assert.doesNotMatch(diag, /code\s+<str>/, 'SelfhostDiagnostic.code must not be a raw string');
-assert.doesNotMatch(
-  diag,
-  /(?:pub\s+)?fn\s+selfhost_diag_(?:new|info|warning|error)\s+<\([^)]*str\s*,\s*str/,
-  'selfhost diagnostic constructors must not accept raw string codes',
-);
-assert.match(
-  diag,
-  /(?:pub\s+)?fn\s+selfhost_diag_code_name\s+<\(SelfhostDiagnosticCode\)->str>[\s\S]*SelfhostDiagnosticCode::Loader[\s\S]*SelfhostDiagnosticCode::Lexer[\s\S]*SelfhostDiagnosticCode::Parser[\s\S]*SelfhostDiagnosticCode::Resolve[\s\S]*SelfhostDiagnosticCode::Checker[\s\S]*SelfhostDiagnosticCode::Cli/,
-  'SelfhostDiagnosticCode string conversion must cover every category',
-);
-assert.doesNotMatch(
-  diag.match(/(?:pub\s+)?fn\s+selfhost_diag_code_name[\s\S]*?(?=\n\/\/: selfhost_diag_label_new)/)?.[0] ?? '',
-  /^\s*_:/m,
-  'SelfhostDiagnosticCode string conversion must not use a wildcard arm',
-);
+assert.match(diag, /code\s+%SelfhostDiagnosticCode\b/, 'SelfhostDiagnostic.code must be typed');
+assert.doesNotMatch(diag, /code\s+%str\b/, 'SelfhostDiagnostic.code must not be a raw string');
+for (const name of ['new', 'info', 'warning', 'error']) {
+  const params = ['SelfhostDiagnosticCode', 'str'];
+  if (name === 'new') params.unshift('SelfhostDiagSeverity');
+  assert.match(diag, new RegExp(fnSignaturePattern('selfhost_diag_' + name, params, 'SelfhostDiagnostic')));
+}
+assert.match(diag, new RegExp(fnSignaturePattern('selfhost_diag_code_name', ['SelfhostDiagnosticCode'], 'str')));
+const converter = functionBody('selfhost_diag_code_name');
+assert.doesNotMatch(converter, /^\s*_:/m, 'SelfhostDiagnosticCode string conversion must not use a wildcard arm');
+for (const category of categories) {
+  assert.match(diag, new RegExp('^    ' + category + '\\s+%Selfhost' + category + 'DiagnosticCode$', 'm'));
+  assert.match(converter, new RegExp(
+    'SelfhostDiagnosticCode::' + category + '\\s+(\\w+):\\s+selfhost_' +
+    category.toLowerCase() + '_diag_code_name\\s+\\1\\b',
+  ));
+}
 [
   {
     enumName: 'SelfhostLoaderDiagnosticCode',
@@ -158,7 +180,7 @@ assert.doesNotMatch(lexer, /\b(?:pub\s+)?enum\s+LexErrorCode:/, 'lexer must use 
 assert.doesNotMatch(lexer, /\blex_error_code_name\b/, 'lexer must not stringify codes before SelfhostDiagnostic');
 
 for (const rel of neplg2Files) {
-  const src = legacyTypeSyntaxView(read(rel));
+  const src = stripNeplComments(read(rel));
   assert.doesNotMatch(
     src,
     /selfhost_diag_(?:new|info|warning|error)\s+"[^"]+"/,

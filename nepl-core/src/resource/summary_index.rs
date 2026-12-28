@@ -9,6 +9,7 @@ pub(super) trait FunctionSummary {
 
 pub(super) struct SummaryIndex<'a, T> {
     entries: &'a [T],
+    recursive_targets: &'a [&'a str],
     by_function: SummaryIndexMap<'a>,
 }
 
@@ -29,7 +30,18 @@ where
         Self {
             entries,
             by_function: SummaryIndexMap::BorrowedNames(by_function),
+            recursive_targets: &[],
         }
+    }
+
+    /// 固定点の計算中に限り、現在の関数と同じ強連結成分への辺を区別する。
+    pub(super) fn with_recursive_targets(mut self, targets: &'a [&'a str]) -> Self {
+        self.recursive_targets = targets;
+        self
+    }
+
+    pub(super) fn is_recursive_target(&self, name: &str) -> bool {
+        self.recursive_targets.contains(&name)
     }
 
     pub(super) fn get(&self, function: &str) -> Option<&'a T> {
@@ -78,6 +90,7 @@ impl SummaryNameIndex {
         SummaryIndex {
             entries,
             by_function: SummaryIndexMap::StableNames(&self.by_function),
+            recursive_targets: &[],
         }
     }
 

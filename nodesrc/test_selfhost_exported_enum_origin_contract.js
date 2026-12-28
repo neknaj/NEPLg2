@@ -20,7 +20,7 @@ const requiredOrigin = [
   "SelfhostPublicExportTableErrorKind::OrderInvariant: SelfhostExportedEnumOriginErrorKind::OrderInvariant",
   "selfhost_public_export_table_build graph vfs order",
   "contains_nominal &arena",
-  "selfhost_public_export_table_next table owner name (add idx 1)",
+  "selfhost_public_export_table_next table owner name add idx 1",
   "selfhost_vfs_find_exact vfs node.path",
   "ge entry.original_name_span.start entry.original_name_span.end",
   "source_span_is_valid file.source file.file_id entry.original_name_span",
@@ -32,7 +32,7 @@ const requiredOrigin = [
   "selfhost_type_arena_alloc_type_id &allocated",
   "selfhost_exported_enum_origin_context_free",
   "selfhost_module_ast_free ast",
-  "selfhost_name_scope_free scope",
+  " free scope",
   "selfhost_public_export_table_free table",
 ];
 

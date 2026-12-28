@@ -5,6 +5,7 @@
 ## point coordinate read stays read-only
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_coordinate_storage_bounds
 exit_code: 0
 stdout: ""
 ```neplg2

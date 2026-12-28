@@ -19,15 +19,15 @@ fn main %impure fn i32 i32 \mode:
 const fixture = String.raw`
 pub fn allocation_case %impure fn i32 i32 \mode:
     match mode:
-        0: check_expression "x |> add x" ExpressionScope::BooleanInteger ExpressionCheck::SelectedTarget PipeSelection 1 (SelfhostDefId 2) 2
-        1: check_expression "x |> add x" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget PipeSelection 0 (SelfhostDefId 1) 2
+        0: check_expression "x |> add x" ExpressionScope::BooleanInteger ExpressionCheck::SelectedTarget PipeSelection 1 SelfhostDefId 2 2
+        1: check_expression "x |> add x" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget PipeSelection 0 SelfhostDefId 1 2
         2: check_expression "x |> add false" ExpressionScope::BooleanInteger SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
-        3: check_expression "1 |> add 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget PipeSelection 1 (SelfhostDefId 1) 2
+        3: check_expression "1 |> add 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget PipeSelection 1 SelfhostDefId 1 2
         4: check_expression "add 1:\n    unit; add 1 1" ExpressionScope::Binary ExpressionCheck::BlockSequence
         5: check_expression "add 1 1" ExpressionScope::UnaryBinary ExpressionCheck::Prefix
         6: check_expression "1 |> add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
-        7: check_expression "takes @add" ExpressionScope::GenericConsumer ExpressionCheck::FunctionValue (SelfhostDefId 0)
-        8: check_expression "@add |> takes" ExpressionScope::GenericConsumer ExpressionCheck::FunctionValue (SelfhostDefId 0)
+        7: check_expression "takes @add" ExpressionScope::GenericConsumer ExpressionCheck::FunctionValue SelfhostDefId 0
+        8: check_expression "@add |> takes" ExpressionScope::GenericConsumer ExpressionCheck::FunctionValue SelfhostDefId 0
         9: check_expression "takes @add" ExpressionScope::GenericAmbiguous SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous
         10: check_expression "takes @add" ExpressionScope::GenericMismatch SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch
         _: 2

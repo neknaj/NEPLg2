@@ -50,7 +50,7 @@ fn binds %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn Selfho
             let found match selfhost_inference_binding_table_get &table 0:
                 Option::Some binding: eq binding.concrete_type ty
                 Option::None: false
-            let unique eq (selfhost_inference_binding_table_len &table) 1
+            let unique eq selfhost_inference_binding_table_len &table 1
             selfhost_inference_binding_table_free table
             and found unique
 
@@ -58,17 +58,17 @@ fn main %impure fn void i32 \void:
     let arena0 unwrap_ok selfhost_type_arena_new
     let var_alloc unwrap_ok selfhost_type_arena_add_fresh_inference_variable arena0
     let var selfhost_type_arena_alloc_type_id &var_alloc
-    let i32_alloc unwrap_ok selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena var_alloc) SelfhostPrimitiveTypeKind::I32
+    let i32_alloc unwrap_ok selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena var_alloc SelfhostPrimitiveTypeKind::I32
     let int_ty selfhost_type_arena_alloc_type_id &i32_alloc
-    let bool_alloc unwrap_ok selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena i32_alloc) SelfhostPrimitiveTypeKind::Bool
+    let bool_alloc unwrap_ok selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena i32_alloc SelfhostPrimitiveTypeKind::Bool
     let bool_ty selfhost_type_arena_alloc_type_id &bool_alloc
-    let expected_alloc unary (selfhost_type_arena_alloc_into_arena bool_alloc) var var
+    let expected_alloc unary selfhost_type_arena_alloc_into_arena bool_alloc var var
     let expected selfhost_type_arena_alloc_type_id &expected_alloc
-    let good_alloc unary (selfhost_type_arena_alloc_into_arena expected_alloc) int_ty int_ty
+    let good_alloc unary selfhost_type_arena_alloc_into_arena expected_alloc int_ty int_ty
     let good selfhost_type_arena_alloc_type_id &good_alloc
-    let bad_alloc unary (selfhost_type_arena_alloc_into_arena good_alloc) int_ty bool_ty
+    let bad_alloc unary selfhost_type_arena_alloc_into_arena good_alloc int_ty bool_ty
     let bad selfhost_type_arena_alloc_type_id &bad_alloc
-    let deferred_alloc unary (selfhost_type_arena_alloc_into_arena bad_alloc) int_ty var
+    let deferred_alloc unary selfhost_type_arena_alloc_into_arena bad_alloc int_ty var
     let deferred selfhost_type_arena_alloc_type_id &deferred_alloc
     let arena selfhost_type_arena_alloc_into_arena deferred_alloc
     let conflict match selfhost_inference_match_expected_result &arena expected bad:
@@ -94,7 +94,7 @@ fn main %impure fn void i32 \void:
             _: false
     let consistent binds &arena expected good int_ty
     selfhost_type_arena_free arena
-    add (if conflict 0 1) (add (if unresolved 0 2) (add (if identical 0 4) (if consistent 0 8)))
+    add if conflict 0 1 add if unresolved 0 2 add if identical 0 4 if consistent 0 8
 ```
 
 ## 関数型の入れ子、引数の個数、循環する結果型
@@ -123,21 +123,21 @@ fn main %impure fn void i32 \void:
     let arena0 unwrap_ok selfhost_type_arena_new
     let var_alloc unwrap_ok selfhost_type_arena_add_fresh_inference_variable arena0
     let var selfhost_type_arena_alloc_type_id &var_alloc
-    let int_alloc unwrap_ok selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena var_alloc) SelfhostPrimitiveTypeKind::I32
+    let int_alloc unwrap_ok selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena var_alloc SelfhostPrimitiveTypeKind::I32
     let int_ty selfhost_type_arena_alloc_type_id &int_alloc
-    let expected_alloc unwrap_ok selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena int_alloc) v::vec_empty var
+    let expected_alloc unwrap_ok selfhost_type_arena_add_function selfhost_type_arena_alloc_into_arena int_alloc v::empty var
     let expected selfhost_type_arena_alloc_type_id &expected_alloc
-    let actual_alloc unwrap_ok selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena expected_alloc) v::vec_empty int_ty
+    let actual_alloc unwrap_ok selfhost_type_arena_add_function selfhost_type_arena_alloc_into_arena expected_alloc v::empty int_ty
     let actual selfhost_type_arena_alloc_type_id &actual_alloc
     let left_args %Vec SelfhostTypeId unwrap_ok v::filled 1 expected
-    let left_alloc unwrap_ok selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena actual_alloc) left_args var
+    let left_alloc unwrap_ok selfhost_type_arena_add_function selfhost_type_arena_alloc_into_arena actual_alloc left_args var
     let left selfhost_type_arena_alloc_type_id &left_alloc
     let right_args %Vec SelfhostTypeId unwrap_ok v::filled 1 actual
-    let right_alloc unwrap_ok selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena left_alloc) right_args int_ty
+    let right_alloc unwrap_ok selfhost_type_arena_add_function selfhost_type_arena_alloc_into_arena left_alloc right_args int_ty
     let right selfhost_type_arena_alloc_type_id &right_alloc
     let arena1 selfhost_type_arena_alloc_into_arena right_alloc
     let cycle selfhost_type_id_new selfhost_type_arena_len &arena1
-    let cyclic_alloc unwrap_ok selfhost_type_arena_add_function arena1 v::vec_empty cycle
+    let cyclic_alloc unwrap_ok selfhost_type_arena_add_function arena1 v::empty cycle
     let arena selfhost_type_arena_alloc_into_arena cyclic_alloc
     let nested match selfhost_inference_match_expected_result &arena left right:
         Result::Err _error: false
@@ -145,7 +145,7 @@ fn main %impure fn void i32 \void:
             let found match selfhost_inference_binding_table_get &table 0:
                 Option::Some binding: eq binding.concrete_type int_ty
                 Option::None: false
-            let unique eq (selfhost_inference_binding_table_len &table) 1
+            let unique eq selfhost_inference_binding_table_len &table 1
             selfhost_inference_binding_table_free table
             and found unique
     let arity match selfhost_inference_match_expected_result &arena expected right:
@@ -170,5 +170,5 @@ fn main %impure fn void i32 \void:
             SelfhostInferenceMatchErrorKind::InvalidTypeId: true
             _: false
     selfhost_type_arena_free arena
-    add (if nested 0 1) (add (if arity 0 2) (add (if invalid_actual 0 4) (if invalid_expected 0 8)))
+    add if nested 0 1 add if arity 0 2 add if invalid_actual 0 4 if invalid_expected 0 8
 ```

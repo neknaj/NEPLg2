@@ -212,7 +212,7 @@ fn main %fn void i32 \void:
 fn extern_signature_span_excludes_the_header_and_trailing_comment() {
     for (signature, valid_type) in [
         ("%fn i32 i32", true),
-        ("<(i32)->i32>", true),
+        ("%fn i32 fn i32 i32", true),
         ("%fn i32", false),
         ("<invalid>", false),
     ] {
@@ -468,12 +468,12 @@ fn pure_wasm_raw_comment_with_impure_marker_is_allowed() {
 #indent 4
 #target wasm
 
-fn raw_const <()->i32> ():
+fn raw_const %fn void i32 \void:
     #wasm:
         ;; fd_write is only documentation here
         i32.const 7
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_const
 "#;
 
@@ -487,14 +487,14 @@ fn pure_wasm_raw_direct_impure_marker_call_is_rejected() {
 #indent 4
 #target wasm
 
-fn raw_io <()->i32> ():
+fn raw_io %fn void i32 \void:
     #wasm:
         i32.const 0
         call $fd_write
         drop
         i32.const 0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_io
 "#;
 
@@ -512,13 +512,13 @@ fn pure_wasm_raw_memory_store_is_rejected_outside_core_mem() {
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         i32.store
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store 0 1
     0
 "#;
@@ -537,12 +537,12 @@ fn pure_wasm_raw_memory_grow_is_rejected_outside_core_mem() {
 #indent 4
 #target wasm
 
-fn raw_grow <(i32)->i32> (pages):
+fn raw_grow %fn i32 i32 \pages:
     #wasm:
         local.get pages
         memory.grow
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_grow 1
 "#;
 
@@ -560,15 +560,15 @@ fn pure_wasm_raw_call_to_raw_memory_helper_is_rejected_outside_core_mem() {
 #indent 4
 #target wasm
 
-#extern "env" "store_i32" fn store_i32 <(i32,i32)->()>
+#extern "env" "store_i32" fn store_i32 %fn i32 fn i32 unit
 
-fn raw_store_helper <(i32,i32)->()> (p, v):
+fn raw_store_helper %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         call $store_i32
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store_helper 0 1
     0
 "#;
@@ -587,15 +587,15 @@ fn pure_wasm_raw_call_to_suffixed_raw_memory_helper_is_rejected_outside_core_mem
 #indent 4
 #target wasm
 
-#extern "env" "store_i32__i32_i32__unit__pure" fn raw_store_symbol <(i32,i32)->()>
+#extern "env" "store_i32__i32_i32__unit__pure" fn raw_store_symbol %fn i32 fn i32 unit
 
-fn raw_store_helper <(i32,i32)->()> (p, v):
+fn raw_store_helper %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         call $store_i32__i32_i32__unit__pure
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store_helper 0 1
     0
 "#;
@@ -614,10 +614,10 @@ fn pure_raw_load_intrinsic_is_rejected_outside_core_mem() {
 #indent 4
 #target wasm
 
-fn raw_load <()->i32> ():
-    #intrinsic "load" <i32> (16)
+fn raw_load %fn void i32 \void:
+    #intrinsic "load" <i32> 16
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_load
 "#;
 
@@ -634,13 +634,13 @@ fn pure_indirect_impure_function_value_is_rejected() {
 #indent 4
 #target wasm
 
-fn impure_id <(i32)*>i32> (x):
+fn impure_id %impure fn i32 i32 \x:
     x
 
-fn call_callback <((i32)*>i32, i32)->i32> (callback, value):
+fn call_callback %fn impure fn i32 i32 fn i32 i32 \callback\value:
     callback value
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     call_callback @impure_id 1
 "#;
 
@@ -657,11 +657,11 @@ fn pure_raw_store_intrinsic_is_rejected_outside_core_mem() {
 #indent 4
 #target wasm
 
-fn raw_store <()->i32> ():
-    #intrinsic "store" <i32> (16, 1)
+fn raw_store %fn void i32 \void:
+    #intrinsic "store" <i32> 16 1
     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store
 "#;
 
@@ -682,21 +682,21 @@ fn raw_memory_intrinsic_in_core_mem_source_is_allowed_during_migration() {
 trait Copy:
     #capability clone
     #capability copy
-    fn clone <(Self)->Self> (x):
+    fn clone %fn Self Self \x:
         x
 
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 impl Copy for i32:
-    fn clone <(i32)->i32> (x):
+    fn clone %fn i32 i32 \x:
         x
 
-    fn copy_mark <(i32)->i32> (x):
+    fn copy_mark %fn i32 i32 \x:
         x
 
-fn load_i32 <(i32)->i32> (p):
-    #intrinsic "load" <i32> (p)
+fn load_i32 %fn i32 i32 \p:
+    #intrinsic "load" <i32> p
 "#;
 
     check_source_as_core_mem_boundary(src, "C:/repo/stdlib/core/mem.nepl", CompileTarget::Wasm)
@@ -714,8 +714,8 @@ fn collection_slot_lifecycle_intrinsic_requires_source_evidence() {
 pub struct MemPtr<.T>:
     raw <i32>
 
-fn helper <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+fn helper %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 "#;
 
     assert_has_diag(
@@ -739,21 +739,21 @@ fn collection_slot_lifecycle_intrinsic_accepts_matching_stdlib_anchor() {
 trait Copy:
     #capability clone
     #capability copy
-    fn clone <(Self)->Self> (x):
+    fn clone %fn Self Self \x:
         x
 
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 impl Copy for i32:
-    fn clone <(i32)->i32> (x):
+    fn clone %fn i32 i32 \x:
         x
 
-    fn copy_mark <(i32)->i32> (x):
+    fn copy_mark %fn i32 i32 \x:
         x
 
-fn helper <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+fn helper %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 "#;
 
     check_source_with_canonical_mem_types(
@@ -774,14 +774,14 @@ fn collection_slot_borrow_intrinsic_requires_source_evidence() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>,i32)->()> (storage, offset):
-    let _borrowed <&i32>:
-        #intrinsic "collection_slot_borrow_ref" <i32> (storage, offset)
-    ()
+fn helper %fn &RegionToken i32 fn i32 unit \storage\offset:
+    let _borrowed %&i32:
+        #intrinsic "collection_slot_borrow_ref" <i32> storage offset
+    unit
 "#;
 
     assert_has_diag(
-        check_source(src, CompileTarget::Wasm),
+        check_source_with_canonical_mem_types(src, "../user/helper.nepl", CompileTarget::Wasm),
         DiagnosticCode::Type(
             nepl_core::diagnostic_codes::TypeDiagnosticCode::CollectionSlotLifecycleBoundaryRestricted,
         ),
@@ -798,10 +798,10 @@ fn collection_slot_borrow_intrinsic_accepts_matching_stdlib_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>,i32)->()> (storage, offset):
-    let _borrowed <&i32>:
-        #intrinsic "collection_slot_borrow_ref" <i32> (storage, offset)
-    ()
+fn helper %fn &RegionToken i32 fn i32 unit \storage\offset:
+    let _borrowed %&i32:
+        #intrinsic "collection_slot_borrow_ref" <i32> storage offset
+    unit
 "#;
 
     check_source_with_canonical_mem_types(
@@ -822,8 +822,8 @@ fn collection_slot_borrow_reports_missing_type_argument_once() {
 
 fn helper %fn &RegionToken i32 fn i32 unit \storage\offset:
     let value:
-        #intrinsic "collection_slot_borrow_ref" <> (storage, offset)
-    ()
+        #intrinsic "collection_slot_borrow_ref" storage offset
+    unit
 "#;
     let Err(CoreError::Diagnostics(diagnostics)) = check_source_with_canonical_mem_types(
         source,
@@ -857,8 +857,8 @@ fn collection_slot_borrow_intrinsic_rejects_raw_pointer_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(MemPtr<i32>,i32)->&i32> (ptr, offset):
-    #intrinsic "collection_slot_borrow_ref" <i32> (ptr, offset)
+fn helper %fn MemPtr i32 fn i32 &i32 \ptr\offset:
+    #intrinsic "collection_slot_borrow_ref" <i32> ptr offset
 "#;
 
     assert_has_diag(
@@ -883,8 +883,8 @@ fn collection_slot_borrow_intrinsic_rejects_public_stdlib_callable_surface() {
 
 #import "core/mem/types" as *
 
-pub fn public_slot <(&RegionToken<i32>,i32)->&i32> (storage, offset):
-    #intrinsic "collection_slot_borrow_ref" <i32> (storage, offset)
+pub fn public_slot %fn &RegionToken i32 fn i32 &i32 \storage\offset:
+    #intrinsic "collection_slot_borrow_ref" <i32> storage offset
 "#;
 
     assert_has_diag(
@@ -909,8 +909,8 @@ fn collection_slot_lifecycle_intrinsic_rejects_public_stdlib_callable_surface() 
 
 #import "core/mem/types" as *
 
-pub fn public_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+pub fn public_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 "#;
 
     assert_has_diag(
@@ -935,8 +935,8 @@ fn collection_slot_lifecycle_intrinsic_rejects_public_alias_surface() {
 
 #import "core/mem/types" as *
 
-fn internal_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+fn internal_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 
 pub fn public_slot internal_slot;
 "#;
@@ -963,10 +963,10 @@ fn collection_slot_lifecycle_intrinsic_rejects_public_wrapper_reachability() {
 
 #import "core/mem/types" as *
 
-fn internal_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+fn internal_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 
-pub fn public_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
+pub fn public_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
     internal_slot ptr offset
 "#;
 
@@ -992,10 +992,10 @@ fn collection_slot_lifecycle_intrinsic_rejects_public_raw_adapter_reachability()
 
 #import "core/mem/types" as *
 
-fn internal_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <i32> (ptr, offset)
+fn internal_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <i32> ptr offset
 
-pub fn public_slot <(MemPtr<i32>,i32)->()> (ptr, offset):
+pub fn public_slot %fn MemPtr i32 fn i32 unit \ptr\offset:
     let copied_offset offset
     internal_slot ptr copied_offset
 "#;
@@ -1022,8 +1022,8 @@ fn collection_slot_lifecycle_intrinsic_rejects_anchor_type_mismatch() {
 
 #import "core/mem/types" as *
 
-fn helper <(MemPtr<i32>,i32)->()> (ptr, offset):
-    #intrinsic "collection_slot_initialize_empty" <u8> (ptr, offset)
+fn helper %fn MemPtr i32 fn i32 unit \ptr\offset:
+    #intrinsic "collection_slot_initialize_empty" <u8> ptr offset
 "#;
 
     assert_has_diag(
@@ -1073,7 +1073,7 @@ struct LocalOwner:
     value %i32
 
 fn helper %fn &RegionToken LocalOwner unit \storage:
-    #intrinsic "collection_slot_storage_dealloc" <{element}> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <{element}> storage
 "#
     )
 }
@@ -1141,8 +1141,8 @@ fn collection_slot_storage_dealloc_requires_owner_token_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(MemPtr<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
+fn helper %fn MemPtr i32 unit \ptr:
+    #intrinsic "collection_slot_storage_dealloc" <i32> ptr
 "#;
 
     assert_has_diag(
@@ -1167,8 +1167,8 @@ fn collection_slot_storage_dealloc_accepts_borrowed_owner_token_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
+fn helper %fn &RegionToken i32 unit \ptr:
+    #intrinsic "collection_slot_storage_dealloc" <i32> ptr
 "#;
 
     assert_missing_storage_proof(
@@ -1191,8 +1191,8 @@ fn collection_slot_storage_dealloc_rejects_by_value_owner_token_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(RegionToken<i32>)->()> (ptr):
-    #intrinsic "collection_slot_storage_dealloc" <i32> (ptr)
+fn helper %fn RegionToken i32 unit \ptr:
+    #intrinsic "collection_slot_storage_dealloc" <i32> ptr
 "#;
 
     assert_has_diag(
@@ -1217,8 +1217,8 @@ fn collection_slot_storage_relocate_accepts_matching_owner_tokens() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>,&RegionToken<i32>)->()> (old, new):
-    #intrinsic "collection_slot_storage_relocate" <> (old, new)
+fn helper %fn &RegionToken i32 fn &RegionToken i32 unit \old\new:
+    #intrinsic "collection_slot_storage_relocate" old new
 "#;
 
     assert_missing_storage_proof(
@@ -1241,8 +1241,8 @@ fn collection_slot_storage_relocate_rejects_mismatched_owner_tokens() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>,&RegionToken<u8>)->()> (old, new):
-    #intrinsic "collection_slot_storage_relocate" <> (old, new)
+fn helper %fn &RegionToken i32 fn &RegionToken u8 unit \old\new:
+    #intrinsic "collection_slot_storage_relocate" old new
 "#;
 
     assert_has_diag(
@@ -1267,8 +1267,8 @@ fn collection_slot_storage_relocate_rejects_by_value_owner_token_anchors() {
 
 #import "core/mem/types" as *
 
-fn helper <(RegionToken<i32>,RegionToken<i32>)->()> (old, new):
-    #intrinsic "collection_slot_storage_relocate" <> (old, new)
+fn helper %fn RegionToken i32 fn RegionToken i32 unit \old\new:
+    #intrinsic "collection_slot_storage_relocate" old new
 "#;
 
     assert_has_diag(
@@ -1293,8 +1293,8 @@ fn collection_slot_storage_relocate_rejects_public_stdlib_callable_surface() {
 
 #import "core/mem/types" as *
 
-pub fn public_relocate <(&RegionToken<i32>,&RegionToken<i32>)->()> (old, new):
-    #intrinsic "collection_slot_storage_relocate" <> (old, new)
+pub fn public_relocate %fn &RegionToken i32 fn &RegionToken i32 unit \old\new:
+    #intrinsic "collection_slot_storage_relocate" old new
 "#;
 
     assert_has_diag(
@@ -1319,10 +1319,10 @@ fn collection_slot_storage_relocate_rejects_public_wrapper_reachability() {
 
 #import "core/mem/types" as *
 
-fn internal_relocate <(&RegionToken<i32>,&RegionToken<i32>)->()> (old, new):
-    #intrinsic "collection_slot_storage_relocate" <> (old, new)
+fn internal_relocate %fn &RegionToken i32 fn &RegionToken i32 unit \old\new:
+    #intrinsic "collection_slot_storage_relocate" old new
 
-pub fn public_relocate <(&RegionToken<i32>,&RegionToken<i32>)->()> (old, new):
+pub fn public_relocate %fn &RegionToken i32 fn &RegionToken i32 unit \old\new:
     internal_relocate old new
 "#;
 
@@ -1348,8 +1348,8 @@ fn collection_slot_drop_traversal_accepts_matching_owner_token_type() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>)->()> (storage):
-    #intrinsic "collection_slot_drop_traversal" <i32> (storage, 0)
+fn helper %fn &RegionToken i32 unit \storage:
+    #intrinsic "collection_slot_drop_traversal" <i32> storage 0
 "#;
 
     check_source_with_canonical_mem_types(
@@ -1370,8 +1370,8 @@ fn collection_slot_drop_traversal_rejects_mismatched_owner_token_type() {
 
 #import "core/mem/types" as *
 
-fn helper <(&RegionToken<i32>)->()> (storage):
-    #intrinsic "collection_slot_drop_traversal" <u8> (storage, 0)
+fn helper %fn &RegionToken i32 unit \storage:
+    #intrinsic "collection_slot_drop_traversal" <u8> storage 0
 "#;
 
     assert_has_diag(
@@ -1396,8 +1396,8 @@ fn collection_slot_drop_traversal_rejects_by_value_owner_token_anchor() {
 
 #import "core/mem/types" as *
 
-fn helper <(RegionToken<i32>)->()> (storage):
-    #intrinsic "collection_slot_drop_traversal" <i32> (storage, 0)
+fn helper %fn RegionToken i32 unit \storage:
+    #intrinsic "collection_slot_drop_traversal" <i32> storage 0
 "#;
 
     assert_has_diag(
@@ -1419,7 +1419,7 @@ fn pure_llvm_raw_comment_with_impure_marker_is_allowed() {
 #indent 4
 #target llvm
 
-fn raw_const <()->i32> ():
+fn raw_const %fn void i32 \void:
     #llvmir:
         define i32 @raw_const() {
         entry:
@@ -1427,7 +1427,7 @@ fn raw_const <()->i32> ():
             ret i32 7
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_const
 "#;
 
@@ -1441,9 +1441,9 @@ fn pure_llvm_raw_call_to_declared_pure_substring_name_is_allowed() {
 #indent 4
 #target llvm
 
-#extern "c" "fd_write_like" fn fd_write_like <()->i32>
+#extern "c" "fd_write_like" fn fd_write_like %fn void i32
 
-fn raw_call <()->i32> ():
+fn raw_call %fn void i32 \void:
     #llvmir:
         define i32 @raw_call() {
         entry:
@@ -1451,7 +1451,7 @@ fn raw_call <()->i32> ():
             ret i32 %x
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_call
 "#;
 
@@ -1465,7 +1465,7 @@ fn pure_llvm_raw_call_to_known_pure_backend_intrinsic_is_allowed() {
 #indent 4
 #target llvm
 
-fn raw_sqrt <(f32)->f32> (x):
+fn raw_sqrt %fn f32 f32 \x:
     #llvmir:
         define float @raw_sqrt(float %x) {
         entry:
@@ -1473,7 +1473,7 @@ fn raw_sqrt <(f32)->f32> (x):
             ret float %y
         }
 
-fn main <()->f32> ():
+fn main %fn void f32 \void:
     raw_sqrt 4.0
 "#;
 
@@ -1509,7 +1509,7 @@ fn pure_llvm_raw_call_to_unknown_llvm_intrinsic_is_rejected() {
 #indent 4
 #target llvm
 
-fn raw_unknown <()->i32> ():
+fn raw_unknown %fn void i32 \void:
     #llvmir:
         define i32 @raw_unknown() {
         entry:
@@ -1517,7 +1517,7 @@ fn raw_unknown <()->i32> ():
             ret i32 0
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_unknown
 "#;
 
@@ -1534,9 +1534,9 @@ fn pure_llvm_raw_call_to_declared_impure_extern_is_rejected() {
 #indent 4
 #target llvm
 
-#extern "c" "fd_write" fn fd_write <()*>i32>
+#extern "c" "fd_write" fn fd_write %impure fn void i32
 
-fn raw_io <()->i32> ():
+fn raw_io %fn void i32 \void:
     #llvmir:
         define i32 @raw_io() {
         entry:
@@ -1544,7 +1544,7 @@ fn raw_io <()->i32> ():
             ret i32 %x
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_io
 "#;
 
@@ -1561,7 +1561,7 @@ fn pure_llvm_raw_memory_store_is_rejected_outside_core_mem() {
 #indent 4
 #target llvm
 
-fn raw_store <(i32)->()> (v):
+fn raw_store %fn i32 unit \v:
     #llvmir:
         define void @raw_store(i32 %v) {
         entry:
@@ -1570,7 +1570,7 @@ fn raw_store <(i32)->()> (v):
             ret void
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store 1
     0
 "#;
@@ -1588,9 +1588,9 @@ fn pure_llvm_raw_call_to_raw_memory_helper_is_rejected_outside_core_mem() {
 #indent 4
 #target llvm
 
-#extern "c" "mem_grow" fn mem_grow <(i32)->i32>
+#extern "c" "mem_grow" fn mem_grow %fn i32 i32
 
-fn raw_grow_helper <(i32)->i32> (pages):
+fn raw_grow_helper %fn i32 i32 \pages:
     #llvmir:
         define i32 @raw_grow_helper(i32 %pages) {
         entry:
@@ -1598,7 +1598,7 @@ fn raw_grow_helper <(i32)->i32> (pages):
             ret i32 %x
         }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_grow_helper 1
 "#;
 
@@ -1616,7 +1616,7 @@ fn pure_raw_memory_in_core_mem_source_is_allowed_during_migration() {
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -1635,13 +1635,13 @@ fn pure_raw_body_call_to_raw_helper_in_core_mem_source_is_allowed_during_migrati
 #indent 4
 #target wasm
 
-fn store_i32 <(i32,i32)->()> (p, v):
+fn store_i32 %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         i32.store
 
-fn raw_store_helper <(i32,i32)->()> (p, v):
+fn raw_store_helper %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -1660,7 +1660,7 @@ fn pure_raw_memory_path_suffix_without_capability_is_rejected() {
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -1683,7 +1683,7 @@ fn pure_raw_memory_in_custom_stdlib_core_mem_source_is_allowed() {
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -1705,7 +1705,7 @@ fn loader_does_not_mark_configured_stdlib_core_mem_facade_as_raw_memory_boundary
 #indent 4
 #target wasm
 
-pub fn safe_value <()->i32> ():
+pub fn safe_value %fn void i32 \void:
     7
 "#,
     )
@@ -1721,7 +1721,7 @@ pub fn safe_value <()->i32> ():
 
 #import "core/mem" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     safe_value
 "#,
     )
@@ -1759,7 +1759,7 @@ fn loader_does_not_mark_configured_stdlib_alloc_string_facade_as_raw_memory_boun
 #indent 4
 #target wasm
 
-pub fn string_safe_value <()->i32> ():
+pub fn string_safe_value %fn void i32 \void:
     11
 "#,
     )
@@ -1775,7 +1775,7 @@ pub fn string_safe_value <()->i32> ():
 
 #import "alloc/string" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     string_safe_value
 "#,
     )
@@ -1814,7 +1814,7 @@ fn loader_marks_configured_stdlib_alloc_string_storage_as_raw_memory_boundary() 
 #indent 4
 #target wasm
 
-pub fn string_storage_raw_store <(i32,i32)->()> (p, v):
+pub fn string_storage_raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -1833,7 +1833,7 @@ pub fn string_storage_raw_store <(i32,i32)->()> (p, v):
 
 #import "alloc/string/storage" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     string_storage_raw_store 0 1;
     0
 "#,
@@ -1980,7 +1980,7 @@ fn loader_marks_configured_stdlib_implementation_boundaries_as_raw_memory_bounda
 #indent 4
 #target wasm
 
-pub fn {function_name} <(i32,i32)->()> (p, v):
+pub fn {function_name} %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
@@ -2001,7 +2001,7 @@ pub fn {function_name} <(i32,i32)->()> (p, v):
 
 #import "{import_spec}" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     {function_name} 0 1;
     0
 "#
@@ -2186,7 +2186,7 @@ fn loader_does_not_mark_raw_memory_free_split_modules_as_raw_memory_boundaries()
 #indent 4
 #target wasm
 
-pub fn {function_name} <()->i32> ():
+pub fn {function_name} %fn void i32 \void:
     1
 "#
             ),
@@ -2204,7 +2204,7 @@ pub fn {function_name} <()->i32> ():
 
 #import "{import_spec}" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     {function_name}
 "#
             ),
@@ -2250,7 +2250,7 @@ fn loader_does_not_mark_user_core_mem_path_by_suffix() {
 #target wasm
 #no_prelude
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v

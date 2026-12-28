@@ -78,12 +78,12 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             set checks checks_push checks Result::Err "stdio_read_all_bytes_result failed"
         Result::Ok bytes:
-            set checks checks_push checks check_eq 3 get bytes "len";
-            match stdio_write_bytes_result bytes:
+            set checks checks_push checks check_eq 3 len &bytes;
+            match write_stdout bytes:
                 Result::Ok _:
                     unit
                 Result::Err _e:
-                    set checks checks_push checks Result::Err "stdio_write_bytes_result failed";
+                    set checks checks_push checks Result::Err "write_stdout failed";
     let shown checks_print_report checks;
     checks_exit_code shown
 ```

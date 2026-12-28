@@ -81,9 +81,9 @@ pub fn extend16_s %fn i32 i32 \a:
 //:| #import "core/test" as *
 //: fn main %fn void i32 \void:
 //:     let v extend_s -1
-//:     assert lt v (extend_s 0)
-//:     assert eq (extend_s 123) (%i64 cast 123)
-//:     wrap (shr_u v (extend_s 32))
+//:     assert lt v extend_s 0
+//:     assert eq extend_s 123 %i64 cast 123
+//:     wrap shr_u v extend_s 32
 //: ```
 pub fn extend_s %fn i32 i64 \a:
     #if[target=wasm]
@@ -113,9 +113,9 @@ pub fn extend_s %fn i32 i64 \a:
 //:| #import "core/test" as *
 //: fn main %fn void i32 \void:
 //:     let v extend_u -1
-//:     assert gt_u v (extend_s 0)
-//:     assert eq (extend_u 1) (%i64 cast 1)
-//:     wrap (shr_u v (extend_s 32))
+//:     assert gt_u v extend_s 0
+//:     assert eq extend_u 1 %i64 cast 1
+//:     wrap shr_u v extend_s 32
 //: ```
 pub fn extend_u %fn i32 i64 \a:
     #if[target=wasm]
@@ -142,8 +142,8 @@ pub fn extend_u %fn i32 i64 \a:
 //:| #import "core/math/convert/width" as *
 //:| #import "core/math/i64" as *
 //: fn main %fn void i32 \void:
-//:     let high shl (extend_s 1) (extend_s 32)
-//:     wrap (add high (extend_s 7))
+//:     let high shl extend_s 1 extend_s 32
+//:     wrap add high extend_s 7
 //: ```
 pub fn wrap %fn i64 i32 \a:
     #if[target=wasm]

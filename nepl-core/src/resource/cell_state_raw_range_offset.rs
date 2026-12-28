@@ -57,8 +57,8 @@ impl NormalizedRawOffset {
                     if symbolic.is_some() || scaled.is_some() {
                         return None;
                     }
-                    let offset = usize::try_from(*offset).ok()?;
-                    known = known.checked_add(offset)?;
+                    let bytes = usize::try_from(*offset).ok()?.checked_mul(*scale)?;
+                    known = known.checked_add(bytes)?;
                     scaled = Some(((**place).clone(), *scale));
                 }
                 ResourceOffset::Unknown => return None,

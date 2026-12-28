@@ -33,8 +33,8 @@ pub fn buffer_new %impure fn i32 impure fn i32 i32 \cols\rows:
     while lt i rows:
         do:
             let off %i32 mul i 4;
-            store<str> add curr off "";
-            store<str> add prev off "";
+            store add curr off "";
+            store add prev off "";
             set i add i 1;
     let b %i32 alloc_raw 16;
     store_i32 b cols;
@@ -72,7 +72,7 @@ pub fn buffer_set_line %impure fn i32 impure fn i32 impure fn str unit \b\row\li
             let curr %i32 load_i32 add b 8;
             let row0 %i32 sub row 1;
             let off %i32 mul row0 4;
-            store<str> add curr off line;
+            store add curr off line;
         else:
             unit;
     unit

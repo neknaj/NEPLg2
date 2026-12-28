@@ -46,16 +46,21 @@ impl ResourceCheckEngine<'_> {
                     direction: HostMemoryDirection::Output,
                     ..
                 } => {}
-                HostMemorySpan::IovDescriptor { iovs_arg, .. } => {
+                HostMemorySpan::IovDescriptor {
+                    iovs_arg,
+                    iov_count_arg,
+                } => {
                     available &= self.ensure_iov_descriptor_cells_available(
                         cells,
                         raw_aliases,
                         args.get(iovs_arg),
+                        args.get(iov_count_arg),
                         span,
                     );
                 }
                 HostMemorySpan::IovPayload {
                     iovs_arg,
+                    iov_count_arg,
                     direction: HostMemoryDirection::Input,
                     ..
                 } => {
@@ -63,6 +68,7 @@ impl ResourceCheckEngine<'_> {
                         cells,
                         raw_aliases,
                         args.get(iovs_arg),
+                        args.get(iov_count_arg),
                         span,
                     );
                 }

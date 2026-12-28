@@ -1,53 +1,35 @@
-mod harness;
+use nepl_core::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode};
 use nepl_core::span::FileId;
-use nepl_core::{compile_wasm, CompileOptions, CompileTarget};
-
-fn compile_err(src: &str) {
-    let result = compile_wasm(
-        FileId(0),
-        src,
-        CompileOptions {
-            target: Some(CompileTarget::Wasm),
-            verbose: false,
-            profile: None,
-            test_mode: false,
-        },
-    );
-    assert!(result.is_err(), "expected error, got {:?}", result);
-}
+use nepl_core::{lexer, parser};
 
 #[test]
-fn tuple_old_literal_call_is_rejected() {
-    let src = r#"
-#entry main
-#indent 4
-#target wasm
-
-fn take <((i32,bool))->i32> (t):
-    7
-
-fn main <()->i32> ():
-    take (1, true)
-"#;
-    compile_err(src);
-}
-
-#[test]
-fn tuple_old_literal_construct_is_rejected() {
-    let src = r#"
-#entry main
-#indent 4
-#target wasm
-
-fn make <.A,.B> <(.A,.B)->(.A,.B)> (a,b):
-    (a, b)
-
-fn take_nested <(((i32,bool),i32))->i32> (t):
-    9
-
-fn main <()->i32> ():
-    let t <(i32,bool)> make 3 true
-    take_nested (t, 2)
-"#;
-    compile_err(src);
+fn tuple_parentheses_are_rejected_at_the_first_delimiter() {
+    for invalid in [
+        "take (1, true)",
+        "let t (3, true)",
+        "let t %(i32, bool) Tuple:\n        1\n        true",
+    ] {
+        let src = format!(
+            r"#entry main
+#target core
+#no_prelude
+fn take <.T> %fn .T i32 \_: 7
+fn main %fn void i32 \void:
+    {invalid}
+"
+        );
+        let file = FileId(0);
+        let parsed = parser::parse_tokens(file, lexer::lex(file, &src));
+        assert!(parsed.module.is_none());
+        let [diag] = parsed.diagnostics.as_slice() else {
+            panic!("{invalid}: {:?}", parsed.diagnostics);
+        };
+        assert_eq!(
+            diag.code,
+            DiagnosticCode::Parser(ParserDiagnosticCode::ParenthesesNotAllowed)
+        );
+        let span = diag.primary.span;
+        assert_eq!(span.start as usize, src.find('(').unwrap());
+        assert_eq!(span.end, span.start + 1);
+    }
 }

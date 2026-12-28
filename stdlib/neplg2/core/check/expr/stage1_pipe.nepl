@@ -428,7 +428,7 @@ fn selfhost_check_expr_stage1_pipe_left_nested_root_links_child_direct_call %fn 
         Option::None:
             false
 
-//: 右辺の `add` に[関数/かんすう][型/かた]を明示した場合も、[型/かた]注釈を[引数/ひきすう]に含めず、左辺と右辺の[整数/せいすう]を順に保持することを確認する。
+//: 右辺の結果型を明示した場合も、型注釈を引数に含めず、左辺と右辺の整数を順に保持することを確認する。
 fn selfhost_check_expr_stage1_success_has_ascribed_pipe_argument_order %fn &SelfhostExpressionLineCheckSuccess bool \success:
     let checked_arguments %&Vec SelfhostCheckedArgument selfhost_expression_line_check_success_checked_arguments success
     if:
@@ -440,7 +440,7 @@ fn selfhost_check_expr_stage1_success_has_ascribed_pipe_argument_order %fn &Self
                 Option::Some first:
                     match v::get checked_arguments 1:
                         Option::Some second:
-                            and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_i32_literal_range &second 2 9 10
+                            and selfhost_check_expr_stage1_argument_is_i32_literal_range &first 1 0 1 selfhost_check_expr_stage1_argument_is_i32_literal_range &second 2 5 6
                         Option::None:
                             false
                 Option::None:
@@ -547,9 +547,9 @@ pub fn selfhost_check_expr_stage1_pipe_failclosed_body_line %impure fn void i32 
     let missing_left check_expression "|> add 1" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeMissingLeftOperand
     let missing_right check_expression "1 |>" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeMissingRightTarget
     let literal check_expression "1 |> 2" ExpressionScope::Empty SelfhostCallReduceErrorKind::PipeRightTargetUnsupported
-    let mismatched check_expression "1 |> %i32 add 2" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
-    let unmatched check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryNullary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
-    let duplicate check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
+    let mismatched check_expression "1 |> %bool add 2" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
+    let unmatched check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeTargetAscriptionTypeMismatch
+    let duplicate check_expression "1 |> %i32 add 2" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::PipeTargetAmbiguous
     let multiple check_expression "1 2 |> add 3" ExpressionScope::Binary SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue
     let nullary check_expression "1 |> answer" ExpressionScope::Answer SelfhostCallReduceErrorKind::PipeTargetRequiresInput
     or missing_left or missing_right or literal or mismatched or unmatched or duplicate or multiple nullary
@@ -573,17 +573,17 @@ pub fn selfhost_check_expr_stage1_pipe_unascribed_target_argument_narrowing_body
 //: 同じ個数の[引数/ひきすう]を取る[候補/こうほ]には[整数/せいすう]または真偽[値/あたい]を渡す。先に局所変数を登録して[候補/こうほ]の番号と[定義/ていぎ] ID を区別する。
 //: 各式が[指定/してい]した[定義/ていぎ]と[引数/ひきすう]の個数に一致し、異なる[型/かた]の組み合わせを拒否した場合に `0` を[返/かえ]す。
 fn check_pipe_selection %impure fn void i32 \void:
-    let first PipeSelection 0 (SelfhostDefId 0) 1
-    let second PipeSelection 1 (SelfhostDefId 1) 2
+    let first PipeSelection 0 SelfhostDefId 0 1
+    let second PipeSelection 1 SelfhostDefId 1 2
     let unary check_expression "x |> add" ExpressionScope::WithLocal ExpressionCheck::SelectedTarget first
     let binary check_expression "x |> add 2" ExpressionScope::WithLocal ExpressionCheck::SelectedTarget second
     let nested check_expression "add 1 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
-    let annotated check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
+    let annotated check_expression "1 |> %i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
     let chained check_expression "1 |> add 2 |> add 3" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
     let block_case check_expression "1 |> add:\n    42" ExpressionScope::UnaryBinary ExpressionCheck::SelectedTarget second
     let arities or unary or binary or nested or annotated or chained block_case
-    let earlier PipeSelection 0 (SelfhostDefId 1) 2
-    let later PipeSelection 1 (SelfhostDefId 2) 2
+    let earlier PipeSelection 0 SelfhostDefId 1 2
+    let later PipeSelection 1 SelfhostDefId 2 2
     let plain check_expression "x |> add x" ExpressionScope::BooleanInteger ExpressionCheck::SelectedTarget later
     let reverse check_expression "x |> add x" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget earlier
     let truth check_expression "true |> add false" ExpressionScope::IntegerBoolean ExpressionCheck::SelectedTarget later
@@ -600,8 +600,8 @@ pub fn selfhost_check_expr_stage1_pipe_body_line %impure fn void i32 \void:
     let no_match check_expression "add 1 1" ExpressionScope::UnaryNullary SelfhostCallReduceErrorKind::OverloadNoCandidate
     let ambiguous check_expression "add 1 1" ExpressionScope::Duplicate SelfhostCallReduceErrorKind::OverloadAmbiguous
     let plain check_expression "1 |> add 2" ExpressionScope::Binary ExpressionCheck::Direct
-    let ascribed check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::Binary ExpressionCheck::AscribedTarget
-    let narrowed check_expression "1 |> %fn i32 fn i32 i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::AscribedTarget
+    let ascribed check_expression "1 |> %i32 add 2" ExpressionScope::Binary ExpressionCheck::AscribedTarget
+    let narrowed check_expression "1 |> %i32 add 2" ExpressionScope::UnaryBinary ExpressionCheck::AscribedTarget
     let block_result check_expression "1 |> add:\n    add 1 1" ExpressionScope::Binary ExpressionCheck::TrailingBlock
     let block_overload check_expression "1 |> add:\n    add 1 1" ExpressionScope::UnaryBinary ExpressionCheck::TrailingBlock
     let block_reversed check_expression "1 |> add:\n    add 1 1" ExpressionScope::BinaryUnary ExpressionCheck::TrailingBlock

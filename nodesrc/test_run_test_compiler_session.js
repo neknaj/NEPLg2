@@ -20,7 +20,7 @@ const { runSingle } = require('./run_test');
     const result = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
         },
         {
@@ -217,7 +217,7 @@ const { runSingle } = require('./run_test');
     await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-prewarm-reuse-first',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
         },
         prewarmReuseLoaded,
@@ -225,7 +225,7 @@ const { runSingle } = require('./run_test');
     const prewarmReuseSecond = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-prewarm-reuse-second',
-            source: '#target std\nfn main <()->i32> ():\n    1\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    1\n',
             tags: ['compile_fail'],
         },
         prewarmReuseLoaded,
@@ -251,7 +251,7 @@ const { runSingle } = require('./run_test');
     const compiledOutputHit = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-compiled-output-hit',
-            source: '#target std\nfn main <()->i32> ():\n    1\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    1\n',
             tags: ['compile_fail'],
         },
         prewarmReuseLoaded,
@@ -302,7 +302,7 @@ const { runSingle } = require('./run_test');
     const stdlibOverlayResult = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-stdlib-overlay',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
             vfs: {
                 '/stdlib/std/prelude_base.nepl': '',
@@ -374,7 +374,7 @@ const { runSingle } = require('./run_test');
     const forcedResult = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-forced-stdlib',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
             forceStdlibVfs: true,
         },
@@ -447,7 +447,7 @@ const { runSingle } = require('./run_test');
     const prewarmFailureResult = await runSingle(
         {
             id: 'nodesrc/run_test/compiler-session-prewarm-failure',
-            source: '#target std\nfn main <()->i32> ():\n    0\n',
+            source: '#target std\nfn main %fn void i32 \\void:\n    0\n',
             tags: ['compile_fail'],
         },
         {

@@ -108,8 +108,8 @@ fn main %impure fn void i32 \void:
                                             let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree &root
                                             let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
                                             let checks1 checks_push checks0 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Applied
-                                            let checks2 checks_push checks1 check_named_id_option (selfhost_resolved_type_tree_applied_constructor_id tree root_id) box_id
-                                            let checks3 checks_push checks2 check_i32_option (selfhost_resolved_type_tree_applied_arg_count tree root_id) 1
+                                            let checks2 checks_push checks1 check_named_id_option selfhost_resolved_type_tree_applied_constructor_id tree root_id box_id
+                                            let checks3 checks_push checks2 check_i32_option selfhost_resolved_type_tree_applied_arg_count tree root_id 1
                                             let checks4 checks_push checks3 check_applied_arg_kind tree root_id SelfhostResolvedTypeNodeKind::Parameter
                                             let checks5 checks_push checks4 check_applied_arg_parameter tree root_id t_id
                                             selfhost_resolved_type_tree_root_free root
@@ -191,7 +191,7 @@ fn check_binding_option %fn Option SelfhostTypeParameterBinding fn SelfhostTypeP
 fn check_arena_applied_arg_binding %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeParameterBinding Result unit str \arena\root_id\expected:
     match selfhost_type_arena_applied_arg arena root_id 0:
         Option::Some arg_type_id:
-            check_binding_option (selfhost_type_arena_type_parameter_binding arena arg_type_id) expected
+            check_binding_option selfhost_type_arena_type_parameter_binding arena arg_type_id expected
         Option::None:
             Result::Err "arena applied argument missing"
 
@@ -247,7 +247,7 @@ fn main %impure fn void i32 \void:
                                             let arena1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena projected
                                             let expected_binding %SelfhostTypeParameterBinding selfhost_type_parameter_binding_new_unchecked 0 0
                                             let checks1 checks_push checks0 check_type_kind_option &arena1 type_id SelfhostTypeKind::Named
-                                            let checks2 checks_push checks1 check_i32_option (selfhost_type_arena_applied_arg_count &arena1 type_id) 1
+                                            let checks2 checks_push checks1 check_i32_option selfhost_type_arena_applied_arg_count &arena1 type_id 1
                                             let checks3 checks_push checks2 check_arena_applied_arg_binding &arena1 type_id expected_binding
                                             let checks4 checks_push checks3 check_eq 2 selfhost_type_arena_len &arena1
                                             selfhost_type_arena_free arena1

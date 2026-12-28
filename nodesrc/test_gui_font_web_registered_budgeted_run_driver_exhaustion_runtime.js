@@ -15,7 +15,7 @@ async function runCase(name, contract, evidence, expectedCalls) {
 #import "platforms/gui/web/font_registered_budgeted_run_driver_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    ${contract} unit
+    ${contract}
 `,
         file: path.resolve(__dirname, "..", "tests", "gui_font_web_registered_budgeted_run_driver_exhaustion.nepl"),
         distHint: path.resolve(__dirname, "..", "web", "dist"),

@@ -25,7 +25,7 @@ pub fn selfhost_name_resolver_stage0 %impure fn void i32 \void:
                     let def_id %SelfhostDefId selfhost_name_scope_add_result_def_id &scope_add
                     let scope1 %SelfhostNameScope selfhost_name_scope_add_result_into_scope scope_add
                     let ok %bool eq def_id SelfhostDefId 0
-                    selfhost_name_scope_free scope1
+                    free scope1
                     if ok 0 1
                 Result::Err _e:
                     1

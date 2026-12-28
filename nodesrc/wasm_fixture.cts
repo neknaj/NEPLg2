@@ -3,6 +3,7 @@ const assert: typeof import("node:assert/strict") = require("node:assert/strict"
 const { before }: typeof import("node:test") = require("node:test");
 const { loadCompilerFromCandidates } = require("./compiler_loader.js");
 const { candidateDistDirs } = require("./util_paths.js");
+const { loadStdlibVfsFromFs } = require("./stdlib_vfs_cache.js");
 
 type Compiler = {
     compile_source_with_vfs_and_profile_test_mode(
@@ -11,14 +12,25 @@ type Compiler = {
 };
 
 let compiler: Compiler;
-before(async () => {
+let stdlib: Record<string, string> | undefined;
+// 親スイートの登録中に他の before が開始しても、全呼び出し元が同じ初期化の完了を待つ。
+const ready = (async () => {
     const { api } = await loadCompilerFromCandidates(candidateDistDirs());
     compiler = new api.CompilerSession();
-});
+    if (process.env.NEPL_STDLIB_ROOT || process.env.NEPL_RUN_TEST_FORCE_STDLIB_VFS === "1") {
+        stdlib = loadStdlibVfsFromFs(process.env.NEPL_STDLIB_ROOT || require("node:path").resolve(__dirname, "../stdlib"));
+    }
+})();
+before(() => ready);
 
-function compile(source: string, files: Record<string, string> = {}, testMode = false, entry = "/virtual/entry.nepl"): WebAssembly.Module {
-    const wasm = compiler.compile_source_with_vfs_and_profile_test_mode(entry, source, files, "release", testMode);
-    return new WebAssembly.Module(wasm);
+function compileBytes(source: string, files: Record<string, string> = {}, testMode = false, entry = "/virtual/entry.nepl") {
+    // 検査用のアロケータや仮想ファイルは、明示された標準ライブラリより優先する。
+    const vfs = stdlib ? { ...stdlib, ...files } : files;
+    return compiler.compile_source_with_vfs_and_profile_test_mode(entry, source, vfs, "release", testMode);
+}
+
+function compile(source: string, files?: Record<string, string>, testMode?: boolean, entry?: string): WebAssembly.Module {
+    return new WebAssembly.Module(compileBytes(source, files, testMode, entry));
 }
 
 type Response = { count: number } | { errno: number };
@@ -55,6 +67,6 @@ function run(module: WebAssembly.Module, reply: Reply) {
     return { result, requests, output: Buffer.concat(accepted).toString("utf8") };
 }
 
-const wasm = { compile, run };
+const wasm = { ready, compile, compileBytes, run };
 export type WasmFixture = typeof wasm;
 module.exports = wasm;

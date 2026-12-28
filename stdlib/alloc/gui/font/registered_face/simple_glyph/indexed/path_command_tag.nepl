@@ -272,7 +272,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_start %fn 
         GuiFontRegisteredFaceSimpleGlyphIndexedEdgePhaseInvariantCheck::Valid:
             let capacity gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_capacity &edge
             match gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::PathCommandTag:
-                Result::Err error: Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagStartError edge GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagStartErrorKind::CursorStartFailed (some error) GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPhaseInvariantCheck::Valid
+                Result::Err error: Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagStartError edge GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagStartErrorKind::CursorStartFailed some error GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPhaseInvariantCheck::Valid
                 Result::Ok cursor:
                     let pending GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPending 0 0 cursor
                     let owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner edge GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState::PendingContour pending
@@ -299,7 +299,7 @@ fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_activate %fn G
             let cursor *field::get_ref &pending "cursor"
             let edge_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedEdgeCompletedOwner field::get_ref &owner "edge"
             match gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_contour_span_lookup edge_ref contour_index:
-                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanLookupFailed (some error) none none none none none none none
+                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanLookupFailed some error none none none none none none none
                 Result::Ok span:
                     let capacity gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_capacity edge_ref
                     let contour_count gui_sfnt_simple_glyph_outline_storage_capacity_contour_count &capacity
@@ -334,7 +334,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_step %impu
                     let event_slot %GuiSfntSimpleGlyphPathSinkEventSlot if eq slot_ordinal 0 then GuiSfntSimpleGlyphPathSinkEventSlot::First else GuiSfntSimpleGlyphPathSinkEventSlot::Second
                     let edge_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedEdgeCompletedOwner field::get_ref &owner "edge"
                     match gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_contour_event_checked_span edge_ref span contour_edge_index event_slot:
-                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::EventReadFailed none (some error) none none none none none none
+                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::EventReadFailed none some error none none none none none none
                         Result::Ok event:
                             let kind gui_sfnt_simple_glyph_path_sink_event_kind &event
                             let tag gui_sfnt_simple_glyph_path_command_tag_from_sink_event_kind &kind
@@ -352,7 +352,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_step %impu
                                     let returned gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_error_take_owner lower
                                     let recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned original_state
                                     let recovered_invariant gui_font_registered_face_simple_glyph_indexed_path_command_tag_owner_phase_invariant_check &recovered
-                                    Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::TagPushFailed none none (some rejected_cursor) (some rejected_tag) (some scalar) (some region) storage (some recovered_invariant)
+                                    Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::TagPushFailed none none some rejected_cursor some rejected_tag some scalar some region storage some recovered_invariant
                                 Result::Ok pushed:
                                     let next_cursor gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_cursor &pushed
                                     let returned gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_take_owner pushed
@@ -363,10 +363,10 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_step %impu
                                     let next_state %GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState if finished_edge:
                                         then:
                                             if lt add contour_index 1 contour_count:
-                                                then GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPending (add contour_index 1) (add expected_start point_count) next_cursor
+                                                then GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPending add contour_index 1 add expected_start point_count next_cursor
                                                 else GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState::Completed next_cursor
                                         else GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagState::ActiveContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagActive span expected_start next_cursor
-                                    Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagBudgetStep (GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned next_state) (GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagBudgetStatus::Pushed slot)
+                                    Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagBudgetStep GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned next_state GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagBudgetStatus::Pushed slot
                 _: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::AlreadyCompleted none none none none none none none none
 
 //: gui_font_registered_face_simple_glyph_indexed_path_command_tag_drain_budget: 処理の契約を一つの入口に固定します
@@ -557,7 +557,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_seal_error
 pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_test_force_span_lookup_failure %fn GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagError \owner:
     let edge_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedEdgeCompletedOwner field::get_ref &owner "edge"
     match gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_contour_span_lookup edge_ref sub 0 1:
-        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanLookupFailed (some error) none none none none none none none
+        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanLookupFailed some error none none none none none none none
         Result::Ok _span: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanInvariantInvalid none none none none none none none none
 
 #test
@@ -574,7 +574,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_test_force
                     let edge_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedEdgeCompletedOwner field::get_ref &owner "edge"
                     let invalid_index gui_sfnt_simple_glyph_contour_span_point_count &span
                     match gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_contour_event_checked_span edge_ref span invalid_index GuiSfntSimpleGlyphPathSinkEventSlot::First:
-                        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::EventReadFailed none (some error) none none none none none none
+                        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::EventReadFailed none some error none none none none none none
                         Result::Ok _event: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanInvariantInvalid none none none none none none none none
                 _: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::AlreadyCompleted none none none none none none none none
 
@@ -592,7 +592,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_test_force
                     let expected_start *field::get_ref active "expected_start"
                     let cursor *field::get_ref active "cursor"
                     let end gui_sfnt_simple_glyph_outline_scalar_region_cursor_end &cursor
-                    let full_cursor gui_sfnt_simple_glyph_outline_scalar_region_cursor GuiSfntSimpleGlyphOutlineScalarRegion::PathCommandTag (gui_sfnt_simple_glyph_outline_scalar_region_cursor_start &cursor) end end
+                    let full_cursor gui_sfnt_simple_glyph_outline_scalar_region_cursor GuiSfntSimpleGlyphOutlineScalarRegion::PathCommandTag gui_sfnt_simple_glyph_outline_scalar_region_cursor_start &cursor end end
                     let contour gui_sfnt_simple_glyph_contour_span_index &span
                     let tag_value GuiSfntSimpleGlyphPathCommandTag::SkipNoSegment
                     let slot gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_slot 0 expected_start contour 0 GuiSfntSimpleGlyphPathSinkEventSlot::First tag_value
@@ -601,7 +601,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_test_force
                     match gui_font_registered_face_simple_glyph_indexed_edge_completed_owner_push_path_command_tag edge full_cursor slot:
                         Result::Ok pushed:
                             let returned gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_take_owner pushed
-                            gui_font_registered_face_simple_glyph_indexed_path_command_tag_error (GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned original_state) GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanInvariantInvalid none none none none none none none none
+                            gui_font_registered_face_simple_glyph_indexed_path_command_tag_error GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned original_state GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::SpanInvariantInvalid none none none none none none none none
                         Result::Err lower:
                             let rejected_cursor gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_error_cursor &lower
                             let rejected_tag gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_error_tag &lower
@@ -611,5 +611,5 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_tag_test_force
                             let returned gui_font_registered_face_simple_glyph_indexed_edge_path_command_tag_push_error_take_owner lower
                             let recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagOwner returned original_state
                             let invariant gui_font_registered_face_simple_glyph_indexed_path_command_tag_owner_phase_invariant_check &recovered
-                            gui_font_registered_face_simple_glyph_indexed_path_command_tag_error recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::TagPushFailed none none (some rejected_cursor) (some rejected_tag) (some scalar) (some region) storage (some invariant)
+                            gui_font_registered_face_simple_glyph_indexed_path_command_tag_error recovered GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::TagPushFailed none none some rejected_cursor some rejected_tag some scalar some region storage some invariant
                 _: gui_font_registered_face_simple_glyph_indexed_path_command_tag_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagErrorKind::AlreadyCompleted none none none none none none none none

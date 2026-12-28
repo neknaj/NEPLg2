@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 各列挙型の宣言から引数を生成し、同じバリアントの組だけが一致することを確認する。
+// 各列挙型の宣言から引数を生成し、バリアントとその値が一致する組だけを等しいと判定する。
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const fs: typeof import("node:fs") = require("node:fs");
 const path: typeof import("node:path") = require("node:path");
@@ -23,6 +23,13 @@ function declaration(file: string, name: string) {
     for (const line of lines.slice(header + 1)) {
         if (line.trim() === "" || /^\s+\/\//.test(line)) continue;
         if (!/^\s/.test(line)) break;
+        if (name === "SelfhostGenericInferenceState" && line === "    Constrained %TypeBounds") {
+            // 制約の開始位置、終了位置、推論変数の番号を一つずつ変えて独立に照合する。
+            for (const bounds of ["2 6 0", "1 6 0", "2 7 0", "2 6 1"]) {
+                variants.push("Constrained TypeBounds " + bounds);
+            }
+            continue;
+        }
         assert.match(line, /^    \w+$/, "値を伴うバリアントには比較用の引数が必要である");
         variants.push(line.trim());
     }
@@ -30,13 +37,14 @@ function declaration(file: string, name: string) {
     return { modulePath, name, variants };
 }
 
-test("推論状態、期待型の由来、呼び出しエラーの全バリアントで Eq が分類の一致を判定する", () => {
+test("推論状態と型制約、期待型の由来、呼び出しエラーの全バリアントで Eq が一致を判定する", () => {
     const groups = modules.map(([file, name]) => declaration(file, name));
     const source = [
         "#entry main",
         "#target core",
         "#indent 4",
         '#import "core/traits/eq" as *',
+        '#import "neplg2/core/check/expr/trait_bounds" as { TypeBounds }',
         ...groups.map(({ modulePath }) => '#import "' + modulePath + '" as *'),
     ];
     for (const { name, variants } of groups) {
@@ -49,7 +57,7 @@ test("推論状態、期待型の由来、呼び出しエラーの全バリア�
     source.push("fn main %fn i32 fn i32 fn i32 bool \\group\\a\\b:", "    match group:");
     groups.forEach(({ name }, i) => {
         const select = "select_" + name;
-        source.push("        " + i + ": eq (" + select + " a) (" + select + " b)");
+        source.push("        " + i + ": eq " + select + " a " + select + " b");
     });
     source.push("        _: false", "");
     const module = compile(source.join("\n"), loadStdlibVfsFromFs(root));

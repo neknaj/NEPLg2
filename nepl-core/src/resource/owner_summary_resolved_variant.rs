@@ -16,8 +16,14 @@ pub(super) fn collect_resolved_parameter_variants_from_return(
     ops: &[ResourceOp],
     return_value: &Place,
 ) {
+    // 戻り値を生成する match の直前まで、引数から scrutinee への別名を追跡する。
+    let Some(last_match) = ops.iter().rposition(|op| {
+        matches!(op, ResourceOp::Match { output, .. } if output == return_value)
+    }) else {
+        return;
+    };
     let mut aliases = TransparentValueAliases::default();
-    for op in ops {
+    for op in &ops[..=last_match] {
         match op {
             ResourceOp::Match {
                 output,
@@ -38,7 +44,9 @@ pub(super) fn collect_resolved_parameter_variants_from_return(
                             continue;
                         }
                         let Some(variant) = match_pattern_variant_name(&arm.pattern) else {
-                            continue;
+                            // 通常復帰するワイルドカードがあればタグを一意に決められない。
+                            returning_variants.clear();
+                            break;
                         };
                         push_unique_resolved_variant_name(&mut returning_variants, variant);
                     }
@@ -48,6 +56,10 @@ pub(super) fn collect_resolved_parameter_variants_from_return(
                             OwnerResolvedParameterVariant {
                                 parameter_index,
                                 variant: returning_variants.remove(0),
+                                returns_payload: super::variant_name::returning_arm(
+                                    function, types,
+                                )
+                                .is_some_and(super::variant_name::returns_bound_payload),
                             },
                         );
                     }
@@ -117,6 +129,7 @@ fn expr_kind_replaces_transparent_value_alias(kind: ResourceExprKind) -> bool {
         kind,
         ResourceExprKind::Literal
             | ResourceExprKind::LiteralI32(_)
+            | ResourceExprKind::LiteralStrBytes(_)
             | ResourceExprKind::LayoutSizeOf(_)
             | ResourceExprKind::FunctionValue
             | ResourceExprKind::Intrinsic

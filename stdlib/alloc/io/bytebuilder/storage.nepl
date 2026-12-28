@@ -1,12 +1,6 @@
 //: # io/bytebuilder/storage
-//: ByteBuilder の capacity 管理と storage 解放境界
-//:
-//: [目的/もくてき]:
-//: - `ByteBuilder` の確保、再確保、解放を所有します。
-//: - raw memory operation はこの module と append/build module に閉じ込めます。
-//:
-//: [注意/ちゅうい]:
-//: - owner-consuming grow API の失敗は `ByteBuilderError` に builder owner を戻します。
+//: `ByteBuilder` の領域の確保、拡張、解放を行う。容量はバイト単位で指定する。
+//: `reserve` が失敗した場合は `ByteBuilderError` に元のビルダーを保持する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -17,7 +11,7 @@
 //: fn main %impure fn void i32 \void:
 //:     match byte_builder_new:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err _:
 //:             0
@@ -25,7 +19,6 @@
 
 #indent 4
 
-#import "alloc/diag/error/types" as *
 #import "alloc/io/bytebuf" as *
 #import "core/field" as *
 #import "core/mem" as *
@@ -34,17 +27,35 @@
 #import "core/mem/raw" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "./types" as *
 
-//: byte_builder_with_capacity: 指定 capacity の builder を[作/つく]る
+//: ## byte_builder_with_capacity
+//: `capacity` バイトの領域を持つ長さ 0 のビルダーを生成する。容量が 0 の場合は領域を確保しない。
+//: 負の容量には `InvalidOperation`、確保可能な上限を超える容量には `CapacityExceeded`、確保の失敗には `OutOfMemory` を返す。
 //:
-//: [目的/もくてき]:
-//: - [見積/みつ]もり[済/ず]みの byte [数/すう]がある emitter で、最初の realloc を[避/さ]けます。
+//: 負の容量と確保可能な上限を超える容量を区別する。
 //:
-//: [注意/ちゅうい]:
-//: - capacity が 0 の[場合/ばあい]は[確保/かくほ]せず空 builder を[返/かえ]します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     match unwrap_err b::byte_builder_with_capacity -1:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "負の容量を受理した"
+//:     match unwrap_err b::byte_builder_with_capacity 2147483647:
+//:         StdErrorKind::CapacityExceeded: unit
+//:         _: test_fail "上限を超える容量を受理した"
+//:     0
+//: ```
 pub fn byte_builder_with_capacity %fn i32 Result ByteBuilder StdErrorKind \capacity:
     if:
         lt capacity 0
@@ -55,27 +66,47 @@ pub fn byte_builder_with_capacity %fn i32 Result ByteBuilder StdErrorKind \capac
                 eq capacity 0
                 then:
                     Result::Ok byte_builder_empty
-                else:
-                    match alloc_region_bytes<u8> capacity:
-                        Result::Ok region:
-                            Result::Ok byte_builder_from_owned_region region 0 capacity
-                        Result::Err _e:
-                            Result::Err StdErrorKind::OutOfMemory
+                else if:
+                    not alloc_payload_fits capacity
+                    then:
+                        Result::Err StdErrorKind::CapacityExceeded
+                    else:
+                        match %Result RegionToken u8 str alloc_region_bytes capacity:
+                            Result::Ok region:
+                                Result::Ok byte_builder_from_owned_region region 0 capacity
+                            Result::Err _e:
+                                Result::Err StdErrorKind::OutOfMemory
 
-//: byte_builder_new: default capacity の builder を[作/つく]る
+//: ## byte_builder_new
+//: 初期容量 64 バイトのビルダーを生成する。領域の確保に失敗した場合は `OutOfMemory` を返す。
 //:
-//: [目的/もくてき]:
-//: - 小さな byte列構築で最初の append ごとの確保を避けます。
+//: 初期容量の範囲内で追記すると、容量を維持したまま長さが増える。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok b::byte_builder_new
+//:     assert_eq 64 b::cap &start
+//:     let data unwrap_ok b::push start "a"
+//:     assert_eq 1 b::len &data
+//:     assert_eq 64 b::cap &data
+//:     b::free data
+//:     0
+//: ```
 pub fn byte_builder_new %fn void Result ByteBuilder StdErrorKind \void:
     byte_builder_with_capacity 64
 
-//: byte_builder_dealloc_owned_region: builder が所有する byte 領域 token を解放する
+//: ## byte_builder_dealloc_owned_region
+//: ビルダーが所有していた `RegionToken u8` を消費し、`dealloc_region` に領域の解放を要求する。
+//: 解放の成否にかかわらず `unit` を返す。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuilder` が持つ `RegionToken u8` の解放責務をここに集約します。
-//:
-//: [注意/ちゅうい]:
-//: - token は必ず `dealloc_region` へ渡し、compiler が token owner の消費を直接追跡できる形にします。
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "Checked [ok]\n[0] ok\n"
@@ -84,52 +115,92 @@ pub fn byte_builder_new %fn void Result ByteBuilder StdErrorKind \void:
 //:| #target std
 //:| #import "alloc/io/bytebuilder" as *
 //:| #import "core/mem" as *
+//:| #import "core/math/i32" as *
 //:| #import "core/result" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_new
-//:     let checks match alloc_region_bytes<u8> 4:
+//:     let checks match %Result RegionToken u8 str alloc_region_bytes 4:
 //:         Result::Ok region:
+//:             let valid if eq region_size &region 4 1 0
 //:             byte_builder_dealloc_owned_region region
-//:             checks_push checks0 assert_eq 1 1
+//:             checks_push checks0 assert_eq 1 valid
 //:         Result::Err _e:
 //:             checks_push checks0 assert_eq 1 0
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
 pub fn byte_builder_dealloc_owned_region %fn RegionToken u8 unit \region:
-    match dealloc_region<u8> region:
+    match dealloc_region region:
         Result::Ok _:
             unit
         Result::Err _:
             unit
 
-//: byte_builder_realloc_region_or_keep: storage token を grow し失敗時に旧 token を戻す
+//: ## byte_builder_realloc_region_or_keep
+//: `realloc_region_bytes_keep` に領域の所有権を移し、容量を `new_cap` バイトに変更する。
+//: 成功時は新しい領域を返す。失敗時は `RegionReallocError` に元の領域を保持する。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuilder` の grow で、旧 `RegionToken u8` の free obligation を新しい token へ移す処理を集約します。
+//: 負の容量への変更に失敗した後、元の領域を回収して内容を読み取る。
 //:
-//: [注意/ちゅうい]:
-//: - 成功時は返った `RegionToken u8` が storage owner です。
-//: - 失敗時は旧 token を `RegionReallocError` に戻し、caller が builder error payload へ包み直します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/mem" as *
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 2
+//:     unwrap_ok store buf::io_bytebuf_region_ptr &region 65
+//:     let failure unwrap_err b::byte_builder_realloc_region_or_keep region -1
+//:     let restored region_realloc_error_region failure
+//:     assert_eq 2 region_size &restored
+//:     let bytes buf::io_bytebuf_finish_region restored 1
+//:     assert buf::eq &bytes "A"
+//:     buf::free bytes
+//:     0
+//: ```
 pub fn byte_builder_realloc_region_or_keep %fn RegionToken u8 fn i32 Result RegionToken u8 RegionReallocError u8 \region\new_cap:
-    realloc_region_bytes_keep<u8> region new_cap
+    realloc_region_bytes_keep region new_cap
 
-//: byte_builder_free: builder が保持する storage を解放する
+//: ## free
+//: `ByteBuilder` を消費する。領域を所有する場合だけ `RegionToken u8` を取り出して解放する。
+//: 容量を予約したビルダーは、長さが 0 でも領域を解放する。解放の成否にかかわらず `unit` を返す。
 //:
-//: [目的/もくてき]:
-//: - builder の `RegionToken u8` を取り出し、token の size に従って owned storage を解放します。
-pub fn byte_builder_free %fn ByteBuilder unit \builder:
+//: 空の状態と未使用の予約領域をそれぞれ解放する。後続のバッファには独立した内容を格納できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     b::free b::byte_builder_empty
+//:     b::free unwrap_ok b::byte_builder_with_capacity 32
+//:     let next unwrap_ok b::push b::byte_builder_empty "x"
+//:     assert_eq "x" unwrap_ok buf::from_utf8 unwrap_ok b::finish next
+//:     0
+//: ```
+pub fn free %fn ByteBuilder unit \builder:
     match get builder "storage":
         ByteBuilderStorage::Empty:
             unit
         ByteBuilderStorage::Owned region:
             byte_builder_dealloc_owned_region region
 
-//: byte_builder_error_free: `ByteBuilderError` が戻した builder owner を閉じる
-//:
-//: [目的/もくてき]:
-//: - caller が retry せず error を破棄する場合も、error payload 内の storage owner を必ず `byte_builder_free` へ渡せるようにします。
+//: ## free
+//: `ByteBuilderError` を消費し、エラーが保持するビルダーを解放する。
+//: 処理を再試行する場合は `byte_builder_error_builder` でビルダーを取得する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -140,21 +211,20 @@ pub fn byte_builder_free %fn ByteBuilder unit \builder:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let invalid %i32 sub 0 1
-//:     match byte_builder_reserve byte_builder_empty invalid:
+//:     match reserve byte_builder_empty invalid:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err e:
-//:             byte_builder_error_free e
+//:             free e
 //:             0
 //: ```
-pub fn byte_builder_error_free %fn ByteBuilderError unit \e:
-    byte_builder_free byte_builder_error_builder e
+pub fn free %fn ByteBuilderError unit \e:
+    free byte_builder_error_builder e
 
-//: byte_builder_bytebuf_error_free: `ByteBuilderByteBufError` の 2 owner を閉じる
-//:
-//: [目的/もくてき]:
-//: - `byte_builder_push_bytebuf` の失敗 payload に戻った builder と input bytes を同じ cleanup 境界で閉じます。
+//: ## free
+//: `ByteBuilderByteBufError` を消費し、追記に失敗したビルダーと入力バッファを順に解放する。
+//: それぞれの型に対応する `free` が領域の所有権を受け取る。
 //:
 //: neplg2:test[compile_fail]
 //: diag_code: type.owner_aggregate.constructor_restricted
@@ -167,127 +237,193 @@ pub fn byte_builder_error_free %fn ByteBuilderError unit \e:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let invalid %StdErrorKind StdErrorKind::InvalidOperation
-//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty io_bytebuf_empty invalid
-//:     byte_builder_bytebuf_error_free e
+//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty empty invalid
+//:     free e
 //:     0
 //: ```
-pub fn byte_builder_bytebuf_error_free %fn ByteBuilderByteBufError unit \e:
+pub fn free %fn ByteBuilderByteBufError unit \e:
     let builder %ByteBuilder get e "builder"
     let bytes %ByteBuf get e "bytes"
-    byte_builder_free builder
-    io_bytebuf_free bytes
+    free builder
+    free bytes
 
-//: byte_builder_next_capacity: [必要/ひつよう]な[容量/ようりょう]を[満/み]たすまで[現在/げんざい]の[容量/ようりょう]を 2 [倍/ばい]する。
-//: [初期値/しょきち]が 0 [以下/いか]なら 8 バイトから[開始/かいし]し、[増加/ぞうか]できない[場合/ばあい]は `CapacityExceeded` を[返/かえ]す。
-//: [倍増/ばいぞう]の[回数/かいすう]は[必要/ひつよう]なバイト[数/すう] n に[対/たい]して O(log n) である。
+//: ## byte_builder_next_capacity
+//: 現在の容量が 0 以下なら 8 バイトから開始し、必要な容量に達するまで倍増する。
+//: 各乗算の前に容量が `max_alloc_payload_bytes` の半分以下であることを確認する。
+//: 必要な容量が負なら `InvalidOperation`、倍増すると上限を超える場合は `CapacityExceeded` を返す。
+//: 倍増の回数は必要なバイト数の対数に比例する。
+//:
+//: 既存の容量で足りる場合と、次の倍増が必要な場合を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq 8 unwrap_ok b::byte_builder_next_capacity 8 8
+//:     assert_eq 16 unwrap_ok b::byte_builder_next_capacity 8 9
+//:     assert_eq 32 unwrap_ok b::byte_builder_next_capacity 8 17
+//:     match unwrap_err b::byte_builder_next_capacity 1 2147483647:
+//:         StdErrorKind::CapacityExceeded: unit
+//:         _: test_fail "容量上限を識別できなかった"
+//:     0
+//: ```
 pub fn byte_builder_next_capacity %fn i32 fn i32 Result i32 StdErrorKind \current\needed:
-    let mut next %i32:
-        if:
-            le current 0
-            then:
-                8
-            else:
-                current
-    let mut failed %i32 0
-    while and lt next needed eq failed 0:
-        do:
-            let doubled %i32 mul next 2
-            if:
-                le doubled next
-                then:
-                    set failed 1
-                else:
-                    set next doubled
-    if:
-        eq failed 1
-        then:
-            Result::Err StdErrorKind::CapacityExceeded
+    if lt needed 0:
+        then: Result::Err StdErrorKind::InvalidOperation
         else:
-            Result::Ok next
+            let half div_s max_alloc_payload_bytes 2
+            let mut next if le current 0 8 current
+            while and lt next needed le next half:
+                do: set next mul next 2
+            if or lt next needed not alloc_payload_fits next:
+                then: Result::Err StdErrorKind::CapacityExceeded
+                else: Result::Ok next
 
-//: byte_builder_reserve_empty_storage: 空 storage を必要 capacity へ grow する
+//: ## byte_builder_reserve_empty_storage
+//: 領域を持たないビルダーに `next_cap` バイトの領域を確保する。
+//: 長さまたは容量が 0 以外なら `InvalidOperation`、確保可能な上限を超えれば `CapacityExceeded` を返す。
+//: 失敗時には元の長さと容量を保ったビルダーを `ByteBuilderError` に格納する。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuilderStorage::Empty` branch の不変条件確認と新規確保を、reserve 本体から分離します。
-//: - 空 storage なのに `len` または `cap` が正である状態は表現不整合として拒否し、失敗時も builder owner を `ByteBuilderError` に戻します。
+//: 空のビルダーに初めて正の容量を予約すると、指示したバイト数以上の領域を確保する。
 //:
-//: [注意/ちゅうい]:
-//: - `next_cap` は `byte_builder_next_capacity` で計算済みの正の capacity であることを想定します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let reserved unwrap_ok b::reserve b::byte_builder_empty 17
+//:     assert ge b::cap &reserved 17
+//:     assert_eq 0 b::len &reserved
+//:     assert is_some b::ptr &reserved
+//:     b::free reserved
+//:     0
+//: ```
 fn byte_builder_reserve_empty_storage %fn i32 fn i32 fn i32 Result ByteBuilder ByteBuilderError \len0\cap0\next_cap:
     if:
-        or gt len0 0 gt cap0 0
+        or ne len0 0 ne cap0 0
         then:
-            Result::Err ByteBuilderError (ByteBuilder ByteBuilderStorage::Empty len0 cap0) StdErrorKind::InvalidOperation
+            Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Empty len0 cap0 StdErrorKind::InvalidOperation
         else:
             if:
                 not alloc_payload_fits next_cap
                 then:
-                    Result::Err ByteBuilderError (ByteBuilder ByteBuilderStorage::Empty len0 cap0) StdErrorKind::CapacityExceeded
+                    Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Empty len0 cap0 StdErrorKind::CapacityExceeded
                 else:
-                    match alloc_region_bytes<u8> next_cap:
+                    match %Result RegionToken u8 str alloc_region_bytes next_cap:
                         Result::Ok region:
                             Result::Ok byte_builder_from_owned_region region len0 next_cap
                         Result::Err _e:
-                            Result::Err ByteBuilderError (ByteBuilder ByteBuilderStorage::Empty len0 cap0) StdErrorKind::OutOfMemory
+                            Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Empty len0 cap0 StdErrorKind::OutOfMemory
 
-//: byte_builder_reserve_owned_storage: 所有 storage を必要 capacity へ grow する
+//: ## byte_builder_reserve_owned_storage
+//: 既存の領域の所有権を受け取り、現在の容量と確保可能な上限を検査してから領域を拡張する。
+//: 再確保に失敗した場合は `RegionReallocError` から元の領域を取得し、ビルダーを復元して `ByteBuilderError` に格納する。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuilderStorage::Owned` branch の capacity 検査、payload 上限検査、realloc 失敗時の旧 owner recovery を集約します。
-//: - 成功時は新しい `RegionToken u8` を持つ builder を返し、失敗時は旧 token を包み直して `ByteBuilderError` に戻します。
+//: 既に保持している領域を拡張しても、先行する本文と長さを保持する。
 //:
-//: [注意/ちゅうい]:
-//: - `region` はこの関数が消費します。realloc 失敗時には `RegionReallocError` から旧 token を取り戻して返します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let small unwrap_ok b::byte_builder_with_capacity 2
+//:     let first unwrap_ok b::push small "ab"
+//:     let next unwrap_ok b::reserve first 63
+//:     assert ge b::cap &next 65
+//:     assert_eq 2 b::len &next
+//:     assert_eq "ab" unwrap_ok buf::from_utf8 unwrap_ok b::finish next
+//:     0
+//: ```
 fn byte_builder_reserve_owned_storage %fn RegionToken u8 fn i32 fn i32 fn i32 Result ByteBuilder ByteBuilderError \region\len0\cap0\next_cap:
     if:
-        le cap0 0
+        or le cap0 0 or lt len0 0 lt next_cap len0
         then:
-            Result::Err ByteBuilderError (ByteBuilder (ByteBuilderStorage::Owned region) len0 cap0) StdErrorKind::InvalidOperation
+            Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Owned region len0 cap0 StdErrorKind::InvalidOperation
         else:
             if:
                 not alloc_payload_fits next_cap
                 then:
-                    Result::Err ByteBuilderError (ByteBuilder (ByteBuilderStorage::Owned region) len0 cap0) StdErrorKind::CapacityExceeded
+                    Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Owned region len0 cap0 StdErrorKind::CapacityExceeded
                 else:
                     match byte_builder_realloc_region_or_keep region next_cap:
                         Result::Ok next_region:
                             Result::Ok byte_builder_from_owned_region next_region len0 next_cap
                         Result::Err e:
-                            let old_region %RegionToken u8 region_realloc_error_region<u8> e
-                            Result::Err ByteBuilderError (ByteBuilder (ByteBuilderStorage::Owned old_region) len0 cap0) StdErrorKind::OutOfMemory
+                            let old_region %RegionToken u8 region_realloc_error_region e
+                            Result::Err ByteBuilderError ByteBuilder ByteBuilderStorage::Owned old_region len0 cap0 StdErrorKind::OutOfMemory
 
-//: byte_builder_reserve: 追加 byte [数/すう]ぶんの capacity を[確保/かくほ]する
+//: ## reserve
+//: `ByteBuilder` を消費し、現在の内容と長さを維持したまま `additional` バイト以上の空きを確保する。
+//: 追加量が 0 の場合や空きが十分な場合は元のビルダーを返す。容量が不足する場合は必要な容量に達するまで倍増する。
+//: 追加量が負の場合は `InvalidOperation` を返す。追加量が 0 の場合も長さと容量を検査し、不正なら同じエラーを返す。
+//: 加算の前に追加量を `max_alloc_payload_bytes` と現在の長さの差と比較する。
+//: 容量の上限を超えた場合は `CapacityExceeded`、確保に失敗した場合は `OutOfMemory` を返す。
+//: いずれの失敗でも `ByteBuilderError` にビルダーを保持する。
+//: 再確保を伴わない場合の処理時間は一定である。領域を移動する場合は既存の内容の複製に時間を要する。
 //:
-//: [目的/もくてき]:
-//: - 以後の append が少なくとも additional byte ぶん成功するように、必要なら capacity を 2 [倍/ばい]ずつ[伸/の]ばします。
+//: 追加量と現在の長さの和が上限を超えた場合、確保前に所有者を返す。
 //:
-//: [注意/ちゅうい]:
-//: - 失敗時は `ByteBuilderError` に builder owner を[戻/もど]します。
-pub fn byte_builder_reserve %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\additional:
-    let len0 %i32 len &builder
-    let cap0 %i32 cap &builder
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "a"
+//:     let failure unwrap_err b::reserve data 2147483647
+//:     match b::error_kind &failure:
+//:         StdErrorKind::CapacityExceeded: unit
+//:         _: test_fail "容量の上限を識別できなかった"
+//:     let restored b::byte_builder_error_builder failure
+//:     assert_eq "a" unwrap_ok buf::from_utf8 unwrap_ok b::finish restored
+//:     0
+//: ```
+pub fn reserve %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\additional:
     if:
-        lt additional 0
+        or lt additional 0 not has_valid_storage &builder
         then:
             Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
         else:
-            let needed %i32 add len0 additional
-            if:
-                or lt needed len0 le needed cap0
-                then:
-                    if:
-                        lt needed len0
-                        then:
-                            Result::Err ByteBuilderError builder StdErrorKind::CapacityExceeded
-                        else:
-                            Result::Ok builder
+            let len0 %i32 len &builder
+            let cap0 %i32 cap &builder
+            if gt additional sub max_alloc_payload_bytes len0:
+                then: Result::Err ByteBuilderError builder StdErrorKind::CapacityExceeded
                 else:
-                    match byte_builder_next_capacity cap0 needed:
-                        Result::Err e:
-                            Result::Err ByteBuilderError builder e
-                        Result::Ok next_cap:
-                            match get builder "storage":
-                                ByteBuilderStorage::Empty:
-                                    byte_builder_reserve_empty_storage len0 cap0 next_cap
-                                ByteBuilderStorage::Owned region:
-                                    byte_builder_reserve_owned_storage region len0 cap0 next_cap
+                    let needed %i32 add len0 additional
+                    if le needed cap0:
+                        then: Result::Ok builder
+                        else:
+                            match byte_builder_next_capacity cap0 needed:
+                                Result::Err e:
+                                    Result::Err ByteBuilderError builder e
+                                Result::Ok next_cap:
+                                    match get builder "storage":
+                                        ByteBuilderStorage::Empty:
+                                            byte_builder_reserve_empty_storage len0 cap0 next_cap
+                                        ByteBuilderStorage::Owned region:
+                                            byte_builder_reserve_owned_storage region len0 cap0 next_cap

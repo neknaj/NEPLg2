@@ -1,0 +1,182 @@
+//: # 宣言の型から共通 IR の署名表を構築する
+//: 登録する型は各関数の宣言から到達できる具体的な関数型に限る。
+//: 引数と戻り値の関数型を先に登録する。同じ構造と effect を持つ型は署名を共有する。
+//: 構造比較の回数は相異なる署名数と参照した関数型の数の積に比例する。
+//: 型 ID の索引と登録順の表は型アリーナの要素数に比例する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as *
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/check/expr/call_candidate" as *
+#import "neplg2/core/check/expr/candidate_collection" as *
+#import "neplg2/core/check/module/signatures" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/ty/ty" as *
+#import "neplg2/core/ty/effect" as *
+#import "./entry" as { Entry }
+#import "./error" as *
+
+//: positions は型 ID から署名の添字への索引である。order の先頭 count 件が登録済みとなる。
+pub struct Registry:
+    positions %Vec i32
+    order %Vec SelfhostTypeId
+    count %i32
+
+//: 単一関数用の変換では宣言への呼び出しを許可せず、索引用の領域も確保しない。
+pub fn empty %fn void Registry \void:
+    Registry v::empty v::empty 0
+
+//: 単一関数の検証器で扱えない命令は、署名を持つモジュールにだけ出力する。
+pub fn is_module %fn &Registry bool \registry:
+    gt count registry 0
+
+//: 署名の作成までに使った一時領域を解放する。
+pub fn free %impure fn Registry unit \registry:
+    v::free registry.positions
+    v::free registry.order
+
+//: 呼び出し先の型を、検査済みの型アリーナに対応する局所的な ID で検索する。
+pub fn lookup %fn &Registry fn SelfhostTypeId Option IrSignatureId \registry\ty:
+    let positions %&Vec i32 field::get_ref registry "positions"
+    match v::get positions selfhost_type_id_index ty:
+        Option::None: none
+        Option::Some index: if lt index 0 none some IrSignatureId index
+
+//: 関数の宣言順と定義 ID は名前解決器が決める。名前による再検索で別の宣言を選ばない。
+pub fn declaration %fn &SelfhostModuleSignatures fn i32 Option SelfhostCallableSignature \module\index:
+    selfhost_callable_signature_table_find signature_table module SelfhostDefId index
+
+//: 署名に使用できる型を制限し、関数型なら中に現れる型を先に登録する。
+fn member %impure fn &SelfhostTypeArena impure fn &Registry impure fn i32 impure fn SelfhostTypeId Option i32 \arena\registry\used\ty:
+    match selfhost_type_arena_get_kind arena ty:
+        Option::None: none
+        Option::Some kind:
+            match kind:
+                SelfhostTypeKind::I32: some used
+                SelfhostTypeKind::Bool: some used
+                SelfhostTypeKind::Function: discover arena registry used ty
+                _: none
+
+//: 型 ID が異なる同型の宣言にも同じ番号を割り当てる。型の構造比較には共通の判定器を使う。
+fn intern %impure fn &SelfhostTypeArena impure fn &Registry impure fn i32 impure fn SelfhostTypeId i32 \arena\registry\used\ty:
+    let order %&Vec SelfhostTypeId field::get_ref registry "order"
+    let positions %&Vec i32 field::get_ref registry "positions"
+    let mut found used
+    let mut i 0
+    while lt i found:
+        do:
+            let previous unwrap v::get order i
+            if selfhost_type_arena_types_equal arena previous ty:
+                then: set found i
+                else: unit
+            set i add i 1
+    v::replace positions selfhost_type_id_index ty found
+    if eq found used:
+        then:
+            v::replace order used ty
+            add used 1
+        else: used
+
+//: 再帰的な型を検出するため、処理中の型に負の印を付ける。未登録値は -1、処理中は -2 とする。
+fn discover %impure fn &SelfhostTypeArena impure fn &Registry impure fn i32 impure fn SelfhostTypeId Option i32 \arena\registry\used\ty:
+    let positions %&Vec i32 field::get_ref registry "positions"
+    let source selfhost_type_id_index ty
+    match v::get positions source:
+        Option::None: none
+        Option::Some state:
+            if ne state -1:
+                then: if lt state 0 none some used
+                else:
+                    v::replace positions source -2
+                    let pure match selfhost_type_arena_function_effect arena ty:
+                        Option::None: false
+                        Option::Some effect:
+                            match effect:
+                                SelfhostEffectKind::Pure: true
+                                _: false
+                    match selfhost_type_arena_function_arg_count arena ty:
+                        Option::None: none
+                        Option::Some n:
+                            let mut next if and pure le n 4 some used none
+                            let mut i 0
+                            while and lt i n is_some next:
+                                do:
+                                    set next match selfhost_type_arena_function_arg arena ty i:
+                                        Option::None: none
+                                        Option::Some arg: member arena registry unwrap next arg
+                                    set i add i 1
+                            match next:
+                                Option::None: none
+                                Option::Some count:
+                                    match selfhost_type_arena_function_result arena ty:
+                                        Option::None: none
+                                        Option::Some result:
+                                            match member arena registry count result:
+                                                Option::None: none
+                                                Option::Some final_count: some intern arena registry final_count ty
+
+//: ラムダヘッダと型注釈の個数を照合し、型変数の残る宣言を変換前に拒否する。
+fn add_declaration %impure fn &SelfhostModuleSignatures impure fn &Registry impure fn i32 impure fn i32 impure fn Entry Option i32 \module\registry\used\index\entry:
+    let arena signature_arena module
+    match declaration module index:
+        Option::None: none
+        Option::Some signature:
+            match signature.generic_state:
+                SelfhostGenericInferenceState::NoneRequired:
+                    match selfhost_type_arena_function_arg_count arena signature.callable_type:
+                        Option::None: none
+                        Option::Some count:
+                            if eq count entry.signature.arity:
+                                then: discover arena registry used signature.callable_type
+                                else: none
+                _: none
+
+//: 各関数の署名を登録する。必要な索引は型の総数を上限として最初に確保する。
+pub fn build %impure fn &SelfhostModuleSignatures impure fn &Vec Entry impure fn SelfhostSourceSpan Result Registry NeplLowerError \module\entries\fallback:
+    let n selfhost_type_arena_len signature_arena module
+    match v::filled n -1:
+        Result::Err e: Result::Err failure e fallback
+        Result::Ok positions:
+            match v::filled n selfhost_type_id_new 0:
+                Result::Err e:
+                    v::free positions
+                    Result::Err failure e fallback
+                Result::Ok order:
+                    let registry Registry positions order 0
+                    let mut used 0
+                    let mut error %Option NeplLowerError none
+                    let mut i 0
+                    while and lt i v::len entries is_none error:
+                        do:
+                            let entry unwrap v::get entries i
+                            match add_declaration module &registry used i entry:
+                                Option::Some next: set used next
+                                Option::None:
+                                    set error some failure NeplLowerErrorKind::InvalidSignature entry.header.header_span
+                            set i add i 1
+                    match error:
+                        Option::Some e:
+                            free registry
+                            Result::Err e
+                        Option::None: Result::Ok Registry registry.positions registry.order used
+
+//: 登録済みの具体型を変換する。関数型の参照先は現在の署名より小さい番号を持つ。
+pub fn convert %fn &SelfhostTypeArena fn &Registry fn SelfhostTypeId IrType \arena\registry\ty:
+    match unwrap selfhost_type_arena_get_kind arena ty:
+        SelfhostTypeKind::I32: IrType::I32
+        SelfhostTypeKind::Bool: IrType::Bool
+        _: IrType::Function unwrap lookup registry ty
+
+//: 宣言から到達できる署名だけを、参照先を先にして並べた表を借用する。
+pub fn order %fn &Registry &Vec SelfhostTypeId \registry:
+    field::get_ref registry "order"
+
+//: 署名表の有効な要素数を返す。
+pub fn count %fn &Registry i32 \registry:
+    *field::get_ref registry "count"

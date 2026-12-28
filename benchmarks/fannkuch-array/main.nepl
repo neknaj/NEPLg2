@@ -1,0 +1,92 @@
+#entry fannkuch
+#target core
+#indent 4
+#no_prelude
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+
+// 3 区画の全要素は 0 で初期化済みである。最初の区画に恒等順列を書き込む。
+// 各配列は n 要素を持つ。順列の値も 0 以上 n 未満なので、反転の右端も範囲内にある。
+fn compute %impure fn i32 impure fn &Vec i32 i32 \n\cells:
+    let rotations n
+    let work mul 2 n
+    let mut index 0
+    while lt index n:
+        do:
+            v::replace cells index index
+            set index add index 1
+
+    let mut checksum 0
+    let mut maximum 0
+    let mut sign 1
+    let mut level 0
+    while lt level n:
+        do:
+            // 先頭が 0 のときはコピーを省く。元の順列を残し、作業配列だけを反転する。
+            let mut first unwrap v::get cells 0
+            let mut flips 0
+            if ne first 0:
+                then:
+                    let mut copy 0
+                    while lt copy n:
+                        do:
+                            v::replace cells add work copy unwrap v::get cells copy
+                            set copy add copy 1
+                    while ne first 0:
+                        do:
+                            let mut left 0
+                            let mut right first
+                            while lt left right:
+                                do:
+                                    let value unwrap v::get cells add work left
+                                    v::replace cells add work left unwrap v::get cells add work right
+                                    v::replace cells add work right value
+                                    set left add left 1
+                                    set right sub right 1
+                            set first unwrap v::get cells work
+                            set flips add flips 1
+                else: unit
+            set checksum add checksum mul sign flips
+            set sign sub 0 sign
+            if gt flips maximum:
+                then: set maximum flips
+                else: unit
+
+            // 添字 0 から level までを左に 1 要素回転する。一周したら区間を広げる。
+            set level 1
+            let mut carry true
+            while and carry lt level n:
+                do:
+                    let head unwrap v::get cells 0
+                    let mut i 0
+                    while lt i level:
+                        do:
+                            v::replace cells i unwrap v::get cells add i 1
+                            set i add i 1
+                    v::replace cells level head
+                    let count unwrap v::get cells add rotations level
+                    if lt count level:
+                        then:
+                            v::replace cells add rotations level add count 1
+                            set carry false
+                        else:
+                            v::replace cells add rotations level 0
+                            set level add level 1
+    add mul checksum 128 maximum
+
+// 順列、回転数、反転用の配列を一つの領域に確保する。範囲外の入力と確保失敗は -1 とする。
+pub fn fannkuch %impure fn i32 i32 \n:
+    if or lt n 1 gt n 10:
+        then: -1
+        else:
+            match %Result Vec i32 StdErrorKind v::filled mul 3 n 0:
+                Result::Err _: -1
+                Result::Ok cells:
+                    let answer compute n &cells
+                    v::free cells
+                    answer

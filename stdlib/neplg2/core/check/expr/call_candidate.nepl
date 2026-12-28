@@ -126,7 +126,7 @@ impl Eq for SelfhostGenericInferenceState:
             SelfhostGenericInferenceState::Constrained left:
                 match b:
                     SelfhostGenericInferenceState::Constrained right:
-                        and (eq left.first right.first) (and (eq left.end right.end) (eq left.variables right.variables))
+                        and eq left.first right.first and eq left.end right.end eq left.variables right.variables
                     _: false
             SelfhostGenericInferenceState::UnboundParameter:
                 match b:

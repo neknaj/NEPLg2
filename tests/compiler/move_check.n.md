@@ -697,7 +697,7 @@ fn consume %fn LocalToken i32 \_w:
     0
 
 fn main %impure fn void i32 \void:
-    let p %Pair Pair (LocalToken 1) (LocalToken 1)
+    let p %Pair Pair LocalToken 1 LocalToken 1
     let left %LocalToken field::get p "left"
     let right %LocalToken field::get p "right"
     consume left
@@ -728,7 +728,7 @@ struct Pair:
     right %LocalToken
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken 1) (LocalToken 1)
+    let p %Pair Pair LocalToken 1 LocalToken 1
     let left %LocalToken field::get p "left"
     let again %LocalToken field::get p "left"
 ```
@@ -755,7 +755,7 @@ fn consume_pair %fn Pair unit \_p:
     unit
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken 1) (LocalToken 1)
+    let p %Pair Pair LocalToken 1 LocalToken 1
     let left %LocalToken field::get p "left"
     consume_pair p
 ```
@@ -782,7 +782,7 @@ fn observe %fn &Pair unit \_p:
     unit
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken 1) (LocalToken 1)
+    let p %Pair Pair LocalToken 1 LocalToken 1
     let borrowed %&Pair &p
     let left %LocalToken field::get p "left"
     observe borrowed
@@ -847,7 +847,7 @@ struct Pair:
     count %i32
 
 fn main %fn void unit \void:
-    let p %Pair Pair (LocalToken 1) 7
+    let p %Pair Pair LocalToken 1 7
     let token %LocalToken *field::get_ref &p "token"
 ```
 
@@ -1211,7 +1211,7 @@ fn main %impure fn void i32 \void:
                 set cur next
                 set i add i 1
             Result::Err _e:
-                #intrinsic "unreachable" <> ()
+                #intrinsic "unreachable"
     let out %LocalToken cur
     let actual %i32 0
     let report:
@@ -1279,7 +1279,7 @@ fn consume %fn Pair i32 \_p:
     0
 
 fn main %impure fn void i32 \void:
-    let p %Pair Pair (LocalToken 1) 7
+    let p %Pair Pair LocalToken 1 7
     let token_ref %&LocalToken field::get_ref &p "token"
     let count %i32 *field::get_ref &p "count"
     observe token_ref
@@ -1316,7 +1316,7 @@ fn consume %fn Pair i32 \_p:
     0
 
 fn main %fn void i32 \void:
-    let p %Pair Pair (LocalToken 1) 7
+    let p %Pair Pair LocalToken 1 7
     let token_ref %&LocalToken field::get_ref &p "token"
     consume p
     observe token_ref
@@ -1341,7 +1341,7 @@ struct Pair:
     count %i32
 
 fn leak %fn void &LocalToken \void:
-    let p %Pair Pair (LocalToken 1) 7
+    let p %Pair Pair LocalToken 1 7
     field::get_ref &p "token"
 
 fn main %fn void i32 \void:

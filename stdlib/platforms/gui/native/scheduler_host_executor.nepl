@@ -126,10 +126,10 @@ fn gui_native_scheduler_host_executor_run_span %impure fn i32 impure fn i32 impu
     let y %i32 gui_rgba8888_row_tile_rle_present_run_row_span_y span
     let width %i32 gui_rgba8888_row_tile_rle_present_run_row_span_width span
     let height %i32 gui_rgba8888_row_tile_rle_present_run_row_span_height span
-    let r %i32 cast rgba8888_r &color
-    let g %i32 cast rgba8888_g &color
-    let b %i32 cast rgba8888_b &color
-    let a %i32 cast rgba8888_a &color
+    let r %i32 cast r &color
+    let g %i32 cast g &color
+    let b %i32 cast b &color
+    let a %i32 cast a &color
     let status %i32 gui_native_window_presenter_session_run_raw target_kind window_raw x y width height r g b a
     gui_native_scheduler_host_executor_status_unit status
 

@@ -21,7 +21,7 @@ impl Copy for Pair:
     fn copy_mark %fn Pair Pair \value: value
 
 fn step %fn Pair Pair \p:
-    Pair p.b (add p.a 1)
+    Pair p.b add p.a 1
 `;
 
 function instantiate(source: string) {
@@ -53,7 +53,7 @@ fn main %fn i32 i32 \n:
         do:
             set p step p
             set i add i 1
-    add (sub original.a 1) (add p.a p.b)
+    add sub original.a 1 add p.a p.b
 `, (n) => n + 4);
 });
 
@@ -97,7 +97,7 @@ struct Cell:
     n %i32
 
 fn change %fn Pair fn fn Pair Pair Cell \p\f:
-    Cell (f p) p.a
+    Cell f p p.a
 
 fn main %fn i32 i32 \n:
     let mut p Pair 1 3
@@ -117,7 +117,7 @@ fn main %fn i32 i32 \n:
     let mut i 0
     while lt i n:
         do:
-            let p Pair (add i 1) 0
+            let p Pair add i 1 0
             set i p.a
     i
 `, (n) => n);
@@ -126,7 +126,7 @@ fn main %fn i32 i32 \n:
 test("構造体を返すエントリは先行する結果の領域を保持する", () => {
     const { main, memory } = instantiate(String.raw`
 fn main %fn i32 Pair \n:
-    Pair n (add n 1)
+    Pair n add n 1
 `);
     const a = main(4);
     const b = main(9);
@@ -142,8 +142,8 @@ fn read %impure fn i32 i32 \p:
         i32.load
 
 fn main %impure fn i32 i32 \n:
-    let p Pair n (add n 1)
-    add (read 0) p.a
+    let p Pair n add n 1
+    add read 0 p.a
 `);
     const base = end();
     assert.equal(main(3), base + 8 + 3);

@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -11,11 +12,13 @@ use super::effect_diagnostic::ResourceEffectBoundaryDiagnostic;
 use super::effect_raw_provenance::{
     function_needs_effect_provenance_tracking, report_internal_alloc_escapes_from_summary,
 };
+use super::effect_region_input::RegionInputs;
 use super::effect_summary::{RawIdentityReturnSummaryIndex, RawPointerReturnSummaryIndex};
 use super::effect_summary_identity::compute_raw_identity_return_summaries;
 use super::effect_summary_pointer::compute_raw_pointer_return_summaries;
 use super::model::ResourceModule;
 use super::private_cache_mask::PrivateCacheMaskProofIndex;
+use super::summary_dependency::ResourceSummaryDependencyGraph;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResourceEffectBoundaryReport {
@@ -56,25 +59,64 @@ fn check_resource_effect_boundaries_with_types_and_private_cache_mask_proofs(
     types: Option<&TypeCtx>,
     private_cache_mask_proofs: &PrivateCacheMaskProofIndex,
 ) -> ResourceEffectBoundaryReport {
-    let mut functions = Vec::new();
-    let mut diagnostics = Vec::new();
+    let graph = ResourceSummaryDependencyGraph::build(module);
+    check_resource_effect_boundaries_inner(module, types, private_cache_mask_proofs, &graph)
+}
+
+pub(super) fn check_resource_effect_boundaries_typed_with_graph(
+    module: &ResourceModule,
+    types: &TypeCtx,
+    graph: &ResourceSummaryDependencyGraph,
+) -> ResourceEffectBoundaryReport {
+    check_resource_effect_boundaries_inner(
+        module,
+        Some(types),
+        &PrivateCacheMaskProofIndex::empty(),
+        graph,
+    )
+}
+
+fn check_resource_effect_boundaries_inner(
+    module: &ResourceModule,
+    types: Option<&TypeCtx>,
+    private_cache_mask_proofs: &PrivateCacheMaskProofIndex,
+    graph: &ResourceSummaryDependencyGraph,
+) -> ResourceEffectBoundaryReport {
     let incomplete = |limit| ResourceEffectBoundaryReport {
         functions: Vec::new(),
         diagnostics: alloc::vec![super::effect_diagnostic::ResourceEffectBoundaryDiagnostic::SummaryLimit(limit)],
     };
-    let pointer_summaries = match compute_raw_pointer_return_summaries(module, types) {
+    let pointer_summaries = match compute_raw_pointer_return_summaries(module, types, graph) {
         Ok(summaries) => summaries,
         Err(limit) => return incomplete(limit),
     };
     let pointer_summary_index = RawPointerReturnSummaryIndex::new(&pointer_summaries);
-    let summaries = match compute_raw_identity_return_summaries(module, &pointer_summaries, types) {
+    let summaries = match compute_raw_identity_return_summaries(module, &pointer_summary_index, types, graph) {
         Ok(summaries) => summaries,
         Err(limit) => return incomplete(limit),
     };
     let summary_index = RawIdentityReturnSummaryIndex::new(&summaries);
 
-    for function in &module.functions {
-        let track_effect_provenance = function_needs_effect_provenance_tracking(function, types);
+    let tracked = module
+        .functions
+        .iter()
+        .map(|function| function_needs_effect_provenance_tracking(function, types))
+        .collect::<Vec<_>>();
+    let mut region_inputs = RegionInputs::new(module, types, graph, &tracked);
+    let mut functions = module
+        .functions
+        .iter()
+        .map(|function| ResourceEffectFunctionCheck {
+            name: function.name.clone(),
+            counts: ResourceEffectCounts::default(),
+        })
+        .collect::<Vec<_>>();
+    let mut pending_diagnostics = BTreeMap::new();
+    let mut check = |index: usize, regions: &mut RegionInputs, collect: bool| {
+        let function = &module.functions[index];
+        let track_caller = regions.tracks_caller(index);
+        let region_indices = regions.indices(function);
+        let track_effect_provenance = tracked[index] || track_caller;
         let mut engine = ResourceEffectBoundaryEngine {
             function: function.name.as_str(),
             effect: function.effect,
@@ -83,23 +125,36 @@ fn check_resource_effect_boundaries_with_types_and_private_cache_mask_proofs(
             types,
             track_alloc_identities: track_effect_provenance,
             propagate_return_provenance: track_effect_provenance,
+            region_inputs: (collect && track_caller).then_some(regions),
             private_cache_mask_proofs,
             diagnostics: Vec::new(),
             counts: ResourceEffectCounts::default(),
         };
-        engine.check_function(function);
-        diagnostics.extend(engine.diagnostics);
+        engine.check_function(function, &region_indices);
         report_internal_alloc_escapes_from_summary(
-            &mut diagnostics,
+            &mut engine.diagnostics,
             function,
             summary_index.get(function.name.as_str()),
             types,
         );
-        functions.push(ResourceEffectFunctionCheck {
-            name: function.name.clone(),
-            counts: engine.counts,
-        });
+        functions[index].counts = engine.counts;
+        if engine.diagnostics.is_empty() {
+            if !collect {
+                pending_diagnostics.remove(&index);
+            }
+        } else {
+            pending_diagnostics.insert(index, engine.diagnostics);
+        }
+    };
+    // 仮引数を記号として実引数の由来を集める。証明に失敗した場合は
+    // 当該関数の診断と集計を、確定した入力だけを使用した結果で置き換える。
+    for index in 0..module.functions.len() {
+        check(index, &mut region_inputs, true);
     }
+    for index in region_inputs.resolve() {
+        check(index, &mut region_inputs, false);
+    }
+    let diagnostics = pending_diagnostics.into_values().flatten().collect();
 
     ResourceEffectBoundaryReport {
         functions,

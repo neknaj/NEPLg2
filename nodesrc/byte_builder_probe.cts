@@ -9,7 +9,7 @@ const { allocatorFiles, observe }: import("./allocator_probe.cts").AllocatorProb
 function builderFiles() {
     const file = "stdlib/alloc/io/bytebuilder/append.nepl";
     const original = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
-    const signature = String.raw`pub fn byte_builder_push_u8 %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\byte:`;
+    const signature = String.raw`pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\byte:`;
     assert.equal(original.split(signature).length, 2, "バイト追加の入口を一意に特定できない");
     const injected = original.replace(signature, `#extern "test" "inject" fn inject %fn i32 i32
 ${signature}
@@ -18,7 +18,7 @@ ${signature}
         2: Result::Ok builder
         _: push_checked builder byte
 
-${signature.replace("pub fn byte_builder_push_u8", "fn push_checked")}`);
+${signature.replace("pub fn push", "fn push_checked")}`);
     return { ["/" + file]: injected };
 }
 

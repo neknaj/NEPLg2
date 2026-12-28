@@ -31,7 +31,7 @@ function rpnSources(): Record<string, string> {
 function mixedSources(): Record<string, string> {
     const root = "examples/compiler/mixed";
     const files: Record<string, string> = {};
-    for (const name of ["frontend.nepl", "frontend/operations.nepl"]) {
+    for (const name of ["frontend.nepl", "frontend/operations.nepl", "frontend/branch.nepl"]) {
         const file = root + "/" + name;
         files["/" + file] = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
     }

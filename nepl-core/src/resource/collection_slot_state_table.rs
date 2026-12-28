@@ -45,6 +45,9 @@ pub struct CollectionSlotStateTable {
     /// 呼び出し元で検査する引数の前提条件。実行経路で当該要素を参照するまで、
     /// 領域に存在することが確定した要素の一覧に含めない。
     pub(super) input_requirements: Vec<CollectionSlotStateEntry>,
+    /// 再確保で番地が変化しても、移送した要素の操作を元の引数に対応付ける。
+    /// この対応はアドレスの同一性や要素の初期化を保証しない。
+    pub(super) storage_inputs: Vec<(Place, super::summary_projection::SummaryPlace)>,
     pub(super) initialized_ranges: Vec<CollectionSlotInitializedRangeStateEntry>,
     pub(super) maybe_initialized_ranges: Vec<CollectionSlotInitializedRangeStateEntry>,
     pub(super) released_storage: Vec<Place>,
@@ -508,7 +511,7 @@ fn slot_matches_alias_candidates(
     })
 }
 
-fn same_initialized_range_with_aliases(
+pub(super) fn same_initialized_range_with_aliases(
     entry: &CollectionSlotInitializedRangeStateEntry,
     storage: &Place,
     initialized_count: &Place,

@@ -167,15 +167,9 @@ fn gui_rgba8888_row_batch_span_row_start %fn &GuiRgba8888RowBatchSpan i32 \span:
 fn gui_rgba8888_row_batch_span_row_count %fn &GuiRgba8888RowBatchSpan i32 \span:
     *field::get_ref span "row_count"
 
-fn gui_rgba8888_row_batch_i32_min %fn i32 fn i32 i32 \a\b:
-    if lt a b a b
-
-fn gui_rgba8888_row_batch_i32_max %fn i32 fn i32 i32 \a\b:
-    if gt a b a b
-
 fn gui_rgba8888_row_batch_rect_equal %fn GuiRect fn GuiRect bool \left\right:
-    let origin_matches %bool and eq gui_rect_x &left gui_rect_x &right eq gui_rect_y &left gui_rect_y &right
-    let size_matches %bool and eq gui_rect_width &left gui_rect_width &right eq gui_rect_height &left gui_rect_height &right
+    let origin_matches %bool and eq x &left x &right eq y &left y &right
+    let size_matches %bool and eq width &left width &right eq height &left height &right
     and origin_matches size_matches
 
 fn gui_rgba8888_row_batch_dirty_set_equal %fn DirtyRegionSet fn DirtyRegionSet bool \left\right:
@@ -326,10 +320,10 @@ fn gui_rgba8888_row_batch_plan_validate_frame_shape %fn &GuiRgba8888BitmapFrameO
                         else Result::Ok shape
 
 fn gui_rgba8888_row_batch_plan_dirty_rect_span_checked %fn &GuiRect fn i32 fn i32 Result GuiRgba8888RowBatchDirtyRectSpan GuiRgba8888RowBatchPlanPrepareErrorKind \rect\frame_width\frame_height:
-    let x %i32 gui_rect_x rect
-    let y %i32 gui_rect_y rect
-    let width %i32 gui_rect_width rect
-    let height %i32 gui_rect_height rect
+    let x %i32 x rect
+    let y %i32 y rect
+    let width %i32 width rect
+    let height %i32 height rect
     if or lt x 0 lt y 0:
         then Result::Err GuiRgba8888RowBatchPlanPrepareErrorKind::DirtyRectInvalidOrigin
         else:
@@ -412,8 +406,8 @@ fn gui_rgba8888_row_batch_plan_dirty_row_span %fn DirtyRegionSet fn i32 fn i32 R
                             let second_y %i32 gui_rgba8888_row_batch_dirty_rect_span_y &second_span
                             let first_bottom %i32 gui_rgba8888_row_batch_dirty_rect_span_bottom &first_span
                             let second_bottom %i32 gui_rgba8888_row_batch_dirty_rect_span_bottom &second_span
-                            let row_start %i32 gui_rgba8888_row_batch_i32_min first_y second_y
-                            let row_bottom %i32 gui_rgba8888_row_batch_i32_max first_bottom second_bottom
+                            let row_start %i32 min first_y second_y
+                            let row_bottom %i32 max first_bottom second_bottom
                             gui_rgba8888_row_batch_span_from_bounds row_start row_bottom frame_height
 
 fn gui_rgba8888_row_batch_plan_batch_count_checked %fn i32 fn i32 Result i32 GuiRgba8888RowBatchPlanPrepareErrorKind \row_count\max_rows_per_batch:

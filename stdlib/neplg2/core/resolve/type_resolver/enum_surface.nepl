@@ -852,7 +852,7 @@ pub fn aggregate_arity %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader
                         SelfhostModuleDeclarationKind::Struct: true
                         _: false
                 _: false
-            if and valid (eq keyword_token.span header.keyword_span):
+            if and valid eq keyword_token.span header.keyword_span:
                 then:
                     match v::get tokens add keyword_idx 1:
                         Option::Some head_token:
@@ -1026,10 +1026,10 @@ pub fn selfhost_resolved_enum_surface_scan_variants %impure fn str impure fn &Ve
             match variants_result:
                 Result::Ok variants:
                     let result %Result Vec SelfhostResolvedEnumVariantHeader SelfhostResolvedEnumSurfaceError selfhost_resolved_enum_surface_variant_scan_loop source tokens &segments 0 variants
-                    selfhost_body_segment_list_free segments
+                    free segments
                     result
                 Result::Err _e:
-                    selfhost_body_segment_list_free segments
+                    free segments
                     Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::OutOfMemory selfhost_resolved_enum_surface_range_span envelope
         Result::Err e:
             Result::Err SelfhostResolvedEnumSurfaceError SelfhostResolvedEnumSurfaceErrorKind::BodySegmentation e.kind e.span
@@ -1392,8 +1392,8 @@ pub fn selfhost_resolved_enum_session_definition_get %fn &SelfhostResolvedEnumSe
 //: [宣言/せんげん]と[名前/なまえ]の[範囲/はんい]が[同/おな]じソースの UTF-8 [文字/もじ][境界/きょうかい]にあり、
 //: [空/から]でない[名前/なまえ]が[宣言/せんげん]の[範囲/はんい]に[含/ふく]まれることを O(1) で[確認/かくにん]する。
 fn valid_name_in_declaration %fn str fn SelfhostSourceSpan fn SelfhostSourceSpan bool \source\declaration\name:
-    let valid and (source_span_is_valid source declaration) (source_span_is_valid source name)
-    and valid and (lt name.start name.end) (source_span_contains declaration name)
+    let valid and source_span_is_valid source declaration source_span_is_valid source name
+    and valid and lt name.start name.end source_span_contains declaration name
 
 //: selfhost_resolved_enum_session_definition_name_eq: definition name spanと文字列をsession source上で比較する
 //: [契約/けいやく]: spanがdefinition declaration内の有効なUTF-8 rangeで、byte列が完全一致する場合だけtrueです。
@@ -1472,7 +1472,7 @@ pub fn selfhost_resolved_enum_session_definition_parameter_name_span %fn &Selfho
                                                                     TokenKind::Ident:
                                                                         let dot_inside %bool source_span_contains definition.declaration_span dot_token.span
                                                                         let name_inside %bool source_span_contains definition.declaration_span name_token.span
-                                                                        if and and dot_inside name_inside le dot_token.span.end name_token.span.start (some name_token.span) none
+                                                                        if and and dot_inside name_inside le dot_token.span.end name_token.span.start some name_token.span none
                                                                     _: none
                                                             Option::None: none
                                                     _: none
@@ -1571,7 +1571,7 @@ fn definition_index <.K: Copy> %fn &SelfhostResolvedEnumSession fn .K fn fn &Sel
     let mut idx 0
     let mut found %Option i32 none
     let mut issue %Option SelfhostResolvedEnumDefinitionLookupErrorKind none
-    while and (is_none issue) lt idx n:
+    while and is_none issue lt idx n:
         do:
             match selfhost_resolved_enum_session_definition_get session idx:
                 Option::None:
@@ -1602,7 +1602,7 @@ pub fn selfhost_resolved_enum_session_definition_index_result %fn &SelfhostResol
 //: [再公開/さいこうかい]された[別名/べつめい]を[参照/さんしょう]する[場合/ばあい]も、[元/もと]の[宣言/せんげん]の[位置/いち]を[指定/してい]する。
 //: [定義/ていぎ][数/すう]を n、[名前/なまえ]のバイト[数/すう]を m とすると、[最悪/さいあく][時間/じかん] O(nm) である。
 pub fn selfhost_resolved_enum_session_definition_index_result %fn &SelfhostResolvedEnumSession fn SelfhostSourceSpan fn str Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind \session\span\name:
-    definition_index session (DeclarationName span name) @matches_definition
+    definition_index session DeclarationName span name @matches_definition
 
 //: [指定/してい]された[列挙/れっきょ][型/がた]に[属/ぞく]するバリアントの[名前/なまえ]と、[参照/さんしょう][側/がわ]の[文字列/もじれつ]を[比較/ひかく]する。
 //: [宣言/せんげん][側/がわ]と[参照/さんしょう][側/がわ]の[範囲/はんい]は、それぞれのソースに[対/たい]して[検査/けんさ]する。
@@ -1611,9 +1611,9 @@ fn lookup_member %fn &SelfhostResolvedEnumSession fn i32 fn SelfhostResolvedEnum
     let mut ordinal 0
     let mut found %Option SelfhostResolvedEnumMemberId none
     let mut valid true
-    while and valid and (is_none found) lt ordinal definition.variant_count:
+    while and valid and is_none found lt ordinal definition.variant_count:
         do:
-            match selfhost_resolved_enum_session_variant_get session (add definition.variant_start ordinal):
+            match selfhost_resolved_enum_session_variant_get session add definition.variant_start ordinal:
                 Option::None:
                     set valid false
                 Option::Some variant:
@@ -1645,7 +1645,7 @@ pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolved
     let query_source %str *field::get_ref query_file "source"
     let invalid SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::SessionRangeInvalid query_span
     if:
-        or (ge query_span.start query_span.end) (not source_span_is_valid query_source query_file_id query_span)
+        or ge query_span.start query_span.end not source_span_is_valid query_source query_file_id query_span
         then:
             Result::Err SelfhostResolvedEnumMemberLookupError SelfhostResolvedEnumMemberLookupErrorKind::QuerySpanInvalid query_span
         else:
@@ -1666,13 +1666,13 @@ pub fn selfhost_resolved_enum_session_member_lookup_result %fn &SelfhostResolved
                             let constructor_member is_some selfhost_resolved_enum_session_constructor_kind session definition_idx
                             let variant_count selfhost_resolved_enum_session_variant_len session
                             if:
-                                or (not enum_kind_ok) (not constructor_member)
+                                or not enum_kind_ok not constructor_member
                                 then: Result::Err invalid
                                 else if:
-                                    or (lt definition.variant_start 0) (lt definition.variant_count 0)
+                                    or lt definition.variant_start 0 lt definition.variant_count 0
                                     then: Result::Err invalid
                                     else if:
-                                        gt definition.variant_start (sub variant_count definition.variant_count)
+                                        gt definition.variant_start sub variant_count definition.variant_count
                                         then: Result::Err invalid
                                         else: lookup_member session definition_idx definition query_source query_span
 

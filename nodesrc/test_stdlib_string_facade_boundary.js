@@ -10,7 +10,7 @@ const rootRelPath = 'stdlib/alloc/string.nepl';
 const rootSrc = fs.readFileSync(path.join(repoRoot, rootRelPath), 'utf8');
 const rootCode = stripNeplComments(rootSrc);
 const stdlibMapSrc = fs.readFileSync(path.join(repoRoot, 'stdlib/neplg2/core/module/stdlib_map.nepl'), 'utf8');
-const rawBoundaryEvidencePattern = /\b(?:mem_ptr_wrap|mem_ptr_addr|mem_ptr_add|alloc_ptr|realloc_ptr|dealloc_ptr|alloc_region|alloc_region_bytes|dealloc_region|store_u8|load_u8|mem_copy|RegionToken)\b/;
+const rawBoundaryEvidencePattern = /\b(?:mem_ptr_wrap|mem_ptr_addr|mem_ptr_add|alloc_ptr|realloc_ptr|dealloc_ptr|alloc_region|alloc_region_bytes|dealloc_region|(?:load|store)(?:_u8)?|mem_copy|RegionToken)\b/;
 
 const selfhostStringQualifiedFiles = [
     'stdlib/neplg2/core/infra/text.nepl',

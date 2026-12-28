@@ -1,28 +1,11 @@
-#indent 4
-#target std
-
-#import "alloc/collections/disjoint_set" as uf
-#import "alloc/diag/error" as *
-#import "core/result" as *
-
-pub #import "alloc/collections/disjoint_set/types" as @merge
-
 //: # kpdsu
-//: [競技/きょうぎ]プログラミング向け Union-Find（Disjoint Set Union）
+//: Union-Find で[頂点/ちょうてん]を[互/たが]いに[素/そ]な[集合/しゅうごう]に[分/わ]ける。
+//: `alloc/collections/disjoint_set` の[型/かた]と[関数/かんすう]を[再公開/さいこうかい]する。
 //:
-//: ### [目的/もくてき]
-//: - [要素/ようそ]の[属/ぞく]する[集合/しゅうごう]の[代表元/だいひょうげん]、[同一/どういつ]集合判定、集合併合、集合サイズ取得を提供します。
-//: - KP 用の関数名を保ちつつ、実装は `alloc/collections/disjoint_set` の型付き owner API に委譲します。
-//:
-//: ### [設計/せっけい]
-//: - `DisjointSet` は parent 配列と size 配列を所有する owner 型です。
-//: - `dsu_unite` は owner を消費し、成功時に更新後 owner を返します。
-//: - [範囲外/はんいがい] index では `DisjointSetUpdateError` に元 owner を戻すため、caller は cleanup できます。
-//:
-//: ### [注意/ちゅうい]
-//: - 古い raw `i32` ハンドル API は提供しません。
-//: - `dsu_find` / `dsu_same` / `dsu_size` は `&DisjointSet` を読み取る query です。
-//: - [公開/こうかい] API の頂点番号は 0-index です。
+//: `new n` は 0 から `n - 1` までの[各/かく][頂点/ちょうてん]を[別々/べつべつ]の[集合/しゅうごう]に[入/い]れる。
+//: `union` は[二/ふた]つの[集合/しゅうごう]を[併合/へいごう]し、[更新後/こうしんご]の `DisjointSet` を[返/かえ]す。
+//: [範囲外/はんいがい]の[頂点/ちょうてん]を[指定/してい]すると、[元/もと]の[値/あたい]を `DisjointSetUpdateError` に[格納/かくのう]する。
+//: `find`、`same`、`size` は[借用/しゃくよう]した[値/あたい]を[参照/さんしょう]する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: "1 0 3\n"
@@ -30,50 +13,19 @@ pub #import "alloc/collections/disjoint_set/types" as @merge
 //:| #entry main
 //:| #target std
 //:| #import "kp/kpdsu" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
-//:| #import "std/stdio" as *
+//:| #import "std/stdio/print" as *
 //: fn main %impure fn void unit \void:
-//:     let d0 %DisjointSet unwrap_ok dsu_new 5;
-//:     let d1 %DisjointSet unwrap_ok dsu_unite d0 0 1;
-//:     let d2 %DisjointSet unwrap_ok dsu_unite d1 1 2;
-//:     let same02 %bool unwrap_ok dsu_same &d2 0 2;
-//:     let same03 %bool unwrap_ok dsu_same &d2 0 3;
-//:     let sz %i32 unwrap_ok dsu_size &d2 0;
-//:     print if same02 then 1 else 0;
+//:     let sets 5 |> new |> unwrap_ok |> union 0 1 |> unwrap_ok |> union 1 2 |> unwrap_ok;
+//:     let connected02 &sets |> same 0 2 |> unwrap_ok;
+//:     let connected03 &sets |> same 0 3 |> unwrap_ok;
+//:     print if connected02 then 1 else 0;
 //:     print " ";
-//:     print if same03 then 1 else 0;
+//:     print if connected03 then 1 else 0;
 //:     print " ";
-//:     sz |> println;
-//:     dsu_free d2
+//:     &sets |> size 0 |> unwrap_ok |> println;
+//:     free sets
 //: ```
 
-//: dsu_new: `n` [要素/ようそ]の DSU owner を[作/つく]る
-//:
-//: ### [失敗/しっぱい]
-//: - `n < 0` や[確保/かくほ]失敗は `Diag` として返します。
-pub fn dsu_new %impure fn i32 Result DisjointSet Diag \n:
-    uf::new n
-
-//: dsu_free: DSU owner を[解放/かいほう]する
-pub fn dsu_free %impure fn DisjointSet unit \dsu:
-    uf::free dsu
-
-//: dsu_find: `x` の[代表元/だいひょうげん]を[返/かえ]す
-//:
-//: ### [注意/ちゅうい]
-//: - query として扱うため、path compression による更新は行いません。
-pub fn dsu_find %impure fn &DisjointSet impure fn i32 Result i32 Diag \dsu\x:
-    uf::find dsu x
-
-//: dsu_same: `a` と `b` が[同/おな]じ[集合/しゅうごう]かを[返/かえ]す
-pub fn dsu_same %impure fn &DisjointSet impure fn i32 impure fn i32 Result bool Diag \dsu\a\b:
-    uf::same dsu a b
-
-//: dsu_unite: `a` と `b` の[集合/しゅうごう]を[併合/へいごう]した owner を[返/かえ]す
-pub fn dsu_unite %impure fn DisjointSet impure fn i32 impure fn i32 Result DisjointSet DisjointSetUpdateError \dsu\a\b:
-    uf::union dsu a b
-
-//: dsu_size: `x` が[属/ぞく]する[集合/しゅうごう]の[大/おお]きさを[返/かえ]す
-pub fn dsu_size %impure fn &DisjointSet impure fn i32 Result i32 Diag \dsu\x:
-    uf::size dsu x
+#indent 4
+pub #import "alloc/collections/disjoint_set" as @merge

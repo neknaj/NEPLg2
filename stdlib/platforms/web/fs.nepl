@@ -1,0 +1,160 @@
+#indent 4
+
+//: # ブラウザのファイル操作
+//:
+//: ホストが実行時に許可した領域に接続する。領域名と保存先はホストが決める。
+//: パスと本文はアドレスとバイト数で渡す。読み取り中の一時領域は Worker が保持する。
+//: 更新はホストから完了通知を取得してから成功を返す。
+
+#import "alloc/fs/error" as *
+#import "alloc/fs/path/operation" as path
+#import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/string/storage" as strings
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/mem/internal" as raw
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+
+#extern "nepl_browser_fs" "access" fn browser_access %impure fn void i32
+#extern "nepl_browser_fs" "read" fn browser_read %impure fn i32 impure fn i32 i32
+#extern "nepl_browser_fs" "copy" fn browser_copy %impure fn i32 impure fn i32 i32
+#extern "nepl_browser_fs" "discard" fn browser_discard %impure fn void i32
+#extern "nepl_browser_fs" "write" fn browser_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+
+//: 読み取りと更新の許可を独立した値として保持する。
+enum ReadGrant:
+    Provided
+
+enum UpdateGrant:
+    Provided
+
+//: 読み取り権限は対象のファイルを変更する操作を持たない。
+pub struct BrowserReader:
+    grant %ReadGrant
+
+//: 更新するたびに所有権を移動する。実際の権限はホストも検査する。
+pub struct BrowserFs:
+    reader %BrowserReader
+    update %UpdateGrant
+
+//: ブラウザの通信規約で定めた負の番号を共通の診断に変換する。未知の番号も保持する。
+fn host_error %fn VfsOperation fn i32 VfsError \operation\code:
+    let kind match sub 0 code:
+        1: VfsErrorKind::NotFound
+        2: VfsErrorKind::AlreadyExists
+        3: VfsErrorKind::IsDirectory
+        4: VfsErrorKind::NotDirectory
+        5: VfsErrorKind::DirectoryNotEmpty
+        6: VfsErrorKind::InvalidPath
+        7: VfsErrorKind::LimitExceeded
+        8: VfsErrorKind::InvalidUtf8
+        9: VfsErrorKind::Storage
+        10: VfsErrorKind::InvalidOperation
+        11: VfsErrorKind::PermissionDenied
+        12: VfsErrorKind::Unsupported
+        _: VfsErrorKind::Host
+    VfsError operation kind none some code
+
+//: 起動時に読み取り権限を取得する。更新可能な接続でも読み取りの許可だけを返す。
+pub fn directory %impure fn void Result BrowserReader VfsError \void:
+    let access browser_access
+    match access:
+        1: Result::Ok BrowserReader ReadGrant::Provided
+        2: Result::Ok BrowserReader ReadGrant::Provided
+        _: Result::Err host_error VfsOperation::New access
+
+//: ホストが更新を許可した接続に限り、更新可能な所有者を返す。
+pub fn directory %impure fn void Result BrowserFs VfsError \void:
+    let access browser_access
+    match access:
+        2: Result::Ok BrowserFs BrowserReader ReadGrant::Provided UpdateGrant::Provided
+        1: Result::Err error VfsOperation::New VfsErrorKind::PermissionDenied
+        _: Result::Err host_error VfsOperation::New access
+
+//: 更新する権限を所有者に残し、読み取りに必要な部分を借用する。
+pub fn read_only %fn &BrowserFs &BrowserReader \fs:
+    field::get_ref fs "reader"
+
+//: 更新権限を消費して読み取り専用の所有者を返す。
+pub fn into_read_only %fn BrowserFs BrowserReader \fs:
+    let reader field::get fs "reader"
+    match field::get fs "update":
+        UpdateGrant::Provided: reader
+
+//: 読み取り権限を消費する。保存領域とポートの寿命はホストが管理する。
+pub fn free %impure fn BrowserReader unit \reader:
+    match field::get reader "grant":
+        ReadGrant::Provided: unit
+
+//: 読み取りと更新の両方の権限を消費する。
+pub fn free %impure fn BrowserFs unit \fs:
+    free into_read_only fs
+
+//: 一度取得した本文を新しい領域へ転送する。確保に失敗した場合は Worker の一時領域を破棄する。
+//: 正の長さに限って呼び出す。転送時間と出力領域は本文のバイト数に比例する。
+fn receive %impure fn i32 Result ByteBuf VfsError \length:
+    match bytes::io_bytebuf_alloc_region length:
+        Result::Err reason:
+            let _ browser_discard
+            Result::Err error VfsOperation::Read reason
+        Result::Ok region:
+            let address raw::mem_ptr_addr bytes::io_bytebuf_region_ptr &region
+            let code browser_copy address length
+            if eq code 0:
+                then: Result::Ok bytes::io_bytebuf_finish_region region length
+                else:
+                    bytes::free bytes::io_bytebuf_finish_region region 0
+                    Result::Err host_error VfsOperation::Read code
+
+//: ホストから一度だけ読み取る。空ファイルは領域を確保せずに返す。
+pub fn read %impure fn &BrowserReader impure fn str Result ByteBuf VfsError \_reader\name:
+    match path::resolve VfsOperation::Read name:
+        Result::Err reason: Result::Err reason
+        Result::Ok key:
+            let start raw::mem_ptr_addr strings::string_data_ptr key
+            let length browser_read start text::len key
+            if lt length 0:
+                then: Result::Err host_error VfsOperation::Read length
+                else if eq length 0:
+                    then: Result::Ok bytes::empty
+                    else: receive length
+
+//: UTF-8 の検査と文字列への複製を行い、成否にかかわらず一時バッファを解放する。
+pub fn read %impure fn &BrowserReader impure fn str Result str VfsError \reader\name:
+    match %Result ByteBuf VfsError read reader name:
+        Result::Err cause: Result::Err cause
+        Result::Ok data:
+            match bytes::from_utf8 data:
+                Result::Ok value: Result::Ok value
+                Result::Err kind: Result::Err error VfsOperation::Read kind
+
+//: 所有者から読み取り権限だけを借用して全バイトを取得する。
+pub fn read %impure fn &BrowserFs impure fn str Result ByteBuf VfsError \fs\name:
+    read read_only fs name
+
+//: 所有者から読み取り権限だけを借用してテキストを取得する。
+pub fn read %impure fn &BrowserFs impure fn str Result str VfsError \fs\name:
+    read read_only fs name
+
+//: 有効なバイト範囲だけをホストに渡し、完了後に所有者を返す。失敗時にも所有者を回収できる。
+fn transfer %impure fn BrowserFs impure fn str impure fn i32 impure fn i32 Result BrowserFs UpdateError BrowserFs \fs\name\address\length:
+    match path::resolve VfsOperation::Write name:
+        Result::Err reason: Result::Err failure fs reason
+        Result::Ok key:
+            let start raw::mem_ptr_addr strings::string_data_ptr key
+            let code browser_write start text::len key address length
+            if eq code 0:
+                then: Result::Ok fs
+                else: Result::Err failure fs host_error VfsOperation::Write code
+
+//: UTF-8 の本文全体を書き込む。改行と終端文字を追加しない。
+pub fn write %impure fn BrowserFs impure fn str impure fn str Result BrowserFs UpdateError BrowserFs \fs\name\value:
+    transfer fs name raw::mem_ptr_addr strings::string_data_ptr value text::len value
+
+//: 入力を借用して全バイトを書き込む。空の入力もファイルを更新する。
+pub fn write %impure fn BrowserFs impure fn str impure fn &ByteBuf Result BrowserFs UpdateError BrowserFs \fs\name\data:
+    transfer fs name raw::mem_ptr_addr bytes::data_ptr data bytes::len data

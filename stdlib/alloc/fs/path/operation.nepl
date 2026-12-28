@@ -1,0 +1,74 @@
+#indent 4
+
+//: # ファイル操作の対象パス
+//: メモリ、OS、ブラウザの各実装で、正規化によって消えるディレクトリの指定を識別する。
+//: 末尾の `/`、`/.`、`/..` を伴う入力から同名の通常ファイルを開くことを防ぐ。
+//:
+//: ディレクトリの作成とファイルの書込みに同じ入力を渡し、許可する形式の差を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/operation" as path
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq "a" unwrap_ok path::resolve VfsOperation::CreateDir "a/."
+//:     assert_eq "a/b" unwrap_ok path::resolve VfsOperation::Write "a/./b"
+//:     assert_eq "." unwrap_ok path::resolve VfsOperation::Write "a/.."
+//:     let rejected unwrap_err path::resolve VfsOperation::Write "a/."
+//:     match rejected.kind:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "ディレクトリ形式への書込みを許可した"
+//:     0
+//: ```
+
+#import "alloc/fs/error" as *
+#import "alloc/fs/path" as path
+#import "core/fs/path" as { directory_spelling }
+#import "core/math/bool" as *
+#import "core/result" as *
+#import "core/str" as text
+
+//: パスを正規化し、操作に応じて入力末尾の指定を検査する。
+//: ルートを表す `.` は操作側で扱う。通常ファイル専用の操作では、ルート以外の
+//: ディレクトリ形式を `InvalidPath` として拒否する。時間と追加領域は正規化の計算量に従う。
+//:
+//: 許可範囲を越える成分を含む入力は、ホストへの問い合わせを行わずに拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/operation" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq "x" unwrap_ok adapter::resolve VfsOperation::Read "./sub/../x"
+//:     let invalid unwrap_err adapter::resolve VfsOperation::Read "../x"
+//:     assert is_none invalid.errno
+//:     match invalid.kind:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "範囲外のパスを認めた"
+//:     0
+//: ```
+pub fn resolve %impure fn VfsOperation impure fn str Result str VfsError \operation\name:
+    match path::normalize name:
+        Result::Err reason: Result::Err error operation reason
+        Result::Ok key:
+            let file_only match operation:
+                VfsOperation::Read: true
+                VfsOperation::Write: true
+                VfsOperation::RemoveFile: true
+                _: false
+            if and file_only and not text::eq key "." directory_spelling name:
+                then: Result::Err error operation VfsErrorKind::InvalidPath
+                else: Result::Ok key

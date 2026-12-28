@@ -29,6 +29,8 @@ const inputs = [
     ["mixed", "色 low x low minus x minus 0 1", -1, 0xff01ff],
     ["mixed", "add x byte low x", -2147483648, -2147483648],
     ["mixed", "byte low x", 2147483647, 255],
+    ["nepl", '#entry transform\n#target core\nfn transform %fn i32 i32 \\x: if true x 17\n', 42, 42],
+    ["nepl", '#entry transform\n#target core\nfn transform %fn i32 i32 \\x: if false 17 x\n', -9, -9],
 ] as const;
 
 // NEPL の仮引数の位置は宣言から決まり、RPN では入力添字を式中に直接記述する。
@@ -95,14 +97,14 @@ ${equivalent.flatMap(([declaration, expression, args], i) => {
         _: none
 
 fn send %impure fn ByteBuf impure fn i32 unit \code\frame:
-    let n io_bytebuf_len &code
+    let n len &code
     begin n frame
     let mut i 0
     while lt i n:
         do:
-            capture unwrap io_bytebuf_byte_at &code i
+            capture unwrap byte_at &code i
             set i add i 1
-    io_bytebuf_free code
+    free code
 
 fn main %impure fn i32 impure fn i32 i32 \which\argument:
     let f unwrap load which

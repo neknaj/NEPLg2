@@ -44,8 +44,8 @@ const stringBuilderCode = stripNeplComments([
 
 assert.match(ioRootCode, /pub\s+#import\s+"\.\/io\/bytebuilder"\s+as\s+\*/, 'alloc/io root must re-export ByteBuilder APIs');
 assert.doesNotMatch(ioRootCode, /struct\s+ByteBuilder:/, 'alloc/io root must not own ByteBuilder storage state');
-assert.doesNotMatch(ioRootCode, /fn\s+byte_builder_reserve\b/, 'alloc/io root must not own ByteBuilder grow logic');
-assert.doesNotMatch(ioRootCode, /fn\s+byte_builder_finish\b/, 'alloc/io root must not own ByteBuilder finalization logic');
+assert.doesNotMatch(ioRootCode, /\bfn\s+reserve\s+%fn\s+ByteBuilder\b/, 'alloc/io root must not own ByteBuilder grow logic');
+assert.doesNotMatch(ioRootCode, /\bfn\s+finish\s+%fn\s+ByteBuilder\b/, 'alloc/io root must not own ByteBuilder finalization logic');
 assert.match(ioByteBuilderFacadeSrc, /pub\s+#import\s+"\.\/bytebuilder\/types"\s+as\s+@merge/, 'alloc/io/bytebuilder facade must merge ByteBuilder type APIs');
 assert.match(ioByteBuilderFacadeSrc, /pub\s+#import\s+"\.\/bytebuilder\/storage"\s+as\s+@merge/, 'alloc/io/bytebuilder facade must merge storage APIs');
 assert.match(ioByteBuilderFacadeSrc, /pub\s+#import\s+"\.\/bytebuilder\/append"\s+as\s+@merge/, 'alloc/io/bytebuilder facade must merge append APIs');

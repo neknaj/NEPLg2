@@ -6,7 +6,8 @@ use super::collection_slot_summary_model::CollectionSlotLifecycleSummaryPlace;
 use super::collection_slot_summary_projection;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{Place, ResourceLocal};
+use super::model::{Place, PlaceProjection, ResourceLocal};
+use super::summary_projection::summary_suffix_for_params_with_offset_aliases;
 use super::raw_cell_value_flow_alias::raw_cell_place_alias_candidates;
 use crate::types::TypeCtx;
 
@@ -91,6 +92,47 @@ pub(super) fn summary_place_for_params_with_aliases_and_types(
             )
         }
     })
+}
+
+impl super::collection_slot_state_table::CollectionSlotStateTable {
+    /// 所有者が移った領域に対する操作を、呼び出し元で再検査するための射影に戻す。
+    /// 通常のアドレスや整数の等価性の判定には使用しない。
+    pub(super) fn transferred_storage_input(
+        &self,
+        params: &[ResourceLocal],
+        types: &TypeCtx,
+        aliases: &RawCellAddressAliases,
+        target: &Place,
+    ) -> Option<CollectionSlotLifecycleSummaryPlace> {
+        if self.storage_inputs.is_empty() {
+            return None;
+        }
+        let mut resolved = None;
+        for candidate in raw_cell_place_alias_candidates(target, aliases) {
+            for (storage, input) in &self.storage_inputs {
+                let Some(suffix) = candidate.suffix_after(storage) else {
+                    continue;
+                };
+                // 要素内部のポインタの参照先は、この領域に含まれない。
+                if !matches!(
+                    suffix,
+                    [] | [PlaceProjection::StorageOffset(_), PlaceProjection::Deref]
+                ) {
+                    continue;
+                }
+                let mut place = input.clone();
+                place.suffix.extend(summary_suffix_for_params_with_offset_aliases(
+                    params, Some(types), Some(aliases), suffix,
+                )?);
+                place.ty = target.ty;
+                if resolved.as_ref().is_some_and(|prior| prior != &place) {
+                    return None;
+                }
+                resolved = Some(place);
+            }
+        }
+        resolved
+    }
 }
 
 pub(super) fn translate_summary_target_for_params_with_aliases(

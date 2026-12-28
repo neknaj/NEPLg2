@@ -41,11 +41,11 @@
 //:     let summary selfhost_memo_trait_stable_source_seed_stage0
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check is_ok summary.accepted_registry
-//:     let checks2 checks_push checks1 check selfhost_memo_trait_stable_source_seed_error_kind_eq (unwrap_err summary.module_identity_missing_rejected) SelfhostMemoTraitStableSourceSeedErrorKind::ModuleIdentityFingerprintMissing
-//:     let checks3 checks_push checks2 check selfhost_memo_trait_stable_source_seed_error_kind_eq (unwrap_err summary.private_visibility_rejected) SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeyVisibilityPrivate
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_source_seed_error_kind_eq (unwrap_err summary.duplicate_seed_rejected) SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeySeedDuplicate
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_source_seed_error_kind_eq (unwrap_err summary.missing_signature_rejected) SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeyNormalizedSignatureFingerprintMissing
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_source_seed_error_kind_eq (unwrap_err summary.missing_seed_rejected) SelfhostMemoTraitStableSourceSeedErrorKind::MemoValueSeedMissing
+//:     let checks2 checks_push checks1 check selfhost_memo_trait_stable_source_seed_error_kind_eq unwrap_err summary.module_identity_missing_rejected SelfhostMemoTraitStableSourceSeedErrorKind::ModuleIdentityFingerprintMissing
+//:     let checks3 checks_push checks2 check selfhost_memo_trait_stable_source_seed_error_kind_eq unwrap_err summary.private_visibility_rejected SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeyVisibilityPrivate
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_source_seed_error_kind_eq unwrap_err summary.duplicate_seed_rejected SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeySeedDuplicate
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_source_seed_error_kind_eq unwrap_err summary.missing_signature_rejected SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeyNormalizedSignatureFingerprintMissing
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_source_seed_error_kind_eq unwrap_err summary.missing_seed_rejected SelfhostMemoTraitStableSourceSeedErrorKind::MemoValueSeedMissing
 //:     let shown checks_print_report checks6
 //:     checks_exit_code shown
 //: ```
@@ -257,7 +257,7 @@ fn selfhost_memo_trait_stable_source_seed_table_with_key %fn SelfhostMemoTraitSt
         Option::Some _existing:
             SelfhostMemoTraitStableSourceSeedTable table.memo_key table.memo_value true table.duplicate_memo_value
         Option::None:
-            SelfhostMemoTraitStableSourceSeedTable (some record) table.memo_value table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitStableSourceSeedTable some record table.memo_value table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_stable_source_seed_table_with_value: MemoValue seed を table に[入/い]れる
 fn selfhost_memo_trait_stable_source_seed_table_with_value %fn SelfhostMemoTraitStableSourceSeedTable fn SelfhostMemoTraitStableSourceTraitSeed SelfhostMemoTraitStableSourceSeedTable \table\record:
@@ -265,7 +265,7 @@ fn selfhost_memo_trait_stable_source_seed_table_with_value %fn SelfhostMemoTrait
         Option::Some _existing:
             SelfhostMemoTraitStableSourceSeedTable table.memo_key table.memo_value table.duplicate_memo_key true
         Option::None:
-            SelfhostMemoTraitStableSourceSeedTable table.memo_key (some record) table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitStableSourceSeedTable table.memo_key some record table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_stable_source_seed_table_add_record: trait seed を kind に従って table へ[追加/ついか]する
 //:
@@ -483,7 +483,7 @@ fn selfhost_memo_trait_stable_source_key_seed_to_evidence_result %fn i32 fn Self
                                             match selfhost_memo_trait_stable_source_seed_derived_fingerprint_result signature_hash SelfhostMemoTraitStableSourceSeedErrorKind::MemoKeyDerivedSignatureFingerprintPlaceholder:
                                                 Result::Ok accepted_signature_hash:
                                                     let fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-                                                        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some module_hash) (some definition_key.definition_key_hash) (some accepted_signature_hash)
+                                                        selfhost_memo_trait_stable_source_fingerprint_evidence_new some module_hash some definition_key.definition_key_hash some accepted_signature_hash
                                                     Result::Ok selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoKeyTrait fingerprint
                                                 Result::Err signature_folding_error:
                                                     Result::Err signature_folding_error
@@ -517,7 +517,7 @@ fn selfhost_memo_trait_stable_source_value_seed_to_evidence_result %fn i32 fn Se
                                             match selfhost_memo_trait_stable_source_seed_derived_fingerprint_result signature_hash SelfhostMemoTraitStableSourceSeedErrorKind::MemoValueDerivedSignatureFingerprintPlaceholder:
                                                 Result::Ok accepted_signature_hash:
                                                     let fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-                                                        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some module_hash) (some definition_key.definition_key_hash) (some accepted_signature_hash)
+                                                        selfhost_memo_trait_stable_source_fingerprint_evidence_new some module_hash some definition_key.definition_key_hash some accepted_signature_hash
                                                     Result::Ok selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoValueTrait fingerprint
                                                 Result::Err signature_folding_error:
                                                     Result::Err signature_folding_error
@@ -614,9 +614,9 @@ fn selfhost_memo_trait_stable_source_seed_stage0_candidate_table %fn void Selfho
 fn selfhost_memo_trait_stable_source_seed_stage0_complete_seed_table %fn void SelfhostMemoTraitStableSourceSeedTable \void:
     let table0 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_empty
     let key_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public (some 11) (some 101)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public some 11 some 101
     let value_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public (some 12) (some 201)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public some 12 some 201
     let table1 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record table0 key_seed
     selfhost_memo_trait_stable_source_seed_table_add_record table1 value_seed
 
@@ -628,42 +628,42 @@ fn selfhost_memo_trait_stable_source_seed_stage0_summary_new %fn Result Selfhost
 pub fn selfhost_memo_trait_stable_source_seed_stage0 %fn void SelfhostMemoTraitStableSourceSeedStage0Summary \void:
     let candidates %SelfhostMemoTraitDefinitionSourceTable selfhost_memo_trait_stable_source_seed_stage0_candidate_table
     let complete_module_seed %SelfhostMemoTraitStableSourceModuleSeed:
-        selfhost_memo_trait_stable_source_module_seed_new (some 31) (some 41)
+        selfhost_memo_trait_stable_source_module_seed_new some 31 some 41
     let complete_seed_table %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_stage0_complete_seed_table
     let accepted_registry %Result SelfhostMemoTraitTrustedSourceRegistry SelfhostMemoTraitStableSourceSeedRegistryErrorKind:
         selfhost_memo_trait_trusted_source_registry_from_seed_evidence_result candidates complete_module_seed complete_seed_table
     let missing_module_seed %SelfhostMemoTraitStableSourceModuleSeed:
-        selfhost_memo_trait_stable_source_module_seed_new none (some 41)
+        selfhost_memo_trait_stable_source_module_seed_new none some 41
     let module_identity_missing_rejected %Result SelfhostMemoTraitStableSourceEvidenceTable SelfhostMemoTraitStableSourceSeedErrorKind:
         selfhost_memo_trait_stable_source_evidence_table_from_seed_table_result missing_module_seed complete_seed_table
     let private_seed_table0 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_empty
     let private_key_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Private (some 11) (some 101)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Private some 11 some 101
     let private_value_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public (some 12) (some 201)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public some 12 some 201
     let private_seed_table1 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record private_seed_table0 private_key_seed
     let private_seed_table2 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record private_seed_table1 private_value_seed
     let private_visibility_rejected %Result SelfhostMemoTraitStableSourceEvidenceTable SelfhostMemoTraitStableSourceSeedErrorKind:
         selfhost_memo_trait_stable_source_evidence_table_from_seed_table_result complete_module_seed private_seed_table2
     let duplicate_seed_table0 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_empty
     let duplicate_key_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public (some 11) (some 101)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public some 11 some 101
     let duplicate_seed_table1 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record duplicate_seed_table0 duplicate_key_seed
     let duplicate_seed_table2 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record duplicate_seed_table1 duplicate_key_seed
     let duplicate_seed_rejected %Result SelfhostMemoTraitStableSourceEvidenceTable SelfhostMemoTraitStableSourceSeedErrorKind:
         selfhost_memo_trait_stable_source_evidence_table_from_seed_table_result complete_module_seed duplicate_seed_table2
     let missing_signature_table0 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_empty
     let missing_signature_key_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public (some 11) none
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public some 11 none
     let missing_signature_value_seed %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public (some 12) (some 201)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoValueTrait SelfhostModuleDeclarationVisibility::Public some 12 some 201
     let missing_signature_table1 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record missing_signature_table0 missing_signature_key_seed
     let missing_signature_table2 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record missing_signature_table1 missing_signature_value_seed
     let missing_signature_rejected %Result SelfhostMemoTraitStableSourceEvidenceTable SelfhostMemoTraitStableSourceSeedErrorKind:
         selfhost_memo_trait_stable_source_evidence_table_from_seed_table_result complete_module_seed missing_signature_table2
     let missing_seed_table0 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_empty
     let missing_seed_key %SelfhostMemoTraitStableSourceTraitSeed:
-        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public (some 11) (some 101)
+        selfhost_memo_trait_stable_source_trait_seed_new SelfhostMemoTraitSourceKind::MemoKeyTrait SelfhostModuleDeclarationVisibility::Public some 11 some 101
     let missing_seed_table1 %SelfhostMemoTraitStableSourceSeedTable selfhost_memo_trait_stable_source_seed_table_add_record missing_seed_table0 missing_seed_key
     let missing_seed_rejected %Result SelfhostMemoTraitStableSourceEvidenceTable SelfhostMemoTraitStableSourceSeedErrorKind:
         selfhost_memo_trait_stable_source_evidence_table_from_seed_table_result complete_module_seed missing_seed_table1

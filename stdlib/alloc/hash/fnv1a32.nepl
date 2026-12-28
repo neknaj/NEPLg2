@@ -14,8 +14,8 @@
 //: fn main %fn void i32 \void:
 //:     match from_str "a":
 //:         Result::Ok bytes:
-//:             let hash finalize (update new &bytes)
-//:             io_bytebuf_free bytes
+//:             let hash finalize update new &bytes
+//:             free bytes
 //:             hash
 //:         Result::Err _: 0
 //: ```
@@ -45,15 +45,15 @@ pub #import "core/hash/fnv1a32" as *
 //:     match from_str "あ":
 //:         Result::Ok bytes:
 //:             let hash new |> update 65 |> update &bytes |> finalize
-//:             let length io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let length len &bytes
+//:             free bytes
 //:             if eq length 3 hash 0
 //:         Result::Err _: 0
 //: ```
 pub fn update %fn Fnv1a32 fn &ByteBuf Fnv1a32 \state\bytes:
     let mut hash finalize state
     let mut index 0
-    let end io_bytebuf_len bytes
+    let end len bytes
     while lt index end:
         do:
             let byte byte_at_or bytes index -1

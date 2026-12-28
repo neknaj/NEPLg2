@@ -120,7 +120,7 @@ fn main %impure fn void i32 \void:
                                                             let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree &root
                                                             let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
                                                             let checks1 checks_push checks0 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Applied
-                                                            let checks2 checks_push checks1 check_i32_option (selfhost_resolved_type_tree_applied_arg_count tree root_id) 2
+                                                            let checks2 checks_push checks1 check_i32_option selfhost_resolved_type_tree_applied_arg_count tree root_id 2
                                                             let checks3 checks_push checks2 check_applied_arg_parameter tree root_id 0 t_id
                                                             let checks4 checks_push checks3 check_applied_arg_parameter tree root_id 1 e_id
                                                             selfhost_resolved_type_tree_root_free root

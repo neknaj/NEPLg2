@@ -3,7 +3,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { legacyTypeSyntaxView } = require("./source_policy/nepl_source_view");
+const { legacyTypeSyntaxView, stripNeplComments, fnSignaturePattern } = require("./source_policy/nepl_source_view");
 
 const repoRoot = path.resolve(__dirname, "..");
 
@@ -33,9 +33,9 @@ const raw = read("stdlib/core/mem/raw.nepl");
 const allocator = read("stdlib/core/mem/allocator.nepl");
 const pointer = read("stdlib/core/mem/pointer.nepl");
 const pointerView = read("stdlib/core/mem/pointer/view.nepl");
-const pointerRegion = read("stdlib/core/mem/pointer/region.nepl");
+const pointerRegion = stripNeplComments(fs.readFileSync(path.join(repoRoot, "stdlib/core/mem/pointer/region.nepl"), "utf8"));
 const pointerBulk = read("stdlib/core/mem/pointer/bulk.nepl");
-const pointerScalar = read("stdlib/core/mem/pointer/scalar.nepl");
+const pointerScalar = stripNeplComments(fs.readFileSync(path.join(repoRoot, "stdlib/core/mem/pointer/scalar.nepl"), "utf8"));
 
 for (const moduleName of ["types", "layout", "pointer"]) {
     assertMatch(
@@ -103,14 +103,19 @@ assert(
 );
 assertMatch(pointerView, /pub\s+fn\s+mem_ptr_add\b/, "mem/pointer/view must own non-owning MemPtr offset view helper");
 assertMatch(pointerRegion, /pub\s+fn\s+region_ptr_at\b/, "mem/pointer/region must own checked region projection");
-assertMatch(pointerRegion, /pub\s+struct\s+RegionReallocError<\.T>:[\s\S]*region\s+<RegionToken<\.T>>/, "mem/pointer/region must own RegionToken realloc error payload");
-assertMatch(pointerRegion, /pub\s+fn\s+realloc_region_bytes_keep\s+<\.T>\s+<\(RegionToken<\.T>,i32\)->Result<RegionToken<\.T>,\s*RegionReallocError<\.T>>>/, "mem/pointer/region must own owner-preserving RegionToken realloc helper");
-assertMatch(pointerRegion, /\balloc_region_bytes[\s\S]*allocator::alloc_raw\s+bytes[\s\S]*region_new<\.T>\s+raw\s+bytes/, "RegionToken allocation must validate raw allocator success inside the owner boundary");
+assertMatch(pointerRegion, /pub\s+struct\s+RegionReallocError<\.T>:[\s\S]*region\s+%RegionToken\s+\.T\b/, "mem/pointer/region must own RegionToken realloc error payload");
+assertMatch(pointerRegion, /pub\s+fn\s+realloc_region_bytes_keep\s+<\.T>\s+%fn\s+RegionToken\s+\.T\s+fn\s+i32\s+Result\s+RegionToken\s+\.T\s+RegionReallocError\s+\.T\b/, "mem/pointer/region must own owner-preserving RegionToken realloc helper");
+assertMatch(pointerRegion, /\bfn\s+alloc_region_bytes\s+<\.T>\s+%fn\s+i32\s+Result\s+RegionToken\s+\.T\s+str\b[\s\S]*allocator::alloc_raw\s+bytes[\s\S]*Result::Ok\s+region_new\s+raw\s+bytes/, "RegionToken allocation must validate raw allocator success inside the owner boundary");
 assertNoMatch(pointerRegion, /\bregion_new\s+mem_ptr_wrap\b/, "RegionToken allocation must not upgrade non-owning MemPtr views into owner tokens");
-assertMatch(pointerRegion, /^\s*fn\s+realloc_region_bytes_keep_relocating\s+<\.T>\s+<\(RegionToken<\.T>,i32\)->Result<RegionToken<\.T>,\s*RegionReallocError<\.T>>>/m, "RegionToken realloc relocation boundary must be private");
+assertMatch(pointerRegion, /^\s*fn\s+realloc_region_bytes_keep_relocating\s+<\.T>\s+%fn\s+RegionToken\s+\.T\s+fn\s+i32\s+Result\s+RegionToken\s+\.T\s+RegionReallocError\s+\.T\b/m, "RegionToken realloc relocation boundary must be private");
 assertNoMatch(pointerRegion, /^\s*pub\s+fn\s+realloc_region_bytes_keep_relocating\b/m, "RegionToken realloc relocation boundary must not be public");
-assertMatch(pointerRegion, /\brealloc_region_bytes_keep_relocating[\s\S]*not\s+alloc_payload_fits\s+new_size[\s\S]*let\s+old_size\s+<i32>\s+get\s+region\s+"size"[\s\S]*let\s+old_raw\s+<i32>\s+get\s+region\s+"raw"[\s\S]*allocator::realloc_raw\s+old_raw\s+old_size\s+new_size[\s\S]*let\s+grown\s+<RegionToken<\.T>>\s+region_new<\.T>\s+next_raw\s+new_size[\s\S]*#intrinsic\s+"collection_slot_storage_relocate"\s+<>\s+\(&region,\s*&grown\)[\s\S]*RegionReallocError<\.T>\s+region/, "private RegionToken realloc boundary must prove raw realloc success and storage relocation before returning the owner");
-assertMatch(pointerRegion, /pub\s+fn\s+realloc_region_bytes_keep[\s\S]*let\s+result\s+<Result<RegionToken<\.T>,\s*RegionReallocError<\.T>>>\s+realloc_region_bytes_keep_relocating<\.T>\s+region\s+new_size[\s\S]*\n\s+result\b/, "public RegionToken realloc API must remain an owner-preserving non-transparent wrapper");
+const privateRealloc = pointerRegion.slice(
+    pointerRegion.indexOf("fn realloc_region_bytes_keep_relocating "),
+    pointerRegion.indexOf("pub fn realloc_region_bytes_keep "),
+);
+assertMatch(privateRealloc, /\bnot\s+alloc_payload_fits\s+new_size\s+then:\s+Result::Err\s+RegionReallocError\s+region\s+else:/, "invalid sizes must return the original owner with its inferred element type");
+assertMatch(privateRealloc, /let\s+old_size\s+%i32\s+get\s+region\s+"size"[\s\S]*let\s+old_raw\s+%i32\s+get\s+region\s+"raw"[\s\S]*allocator::realloc_raw\s+old_raw\s+old_size\s+new_size\s+if:\s+lt\s+0\s+next_raw\s+then:\s+let\s+grown\s+%RegionToken\s+\.T\s+region_new\s+next_raw\s+new_size\s+#intrinsic\s+"collection_slot_storage_relocate"\s+&region\s+&grown\s+Result::Ok\s+grown\s+else:\s+Result::Err\s+RegionReallocError\s+region\b/, "successful realloc must relocate storage to the new owner and allocator failure must return the original owner with its inferred element type");
+assertMatch(pointerRegion, /pub\s+fn\s+realloc_region_bytes_keep[\s\S]*let\s+result\s+%Result\s+RegionToken\s+\.T\s+RegionReallocError\s+\.T\s+realloc_region_bytes_keep_relocating\s+region\s+new_size[\s\S]*\n\s+result\b/, "public RegionToken realloc API must remain an owner-preserving non-transparent wrapper");
 assertNoMatch(pointerRegion, /pub\s+fn\s+realloc_region_bytes_keep[\s\S]*#intrinsic\s+"collection_slot_storage_relocate"/, "public RegionToken realloc API must not expose lifecycle marker authority directly");
 assertNoMatch(pointerRegion, /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr)\b/, "RegionToken owner API must not route allocation through MemPtr owner wrappers");
 assertMatch(pointerRegion, /\balign_of\s+%\.U\b/, "region_ptr_at must prove target type alignment");
@@ -118,7 +123,12 @@ assertMatch(pointerRegion, /\brem_s\s+addr\s+align\s+0\b/, "region_ptr_at must r
 assertNoMatch(pointerRegion, /alignment は現時点では検査しません/, "region_ptr_at must not delegate alignment proof to callers");
 assertMatch(pointerRegion, /\bmax_alloc_payload_bytes\b/, "alloc_region must prove count * size before multiplication");
 assertMatch(pointerBulk, /pub\s+fn\s+mem_copy\b/, "mem/pointer/bulk must own checked bulk copy wrapper");
-assertMatch(pointerScalar, /pub\s+fn\s+load_i32\b/, "mem/pointer/scalar must own checked scalar load wrapper");
+for (const type of ["u8", "i32"]) {
+    const ptr = "MemPtr " + type;
+    assertMatch(pointerScalar, new RegExp(fnSignaturePattern("load", [ptr], "Option i32", { public: true })), "load must read " + ptr + " through Option");
+    assertMatch(pointerScalar, new RegExp(fnSignaturePattern("store", [ptr, "i32"], "Result unit str", { public: true })), "store must write " + ptr + " through Result");
+}
+assertNoMatch(pointerScalar, /\bfn\s+(?:load|store)_(?:i32|u8)\b/, "typed scalar access must use the pointer argument to select an overload");
 
 for (const [label, text] of [
     ["mem/internal", internal],

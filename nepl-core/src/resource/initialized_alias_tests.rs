@@ -22,6 +22,37 @@ fn scalar_sources_preserve_ties_and_move_the_first_best_alias_to_the_front() {
 }
 
 #[test]
+fn scalar_origin_expansion_preserves_first_match_order_suffix_and_type() {
+    use super::initialized_alias_groups::{aliases_for, aliases_with_origins, extend_aliases};
+    use super::place_utils::push_unique_place;
+    use crate::types::TypeId;
+    let a = local("a");
+    let b = local("b");
+    let field = |base: &Place, ty| base.clone().with_projection(
+        PlaceProjection::Field { index: 0, offset_bytes: 0 }, ty,
+    );
+    let path = field(&a, a.ty);
+    let other = field(&b, TypeId(2));
+    let groups = vec![
+        vec![b.clone(), a.clone()],
+        vec![local("c"), path.clone()],
+        vec![other.clone(), b.clone()],
+    ];
+    let sources = [path.clone(), a.clone(), field(&b, a.ty), other, b.clone(), local("d")];
+    for start in &sources {
+        for n in 0..=sources.len() {
+            let mut expected = aliases_for(&groups, start);
+            for source in &sources[..n] {
+                push_unique_place(&mut expected, source);
+                extend_aliases(&mut expected, &groups, source);
+            }
+            let actual = aliases_with_origins(&groups, start, sources[..n].iter().cloned());
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
 fn only_zero_offset_copies_the_source_constant() {
     let source = local("i");
     let alias = local("j");
@@ -34,6 +65,86 @@ fn only_zero_offset_copies_the_source_constant() {
     aliases.add_i32_offset(&alias, &output, 3);
     assert_eq!(aliases.direct_i32_value(&output), None);
     assert_eq!(aliases.i32_value(&output), Some(10));
+}
+
+#[test]
+fn cell_canonicalization_distinguishes_the_address_from_its_stored_alias() {
+    let owner = local("owner");
+    let address = local("buffer");
+    let cell = address
+        .clone()
+        .with_projection(PlaceProjection::Deref, address.ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&owner, &cell);
+    assert_eq!(aliases.canonicalize(&cell), owner);
+    assert_eq!(aliases.canonicalize_cell(&cell), cell);
+
+    let suffix = PlaceProjection::Field {
+        index: 1,
+        offset_bytes: 4,
+    };
+    let projected = cell.with_projection(suffix, address.ty);
+    assert_eq!(aliases.canonicalize_cell(&projected), projected);
+}
+
+#[test]
+fn cell_canonicalization_combines_storage_offsets_before_the_last_dereference() {
+    let base = local("region");
+    let ptr = local("ptr");
+    let byte = |place: &Place, offset| {
+        place.clone().with_projection(
+            PlaceProjection::StorageOffset(ResourceOffset::Known(offset)),
+            place.ty,
+        )
+    };
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&byte(&base, 3), &ptr);
+    let cell = byte(&ptr, 2).with_projection(PlaceProjection::Deref, ptr.ty);
+    let expected = byte(&base, 5).with_projection(PlaceProjection::Deref, base.ty);
+    assert_eq!(aliases.canonicalize_cell(&cell), expected);
+    assert_eq!(aliases.canonicalize_cell(&ptr), ptr);
+}
+
+#[test]
+fn a_nonzero_read_uses_only_the_guarded_projection_and_preserves_its_offset() {
+    let field = |base: &Place, index| base.clone().with_projection(
+        PlaceProjection::Field { index, offset_bytes: index * 4 },
+        base.ty,
+    );
+    let cell = |address: &Place| address.clone()
+        .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(3)), address.ty)
+        .with_projection(PlaceProjection::Deref, address.ty);
+    let source = field(&local("owner"), 1);
+    let result = Place::temporary(ResourceId(30), source.ty);
+    let raw = field(&result, 0);
+    let base = local("base");
+    let address = field(&base, 0);
+    let zero = local("zero");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.mark(&source);
+    aliases.copy_possible_return_aliases(&[(&source, &raw)]);
+    aliases.remember_nonzero_read(&source, &raw);
+    aliases.copy_alias_if_tracked(&result, &base);
+    aliases.set_i32_value(&zero, 0);
+    let read = cell(&address);
+    assert_eq!(aliases.resolve_nonzero_read(read.clone()), read);
+
+    let mut sibling = aliases.clone();
+    sibling.add_i32_relation(&field(&base, 1), Gt, &zero);
+    assert_eq!(sibling.resolve_nonzero_read(read.clone()), read);
+    let mut shifted = aliases.clone();
+    let shifted_address = address.clone()
+        .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(3)), address.ty);
+    shifted.add_i32_relation(&shifted_address, Gt, &zero);
+    assert_eq!(shifted.resolve_nonzero_read(read.clone()), read);
+
+    let mut guarded = aliases.clone();
+    guarded.add_i32_relation(&address, Gt, &zero);
+    assert_eq!(guarded.resolve_nonzero_read(read.clone()), cell(&source));
+    let merged = RawCellAddressAliases::merge_paths(&[guarded.clone(), aliases]);
+    assert_eq!(merged.resolve_nonzero_read(read.clone()), read);
+    guarded.clear(&source);
+    assert_eq!(guarded.resolve_nonzero_read(read.clone()), read);
 }
 
 #[test]
@@ -395,6 +506,35 @@ fn i32_relation_merge_keeps_only_path_common_proofs() {
 
     let merged = RawCellAddressAliases::merge_paths(&[left.clone(), left]);
     assert_eq!(merged.i32_relation_truth(&i, Lt, &len), Some(true));
+}
+
+#[test]
+fn storing_an_address_at_an_offset_preserves_its_independent_origin() {
+    let ty = local("base").ty;
+    let payload = Place::temporary(ResourceId(20), ty);
+    let first = local("first");
+    let alias = local("descriptor");
+    let other = local("second");
+    let stored_at = |base: &Place| {
+        base.clone()
+            .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(8)), ty)
+            .with_projection(PlaceProjection::Deref, ty)
+    };
+    let slot = stored_at(&alias);
+    let other_slot = stored_at(&other);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&first, &alias);
+    aliases.copy_explicit_raw_address_alias(&payload, &slot);
+    aliases.copy_explicit_raw_address_alias(&payload, &other_slot);
+
+    assert_eq!(aliases.canonicalize(&payload), payload);
+    assert_eq!(aliases.canonicalize(&slot), payload);
+    assert!(aliases.aliases_for(&payload).contains(&other_slot));
+    aliases.forget_released_cells(&first);
+    assert!(!aliases.aliases_for(&payload).contains(&slot));
+    assert!(aliases.aliases_for(&payload).contains(&other_slot));
+    assert_eq!(aliases.canonicalize(&other_slot), payload);
+    assert_eq!(aliases.canonicalize(&payload), payload);
 }
 
 #[test]

@@ -1,0 +1,52 @@
+//: 2 画素のアルファマスクを使い、塗りの設定、資源表への登録、描画命令の準備を個別に検査する。
+//: マスクの座標原点は左上であり、被覆数 1 と 4 に対応するアルファ値は 63 と 255 である。
+
+#indent 4
+#import "./raster" as @merge with tests
+#import "core/cast" as *
+#import "core/gui/color" as *
+#import "core/gui/geometry" as *
+#import "core/gui/render_command" as *
+#import "core/gui/render_style" as *
+#import "core/result" as *
+#import "core/test" as *
+
+#test
+//: 各チャンネルの取り違えとアルファ値の変化を検出するため、不透明な赤を用いる。
+fn test_red %fn void GuiPaint \void:
+    let zero %u8 cast 0
+    let full %u8 cast 255
+    gui_paint_solid rgba8888_new full zero zero full
+
+#test
+//: 合成方法だけを切り替え、画素の値、塗り、座標は同一に保つ。
+fn test_fill %impure fn GuiBlendMode GuiSfntSimpleGlyphRenderFillAlphaMaskOwner \blend:
+    let packed test_packed_cells 1 4
+    let config gui_sfnt_simple_glyph_render_fill_alpha_mask_config gui_point_new 0 0 test_red blend
+    unwrap_ok gui_sfnt_simple_glyph_render_fill_alpha_mask_owner_start packed config
+
+#test
+//: 有効な識別子に塗りのマスクを対応させる。返された所有者にはまだ登録先の表がない。
+fn test_reservation %impure fn i32 GuiSfntSimpleGlyphRenderFillAlphaMaskResourceReservationOwner \id:
+    let mask test_fill GuiBlendMode::SourceOver
+    let config GuiSfntSimpleGlyphRenderFillAlphaMaskResourceReservationConfig alpha_mask_id_new id
+    unwrap_ok gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_reservation_owner_start mask config
+
+#test
+//: 空の表に 1 件登録し、表と描画資源を同時に返す。
+fn test_registration %impure fn i32 GuiSfntSimpleGlyphRenderFillAlphaMaskResourceTableRegistrationOwner \id:
+    let table unwrap_ok gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_new 1
+    unwrap_ok gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_register table test_reservation id
+
+#test
+//: 表を解放しても登録した資源の所有権が残ることを、後続の命令生成で検査する。
+fn test_take_resource %impure fn GuiSfntSimpleGlyphRenderFillAlphaMaskResourceTableOwner impure fn GuiSfntSimpleGlyphRenderFillAlphaMaskRegisteredResourceOwner GuiSfntSimpleGlyphRenderFillAlphaMaskRegisteredResourceOwner \table\resource:
+    gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_free table
+    resource
+
+#test
+//: 表を破棄した後も識別子とマスクを一組で保持する描画命令を返す。
+fn test_prepared %impure fn i32 GuiSfntSimpleGlyphRenderFillAlphaMaskResourcePreparedCommandOwner \id:
+    let registration test_registration id
+    let resource gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_registration_owner_with registration @test_take_resource
+    unwrap_ok gui_sfnt_simple_glyph_render_fill_alpha_mask_registered_resource_prepare_command resource

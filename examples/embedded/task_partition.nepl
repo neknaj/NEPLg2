@@ -1,0 +1,32 @@
+//: # 連続する添字を分割した平方和の計算
+//: 0 から 9 までの平方和を求める。各区間の初期値は 0 であり、
+//: ほかの区間の結果を待たずに部分和を計算できる。
+#entry main
+#target core
+#indent 4
+#no_prelude
+
+#import "core/task/partition" as partition
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 一つの添字の平方を、その区間の部分和に加える。
+fn add_square %fn i32 fn i32 i32 \sum\index:
+    add sum mul index index
+
+//: 10 件を 4 件、3 件、3 件の順に処理し、部分和を加算して 285 を得る。
+fn main %fn void i32 \void:
+    let total 10
+    let parallelism 3
+    let parts unwrap partition::count total parallelism
+    let mut part 0
+    let mut sum 0
+    while lt part parts:
+        do:
+            let start unwrap partition::boundary total parallelism part
+            let end unwrap partition::boundary total parallelism add part 1
+            let partial unwrap_ok partition::fold start end 0 @add_square
+            set sum add sum partial
+            set part add part 1
+    sum

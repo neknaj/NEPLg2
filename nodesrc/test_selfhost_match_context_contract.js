@@ -8,11 +8,11 @@ const vfs = implementation("stdlib/neplg2/core/module/vfs.nepl");
 const loader = implementation("stdlib/neplg2/core/module/loader.nepl");
 const context = implementation("stdlib/neplg2/core/syntax/parser/match_context.nepl");
 
-for (const needle of ["SelfhostVfsExactLookupErrorKind::Missing", "SelfhostVfsExactLookupErrorKind::Duplicate", "SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch", "ne file.file_id idx", "while and (is_none error) lt idx n:", "string::eq file.path path", "is_some found"]) {
+for (const needle of ["SelfhostVfsExactLookupErrorKind::Missing", "SelfhostVfsExactLookupErrorKind::Duplicate", "SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch", "ne file.file_id idx", "while and is_none error lt idx n:", "string::eq file.path path", "is_some found"]) {
   if (!vfs.includes(needle)) throw new Error(`exact VFS prerequisite missing: ${needle}`);
 }
 
-for (const needle of ["tokens %(Vec SelfhostToken)", "ast %SelfhostModuleAst", "selfhost_vfs_find_exact vfs path", "lex_all_with_file_id file.source file.file_id", "selfhost_parse_module_tokens file.source &tokens", "SelfhostLexerDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory", "SelfhostParserDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory", "v::free tokens", "selfhost_module_ast_free field::get module \"ast\""]) {
+for (const needle of ["tokens %Vec SelfhostToken", "ast %SelfhostModuleAst", "selfhost_vfs_find_exact vfs path", "lex_all_with_file_id file.source file.file_id", "selfhost_parse_module_tokens file.source &tokens", "SelfhostLexerDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory", "SelfhostParserDiagnosticCode::OutOfMemory: SelfhostLoadedModuleTokensErrorKind::OutOfMemory", "v::free tokens", "selfhost_module_ast_free field::get module \"ast\""]) {
   if (!loader.includes(needle)) throw new Error(`current-source loaded owner missing: ${needle}`);
 }
 

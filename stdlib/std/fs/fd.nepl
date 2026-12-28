@@ -1,117 +1,165 @@
 //: # std/fs/fd
-//: `std/fs` の file descriptor open/close helper を提供する submodule
+//: ファイルとディレクトリを相対パスで開き、ファイル記述子を返す。
+//: 成功時は呼び出し側が記述子を所有し、使用後に `fs_close` で閉じる。
+//: `..` によるルートの逸脱は字句検査で拒否する。シンボリックリンクを解決する際の
+//: アクセス範囲はホストに依存する。
 //:
-//: ### 目的
-//: - path_open と fd_close の Result 変換を raw syscall module から切り離し、read/write API が共有する fd lifecycle 境界としてまとめます。
-//: - `std/fs` facade から re-export されるため、既存利用者の import は維持されます。
+//: パスを正規化して読み取り専用で開く。ファイル記述子を閉じた後も、読み出したバイト列を参照できる。
 //:
-//: ### 注意
-//: - `fs_open_read` / `fs_open_write` で得た fd は、呼び出し側が `fs_close` で閉じる必要があります。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/read/fd" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_read "tests/fixtures/./fs/read_sample.txt"
+//:     let bytes unwrap_ok fs_read_fd_bytes fd
+//:     unwrap_ok fs_close fd
+//:     assert_eq "fs fixture text" unwrap_ok buf::from_utf8 &bytes 0 15
+//:     buf::free bytes
+//:     0
+//: ```
 
 #indent 4
 
-#import "alloc/string" as *
-#import "alloc/string/storage" as *
+#import "alloc/string/storage" as { string_data_ptr }
+#import "core/fs/path" as { directory_spelling }
 #import "core/math" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
+#import "core/option" as { is_some }
 #import "core/result" as *
+#import "core/str" as text
 #import "std/fs/constants" as *
 #import "std/fs/error" as *
+#import "std/fs/path/normalize" as { fs_normalize_relative }
 #import "std/fs/raw" as *
-//: fs_open_with_flags_raw_errno: path_open の fd_out 確保と errno 結果変換を共通化する raw helper
+
+//: `fs_open_with_flags_raw_errno` は型付きの結果を互換番号に変換する。
+//: 正規形の入力には元の文字列を使用する。検査時間は入力のバイト数に比例する。
+//: ファイル名に NUL を含む場合と、ファイルの指定が空文字またはディレクトリ形式の
+//: 場合は 28 を返す。ほかの不正なパスには 76、領域の確保失敗には 12 を返す。
+//: ホストが返した errno はそのまま伝える。
 //:
-//: 目的:
-//: - read/write で共通する WASI `path_open` 呼び出しを 1 箇所へ集約します。
-//: - host errno を保持する syscall 近傍の境界として使います。
+//: ファイル名に NUL が含まれる場合は、ホストを呼び出す前に不正な引数として拒否する。
 //:
-//: 実装(アルゴリズム):
-//: - fd_out 用の 4 byte buffer を確保し、`path_open` 成功時だけ fd を読み出して返します。
-//: - scratch の所有権は `RegionToken u8` が持ち、raw address view には解放責務を移しません。
-//:
-//: 注意(重要):
-//: - dirfd は 3 (preopen) を仮定します。
-//: - 失敗時は WASI errno または確保失敗相当の 12 を返します。
-//:
-//: 計算量:
-//: - O(1)
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/constants" as *
+//: fn main %impure fn void i32 \void:
+//:     let code unwrap_err fs_open_with_flags_raw_errno "a\x00b" 0 fs_right_fd_read
+//:     assert_eq fs_errno_inval code
+//:     0
 //: ```
 pub fn fs_open_with_flags_raw_errno %impure fn str impure fn i32 impure fn i64 Result i32 i32 \path\oflags\rights:
-    match alloc_region<u8> 4:
+    map_err fs_open_with_flags path oflags rights fs_error_to_errno
+
+//: 正規化済みの同じ文字列から UTF-8 の先頭アドレスとバイト数を取得する。
+//: 基準ディレクトリの記述子を 3 とする。`path_open` の出力領域は `RegionToken` が所有し、
+//: 成否にかかわらず解放する。成功した場合だけ記述子を読み出す。
+//:
+//: 実在するディレクトリをディレクトリ専用のフラグと読取り権限で開く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/constants" as *
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_with_flags "tests/fixtures/./fs/" fs_oflags_directory fs_right_fd_readdir
+//:     unwrap_ok fs_close fd
+//:     0
+//: ```
+fn fs_open_normalized %impure fn str impure fn i32 impure fn i64 Result i32 FsError \path\oflags\rights:
+    match %Result RegionToken u8 str alloc_region 4:
         Result::Err _e:
-            Result::Err 12
+            Result::Err fs_error_from_std_error FsOperation::OpenWithFlags StdErrorKind::OutOfMemory
         Result::Ok fd_out_region:
             let fd_out_buf %MemPtr u8 region_ptr &fd_out_region
             let fd_out_raw %i32 mem_ptr_addr fd_out_buf
-            let res %Result i32 i32 if:
+            let res %Result i32 FsError if:
                 le fd_out_raw 0
                 then:
-                    Result::Err fs_errno_inval
+                    Result::Err fs_error_from_std_error FsOperation::OpenWithFlags StdErrorKind::InvalidOperation
                 else:
                     store_i32 fd_out_raw 0
                     let path_ptr %i32 mem_ptr_addr string_data_ptr path
-                    let path_len %i32 len path
-                    let errno %i32 wasi_path_open 3 0 path_ptr path_len oflags rights rights 0 fd_out_raw
-                    if:
-                        eq errno 0
-                        then:
-                            Result::Ok load_i32 fd_out_raw
-                        else:
-                            Result::Err errno
-            match dealloc_region<u8> fd_out_region:
+                    let path_len %i32 text::len path
+                    match path_open_status 3 0 path_ptr path_len oflags rights rights 0 fd_out_raw:
+                        Result::Err cause:
+                            Result::Err fs_error_from_std_error FsOperation::OpenWithFlags cause
+                        Result::Ok errno:
+                            if eq errno 0:
+                                then: Result::Ok load_i32 fd_out_raw
+                                else: Result::Err fs_error_from_errno FsOperation::OpenWithFlags WasiErrno errno
+            match dealloc_region fd_out_region:
                 Result::Ok _:
                     unit
                 Result::Err _:
                     unit;
             res
 
-//: fs_open_with_flags: path_open の fd_out 確保と typed error 変換を共通化する
+//: `fs_open_with_flags` は相対パスを指定したフラグと権限で開く。
+//: 失敗時は `FsOperation::OpenWithFlags` と、ホストの番号または標準ライブラリの原因を `FsError` に記録する。
 //:
-//: [目的/もくてき]:
-//: - public helper の通常名では raw errno を直接返さず、`FsError` に[操作/そうさ]と kind を[保持/ほじ]します。
+//: 通常ファイルを要求したとき、末尾のディレクトリ指定を入力の誤りとして扱い、ホストの番号を付与しない。
 //:
-//: [注意/ちゅうい]:
-//: - raw errno が必要な境界では `fs_open_with_flags_raw_errno` を使います。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/constants" as *
+//:| #import "std/fs/error" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err fs_open_with_flags "tests/fixtures/fs/read_sample.txt/." 0 fs_right_fd_read
+//:     match fs_error_operation &cause:
+//:         FsOperation::OpenWithFlags: unit
+//:         _: test_fail "操作を識別できなかった"
+//:     assert is_none fs_error_errno &cause
+//:     match unwrap fs_error_std_error &cause:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "ディレクトリ指定の誤りを識別できなかった"
+//:     0
 //: ```
 pub fn fs_open_with_flags %impure fn str impure fn i32 impure fn i64 Result i32 FsError \path\oflags\rights:
-    match fs_open_with_flags_raw_errno path oflags rights:
-        Result::Ok fd:
-            Result::Ok fd
+    let directory ne and oflags fs_oflags_directory 0
+    match fs_normalize_relative path:
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::OpenWithFlags e
+            if and not directory is_some text::find path "\x00":
+                then: Result::Err fs_error_from_std_error FsOperation::OpenWithFlags StdErrorKind::InvalidOperation
+                else: Result::Err fs_error_with_operation FsOperation::OpenWithFlags e
+        Result::Ok normalized:
+            if and not directory directory_spelling path:
+                then: Result::Err fs_error_from_std_error FsOperation::OpenWithFlags StdErrorKind::InvalidOperation
+                else: fs_open_normalized normalized oflags rights
 
-//: fs_open_read: ファイルを読み込み専用で開く
-//:
-//: 目的:
-//: - path を開き、fd を返します。
-//:
-//: 実装(アルゴリズム):
-//: - path_open を呼び、fd_out から fd を取得します。
-//:
-//: 注意(重要):
-//: - dirfd は 3 (preopen) を仮定します。
-//: - 失敗時は `Err(FsError)` を返します。
-//:
-//: 計算量:
-//: - O(1)
-//: fs_open_read: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `fs_open_read` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `fs_open_read` は相対パスのファイルを読み込み専用で開く。
+//: 失敗時は `FsOperation::OpenRead` と、ホストの番号または標準ライブラリの原因を `FsError` に記録する。
 //:
 //: neplg2:test
 //: ret: 0
@@ -123,49 +171,46 @@ pub fn fs_open_with_flags %impure fn str impure fn i32 impure fn i64 Result i32 
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     match fs_open_read "tests/fixtures/fs/read_sample.txt":
-//:         Result::Ok _fd:
-//:             0
+//:         Result::Ok fd:
+//:             match fs_close fd:
+//:                 Result::Ok _:
+//:                     0
+//:                 Result::Err _e:
+//:                     2
 //:         Result::Err _e:
 //:             1
 //: ```
 pub fn fs_open_read %impure fn str Result i32 FsError \path:
-    match fs_open_read_raw_errno path:
+    match fs_open_with_flags path 0 fs_right_fd_read:
         Result::Ok fd:
             Result::Ok fd
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::OpenRead e
+            Result::Err fs_error_with_operation FsOperation::OpenRead e
 
-//: fs_open_read_raw_errno: 読み込み fd open error を raw errno で返す互換境界
+//: `fs_open_read_raw_errno` は読み込み権限だけを要求し、失敗時に errno を返す。
 //:
-//: neplg2:test[skip]
+//: ルートを越える移動は許可範囲外を表す番号へ変換する。
+//:
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/constants" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq fs_errno_notcapable unwrap_err fs_open_read_raw_errno "a/../../x"
+//:     0
 //: ```
 pub fn fs_open_read_raw_errno %impure fn str Result i32 i32 \path:
-    fs_open_with_flags_raw_errno path 0 fs_right_fd_read
+    map_err fs_open_read path fs_error_to_errno
 
-//: fs_open_write: ファイルを書き込み専用で開く
-//:
-//: 目的:
-//: - path を create + truncate + write の権限で開き、fd を返します。
-//:
-//: 実装(アルゴリズム):
-//: - `path_open` に WASI oflags create/truncate と fd_write right を渡します。
-//:
-//: 注意(重要):
-//: - dirfd は 3 (preopen) を仮定します。
-//: - 既存ファイルは truncate されます。
-//: - 失敗時は `Err(FsError)` を返します。
-//:
-//: 計算量:
-//: - O(1)
-//: fs_open_write: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `fs_open_write` が file descriptor を返し、`fs_close` で閉じられることを確認します。
-//:
-//: [注意/ちゅうい]:
-//: - 内容書き込みは `fs_write_to_string` / `fs_write_to_bytes` の回帰テストで確認します。
+//: `fs_open_write` は相対パスのファイルを書き込み専用で開く。
+//: ファイルが存在すれば長さを 0 に切り詰め、存在しなければ作成する。
+//: 失敗時は `FsOperation::OpenWrite` と、ホストの番号または標準ライブラリの原因を `FsError` に記録する。
 //:
 //: neplg2:test
 //: ret: 0
@@ -187,37 +232,53 @@ pub fn fs_open_read_raw_errno %impure fn str Result i32 i32 \path:
 //:             1
 //: ```
 pub fn fs_open_write %impure fn str Result i32 FsError \path:
-    match fs_open_write_raw_errno path:
+    match fs_open_with_flags path fs_oflags_create_truncate fs_right_fd_write:
         Result::Ok fd:
             Result::Ok fd
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::OpenWrite e
+            Result::Err fs_error_with_operation FsOperation::OpenWrite e
 
-//: fs_open_write_raw_errno: 書き込み fd open error を raw errno で返す互換境界
+//: `fs_open_write_raw_errno` は作成と切り詰めを指定して開き、失敗時に errno を返す。
 //:
-//: neplg2:test[skip]
+//: 空の入力を通常ファイルの作成先に使用できない。
+//:
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/constants" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq fs_errno_inval unwrap_err fs_open_write_raw_errno ""
+//:     0
 //: ```
 pub fn fs_open_write_raw_errno %impure fn str Result i32 i32 \path:
-    fs_open_with_flags_raw_errno path fs_oflags_create_truncate fs_right_fd_write
+    map_err fs_open_write path fs_error_to_errno
 
-//: fs_close_raw_errno: fd を閉じ、host errno を raw integer で返す境界 helper
+//: `fs_close_raw_errno` は `fd_close` を呼び、成功時に `unit`、失敗時に errno を返す。
+//: ホストによってはこの時点で出力を確定するため、書き込み後も結果を確認する。
 //:
-//: 目的:
-//: - fd close syscall の raw errno を保持します。
+//: 同じ記述子を続けて閉じたとき、2 回目はホストのエラー番号を返す。
 //:
-//: 実装(アルゴリズム):
-//: - WASI `fd_close` を呼び、errno 0 を `Ok(unit)`、それ以外を `Err(errno)` に変換します。
-//:
-//: 注意(重要):
-//: - write fd では close 時に host runtime が残りの出力を確定する場合があります。
-//:
-//: 計算量:
-//: - O(1)
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_read_raw_errno "tests/fixtures/fs/read_sample.txt"
+//:     unwrap_ok fs_close_raw_errno fd
+//:     assert ne 0 unwrap_err fs_close_raw_errno fd
+//:     0
 //: ```
 pub fn fs_close_raw_errno %impure fn i32 Result unit i32 \fd:
     let errno %i32 wasi_fd_close fd
@@ -228,21 +289,34 @@ pub fn fs_close_raw_errno %impure fn i32 Result unit i32 \fd:
         else:
             Result::Err errno
 
-//: fs_close: fd を閉じる
+//: `fs_close` は記述子を閉じる。失敗時は `FsOperation::CloseFd` と errno を
+//: `FsError` に記録する。
 //:
-//: [目的/もくてき]:
-//: - `fs_open_read` / `fs_open_write` で得た fd を閉じ、失敗を `FsError` として[返/かえ]します。
+//: 使用していない記述子を指定した場合、操作名とホストの番号を同時に取得できる。
 //:
-//: [注意/ちゅうい]:
-//: - read/write path API は close-after-operation を区別するため、必要に応じて raw 境界から別 operation へ包み直します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
 //:| #import "std/fs/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/error" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err fs_close 9999
+//:     match fs_error_operation &cause:
+//:         FsOperation::CloseFd: unit
+//:         _: test_fail "記述子を閉じる操作を識別できなかった"
+//:     assert is_some fs_error_errno &cause
+//:     assert is_none fs_error_std_error &cause
+//:     0
 //: ```
 pub fn fs_close %impure fn i32 Result unit FsError \fd:
     match fs_close_raw_errno fd:
         Result::Ok _:
             Result::Ok unit
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::CloseFd e
+            Result::Err fs_error_from_errno FsOperation::CloseFd WasiErrno e

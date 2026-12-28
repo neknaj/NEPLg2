@@ -42,4 +42,4 @@ pub fn stdio_read_all_bytes %impure fn void ByteBuf \void:
         Result::Ok bytes:
             bytes
         Result::Err _e:
-            io_bytebuf_empty
+            empty

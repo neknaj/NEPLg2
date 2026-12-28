@@ -50,12 +50,12 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_recursive_aggregate_summary_is_shape summary.accepted 1 1 0
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_recursive_aggregate_summary_is_shape summary.nested_accepted 2 2 1
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.cycle_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::CycleDetected
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.depth_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::DepthLimitReached
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.target_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::TargetNotAggregate
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.missing_type_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::MissingTypeRecord
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.parameter_field_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::LayoutRejected SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_recursive_aggregate_error_kind_eq (unwrap_err summary.function_field_rejected) SelfhostMemoTraitRecursiveAggregateErrorKind::UnsupportedFieldType
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.cycle_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::CycleDetected
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.depth_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::DepthLimitReached
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.target_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::TargetNotAggregate
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.missing_type_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::MissingTypeRecord
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.parameter_field_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::LayoutRejected SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_recursive_aggregate_error_kind_eq unwrap_err summary.function_field_rejected SelfhostMemoTraitRecursiveAggregateErrorKind::UnsupportedFieldType
 //:             let shown checks_print_report checks8
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -473,8 +473,8 @@ fn selfhost_memo_trait_recursive_aggregate_field_type_result %impure fn &Selfhos
 //: selfhost_memo_trait_recursive_aggregate_result: root aggregate の field closure を[検査/けんさ]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: root から到達する aggregate field closure が cycle / depth / unsupported field type で拒否されませんでした。
-//: - `Err(kind)`: root が aggregate ではない、layout が拒否した、cycle/depth 境界に達した、または visit stack allocation に失敗しました。
+//: - `Result::Ok summary`: root から到達する aggregate field closure が cycle / depth / unsupported field type で拒否されませんでした。
+//: - `Result::Err kind`: root が aggregate ではない、layout が拒否した、cycle/depth 境界に達した、または visit stack allocation に失敗しました。
 pub fn selfhost_memo_trait_recursive_aggregate_result %impure fn &SelfhostTypeArena impure fn &SelfhostMemoTraitLayoutEvidenceTable impure fn SelfhostTypeId impure fn i32 Result SelfhostMemoTraitRecursiveAggregateSummary SelfhostMemoTraitRecursiveAggregateErrorKind \types\layout_table\root\max_depth:
     let stack_result %Result Vec SelfhostTypeId StdErrorKind v::new
     match stack_result:

@@ -14,6 +14,16 @@ const inputs = [
 
 type Example = [expression: string, expected: (x: number) => number];
 const valid: Example[] = [
+    ["ifzero 0 42 div 1 0", () => 42],
+    ["ifzero 1 div 1 0 42", () => 42],
+    ["ifzero x 42 div 42 x", x => x === 0 ? 42 : (42 / x) | 0],
+    ["ifzero add x 1 42 div 42 add x 1", x => x === -1 ? 42 : (42 / ((x + 1) | 0)) | 0],
+    ["ifzero ifzero x 1 0 minus x byte add 250 low x", x => x === 0 ? 250 : -x | 0],
+    ["ifzero x ifzero 1 div 1 0 42 ifzero x div 1 0 41", x => x === 0 ? 42 : 41],
+    ["add ifzero x 1 2 ifzero x 3 4", x => x === 0 ? 4 : 6],
+    ["色 low ifzero x 255 128 2 low ifzero 0 add x 1 div 1 0", x => (x === 0 ? 0xff0200 : 0x800200) | ((x + 1) & 255)],
+    ["byte low ifzero 1 div -2147483648 -1 byte minus 0 1", () => 255],
+    ["div -77 4", () => -19],
     ["add 色 0 0 add 250 10 1", () => 5],
     ["add byte minus 10 3 minus 2", () => 5],
     ["add byte add 250 low add 7 3 1", () => 5],
@@ -50,6 +60,11 @@ const reasons = {
 type Missing = [context: number, index: number, parentStart: number, parentEnd: number];
 type Invalid = [expression: string, reason: keyof typeof reasons, start: number, end: number, missing?: Missing];
 const invalid: Invalid[] = [
+    ["ifzero 0 42", "missing", 11, 11, [0, 2, 0, 6]],
+    ["ifzero 0 42 bad", "unknownWide", 12, 15],
+    ["ifzero 0 42 byte 256", "byteRange", 17, 20],
+    ["byte ifzero 0 42 0", "unknownByte", 5, 11],
+    ["byte div 0 42", "unknownByte", 5, 8],
     ["", "empty", 0, 0],
     [" \t\r\n", "empty", 4, 4],
     ["add", "missing", 3, 3, [0, 0, 0, 3]],
@@ -83,7 +98,20 @@ const invalid: Invalid[] = [
     ["色 1 2 3 4", "extra", 10, 11],
 ];
 
-const arms = [...valid, ...invalid].map(([text], i) => "        " + i + ": " + JSON.stringify(text));
+type Trap = "zero" | "overflow";
+type TrapCase = [source: string, expected: (x: number) => number | Trap, occurrence: (x: number) => number];
+const faults: TrapCase[] = [
+    ["ifzero x ".repeat(128) + "42" + " div 1 0".repeat(128), x => x === 0 ? 42 : "zero", () => 127],
+    ["ifzero x div 1 0 42", x => x === 0 ? "zero" : 42, () => 0],
+    ["ifzero x 42 div 1 0", x => x === 0 ? 42 : "zero", () => 0],
+    ["ifzero x div -2147483648 -1 div 2 0", x => x === 0 ? "overflow" : "zero", x => x === 0 ? 0 : 1],
+    ["ifzero div 1 0 div -2147483648 -1 div 1 0", () => "zero", () => 0],
+    ["色 low ifzero x div 3 0 1 2 3", x => x === 0 ? "zero" : 0x010203, () => 0],
+    ["ifzero x ifzero 1 div 2 0 div 1 0 23", x => x === 0 ? "zero" : 23, () => 1],
+    ["add ifzero x div 1 0 0 div -2147483648 -1", x => x === 0 ? "zero" : "overflow", x => x === 0 ? 0 : 1],
+];
+
+const arms = [...valid, ...invalid, ...faults].map(([text], i) => "        " + i + ": " + JSON.stringify(text));
 
 const harness = String.raw`#entry main
 #target core
@@ -94,6 +122,7 @@ const harness = String.raw`#entry main
 #import "compiler/ir/model" as *
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/interpreter" as run
+#import "compiler/ir/interpreter" as { IrRuntimeErrorKind }
 #import "compiler/backend/wasm" as wasm
 #import "core/str/integer/parse" as { IntegerParseError }
 #import "core/result" as *
@@ -101,6 +130,7 @@ const harness = String.raw`#entry main
 #import "core/math/i32" as *
 #import "alloc/io/bytebuf" as *
 #extern "test" "parameter" fn parameter %impure fn i32 i32
+#extern "test" "trap" fn stopped %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 unit
 #extern "test" "value" fn record_value %impure fn i32 unit
 #extern "test" "byte" fn capture %impure fn i32 unit
 #extern "test" "op" fn trace %impure fn i32 impure fn i32 impure fn i32 impure fn i32 unit
@@ -136,6 +166,9 @@ fn reason %impure fn MixedErrorKind i32 \kind:
 fn opcode %fn IrOp i32 \op:
     match op:
         IrOp::Input _: 0
+        IrOp::If _: 10
+        IrOp::Else _: 11
+        IrOp::End _: 12
         IrOp::Return _: 1
         IrOp::Const _: 2
         IrOp::Binary b:
@@ -171,15 +204,22 @@ fn main %impure fn i32 impure fn i32 impure fn i32 i32 \index\count\file:
             while lt row count:
                 do:
                     let x parameter row
-                    record_value unwrap_ok run::evaluate &f x
+                    match run::evaluate &f x:
+                        Result::Ok value: record_value value
+                        Result::Err failure:
+                            let trap_kind match failure.kind:
+                                IrRuntimeErrorKind::DivisionByZero: 1
+                                IrRuntimeErrorKind::Overflow: 2
+                                _: 3
+                            stopped trap_kind failure.index failure.span.file_id failure.span.start failure.span.end
                     set row add row 1
             ir::free f
             let mut j 0
-            while lt j io_bytebuf_len &bytes:
+            while lt j len &bytes:
                 do:
-                    capture unwrap io_bytebuf_byte_at &bytes j
+                    capture unwrap byte_at &bytes j
                     set j add j 1
-            io_bytebuf_free bytes
+            free bytes
             arity
 `;
 
@@ -188,7 +228,8 @@ let compiler: WebAssembly.Module | undefined;
 
 function generate(index: number, file = 7) {
     compiler ??= compile(harness, files);
-    const values: number[] = [];
+    const values: Array<number | null> = [];
+    const traps = new Map<number, [number, number, number, number, number]>();
     const bytes: number[] = [];
     const instructions: Report[] = [];
     const errors: Report[] = [];
@@ -200,6 +241,10 @@ function generate(index: number, file = 7) {
                 return inputs[i];
             },
             value(x: number) { values.push(x); },
+            trap(...entry: [number, number, number, number, number]) {
+                traps.set(values.length, entry);
+                values.push(null);
+            },
             byte(b: number) {
                 assert.ok(b >= 0 && b <= 255);
                 bytes.push(b);
@@ -211,7 +256,7 @@ function generate(index: number, file = 7) {
     }).exports;
     assert.ok(typeof main === "function");
     const arity: number = main(index, inputs.length, file);
-    return { arity, values, bytes, instructions, errors, missing };
+    return { arity, values, bytes, instructions, errors, missing, traps };
 }
 
 test("親の宣言による言語の選択と演算を、参照実行器と生成した Wasm で照合する", () => {
@@ -220,9 +265,17 @@ test("親の宣言による言語の選択と演算を、参照実行器と生�
         assert.deepEqual(errors, [], source);
         assert.equal(arity, 1, source);
         assert.equal(values.length, inputs.length, source);
-        const module = new WebAssembly.Module(Uint8Array.from(bytes));
-        assert.deepEqual(WebAssembly.Module.imports(module), []);
-        const { main } = new WebAssembly.Instance(module).exports;
+        const control = instructions.filter(([op]) => op >= 10);
+        const starts = Array.from(source.matchAll(/ifzero/gu), m => Buffer.byteLength(source.slice(0, m.index)));
+        assert.equal(control.length, starts.length * 3, source);
+        for (const offset of starts) {
+            assert.deepEqual(control.filter(([, , a]) => a === offset), [
+                [10, 7, offset, offset + 6], [11, 7, offset, offset + 6], [12, 7, offset, offset + 6],
+            ], source);
+        }
+        const mod = new WebAssembly.Module(Uint8Array.from(bytes));
+        assert.deepEqual(WebAssembly.Module.imports(mod), []);
+        const { main } = new WebAssembly.Instance(mod).exports;
         assert.ok(typeof main === "function");
         assert.equal(main.length, 1, source);
         for (const [i, x] of inputs.entries()) {
@@ -250,6 +303,33 @@ test("親の宣言による言語の選択と演算を、参照実行器と生�
     }
 });
 
+test("選択した枝の実行時エラーと最初に停止した命令の位置を照合する", () => {
+    for (const [i, [source, expected, occurrence]] of faults.entries()) {
+        const { values, bytes, instructions, errors, traps } = generate(valid.length + invalid.length + i, 49);
+        assert.deepEqual(errors, [], source);
+        assert.equal(values.length, inputs.length);
+        const module = new WebAssembly.Module(Uint8Array.from(bytes));
+        const { main } = new WebAssembly.Instance(module).exports;
+        assert.ok(typeof main === "function");
+        const locations = Array.from(source.matchAll(/div/gu), m => Buffer.byteLength(source.slice(0, m.index)));
+        for (const [j, x] of inputs.entries()) {
+            const answer = expected(x);
+            const label = source + " x = " + x;
+            if (typeof answer === "number") {
+                assert.equal(values[j], answer, label);
+                assert.equal(main(x), answer, label);
+            } else {
+                assert.equal(values[j], null, label);
+                const [kind, pc, file, start, end] = traps.get(j)!;
+                const offset = locations[occurrence(x)];
+                assert.deepEqual([kind, file, start, end], [answer === "zero" ? 1 : 2, 49, offset, offset + 3], label);
+                assert.deepEqual(instructions[pc], [7, 49, offset, offset + 3], label);
+                assert.throws(() => main(x), WebAssembly.RuntimeError, label);
+            }
+        }
+    }
+});
+
 test("入力の誤りに対応する種類と UTF-8 のバイト範囲を返し、命令を生成しない", () => {
     function check(index: number, file: number, error: Report, label: string, slot?: Missing) {
         const { arity, values, bytes, instructions, errors, missing } = generate(index, file);
@@ -273,6 +353,7 @@ const allocationHarness = String.raw`#entry main
 #import "../examples/compiler/mixed/frontend" as { MixedErrorKind }
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/compose" as { ComposeErrorKind }
+#import "compiler/ir/model" as { IrErrorKind }
 #import "compiler/syntax/prefix" as { PrefixErrorKind }
 #import "core/result" as *
 
@@ -293,6 +374,10 @@ fn error_code %fn MixedErrorKind i32 \kind:
         MixedErrorKind::Compose error:
             match error.kind:
                 ComposeErrorKind::Storage failure: storage failure 3
+                ComposeErrorKind::Verification failed:
+                    match failed.kind:
+                        IrErrorKind::Storage: 3
+                        _: -3
                 _: -3
         MixedErrorKind::ByteOutOfRange _: 6
         MixedErrorKind::UnknownToken _: 7
@@ -304,7 +389,8 @@ fn expression %fn i32 str \input:
         1: "add 色 1 2 3 byte minus 1"
         2: "色 1 2 3 x"
         3: "色 1 2 256"
-        _: "色 1 2 wide x"
+        4: "色 1 2 wide x"
+        _: "ifzero x ifzero 0 byte minus 1 2 div 1 0 色 1 2 3"
 
 fn main %impure fn i32 i32 \input:
     match mixed::compile 3 expression input:
@@ -317,7 +403,7 @@ fn main %impure fn i32 i32 \input:
 test("途中の確保が失敗したときも、部分的な式、命令列、検証済みの関数を解放する", () => {
     const module = compile(allocationHarness, { ...files, ...allocatorFiles() });
     const stages = new Set<number>();
-    for (const [input, expected] of [0, 4, 5, 6, 7].entries()) {
+    for (const [input, expected] of [0, 4, 5, 6, 7, 0].entries()) {
         const baseline = observe(module, input);
         assert.equal(baseline.result, expected);
         assert.ok(baseline.requests.length > 0);

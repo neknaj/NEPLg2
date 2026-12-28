@@ -23,8 +23,9 @@
 //: - NUL が上限内に見つからない場合は `Err` にします。
 //:
 //: 実装(アルゴリズム):
-//: - 1 バイトずつ読み、0 に達したら停止します。
-//: - `max_len` byte を読み切る前に必ず停止し、上限の外へ pointer を進めません。
+//: - 先頭から 1 バイトずつ読み、NUL の位置または読み取り上限で停止する。
+//: - 有効なポインタで走査を終えたとき、停止位置が上限未満なら、その位置に NUL がある。
+//: - 上限が 0 以下の場合は領域を読み出さずにエラーを返す。
 //:
 //: 注意(重要):
 //: - `p` は `max_len` byte の有効な範囲内に NUL 終端を持つ必要があります。
@@ -67,7 +68,7 @@ pub fn cstr_len_bounded_result %impure fn MemPtr u8 impure fn i32 Result i32 str
             let mut pointer_valid %i32 1
             while and and and eq done 0 eq pointer_valid 1 ge i 0 lt i max_len:
                 do:
-                    match load_u8 mem_ptr_add p i:
+                    match load mem_ptr_add p i:
                         Option::Some b:
                             if:
                                 cond:
@@ -84,7 +85,7 @@ pub fn cstr_len_bounded_result %impure fn MemPtr u8 impure fn i32 Result i32 str
                     Result::Err "cliarg.cstr_len invalid pointer"
                 else:
                     if:
-                        eq done 1
+                        lt i max_len
                         then:
                             Result::Ok i
                         else:

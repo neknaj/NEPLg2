@@ -96,7 +96,7 @@ assert.doesNotMatch(
 
 for (const name of [
     'selfhost_cli_emit_set_default',
-    'selfhost_cli_parse_emit_set_value',
+    'parse',
     'selfhost_cli_emit_is_wasm',
     'selfhost_cli_emit_set_has_wat',
     'selfhost_cli_emit_set_has_wat_min',
@@ -118,9 +118,7 @@ for (const name of [
 for (const name of [
     'selfhost_cli_options_new',
     'selfhost_cli_default_options',
-    'selfhost_cli_target_to_compile_target',
-    'selfhost_cli_profile_to_build_profile',
-    'selfhost_cli_options_to_compile_options',
+    'convert',
 ]) {
     assert.match(
         optionsSrc,
@@ -131,6 +129,27 @@ for (const name of [
         argsSrc,
         new RegExp(`\\bpub\\s+fn\\s+${name}\\b`),
         `${name} must not be reintroduced into cli/args.nepl`,
+    );
+}
+
+for (const kind of ['Target', 'Profile', 'Emit', 'EmitSet']) {
+    const owner = kind === 'EmitSet' ? emitSrc : classifySrc;
+    assert.match(
+        owner,
+        new RegExp(`^pub\\s+fn\\s+parse\\s+%fn\\s+str\\s+Result\\s+SelfhostCli${kind}\\s+SelfhostCliErrorKind\\b`, 'm'),
+        `parse must select SelfhostCli${kind} by result type`,
+    );
+}
+
+for (const [input, output] of [
+    ['SelfhostCliTarget', 'SelfhostCompileTarget'],
+    ['SelfhostCliProfile', 'SelfhostBuildProfile'],
+    ['SelfhostCliOptions', 'SelfhostCompileOptions'],
+]) {
+    assert.match(
+        optionsSrc,
+        new RegExp(`^pub\\s+fn\\s+convert\\s+%fn\\s+${input}\\s+${output}\\b`, 'm'),
+        `convert must select ${output} from ${input}`,
     );
 }
 

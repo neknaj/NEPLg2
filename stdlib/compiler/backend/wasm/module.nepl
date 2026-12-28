@@ -1,0 +1,148 @@
+#indent 4
+
+//: # 署名と本体を検証したモジュールを WebAssembly のバイナリへ変換する。
+
+#import "./types" as *
+#import "./instruction" as { unsigned, diagnostic }
+#import "./sections" as sections
+#import "./code" as code
+#import "compiler/ir/model" as { IrOp, IrCallee }
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "compiler/backend/common/output" as output
+#import "compiler/backend/common/output" as { Output, advance, byte, measured, reject }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "compiler/ir/verify" as single
+#import "compiler/ir/verify" as { IrFunction }
+
+//: 単一関数では本体の長さを一度だけ計数する。長さの出力時も元の命令列を借用する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+struct SizedBody:
+    function %&IrFunction
+    size %i32
+
+impl Clone for SizedBody:
+    fn clone %fn &SizedBody SizedBody \self: *self
+
+impl Copy for SizedBody:
+    fn copy_mark %fn SizedBody SizedBody \self: self
+
+//: 単一関数は署名 0 と定義 0 を一つずつ持つ。モジュールでは検証済みの表を直接参照する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+enum Image:
+    Single %SizedBody
+    Module %&IrModule
+
+impl Clone for Image:
+    fn clone %fn &Image Image \self: *self
+
+impl Copy for Image:
+    fn copy_mark %fn Image Image \self: self
+
+//: 署名の符号化を共有する。単一関数では型の表を作らずに引数の個数を取得する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn signatures %fn Output fn &Image Output \out\image:
+    match *image:
+        Image::Single item: sections::signature byte out 1 single::arity item.function
+        Image::Module program: sections::signatures out program
+
+//: 定義ごとに型セクションの添字を出力する。単一関数は常に最初の署名を使う。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn functions %fn Output fn &Image Output \out\image:
+    match *image:
+        Image::Single _: out |> byte 1 |> byte 0
+        Image::Module program: sections::functions out program
+
+//: 単一関数の公開先とモジュールで選択された entry に同じ外部名を与える。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn exports %fn Output fn &Image Output \out\image:
+    match *image:
+        Image::Single _: sections::export_entry out 0
+        Image::Module program: sections::exports out program
+
+//: 単一関数の計数では既知の長さだけ進める。書き込み時にだけ本体を再走査する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn bodies %fn Output fn &Image Output \out\image:
+    match *image:
+        Image::Module program: code::bodies out program
+        Image::Single item:
+            match out |> byte 1 |> unsigned item.size:
+                Output::Failed error: Output::Failed error
+                Output::Count n: advance n item.size
+                Output::Write builder: code::single_body Output::Write builder item.function
+
+//: 本体の長さを LEB128 で記録する。各セクションの出力先は単一のバッファである。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn section <.T> %fn Output fn &.T fn i32 fn fn Output fn &.T Output Output \out\program\tag\payload:
+    match measured payload Output::Count 0 program:
+        Result::Err error: reject out error
+        Result::Ok size:
+            match out |> byte tag |> unsigned size:
+                Output::Failed error: Output::Failed error
+                Output::Count n: advance n size
+                Output::Write builder: payload Output::Write builder program
+
+//: 関数値は定義の添字で表す。間接呼び出しがある場合に限り、その添字を関数に対応させる表を要する。
+fn uses_table %fn &IrModule bool \program:
+    let count ir::instruction_count program
+    let mut i 0
+    let mut found false
+    while and lt i count not found:
+        do:
+            match ir::instruction program i:
+                Option::None: unit
+                Option::Some item:
+                    match item.op:
+                        IrOp::Call site:
+                            match site.target:
+                                IrCallee::Indirect _: set found true
+                                IrCallee::Direct _: unit
+                        _: unit
+            set i add i 1
+    found
+
+//: 表と要素は間接呼び出しのあるモジュールに対してだけ出力する。
+//: セクションの順序と長さの符号化を計数時、書き込み時の双方で共有する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn module_bytes %fn Output fn &Image fn &bool Output \out\image\has_table:
+    let indirect *has_table
+    let magic out |> byte 0 |> byte 0x61 |> byte 0x73 |> byte 0x6D
+    let version magic |> byte 1 |> byte 0 |> byte 0 |> byte 0
+    let declarations:
+        version
+        |> section image 1 @signatures
+        |> section image 3 @functions
+    let tables match *image:
+        Image::Single _: declarations
+        Image::Module program: if indirect section declarations program 4 @sections::table declarations
+    let names section tables image 7 @exports
+    let elements match *image:
+        Image::Single _: names
+        Image::Module program: if indirect section names program 9 @sections::elements names
+    section elements image 10 @bodies
+
+//: 共通の符号化処理にモジュール全体の計数と書き込みを委ね、エラーを Wasm の診断へ変換する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn write %fn Image fn bool Result ByteBuf WasmError \image\indirect:
+    match output::encode &image &indirect @module_bytes:
+        Result::Err error: Result::Err diagnostic error
+        Result::Ok bytes: Result::Ok bytes
+
+//: 単一の検証済み関数を借用する。実引数表と間接呼び出しの表は不要である。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn encode %fn &IrFunction Result ByteBuf WasmError \function:
+    match measured code::single_body Output::Count 0 function:
+        Result::Err error: Result::Err diagnostic error
+        Result::Ok size: write Image::Single SizedBody function size false
+
+//: 検証済みのモジュールを借用し、指定したエントリを main として公開する。
+//: 呼び出し先の関数値はモジュール内に限定する。ホスト関数と線形メモリは使用しない。
+//: 署名、命令、実引数の総数に対して時間は線形である。成功時の ByteBuf は呼び出し元が解放する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn emit %fn &IrModule Result ByteBuf WasmError \program:
+    write Image::Module program uses_table program

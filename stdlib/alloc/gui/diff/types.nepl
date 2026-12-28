@@ -175,10 +175,10 @@ fn eq %fn ActionId fn ActionId bool \a\b:
 
 //: eq: [幅/はば]と[高/たか]さがともに[等/ひと]しいかを[判定/はんてい]する。
 fn eq %fn GuiSize fn GuiSize bool \a\b:
-    let a_width %i32 gui_size_width &a
-    let b_width %i32 gui_size_width &b
-    let a_height %i32 gui_size_height &a
-    let b_height %i32 gui_size_height &b
+    let a_width %i32 width &a
+    let b_width %i32 width &b
+    let a_height %i32 height &a
+    let b_height %i32 height &b
     and:
         eq a_width b_width
         eq a_height b_height

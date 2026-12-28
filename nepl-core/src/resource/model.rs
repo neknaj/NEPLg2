@@ -229,26 +229,34 @@ pub enum ResourceOp {
 
 /// 分岐は両経路を、ループは条件と本体をそれぞれ一度たどる。
 pub(super) fn visit_ops(ops: &[ResourceOp], visit: &mut impl FnMut(&ResourceOp)) {
-    for op in ops {
-        visit(op);
+    visit_ops_with_prefix(ops, &mut |_, op| visit(op));
+}
+
+/// 命令の直前までに同じ制御経路で評価した式だけを参照する。
+pub(super) fn visit_ops_with_prefix<'a>(
+    ops: &'a [ResourceOp],
+    visit: &mut impl FnMut(&'a [ResourceOp], &'a ResourceOp),
+) {
+    for (index, op) in ops.iter().enumerate() {
+        visit(&ops[..index], op);
         match op {
             ResourceOp::Branch {
                 then_ops, else_ops, ..
             } => {
-                visit_ops(then_ops, visit);
-                visit_ops(else_ops, visit);
+                visit_ops_with_prefix(then_ops, visit);
+                visit_ops_with_prefix(else_ops, visit);
             }
             ResourceOp::Loop {
                 condition_ops,
                 body_ops,
                 ..
             } => {
-                visit_ops(condition_ops, visit);
-                visit_ops(body_ops, visit);
+                visit_ops_with_prefix(condition_ops, visit);
+                visit_ops_with_prefix(body_ops, visit);
             }
             ResourceOp::Match { arms, .. } => {
                 for arm in arms {
-                    visit_ops(&arm.ops, visit);
+                    visit_ops_with_prefix(&arm.ops, visit);
                 }
             }
             _ => {}
@@ -298,6 +306,8 @@ impl fmt::Display for RawAddressAliasKind {
 pub enum ResourceExprKind {
     Literal,
     LiteralI32(i32),
+    /// 復号した文字列本体の UTF-8 バイト数。長さヘッダを含まない。
+    LiteralStrBytes(i32),
     LayoutSizeOf(TypeId),
     LocalRead,
     FunctionValue,
@@ -337,6 +347,14 @@ impl fmt::Display for ResourceFunctionValueKind {
     }
 }
 
+/// 選択した定義の型と本体から確定した二項演算である。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceScalar {
+    Arithmetic(crate::scalar_primitives::I32ArithmeticPrimitive),
+    Comparison(crate::scalar_primitives::I32ComparisonPrimitive),
+    Boolean(crate::scalar_primitives::BooleanPrimitive),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResourceCallTarget {
     Builtin {
@@ -345,6 +363,9 @@ pub enum ResourceCallTarget {
     User {
         name: String,
         type_args: Vec<TypeId>,
+        scalar: Option<ResourceScalar>,
+        /// 型付き本体の射影から得た、所有権を移動しないアドレスである。
+        non_owning_address_view: bool,
     },
     Trait {
         application: ResourceTraitApplication,
@@ -425,7 +446,7 @@ pub enum ResourceConditionFact {
     All(Vec<ResourceConditionFact>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum ResourceI32RelationOp {
     Eq,
     Ne,
@@ -500,6 +521,7 @@ pub enum ResourceOffset {
         place: Box<Place>,
         offset: i64,
     },
+    /// 添字に `offset` を加算し、その和に `scale` を掛けたバイト変位を表す。
     ScaledOffset {
         place: Box<Place>,
         offset: i64,

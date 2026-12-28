@@ -18,6 +18,7 @@
 #import "core/option" as *
 #import "core/result" as *
 
+#test
 fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_run_fixture_test_finish %impure fn Result GuiRgba8888CompositorTileRleCountStep GuiRgba8888CompositorTileRleCountStepError i32 \result:
     match result:
         Result::Err error:
@@ -33,6 +34,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_
                 Result::Ok _: if and eq run_count 2 eq next_pixel 16 then 1 else 0
 
 //: uniform production completionのrow endpointを別色にし、次段Web testへownerをそのまま渡す
+#test
 pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_run_fixture_test_completed %impure fn i32 Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompletedOwner \raw_id:
     match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_completed raw_id:
         Option::None: none
@@ -49,7 +51,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_
                 Result::Ok two_run: Option::Some two_run
 
 #test
-pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_run_fixture_test_contract %impure fn unit i32 \_unit:
+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_run_fixture_test_contract %impure fn void i32 \void:
     match gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_two_run_fixture_test_completed 473:
         Option::None: sub 0 1
         Option::Some two_run:

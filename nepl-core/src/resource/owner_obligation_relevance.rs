@@ -1,11 +1,12 @@
 extern crate alloc;
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use crate::types::TypeCtx;
+use crate::types::{TypeCtx, TypeId};
 
-use super::model::{Place, ResourceFunction, ResourceModule, ResourceOp};
-use super::owner_summary_leaf::owner_leaf_places;
+use super::model::{ResourceFunction, ResourceModule, ResourceOp};
+use super::owner_summary_leaf::type_has_owner_leaf_projection;
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 
 /// 所有権の検査結果が呼び出し先に依存する場合は、呼び出し元にも検査を適用する。
@@ -15,71 +16,66 @@ pub(super) fn owner_obligation_relevant_functions(
     types: &TypeCtx,
     dependency_graph: &ResourceSummaryDependencyGraph,
 ) -> Vec<bool> {
+    let mut leaves = OwnerLeafPresence {
+        types,
+        by_type: BTreeMap::new(),
+    };
     let direct = module
         .functions
         .iter()
         .enumerate()
         .map(|(function_index, function)| {
-            owner_obligation_relevant_function(types, function, dependency_graph, function_index)
+            owner_obligation_relevant_function(&mut leaves, function, dependency_graph, function_index)
         })
         .collect();
     dependency_graph.include_owner_callers(direct)
 }
 
 fn owner_obligation_relevant_function(
-    types: &TypeCtx,
+    leaves: &mut OwnerLeafPresence<'_>,
     function: &ResourceFunction,
     dependency_graph: &ResourceSummaryDependencyGraph,
     function_index: usize,
 ) -> bool {
-    function
-        .params
-        .iter()
-        .any(|param| place_has_owner_obligation_leaf(types, &param.place))
-        || place_has_owner_obligation_leaf(types, &Place::local("__return".into(), function.result))
+    function.params.iter().any(|param| leaves.has(param.place.ty))
+        || leaves.has(function.result)
         || dependency_graph.has_direct_owner_summary_op(function_index)
         || function
             .blocks
             .iter()
-            .any(|block| ops_have_owner_obligation_relevance(types, &block.ops))
+            .any(|block| ops_have_owner_obligation_relevance(leaves, &block.ops))
 }
 
-fn ops_have_owner_obligation_relevance(types: &TypeCtx, ops: &[ResourceOp]) -> bool {
+fn ops_have_owner_obligation_relevance(
+    leaves: &mut OwnerLeafPresence<'_>,
+    ops: &[ResourceOp],
+) -> bool {
     ops.iter()
-        .any(|op| op_has_owner_obligation_relevance(types, op))
+        .any(|op| op_has_owner_obligation_relevance(leaves, op))
 }
 
-fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
+fn op_has_owner_obligation_relevance(leaves: &mut OwnerLeafPresence<'_>, op: &ResourceOp) -> bool {
     match op {
         ResourceOp::DeclareLocal {
             place, initializer, ..
         } => {
-            place_has_owner_obligation_leaf(types, place)
-                || initializer
-                    .as_ref()
-                    .is_some_and(|place| place_has_owner_obligation_leaf(types, place))
+            leaves.has(place.ty) || initializer.as_ref().is_some_and(|place| leaves.has(place.ty))
         }
         ResourceOp::Read { source, output, .. }
         | ResourceOp::Move { source, output, .. }
         | ResourceOp::Borrow { source, output, .. } => {
-            place_has_owner_obligation_leaf(types, source)
-                || place_has_owner_obligation_leaf(types, output)
+            leaves.has(source.ty) || leaves.has(output.ty)
         }
         ResourceOp::Assign { target, value, .. } => {
-            place_has_owner_obligation_leaf(types, target)
-                || place_has_owner_obligation_leaf(types, value)
+            leaves.has(target.ty) || leaves.has(value.ty)
         }
-        ResourceOp::Drop { place, .. } => place_has_owner_obligation_leaf(types, place),
+        ResourceOp::Drop { place, .. } => leaves.has(place.ty),
         ResourceOp::EndScope { locals, result, .. } => {
-            locals
-                .iter()
-                .any(|place| place_has_owner_obligation_leaf(types, place))
-                || result
-                    .as_ref()
-                    .is_some_and(|place| place_has_owner_obligation_leaf(types, place))
+            locals.iter().any(|place| leaves.has(place.ty))
+                || result.as_ref().is_some_and(|place| leaves.has(place.ty))
         }
         ResourceOp::FunctionValue { output, .. } | ResourceOp::Expr { output, .. } => {
-            place_has_owner_obligation_leaf(types, output)
+            leaves.has(output.ty)
         }
         ResourceOp::Call {
             output,
@@ -88,10 +84,8 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
             ..
         } => {
             !effect.is_proof_pure()
-                || place_has_owner_obligation_leaf(types, output)
-                || args
-                    .iter()
-                    .any(|arg| place_has_owner_obligation_leaf(types, arg))
+                || leaves.has(output.ty)
+                || args.iter().any(|arg| leaves.has(arg.ty))
         }
         ResourceOp::IndirectCall { .. }
         | ResourceOp::RawMemory { .. }
@@ -99,10 +93,7 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
         | ResourceOp::RawAddressView { .. }
         | ResourceOp::StorageOrigin { .. } => true,
         ResourceOp::Construct { output, inputs, .. } => {
-            place_has_owner_obligation_leaf(types, output)
-                || inputs
-                    .iter()
-                    .any(|input| place_has_owner_obligation_leaf(types, input))
+            leaves.has(output.ty) || inputs.iter().any(|input| leaves.has(input.ty))
         }
         ResourceOp::Branch {
             output,
@@ -113,12 +104,12 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
             else_value,
             ..
         } => {
-            place_has_owner_obligation_leaf(types, output)
-                || place_has_owner_obligation_leaf(types, condition)
-                || place_has_owner_obligation_leaf(types, then_value)
-                || place_has_owner_obligation_leaf(types, else_value)
-                || ops_have_owner_obligation_relevance(types, then_ops)
-                || ops_have_owner_obligation_relevance(types, else_ops)
+            leaves.has(output.ty)
+                || leaves.has(condition.ty)
+                || leaves.has(then_value.ty)
+                || leaves.has(else_value.ty)
+                || ops_have_owner_obligation_relevance(leaves, then_ops)
+                || ops_have_owner_obligation_relevance(leaves, else_ops)
         }
         ResourceOp::Loop {
             condition_ops,
@@ -126,9 +117,9 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
             body_ops,
             ..
         } => {
-            place_has_owner_obligation_leaf(types, condition)
-                || ops_have_owner_obligation_relevance(types, condition_ops)
-                || ops_have_owner_obligation_relevance(types, body_ops)
+            leaves.has(condition.ty)
+                || ops_have_owner_obligation_relevance(leaves, condition_ops)
+                || ops_have_owner_obligation_relevance(leaves, body_ops)
         }
         ResourceOp::Match {
             output,
@@ -136,14 +127,14 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
             arms,
             ..
         } => {
-            place_has_owner_obligation_leaf(types, output)
-                || place_has_owner_obligation_leaf(types, scrutinee)
+            leaves.has(output.ty)
+                || leaves.has(scrutinee.ty)
                 || arms.iter().any(|arm| {
                     arm.bind_local
                         .as_ref()
-                        .is_some_and(|place| place_has_owner_obligation_leaf(types, place))
-                        || place_has_owner_obligation_leaf(types, &arm.value)
-                        || ops_have_owner_obligation_relevance(types, &arm.ops)
+                        .is_some_and(|place| leaves.has(place.ty))
+                        || leaves.has(arm.value.ty)
+                        || ops_have_owner_obligation_relevance(leaves, &arm.ops)
                 })
         }
         ResourceOp::CallEffect { .. }
@@ -154,8 +145,21 @@ fn op_has_owner_obligation_relevance(types: &TypeCtx, op: &ResourceOp) -> bool {
     }
 }
 
-fn place_has_owner_obligation_leaf(types: &TypeCtx, place: &Place) -> bool {
-    !owner_leaf_places(types, place).is_empty()
+/// 所有者を含むかどうかは根の型だけで決まり、値の格納場所に依存しない。
+/// 対象関数の選別では、射影そのものを保持せず判定結果のみを共有する。
+struct OwnerLeafPresence<'a> {
+    types: &'a TypeCtx,
+    by_type: BTreeMap<TypeId, bool>,
+}
+
+impl OwnerLeafPresence<'_> {
+    fn has(&mut self, ty: TypeId) -> bool {
+        let types = self.types;
+        *self
+            .by_type
+            .entry(ty)
+            .or_insert_with(|| type_has_owner_leaf_projection(types, ty))
+    }
 }
 
 #[cfg(test)]
@@ -170,9 +174,47 @@ mod tests {
 
     use super::*;
     use crate::resource::model::{
-        EffectOp, RawAddressAliasKind, ResourceBlock, ResourceBlockId, ResourceCallTarget,
+        EffectOp, Place, RawAddressAliasKind, ResourceBlock, ResourceBlockId, ResourceCallTarget,
         ResourceLocal, ResourceTerminator,
     };
+
+    #[test]
+    fn owner_relevance_is_local_to_the_current_type_context() {
+        let mut scalar_types = TypeCtx::new();
+        let mut owner_types = TypeCtx::new();
+        let scalar_ty = scalar_types.tuple(vec![scalar_types.i32(), scalar_types.i32()]);
+        let owner_ty = owner_types.tuple(vec![owner_types.i32(), owner_types.str()]);
+        assert_eq!(scalar_ty, owner_ty);
+        let module = ResourceModule {
+            functions: vec![function(
+                "identity",
+                vec![local("x", scalar_ty)],
+                vec![ResourceOp::Read {
+                    source: place("x", scalar_ty),
+                    output: place("result", scalar_ty),
+                    span: Span::dummy(),
+                }],
+                ResourceTerminator::Return {
+                    value: Some(place("result", scalar_ty)),
+                    span: Span::dummy(),
+                },
+                scalar_ty,
+            )],
+            entry: None,
+            string_literals: Vec::new(),
+        };
+        let graph = ResourceSummaryDependencyGraph::build(&module);
+        for (types, expected) in [
+            (&scalar_types, false),
+            (&owner_types, true),
+            (&scalar_types, false),
+        ] {
+            assert_eq!(
+                owner_obligation_relevant_functions(&module, types, &graph),
+                vec![expected]
+            );
+        }
+    }
 
     #[test]
     fn owner_obligation_relevance_skips_scalar_pure_function() {
@@ -228,6 +270,8 @@ mod tests {
                         output: place("out", i32_ty),
                         target: ResourceCallTarget::User {
                             name: "callee".into(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: Vec::new(),
                         },
                         args: Vec::new(),
@@ -318,6 +362,8 @@ mod tests {
                         output: place("out", i32_ty),
                         target: ResourceCallTarget::User {
                             name: "callee".into(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: Vec::new(),
                         },
                         args: Vec::new(),
@@ -340,6 +386,8 @@ mod tests {
                         output: place("out", str_ty),
                         target: ResourceCallTarget::User {
                             name: "callee".into(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: Vec::new(),
                         },
                         args: Vec::new(),

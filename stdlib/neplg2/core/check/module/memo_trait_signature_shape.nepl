@@ -46,12 +46,12 @@
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check is_ok summary.marker_key
 //:     let checks2 checks_push checks1 check is_ok summary.marker_value
-//:     let checks3 checks_push checks2 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.header_type_rejected) SelfhostMemoTraitSignatureShapeErrorKind::HeaderTypeAnnotationPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.header_lambda_rejected) SelfhostMemoTraitSignatureShapeErrorKind::HeaderLambdaHeaderPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.body_envelope_rejected) SelfhostMemoTraitSignatureShapeErrorKind::BodyEnvelopePresent SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.body_first_expression_rejected) SelfhostMemoTraitSignatureShapeErrorKind::BodyFirstExpressionPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks7 checks_push checks6 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.item_kind_rejected) SelfhostMemoTraitSignatureShapeErrorKind::ItemKindMismatch
-//:     let checks8 checks_push checks7 check selfhost_memo_trait_signature_shape_error_kind_eq (unwrap_err summary.private_visibility_rejected) SelfhostMemoTraitSignatureShapeErrorKind::PrivateVisibilityRejected SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks3 checks_push checks2 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.header_type_rejected SelfhostMemoTraitSignatureShapeErrorKind::HeaderTypeAnnotationPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.header_lambda_rejected SelfhostMemoTraitSignatureShapeErrorKind::HeaderLambdaHeaderPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.body_envelope_rejected SelfhostMemoTraitSignatureShapeErrorKind::BodyEnvelopePresent SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.body_first_expression_rejected SelfhostMemoTraitSignatureShapeErrorKind::BodyFirstExpressionPresent SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks7 checks_push checks6 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.item_kind_rejected SelfhostMemoTraitSignatureShapeErrorKind::ItemKindMismatch
+//:     let checks8 checks_push checks7 check selfhost_memo_trait_signature_shape_error_kind_eq unwrap_err summary.private_visibility_rejected SelfhostMemoTraitSignatureShapeErrorKind::PrivateVisibilityRejected SelfhostMemoTraitSourceKind::MemoKeyTrait
 //:     let shown checks_print_report checks8
 //:     checks_exit_code shown
 //: ```
@@ -79,7 +79,7 @@ pub enum SelfhostMemoTraitSignatureShape:
 //: - `MemoKey` / `MemoValue` のどちらの trait source に対する evidence か、どの signature shape か、後続 seed が使える normalized signature fingerprint があるかをまとめます。
 //:
 //: [契約/けいやく]:
-//: - `normalized_signature_hash` は `Option` で持ちます。Phase 1 marker path では `some(nonzero)` ですが、将来の段階で normalization が未完了の shape を表す場合に `none` を accepted path へ流さないためです。
+//: - `normalized_signature_hash` は `Option` で持ちます。Phase 1 marker path では `some nonzero` ですが、将来の段階で normalization が未完了の shape を表す場合に `none` を accepted path へ流さないためです。
 pub struct SelfhostMemoTraitSignatureShapeEvidence:
     kind %SelfhostMemoTraitSourceKind
     shape %SelfhostMemoTraitSignatureShape
@@ -198,7 +198,7 @@ fn selfhost_memo_trait_signature_marker_hash_result %fn SelfhostMemoTraitSourceK
 
 //: selfhost_memo_trait_signature_shape_evidence_new: marker signature evidence を[作/つく]る
 fn selfhost_memo_trait_signature_shape_evidence_new %fn SelfhostMemoTraitSourceKind fn i32 SelfhostMemoTraitSignatureShapeEvidence \kind\hash:
-    SelfhostMemoTraitSignatureShapeEvidence kind SelfhostMemoTraitSignatureShape::Marker (some hash)
+    SelfhostMemoTraitSignatureShapeEvidence kind SelfhostMemoTraitSignatureShape::Marker some hash
 
 //: selfhost_memo_trait_signature_header_result: trait header が marker signature に使えるか[検査/けんさ]する
 fn selfhost_memo_trait_signature_header_result %fn SelfhostMemoTraitSourceKind fn SelfhostModuleDeclarationHeader Result unit SelfhostMemoTraitSignatureShapeErrorKind \kind\header:

@@ -1,0 +1,233 @@
+#indent 4
+
+//: # 検証済みモジュールの参照実行器
+//: 検査した引数、署名と命令を借用し、entry から実行する。呼び出しの帰り先を明示的に保持し、
+//: 関数値の返却、直接呼び出し、間接呼び出しと再帰を同じ手順で処理する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/interpreter/step" as step
+#import "compiler/ir/interpreter/step" as { IrArgumentCount, IrRuntimeErrorKind }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "./interpreter/stack" as stack
+#import "./interpreter/stack" as { Frame, Continuation }
+
+//: depth は entry を 1 とする同時に実行中の関数の上限である。
+//: steps はすべての関数にまたがる命令数の上限である。If で飛ばした命令は数えない。
+pub struct IrExecutionLimits:
+    depth %i32
+    steps %i32
+
+impl Clone for IrExecutionLimits:
+    fn clone %fn &IrExecutionLimits IrExecutionLimits \self: *self
+
+impl Copy for IrExecutionLimits:
+    fn copy_mark %fn IrExecutionLimits IrExecutionLimits \self: self
+
+//: 算術、引数の個数、領域確保の診断は単一関数と共通である。
+//: InvalidBoolean は entry の仮引数の添字、二つの制限は指定した上限を保持する。
+pub enum IrModuleRuntimeErrorKind:
+    Runtime %IrRuntimeErrorKind
+    InvalidBoolean %i32
+    DepthLimit %i32
+    StepLimit %i32
+
+impl Clone for IrModuleRuntimeErrorKind:
+    fn clone %fn &IrModuleRuntimeErrorKind IrModuleRuntimeErrorKind \self: *self
+
+impl Copy for IrModuleRuntimeErrorKind:
+    fn copy_mark %fn IrModuleRuntimeErrorKind IrModuleRuntimeErrorKind \self: self
+
+//: index は function 内の命令の添字である。entry の呼び出し自体に失敗したときは先頭命令を指す。
+//: 上限に達したときは実行できなかった命令を指す。span は元の入力の半開バイト範囲である。
+pub struct IrModuleRuntimeError:
+    kind %IrModuleRuntimeErrorKind
+    function %IrFunctionId
+    index %i32
+    span %IrSpan
+
+impl Clone for IrModuleRuntimeError:
+    fn clone %fn &IrModuleRuntimeError IrModuleRuntimeError \self: *self
+
+impl Copy for IrModuleRuntimeError:
+    fn copy_mark %fn IrModuleRuntimeError IrModuleRuntimeError \self: self
+
+//: entry は i32 と bool を受け取る。bool の実引数は表現を 0 と 1 に限り、
+//: 使用しない実引数も含めて全件を実行前に照合する。関数値を外部から渡すことはできない。
+fn validate %fn &IrModule fn &Vec i32 fn IrFunctionType Option IrModuleRuntimeErrorKind \program\inputs\signature:
+    let args signature.parameters
+    let actual v::len inputs
+    if ne actual args.count:
+        then:
+            let count IrArgumentCount args.count actual
+            some IrModuleRuntimeErrorKind::Runtime IrRuntimeErrorKind::ArgumentCount count
+        else:
+            let mut error %Option IrModuleRuntimeErrorKind none
+            let mut i 0
+            while and lt i actual is_none error:
+                do:
+                    match unwrap ir::parameter program add args.start i:
+                        IrType::Bool:
+                            let value unwrap v::get inputs i
+                            if or lt value 0 gt value 1:
+                                then: set error some IrModuleRuntimeErrorKind::InvalidBoolean i
+                                else: unit
+                        _: unit
+                    set i add i 1
+            error
+
+//: 現在のフレームの命令を一つずつ処理する。関数の戻り値は呼び出し元の Call の値になる。
+//: 確保失敗とトラップを含む全ての終端で、継続の列と値の列を解放する。
+fn run %impure fn &IrModule impure fn &Vec i32 impure fn IrExecutionLimits impure fn Frame impure fn Vec i32 Result i32 IrModuleRuntimeError \program\inputs\limits\entry\initial:
+    let mut values initial
+    let mut frames %Vec Continuation v::empty
+    let mut frame entry
+    let mut index 0
+    let mut depth 1
+    let mut remaining limits.steps
+    let mut result %Option Result i32 IrModuleRuntimeError none
+    while is_none result:
+        do:
+            let instruction unwrap ir::instruction program add frame.code.start index
+            let site Continuation frame index
+            let mut error %Option IrModuleRuntimeErrorKind none
+            if le remaining 0:
+                then: set error some IrModuleRuntimeErrorKind::StepLimit limits.steps
+                else:
+                    set remaining sub remaining 1
+                    match instruction.op:
+                        IrOp::Call call:
+                            if ge depth limits.depth:
+                                then: set error some IrModuleRuntimeErrorKind::DepthLimit limits.depth
+                                else:
+                                    let child stack::enter program &values site call
+                                    set frames match stack::save frames sub depth 1 site:
+                                        Result::Err kind:
+                                            set error some IrModuleRuntimeErrorKind::Runtime kind
+                                            v::empty
+                                        Result::Ok next: next
+                                    if is_none error:
+                                        then:
+                                            set values match stack::extend values child:
+                                                Result::Err kind:
+                                                    set error some IrModuleRuntimeErrorKind::Runtime kind
+                                                    v::empty
+                                                Result::Ok next:
+                                                    set frame child
+                                                    set index 0
+                                                    set depth add depth 1
+                                                    next
+                                        else: unit
+                        _:
+                            let op stack::resolve program inputs &values frame instruction.op
+                            match step::value &values frame.base op:
+                                Result::Err kind: set error some IrModuleRuntimeErrorKind::Runtime kind
+                                Result::Ok value:
+                                    match op:
+                                        IrOp::Return _:
+                                            if eq depth 1:
+                                                then: set result some Result::Ok value
+                                                else:
+                                                    set depth sub depth 1
+                                                    let saved unwrap v::get &frames sub depth 1
+                                                    set frame saved.frame
+                                                    v::replace &values add frame.base saved.index value
+                                                    set index add saved.index 1
+                                        _: set index step::advance &values frame.base index op value
+            match error:
+                Option::None: unit
+                Option::Some kind:
+                    let failure IrModuleRuntimeError kind site.frame.function site.index instruction.span
+                    set result some Result::Err failure
+    v::free frames
+    v::free values
+    unwrap result
+
+//: ## evaluate
+//: [契約/けいやく]
+//: - 検査済みモジュールと entry に渡す引数列を借用し、結果を i32 で返す。bool は偽を 0、真を 1 とする。
+//: - 深さの上限が 0 以下なら entry への進入を拒否し、命令数の上限が 0 以下なら先頭で停止する。
+//: - Call と Return も一命令ずつ数える。上限とちょうど同数の命令で返却できる場合は成功する。
+//: - 算術のトラップと上限超過は、発生した関数の番号、命令の添字と入力の範囲を伴う。
+//:
+//: [実装/じっそう]
+//: - entry の引数を照合し、実行した命令だけを評価する。引数の個数を a、実行命令数を n、
+//:   最大の同時呼び出し深さを d、値の列に確保した最大要素数を s とすると、償却時間は O(a+n+s)、
+//:   補助領域は O(d+s) である。再帰の深さに応じてホスト側の関数呼び出しを増やすことはない。
+pub fn evaluate %impure fn &IrModule impure fn IrExecutionLimits impure fn &Vec i32 Result i32 IrModuleRuntimeError \program\limits\inputs:
+    let id ir::entry program
+    let definition unwrap ir::definition program id.index
+    let signature unwrap ir::signature program definition.signature.index
+    let first unwrap ir::instruction program definition.code.start
+    match validate program inputs signature:
+        Option::Some error: Result::Err IrModuleRuntimeError error id 0 first.span
+        Option::None:
+            if le limits.depth 0:
+                then:
+                    let error IrModuleRuntimeErrorKind::DepthLimit limits.depth
+                    Result::Err IrModuleRuntimeError error id 0 first.span
+                else:
+                    if le limits.steps 0:
+                        then:
+                            let error IrModuleRuntimeErrorKind::StepLimit limits.steps
+                            Result::Err IrModuleRuntimeError error id 0 first.span
+                        else:
+                            match v::filled definition.code.count 0:
+                                Result::Err _:
+                                    let error IrModuleRuntimeErrorKind::Runtime IrRuntimeErrorKind::Storage
+                                    Result::Err IrModuleRuntimeError error id 0 first.span
+                                Result::Ok values:
+                                    let entry Frame id definition.code 0 -1 IrRange 0 0
+                                    run program inputs limits entry values
+
+//: 引数列を指定して、同時に 256 関数、合計 100 万命令まで実行する。
+pub fn evaluate %impure fn &IrModule impure fn &Vec i32 Result i32 IrModuleRuntimeError \program\inputs:
+    evaluate program IrExecutionLimits 256 1000000 inputs
+
+//: 一つの引数を渡す。引数列は実行器が所有し、成功時も失敗時も解放する。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/module" as ir
+//:| #import "compiler/ir/module/interpreter" as run
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let span IrSpan 0 0 1
+//:     let parameters unwrap_ok v::filled 1 IrType::I32
+//:     let signature IrFunctionType IrRange 0 1 IrType::I32 true
+//:     let signatures unwrap_ok v::filled 1 signature
+//:     let definition IrDefinition IrSignatureId 0 IrRange 0 2 span
+//:     let definitions unwrap_ok v::filled 1 definition
+//:     let code unwrap_ok v::push v::empty IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
+//:     let program unwrap_ok ir::verify parameters signatures definitions code v::empty IrFunctionId 0
+//:     let value unwrap_ok run::evaluate &program 42
+//:     ir::free program
+//:     value
+//: ```
+pub fn evaluate %impure fn &IrModule impure fn i32 Result i32 IrModuleRuntimeError \program\input:
+    match v::filled 1 input:
+        Result::Err _:
+            let id ir::entry program
+            let definition unwrap ir::definition program id.index
+            let first unwrap ir::instruction program definition.code.start
+            let error IrModuleRuntimeErrorKind::Runtime IrRuntimeErrorKind::Storage
+            Result::Err IrModuleRuntimeError error id 0 first.span
+        Result::Ok inputs:
+            let result evaluate program &inputs
+            v::free inputs
+            result

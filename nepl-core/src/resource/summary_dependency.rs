@@ -10,14 +10,9 @@ use super::summary_worklist_order::summary_order_from_dependencies;
 
 /// Resource summary の固定点計算で共有する関数依存グラフ。
 ///
-/// Resource static check では raw alias、i32 scalar、raw initialization、
-/// collection slot、final initialized check が同じ `ResourceModule` の呼び出し関係を
-/// 何度も参照する。各 summary kind が個別に依存関係、逆辺、初期 worklist 順序を
-/// 作り直すと、証明内容は変わらないまま初回 compile の固定費だけが増える。
-///
-/// この構造体は 1 回の Resource static check 内でだけ使う compile-local view である。
-/// 永続 cache key には入れず、既存の body hash / source capability policy /
-/// typed boundary による stale hit 防止を維持したまま、同じグラフ構築を共有する。
+/// 初期化、effect、所有権の各検査が同一の ResourceModule の呼び出し関係を参照する。
+/// 依存辺、逆辺、処理順を一回の静的検査で共有する。要約ごとに必要な辺を選び、
+/// 検査対象と再計算の通知は個々の worklist で管理する。
 pub(super) struct ResourceSummaryDependencyGraph {
     dependencies: Vec<Vec<usize>>,
     dependents: Vec<Vec<usize>>,
@@ -31,6 +26,7 @@ pub(super) struct ResourceSummaryDependencyGraph {
     owner_dependencies: Vec<Vec<usize>>,
     owner_dependents: Vec<Vec<usize>>,
     owner_initial_order: Vec<usize>,
+    owner_components: Vec<usize>,
     direct_raw_initialization_summary_ops: Vec<bool>,
     direct_owner_summary_ops: Vec<bool>,
 }
@@ -109,6 +105,10 @@ impl ResourceSummaryDependencyGraph {
             raw_alias_dependents,
             raw_alias_initial_order,
             owner_dependencies,
+            owner_components: super::summary_recursion::recursive_components(
+                &owner_initial_order,
+                &owner_dependents,
+            ),
             owner_dependents,
             owner_initial_order,
             direct_raw_initialization_summary_ops,
@@ -178,6 +178,20 @@ impl ResourceSummaryDependencyGraph {
     /// 整数の値を追跡する解析が省く UnsafeMemory の辺も、ここでは保持する。
     pub(super) fn raw_init_dependencies(&self) -> &[Vec<usize>] {
         &self.owner_dependencies
+    }
+
+    /// 初期化と所有権の解析は同じ依存辺を用いる。再帰する直接の呼び出し先を返す。
+    pub(super) fn recursive_targets<'a>(
+        &self,
+        module: &'a ResourceModule,
+        caller: usize,
+    ) -> Vec<&'a str> {
+        self.owner_dependencies[caller]
+            .iter()
+            .copied()
+            .filter(|&target| self.owner_components[caller] == self.owner_components[target])
+            .map(|target| module.functions[target].name.as_str())
+            .collect()
     }
 
     /// owner return summary が読む caller から callee への依存辺を返す。
@@ -251,11 +265,13 @@ impl ResourceSummaryDependencyGraph {
     }
 }
 
+#[cfg(test)]
 pub(super) fn build_function_summary_dependents(module: &ResourceModule) -> Vec<Vec<usize>> {
     let dependencies = build_function_summary_dependencies(module);
     invert_function_summary_dependencies(module.functions.len(), &dependencies)
 }
 
+#[cfg(test)]
 pub(super) fn build_function_summary_dependencies(module: &ResourceModule) -> Vec<Vec<usize>> {
     let function_indices = build_function_indices(module);
     let inventories = build_function_op_inventories(module);
@@ -270,7 +286,14 @@ fn build_function_indices(module: &ResourceModule) -> BTreeMap<&str, usize> {
     function_indices
 }
 
+#[cfg(all(test, not(target_arch = "wasm32"), not(target_os = "none")))]
+std::thread_local! {
+    pub(super) static INVENTORY_BUILDS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 fn build_function_op_inventories(module: &ResourceModule) -> Vec<ResourceFunctionOpInventory> {
+    #[cfg(all(test, not(target_arch = "wasm32"), not(target_os = "none")))]
+    INVENTORY_BUILDS.with(|count| count.set(count.get() + 1));
     module
         .functions
         .iter()
@@ -562,6 +585,10 @@ mod tests {
         };
 
         let dependents = build_function_summary_dependents(&module);
+        let graph = ResourceSummaryDependencyGraph::build(&module);
+        let order = super::super::summary_worklist_order::initial_summary_order(&module);
+        assert_eq!(graph.dependents(), dependents.as_slice());
+        assert_eq!(graph.initial_order(), order.as_slice());
 
         assert_eq!(dependents[0], Vec::<usize>::new());
         assert_eq!(dependents[1], vec![0]);
@@ -915,6 +942,8 @@ mod tests {
             output: place("call_out"),
             target: ResourceCallTarget::User {
                 name: name.to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: vec![],
             },
             args: vec![],

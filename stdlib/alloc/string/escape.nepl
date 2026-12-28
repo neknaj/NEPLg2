@@ -23,7 +23,7 @@ fn replace_at %fn StringBuilder fn str fn i32 fn i32 fn str Result StringBuilder
 //: replacement が[空/から][文字列/もじれつ]を[返/かえ]した[位置/いち]では[元/もと]の[文字/もじ]を[保持/ほじ]する。
 //: [範囲/はんい]が[不正/ふせい]な[場合/ばあい]や[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は sb を[解放/かいほう]し、[最初/さいしょ]のエラーを[返/かえ]す。
 //: replacement が[定数/ていすう][時間/じかん]なら、[入出力/にゅうしゅつりょく]のバイト[数/すう]の[合計/ごうけい] n に[対/たい]する[償却/しょうきゃく][計算量/けいさんりょう]は O(n) である。
-pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn (fn i32 str) Result StringBuilder StdErrorKind \sb\s\start\end\replacement:
+pub fn append_escaped %fn StringBuilder fn str fn i32 fn i32 fn fn i32 str Result StringBuilder StdErrorKind \sb\s\start\end\replacement:
     if:
         and le start end and is_char_boundary s start is_char_boundary s end
         then:

@@ -264,3 +264,56 @@ fn an_explicit_character_type_ends_literal_inference() {
     let source = mixed_source(&[integer, byte].join("\n"), "select 'あ'");
     assert_eq!(run_main_i32(&source), 2);
 }
+
+#[test]
+fn anonymous_ascriptions_keep_contextual_character_candidates() {
+    let integer = r"fn select %fn i32 i32 \c: c";
+    let byte = r"fn select %fn u8 i32 \c: 3";
+    for pair in [[integer, byte], [byte, integer]] {
+        let declarations = pair.join("\n");
+        for expression in ["select %. '雪'", "select %. %. '雪'", "select %i32 %. '雪'"] {
+            let source = mixed_source(&declarations, expression);
+            assert_eq!(run_main_i32(&source), '雪' as i32, "{source}");
+        }
+        for (expression, code) in [
+            ("select %. 'ÿ'", "type.overload.ambiguous"),
+            ("select %char %. '雪'", "type.overload.no_match"),
+            ("select %u8 %. '雪'", "type.literal.char_out_of_range"),
+        ] {
+            let source = mixed_source(&declarations, expression);
+            let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+            let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error)
+                .map(|d| d.code.as_str()).collect::<Vec<_>>();
+            assert_eq!(errors, [code], "{source}\n{diagnostics:#?}");
+        }
+    }
+}
+
+#[test]
+fn anonymous_ascriptions_keep_the_original_constraint_and_span() {
+    let byte = r"fn select %fn u8 i32 \c: 3";
+    for expression in ["select %. 'ÿ'", "select %. %u8 'ÿ'", "select %u8 %. 'ÿ'"] {
+        let source = mixed_source(byte, expression);
+        assert_eq!(run_main_i32(&source), 3, "{source}");
+    }
+    for (expression, code, marked) in [
+        ("select %. %char '雪'", "type.overload.no_match", "'雪'"),
+        ("select %. %i32 '雪'", "type.overload.no_match", "'雪'"),
+        ("select %. %. true", "type.overload.no_match", "true"),
+        ("select %. '雪'", "type.literal.char_out_of_range", "'雪'"),
+        ("select %. %u8 '雪'", "type.literal.char_out_of_range", "'雪'"),
+        ("select %u8 %. true", "type.annotation.mismatch", "%u8"),
+    ] {
+        let source = mixed_source(byte, expression);
+        let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+        let errors = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| {
+                let span = d.primary.span;
+                (d.code.as_str(), &source[span.start as usize..span.end as usize])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(errors, [(code, marked)], "{source}\n{diagnostics:#?}");
+    }
+}

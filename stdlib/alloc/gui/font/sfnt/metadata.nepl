@@ -481,7 +481,7 @@ fn gui_sfnt_container_kind_for_version %fn i32 fn bool Result GuiSfntContainerKi
 //:
 //: neplg2:test[skip]
 fn gui_sfnt_checked_range %fn &ByteBuf fn i32 fn i32 fn GuiSfntParseErrorKind Result unit GuiSfntParseError \bytes\offset\size\kind:
-    let total %i32 io_bytebuf_len_ref bytes
+    let total %i32 len bytes
     if:
         or lt offset 0 lt size 0
         then:
@@ -508,7 +508,7 @@ fn gui_sfnt_read_u8 %fn &ByteBuf fn i32 Result i32 GuiSfntParseError \bytes\offs
         Result::Err error:
             Result::Err error
         Result::Ok _:
-            match io_bytebuf_byte_at bytes offset:
+            match byte_at bytes offset:
                 Option::Some byte:
                     Result::Ok byte
                 Option::None:
@@ -597,7 +597,7 @@ fn gui_sfnt_read_u32_i32_be %fn &ByteBuf fn i32 fn GuiSfntParseErrorKind Result 
 //:
 //: neplg2:test[skip]
 fn gui_sfnt_table_record_bounds_are_valid %fn &ByteBuf fn i32 fn i32 bool \bytes\offset\length:
-    let total %i32 io_bytebuf_len_ref bytes
+    let total %i32 len bytes
     if:
         or lt offset 0 lt length 0
         then:
@@ -889,7 +889,7 @@ fn gui_sfnt_parse_collection %fn &ByteBuf fn Option i32 Result GuiSfntMetadata G
                         then:
                             Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::InvalidTableDirectory 8
                         else:
-                            let total %i32 io_bytebuf_len_ref bytes
+                            let total %i32 len bytes
                             let table_offset_bytes %i32 sub total 12
                             let max_face_count %i32 div_s table_offset_bytes 4
                             if:

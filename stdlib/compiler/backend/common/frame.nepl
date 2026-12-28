@@ -23,11 +23,13 @@
 #import "core/traits/copy" as *
 
 //: [最大/さいだい]の[参照距離/さんしょうきょり]、その[距離/きょり]を[最初/さいしょ]に[使/つか]う[命令/めいれい]のソース[位置/いち]、[整列後/せいれつご]のスロット[数/すう]とバイト[数/すう]。
+//: has_branches が真なら、分岐先の命令位置を確定してから機械語を出力する。
 pub struct Frame:
     distance %i32
     span %IrSpan
     slots %i32
     bytes %i32
+    has_branches %bool
 
 impl Clone for Frame:
     fn clone %fn &Frame Frame \self: *self
@@ -51,40 +53,53 @@ impl Copy for FrameError:
 fn earlier %fn IrValueId fn IrValueId IrValueId \left\right:
     if lt left.index right.index left right
 
+//: Else は真の側の値を読み、対応する End のスロットに保存する。End は偽の側の値だけを読む。
+//: 合流後の k で読む外側の値 j は j < End < k かつ k − j ≤ d を満たす。
+//: よって End − j はスロット数より小さく、Else で書き込んでも j を上書きしない。
 //: [最/もっと]も[古/ふる]い[参照先/さんしょうさき]からの[距離/きょり]を[命令/めいれい]の[個数/こすう]で[求/もと]める。
 fn distance %fn i32 fn IrOp i32 \index\op:
     match op:
         IrOp::Input _: 0
         IrOp::Const _: 0
+        IrOp::Bool _: 0
+        IrOp::Function _: 0
+        IrOp::Call _: index
         IrOp::Binary pair:
             let first earlier pair.left pair.right
             sub index first.index
         IrOp::Select choice:
-            let first earlier choice.condition (earlier choice.when_true choice.when_false)
+            let first earlier choice.condition earlier choice.when_true choice.when_false
             sub index first.index
+        IrOp::If branch: sub index branch.condition.index
+        IrOp::Else arm: sub index arm.when_true.index
+        IrOp::End id: sub index id.index
         IrOp::Return id: sub index id.index
 
 //: [必要/ひつよう]な[語数/ごすう]をバイト[単位/たんい]に[直/なお]して[切/き]り[上/あ]げる。[乗算/じょうざん]の[前/まえ]に[加算分/かさんぶん]も[含/ふく]めて[上限/じょうげん]を[調/しら]べる。
-fn align %fn i32 fn IrSpan fn i32 Result Frame FrameError \width\span\alignment:
+fn align %fn i32 fn IrSpan fn i32 fn bool Result Frame FrameError \width\span\alignment\has_branches:
     let mask sub alignment 1
-    if gt width (shr_u (sub 2147483647 mask) 2):
+    if gt width shr_u sub 2147483647 mask 2:
         then: Result::Err FrameError::TooLarge
         else:
-            let bytes and (add (shl width 2) mask) (sub 0 alignment)
-            Result::Ok Frame width span (shr_u bytes 2) bytes
+            let bytes and add shl width 2 mask sub 0 alignment
+            Result::Ok Frame width span shr_u bytes 2 bytes has_branches
 
 //: [命令列/めいれいれつ]を[先頭/せんとう]から[調/しら]べ、[最大/さいだい]の[参照距離/さんしょうきょり]とソース[位置/いち]を[得/え]る。
 fn scan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
     let count ir::len function
     let mut width 0
+    let mut has_branches false
     let mut span IrSpan 0 0 0
     let mut i 0
     let mut error %Option FrameError none
-    while and (lt i count) (is_none error):
+    while and lt i count is_none error:
         do:
             match ir::get function i:
                 Option::None: set error some FrameError::MissingInstruction i
                 Option::Some item:
+                    match item.op:
+                        IrOp::If _: set has_branches true
+                        _: unit
                     let needed distance i item.op
                     if gt needed width:
                         then:
@@ -96,8 +111,8 @@ fn scan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
         Option::Some reason: Result::Err reason
         Option::None:
             if eq count 2:
-                then: Result::Ok Frame width span 0 0
-                else: align width span alignment
+                then: Result::Ok Frame width span 0 0 false
+                else: align width span alignment has_branches
 
 //: ## plan
 //: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]して[配置/はいち]を[決/き]める。alignment は 4 [以上/いじょう]の 2 の[冪/べき]をバイト[単位/たんい]で[渡/わた]す。
@@ -120,17 +135,17 @@ fn scan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 3
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-//:     let pair IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 0)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 1)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let pair IrBinary IrBinaryOp::Add IrValueId 0 IrValueId 0
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Binary pair span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 1 span
 //:     let function unwrap_ok ir::verify code
 //:     let layout unwrap_ok frame::plan &function 16
 //:     ir::free function
 //:     layout.bytes
 //: ```
 pub fn plan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
-    if or (lt alignment 4) (ne (and alignment (sub alignment 1)) 0):
+    if or lt alignment 4 ne and alignment sub alignment 1 0:
         then: Result::Err FrameError::InvalidAlignment alignment
         else: scan function alignment
 
@@ -148,12 +163,12 @@ pub fn plan %fn &IrFunction fn i32 Result Frame FrameError \function\alignment:
 //:| #import "compiler/ir/model" as *
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
-//:     let layout Frame 3 (IrSpan 0 0 3) 4 16
+//:     let layout Frame 3 IrSpan 0 0 3 4 16 false
 //:     unwrap slot &layout 5
 //: ```
 pub fn slot %fn &Frame fn i32 Option i32 \layout\index:
     let count %i32 *field::get_ref layout "slots"
-    if or (lt index 0) (le count 0):
+    if or lt index 0 le count 0:
         then: none
         else: some rem_s index count
 
@@ -171,11 +186,11 @@ pub fn slot %fn &Frame fn i32 Option i32 \layout\index:
 //:| #import "compiler/ir/model" as *
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
-//:     let layout Frame 3 (IrSpan 0 0 3) 4 16
+//:     let layout Frame 3 IrSpan 0 0 3 4 16 false
 //:     unwrap offset &layout 7
 //: ```
 pub fn offset %fn &Frame fn i32 Option i32 \layout\index:
     match slot layout index:
         Option::None: none
         Option::Some position:
-            if gt position 536870911 none (some (shl position 2))
+            if gt position 536870911 none some shl position 2

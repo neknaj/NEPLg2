@@ -8,6 +8,48 @@
 
 NEPLg2 GUI は Web、native、bare、offscreen、headless で同じ application code を動かす。そのため、font は browser font object、DOM、Canvas2D text API、CoreText、DirectWrite、fontconfig を標準 API の authority にしない。Host は font bytes と resource access を提供し、NEPL 側の font/layout/rendering library が metrics、shaping、rasterization、描画後 bounds を計算する。
 
+## 登録済みの書体で文字列を描く
+
+`alloc/gui/font/raster` の `rasterize` は、登録済みの書体、UTF-8 の文字列、描画条件を受け取り、上の行から順に詰めた RGBA8888 の画像を返す。文字列は左から右へ 1 行で並べる。書体と描画条件は借用する。返された `ByteBuf` は呼び出し側が所有し、使い終わったら `free` で解放する。失敗した場合の作業領域は描画器が解放する。
+
+```neplg2
+#import "alloc/gui/font/registered_face" as *
+#import "alloc/gui/font/raster" as *
+#import "alloc/io/bytebuf" as *
+#import "core/cast" as *
+#import "core/gui/color" as *
+#import "core/result" as *
+
+fn sample %fn &GuiFontRegisteredFace Result ByteBuf GuiFontRasterError \face:
+    let fg rgba8888_new %u8 cast 243 %u8 cast 123 %u8 cast 29 %u8 cast 219
+    let bg rgba8888_new %u8 cast 5 %u8 cast 15 %u8 cast 44 %u8 cast 255
+    let style GuiFontRasterStyle 80 40 4 31 28 fg bg
+    rasterize face "AあO" &style
+```
+
+`GuiFontRasterStyle` の寸法と座標には画素を用いる。原点は画像の左上である。
+
+| フィールド | 指定する値 |
+| --- | --- |
+| `width`, `height` | 画像の幅と高さ。各 1～8192 |
+| `x`, `baseline` | 最初の文字の開始位置と基準線の高さ。各 −8192～8192。右向きと下向きを正とする |
+| `em` | 1 em に対応する長さ。1～1024 |
+| `foreground`, `background` | 文字色と背景色。各成分は 0～255、色成分はアルファ乗算前の値 |
+
+書体の単位は [head の unitsPerEm](https://learn.microsoft.com/en-us/typography/opentype/spec/head) を用いる。[hmtx の送り幅](https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx) は書体の単位で積算する。各文字の配置時に端数を保持するため、文字数とともに丸め誤差が増えない。空の輪郭でも送り幅を加算し、空の文字列では背景だけを返す。
+
+文字ごとに `cmap` で字形を選び、[glyf の単純グリフ](https://learn.microsoft.com/en-us/typography/opentype/spec/glyf) の座標を順に読む。隣接する制御点の中点を補い、2 次ベジェ曲線をパラメータの等間隔な 8 区間に分ける。座標は各画素の 4 分の 1 を書体の単位数に対応付けた整数で表し、分割点の端数は 0 に向けて切り捨てる。
+
+各軸の 1/4 と 3/4 の位置に標本点を取る。F5be の偶奇規則に従い、標本点から右に延ばした半直線と辺の交差数が奇数なら字形の内側と判定する。辺の y 座標の範囲は下限を含み上限を除く。文字が重なるときは内側にある標本点の和集合を取る。画素ごとに 4 点中の被覆点数を求め、`gui_rgba8888_source_over_alpha_mask` で文字色と背景色を合成する。作業用の標本配列は 1 画素あたり 4 バイトであり、合成時に同じ領域を出力画像に使う。
+
+この関数の対象は [`cmap` の形式 4](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap) で直接選べる基本多言語面の単純グリフである。昇順の `endCode` を二分探索し、入力の符号位置以上の終端を持つ最初の区間を調べる。基本多言語面の外にある符号位置は `UnsupportedCmapEncoding`、対応先のない文字は `MissingGlyphMapping` として扱う。複合グリフ、字形の置換や位置調整、カーニング、ヒンティング、縦書き、改行処理には未対応である。未登録の文字や未対応の字形に到達すると `GuiFontRasterError::Font` が SFNT の原因とバイト位置を返す。画像外の部分は切り取る。画像外にある文字にも同じ字形検査を適用する。
+
+### ホストの有無による画素の比較
+
+`node nodesrc/test_gui_font_pixels.js` は同梱の `HackGenConsoleNF-Regular.ttf` を、外部関数を持たない Wasm、Web のフォント取得 API、ネイティブのフォント取得 API の 3 経路で登録する。両ホストの呼び出しは Node.js 上で模擬する。文字列は「AあO」、空白を挟んだ「A O」、画像の左端と上端で切り取った「AあO」、空文字列を使う。各 12,800 バイトの出力と Web のフレームへ転送した全バイトを照合する。
+
+各画像の参照値は、[fontTools](https://fonttools.readthedocs.io/en/latest/ttLib/) で読み出した輪郭と各標本点の交差を直接数えて求めた。検査では参照画像の SHA-256 も照合する。範囲外の寸法、文字の対応付けの欠落、複合グリフ、照合値の不一致、ホストの読み出し失敗では画像を公開しないことを確認する。
+
 ## Zenn 方針との対応
 
 - platform 依存 resource access は `std/gui` と `platforms/gui/*` に閉じ込める。
@@ -2550,7 +2592,7 @@ gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker
 gui_sfnt_glyf_read_point_flag_from_stream
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 vec::
 edge / path helpers
 render / raster / platform / host APIs
@@ -2629,7 +2671,7 @@ gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker
 gui_sfnt_glyf_read_point_flag_from_stream
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 vec::
 edge / path helpers
 render / raster / platform / host APIs
@@ -2837,7 +2879,7 @@ gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker
 gui_sfnt_glyf_read_point_flag_from_stream
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 gui_sfnt_simple_glyph_outline_point_stream_item_kind_from_point
 vec::
 edge / path helpers
@@ -5169,6 +5211,12 @@ prepare drain input:
     cursor PathCommandStreamCursor
     remaining_steps i32
 
+prepare drain resume input:
+    collection &GuiSfntSimpleGlyphOutlinePointStreamItemCollection
+    owner &PathCommandTagCompleteOwner
+    previous PathCommandStreamPrepareDrainTerminal
+    remaining_steps i32
+
 prepare drain output:
     Result PathCommandStreamPrepareDrainTerminal PathCommandStreamPrepareStepError
 ```
@@ -5227,7 +5275,11 @@ PathCommandStreamPrepareDrainTerminal:
     StepBudgetExhausted PathCommandStreamPrepareSummary PathCommandStreamCursor emitted_count
 ```
 
-prepare drain は `remaining_steps <= 0` の場合、prepare step helper も F5aw step helper も呼ばず `StepBudgetExhausted summary cursor 0` を返す。budget がある場合は F5ax prepare step helper だけを呼ぶ。drain から F5aw step helper や F5av lookup を直接呼んではいけない。
+`prepare_drain_budget` は点列と格納領域を借用する。`summary` と `cursor` を指定した場合は、今回の発行件数を 0 から数える。`remaining_steps` が 0 以下のときは `StepBudgetExhausted summary cursor 0` を返す。各反復で F5ax の準備処理だけを 1 回呼び出す。命令の準備が成功したときに限り、発行件数を 1 増やす。終端の確認には別に 1 回を要する。
+
+再開時は同じ点列と格納領域を指定し、`summary` と `cursor` の位置に前回の `PathCommandStreamPrepareDrainTerminal` を渡す。`StepBudgetExhausted` は準備済みの集計、次の命令番号、累積発行件数を保持する。`remaining_steps` が 0 以下でもこの情報は維持する。`Completed` を渡すと、同じ完了結果を返す。呼出しの間に点列や格納領域を変更すると、集計と後続の命令が異なる入力に由来するため、先頭から集計し直す必要がある。
+
+中断時の発行件数が負の場合、または次の命令番号を超える場合は `InvalidEmittedCount` を返す。`step_error` は空である。下位の読取りに失敗した場合は `StreamStepFailed` と下位のエラーを返す。F5ay は完了時の累積発行件数と集計の総数を照合する。開始時点の集計値から発行件数を推定しない。
 
 F5ax は次を直接呼ばない。
 
@@ -5298,10 +5350,10 @@ prepared_count = path_segment_capacity + skip_no_segment_count
 2. total_count / move_to_count / line_to_count / quadratic_to_count / skip_no_segment_count / emitted_count が非負であることを確認する
 3. total_count > 0 であることを確認する
 4. last_path_command_index >= 0 であることを確認する
-5. move + line、move + line + quadratic、line + quadratic、prepared_count を overflow guard 付きで計算する
+5. 直線と二次曲線の合計、移動を加えたパスの容量、線分を生成しない命令を加えた総数の順に、加算の上限を確認して求める
 6. prepared_count == total_count を確認する
 7. emitted_count == total_count を確認する
-8. draw_count と raster_edge_capacity の一致を確認する
+8. 直線と二次曲線の合計を draw_count と raster_edge_capacity の両方に格納する
 ```
 
 overflow guard は `2147483647 - left` を先に計算し、`right` が残余を超える場合は `CountOverflow` を返す。raw `i32` addition の wraparound に依存してはいけない。
@@ -5324,6 +5376,8 @@ PathCommandStreamSinkPlanErrorKind:
     EmittedCountMismatch
     DrawCountMismatch
 ```
+
+公開済みの `SinkPlanErrorKind::DrawCountMismatch` は互換性のために保持する。F5ay で生成する計画では、描画数と辺の容量を同じ値から決定する。外部で構築した計画は両者を独立に指定できるため、F5az が確保前に各命令数から再計算し、不一致の場合には `SinkOwnerAllocErrorKind::DrawCountMismatch` を返す。
 
 F5ay は次を直接呼ばない。
 
@@ -5566,6 +5620,8 @@ SkipNoSegment:
 ```
 
 `SkipNoSegment` は explicit step として `written_count`、`skip_no_segment_count`、`last_path_command_index` だけを進める。tag scalar も座標 scalar も書かない。
+
+`sink_writer_owner_push_value_continue` は 1 件の検査と記録を行い、更新後の所有者を返す。`sink_writer_owner_push_value` は同じ操作を 1 回呼び出し、成功時に検査済みの種別と所有者を `WriterStep` にまとめる。どちらの形式でも、失敗時は回収可能な所有者と失敗理由をそのまま返す。
 
 push 成功時の progress 更新は固定である。
 
@@ -7742,7 +7798,7 @@ out_c = if out_alpha_num == 0 then 0 else out_premul_num_c / out_alpha_num
 
 割り算は非負整数の signed division による floor とする。`mask_alpha_max <= 0`、`mask_alpha < 0`、`mask_alpha > mask_alpha_max`、`mask_alpha * source.a` overflow、`src_a` が `0..255` の外に出る場合は typed error で返す。`out_a` と各 `out_c` は `u8` cast 前に `0..255` を満たすことを検査する。low alpha 同士の合成でも `out_alpha_num` を分母として保持するため、`source = rgba 255 255 255 1`、`dest = rgba 255 255 255 1` は RGB 255 を超えない。
 
-software surface の pixel write は 4 channel すべての `region_ptr_at` projection を store 前に検査する。projection failure の場合、1 channel も store してはいけない。正規 allocator 由来の `RegionToken` を保持する `GuiRgba8888SoftwareSurfaceOwner` の invariant の下では、projection 成功後の `store_u8` は失敗しない。
+ソフトウェア描画で 1 画素を書き込む際は、最初に `region_ptr_at` で RGBA の全 4 チャンネルの `MemPtr u8` を取得する。いずれかの取得に失敗した場合は、全チャンネルの値を保持したまま `PointerProjectionFailed` を返す。各チャンネルの書き込みには `store ptr value` を用いる。`GuiRgba8888SoftwareSurfaceOwner` が正規のアロケータから取得した有効な `RegionToken` を保持していれば、ポインタ取得後の `store` は成功する。
 
 drain terminal は completed と budget exhaustion を分ける。
 

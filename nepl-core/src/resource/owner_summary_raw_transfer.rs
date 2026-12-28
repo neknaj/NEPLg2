@@ -99,17 +99,18 @@ fn transferred_aliases(source: &Place, target: &Place, aliases: &[Place]) -> Vec
     out
 }
 
-enum RawOwnerAliasTransferKind {
+pub(super) enum RawOwnerAliasTransferKind {
     OwnerAlias,
     NonOwningProjection,
     NonOwning,
 }
 
-fn raw_owner_alias_transfer_kind(
+pub(super) fn raw_owner_alias_transfer_kind(
     raw_views: &RawAddressViewTable,
     source: &Place,
     kind: RawAddressViewKind,
 ) -> RawOwnerAliasTransferKind {
+    let source = raw_views.offset_source(source);
     match kind {
         RawAddressViewKind::NonOwningProjection | RawAddressViewKind::InternalHelper => {
             RawOwnerAliasTransferKind::NonOwningProjection

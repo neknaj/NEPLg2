@@ -1,0 +1,172 @@
+//: # 条件式の署名と予約語の参照先
+//: 型検査器と共通 IR への変換器は同じ署名を使用する。
+//: 各予約語を定義 ID で識別し、一般の関数や仮引数と区別する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/string/slice" as string_slice
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/call_candidate" as *
+#import "../expr/candidate_collection" as *
+#import "../expr/generic_result" as { type_determined }
+#import "./function_bindings" as *
+
+//: 制御構造の検査に使う型は一つの型アリーナに属する。
+pub struct BranchTypes:
+    boolean %SelfhostTypeId
+    branch %SelfhostTypeId
+    condition %SelfhostTypeId
+    arm %SelfhostTypeId
+
+impl Clone for BranchTypes:
+    fn clone %fn &BranchTypes BranchTypes \self: *self
+
+impl Copy for BranchTypes:
+    fn copy_mark %fn BranchTypes BranchTypes \self: self
+
+//: 署名を追加したアリーナは型検査側に引き渡す。
+pub struct Allocation:
+    arena %SelfhostTypeArena
+    types %BranchTypes
+
+//: 引数型の並びを作り、先頭の型だけが異なる条件式の署名も同じ方法で組み立てる。
+fn signature %impure fn SelfhostTypeArena impure fn i32 impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\n\first\rest\result:
+    match v::filled n rest:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok args:
+            v::replace &args 0 first
+            selfhost_type_arena_add_function arena args result
+
+//: 明示された cond と then、else はそれぞれ一つの式を囲む。型検査の後に対応する位置を検査する。
+fn clauses %impure fn SelfhostTypeArenaAlloc impure fn SelfhostTypeId impure fn SelfhostTypeId Result Allocation StdErrorKind \allocated\result\boolean:
+    let branch selfhost_type_arena_alloc_type_id &allocated
+    let arena selfhost_type_arena_alloc_into_arena allocated
+    match signature arena 1 boolean boolean boolean:
+        Result::Err e: Result::Err e
+        Result::Ok guard:
+            let condition selfhost_type_arena_alloc_type_id &guard
+            match signature selfhost_type_arena_alloc_into_arena guard 1 result result result:
+                Result::Err e: Result::Err e
+                Result::Ok value:
+                    let arm selfhost_type_arena_alloc_type_id &value
+                    let types BranchTypes boolean branch condition arm
+                    Result::Ok Allocation selfhost_type_arena_alloc_into_arena value types
+
+//: 条件の型は bool である。両方の枝と式全体は同じ型変数を共有する。
+//: 各呼び出しで引数と期待型から具体化するため、入れ子の分岐には別の結果型を使用できる。
+pub fn allocate %impure fn SelfhostTypeArena Result Allocation StdErrorKind \arena:
+    match selfhost_type_arena_add_primitive arena SelfhostPrimitiveTypeKind::Bool:
+        Result::Err e: Result::Err e
+        Result::Ok added:
+            let boolean selfhost_type_arena_alloc_type_id &added
+            match selfhost_type_arena_add_fresh_inference_variable selfhost_type_arena_alloc_into_arena added:
+                Result::Err e: Result::Err e
+                Result::Ok variable:
+                    let result selfhost_type_arena_alloc_type_id &variable
+                    match signature selfhost_type_arena_alloc_into_arena variable 3 boolean result result:
+                        Result::Err e: Result::Err e
+                        Result::Ok choice: clauses choice result boolean
+
+//: 条件と各枝のラベルは、それぞれ引数一つの式として照合する。
+pub fn operator %fn BranchTypes fn SelfhostExprPrefixItemKind Option SelfhostTypeId \types\kind:
+    match kind:
+        SelfhostExprPrefixItemKind::IfMarker: some types.branch
+        SelfhostExprPrefixItemKind::CondMarker: some types.condition
+        SelfhostExprPrefixItemKind::ThenMarker: some types.arm
+        SelfhostExprPrefixItemKind::ElseMarker: some types.arm
+        _: none
+
+//: 組み込み演算にも関数宣言と同じ署名を登録する。未確定の型変数は各呼び出しで推論する。
+//: 入れ子の式で演算子を変数の値として扱わないよう、値の型表には登録しない。
+pub fn bind_builtin %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn SelfhostSourceSpan impure fn SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\source\span\ty:
+    match selfhost_type_arena_function_effect arena ty:
+        Option::None:
+            free bindings
+            Result::Err StdErrorKind::InvalidOperation
+        Option::Some effect:
+            match string_slice::str_slice_result source span.start span.end:
+                Result::Err _:
+                    free bindings
+                    Result::Err StdErrorKind::OutOfMemory
+                Result::Ok name:
+                    let id SelfhostDefId selfhost_name_scope_len names &bindings
+                    let binding selfhost_name_binding_pending name SelfhostDefKind::Builtin span
+                    let state if type_determined arena none ty SelfhostGenericInferenceState::NoneRequired SelfhostGenericInferenceState::EvidenceMissing
+                    let signature selfhost_callable_signature_new id ty effect state span
+                    bind_function bindings arena binding some signature
+
+
+//: 予約語の種類を構文解析の結果から得る。ソースの本文は判定に使わない。
+pub fn marker %fn SelfhostExprPrefixItemKind bool \kind:
+    match kind:
+        SelfhostExprPrefixItemKind::IfMarker: true
+        SelfhostExprPrefixItemKind::CondMarker: true
+        SelfhostExprPrefixItemKind::ThenMarker: true
+        SelfhostExprPrefixItemKind::ElseMarker: true
+        _: false
+
+//: 式木の各呼び出しがどの予約語に由来するかを、選択された定義 ID で照合する。
+pub struct Keywords:
+    branch %Option SelfhostDefId
+    condition %Option SelfhostDefId
+    when_true %Option SelfhostDefId
+    when_false %Option SelfhostDefId
+
+impl Clone for Keywords:
+    fn clone %fn &Keywords Keywords \self: *self
+
+impl Copy for Keywords:
+    fn copy_mark %fn Keywords Keywords \self: self
+
+//: 名前解決済みの予約語の定義 ID を得る。一般の関数や仮引数の ID は使わない。
+fn identify %fn &SelfhostNameScope fn str fn SelfhostExprPrefixItem Option SelfhostDefId \scope\source\item:
+    match selfhost_name_scope_find scope item.span source:
+        Option::None: none
+        Option::Some binding:
+            match binding.kind:
+                SelfhostDefKind::Builtin: binding.def_id
+                _: none
+
+//: 名前解決を終えた予約語を共通の引数照合器に渡す。トークン列と位置を保持し、
+//: この関数専用に作った前置式列でだけ、予約語を署名のある呼び出しとして扱う。
+pub fn prepare %impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn str Keywords \prefix\scope\source:
+    let items %&Vec SelfhostExprPrefixItem field::get_ref prefix "items"
+    let mut branch %Option SelfhostDefId none
+    let mut condition %Option SelfhostDefId none
+    let mut yes %Option SelfhostDefId none
+    let mut no %Option SelfhostDefId none
+    let mut i 0
+    while lt i v::len items:
+        do:
+            let item unwrap v::get items i
+            if marker item.kind:
+                then:
+                    let id identify scope source item
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::IfMarker: set branch id
+                        SelfhostExprPrefixItemKind::CondMarker: set condition id
+                        SelfhostExprPrefixItemKind::ThenMarker: set yes id
+                        SelfhostExprPrefixItemKind::ElseMarker: set no id
+                        _: unit
+                    v::replace items i SelfhostExprPrefixItem SelfhostExprPrefixItemKind::NamedValue item.token_index item.token_count item.span
+                else: unit
+            set i add i 1
+    Keywords branch condition yes no
+
+//: 解決した定義 ID が指定された予約語に対応するかを調べる。
+pub fn matches %fn Option SelfhostDefId fn SelfhostDefId bool \expected\actual:
+    match expected:
+        Option::None: false
+        Option::Some id: eq id actual

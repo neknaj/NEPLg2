@@ -19,13 +19,15 @@ const copyReuse = parsed.doctests.find((sample) => sample.code.includes("drop_la
 assert.equal(copyReuse?.ret, 9, "dropping the tail of an empty Vec must leave it usable");
 assert.match(copyReuse.code, /assert_eq 1 cap &empty/);
 
-const dropReuse = parsed.doctests.find((sample) => sample.code.includes("push empty (Item 8)"));
+const dropReuse = parsed.doctests.find((sample) => sample.code.includes("push empty Item 8"));
 assert.equal(dropReuse?.stdout, "58", "drop_last must release the old value once before the slot is reused");
 assert.equal(dropReuse.exit_code, 0);
 
 const borrowedItem = parsed.doctests.find((sample) => sample.code.includes("unwrap item &p"));
 assert.equal(borrowedItem?.ret, 2, "pop must leave the earlier element in the returned Vec");
 assert.match(borrowedItem.code, /assert_eq 9 unwrap item &p/);
+assert.match(borrowedItem.code, /let second pop rest[\s\S]*assert_eq first unwrap item &second/);
+assert.match(borrowedItem.code, /assert_eq 0 len &drained[\s\S]*free drained/);
 
 const movedItem = parsed.doctests.find((sample) => sample.code.includes("with_item result @finish"));
 assert.equal(movedItem?.stdout, "|7|3", "pop transfers the last item, followed by release of the remaining prefix");

@@ -1,0 +1,398 @@
+#indent 4
+
+//: # 保存先に共通のファイル操作の診断
+//:
+//: 操作、失敗の種類、標準ライブラリまたはホストが返した原因を区別する。
+//: 更新が失敗した場合は更新対象の所有者と診断を同じ値で返す。
+//: 呼び出し側で診断を参照した後に、所有者を回収して再利用または解放できる。
+//:
+//: パスの不正と領域の確保失敗を区別する。確保失敗では元の原因を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/fs/path" as { PathError }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let invalid error VfsOperation::Read PathError::InvalidPath
+//:     match error_kind &invalid:
+//:         VfsErrorKind::InvalidPath: assert is_none invalid.detail
+//:         _: test_fail "不正なパスを受理した"
+//:     let failed error VfsOperation::Write PathError::Storage StdErrorKind::OutOfMemory
+//:     match error_kind &failed:
+//:         VfsErrorKind::Storage: assert_eq StdErrorKind::OutOfMemory unwrap failed.detail
+//:         _: test_fail "確保失敗の種類が異なる"
+//:     0
+//: ```
+
+#import "./path" as { PathError }
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 呼び出し側が要求した操作を示す。低水準の入出力処理で失敗してもこの分類を保持する。
+//:
+//: 同じ失敗の種類でも、作成と書込みは別の操作として記録する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let failed error VfsOperation::CreateDir VfsErrorKind::AlreadyExists
+//:     match failed.operation:
+//:         VfsOperation::CreateDir: unit
+//:         _: test_fail "作成時の操作を失った"
+//:     0
+//: ```
+pub enum VfsOperation:
+    New
+    Read
+    Write
+    Exists
+    IsFile
+    IsDir
+    ReadDir
+    CreateDir
+    Remove
+    RemoveFile
+    RemoveDir
+
+impl Clone for VfsOperation:
+    fn clone %fn &VfsOperation VfsOperation \self: *self
+
+impl Copy for VfsOperation:
+    fn copy_mark %fn VfsOperation VfsOperation \self: self
+
+//: LimitExceeded は容量制限、Storage は領域の確保失敗を表す。
+//: ホストのエラーで共通の分類に対応しない場合は Host として元の番号を保持する。
+//:
+//: 容量の超過と実際の領域確保失敗を別の種類に分類する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let limit error VfsOperation::New StdErrorKind::CapacityExceeded
+//:     let memory error VfsOperation::New StdErrorKind::OutOfMemory
+//:     match error_kind &limit:
+//:         VfsErrorKind::LimitExceeded: unit
+//:         _: test_fail "容量制限が伝わらなかった"
+//:     match error_kind &memory:
+//:         VfsErrorKind::Storage: unit
+//:         _: test_fail "確保失敗が伝わらなかった"
+//:     0
+//: ```
+pub enum VfsErrorKind:
+    NotFound
+    AlreadyExists
+    IsDirectory
+    NotDirectory
+    DirectoryNotEmpty
+    InvalidPath
+    LimitExceeded
+    InvalidUtf8
+    Storage
+    InvalidOperation
+    PermissionDenied
+    Unsupported
+    Host
+
+impl Clone for VfsErrorKind:
+    fn clone %fn &VfsErrorKind VfsErrorKind \self: *self
+
+impl Copy for VfsErrorKind:
+    fn copy_mark %fn VfsErrorKind VfsErrorKind \self: self
+
+//: detail は標準ライブラリの原因、errno はホストが返したエラー番号である。
+//:
+//: ホストを経由しない診断の errno は空である。変換の原因は detail から取得する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause error VfsOperation::Read StdErrorKind::InvalidUtf8
+//:     assert is_none cause.errno
+//:     assert_eq StdErrorKind::InvalidUtf8 unwrap cause.detail
+//:     0
+//: ```
+pub struct VfsError:
+    operation %VfsOperation
+    kind %VfsErrorKind
+    detail %Option StdErrorKind
+    errno %Option i32
+
+impl Clone for VfsError:
+    fn clone %fn &VfsError VfsError \self: *self
+
+impl Copy for VfsError:
+    fn copy_mark %fn VfsError VfsError \self: self
+
+//: 失敗時に返却する所有者の型を保存先ごとに決める。所有者を複製しない。
+//:
+//: 更新に失敗しても既存のファイルを読み取れる。回収した所有者を最後に解放する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as { MemoryFs, MemoryLimits, new, write, create_dir, read, free }
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok new MemoryLimits 1 8 8
+//:     let live unwrap_ok write fs "log" "ok"
+//:     let failed %UpdateError MemoryFs unwrap_err create_dir live "log"
+//:     let saved into_owner failed
+//:     let text unwrap_ok %Result str VfsError read &saved "log"
+//:     free saved
+//:     assert_eq "ok" text
+//:     0
+//: ```
+pub struct UpdateError<.F>:
+    owner %.F
+    cause %VfsError
+
+//: パスの状態や容量制限など、保存先で判定した失敗を記録する。
+//:
+//: 保存先で検出したパスの種別の不一致には、下位層のエラー番号を付与しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause error VfsOperation::ReadDir VfsErrorKind::NotDirectory
+//:     assert is_none cause.detail
+//:     assert is_none cause.errno
+//:     match error_kind &cause:
+//:         VfsErrorKind::NotDirectory: unit
+//:         _: test_fail "ディレクトリ以外を列挙した"
+//:     0
+//: ```
+pub fn error %fn VfsOperation fn VfsErrorKind VfsError \operation\kind:
+    VfsError operation kind none none
+
+//: 標準ライブラリの原因を分類し、元の値も保持する。
+//:
+//: キーの不存在をファイルの不存在として扱い、元の原因も保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause error VfsOperation::Read StdErrorKind::KeyNotFound
+//:     assert_eq StdErrorKind::KeyNotFound unwrap cause.detail
+//:     match error_kind &cause:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "キーの不存在を識別できなかった"
+//:     0
+//: ```
+pub fn error %fn VfsOperation fn StdErrorKind VfsError \operation\detail:
+    let kind match detail:
+        StdErrorKind::OutOfMemory: VfsErrorKind::Storage
+        StdErrorKind::CapacityExceeded: VfsErrorKind::LimitExceeded
+        StdErrorKind::KeyNotFound: VfsErrorKind::NotFound
+        StdErrorKind::InvalidUtf8: VfsErrorKind::InvalidUtf8
+        StdErrorKind::IoError: VfsErrorKind::Host
+        _: VfsErrorKind::InvalidOperation
+    VfsError operation kind some detail none
+
+//: 相対パスの規則違反と、正規化に必要な領域の確保失敗を区別する。
+//:
+//: 正規化を拒否したパスを、呼出し元が要求した削除操作の診断に変換する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/path" as path
+//: fn main %impure fn void i32 \void:
+//:     let reason unwrap_err path::normalize "../outside"
+//:     let cause error VfsOperation::Remove reason
+//:     match cause.operation:
+//:         VfsOperation::Remove: unit
+//:         _: test_fail "削除の操作名が失われた"
+//:     match error_kind &cause:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "パスの不正を識別できなかった"
+//:     0
+//: ```
+pub fn error %fn VfsOperation fn PathError VfsError \operation\reason:
+    match reason:
+        PathError::InvalidPath: error operation VfsErrorKind::InvalidPath
+        PathError::Storage detail: error operation detail
+
+//: 所有者と診断を一つの失敗値にまとめる。ファイル内容や入力バイト列を複製しない。
+//:
+//: 失敗値へ移動したバイト列を、その内容を維持したまま取り出す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "a\x00b"
+//:     let failed failure input error VfsOperation::Write VfsErrorKind::PermissionDenied
+//:     let recovered into_owner failed
+//:     assert buf::eq &recovered "a\x00b"
+//:     buf::free recovered
+//:     0
+//: ```
+pub fn failure <.F> %fn .F fn VfsError UpdateError .F \owner\cause:
+    UpdateError owner cause
+
+//: 更新対象を消費せずに診断を取得する。
+//:
+//: 診断を借用して要求された操作を調べた後も、所有者を回収できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let denied failure "log" error VfsOperation::RemoveFile VfsErrorKind::PermissionDenied
+//:     let reason error &denied
+//:     assert_eq "log" into_owner denied
+//:     match reason.operation:
+//:         VfsOperation::RemoveFile: unit
+//:         _: test_fail "対象とした操作が失われた"
+//:     0
+//: ```
+pub fn error <.F> %fn &UpdateError .F VfsError \failure:
+    *field::get_ref failure "cause"
+
+//: 読み込みや問い合わせの失敗を分類する。
+//:
+//: UTF-8 として不正な入力と、ホストで発生した入出力エラーを区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let binary error VfsOperation::Read StdErrorKind::InvalidUtf8
+//:     let io error VfsOperation::Read StdErrorKind::IoError
+//:     match error_kind &binary:
+//:         VfsErrorKind::InvalidUtf8: unit
+//:         _: test_fail "符号化のエラーを識別できなかった"
+//:     match error_kind &io:
+//:         VfsErrorKind::Host: unit
+//:         _: test_fail "入出力のエラーを識別できなかった"
+//:     0
+//: ```
+pub fn error_kind %fn &VfsError VfsErrorKind \cause:
+    *field::get_ref cause "kind"
+
+//: 更新対象を借用したまま更新の失敗を分類する。
+//:
+//: 範囲外のバイト位置による失敗を調べ、修正に必要な位置を回収する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let request failure 9 error VfsOperation::Write StdErrorKind::IndexOutOfBounds
+//:     match error_kind &request:
+//:         VfsErrorKind::InvalidOperation: unit
+//:         _: test_fail "範囲外の位置を受理した"
+//:     assert_eq 9 into_owner request
+//:     0
+//: ```
+pub fn error_kind <.F> %fn &UpdateError .F VfsErrorKind \failure:
+    let cause error failure
+    cause.kind
+
+//: 更新の失敗値を消費し、渡した所有者を一度だけ回収する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "x"
+//:     let rejected failure data error VfsOperation::Write StdErrorKind::CapacityExceeded
+//:     let reason error_kind &rejected
+//:     let returned into_owner rejected
+//:     let size bytes::len &returned
+//:     bytes::free returned
+//:     match reason:
+//:         VfsErrorKind::LimitExceeded: size
+//:         _: 0
+//: ```
+pub fn into_owner <.F> %fn UpdateError .F .F \failure:
+    field::get failure "owner"

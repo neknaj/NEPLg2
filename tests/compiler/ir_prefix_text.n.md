@@ -62,7 +62,7 @@ fn main %impure fn void i32 \void:
         PrefixOp::Use index: assert_eq 2 index
         _: test_fail "右辺の参照"
     assert bytes::eq &output "let 2 mul arg 0 i32 3 return add ref 2 ref 2"
-    bytes::io_bytebuf_free output
+    bytes::free output
     0
 ```
 
@@ -87,7 +87,7 @@ fn canonical %impure fn str impure fn str unit \source\expected:
     let output unwrap_ok ir::write &words
     v::free words
     assert bytes::eq &output expected
-    bytes::io_bytebuf_free output
+    bytes::free output
 
 fn main %impure fn void i32 \void:
     canonical "" ""

@@ -1,0 +1,313 @@
+#indent 4
+
+//: # 相対パスの成分と出力
+//: 成分ごとに元の文字列の開始位置と終了位置を保持する。
+//: 個々の成分を文字列に複製せず、最終的に残った範囲を順に書き込む。
+//:
+//: 親への移動で直前の成分を除き、前後にある UTF-8 の成分だけを連結する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let builder unwrap_ok ranges::rebuild "資料/x/../図" 2
+//:     assert_eq "資料/図" unwrap_ok try_build builder
+//:     let root unwrap_ok ranges::rebuild "a/.." 1
+//:     assert_eq "." unwrap_ok try_build root
+//:     0
+//: ```
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/string/builder" as *
+#import "alloc/string/split" as *
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+
+//: 添字を追加できなかった場合は、元の配列を回収して原因を返す。
+//:
+//: 開始位置と終了位置は対で記録する。終端は区間に含めない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let stack %Vec i32 v::empty
+//:     let saved unwrap_ok ranges::push stack 1 4
+//:     assert_eq 2 v::len &saved
+//:     assert_eq 1 unwrap v::get &saved 0
+//:     assert_eq 4 unwrap v::get &saved 1
+//:     v::free saved
+//:     0
+//: ```
+fn append_index %impure fn Vec i32 impure fn i32 Result Vec i32 StdErrorKind \stack\index:
+    match v::push stack index:
+        Result::Ok next: Result::Ok next
+        Result::Err error:
+            let kind v::error_kind &error
+            v::free v::into_owner error
+            Result::Err kind
+
+//: 一成分の開始位置と終了位置を対として追加する。失敗時は途中の対を含む配列を解放する。
+//:
+//: 元の文字列から離れた二つの成分を、区切り 1 個で結合する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok ranges::push v::empty 0 3
+//:     let both unwrap_ok ranges::push first 6 9
+//:     let out unwrap_ok ranges::build "あ//x字" &both
+//:     v::free both
+//:     assert_eq "あ/字" unwrap_ok try_build out
+//:     0
+//: ```
+pub fn push %impure fn Vec i32 impure fn i32 impure fn i32 Result Vec i32 StdErrorKind \stack\start\end:
+    match append_index stack start:
+        Result::Err kind: Result::Err kind
+        Result::Ok next: append_index next end
+
+//: 末尾の一成分を取り除く。呼び出し側は少なくとも一対の存在を確認する。
+//: 終了位置と開始位置を順に破棄する。配列の残りの成分と確保済みの領域は保持する。
+//:
+//: 末尾の一対を取り除き、空の成分列まで戻すとルートを得る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let pair unwrap_ok ranges::push v::empty 0 1
+//:     let empty ranges::pop pair
+//:     assert_eq 0 v::len &empty
+//:     let root unwrap_ok ranges::build "x" &empty
+//:     v::free empty
+//:     assert_eq "." unwrap_ok try_build root
+//:     0
+//: ```
+pub fn pop %impure fn Vec i32 Vec i32 \stack:
+    v::drop_last v::drop_last stack
+
+//: 検査済みの文字列を `/` ごとに読み取る。親への移動では直前の対だけを除去する。
+//: 空成分と `.` は追加しない。失敗した場合は途中の配列を解放する。
+//:
+//: ルートを越えた時点で成分の収集を終了する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let invalid unwrap_err ranges::rebuild "src/../../next" 1
+//:     assert_eq StdErrorKind::InvalidOperation invalid
+//:     0
+//: ```
+fn collect %impure fn str impure fn Vec i32 Result Vec i32 StdErrorKind \path\initial:
+    let mut stack initial
+    let mut error %Option StdErrorKind none
+    let mut cursor 0
+    let mut done false
+    while and is_none error not done:
+        do:
+            let step str_split_next path "/" cursor
+            match field::get step "kind":
+                StrSplitStepKind::Done: set done true
+                StrSplitStepKind::Part:
+                    let start %i32 field::get step "start"
+                    let end %i32 field::get step "end"
+                    if or eq start end text::range_eq path start end ".":
+                        then: unit
+                        else if text::range_eq path start end "..":
+                            then:
+                                if lt v::len &stack 2:
+                                    then: set error some StdErrorKind::InvalidOperation
+                                    else: set stack pop stack
+                            else:
+                                set stack match push stack start end:
+                                    Result::Ok next: next
+                                    Result::Err reason:
+                                        set error some reason
+                                        v::empty
+                    set cursor field::get step "next"
+    match error:
+        Option::None: Result::Ok stack
+        Option::Some reason:
+            v::free stack
+            Result::Err reason
+
+//: 成分間にだけ `/` を挿入し、文字境界を検査してから元の範囲を追記する。
+//: 添字の取得または追記に失敗した場合はビルダーを解放する。
+//:
+//: 区間が UTF-8 の文字の途中で切れると組立てに失敗し、入力の区間は保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let pair unwrap_ok ranges::push v::empty 0 2
+//:     let failed ranges::build "字" &pair
+//:     match failed:
+//:         Result::Ok unexpected:
+//:             string_builder_free unexpected
+//:             test_fail "不完全な UTF-8 を受理した"
+//:         Result::Err _: assert_eq 2 v::len &pair
+//:     v::free pair
+//:     0
+//: ```
+fn component %fn StringBuilder fn str fn &Vec i32 fn i32 Result StringBuilder StdErrorKind \builder\path\ranges\index:
+    match v::get ranges index:
+        Option::None:
+            string_builder_free builder
+            Result::Err StdErrorKind::IndexOutOfBounds
+        Option::Some start:
+            match v::get ranges add index 1:
+                Option::None:
+                    string_builder_free builder
+                    Result::Err StdErrorKind::IndexOutOfBounds
+                Option::Some end:
+                    let separated if eq index 0:
+                        then: Result::Ok builder
+                        else: try_append builder "/"
+                    match separated:
+                        Result::Err kind: Result::Err kind
+                        Result::Ok next: try_append_slice next path start end
+
+//: 開始位置と終了位置を交互に並べた配列を借用する。空配列はルート `.` を表す。
+//: 失敗時も配列の所有権は呼び出し側が保持する。
+//:
+//: 終了位置を欠く配列では、その場所の読取りに失敗する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let odd %Vec i32 unwrap_ok v::push v::empty 0
+//:     let cause unwrap_err ranges::build "text" &odd
+//:     assert_eq StdErrorKind::IndexOutOfBounds cause
+//:     assert_eq 1 v::len &odd
+//:     v::free odd
+//:     0
+//: ```
+pub fn build %fn str fn &Vec i32 Result StringBuilder StdErrorKind \path\ranges:
+    let count v::len ranges
+    if eq count 0:
+        then: try_append string_builder_empty "."
+        else:
+            let mut builder string_builder_empty
+            let mut error %Option StdErrorKind none
+            let mut i 0
+            while and lt i count is_none error:
+                do:
+                    set builder match component builder path ranges i:
+                        Result::Ok next: next
+                        Result::Err kind:
+                            set error some kind
+                            string_builder_empty
+                    set i add i 2
+            match error:
+                Option::None: Result::Ok builder
+                Option::Some kind:
+                    string_builder_free builder
+                    Result::Err kind
+
+//: 検査時の最大の深さに応じて、一成分に i32 二つ分の領域を確保する。
+//: 入力のバイト数に比例する時間、最大の深さに比例する一時領域で処理する。
+//:
+//: 一成分に必要な一時領域の乗算が範囲を超える場合は確保前に拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/path/ranges" as ranges
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq StdErrorKind::CapacityExceeded unwrap_err ranges::rebuild "a" 268435456
+//:     assert_eq StdErrorKind::CapacityExceeded unwrap_err ranges::rebuild "a" -1
+//:     0
+//: ```
+pub fn rebuild %impure fn str impure fn i32 Result StringBuilder StdErrorKind \path\peak:
+    if or lt peak 0 gt peak div_s 2147483647 8:
+        then: Result::Err StdErrorKind::CapacityExceeded
+        else:
+            match %Result Vec i32 StdErrorKind v::with_capacity mul peak 2:
+                Result::Err kind: Result::Err kind
+                Result::Ok initial:
+                    match collect path initial:
+                        Result::Err kind: Result::Err kind
+                        Result::Ok ranges:
+                            let result build path &ranges
+                            v::free ranges
+                            result

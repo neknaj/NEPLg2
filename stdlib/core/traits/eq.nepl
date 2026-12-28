@@ -12,7 +12,7 @@
 //:| #no_prelude
 //:| #import "core/traits/eq" as *
 //: fn main %fn void i32 \void:
-//:     if eq "日本語" "日本語" (if ne "日本語" "日本" 0 1) 2
+//:     if eq "日本語" "日本語" if ne "日本語" "日本" 0 1 2
 //: ```
 
 #indent 4
@@ -20,6 +20,7 @@
 #import "core/math/bool" as bool
 #import "core/math/i32/compare" as i32
 #import "core/math/u8/compare" as u8
+#import "core/math/unsigned" as unsigned
 #import "core/math/i64/compare" as i64
 #import "core/math/f32/compare" as f32
 #import "core/math/f64/compare" as f64
@@ -66,7 +67,7 @@ trait Eq:
 //:| #no_prelude
 //:| #import "core/traits/eq" as *
 //: fn main %fn void i32 \void:
-//:     if eq 10 10 (if ne 10 11 0 1) 1
+//:     if eq 10 10 if ne 10 11 0 1 1
 //: ```
 pub fn eq <.T: Eq> %fn .T fn .T bool \a\b:
     Eq::eq a b
@@ -106,6 +107,52 @@ impl Eq for i64:
     fn eq %fn i64 fn i64 bool \a\b:
         i64::eq a b
 
+//: `u32` の等値比較には、全 32 ビットを保持する `core/math/unsigned` の `eq` を使う。
+//:
+//: 総称関数 `eq` と `ne` に同じ型の値を渡し、最上位ビットの差を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/traits/eq" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let high %u32 cast -2147483648
+//:     let low %u32 cast 0
+//:     if eq high high if ne high low 0 1 2
+//: ```
+impl Eq for u32:
+    fn eq %fn u32 fn u32 bool \a\b:
+        unsigned::eq a b
+
+//: `u64` の等値比較には、全 64 ビットを保持する `core/math/unsigned` の `eq` を使う。
+//:
+//: 総称関数 `eq` と `ne` に同じ型の値を渡し、最上位ビットの差を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/traits/eq" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i64/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     let sign %i64 shl %i64 cast 1 %i64 cast 63
+//:     let high %u64 cast sign
+//:     let low %u64 cast %i64 cast 0
+//:     if eq high high if ne high low 0 1 2
+//: ```
+impl Eq for u64:
+    fn eq %fn u64 fn u64 bool \a\b:
+        unsigned::eq a b
+
 impl Eq for f32:
     fn eq %fn f32 fn f32 bool \a\b:
         f32::eq a b
@@ -129,7 +176,7 @@ impl Eq for str:
 //:| #import "core/traits/eq" as *
 //: fn main %fn void i32 \void:
 //:     let missing StdErrorKind::KeyNotFound
-//:     if (eq missing missing) (if (ne missing StdErrorKind::IndexOutOfBounds) 0 1) 2
+//:     if eq missing missing if ne missing StdErrorKind::IndexOutOfBounds 0 1 2
 //: ```
 impl Eq for StdErrorKind:
     fn eq %fn StdErrorKind fn StdErrorKind bool \a\b:

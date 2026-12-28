@@ -1,0 +1,252 @@
+//: # alloc/fs/memory/body
+//: 追記と置換に使用する本文を準備する。旧本文を借用する間は索引も旧本文も変更しない。
+//:
+//: 本文に借用元の一部だけを追加する。複製した本文の解放後も借用元を参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok buf::from_str "aあb"
+//:     let prefix unwrap_ok append builder::byte_builder_empty MemoryInput::Text ">"
+//:     let part MemoryRange &source 1 4
+//:     let joined unwrap_ok append prefix MemoryInput::Slice part
+//:     let value unwrap_ok builder::finish joined
+//:     assert buf::eq &value ">あ"
+//:     buf::free value
+//:     assert buf::eq &source "aあb"
+//:     buf::free source
+//:     0
+//: ```
+
+#indent 4
+
+#import "./types" as { MemoryChange }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as builder
+#import "alloc/io/bytebuilder" as { ByteBuilder, ByteBuilderError }
+#import "core/math/i32/compare" as *
+#import "core/result" as *
+
+//: 検査済みのバイト範囲を入力とともに保持する。呼び出し側が元のバッファを所有する。
+//:
+//: 元のバイト列の終端を開始位置とする、長さ 0 の区間を追加できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "ABC"
+//:     let range MemoryRange &data 3 3
+//:     let value unwrap_ok append builder::byte_builder_empty MemoryInput::Slice range
+//:     assert_eq 0 builder::len &value
+//:     builder::free value
+//:     assert_eq 3 buf::len &data
+//:     buf::free data
+//:     0
+//: ```
+pub struct MemoryRange:
+    source %&ByteBuf
+    start %i32
+    end %i32
+
+//: 本文は文字列の全体または借用したバイト列の一部である。
+//:
+//: 文字列は NUL を含めて複製する。区間の両端を含むかどうかはバイト位置で判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "0123"
+//:     let text unwrap_ok append builder::byte_builder_empty MemoryInput::Text "A\x00"
+//:     let more unwrap_ok append text MemoryInput::Slice MemoryRange &data 1 3
+//:     let value unwrap_ok builder::finish more
+//:     assert buf::eq &value "A\x0012"
+//:     buf::free value
+//:     buf::free data
+//:     0
+//: ```
+pub enum MemoryInput:
+    Text %str
+    Slice %MemoryRange
+
+//: 呼び出し側が確保した領域へ入力を一度だけ複製する。処理時間は入力のバイト数に比例する。
+//:
+//: 不正な範囲の追記を拒否した後、出力先の所有者を回収して以前の内容を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "x"
+//:     let prefix unwrap_ok builder::push builder::byte_builder_empty "head"
+//:     let failed unwrap_err append prefix MemoryInput::Slice MemoryRange &input 0 2
+//:     let old builder::byte_builder_error_builder failed
+//:     let bytes unwrap_ok builder::finish old
+//:     assert buf::eq &bytes "head"
+//:     buf::free bytes
+//:     buf::free input
+//:     0
+//: ```
+pub fn append %fn ByteBuilder fn MemoryInput Result ByteBuilder ByteBuilderError \data\input:
+    match input:
+        MemoryInput::Text value: builder::push data value
+        MemoryInput::Slice part: builder::push_slice data part.source part.start part.end
+
+//: 倍増時は本文の上限までに抑える。倍増できない大きさでは必要なバイト数だけを確保する。
+//:
+//: 必要な容量と上限が一致する場合は、上限までの領域で追記する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let original unwrap_ok builder::byte_builder_with_capacity 2
+//:     let source unwrap_ok builder::push original "ab"
+//:     let added MemoryEntry "x" "x" false 2 5
+//:     let plan MemoryChange VfsOperation::Write 2 added added false false
+//:     let result unwrap_ok stage &source plan MemoryInput::Text "xyz" 5
+//:     assert_eq 5 builder::cap &result
+//:     assert_eq 2 builder::len &source
+//:     builder::free result
+//:     builder::free source
+//:     0
+//: ```
+fn capacity %fn i32 fn i32 fn i32 i32 \current\needed\limit:
+    if le needed current:
+        then: needed
+        else:
+            match builder::byte_builder_next_capacity current needed:
+                Result::Err _: needed
+                Result::Ok next: if gt next limit then limit else next
+
+//: 新しい本文の準備中に失敗した場合は作業領域だけを解放する。
+//:
+//: 入力範囲の検査で更新を中止した場合も、借用した旧本文はそのまま参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok builder::push builder::byte_builder_empty "ab"
+//:     let added MemoryEntry "x" "x" false 2 4
+//:     let plan MemoryChange VfsOperation::Write 2 added added false false
+//:     let input unwrap_ok buf::from_str "x"
+//:     let cause unwrap_err stage &source plan MemoryInput::Slice MemoryRange &input 0 2 4
+//:     assert_eq StdErrorKind::InvalidOperation cause
+//:     let old unwrap_ok builder::finish source
+//:     assert buf::eq &old "ab"
+//:     buf::free old
+//:     buf::free input
+//:     0
+//: ```
+fn prepared %fn Result ByteBuilder ByteBuilderError Result ByteBuilder StdErrorKind \outcome:
+    match outcome:
+        Result::Ok data: Result::Ok data
+        Result::Err e:
+            let cause builder::error_kind &e
+            builder::free e
+            Result::Err cause
+
+//: 旧本文から置換対象の前後を複製し、末尾に入力を追加する。新規追加では旧本文全体を複製する。
+//: 新しい索引に記録した最終位置から必要容量を求める。旧本文と新しい入力の長さを直接加算しない。
+//: 作業領域に旧本文の置換対象を含めない。処理時間は更新後の本文の長さに比例する。
+//:
+//: 中央の本文を取り除き、前後を連結してから新しい本文を末尾に配置する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/body" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok builder::push builder::byte_builder_empty "abCDxy"
+//:     let old MemoryEntry "x" "x" false 2 4
+//:     let item MemoryEntry "x" "x" false 4 5
+//:     let plan MemoryChange VfsOperation::Write 6 old item true false
+//:     let data unwrap_ok stage &source plan MemoryInput::Text "!" 6
+//:     let changed unwrap_ok builder::finish data
+//:     let original unwrap_ok builder::finish source
+//:     assert buf::eq &changed "abxy!"
+//:     assert buf::eq &original "abCDxy"
+//:     buf::free changed
+//:     buf::free original
+//:     0
+//: ```
+pub fn stage %fn &ByteBuilder fn MemoryChange fn MemoryInput fn i32 Result ByteBuilder StdErrorKind \original\plan\input\limit:
+    let old plan.before
+    let item plan.after
+    let size capacity builder::cap original item.end limit
+    match builder::byte_builder_with_capacity size:
+        Result::Err e: Result::Err e
+        Result::Ok initial:
+            match prepared builder::push_slice initial original 0 old.start:
+                Result::Err e: Result::Err e
+                Result::Ok prefix:
+                    if plan.existing:
+                        then:
+                            match prepared builder::push_slice prefix original old.end plan.old_size:
+                                Result::Err e: Result::Err e
+                                Result::Ok retained: prepared append retained input
+                        else: prepared append prefix input

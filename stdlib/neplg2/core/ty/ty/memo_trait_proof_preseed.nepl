@@ -59,24 +59,24 @@
 //:     match selfhost_memo_trait_neplproof_preseed_stage0:
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_preseed_result_is_ok summary.accept_missing
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_preseed_error_kind_eq (unwrap_err summary.missing_key) SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedCanonicalKeyMissing
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_preseed_error_kind_eq (unwrap_err summary.hash_mismatch) SelfhostMemoTraitNeplProofPreseedErrorKind::CanonicalPayloadHashMismatch
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_preseed_error_kind_eq (unwrap_err summary.fingerprint_mismatch) SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedFingerprintMismatch
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_preseed_error_kind_eq (unwrap_err summary.policy_mismatch) SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedPolicyMismatch
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_preseed_error_kind_eq (unwrap_err summary.invalid_record) SelfhostMemoTraitNeplProofPreseedErrorKind::ArtifactRecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_proof_store_preseed_decision_eq (unwrap_ok summary.existing_matching) SelfhostMemoTraitProofStorePreseedDecision::ExistingMatching
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_proof_store_preseed_decision_eq (unwrap_ok summary.rejected_conflict) SelfhostMemoTraitProofStorePreseedDecision::RejectedConflict
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_preseed_error_kind_eq unwrap_err summary.missing_key SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedCanonicalKeyMissing
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_preseed_error_kind_eq unwrap_err summary.hash_mismatch SelfhostMemoTraitNeplProofPreseedErrorKind::CanonicalPayloadHashMismatch
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_preseed_error_kind_eq unwrap_err summary.fingerprint_mismatch SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedFingerprintMismatch
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_preseed_error_kind_eq unwrap_err summary.policy_mismatch SelfhostMemoTraitNeplProofPreseedErrorKind::MaterializedPolicyMismatch
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_preseed_error_kind_eq unwrap_err summary.invalid_record SelfhostMemoTraitNeplProofPreseedErrorKind::ArtifactRecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_proof_store_preseed_decision_eq unwrap_ok summary.existing_matching SelfhostMemoTraitProofStorePreseedDecision::ExistingMatching
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_proof_store_preseed_decision_eq unwrap_ok summary.rejected_conflict SelfhostMemoTraitProofStorePreseedDecision::RejectedConflict
 //:             let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_preseed_batch_result_is_ok summary.batch_empty
 //:             let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_preseed_batch_result_is_ok summary.batch_existing_matching
-//:             let checks11 checks_push checks10 check selfhost_memo_trait_neplproof_preseed_batch_error_is_append (unwrap_err summary.batch_rejected_conflict) 1 SelfhostMemoTraitNeplProofPreseedAppendErrorKind::RejectedConflict
+//:             let checks11 checks_push checks10 check selfhost_memo_trait_neplproof_preseed_batch_error_is_append unwrap_err summary.batch_rejected_conflict 1 SelfhostMemoTraitNeplProofPreseedAppendErrorKind::RejectedConflict
 //:             let expected_invalid_preseed %SelfhostMemoTraitNeplProofPreseedErrorKind SelfhostMemoTraitNeplProofPreseedErrorKind::ArtifactRecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
 //:             let expected_invalid_append %SelfhostMemoTraitNeplProofPreseedAppendErrorKind SelfhostMemoTraitNeplProofPreseedAppendErrorKind::DecisionInvalid expected_invalid_preseed
-//:             let checks12 checks_push checks11 check selfhost_memo_trait_neplproof_preseed_batch_error_is_append (unwrap_err summary.batch_invalid_record) 1 expected_invalid_append
+//:             let checks12 checks_push checks11 check selfhost_memo_trait_neplproof_preseed_batch_error_is_append unwrap_err summary.batch_invalid_record 1 expected_invalid_append
 //:             let checks13 checks_push checks12 check selfhost_memo_trait_neplproof_decoded_batch_build_result_is_ok summary.batch_from_artifact
-//:             let checks14 checks_push checks13 check selfhost_memo_trait_neplproof_decoded_batch_build_error_kind_eq (unwrap_err summary.batch_from_artifact_count_mismatch) SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind::MaterializedKeyCountMismatch
+//:             let checks14 checks_push checks13 check selfhost_memo_trait_neplproof_decoded_batch_build_error_kind_eq unwrap_err summary.batch_from_artifact_count_mismatch SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind::MaterializedKeyCountMismatch
 //:             let checks15 checks_push checks14 check selfhost_memo_trait_neplproof_decoded_batch_build_result_is_ok summary.batch_candidate_from_artifact
 //:             let expected_candidate_error %SelfhostMemoTraitNeplProofDecodedBatchCandidateError SelfhostMemoTraitNeplProofDecodedBatchCandidateError 1 SelfhostMemoTraitNeplProofDecodedArtifactErrorKind::CandidateAccessInvalid SelfhostMemoTraitNeplProofDecodedCandidateErrorKind::CandidateOffsetOutOfRange
-//:             let checks16 checks_push checks15 check selfhost_memo_trait_neplproof_decoded_batch_build_error_kind_eq (unwrap_err summary.batch_candidate_offset_mismatch) SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind::CandidateInvalid expected_candidate_error
+//:             let checks16 checks_push checks15 check selfhost_memo_trait_neplproof_decoded_batch_build_error_kind_eq unwrap_err summary.batch_candidate_offset_mismatch SelfhostMemoTraitNeplProofDecodedBatchBuildErrorKind::CandidateInvalid expected_candidate_error
 //:             let shown checks_print_report checks16
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -775,8 +775,8 @@ fn selfhost_memo_trait_neplproof_decoded_batch_records_from_artifact_loop %impur
 //: - `.neplproof` reader が record bytes と canonical payload bytes を別々に decode した後、decoded artifact record ordinal と materialized canonical key id を 1 対 1 に対応付けます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(records)`: caller は返された `Vec SelfhostMemoTraitNeplProofDecodedBatchRecord` owner を batch append 後に閉じます。
-//: - `Err(kind)`: decoded artifact invariant、materialized key id coverage、record copy-out、output vector allocation / push のいずれかで fail-closed になりました。作成途中の output vector はこの関数内で閉じています。
+//: - `Result::Ok records`: caller は返された `Vec SelfhostMemoTraitNeplProofDecodedBatchRecord` owner を batch append 後に閉じます。
+//: - `Result::Err kind`: decoded artifact invariant、materialized key id coverage、record copy-out、output vector allocation / push のいずれかで fail-closed になりました。作成途中の output vector はこの関数内で閉じています。
 //:
 //: [契約/けいやく]:
 //: - `materialized_key_ids[i]` は `artifact.records[i]` の canonical payload bytes から materialized された key id でなければいけません。
@@ -811,8 +811,8 @@ pub fn selfhost_memo_trait_neplproof_decoded_batch_records_from_artifact_result 
 //: - full artifact projector が全 record を順に投影するのに対し、この API は lookup target の candidate 1 件だけを取り出す reader / cache hit path の前段です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: candidate accessor が返した record ordinal に対応する materialized key id が caller-owned arena に存在し、batch append へ渡せる copy payload が作られました。
-//: - `Err(kind)`: candidate range / offset / target / record 対応、materialized key table coverage、materialized key arena coverage のいずれかで fail-closed になりました。
+//: - `Result::Ok record`: candidate accessor が返した record ordinal に対応する materialized key id が caller-owned arena に存在し、batch append へ渡せる copy payload が作られました。
+//: - `Result::Err kind`: candidate range / offset / target / record 対応、materialized key table coverage、materialized key arena coverage のいずれかで fail-closed になりました。
 //:
 //: [契約/けいやく]:
 //: - `candidate_offset` は candidate range 内の相対 offset です。materialized key id vector の index として使ってはいけません。
@@ -896,8 +896,8 @@ fn selfhost_memo_trait_neplproof_decoded_candidate_range_preseed_loop %impure fn
 //: - 全 record を preseed する batch path と違い、lookup で絞り込んだ candidate range だけを通すため、reader / cache hit path の探索範囲を candidate 数 c に制限します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(store)`: candidate range 内の全 candidate が `AcceptMissing` append または `ExistingMatching` skip として処理されました。
-//: - `Err(error)`: `error.candidate_offset` の candidate で build または append が fail-closed になりました。入力 store owner は閉じられており、caller は部分投入済み store を使ってはいけません。
+//: - `Result::Ok store`: candidate range 内の全 candidate が `AcceptMissing` append または `ExistingMatching` skip として処理されました。
+//: - `Result::Err error`: `error.candidate_offset` の candidate で build または append が fail-closed になりました。入力 store owner は閉じられており、caller は部分投入済み store を使ってはいけません。
 //:
 //: [契約/けいやく]:
 //: - この API は `.neplproof` reader / serializer 本体ではありません。record bytes decode、persistent stable map、serialized index の責務を持ちません。
@@ -1020,10 +1020,10 @@ fn selfhost_memo_trait_neplproof_record_preseed_decision_materialized_checked %f
 //: - `.neplproof` reader が record bytes を schema 型へ decode した後、store へ record を追加するか、skip するか、conflict として拒否するかを決める入口です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(AcceptMissing)`: record key と同じ stable identity は store にありません。caller はこの record を materialized store append へ進められます。
-//: - `Ok(ExistingMatching)`: 同じ stable identity と同じ proof payload が既に store にあります。caller は再追加を skip できます。
-//: - `Ok(RejectedConflict)`: 同じ stable identity で異なる proof payload が既に store にあります。caller は artifact を上書きせず拒否します。
-//: - `Err(kind)`: artifact schema または decoded key と record key の対応が壊れています。caller は通常検査へ fallback し、artifact を authority として使ってはいけません。
+//: - `Result::Ok SelfhostMemoTraitProofStorePreseedDecision::AcceptMissing`: record key と同じ stable identity は store にありません。caller はこの record を materialized store append へ進められます。
+//: - `Result::Ok SelfhostMemoTraitProofStorePreseedDecision::ExistingMatching`: 同じ stable identity と同じ proof payload が既に store にあります。caller は再追加を skip できます。
+//: - `Result::Ok SelfhostMemoTraitProofStorePreseedDecision::RejectedConflict`: 同じ stable identity で異なる proof payload が既に store にあります。caller は artifact を上書きせず拒否します。
+//: - `Result::Err kind`: artifact schema または decoded key と record key の対応が壊れています。caller は通常検査へ fallback し、artifact を authority として使ってはいけません。
 //:
 //: [契約/けいやく]:
 //: - canonical payload hash は caller から raw `i32` として受け取らず、`nominal_table` と `materialized_key_arena` から再計算します。
@@ -1136,8 +1136,8 @@ fn selfhost_memo_trait_neplproof_record_append_decoded_checked %impure fn Selfho
 //: - `.neplproof` reader が1 record分の canonical payload bytes と typed record payload を得た後、store へ安全に preseed します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(store)`: `ExistingMatching` なら store は変更されず、`AcceptMissing` なら materialized canonical key と proof record が追加された store を返します。
-//: - `Err(kind)`: decode、fingerprint、record validation、conflict、store append のいずれかで fail-closed になりました。入力 store owner は閉じられており、caller はその store を compile に使ってはいけません。
+//: - `Result::Ok store`: `ExistingMatching` なら store は変更されず、`AcceptMissing` なら materialized canonical key と proof record が追加された store を返します。
+//: - `Result::Err kind`: decode、fingerprint、record validation、conflict、store append のいずれかで fail-closed になりました。入力 store owner は閉じられており、caller はその store を compile に使ってはいけません。
 //:
 //: [契約/けいやく]:
 //: - `AcceptMissing` の場合だけ `selfhost_memo_trait_proof_store_push_materialized_key` を呼びます。
@@ -1198,8 +1198,8 @@ fn selfhost_memo_trait_neplproof_decoded_record_batch_append_loop %impure fn Sel
 //: - `.neplproof` reader が複数 record の typed payload と materialized key id を得た後、working proof store へ順に preseed します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(store)`: すべての record が `AcceptMissing` append または `ExistingMatching` skip として処理され、成功した working store を返します。
-//: - `Err(error)`: `error.record_ordinal` の record で fail-closed になりました。入力 store owner は閉じられており、caller は部分投入済み store を使ってはいけません。
+//: - `Result::Ok store`: すべての record が `AcceptMissing` append または `ExistingMatching` skip として処理され、成功した working store を返します。
+//: - `Result::Err error`: `error.record_ordinal` の record で fail-closed になりました。入力 store owner は閉じられており、caller は部分投入済み store を使ってはいけません。
 //:
 //: [契約/けいやく]:
 //: - この API は materialized key arena を借用するだけで、arena owner を閉じません。arena の lifetime は caller が batch 完了後に管理します。
@@ -1389,7 +1389,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_payload_bytes %impure fn void Re
 //: - source text や path suffix は使わず、codec stage0 の named node payload と同じ stable nominal key material だけから table を作ります。
 fn selfhost_memo_trait_neplproof_preseed_stage0_build_nominal_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:
@@ -1839,7 +1839,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_after_store %impure fn SelfhostT
                                     let policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_proof_store_policy_new sources rules
                                     let stale_policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_proof_store_policy_new sources stale_rules
                                     let stale_fingerprint %SelfhostMemoTraitCanonicalTypeFingerprint SelfhostMemoTraitCanonicalTypeFingerprint fingerprint.schema_version add fingerprint.root_hash 1
-                                    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+                                    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
                                     let key %SelfhostMemoTraitNeplProofRecordKey SelfhostMemoTraitNeplProofRecordKey selfhost_memo_trait_canonical_key_payload_schema_version fingerprint canonical_payload_hash policy
                                     let valid_record %SelfhostMemoTraitNeplProofRecord SelfhostMemoTraitNeplProofRecord key SelfhostMemoTraitStoredProofKind::KeyAndValue proof 4004
                                     let invalid_record %SelfhostMemoTraitNeplProofRecord SelfhostMemoTraitNeplProofRecord key SelfhostMemoTraitStoredProofKind::KeyAndValue proof 0
@@ -1850,7 +1850,7 @@ fn selfhost_memo_trait_neplproof_preseed_stage0_after_store %impure fn SelfhostT
                                     match selfhost_memo_trait_neplproof_preseed_stage0_payload_bytes:
                                         Result::Ok canonical_payload_bytes:
                                             let accept_missing %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_decoded_payload_bytes &store &nominal_table &canonical_payload_bytes policy valid_record
-                                            let missing_key %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_materialized &store &nominal_table &materialized_key_arena (selfhost_canonical_type_key_id_new 9999) policy fingerprint valid_record
+                                            let missing_key %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_materialized &store &nominal_table &materialized_key_arena selfhost_canonical_type_key_id_new 9999 policy fingerprint valid_record
                                             let hash_mismatch %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_decoded_payload_bytes &store &nominal_table &canonical_payload_bytes policy mismatch_record
                                             let fingerprint_mismatch %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_decoded_payload_bytes &store &nominal_table &canonical_payload_bytes policy stale_fingerprint_record
                                             let policy_mismatch %Result SelfhostMemoTraitProofStorePreseedDecision SelfhostMemoTraitNeplProofPreseedErrorKind selfhost_memo_trait_neplproof_record_preseed_decision_decoded_payload_bytes &store &nominal_table &canonical_payload_bytes stale_policy valid_record

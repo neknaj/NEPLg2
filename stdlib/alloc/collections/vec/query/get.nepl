@@ -1,5 +1,5 @@
 //: # vec/query/get
-//: [添字/そえじ]の範囲を確認してから `data_mem_view` で記憶領域の状態を検査する。
+//: [添字/そえじ]の範囲を確認してから `storage_invariant` で長さ、容量、初期化済みの要素数と領域の整合性を確認する。
 //: 有効な配列の範囲内にある要素に限り、値を 1 回読み取る。
 //:
 //: neplg2:test
@@ -29,14 +29,20 @@
 #indent 4
 
 #import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/raw" as *
+#import "core/field" as field
 #import "core/math/i32" as *
 #import "core/option" as *
 #import "core/traits/copy" as *
 #import "../types" as *
-#import "../access/data" as *
+#import "../invariant" as *
 #import "../access/header" as header
+
+//: 初期化済みの要素を共有借用し、値を 1 回コピーする。
+//: 呼び出し側は添字と領域を検査済みである。
+fn copy_slot <.T: Copy> %fn &RegionToken .T fn i32 .T \storage\offset:
+    let element_ref %&.T:
+        #intrinsic "collection_slot_borrow_ref" <.T> storage offset
+    *element_ref
 
 //: get: [要素/ようそ]を[取得/しゅとく]する
 //:
@@ -44,7 +50,7 @@
 //: - `idx` が[範囲内/はんいない]なら `Option::Some`、[範囲外/はんいがい]なら `Option::None` を[返/かえ]します。
 //:
 //: ### [実装/じっそう]
-//: - `idx` の[範囲/はんい]を[判定/はんてい]し、[妥当/だとう]な[場合/ばあい]だけ typed `load` を[行/おこな]います。
+//: - 添字と領域の整合性を検査し、有効な場合だけ要素を共有借用してコピーする。
 //:
 //: ### [注意/ちゅうい]
 //: - `idx` が[負/ふ]でも `Option::None` です。
@@ -77,13 +83,15 @@
 pub fn get <.T: Copy> %fn &Vec .T fn i32 Option .T \v\idx:
     if lt idx 0:
         then none
-        else if ge idx (header::len v):
+        else if ge idx header::len v:
             then none
             else:
-                match data_mem_view v:
-                    VecDataView::Empty: none
-                    VecDataView::Invalid _: none
-                    VecDataView::Data data:
-                        let slot mem_ptr_add data (mul idx size_of %.T)
-                        let element %.T load mem_ptr_addr slot
-                        some element
+                let buffer %&OwnedBuffer .T field::get_ref v "buffer"
+                match storage_invariant buffer:
+                    VecStorageInvariant::Invalid _: none
+                    VecStorageInvariant::Valid:
+                        let storage %&VecStorage .T field::get_ref buffer "storage"
+                        match storage:
+                            VecStorage::Empty: none
+                            VecStorage::Owned region:
+                                some copy_slot region mul idx size_of %.T

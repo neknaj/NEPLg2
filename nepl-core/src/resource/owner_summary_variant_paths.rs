@@ -131,13 +131,7 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
     condition_out: &mut Vec<OwnerVariantCondition>,
     payload_condition_out: &mut OwnerVariantPayloadConditionAccumulator,
     engine: &ResourceOwnerCheckEngine<'_>,
-    owners: &OwnerTable,
-    raw_aliases: &RawCellAddressAliases,
-    raw_views: &RawAddressViewTable,
-    storage_origins: &StorageOriginTable,
-    function_aliases: &FunctionAliasTable,
-    pending_reallocs: &PendingRawReallocs,
-    variant_owner_effects: &PendingVariantOwnerEffects,
+    state: OwnerMatchPathState,
     parameter_storage_sources: &[OwnerParameterStorageSource],
     parameter_condition_sources: &[OwnerParameterConditionSource],
     ops: &[ResourceOp],
@@ -162,13 +156,15 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
         params: engine.params,
         owner_leaf_projection_cache: Default::default(),
     };
-    let mut owners = owners.clone();
-    let mut raw_aliases = raw_aliases.clone();
-    let mut raw_views = raw_views.clone();
-    let mut storage_origins = storage_origins.clone();
-    let mut function_aliases = function_aliases.clone();
-    let mut pending_reallocs = pending_reallocs.clone();
-    let mut variant_owner_effects = variant_owner_effects.clone();
+    let OwnerMatchPathState {
+        mut owners,
+        mut raw_aliases,
+        mut raw_views,
+        mut storage_origins,
+        mut function_aliases,
+        mut pending_reallocs,
+        mut variant_owner_effects,
+    } = state;
     #[cfg(test)]
     let mut controls = Vec::new();
     let mut engine_effects = OwnerMatchEngineEffectAccumulator::default();
@@ -279,7 +275,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                     then_value,
                     condition_fact.as_ref().map(|fact| (fact, true)),
                     None,
-                    Some((output, *span)),
+                    None,
+                    None,
                     host_size_out,
                     type_size_out,
                     return_out,
@@ -306,7 +303,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                     else_value,
                     condition_fact.as_ref().map(|fact| (fact, false)),
                     None,
-                    Some((output, *span)),
+                    None,
+                    None,
                     host_size_out,
                     type_size_out,
                     return_out,
@@ -317,7 +315,23 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 branch_effects.push(branch_condition_effects);
                 branch_effects.extend(then_result.take_engine_effects());
                 branch_effects.extend(else_result.take_engine_effects());
-                let mut branch_paths = super::owner_control::OwnerMatchPathStates::default();
+                // check_branch と同じく、両方の本体を検査してから値を移す。
+                // 診断とメモリ範囲の要件もこの順序で親へ引き渡す。
+                let checkpoint = branch_engine.match_engine_effect_checkpoint();
+                then_result.merge_eligible = branch_engine.finalize_branch_path(
+                    &mut then_result.state,
+                    output,
+                    then_value,
+                    *span,
+                );
+                else_result.merge_eligible = branch_engine.finalize_branch_path(
+                    &mut else_result.state,
+                    output,
+                    else_value,
+                    *span,
+                );
+                branch_effects.push(branch_engine.match_engine_effect_delta(checkpoint));
+                let mut branch_paths = super::owner_control::OwnerMatchPathStates::for_output(output);
                 #[cfg(test)]
                 let then_evidence = OwnerVariantTraversalEvidence {
                     state_snapshot: then_result.state.oracle_snapshot(),
@@ -340,6 +354,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 }
                 let branch_effects_complete = branch_effects.is_complete();
                 if branch_effects_complete {
+                    branch_effects = branch_effects.absorb_into_and_retain(&mut engine);
+                    let checkpoint = engine.match_engine_effect_checkpoint();
                     super::owner_control::merge_match_path_states(
                         &mut engine,
                         *span,
@@ -352,7 +368,9 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                         &mut variant_owner_effects,
                         branch_paths,
                     );
-                    branch_effects = branch_effects.absorb_into_and_retain(&mut engine);
+                    if checkpoint != engine.match_engine_effect_checkpoint() {
+                        branch_effects.push(engine.match_engine_effect_delta(checkpoint));
+                    }
                     specialized_authority = true;
                 }
                 profile.trace_control_authority(
@@ -418,6 +436,7 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
             ResourceOp::Match {
                 output,
                 scrutinee,
+                scrutinee_is_borrow_target,
                 arms,
                 span,
                 ..
@@ -434,7 +453,7 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 #[cfg(test)]
                 let mut paths = Vec::new();
                 let mut reachable_paths = 0usize;
-                let mut merged_paths = super::owner_control::OwnerMatchPathStates::default();
+                let mut merged_paths = super::owner_control::OwnerMatchPathStates::for_output(output);
                 let mut match_effects = OwnerMatchEngineEffectAccumulator::default();
                 #[cfg(test)]
                 let mut generic_state = OwnerMatchPathState::from_parent(
@@ -483,6 +502,7 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                         &arm.value,
                         None,
                         Some((scrutinee, arm, *span)),
+                        (!*scrutinee_is_borrow_target).then_some(arms.as_slice()),
                         Some((output, *span)),
                         host_size_out,
                         type_size_out,
@@ -517,6 +537,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 }
                 let match_effects_complete = match_effects.is_complete();
                 if match_effects_complete {
+                    match_effects = match_effects.absorb_into_and_retain(&mut engine);
+                    let checkpoint = engine.match_engine_effect_checkpoint();
                     super::owner_control::merge_match_path_states(
                         &mut engine,
                         *span,
@@ -529,7 +551,9 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                         &mut variant_owner_effects,
                         merged_paths,
                     );
-                    match_effects = match_effects.absorb_into_and_retain(&mut engine);
+                    if checkpoint != engine.match_engine_effect_checkpoint() {
+                        match_effects.push(engine.match_engine_effect_delta(checkpoint));
+                    }
                     specialized_authority = true;
                 }
                 profile.trace_control_authority(
@@ -580,17 +604,11 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
             }
             _ => {}
         }
+        #[cfg(test)]
         let specialized_match = matches!(
             op,
             ResourceOp::Match { output, .. } if output == return_value
         );
-        let captures_sequential_effects = !matches!(
-            op,
-            ResourceOp::Branch { .. } | ResourceOp::Match { .. }
-        );
-        if !specialized_match && !captures_sequential_effects {
-            engine_effects.mark_incomplete();
-        }
         let replay_checkpoint = engine.match_engine_effect_checkpoint();
         profile.observe_sequential_replay(1);
         let replay_timer = profile.start();
@@ -659,7 +677,8 @@ pub(super) fn collect_variant_consumed_owner_parameters_from_nested_return(
                 );
             }
         }
-        if captures_sequential_effects {
+        // check_ops は入れ子の制御を含めて検査する。差分を採用済みの経路だけを除く。
+        if !specialized_authority {
             engine_effects.push(engine.match_engine_effect_delta(replay_checkpoint));
         }
         profile.finish_sequential_replay(replay_timer, op, return_value, depth);
@@ -762,6 +781,7 @@ fn collect_variant_consumed_owner_parameters_from_path(
     path_value: &Place,
     branch_condition: Option<(&ResourceConditionFact, bool)>,
     match_arm: Option<(&Place, &ResourceMatchArm, Span)>,
+    owned_arms: Option<&[ResourceMatchArm]>,
     control_output: Option<(&Place, Span)>,
     host_size_out: &mut Vec<OwnerHostSizeReturn>,
     type_size_out: &mut Vec<OwnerTypeSizeReturn>,
@@ -782,20 +802,12 @@ fn collect_variant_consumed_owner_parameters_from_path(
         params: engine.params,
         owner_leaf_projection_cache: Default::default(),
     };
-    let mut path_owners = owners.clone();
-    let mut path_raw_aliases = raw_aliases.clone();
-    let mut path_raw_views = raw_views.clone();
-    let mut path_storage_origins = storage_origins.clone();
-    let mut path_function_aliases = function_aliases.clone();
-    let mut path_pending_reallocs = pending_reallocs.clone();
-    let mut path_variant_owner_effects = variant_owner_effects.clone();
     let mut engine_effects = OwnerMatchEngineEffectAccumulator::default();
     let entry_checkpoint = path_engine.match_engine_effect_checkpoint();
-    let mut match_entry_reachable = true;
     profile.finish(state_clone_timer, OwnerVariantProfilePhase::StateClone);
     let match_entry_timer = profile.start();
-    if let Some((scrutinee, arm, span)) = match_arm {
-        if let Some(state) = path_engine.prepare_match_arm_path(
+    let prepared = match_arm.and_then(|(scrutinee, arm, span)| {
+        path_engine.prepare_match_arm_path(
             owners,
             function_aliases,
             raw_aliases,
@@ -805,22 +817,31 @@ fn collect_variant_consumed_owner_parameters_from_path(
             variant_owner_effects,
             scrutinee,
             arm,
+            owned_arms,
             span,
-        ) {
-            path_owners = state.owners;
-            path_function_aliases = state.function_aliases;
-            path_raw_aliases = state.raw_aliases;
-            path_raw_views = state.raw_views;
-            path_storage_origins = state.storage_origins;
-            path_pending_reallocs = state.pending_reallocs;
-            path_variant_owner_effects = state.variant_owner_effects;
-        } else {
-            match_entry_reachable = false;
-            engine_effects.mark_incomplete();
-        }
+        )
+    });
+    let match_entry_reachable = match_arm.is_none() || prepared.is_some();
+    if !match_entry_reachable {
+        engine_effects.mark_incomplete();
     }
     engine_effects.push(path_engine.match_engine_effect_delta(entry_checkpoint));
     profile.finish(match_entry_timer, OwnerVariantProfilePhase::MatchEntry);
+    // match の入口で複製した表はその経路が所有する。再帰先にも同じ表を渡す。
+    let path_state = prepared.unwrap_or_else(|| {
+        let timer = profile.start();
+        let state = OwnerMatchPathState::from_parent(
+            owners,
+            function_aliases,
+            raw_aliases,
+            raw_views,
+            storage_origins,
+            pending_reallocs,
+            variant_owner_effects,
+        );
+        profile.finish(timer, OwnerVariantProfilePhase::StateClone);
+        state
+    });
     let Some(constructed_variant) = construct_variant_for_value(path_ops, path_value) else {
         profile.observe_recursive_path();
         let mut result = collect_variant_consumed_owner_parameters_from_nested_return(
@@ -830,13 +851,7 @@ fn collect_variant_consumed_owner_parameters_from_path(
             condition_out,
             payload_condition_out,
             &path_engine,
-            &path_owners,
-            &path_raw_aliases,
-            &path_raw_views,
-            &path_storage_origins,
-            &path_function_aliases,
-            &path_pending_reallocs,
-            &path_variant_owner_effects,
+            path_state,
             parameter_storage_sources,
             parameter_condition_sources,
             path_ops,
@@ -881,12 +896,15 @@ fn collect_variant_consumed_owner_parameters_from_path(
     profile.observe_constructed_path();
     profile.observe_path_replay(path_ops.len());
     let path_replay_timer = profile.start();
-    let leaf_effects_complete = !path_ops.iter().any(|op| {
-        matches!(
-            op,
-            ResourceOp::Branch { .. } | ResourceOp::Match { .. }
-        )
-    });
+    let OwnerMatchPathState {
+        owners: mut path_owners,
+        raw_aliases: mut path_raw_aliases,
+        raw_views: mut path_raw_views,
+        storage_origins: mut path_storage_origins,
+        function_aliases: mut path_function_aliases,
+        pending_reallocs: mut path_pending_reallocs,
+        variant_owner_effects: mut path_variant_owner_effects,
+    } = path_state;
     let leaf_checkpoint = path_engine.match_engine_effect_checkpoint();
     path_engine.check_ops(
         &mut path_owners,
@@ -898,11 +916,7 @@ fn collect_variant_consumed_owner_parameters_from_path(
         &mut path_variant_owner_effects,
         path_ops,
     );
-    if leaf_effects_complete {
-        engine_effects.push(path_engine.match_engine_effect_delta(leaf_checkpoint));
-    } else {
-        engine_effects.mark_incomplete();
-    }
+    engine_effects.push(path_engine.match_engine_effect_delta(leaf_checkpoint));
     profile.finish(path_replay_timer, OwnerVariantProfilePhase::PathReplay);
     let terminal_timer = profile.start();
     record_owner_variant_path_condition(
@@ -1200,6 +1214,7 @@ mod tests {
             path_value,
             None,
             match_arm,
+            None,
             match_output.map(|output| {
                 (
                     output,
@@ -1952,19 +1967,24 @@ mod tests {
     }
 
     #[test]
-    fn constructed_path_with_control_replay_keeps_engine_effects_incomplete() {
+    fn constructed_path_keeps_the_diagnostic_of_a_nested_control_once() {
+        let mut types = TypeCtx::new();
         let value = Place::local("value".to_string(), TypeId(0));
         let branch_output = Place::local("branch_output".to_string(), TypeId(0));
         let then_value = Place::local("then_value".to_string(), TypeId(0));
         let else_value = Place::local("else_value".to_string(), TypeId(0));
         let condition = Place::local("condition".to_string(), TypeId(0));
+        let (loop_op, effects) = loop_with_nested_match_diagnostic(&mut types, &then_value);
+        let ResourceOp::Loop { body_ops, .. } = loop_op else {
+            unreachable!()
+        };
         let span = Span::dummy();
         let ops = [
             ResourceOp::Branch {
                 output: branch_output,
                 condition,
                 condition_fact: None,
-                then_ops: Vec::new(),
+                then_ops: body_ops,
                 then_value,
                 else_ops: Vec::new(),
                 else_value,
@@ -1984,9 +2004,55 @@ mod tests {
             construct_variant_for_value(&ops, &value).map(|variant| variant.variant),
             Some("Ok".to_string())
         );
-        let result = run_path(&ops, &value);
+        assert_path_matches_generic(&types, &ops, &value, &effects, 1);
+    }
 
-        assert!(!result.engine_effects().is_complete());
+    #[test]
+    fn nested_return_controls_keep_the_effects_of_earlier_matches() {
+        let mut types = TypeCtx::new();
+        let mut value = Place::local("inner".to_string(), types.unit());
+        let retained = Place::local("retained".to_string(), types.unit());
+        let (loop_op, effects) = loop_with_nested_match_diagnostic(&mut types, &retained);
+        let ResourceOp::Loop { body_ops, .. } = loop_op else {
+            unreachable!()
+        };
+        let span = Span::dummy();
+        let mut ops = body_ops;
+        for i in 0..12 {
+            let output = Place::local(alloc::format!("result_{i}"), types.unit());
+            let condition = Place::local(alloc::format!("input_{i}"), types.unit());
+            let outer = if i % 2 == 0 {
+                ResourceOp::Branch {
+                    output: output.clone(),
+                    condition,
+                    condition_fact: None,
+                    then_ops: ops,
+                    then_value: value,
+                    else_ops: Vec::new(),
+                    else_value: Place::local(alloc::format!("else_{i}"), types.unit()),
+                    span,
+                }
+            } else {
+                ResourceOp::Match {
+                    output: output.clone(),
+                    scrutinee: condition,
+                    scrutinee_is_borrow_target: false,
+                    arms: vec![ResourceMatchArm {
+                        pattern: crate::resource::model::ResourceMatchPattern::Wildcard,
+                        bind_local: None,
+                        bind_source_name: None,
+                        bind_mode: None,
+                        ops,
+                        value,
+                        span,
+                    }],
+                    span,
+                }
+            };
+            value = output;
+            ops = vec![outer];
+        }
+        assert_path_matches_generic(&types, &ops, &value, &effects, 1);
     }
 
     #[test]
@@ -2014,19 +2080,31 @@ mod tests {
                 span,
             },
         ];
-        let mut result = run_path_with_match(
-            &types,
-            &ops,
-            &value,
-            &effects,
-            None,
-            None,
+        let state = assert_path_matches_generic(&types, &ops, &value, &effects, 1);
+        assert_eq!(
+            state.storage_origins.origin(&loop_retained),
+            Some(StorageOrigin::Owned)
         );
+        assert_eq!(
+            state.storage_origins.origin(&retained),
+            Some(StorageOrigin::Owned)
+        );
+    }
+
+    fn assert_path_matches_generic(
+        types: &TypeCtx,
+        ops: &[ResourceOp],
+        value: &Place,
+        effects: &PendingVariantOwnerEffects,
+        diagnostic_count: usize,
+    ) -> OwnerMatchPathState {
+        let mut result = run_path_with_match(types, ops, value, effects, None, None);
+        assert!(result.engine_effects().is_complete());
         let summaries = Vec::new();
         let summary_index = OwnerReturnSummaryIndex::new(&summaries);
         let make_engine = || ResourceOwnerCheckEngine {
             function: "variant_path_oracle",
-            types: &types,
+            types,
             summaries: &summary_index,
             diagnostics: Vec::new(),
             deferred: ResourceOwnerCheckDeferred::default(),
@@ -2036,15 +2114,10 @@ mod tests {
             owner_leaf_projection_cache: Default::default(),
         };
         let mut generic_engine = make_engine();
-        let mut generic_state = OwnerMatchPathState::from_parent(
-            &OwnerTable::default(),
-            &FunctionAliasTable::default(),
-            &RawCellAddressAliases::default(),
-            &RawAddressViewTable::default(),
-            &StorageOriginTable::default(),
-            &PendingRawReallocs::default(),
-            &effects,
-        );
+        let mut generic_state = OwnerMatchPathState {
+            variant_owner_effects: effects.clone(),
+            ..OwnerMatchPathState::default()
+        };
         generic_engine.check_ops(
             &mut generic_state.owners,
             &mut generic_state.function_aliases,
@@ -2053,7 +2126,7 @@ mod tests {
             &mut generic_state.storage_origins,
             &mut generic_state.pending_reallocs,
             &mut generic_state.variant_owner_effects,
-            &ops,
+            ops,
         );
         let mut absorbed_engine = make_engine();
         result.take_engine_effects().absorb_into(&mut absorbed_engine);
@@ -2063,15 +2136,11 @@ mod tests {
             absorbed_engine.match_oracle_snapshot(),
             generic_engine.match_oracle_snapshot()
         );
-        assert_eq!(absorbed_engine.match_oracle_snapshot().diagnostic_count(), 1);
         assert_eq!(
-            result.state.storage_origins.origin(&loop_retained),
-            Some(StorageOrigin::Owned)
+            absorbed_engine.match_oracle_snapshot().diagnostic_count(),
+            diagnostic_count
         );
-        assert_eq!(
-            result.state.storage_origins.origin(&retained),
-            Some(StorageOrigin::Owned)
-        );
+        result.state
     }
 
     #[test]

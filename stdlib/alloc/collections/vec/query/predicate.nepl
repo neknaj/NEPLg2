@@ -22,13 +22,13 @@
 //:     fn drop %impure fn &Item unit \_:
 //:         unit
 //: fn positive %fn &Item bool \it:
-//:     gt (*field::get_ref it "value") 0
+//:     gt *field::get_ref it "value" 0
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 0) |> unwrap_ok
-//:         |> push (Item 8) |> unwrap_ok
-//:         |> push (Item 2) |> unwrap_ok
+//:         |> push Item 0 |> unwrap_ok
+//:         |> push Item 8 |> unwrap_ok
+//:         |> push Item 2 |> unwrap_ok
 //:     assert any &v @positive
 //:     assert not all &v @positive
 //:     let first unwrap find_index &v @positive
@@ -86,7 +86,7 @@ pub fn contains <.T: Eq&Copy> %fn &Vec .T fn .T bool \v\value:
             let n *field::get_ref buffer "len"
             let mut found false
             let mut i 0
-            while and (lt i n) (not found):
+            while and lt i n not found:
                 do:
                     match vec_get::get v i:
                         Option::Some current: set found eq current value
@@ -171,8 +171,8 @@ pub fn find <.T: Copy> %fn &Vec .T fn fn .T bool Option .T \v\p:
 //:     eq *field::get_ref element "value" 9
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
-//:     let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 9)
+//:     let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
+//:     let v2 %Vec DropPayload unwrap_ok push v1 DropPayload 9
 //:     let ok %bool match find_index &v2 @is_value_9:
 //:         Option::Some idx:
 //:             eq idx 1
@@ -268,7 +268,7 @@ pub fn any <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
 //:     eq *field::get_ref element "value" 5
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 5)
+//:     let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 5
 //:     let ok %bool any &v1 @is_value_5
 //:     free v1
 //:     if ok 0 1
@@ -353,8 +353,8 @@ pub fn all <.T: Copy> %fn &Vec .T fn fn .T bool bool \v\p:
 //:     lt 0 *field::get_ref element "value"
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 1)
-//:     let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 2)
+//:     let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 1
+//:     let v2 %Vec DropPayload unwrap_ok push v1 DropPayload 2
 //:     let ok %bool all &v2 @is_positive
 //:     free v2
 //:     if ok 0 1

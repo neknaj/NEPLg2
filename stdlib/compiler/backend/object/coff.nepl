@@ -16,7 +16,7 @@
 //: 64 バイトの[位置/いち]で、[読/よ]み[出/だ]しと[実行/じっこう]を[許可/きょか]し、16 バイト[境界/きょうかい]にそろえる。
 fn header %fn Output fn i32 Output \out\size:
     out
-    |> word 0x00018664 |> word 0 |> word (add 64 size) |> word 1 |> word 0
+    |> word 0x00018664 |> word 0 |> word add 64 size |> word 1 |> word 0
     |> string ".text" |> zeros 3
     |> zeros 8 |> word size |> word 64
     |> zeros 12 |> word 0x60500020
@@ -25,28 +25,28 @@ fn header %fn Output fn i32 Output \out\size:
 //: 8 バイト[以内/いない]は[名前/なまえ]を[直接/ちょくせつ][格納/かくのう]し、[長/なが]い[名前/なまえ]は[文字列表/もじれつひょう]の[先頭/せんとう]から 4 バイトの[位置/いち]に[置/お]く。
 //: [節番号/せつばんごう] 1、[関数型/かんすうがた] 0x20、[外部/がいぶ]シンボル 2 を[指定/してい]する。
 fn write %fn Output fn ByteBuf fn str Output \out\code\name:
-    let size io_bytebuf_len &code
+    let size len &code
     let length text::len name
     let start out |> header size |> payload code
     let symbol if le length 8:
-        then: start |> string name |> zeros (sub 8 length)
+        then: start |> string name |> zeros sub 8 length
         else: start |> word 0 |> word 4
     let table symbol |> word 0 |> word 0x00200001 |> byte 2 |> byte 0
     if le length 8:
         then: word table 4
-        else: table |> word (add length 5) |> string name |> byte 0
+        else: table |> word add length 5 |> string name |> byte 0
 
 //: COFF の[固定部/こていぶ]は 64 バイト、シンボルは 18 バイト、[文字列表/もじれつひょう]の[長/なが]さは 4 バイトである。
 //: 8 バイトを[超/こ]える[名前/なまえ]には NUL [終端/しゅうたん]が[必要/ひつよう]である。
 pub fn build %fn ByteBuf fn str Result ByteBuf OutputError \code\name:
-    let size io_bytebuf_len &code
+    let size len &code
     let length text::len name
     let fixed if le length 8 86 87
     let extra if le length 8 0 length
-    if gt extra (sub (sub 2147483647 fixed) size):
+    if gt extra sub sub 2147483647 fixed size:
         then:
-            io_bytebuf_free code
+            free code
             Result::Err OutputError::TooLarge
         else:
-            let total add fixed (add size extra)
-            finish (write (reserve total) code name) total
+            let total add fixed add size extra
+            finish write reserve total code name total

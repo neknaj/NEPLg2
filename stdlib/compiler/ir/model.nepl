@@ -4,8 +4,9 @@
 //:
 //: 言語ごとの名前解決、型推論、所有権と effect の検査を終えた式を、
 //: 1 関数ごとの命令列で表す。各命令は先行する値を添字で参照する。
-//: 命令の並びが評価順であり、各値を定義する命令は一つである。
-//: 引数は 0 個から 4 個までの i32、戻り値は一つの i32 である。
+//: 実行は前方へ進み、条件分岐では選択した側だけを評価する。値の定義点は一つである。
+//: 単一関数の形式は 0 個から 4 個までの i32 を受け取り、一つの i32 を返す。
+//: モジュール形式は引数の数を署名に記録し、整数、真偽値、関数値を引数と結果に使える。
 //:
 //: [位置/いち]は入力ファイルの UTF-8 のバイト単位で記録する。
 //: 入力言語の種類、ファイルの実体、出力先の命令番号を保持しない。
@@ -18,7 +19,7 @@
 //:| #no_prelude
 //:| #import "compiler/ir/model" as *
 //: fn main %fn void i32 \void:
-//:     let instruction IrInstruction (IrOp::Const 5) (IrSpan 0 2 3)
+//:     let instruction IrInstruction IrOp::Const 5 IrSpan 0 2 3
 //:     match instruction.op:
 //:         IrOp::Const value: value
 //:         _: 0
@@ -111,13 +112,138 @@ impl Copy for IrChoice:
     fn copy_mark %fn IrChoice IrChoice \self:
         self
 
+//: 条件を一度調べ、真なら直後、偽なら otherwise が指す Else の直後へ進む。
+//: otherwise と merge は現在の関数の命令の添字であり、値の参照と区別する。
+pub struct IrBranch:
+    condition %IrValueId
+    otherwise %i32
+    merge %i32
+
+impl Clone for IrBranch:
+    fn clone %fn &IrBranch IrBranch \self:
+        *self
+
+impl Copy for IrBranch:
+    fn copy_mark %fn IrBranch IrBranch \self:
+        self
+
+//: 真の側の終端。when_true を merge が指す End の結果にして、End の直後へ進む。
+pub struct IrElse:
+    when_true %IrValueId
+    merge %i32
+
+impl Clone for IrElse:
+    fn clone %fn &IrElse IrElse \self:
+        *self
+
+impl Copy for IrElse:
+    fn copy_mark %fn IrElse IrElse \self:
+        self
+
+//: 型表の署名を指す。引数型と結果型に使う署名は、それを参照する署名より前に配置する。
+pub struct IrSignatureId:
+    index %i32
+
+impl Clone for IrSignatureId:
+    fn clone %fn &IrSignatureId IrSignatureId \self: *self
+
+impl Copy for IrSignatureId:
+    fn copy_mark %fn IrSignatureId IrSignatureId \self: self
+
+//: 関数定義の添字である。宣言順に依存せず、後方の定義と再帰呼び出しも参照できる。
+pub struct IrFunctionId:
+    index %i32
+
+impl Clone for IrFunctionId:
+    fn clone %fn &IrFunctionId IrFunctionId \self: *self
+
+impl Copy for IrFunctionId:
+    fn copy_mark %fn IrFunctionId IrFunctionId \self: self
+
+//: 同一の配列に格納した列の開始位置と要素数を表す。
+pub struct IrRange:
+    start %i32
+    count %i32
+
+impl Clone for IrRange:
+    fn clone %fn &IrRange IrRange \self: *self
+
+impl Copy for IrRange:
+    fn copy_mark %fn IrRange IrRange \self: self
+
+//: 同じ機械語の表現を持つ整数、真偽値、関数値を区別する。
+pub enum IrType:
+    I32
+    Bool
+    Function %IrSignatureId
+
+impl Clone for IrType:
+    fn clone %fn &IrType IrType \self: *self
+
+impl Copy for IrType:
+    fn copy_mark %fn IrType IrType \self: self
+
+//: 引数型列、結果型、純粋性を含む。フロントエンドは等しい署名を共有する。
+pub struct IrFunctionType:
+    parameters %IrRange
+    result %IrType
+    pure %bool
+
+impl Clone for IrFunctionType:
+    fn clone %fn &IrFunctionType IrFunctionType \self: *self
+
+impl Copy for IrFunctionType:
+    fn copy_mark %fn IrFunctionType IrFunctionType \self: self
+
+//: 関数本体の命令番号は各関数の先頭を 0 とする。
+pub struct IrDefinition:
+    signature %IrSignatureId
+    code %IrRange
+    span %IrSpan
+
+impl Clone for IrDefinition:
+    fn clone %fn &IrDefinition IrDefinition \self: *self
+
+impl Copy for IrDefinition:
+    fn copy_mark %fn IrDefinition IrDefinition \self: self
+
+//: 直接呼び出しには定義の添字、間接呼び出しには関数値の添字を用いる。
+pub enum IrCallee:
+    Direct %IrFunctionId
+    Indirect %IrValueId
+
+impl Clone for IrCallee:
+    fn clone %fn &IrCallee IrCallee \self: *self
+
+impl Copy for IrCallee:
+    fn copy_mark %fn IrCallee IrCallee \self: self
+
+//: 引数の列は仮引数の順に並ぶ。間接呼び出しでも呼び出し側の要求する署名を保持する。
+pub struct IrCall:
+    target %IrCallee
+    signature %IrSignatureId
+    arguments %IrRange
+
+impl Clone for IrCall:
+    fn clone %fn &IrCall IrCall \self: *self
+
+impl Copy for IrCall:
+    fn copy_mark %fn IrCall IrCall \self: self
+
 //: `Input` は 0 から始まる添字で引数を参照する。同じ引数を任意の位置で繰り返し参照できる。`Return` は命令列の末尾に一つ置く。
+//: If と Else は値を定義しない。End は偽の側で実行し、その入力または真の側で得た結果を合流後に参照できる。
 pub enum IrOp:
     Input %i32
     Const %i32
     Binary %IrBinary
     Select %IrChoice
     Return %IrValueId
+    If %IrBranch
+    Else %IrElse
+    End %IrValueId
+    Function %IrFunctionId
+    Call %IrCall
+    Bool %bool
 
 impl Clone for IrOp:
     fn clone %fn &IrOp IrOp \self:
@@ -140,8 +266,24 @@ impl Copy for IrInstruction:
     fn copy_mark %fn IrInstruction IrInstruction \self:
         self
 
+//: 別の側や合流後から直接参照した値と、その値を読める最後の命令の添字。
+pub struct IrScopeError:
+    value %IrValueId
+    last %i32
+
+impl Clone for IrScopeError:
+    fn clone %fn &IrScopeError IrScopeError \self:
+        *self
+
+impl Copy for IrScopeError:
+    fn copy_mark %fn IrScopeError IrScopeError \self:
+        self
+
 //: 検査に失敗した理由。参照または型の誤りでは、問題の値を定義した添字を保持する。
+//: InvalidBranch は不正な対応先、UnexpectedMarker は期待した終端の添字（対応なしは -1）を持つ。
+//: Storage は参照範囲を記録する領域の確保失敗を表す。
 pub enum IrErrorKind:
+    ModuleRequired
     MissingReturn
     EarlyReturn
     InvalidSpan
@@ -150,6 +292,10 @@ pub enum IrErrorKind:
     InvalidReference %IrValueId
     ExpectedI32 %IrValueId
     ExpectedBool %IrValueId
+    InvalidBranch %i32
+    UnexpectedMarker %i32
+    OutOfScope %IrScopeError
+    Storage
 
 impl Clone for IrErrorKind:
     fn clone %fn &IrErrorKind IrErrorKind \self:
@@ -172,3 +318,48 @@ impl Clone for IrError:
 impl Copy for IrError:
     fn copy_mark %fn IrError IrError \self:
         self
+
+//: 期待する型、実際の型と該当するオペランドを保持する。
+pub struct IrTypeError:
+    operand %IrValueId
+    expected %IrType
+    actual %IrType
+
+impl Clone for IrTypeError:
+    fn clone %fn &IrTypeError IrTypeError \self: *self
+
+impl Copy for IrTypeError:
+    fn copy_mark %fn IrTypeError IrTypeError \self: self
+
+//: 関数単位の検査に加え、署名、引数列、参照先と effect の矛盾を区別する。
+pub enum IrModuleErrorKind:
+    Instruction %IrErrorKind
+    UnknownSignature %IrSignatureId
+    UnknownFunction %IrFunctionId
+    InvalidParameters %IrRange
+    InvalidCode %IrRange
+    InvalidArguments %IrRange
+    ArgumentCount %i32
+    TypeMismatch %IrTypeError
+    SignatureMismatch %IrSignatureId
+    ImpureCall %IrSignatureId
+    InvalidEntry %IrFunctionId
+
+impl Clone for IrModuleErrorKind:
+    fn clone %fn &IrModuleErrorKind IrModuleErrorKind \self: *self
+
+impl Copy for IrModuleErrorKind:
+    fn copy_mark %fn IrModuleErrorKind IrModuleErrorKind \self: self
+
+//: モジュールの診断は関数、命令番号とソースの範囲を保持する。表自体の診断には関数番号 -1 を用いる。
+pub struct IrModuleError:
+    kind %IrModuleErrorKind
+    function %IrFunctionId
+    index %i32
+    span %IrSpan
+
+impl Clone for IrModuleError:
+    fn clone %fn &IrModuleError IrModuleError \self: *self
+
+impl Copy for IrModuleError:
+    fn copy_mark %fn IrModuleError IrModuleError \self: self

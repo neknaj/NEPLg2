@@ -1,0 +1,336 @@
+#indent 4
+
+//: # スナップショットの形式と照合値
+//:
+//: 読み書きに共通する識別子、版、固定長の部分、エラーの分類を定める。
+//: 照合値の計算では既存のバイト列を借用し、一時バッファを確保しない。
+//:
+//: neplg2:test
+//: ret: -468965076
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let output unwrap_ok push byte_builder_empty "a"
+//:     let hash unwrap_ok wire::checksum &output
+//:     free output
+//:     hash
+//: ```
+
+#import "../error" as { VfsError }
+#import "alloc/io/bytebuf" as buf
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as builder
+#import "alloc/io/bytebuilder" as { ByteBuilder }
+#import "core/hash/fnv1a32" as fnv
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/mem" as *
+#import "core/result" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+
+//: 版の不一致は読み取った版を保持する。それ以外の整数値は入力先頭からのバイト位置である。
+//: 保存領域の確保とファイル操作の失敗は、個別のエラー情報を保持する。
+//:
+//: データが途中で終わった場合、照合値を読めなかった位置を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as { SnapshotError }
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "ab"
+//:     let cause unwrap_err wire::checksum &input
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::UnexpectedEnd at: assert_eq 2 at
+//:         _: test_fail "入力終端の位置を取得できなかった"
+//:     0
+//: ```
+pub enum SnapshotError:
+    InvalidMagic
+    UnsupportedVersion %i32
+    UnexpectedEnd %i32
+    TrailingData %i32
+    InvalidCount %i32
+    InvalidLength %i32
+    InvalidKind %i32
+    InvalidPath %i32
+    InvalidUtf8 %i32
+    DuplicatePath %i32
+    LimitExceeded %i32
+    ChecksumMismatch
+    Storage %StdErrorKind
+    FileSystem %VfsError
+
+impl Clone for SnapshotError:
+    fn clone %fn &SnapshotError SnapshotError \self: *self
+
+impl Copy for SnapshotError:
+    fn copy_mark %fn SnapshotError SnapshotError \self: self
+
+//: NMFS の 4 バイトを下位から並べた値である。
+//:
+//: ASCII の識別子を下位バイトから順に読んだ値と照合する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "NMFS"
+//:     assert_eq wire::magic unwrap little::read &input 0
+//:     buf::free input
+//:     0
+//: ```
+pub fn magic %fn void i32 \void: 0x53464d4e
+
+//: 現在の読み書きで受理する形式の版を返す。
+//:
+//: 空のファイルシステムを保存し、先頭の識別子に続く版を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs0 unwrap_ok fs::new MemoryLimits 0 0 0
+//:     let bytes unwrap_ok snap::encode &fs0
+//:     fs::free fs0
+//:     assert_eq 1 wire::version
+//:     assert_eq wire::version unwrap little::read &bytes 4
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn version %fn void i32 \void: 1
+
+//: 識別子、版、件数、本文総量の長さの合計である。
+//:
+//: 最初の項目の先頭にはディレクトリの種別を記録する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let dir unwrap_ok fs::create_dir unwrap_ok fs::new MemoryLimits 1 1 0 "d"
+//:     let bytes unwrap_ok snap::encode &dir
+//:     fs::free dir
+//:     assert_eq 1 unwrap little::read &bytes wire::header_size
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn header_size %fn void i32 \void: 16
+
+//: 種別、パス長、本文長の長さの合計である。
+//:
+//: 項目の固定長部分の直後からパスが始まり、次に本文を置く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/math/i32/arith" as *
+//: fn main %impure fn void i32 \void:
+//:     let saved unwrap_ok fs::write unwrap_ok fs::new MemoryLimits 1 1 1 "x" "A"
+//:     let bytes unwrap_ok snap::encode &saved
+//:     fs::free saved
+//:     let start add wire::header_size wire::entry_size
+//:     assert_eq 120 buf::byte_at_or &bytes start -1
+//:     assert_eq 65 buf::byte_at_or &bytes add start 1 -1
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn entry_size %fn void i32 \void: 12
+
+//: 末尾の照合値の長さである。
+//:
+//: 空のファイルシステムではヘッダ直後の照合値が末尾となる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/math/i32/arith" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 0 0 0
+//:     let bytes unwrap_ok snap::encode &root
+//:     fs::free root
+//:     let at sub buf::len &bytes wire::trailer_size
+//:     assert_eq wire::header_size at
+//:     assert_eq unwrap little::read &bytes at unwrap_ok wire::checksum &bytes
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn trailer_size %fn void i32 \void: 4
+
+//: 借用領域の先頭から順に FNV-1a を更新する。読み取りに失敗した場合は途中の値を破棄する。
+//:
+//: 途中の NUL も照合対象とする。既存のバイト列用の計算と結果を比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/hash/fnv1a32" as fnv
+//: fn main %impure fn void i32 \void:
+//:     let output unwrap_ok b::push b::byte_builder_empty "A\x00B"
+//:     let expected unwrap_ok wire::checksum &output
+//:     let bytes unwrap_ok b::finish output
+//:     let actual fnv::finalize fnv::update fnv::new &bytes
+//:     assert_eq expected actual
+//:     buf::free bytes
+//:     0
+//: ```
+fn digest %fn Option MemPtr u8 fn i32 Result i32 SnapshotError \source\count:
+    match source:
+        Option::None: Result::Err SnapshotError::Storage StdErrorKind::InvalidOperation
+        Option::Some start:
+            let mut hash fnv::finalize fnv::new
+            let mut i 0
+            let mut valid true
+            while and valid lt i count:
+                do:
+                    match load mem_ptr_add start i:
+                        Option::None: set valid false
+                        Option::Some byte:
+                            set hash fnv::step hash byte
+                            set i add i 1
+            if valid:
+                then: Result::Ok hash
+                else: Result::Err SnapshotError::UnexpectedEnd i
+
+//: 保存時は照合値を追加する直前の全バイトを対象とする。
+//: 長さが 0 のときも領域の整合性を確認し、確保済みの容量にかかわらず初期値を返す。
+//:
+//: 空のバイト列では未確保の状態と容量だけを確保した状態で同じ初期値を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let empty b::byte_builder_empty
+//:     let reserved unwrap_ok b::byte_builder_with_capacity 32
+//:     assert_eq -2128831035 unwrap_ok wire::checksum &empty
+//:     assert_eq -2128831035 unwrap_ok wire::checksum &reserved
+//:     b::free empty
+//:     b::free reserved
+//:     0
+//: ```
+pub fn checksum %fn &ByteBuilder Result i32 SnapshotError \output:
+    let size builder::len output
+    if eq size 0:
+        then:
+            if builder::has_valid_storage output:
+                then: Result::Ok fnv::finalize fnv::new
+                else: Result::Err SnapshotError::Storage StdErrorKind::InvalidOperation
+        else: digest builder::ptr output size
+
+//: 復元時は末尾の照合値を対象から除外する。入力が短い場合は減算を行わずに終了する。
+//:
+//: 末尾 4 バイトだけを変更しても、それより前のバイト列から求める照合値は一致する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok buf::from_str "a1234"
+//:     let second unwrap_ok buf::from_str "a5678"
+//:     let empty unwrap_ok buf::from_str "1234"
+//:     assert_eq -468965076 unwrap_ok wire::checksum &first
+//:     assert_eq -468965076 unwrap_ok wire::checksum &second
+//:     assert_eq -2128831035 unwrap_ok wire::checksum &empty
+//:     buf::free first
+//:     buf::free second
+//:     buf::free empty
+//:     0
+//: ```
+pub fn checksum %fn &ByteBuf Result i32 SnapshotError \input:
+    let size buf::len input
+    if lt size trailer_size:
+        then: Result::Err SnapshotError::UnexpectedEnd size
+        else: digest buf::ptr input sub size trailer_size

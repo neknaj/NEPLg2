@@ -32,8 +32,8 @@ use super::initialized_scalar_flow_variant::{
 };
 use super::initialized_str_layout::seed_str_storage_layout;
 use super::model::{
-    Place, PlaceProjection, ResourceCallTarget, ResourceConditionFact, ResourceFunction,
-    ResourceLocal, ResourceModule, ResourceOp, ResourceTerminator,
+    Place, PlaceProjection, ResourceBlock, ResourceCallTarget, ResourceConditionFact,
+    ResourceFunction, ResourceLocal, ResourceModule, ResourceOp, ResourceTerminator,
 };
 use super::owner_summary_i32_condition_leaf::I32LeafProjectionCache;
 use super::place_utils::{
@@ -53,6 +53,10 @@ use super::timing::{
     resource_i32_op_timing_enabled, resource_i32_return_timing_enabled,
     resource_timing_function_matches,
 };
+
+#[cfg(test)]
+#[path = "initialized_scalar_flow_tests.rs"]
+mod tests;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct I32ScalarReturnSummary {
@@ -400,6 +404,28 @@ fn update_i32_scalar_return_summary(
     }
 }
 
+/// 戻り値と入力値の対応は、仮引数の所有権を処理する直前に求める。
+/// 関数末尾の EndScope は Copy を持たない仮引数を宣言順に列挙する。
+/// 整数を返した後に仮引数の生存期間が終了しても、転記した値の由来は変わらない。
+fn scalar_return_ops<'a>(params: &[ResourceLocal], block: &'a ResourceBlock) -> &'a [ResourceOp] {
+    let ops = block.ops.as_slice();
+    let ResourceTerminator::Return { value: Some(value), .. } = &block.terminator else {
+        return ops;
+    };
+    let [body @ .., ResourceOp::EndScope { locals, result: Some(result), .. }] = ops else {
+        return ops;
+    };
+    let mut parameters = params.iter().filter(|param| !param.mutable);
+    if value == result
+        && !locals.is_empty()
+        && locals.iter().all(|local| parameters.any(|param| &param.place == local))
+    {
+        body
+    } else {
+        ops
+    }
+}
+
 fn function_i32_scalar_return_summary(
     function: &ResourceFunction,
     scalar_summaries: &I32ScalarReturnSummaryIndex<'_>,
@@ -427,7 +453,7 @@ fn function_i32_scalar_return_summary(
         };
         let states = i32_scalar_path_states_after_ops(
             vec![initial_state],
-            &block.ops,
+            scalar_return_ops(&function.params, block),
             &function.name,
             scalar_summaries,
             raw_alias_summaries,
@@ -729,7 +755,9 @@ fn merge_i32_scalar_path_states(paths: Vec<I32ScalarPathState>) -> Vec<I32Scalar
         return paths;
     }
     vec![I32ScalarPathState {
-        raw_aliases: RawCellAddressAliases::merge_path_refs(
+        // 整数の同一性は全経路で成立する別名だけを根拠にする。
+        // いずれかの経路で一致する位置は解放や失効の候補として保持する。
+        raw_aliases: RawCellAddressAliases::merge_initialized_path_refs(
             &paths
                 .iter()
                 .map(|path| &path.raw_aliases)
@@ -833,7 +861,7 @@ fn i32_scalar_path_states_after_op(
             for then_path in &mut then_paths {
                 then_path
                     .raw_aliases
-                    .copy_alias_if_tracked(then_value, output);
+                    .copy_value_aliases(then_value, output);
                 then_path.function_aliases.copy_alias(then_value, output);
                 then_path.concrete_variants.copy(then_value, output);
             }
@@ -855,7 +883,7 @@ fn i32_scalar_path_states_after_op(
             for else_path in &mut else_paths {
                 else_path
                     .raw_aliases
-                    .copy_alias_if_tracked(else_value, output);
+                    .copy_value_aliases(else_value, output);
                 else_path.function_aliases.copy_alias(else_value, output);
                 else_path.concrete_variants.copy(else_value, output);
             }
@@ -875,7 +903,7 @@ fn i32_scalar_path_states_after_op(
                     if let Some(source) = match_bind_payload_place(scrutinee, arm, bind_local) {
                         arm_state
                             .raw_aliases
-                            .copy_alias_if_tracked(&source, bind_local);
+                            .copy_value_aliases(&source, bind_local);
                         arm_state.function_aliases.copy_alias(&source, bind_local);
                         arm_state.concrete_variants.copy(&source, bind_local);
                     } else {
@@ -891,7 +919,7 @@ fn i32_scalar_path_states_after_op(
                     raw_alias_summaries,
                     types,
                 ) {
-                    path.raw_aliases.copy_alias_if_tracked(&arm.value, output);
+                    path.raw_aliases.copy_value_aliases(&arm.value, output);
                     path.function_aliases.copy_alias(&arm.value, output);
                     path.concrete_variants.copy(&arm.value, output);
                     paths.push(path);

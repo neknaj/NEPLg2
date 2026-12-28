@@ -30,8 +30,8 @@
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value sqrt (%f64 cast 6.25)
-//:     if eq value (%f64 cast 2.5) 0 1
+//:     let value sqrt %f64 cast 6.25
+//:     if eq value %f64 cast 2.5 0 1
 //: ```
 pub fn sqrt %fn f64 f64 \a:
     #if[target=wasm]
@@ -61,8 +61,8 @@ pub fn sqrt %fn f64 f64 \a:
 //:| #import "core/cast" as *
 //:| #import "core/math/f64/binary" as *
 //: fn main %fn void i32 \void:
-//:     let value abs (%f64 cast -0.0)
-//:     if gt (div (%f64 cast 1.0) value) (%f64 cast 0.0) 0 1
+//:     let value abs %f64 cast -0.0
+//:     if gt div %f64 cast 1.0 value %f64 cast 0.0 0 1
 //: ```
 pub fn abs %fn f64 f64 \a:
     #if[target=wasm]
@@ -93,8 +93,8 @@ pub fn abs %fn f64 f64 \a:
 //:| #import "core/cast" as *
 //:| #import "core/math/f64/binary" as *
 //: fn main %fn void i32 \void:
-//:     let value neg (%f64 cast 0.0)
-//:     if lt (div (%f64 cast 1.0) value) (%f64 cast 0.0) 0 1
+//:     let value neg %f64 cast 0.0
+//:     if lt div %f64 cast 1.0 value %f64 cast 0.0 0 1
 //: ```
 pub fn neg %fn f64 f64 \a:
     #if[target=wasm]
@@ -122,8 +122,8 @@ pub fn neg %fn f64 f64 \a:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value ceil (%f64 cast -2.75)
-//:     if eq value (%f64 cast -2.0) 0 1
+//:     let value ceil %f64 cast -2.75
+//:     if eq value %f64 cast -2.0 0 1
 //: ```
 pub fn ceil %fn f64 f64 \a:
     #if[target=wasm]
@@ -152,8 +152,8 @@ pub fn ceil %fn f64 f64 \a:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value floor (%f64 cast -2.75)
-//:     if eq value (%f64 cast -3.0) 0 1
+//:     let value floor %f64 cast -2.75
+//:     if eq value %f64 cast -3.0 0 1
 //: ```
 pub fn floor %fn f64 f64 \a:
     #if[target=wasm]
@@ -182,8 +182,8 @@ pub fn floor %fn f64 f64 \a:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value trunc (%f64 cast -2.75)
-//:     if eq value (%f64 cast -2.0) 0 1
+//:     let value trunc %f64 cast -2.75
+//:     if eq value %f64 cast -2.0 0 1
 //: ```
 pub fn trunc %fn f64 f64 \a:
     #if[target=wasm]
@@ -212,9 +212,9 @@ pub fn trunc %fn f64 f64 \a:
 //:| #import "core/math/f64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value nearest (%f64 cast 2.5)
-//:     let other nearest (%f64 cast 3.5)
-//:     if eq value (%f64 cast 2.0) (if eq other (%f64 cast 4.0) 0 2) 1
+//:     let value nearest %f64 cast 2.5
+//:     let other nearest %f64 cast 3.5
+//:     if eq value %f64 cast 2.0 if eq other %f64 cast 4.0 0 2 1
 //: ```
 pub fn nearest %fn f64 f64 \a:
     #if[target=wasm]

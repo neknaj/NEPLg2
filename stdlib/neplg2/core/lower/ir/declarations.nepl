@@ -1,0 +1,118 @@
+//: # 複数の関数宣言と entry の選択
+//: 名前解決器と同じ順に宣言を並べ、仮引数と本体の構文範囲を保持する。
+//: 関数の外の式を見落とさないように、宣言の範囲とトークン列を一度ずつ走査する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as { IrFunctionId }
+#import "core/math" as *
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+#import "./entry" as *
+#import "./error" as *
+
+//: 変換する全関数の宣言を、共通 IR における関数 ID の順に保持する。
+pub struct Declarations:
+    entries %Vec Entry
+    main %IrFunctionId
+
+//: 検査と変換に使う宣言の表を借用する。
+pub fn entries %fn &Declarations &Vec Entry \items:
+    field::get_ref items "entries"
+
+//: 宣言の表は全関数の変換後か、最初の検査失敗時に解放する。
+pub fn free %impure fn Declarations unit \items:
+    v::free items.entries
+
+//: 関数の構文範囲に含まれないトークンと、式の値を捨てるセミコロンを検出する。
+fn boundaries %fn &Vec SelfhostToken fn &Vec Entry Option SelfhostSourceSpan \tokens\entries:
+    let mut current 0
+    let mut entry unwrap v::get entries 0
+    let mut invalid %Option SelfhostSourceSpan none
+    let mut i 0
+    while and lt i v::len tokens is_none invalid:
+        do:
+            let token unwrap v::get tokens i
+            while and gt token.span.end entry.span.end lt add current 1 v::len entries:
+                do:
+                    set current add current 1
+                    set entry unwrap v::get entries current
+            if not covered token entry.header entry.span:
+                then: set invalid some token.span
+                else: unit
+            set i add i 1
+    invalid
+
+//: entry の綴りが同じ関数が複数ある場合は、指令だけで署名を選べないため診断する。
+fn choose %fn &SelfhostNameScope fn &Vec Entry fn SelfhostSourceSpan Result IrFunctionId NeplLowerError \names\entries\span:
+    let mut selected %Option IrFunctionId none
+    let mut ambiguous false
+    let mut i 0
+    while and lt i v::len entries not ambiguous:
+        do:
+            let entry unwrap v::get entries i
+            match selfhost_name_scope_get names SelfhostDefId i:
+                Option::None: set ambiguous true
+                Option::Some binding:
+                    if selects entry binding.name:
+                        then:
+                            set ambiguous is_some selected
+                            set selected some IrFunctionId i
+                        else: unit
+            set i add i 1
+    if ambiguous:
+        then: Result::Err failure NeplLowerErrorKind::AmbiguousEntry span
+        else:
+            match selected:
+                Option::None: Result::Err failure NeplLowerErrorKind::UnknownEntry span
+                Option::Some main: Result::Ok main
+
+//: 署名を解決できる宣言だけを登録する。途中で失敗した場合は収集済みの表も解放する。
+fn include_function %impure fn &Vec SelfhostToken impure fn Vec Entry impure fn SelfhostModuleItem impure fn Directives Result Vec Entry NeplLowerError \tokens\entries\item\directives:
+    match select_entry tokens directives.entry item directives.math:
+        Result::Err e:
+            v::free entries
+            Result::Err e
+        Result::Ok entry:
+            match v::push entries entry:
+                Result::Ok next: Result::Ok next
+                Result::Err e:
+                    v::free v::into_owner e
+                    Result::Err failure NeplLowerErrorKind::OutOfMemory item.span
+
+//: 指令を検査したモジュールから全関数を収集し、唯一の entry と本体の範囲を返す。
+pub fn collect %impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn Directives Result Declarations NeplLowerError \tokens\ast\names\directives:
+    let count selfhost_module_ast_len ast
+    let mut state %Result Vec Entry NeplLowerError Result::Ok v::empty
+    let mut i 0
+    while lt i count:
+        do:
+            let item unwrap selfhost_module_ast_get ast i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i count
+                    Result::Err e
+                Result::Ok entries:
+                    match item.kind:
+                        SelfhostModuleItemKind::FunctionDecl: include_function tokens entries item directives
+                        _: Result::Ok entries
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok entries:
+            match choose names &entries directives.entry.span:
+                Result::Err e:
+                    v::free entries
+                    Result::Err e
+                Result::Ok main:
+                    match boundaries tokens &entries:
+                        Option::Some span:
+                            v::free entries
+                            Result::Err failure NeplLowerErrorKind::UnsupportedBody span
+                        Option::None: Result::Ok Declarations entries main

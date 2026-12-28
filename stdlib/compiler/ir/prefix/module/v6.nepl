@@ -1,0 +1,39 @@
+#indent 4
+
+//: # NIR 第 6 版を指定した入出力
+//:
+//: 第 6 版だけを受け付ける相手と交換するときに使用する。出力の前に全署名と全本体を調べる。
+//: いずれの関数も入力を借用し、成功時に結果の所有権を呼び出し側に渡す。
+
+#import "./binary/format" as wire
+#import "./binary/encode" as writer
+#import "./binary/decode" as reader
+#import "./text" as text
+#import "./order" as order
+#import "./types" as { PrefixModuleError }
+#import "compiler/ir/module" as { IrModule }
+#import "alloc/io/bytebuf" as { ByteBuf, len }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 関数型は署名番号、表現できない命令は定義番号と本体内の位置を報告する。
+pub fn format %impure fn &IrModule Result ByteBuf PrefixModuleError \program:
+    match order::supported program:
+        Option::Some reason: Result::Err reason
+        Option::None: text::format program
+
+//: 第 6 版の範囲を検査し、自動選択と共通の出力処理で同じバイト列を生成する。
+pub fn encode %impure fn &IrModule Result ByteBuf PrefixModuleError \program:
+    match order::supported program:
+        Option::Some reason: Result::Err reason
+        Option::None: writer::encode program
+
+//: 第 6 版のヘッダのみを受理する。入力が最小長を下回るときは不足した位置を示す。
+pub fn decode %impure fn &ByteBuf Result IrModule PrefixModuleError \data:
+    if lt len data 24:
+        then: Result::Err wire::malformed len data
+        else if ne unwrap little::read data 0 wire::marker:
+            then: Result::Err wire::malformed 0
+            else: reader::decode data

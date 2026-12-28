@@ -17,7 +17,8 @@
 //:     alloc_raw 4
 //: ```
 
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "core/result" as *
 #import "./layout" as *
@@ -65,11 +66,11 @@ fn free_list_coalesce_prev %fn i32 fn i32 unit \prev\blk:
 //: `total` はヘッダーを[含/ふく]む 8 バイトの[正/せい]の[倍数/ばいすう]である。
 //: [整列/せいれつ]または[加算/かさん]によって[終端/しゅうたん]が[符号付/ふごうつ]き 32 ビットの[上限/じょうげん]を[超/こ]える[場合/ばあい]は 0 を[返/かえ]す。
 fn extension_start %fn i32 fn i32 i32 \heap\total:
-    if or (lt heap 0) (gt heap 2147483640):
+    if or lt heap 0 gt heap 2147483640:
         then 0
         else:
-            let start align8 (max heap 8)
-            if gt total (sub 2147483640 start) 0 start
+            let start align8 max heap 8
+            if gt total sub 2147483640 start 0 start
 
 //: alloc_raw: ヒープから領域を確保する（生ポインタAPI）
 //:
@@ -165,17 +166,17 @@ pub fn alloc_raw %fn i32 i32 \size:
                 then:
                     found
                 else:
-                    let start extension_start (load_i32 0) total
+                    let start extension_start load_i32 0 total
                     if eq start 0:
                         then 0
                         else:
                             let end add start total
-                            let required_pages add 1 (div_s (sub end 1) 65536)
+                            let required_pages add 1 div_s sub end 1 65536
                             let current_pages mem_size
                             let ready:
                                 if le required_pages current_pages:
                                     then true
-                                    else ge (mem_grow (sub required_pages current_pages)) 0
+                                    else ge mem_grow sub required_pages current_pages 0
                             if ready:
                                 then:
                                     store_i32 start total
@@ -210,12 +211,12 @@ pub fn dealloc_raw %fn i32 fn i32 unit \ptr\size:
             let blk sub ptr 8
             let mut prev 0
             let mut cur load_i32 4
-            while and (ne cur 0) (lt cur blk):
+            while and ne cur 0 lt cur blk:
                 do:
                     set prev cur
-                    set cur load_i32 (add cur 4)
-            store_i32 (add blk 4) cur
-            store_i32 (add prev 4) blk
+                    set cur load_i32 add cur 4
+            store_i32 add blk 4 cur
+            store_i32 add prev 4 blk
             free_list_coalesce_next blk cur
             free_list_coalesce_prev prev blk
 
@@ -380,7 +381,7 @@ pub fn dealloc %fn i32 fn i32 Result unit str \ptr\size:
 //: [隣接/りんせつ]するブロックを[両方/りょうほう]の[順序/じゅんじょ]で[解放/かいほう]し、[結合後/けつごうご]の[確保位置/かくほいち]を[検査/けんさ]する。
 #test
 pub fn coalesces_adjacent_blocks %impure fn bool bool \reverse:
-    let expected add (extension_start (load_i32 0) 16) 8
+    let expected add extension_start load_i32 0 16 8
     let a alloc_raw 8
     let b alloc_raw 8
     let c alloc_raw 8
@@ -392,7 +393,7 @@ pub fn coalesces_adjacent_blocks %impure fn bool bool \reverse:
             dealloc_raw a 8
             dealloc_raw b 8
     let merged alloc_raw 24
-    let ok and (gt expected 0) (eq merged expected)
+    let ok and gt expected 0 eq merged expected
     dealloc_raw c 8
     dealloc_raw merged 24
     ok
@@ -400,23 +401,23 @@ pub fn coalesces_adjacent_blocks %impure fn bool bool \reverse:
 //: ページの[末尾/まつび]まで[確保/かくほ]し、[隣接/りんせつ]する[空/あ]きブロックの[結合/けつごう]でページ[数/すう]が[増加/ぞうか]しないことを[検査/けんさ]する。
 #test
 pub fn reuses_last_blocks %impure fn void bool \void:
-    let heap extension_start (load_i32 0) 8
+    let heap extension_start load_i32 0 8
     let size 1024
-    let total align8 (add size 8)
-    let merged_size sub (mul total 2) 8
-    let filler_size sub (sub (sub (mul mem_size 65536) heap) (mul total 2)) 8
+    let total align8 add size 8
+    let merged_size sub mul total 2 8
+    let filler_size sub sub sub mul mem_size 65536 heap mul total 2 8
     if le filler_size 0:
         then false
         else:
             let filler alloc_raw filler_size
-            let expected add (extension_start (load_i32 0) total) 8
+            let expected add extension_start load_i32 0 total 8
             let a alloc_raw size
             let b alloc_raw size
             let before mem_size
             dealloc_raw b size
             dealloc_raw a size
             let merged alloc_raw merged_size
-            let ok and (gt expected 0) (and (eq merged expected) (eq mem_size before))
+            let ok and gt expected 0 and eq merged expected eq mem_size before
             dealloc_raw merged merged_size
             dealloc_raw filler filler_size
             ok
@@ -424,7 +425,7 @@ pub fn reuses_last_blocks %impure fn void bool \void:
 //: [分割/ぶんかつ]に[必要/ひつよう]な 16 バイトに[満/み]たない[端数/はすう]を、[解放後/かいほうご]に[再利用/さいりよう]できることを[検査/けんさ]する。
 #test
 pub fn preserves_block_tail %impure fn void bool \void:
-    let expected add (extension_start (load_i32 0) 40) 8
+    let expected add extension_start load_i32 0 40 8
     let first alloc_raw 32
     dealloc_raw first 32
     let shorter alloc_raw 24
@@ -438,7 +439,7 @@ pub fn preserves_block_tail %impure fn void bool \void:
 //: [前後/ぜんご]のブロックを[解放/かいほう]してから[中央/ちゅうおう]を[解放/かいほう]し、[全体/ぜんたい]を[再利用/さいりよう]できることを[検査/けんさ]する。
 #test
 pub fn coalesces_both_neighbors %impure fn void bool \void:
-    let expected add (extension_start (load_i32 0) 16) 8
+    let expected add extension_start load_i32 0 16 8
     let a alloc_raw 8
     let b alloc_raw 8
     let c alloc_raw 8

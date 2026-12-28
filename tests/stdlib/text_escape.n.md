@@ -51,7 +51,7 @@ ret: 0
 fn rejected %fn Result StringBuilder StdErrorKind fn str bool \r\expected:
     match r:
         Result::Err e:
-            eq (std_error_kind_str e) expected
+            eq std_error_kind_str e expected
         Result::Ok sb:
             string_builder_free sb
             false

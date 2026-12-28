@@ -1,0 +1,133 @@
+#indent 4
+
+//: # WASI のディレクトリ項目の境界
+//:
+//: [fd_readdir](https://github.com/WebAssembly/WASI/blob/snapshot-01/phases/snapshot/witx/wasi_snapshot_preview1.witx) はバッファの末尾で最後の項目を部分的に返す場合がある。
+//: 完全な項目だけを確定し、途中までの項目は直前の項目が記録した位置から再度要求する。
+//:
+//: バッファの末尾にある項目は、最後の 1 バイトまで揃ったときだけ確定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/dir/page" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     match boundary 30 64 64 10:
+//:         DirEntryBoundary::Complete end: assert_eq 64 end
+//:         _: test_fail "ちょうど収まる項目が欠落した"
+//:     match boundary 30 64 64 11:
+//:         DirEntryBoundary::Retry: unit
+//:         _: test_fail "名前が 1 バイト不足している"
+//:     0
+//: ```
+
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/math/convert/width" as *
+#import "core/math/i64/bitwise" as bits
+#import "std/fs/constants" as { fs_dirent_header_size }
+
+//: Complete は次の項目の開始位置を持つ。Retry は同じバッファの先頭から読み直せる場合に限る。
+//: 項目一つがバッファの容量を超える場合は TooLong を返す。壊れた長さは Invalid を返す。
+//:
+//: 同じ長さの不足でもページの途中と最終ページでは扱いが異なる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/dir/page" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     match boundary 40 64 64 1:
+//:         DirEntryBoundary::Retry: unit
+//:         _: test_fail "ページの境界で再試行を要求しなかった"
+//:     match boundary 40 64 80 1:
+//:         DirEntryBoundary::Invalid: unit
+//:         _: test_fail "最後の項目の欠落を見逃した"
+//:     0
+//: ```
+pub enum DirEntryBoundary:
+    Complete %i32
+    Retry
+    TooLong
+    Invalid
+
+//: 下位と上位の各 32 ビットを符号拡張せずに結合する。
+//: ホストが記録した d_next は符号なし 64 ビットの識別子であり、値の大小を仮定しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/dir/page" as *
+//:| #import "core/math/convert/width" as *
+//:| #import "core/math/i64/bitwise" as *
+//:| #import "core/test" as *
+//:
+//: fn main %fn void i32 \void:
+//:     let next cookie -1 5
+//:     assert_eq -1 wrap next
+//:     assert_eq 5 wrap shr_u next extend_u 32
+//:     assert_eq -1 wrap shr_u cookie 0 -1 extend_u 32
+//:     0
+//: ```
+pub fn cookie %fn i32 fn i32 i64 \low\high:
+    bits::or extend_u low bits::shl extend_u high extend_u 32
+
+//: 残りのバイト数と名前の長さを先に比較し、項目の終端が範囲内のときだけ加算する。
+//: 先頭の項目を読み直しても進行しない場合は再試行を要求しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/dir/page" as *
+//:| #import "core/test" as *
+//:
+//: fn main %fn void i32 \void:
+//:     match boundary 0 26 64 2:
+//:         DirEntryBoundary::Complete end: assert_eq 26 end
+//:         _: test_fail "末尾まで揃った項目を拒否した"
+//:     match boundary 50 64 64 0:
+//:         DirEntryBoundary::Retry: unit
+//:         _: test_fail "ヘッダー途中で再開できない"
+//:     match boundary 32 64 64 10:
+//:         DirEntryBoundary::Retry: unit
+//:         _: test_fail "名前の途中で再開できない"
+//:     match boundary 32 63 64 10:
+//:         DirEntryBoundary::Invalid: unit
+//:         _: test_fail "最終ページの欠落を見逃した"
+//:     match boundary 0 64 64 2147483647:
+//:         DirEntryBoundary::TooLong: unit
+//:         _: test_fail "一項目の容量超過を見逃した"
+//:     match boundary 0 65 64 1:
+//:         DirEntryBoundary::Invalid: unit
+//:         _: test_fail "バッファの容量超過を見逃した"
+//:     match boundary 0 64 64 -1:
+//:         DirEntryBoundary::Invalid: unit
+//:         _: test_fail "負の長さを受理した"
+//:     0
+//: ```
+pub fn boundary %fn i32 fn i32 fn i32 fn i32 DirEntryBoundary \offset\used\capacity\name_len:
+    if or lt offset 0 or ge offset used or gt used capacity lt name_len 0:
+        then: DirEntryBoundary::Invalid
+        else:
+            let room sub sub used offset fs_dirent_header_size
+            if le name_len room:
+                then: DirEntryBoundary::Complete add add offset fs_dirent_header_size name_len
+                else:
+                    if ne used capacity:
+                        then: DirEntryBoundary::Invalid
+                        else: if eq offset 0 DirEntryBoundary::TooLong DirEntryBoundary::Retry

@@ -1,9 +1,8 @@
 # fs facade
 
-## fs_read_to_string_missing_file
+## 存在しないファイルの読み込み
 
-このケースは、存在しないファイルを読んだときに `fs_read_to_string` が `Err` を返すことを確認します。
-ファイルシステム依存の失敗を成功扱いしないことが目的です。
+`fs_read` はファイルを開けない場合に `FsOperation::OpenRead` を記録する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -21,11 +20,11 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
-    match fs_read_to_string "__definitely_missing_file__.txt":
-        Result::Ok s:
-            set checks checks_push checks check_eq "__expected_missing_file_error__" s
-        Result::Err _e:
-            set checks checks_push checks Result::Ok unit;
+    match %Result str FsError fs_read "__definitely_missing_file__.txt":
+        Result::Ok _:
+            set checks checks_push checks Result::Err "unexpected read success"
+        Result::Err e:
+            set checks checks_push checks check_eq "OpenRead" fs_operation_name fs_error_operation &e;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -59,10 +58,9 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-## fs_write_to_string_creates_and_truncates
+## 文字列の書き込みと既存ファイルの切り詰め
 
-このケースは、`fs_write_to_string` が存在しないファイルを作成し、既存ファイルを truncate してから内容を書き直すことを確認します。
-self-host compiler が同じ output path へ artifact を再生成するとき、古い内容が末尾に残らないことが目的です。
+`fs_write` で同じファイルに短い文字列を上書きし、先に書いた文字列の末尾が残らないことを確認する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -79,17 +77,17 @@ stdout: mlstr:
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let path %str "tmp/fs_write_to_string_case.txt"
+    let path %str "tmp/fs_write_text_case.txt"
     let mut checks checks_new;
-    match fs_write_to_string path "first-longer":
+    match fs_write path "first-longer":
         Result::Err _e:
             set checks checks_push checks Result::Err "first write failed"
         Result::Ok _:
-            match fs_write_to_string path "second":
+            match fs_write path "second":
                 Result::Err _e:
                     set checks checks_push checks Result::Err "second write failed"
                 Result::Ok _:
-                    match fs_read_to_string path:
+                    match %Result str FsError fs_read path:
                         Result::Err _e:
                             set checks checks_push checks Result::Err "read after write failed"
                         Result::Ok text:
@@ -98,10 +96,9 @@ fn main %impure fn void i32 \void:
     checks_exit_code shown
 ```
 
-## fs_write_to_bytes_preserves_nul
+## バイト列の書き込みと読み込み
 
-このケースは、`fs_write_to_bytes` が text ではなく binary buffer として NUL byte を含む内容をそのまま保存できることを確認します。
-`.wasm` artifact は NUL を含むため、文字列 roundtrip だけでは write API の十分な回帰テストになりません。
+`ByteBuf` に含まれる NUL とその前後のバイトを、書き込み後の `fs_read` で照合する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -124,37 +121,37 @@ stdout: mlstr:
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
-    let path %str "tmp/fs_write_to_bytes_case.bin"
+    let path %str "tmp/fs_write_binary_case.bin"
     let mut checks checks_new;
     match from_str "A\x00B":
         Result::Err _e:
             set checks checks_push checks Result::Err "alloc failed"
         Result::Ok data:
-            match fs_write_to_bytes path data:
+            match fs_write path data:
                 Result::Err _e:
                     set checks checks_push checks Result::Err "binary write failed"
                 Result::Ok _:
-                    match fs_read_to_bytes path:
+                    match %Result ByteBuf FsError fs_read path:
                         Result::Err _e:
                             set checks checks_push checks Result::Err "binary read failed"
                         Result::Ok read_buf:
-                            set checks checks_push checks check_eq 3 io_bytebuf_len_ref &read_buf;
-                            match io_bytebuf_byte_at &read_buf 0:
+                            set checks checks_push checks check_eq 3 len &read_buf;
+                            match byte_at &read_buf 0:
                                 Option::Some b0:
                                     set checks checks_push checks check_eq 65 b0;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 0";
-                            match io_bytebuf_byte_at &read_buf 1:
+                            match byte_at &read_buf 1:
                                 Option::Some b1:
                                     set checks checks_push checks check_eq 0 b1;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 1";
-                            match io_bytebuf_byte_at &read_buf 2:
+                            match byte_at &read_buf 2:
                                 Option::Some b2:
                                     set checks checks_push checks check_eq 66 b2;
                                 Option::None:
                                     set checks checks_push checks Result::Err "missing byte 2";
-                            io_bytebuf_free read_buf;
+                            free read_buf;
     let shown checks_print_report checks;
     checks_exit_code shown
 ```
@@ -323,11 +320,11 @@ fn fs_test_push_entry %impure fn Vec str impure fn str Vec str \entries\name:
         Result::Err e:
             let recovered %Vec str v::into_owner e
             v::free recovered
-            v::vec_empty
+            v::empty
 
 fn main %impure fn void i32 \void:
     let entries %Vec str:
-        v::vec_empty
+        v::empty
         |> fs_test_push_entry "zeta.txt"
         |> fs_test_push_entry "alpha.nepl"
         |> fs_test_push_entry "beta.n.md"

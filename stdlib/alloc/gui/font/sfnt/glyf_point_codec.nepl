@@ -116,7 +116,7 @@ fn gui_sfnt_simple_glyph_point_codec_read_u8 %fn &ByteBuf fn &GuiSfntTableRecord
         then:
             Result::Err gui_sfnt_simple_glyph_point_codec_malformed glyf offset
         else:
-            match io_bytebuf_byte_at bytes add gui_sfnt_table_record_offset glyf offset:
+            match byte_at bytes add gui_sfnt_table_record_offset glyf offset:
                 Option::None:
                     Result::Err gui_sfnt_simple_glyph_point_codec_malformed glyf offset
                 Option::Some byte:

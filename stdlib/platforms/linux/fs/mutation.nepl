@@ -1,0 +1,22 @@
+#indent 4
+
+//: # Linux のディレクトリ更新の対応範囲
+//:
+//: Linux 版は作業ディレクトリを固定する記述子を保持しない。
+//: パスの途中で別のディレクトリを参照する場合に備え、作成と削除には ENOSYS を返す。
+//: この結果は std/fs/os で VfsErrorKind::Unsupported となる。
+
+//: ディレクトリの作成は実行しない。
+#if[target=linux]
+pub fn wasi_path_create_directory %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52
+
+//: ディレクトリの削除は実行しない。
+#if[target=linux]
+pub fn wasi_path_remove_directory %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52
+
+//: ファイルの削除は実行しない。
+#if[target=linux]
+pub fn wasi_path_unlink_file %impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_path\_length:
+    52

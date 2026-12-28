@@ -52,7 +52,7 @@ ret: 42
 #target core
 #import "core/math" as *
 
-let inc (x):
+let inc x:
     add x 1
 
 fn main %fn void i32 \void:
@@ -155,7 +155,7 @@ fn add_op %fn i32 fn i32 i32 \a\b:
 fn sub_op %fn i32 fn i32 i32 \a\b:
     sub a b
 
-fn get_op %fn bool (fn i32 fn i32 i32) \con:
+fn get_op %fn bool fn i32 fn i32 i32 \con:
     if:
         cond con
         then:
@@ -242,7 +242,7 @@ fn apply %fn i32 fn fn i32 i32 i32 \val\func:
 
 fn main %fn void i32 \void:
     // 関数リテラルを直接引数として渡す
-    apply 10 (x):
+    apply 10 x:
         mul x 3
 ```
 
@@ -282,7 +282,7 @@ fn main %fn void i32 \void:
     let y %i32 10;
 
     // ネストされた関数が外側のスコープの変数 'y' をキャプチャする
-    let add_y (x):
+    let add_y x:
         add x y
 
     add_y 5
@@ -305,7 +305,7 @@ fn add_op %fn i32 fn i32 i32 \a\b:
 fn sub_op %fn i32 fn i32 i32 \a\b:
     sub a b
 
-fn get_op %fn bool (fn i32 fn i32 i32) \con:
+fn get_op %fn bool fn i32 fn i32 i32 \con:
     if:
         cond con
         then @add_op
@@ -350,7 +350,7 @@ ret: 15
 
 fn main %fn void i32 \void:
     let y 10;
-    fn add_y (x):
+    fn add_y \x:
         add x y
     add_y 5
 ```
@@ -368,7 +368,7 @@ diag_code: type.function_value.capturing_unsupported
 
 fn main %fn void i32 \void:
     let y 10;
-    fn add_y (x):
+    fn add_y \x:
         add x y
     let f @add_y;
     f 5
@@ -421,7 +421,7 @@ fn apply %fn i32 fn fn i32 i32 i32 \val\func:
 
 fn main %fn void i32 \void:
     let y 10;
-    fn add_y (x):
+    fn add_y \x:
         add x y
     apply 5 add_y
 ```
@@ -491,8 +491,8 @@ fn inc %fn i32 i32 \x:
     add x 1
 
 fn main %fn void i32 \void:
-    // sub 100 (mul (inc 5) (add 2 3))
-    // sub 100 (mul 6 5)
+    // sub 100 mul inc 5 add 2 3
+    // sub 100 mul 6 5
     // sub 100 30
     // => 70
     sub 100 mul inc 5 add 2 3

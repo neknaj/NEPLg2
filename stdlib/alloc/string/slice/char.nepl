@@ -48,11 +48,10 @@
 #import "core/result" as *
 #import "core/math/i32" as *
 #import "core/math/bool" as *
+#import "core/cast/char" as *
 #import "core/char" as *
 #import "core/field" as *
-#import "core/option" as *
 #import "core/str" as *
-#import "alloc/string/byte_index" as *
 #import "alloc/string/utf8" as *
 #import "alloc/string/char_offsets" as *
 #import "./byte" as *
@@ -80,6 +79,7 @@
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/string/slice/char" as *
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/field" as *
 //:| #import "core/result" as *
@@ -91,7 +91,7 @@
 //:             char_utf8_step_new '?' 0
 //:         Result::Ok found:
 //:             found
-//:     let value_code %i32 char_to_i32 get step "value"
+//:     let value_code cast get step "value"
 //:     let next %i32 get step "next"
 //:     let report:
 //:         test_report_new "alloc_string_slice_next_char_ok_doc"
@@ -128,6 +128,7 @@ pub fn str_next_char_ok %fn char fn i32 Result CharUtf8Step str \c\next_byte_ind
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/string/slice/char" as *
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/field" as *
 //:| #import "core/result" as *
@@ -138,7 +139,7 @@ pub fn str_next_char_ok %fn char fn i32 Result CharUtf8Step str \c\next_byte_ind
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok step:
-//:             let value_code %i32 char_to_i32 get step "value"
+//:             let value_code cast get step "value"
 //:             let next %i32 get step "next"
 //:             and eq value_code expected_code eq next expected_next
 //:
@@ -165,21 +166,13 @@ pub fn str_decode_char_result %fn i32 fn i32 Result CharUtf8Step str \code\next_
         Result::Ok c:
             str_next_char_ok c next_byte_index
 
-//: str_char_byte_or_invalid: byte reader の Option を内部 sentinel に畳む
-//:
-//: [目的/もくてき]:
-//: - UTF-8 decode 分岐が continuation byte を読むとき、`Option::Some` / `Option::None` を 1 つの i32 byte 値として扱えるようにします。
-//:
-//: [契約/けいやく]:
-//: - `idx` が byte 範囲内ならその byte 値を返します。
-//: - 範囲外なら `-1` を返します。caller は continuation 判定や lead kind 判定で invalid として扱う必要があります。
-//: - sentinel は public API に漏らしません。`str_next_char_result` は `Result::Err` の文字列 payload へ変換します。
-//:
-//: [現状/げんじょう]:
-//: - valid `str` を public API 経由で読む通常経路では、事前の長さ検査により範囲外 continuation read は起きません。この helper は内部防衛境界です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: ## str_next_char_result
+//: `byte_index` は UTF-8 の[文字/もじ][境界/きょうかい]を[指定/してい]する。
+//: [読/よ]み[取/と]った `char` を `CharUtf8Step.value` に、[次/つぎ]のバイト[位置/いち]を `CharUtf8Step.next` に[格納/かくのう]する。
+//: [負/ふ]の[位置/いち]、[末尾/まつび][以降/いこう]、[継続/けいぞく]バイトから[始/はじ]まる[位置/いち]では `Result::Err` を[返/かえ]す。
+//: [継続/けいぞく]バイトを[読/よ]む[前/まえ]に[残/のこ]りのバイト[数/すう]を[検査/けんさ]する。
+//: `byte_at_or` が[範囲外/はんいがい]を[示/しめ]す `-1` を[返/かえ]した[場合/ばあい]も `Result::Err` を[返/かえ]す。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -189,6 +182,7 @@ pub fn str_decode_char_result %fn i32 fn i32 Result CharUtf8Step str \code\next_
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/string/slice/char" as *
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/field" as *
 //:| #import "core/result" as *
@@ -199,7 +193,7 @@ pub fn str_decode_char_result %fn i32 fn i32 Result CharUtf8Step str \code\next_
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok step:
-//:             let value_code %i32 char_to_i32 get step "value"
+//:             let value_code cast get step "value"
 //:             let next %i32 get step "next"
 //:             and eq value_code expected_code eq next expected_next
 //:
@@ -214,24 +208,6 @@ pub fn str_decode_char_result %fn i32 fn i32 Result CharUtf8Step str \code\next_
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-fn str_char_byte_or_invalid %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_at s idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
-
-//: str_next_char_result: byte offset から次の char と次 byte offset を読む
-//:
-//: [目的/もくてき]:
-//: - `str` を byte index で保持したまま、UTF-8 の 1 scalar value だけを安全に decode します。
-//:
-//: [注意/ちゅうい]:
-//: - `byte_index` は UTF-8 文字境界でなければなりません。
-//: - 戻り値の `CharUtf8Step.value` が `char`、`CharUtf8Step.next` が次の byte offset です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -241,6 +217,7 @@ fn str_char_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/string/slice/char" as *
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/field" as *
 //:| #import "core/result" as *
@@ -251,7 +228,7 @@ fn str_char_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok step:
-//:             let value_code %i32 char_to_i32 get step "value"
+//:             let value_code cast get step "value"
 //:             let next %i32 get step "next"
 //:             and eq value_code expected_code eq next expected_next
 //:
@@ -288,7 +265,7 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
                 then:
                     Result::Err "string.char invalid utf8 boundary"
                 else:
-                    let b0 %i32 str_char_byte_or_invalid s byte_index
+                    let b0 %i32 byte_at_or s byte_index -1
                     if:
                         le b0 0x7F
                         then:
@@ -303,7 +280,7 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
                                         then:
                                             Result::Err "string.char truncated utf8"
                                         else:
-                                            let b1 %i32 str_char_byte_or_invalid s add byte_index 1
+                                            let b1 %i32 byte_at_or s add byte_index 1 -1
                                             if:
                                                 string_utf8_is_continuation b1
                                                 then:
@@ -318,8 +295,8 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
                                         then:
                                             Result::Err "string.char truncated utf8"
                                         else:
-                                            let b1 %i32 str_char_byte_or_invalid s add byte_index 1
-                                            let b2 %i32 str_char_byte_or_invalid s add byte_index 2
+                                            let b1 %i32 byte_at_or s add byte_index 1 -1
+                                            let b2 %i32 byte_at_or s add byte_index 2 -1
                                             let first_ok %bool:
                                                 if:
                                                     eq b0 0xE0
@@ -347,9 +324,9 @@ pub fn str_next_char_result %fn str fn i32 Result CharUtf8Step str \s\byte_index
                                         then:
                                             Result::Err "string.char truncated utf8"
                                         else:
-                                            let b1 %i32 str_char_byte_or_invalid s add byte_index 1
-                                            let b2 %i32 str_char_byte_or_invalid s add byte_index 2
-                                            let b3 %i32 str_char_byte_or_invalid s add byte_index 3
+                                            let b1 %i32 byte_at_or s add byte_index 1 -1
+                                            let b2 %i32 byte_at_or s add byte_index 2 -1
+                                            let b3 %i32 byte_at_or s add byte_index 3 -1
                                             let first_ok %bool:
                                                 if:
                                                     eq b0 0xF0
@@ -515,14 +492,14 @@ pub fn str_char_byte_index_result %fn str fn i32 Result i32 str \s\char_index:
 //:| #indent 4
 //:| #target std
 //:| #import "alloc/string/slice/char" as *
-//:| #import "core/char" as *
+//:| #import "core/cast/char" as *
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "std/test" as *
 //: fn result_char_eq %fn Result char str fn i32 bool \got\expected_code:
 //:     match got:
 //:         Result::Ok actual:
-//:             eq char_to_i32 actual expected_code
+//:             eq cast actual expected_code
 //:         Result::Err _e:
 //:             false
 //:
@@ -654,7 +631,7 @@ pub fn str_starts_with_char %fn str fn char bool \s\c:
                     false
                 Result::Ok item:
                     let first %char get item "value"
-                    eq char_to_i32 first char_to_i32 c
+                    eq cast first cast c
 
 //: str_contains_char: `str` が指定 char を含むか char 単位で判定する
 //:
@@ -690,7 +667,7 @@ pub fn str_starts_with_char %fn str fn char bool \s\c:
 //:     test_report_exit_code shown
 //: ```
 pub fn str_contains_char %fn str fn char bool \s\c:
-    let target %i32 char_to_i32 c
+    let target cast c
     let n %i32 len s
     let mut byte_i %i32 0
     let mut found %bool false
@@ -703,7 +680,7 @@ pub fn str_contains_char %fn str fn char bool \s\c:
                 Result::Ok item:
                     let current %char get item "value"
                     if:
-                        eq char_to_i32 current target
+                        eq cast current target
                         then:
                             set found true;
                             set done true

@@ -1,0 +1,332 @@
+#indent 4
+
+//: # MemoryFs のバイナリへの変換
+//:
+//: 登録順に長さを計算して出力領域を一度確保する。ファイルごとの一時バッファを作らず、
+//: 保持している本文の範囲を直接追加する。ディレクトリと空ファイルは種別で区別する。
+//:
+//: neplg2:test
+//: ret: 20
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snapshot
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok fs::new MemoryLimits 0 0 0
+//:     let bytes unwrap_ok snapshot::encode &empty
+//:     fs::free empty
+//:     let size buf::len &bytes
+//:     buf::free bytes
+//:     size
+//: ```
+
+#import "./format" as wire
+#import "./format" as { SnapshotError }
+#import "../memory" as fs
+#import "../memory" as { MemoryFs }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as builder
+#import "alloc/io/bytebuilder" as { ByteBuilder, ByteBuilderError }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+
+//: 本文総量と固定部分を先に計上し、各パスと項目ヘッダを加えるたびに i32 の上限を検査する。
+//:
+//: 項目ごとに正規化後のフルパスとその UTF-8 バイト数を計上する。ヘッダと末尾が計 20 バイト、項目の固定部分が計 24 バイト、パスが計 6 バイト、本文が 2 バイトである。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 2 5 2
+//:     let dir unwrap_ok fs::create_dir root "d"
+//:     let saved unwrap_ok fs::write dir "./d/文" "ok"
+//:     let bytes unwrap_ok snap::encode &saved
+//:     fs::free saved
+//:     assert_eq 52 buf::len &bytes
+//:     buf::free bytes
+//:     0
+//: ```
+fn capacity %fn &MemoryFs Result i32 SnapshotError \source:
+    let fixed add wire::header_size wire::trailer_size
+    let data fs::data_len source
+    if gt data sub 2147483647 fixed:
+        then: Result::Err SnapshotError::Storage StdErrorKind::CapacityExceeded
+        else:
+            let count fs::len source
+            let mut total add fixed data
+            let mut i 0
+            let mut problem %Option SnapshotError none
+            while and lt i count is_none problem:
+                do:
+                    match fs::entry_at source i:
+                        Result::Err cause: set problem some SnapshotError::FileSystem cause
+                        Result::Ok entry:
+                            let size text::len entry.path
+                            if gt size sub sub 2147483647 total wire::entry_size:
+                                then: set problem some SnapshotError::Storage StdErrorKind::CapacityExceeded
+                                else: set total add add total wire::entry_size size
+                    set i add i 1
+            match problem:
+                Option::Some e: Result::Err e
+                Option::None: Result::Ok total
+
+//: ビルダーが保持する失敗理由を取得した後、所有領域を解放する。
+fn release %fn ByteBuilderError SnapshotError \e:
+    let kind builder::error_kind &e
+    builder::free e
+    SnapshotError::Storage kind
+
+//: 直前の追加が成功した場合に次の固定長整数を記録する。
+//:
+//: パス長と本文長を連続した 4 バイトの整数として記録する。本文中の NUL を長さに含める。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 1 3 5
+//:     let file unwrap_ok fs::write root "文" "A\x00日"
+//:     let bytes unwrap_ok snap::encode &file
+//:     fs::free file
+//:     assert_eq 3 unwrap little::read &bytes 20
+//:     assert_eq 5 unwrap little::read &bytes 24
+//:     buf::free bytes
+//:     0
+//: ```
+fn word %fn Result ByteBuilder ByteBuilderError fn i32 Result ByteBuilder ByteBuilderError \state\value:
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok out: little::append out value
+
+//: 識別子、版、項目数、全ファイルの本文総量を記録する。
+//:
+//: 既存の内容を置換して保存すると、件数は増えず本文総量だけが更新される。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 2 2 10
+//:     let first unwrap_ok fs::write root "a" "1234"
+//:     let second unwrap_ok fs::write first "b" "上下"
+//:     let saved unwrap_ok fs::write second "a" ""
+//:     let bytes unwrap_ok snap::encode &saved
+//:     fs::free saved
+//:     assert_eq 2 unwrap little::read &bytes 8
+//:     assert_eq 6 unwrap little::read &bytes 12
+//:     buf::free bytes
+//:     0
+//: ```
+fn header %fn &MemoryFs fn ByteBuilder Result ByteBuilder SnapshotError \source\out:
+    let fields:
+        little::append out wire::magic
+        |> word wire::version
+        |> word fs::len source
+        |> word fs::data_len source
+    match fields:
+        Result::Err e: Result::Err release e
+        Result::Ok next: Result::Ok next
+
+//: パスは正規化済みの UTF-8 バイト列である。本文の開始位置と終了位置は保存先で再計算する。
+//:
+//: 空のディレクトリと空のファイルは本文長が等しく、先頭の種別で区別できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 2 1 0
+//:     let directory unwrap_ok fs::create_dir root "d"
+//:     let saved unwrap_ok fs::write directory "f" ""
+//:     let bytes unwrap_ok snap::encode &saved
+//:     fs::free saved
+//:     assert_eq 1 unwrap little::read &bytes 16
+//:     assert_eq 0 unwrap little::read &bytes 24
+//:     assert_eq 2 unwrap little::read &bytes 29
+//:     assert_eq 0 unwrap little::read &bytes 37
+//:     buf::free bytes
+//:     0
+//: ```
+fn append %fn &MemoryFs fn i32 fn ByteBuilder Result ByteBuilder SnapshotError \source\index\out:
+    match fs::entry_at source index:
+        Result::Err cause:
+            builder::free out
+            Result::Err SnapshotError::FileSystem cause
+        Result::Ok item:
+            let kind if item.directory then 1 else 2
+            let fields:
+                little::append out kind
+                |> word text::len item.path
+                |> word sub item.end item.start
+            match fields:
+                Result::Err e: Result::Err release e
+                Result::Ok prefix:
+                    match builder::push prefix item.path:
+                        Result::Err e: Result::Err release e
+                        Result::Ok named:
+                            if item.directory:
+                                then: Result::Ok named
+                                else:
+                                    match fs::append_at source index named:
+                                        Result::Err e: Result::Err release e
+                                        Result::Ok next: Result::Ok next
+
+//: 実際の出力長と予定長の一致を検査し、照合値を追加して所有権を呼び出し側へ渡す。
+//:
+//: 本文の最後のバイトだけが異なる保存データを作成し、末尾の照合値と再計算した値を比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let root unwrap_ok fs::new MemoryLimits 1 1 1
+//:     let a unwrap_ok fs::write root "x" "a"
+//:     let first unwrap_ok snap::encode &a
+//:     let b unwrap_ok fs::write a "x" "b"
+//:     let second unwrap_ok snap::encode &b
+//:     fs::free b
+//:     let old unwrap little::read &first 30
+//:     let fresh unwrap little::read &second 30
+//:     assert ne old fresh
+//:     assert_eq old unwrap_ok wire::checksum &first
+//:     assert_eq fresh unwrap_ok wire::checksum &second
+//:     buf::free first
+//:     buf::free second
+//:     0
+//: ```
+fn seal %fn ByteBuilder fn i32 Result ByteBuf SnapshotError \out\expected:
+    if ne builder::len &out sub expected wire::trailer_size:
+        then:
+            builder::free out
+            Result::Err SnapshotError::Storage StdErrorKind::InvalidOperation
+        else:
+            match wire::checksum &out:
+                Result::Err e:
+                    builder::free out
+                    Result::Err e
+                Result::Ok hash:
+                    match little::append out hash:
+                        Result::Err e: Result::Err release e
+                        Result::Ok sealed:
+                            match builder::finish sealed:
+                                Result::Err e: Result::Err release e
+                                Result::Ok bytes: Result::Ok bytes
+
+//: ファイルシステムを借用し、保存用の独立したバイト列を返す。失敗時にも元の状態を維持する。
+//: 計算時間は項目数と出力長の合計に比例する。出力以外の追加領域は一定である。
+//: 成功時に返した `ByteBuf` は使用後に呼び出し側が解放する。
+//:
+//: 借用元を更新して解放しても、以前の保存データには元の本文が残る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/error" as { VfsError }
+//: fn main %impure fn void i32 \void:
+//:     let bound MemoryLimits 1 1 4
+//:     let saved unwrap_ok fs::write unwrap_ok fs::new bound "x" "old"
+//:     let bytes unwrap_ok snap::encode &saved
+//:     fs::free unwrap_ok fs::write saved "x" "new"
+//:     let restored unwrap_ok snap::decode &bytes bound
+//:     buf::free bytes
+//:     assert_eq "old" unwrap_ok %Result str VfsError fs::read &restored "x"
+//:     fs::free restored
+//:     0
+//: ```
+pub fn encode %fn &MemoryFs Result ByteBuf SnapshotError \source:
+    match capacity source:
+        Result::Err e: Result::Err e
+        Result::Ok size:
+            match builder::byte_builder_with_capacity size:
+                Result::Err e: Result::Err SnapshotError::Storage e
+                Result::Ok out:
+                    let mut state header source out
+                    let count fs::len source
+                    let mut index 0
+                    while lt index count:
+                        do:
+                            match state:
+                                Result::Err e:
+                                    set state Result::Err e
+                                    set index count
+                                Result::Ok next:
+                                    set state append source index next
+                                    set index add index 1
+                    match state:
+                        Result::Err e: Result::Err e
+                        Result::Ok complete: seal complete size

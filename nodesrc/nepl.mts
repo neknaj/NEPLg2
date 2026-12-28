@@ -18,7 +18,12 @@ jit             Use this directory's watcher, or check once if no watcher is run
 --interval      Wait between iterations (default 16 ms).
 --gui           Show the changing values in a local browser window.
 --interactive   Read run or quit from stdin. An empty line runs one frame.
---verbose       Report checks, reuse and loaded functions on stderr.`;
+--verbose       Report checks, reuse and loaded functions on stderr.
+
+For a single Rust-compiled input, check --watch can retain the last two verified
+Resource IR proof records on clean shutdown. Set NEPL_PROOF_CACHE_DIR to an
+absolute path to a private local directory. Each record is limited to 8 MiB.
+Set NEPL_DISABLE_PROOF_CACHE to disable persistence.`;
 
 function number(name: string, text: string, min: number, max: number) {
     const value = Number(text);

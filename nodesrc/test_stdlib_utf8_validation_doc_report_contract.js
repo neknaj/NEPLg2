@@ -74,7 +74,7 @@ for (const snippet of [
     "`0x80..0xBF` だけを `true`",
     "`0xC0..0xC1`",
     "`0xF5..0xFF`",
-    "`load_u8` が `Option::None`",
+    "`load` が `Option::None`",
     "`data` が指す領域の所有権は caller に残り",
     "`0xE0` のとき 2 byte 目は `0xA0..0xBF`",
     "`0xED` のとき 2 byte 目は `0x80..0x9F`",

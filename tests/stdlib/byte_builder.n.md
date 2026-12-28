@@ -1,5 +1,64 @@
 # ByteBuilder
 
+## 引数の型で追記する内容を選択する
+
+`push` に渡す `i32` は下位 8 ビット、`char` は UTF-8 の 1〜4 バイトを表す。
+`str` は全バイトを複製し、`ByteBuf` は複製後に入力を解放する。パイプでも同じ規則を用いる。
+
+neplg2:test
+ret: 10
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuilder" as *
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+#import "core/test" as { assert }
+
+fn main %fn void i32 \void:
+    let prefix unwrap_ok push byte_builder_empty 321
+    let encoded prefix |> push %char 'あ' |> unwrap_ok
+    let text unwrap_ok push encoded "B"
+    let suffix unwrap_ok finish unwrap_ok push byte_builder_empty "C"
+    let joined unwrap_ok push text suffix
+    let digits unwrap_ok push_decimal joined 42
+    let part unwrap_ok push_slice digits "xD" 1 2
+    let ready unwrap_ok push_ascii part '!'
+    let data unwrap_ok finish ready
+    assert eq &data "AあBC42D!"
+    let size len &data
+    free data
+    size
+```
+
+## ASCII と範囲指定の失敗後も同じビルダーを使用できる
+
+neplg2:test
+ret: 3
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuilder" as *
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+#import "core/test" as { assert }
+
+fn main %fn void i32 \void:
+    let start unwrap_ok push byte_builder_empty %i32 'A'
+    let first unwrap_err push_ascii start 'あ'
+    let restored byte_builder_error_builder first
+    let second unwrap_err push_slice restored "BC" 1 3
+    let retry byte_builder_error_builder second
+    let done unwrap_ok push retry "BC"
+    let data unwrap_ok finish done
+    assert eq &data "ABC"
+    let size len &data
+    free data
+    size
+```
+
 ## byte_builder_push_u8_builds_wasm_header
 
 このケースは、`ByteBuilder` が byte を順に追加し、`finish` で exact-size の `ByteBuf` を返すことを確認します。
@@ -23,7 +82,7 @@ stdout: "test_report name=\"byte_builder_push_u8_builds_wasm_header\" count=9 fa
 #import "core/result" as *
 
 fn byte_at_or_neg1 %fn &ByteBuf fn i32 i32 \bytes\idx:
-    match io_bytebuf_byte_at bytes idx:
+    match byte_at bytes idx:
         Option::Some actual:
             actual
         Option::None:
@@ -43,52 +102,52 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             unit
         Result::Ok b0:
-            match byte_builder_push_u8 b0 0:
+            match push b0 0:
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                     unit
                 Result::Ok b1:
-                    match byte_builder_push_u8 b1 'a':
+                    match push b1 %i32 'a':
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
                             unit
                         Result::Ok b2:
-                            match byte_builder_push_u8 b2 's':
+                            match push b2 %i32 's':
                                 Result::Err e:
-                                    byte_builder_error_free e
+                                    free e
                                     unit
                                 Result::Ok b3:
-                                    match byte_builder_push_u8 b3 'm':
+                                    match push b3 %i32 'm':
                                         Result::Err e:
-                                            byte_builder_error_free e
+                                            free e
                                             unit
                                         Result::Ok b4:
-                                            match byte_builder_push_u8 b4 1:
+                                            match push b4 1:
                                                 Result::Err e:
-                                                    byte_builder_error_free e
+                                                    free e
                                                     unit
                                                 Result::Ok b5:
-                                                    match byte_builder_push_u8 b5 0:
+                                                    match push b5 0:
                                                         Result::Err e:
-                                                            byte_builder_error_free e
+                                                            free e
                                                             unit
                                                         Result::Ok b6:
-                                                            match byte_builder_push_u8 b6 0:
+                                                            match push b6 0:
                                                                 Result::Err e:
-                                                                    byte_builder_error_free e
+                                                                    free e
                                                                     unit
                                                                 Result::Ok b7:
-                                                                    match byte_builder_push_u8 b7 0:
+                                                                    match push b7 0:
                                                                         Result::Err e:
-                                                                            byte_builder_error_free e
+                                                                            free e
                                                                             unit
                                                                         Result::Ok b8:
-                                                                            match byte_builder_finish b8:
+                                                                            match finish b8:
                                                                                 Result::Err e:
-                                                                                    byte_builder_error_free e
+                                                                                    free e
                                                                                     unit
                                                                                 Result::Ok bytes:
-                                                                                    set built_len io_bytebuf_len_ref &bytes;
+                                                                                    set built_len len &bytes;
                                                                                     set byte0 byte_at_or_neg1 &bytes 0;
                                                                                     set byte1 byte_at_or_neg1 &bytes 1;
                                                                                     set byte2 byte_at_or_neg1 &bytes 2;
@@ -97,7 +156,7 @@ fn main %impure fn void i32 \void:
                                                                                     set byte5 byte_at_or_neg1 &bytes 5;
                                                                                     set byte6 byte_at_or_neg1 &bytes 6;
                                                                                     set byte7 byte_at_or_neg1 &bytes 7;
-                                                                                    io_bytebuf_free bytes;
+                                                                                    free bytes;
     let report:
         test_report_new "byte_builder_push_u8_builds_wasm_header"
         |> test_report_push assert_eq "header length" 8 built_len
@@ -137,21 +196,21 @@ fn main %impure fn void i32 \void:
     let value %u32 cast 624485
     match leb::append byte_builder_empty value:
         Result::Err error:
-            byte_builder_error_free error
+            free error
             1
         Result::Ok buffer:
-            match byte_builder_finish buffer:
+            match finish buffer:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     1
                 Result::Ok bytes:
                     let report:
                         test_report_new "leb128_unsigned_example"
-                        |> test_report_push assert_eq "leb length" 3 io_bytebuf_len &bytes
-                        |> test_report_push assert_eq "leb byte 0" 229 unwrap_or (io_bytebuf_byte_at &bytes 0) -1
-                        |> test_report_push assert_eq "leb byte 1" 142 unwrap_or (io_bytebuf_byte_at &bytes 1) -1
-                        |> test_report_push assert_eq "leb byte 2" 38 unwrap_or (io_bytebuf_byte_at &bytes 2) -1
-                    io_bytebuf_free bytes
+                        |> test_report_push assert_eq "leb length" 3 len &bytes
+                        |> test_report_push assert_eq "leb byte 0" 229 unwrap_or byte_at &bytes 0 -1
+                        |> test_report_push assert_eq "leb byte 1" 142 unwrap_or byte_at &bytes 1 -1
+                        |> test_report_push assert_eq "leb byte 2" 38 unwrap_or byte_at &bytes 2 -1
+                    free bytes
                     let shown test_report_print_stdout report
                     test_report_exit_code shown
 ```
@@ -175,7 +234,7 @@ stdout: "test_report name=\"byte_builder_growth_preserves_existing_bytes\" count
 #import "core/result" as *
 
 fn byte_at_or_neg1 %fn &ByteBuf fn i32 i32 \bytes\idx:
-    match io_bytebuf_byte_at bytes idx:
+    match byte_at bytes idx:
         Option::Some actual:
             actual
         Option::None:
@@ -192,23 +251,23 @@ fn main %impure fn void i32 \void:
         Result::Ok b0:
             match from_str "ABCDEFGHIJ":
                 Result::Err _e:
-                    byte_builder_free b0
+                    free b0
                 Result::Ok src:
-                    match byte_builder_push_bytebuf b0 src:
+                    match push b0 src:
                         Result::Err e:
-                            byte_builder_bytebuf_error_free e
+                            free e
                             unit
                         Result::Ok b1:
-                            match byte_builder_finish b1:
+                            match finish b1:
                                 Result::Err e:
-                                    byte_builder_error_free e
+                                    free e
                                     unit
                                 Result::Ok bytes:
-                                    set built_len io_bytebuf_len_ref &bytes;
+                                    set built_len len &bytes;
                                     set byte0 byte_at_or_neg1 &bytes 0;
                                     set byte4 byte_at_or_neg1 &bytes 4;
                                     set byte9 byte_at_or_neg1 &bytes 9;
-                                    io_bytebuf_free bytes;
+                                    free bytes;
     let report:
         test_report_new "byte_builder_growth_preserves_existing_bytes"
         |> test_report_push assert_eq "growth length" 10 built_len

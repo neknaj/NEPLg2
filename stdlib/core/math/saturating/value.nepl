@@ -1,0 +1,107 @@
+//: # 値の型で選ぶ飽和演算
+//: `Saturating i32` と `Saturating i64` の加減乗算は、演算のたびに結果を整数の表現範囲に制限する。
+//: 両方の引数と戻り値は同じ型である。通常の整数と同じ `add`、`sub`、`mul` を使える。
+//: `Saturating x` で値を包み、`x.value` で中の整数を取り出す。同じ整数幅での往復には `cast` も使える。
+//: いずれの操作も計算時間と追加領域は一定である。
+
+#indent 4
+
+#import "core/math/saturating" as saturating
+#import "core/traits/copy/primitive" as *
+
+//: `Saturating .T` は値を一つ保持する。整数リテラルを直接包むと `Saturating i32` になる。
+//: 飽和演算を終えた後に通常の整数を取り出しても、各段階で適用した制限は維持される。
+//:
+//: neplg2:test
+//: ret: 2147483646
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math" as *
+//:| #import "core/math/saturating/value" as *
+//: fn main %fn void i32 \void:
+//:     let top Saturating 2147483647
+//:     let one Saturating 1
+//:     let result sub add top one one
+//:     result.value
+//: ```
+pub struct Saturating<.T>:
+    value %.T
+
+//: 中の値が `Copy` のとき、共有参照から同じ型の値を複製できる。
+impl<.T: Copy> Clone for Saturating<.T>:
+    fn clone %fn &Saturating .T Saturating .T \x:
+        *x
+
+//: 中の値が `Copy` のときに限り、値を渡した後も同じ変数を使える。
+impl<.T: Copy> Copy for Saturating<.T>:
+    fn copy_mark %fn Saturating .T Saturating .T \x:
+        x
+
+//: `i32` の値をそのまま保持し、以後の加減乗算を飽和演算にする。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/cast" as *
+//:| #import "core/math/saturating/value" as *
+//: fn main %fn void i32 \void:
+//:     let x %Saturating i32 cast 42
+//:     cast x
+//: ```
+pub fn cast %fn i32 Saturating i32 \x:
+    Saturating x
+
+//: 保持している `i32` を取り出す。取り出した整数には通常の演算を使える。
+pub fn cast %fn Saturating i32 i32 \x:
+    x.value
+
+//: `i64` の値をそのまま保持し、以後の加減乗算を飽和演算にする。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//:| #import "core/math/saturating/value" as *
+//: fn main %fn void i32 \void:
+//:     let number %i64 cast 42
+//:     let x %Saturating i64 cast number
+//:     let original %i64 cast x
+//:     cast original
+//: ```
+pub fn cast %fn i64 Saturating i64 \x:
+    Saturating x
+
+//: 保持している `i64` を全ビットのまま取り出す。
+pub fn cast %fn Saturating i64 i64 \x:
+    x.value
+
+//: `i32` の飽和加算で和を求め、次の演算も同じ方針で行えるように包む。
+pub fn add %fn Saturating i32 fn Saturating i32 Saturating i32 \a\b:
+    Saturating saturating::add a.value b.value
+
+//: `i64` の飽和加算で和を求め、結果を `Saturating i64` に包む。
+pub fn add %fn Saturating i64 fn Saturating i64 Saturating i64 \a\b:
+    Saturating saturating::add a.value b.value
+
+//: `i32` の飽和減算で `a` から `b` を引き、結果を `Saturating i32` に包む。
+pub fn sub %fn Saturating i32 fn Saturating i32 Saturating i32 \a\b:
+    Saturating saturating::sub a.value b.value
+
+//: `i64` の飽和減算で `a` から `b` を引き、結果を `Saturating i64` に包む。
+pub fn sub %fn Saturating i64 fn Saturating i64 Saturating i64 \a\b:
+    Saturating saturating::sub a.value b.value
+
+//: `i32` の飽和乗算で積を求め、結果を `Saturating i32` に包む。
+pub fn mul %fn Saturating i32 fn Saturating i32 Saturating i32 \a\b:
+    Saturating saturating::mul a.value b.value
+
+//: `i64` の飽和乗算で積を求め、結果を `Saturating i64` に包む。
+pub fn mul %fn Saturating i64 fn Saturating i64 Saturating i64 \a\b:
+    Saturating saturating::mul a.value b.value

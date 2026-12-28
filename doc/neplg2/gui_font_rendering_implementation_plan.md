@@ -8588,6 +8588,7 @@ plan review:
 - MoveTo / LineTo writer は stable tag scalar 1 / 2、x2、y2 の順に 3 scalar を push し、成功時に progress を 1 command / 3 scalar だけ進める。
 - QuadraticTo writer は stable tag scalar 3、control_x2、control_y2、end_x2、end_y2 の順に 5 scalar を push し、成功時に progress を 1 command / 5 scalar だけ進める。
 - SkipNoSegment writer は scalar を push せず、success step として `written_count`、`skip_no_segment_count`、`last_path_command_index` だけ進める。
+- 検査と格納を `sink_writer_owner_push_value_continue` に集約し、`sink_writer_owner_push_value` は成功後の所有者を検査済みの種別に応じて返す。4 種の成功時の処理と失敗後の再試行を検査する。
 - `writer_owner_free` を追加し、inner F5az owner free に委譲する。
 
 完了条件:
@@ -8686,13 +8687,13 @@ plan review:
 - public `sink_plan_from_prepare_drain_terminal` は `PrepareDrainTerminal::StepBudgetExhausted` を `PrepareNotCompleted` で拒否し、`Completed` branch だけで summary accessors から count を読む。
 - count guard は `total_count`、`move_to_count`、`line_to_count`、`quadratic_to_count`、`skip_no_segment_count`、`emitted_count` の非負性、`total_count > 0`、`last_path_command_index >= 0` を検査する。
 - private checked add helper は `2147483647 - left` を計算し、`right` が残余を超える場合に `CountOverflow` を返す。overflow guard を通した後だけ `add left right` を使う。
-- `move + line`、`move + line + quadratic`、`move + line + quadratic + skip`、`line + quadratic` を checked add で求める。
-- `prepared_count == total_count`、`emitted_count == total_count`、`draw_count == raster_edge_capacity` を検査してから plan を返す。
+- 直線数と二次曲線数を加算して描画数を求める。移動数を加算してパスの容量を、線分を生成しない命令数を加算して準備済み件数を得る。3 回の加算に共通の上限検査を用いる。
+- `prepared_count == total_count` と `emitted_count == total_count` を確認し、描画数を `draw_count` と `raster_edge_capacity` に格納する。外部で構築した計画の整合性は F5az が確保前に検査する。
 
 完了条件:
 
 - source policy が docs、types、SinkPlan / ErrorKind / Error value-only Clone/Copy、public input が `PrepareDrainTerminal` であること、`StepBudgetExhausted` が `PrepareNotCompleted` になること、各 count の非負検査、checked add helper の `2147483647 - left` guard、prepared / emitted / draw count invariant、forbidden F5ax drain / F5ax step / F5aw step / F5av lookup / byte-backed / old traversal / Vec / path object / raster / render / platform / fallback、括弧なし prefix style、focused doctest coverage label を検査する。
-- `tests/stdlib/gui_font_sfnt_glyf_outline_point_stream_item_collection_path_command_stream_sink_plan.n.md` に types、completed terminal authority、budget exhausted rejection、non-negative count guard、checked add guard、capacity derivation、count invariants、no fallback/no byte-backed/no traversal/no Vec/no raster の coverage label を追加する。
+- `tests/stdlib/gui_font_sfnt_glyf_outline_point_stream_item_collection_path_command_stream_sink_plan.n.md` で完了と中断、負数、命令数の不一致、加算と乗算の上限、種類ごとの格納量、中断時の集計値、外部から受け取った不整合な計画を検査する。
 - implementation review で docs / source policy / doctest / note / todo が揃っていること、partial terminal が成功 path へ進まないこと、F5ax/F5aw/F5av や実描画 API へ進んでいないことを確認する。
 - `note.n.md` に plan review、実装、検証、subagent 実装レビュー、残件を記録する。
 - `todo.md` は次の real command sink writer / raster mask writer boundary へ進める。
@@ -8734,7 +8735,8 @@ plan review:
 - `GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareStepError` は current summary、cursor、lower F5aw step error を `Option` で保持する。
 - public prepare step は F5aw `path_command_stream_step` を exactly once 呼ぶ。lower completed は summary を変えず `Completed`、lower emitted は summary increment helper を 1 回呼び `Prepared` を返す。
 - `GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal` を `Completed summary cursor emitted_count` / `StepBudgetExhausted summary cursor emitted_count` の enum として追加する。
-- public prepare drain は `remaining_steps <= 0` では prepare step も F5aw step も呼ばず `StepBudgetExhausted summary cursor 0` を返す。positive budget では F5ax prepare step helper だけを呼ぶ。
+- `prepare_drain_budget` に集計とカーソルを指定すると、発行件数を 0 から数える。前回の終了状態を渡す形式は、中断までに実際に発行した件数を引き継ぐ。両形式で同じ反復処理を用い、残りの処理件数が 0 以下なら命令を参照しない。
+- 一括処理と中断を含む分割処理の出力を F5ay の容量計算まで比較する。不正な発行件数、集計との不一致、終端の再確認を検査する。
 
 完了条件:
 

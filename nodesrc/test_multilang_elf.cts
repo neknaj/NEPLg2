@@ -46,26 +46,26 @@ const harness = String.raw`#entry main
 #extern "test" "capture" fn capture %impure fn i32 unit
 
 fn send %impure fn ByteBuf unit \code:
-    let n io_bytebuf_len &code
+    let n len &code
     begin n
     let mut i 0
     while lt i n:
         do:
-            capture unwrap io_bytebuf_byte_at &code i
+            capture unwrap byte_at &code i
             set i add i 1
-    io_bytebuf_free code
+    free code
 
 fn machine %fn &IrFunction fn i32 ByteBuf \function\target:
     match target:
 ${targets.map((t, i) => `        ${i}: unwrap_ok ${t[4]}`).join("\n")}
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn generate %fn &IrFunction fn i32 fn str Result ByteBuf ObjectError \function\target\name:
     match target:
 ${targets.map((t, i) => `        ${i}: object::emit function ${t[3]} name`).join("\n")}
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \target\example\argument\key:
     let source match example:
@@ -83,18 +83,18 @@ fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \target\exa
         Result::Err fail:
             match fail:
                 ObjectError::EmptyName: -1
-                ObjectError::InvalidName index: sub 0 (add 10 index)
+                ObjectError::InvalidName index: sub 0 add 10 index
                 ObjectError::Riscv error:
                     match error:
                         RiscvError::RequiresM op:
-                            add (mul 10000 op.span.file_id) add (mul 1000 op.index) add (mul 10 op.span.start) op.span.end
+                            add mul 10000 op.span.file_id add mul 1000 op.index add mul 10 op.span.start op.span.end
                         _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                 _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         Result::Ok bytes:
             send bytes
-            send (machine &function target)
+            send machine &function target
             unwrap_ok interpreter::evaluate &function argument
     ir::free function
     value
@@ -270,8 +270,8 @@ fn attempt %fn &IrFunction fn i32 i32 \function\mode:
         else: object::emit function RiscvTarget::RV64IM "nepl_transform"
     match result:
         Result::Ok bytes:
-            let size io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let size len &bytes
+            free bytes
             size
         Result::Err error:
             match error:
@@ -287,7 +287,7 @@ fn main %impure fn i32 i32 \mode:
     let first attempt &function mode
     let second attempt &function mode
     ir::free function
-    if eq second (if eq mode 0 494 716) first -5
+    if eq second if eq mode 0 494 716 first -5
 `;
 
 test("Arm と RISC-V の属性の書き込み失敗と長さの不一致を検出し、領域を解放して再試行する", () => {

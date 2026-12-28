@@ -36,8 +36,21 @@ use crate::span::Span;
 use crate::target_precheck::{self, ActiveRawBody};
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
+/// 引数や演算対象が制御を返さなければ、外側の式もそこで終了する。
+/// unit の式は通常どおり評価を継続できる。
+macro_rules! continuing_value {
+    ($expr:expr) => {
+        match $expr? {
+            Lowered::Value(value) => Some(value),
+            Lowered::Unit => None,
+            Lowered::Diverged => return Ok(Lowered::Diverged),
+        }
+    };
+}
+
 mod aggregate;
 mod entry;
+mod runtime_frame;
 mod scalar_intrinsic;
 mod type_map;
 
@@ -367,11 +380,41 @@ pub fn emit_ll_with_options(
         let span = entries.last().map_or(module.root.span, |entry| entry.span);
         final_out = entry::test_harness_ir(span, &final_out)?;
     }
+    if target == CompileTarget::LlvmWindows {
+        final_out = windows_x64_module(&final_out, module.root.span)?;
+    }
     if minify {
         Ok(minify_ll_text(&final_out))
     } else {
         Ok(final_out)
     }
+}
+
+/// 有効な生の LLVM IR に同じ指定があっても、モジュールの先頭に一度だけ出力する。
+/// 異なる対象の指定は、OS ごとの条件分岐と実行時の呼び出し規約を不一致にする。
+fn windows_x64_module(ir: &str, span: Span) -> Result<String, LlvmCodegenError> {
+    const TRIPLE: &str = "x86_64-pc-windows-msvc";
+    let mut out = format!("target triple = \"{TRIPLE}\"\n");
+    out.reserve(ir.len());
+    for line in ir.split_inclusive('\n') {
+        if let Some((key, value)) = line.split_once('=') {
+            if key.split_ascii_whitespace().eq(["target", "triple"]) {
+                let value = value.split_once(';').map_or(value, |(text, _)| text).trim();
+                if value.strip_prefix('"').and_then(|s| s.strip_suffix('"')) != Some(TRIPLE) {
+                    return Err(llvm_codegen_error(
+                        format!("--target llvm-windows requires target triple \"{TRIPLE}\", found {value}"),
+                        span,
+                        DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Llvm(
+                            crate::diagnostic_codes::LlvmDiagnosticCode::RawBodyMismatch,
+                        )),
+                    ));
+                }
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    Ok(out)
 }
 
 fn map_core_error_to_llvm_codegen_error(err: crate::error::CoreError) -> LlvmCodegenError {
@@ -888,12 +931,31 @@ impl LlTy {
 struct FnSig {
     params: Vec<LlTy>,
     ret: LlTy,
+    diverges: bool,
+}
+
+impl FnSig {
+    fn new(types: &TypeCtx, params: impl Iterator<Item = TypeId>, result: TypeId) -> Self {
+        Self {
+            params: llvm_parameter_types(types, params),
+            ret: llty_for_type(types, result),
+            diverges: matches!(types.get(types.resolve_id(result)), TypeKind::Never),
+        }
+    }
+}
+
+/// 値の表現が不要な unit と、経路自体が終端した never を区別する。
+enum Lowered {
+    Value(LlValue),
+    Unit,
+    Diverged,
 }
 
 #[derive(Debug, Clone)]
 struct LocalBinding {
     ptr: String,
     ty: LlTy,
+    stable_bytes: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -905,6 +967,7 @@ struct LlValue {
 /// 関数値の番号と線形メモリの使用状況をモジュール単位で共有する。
 struct ModuleLowering {
     function_ids: BTreeMap<String, i32>,
+    frames: runtime_frame::Plan,
     memory_global: &'static str,
     alloc_symbol: String,
     uses_memory: bool,
@@ -925,6 +988,7 @@ impl ModuleLowering {
         };
         Self {
             function_ids,
+            frames: runtime_frame::Plan::default(),
             memory_global,
             alloc_symbol: ll_symbol(allocator.unwrap_or("__nepl_fallback_alloc")),
             uses_memory: false,
@@ -944,6 +1008,8 @@ struct LowerCtx<'a> {
     reachable: &'a BTreeSet<String>,
     strings: &'a [String],
     out: String,
+    entry_slots: String,
+    frame_size: Option<i64>,
     tmp_seq: usize,
     label_seq: usize,
     scopes: Vec<BTreeMap<String, LocalBinding>>,
@@ -957,6 +1023,7 @@ impl<'a> LowerCtx<'a> {
         strings: &'a [String],
         module: &'a mut ModuleLowering,
     ) -> Self {
+        let frame_size = module.frames.enabled(function_name).then_some(0);
         Self {
             function_name,
             sigs,
@@ -964,6 +1031,8 @@ impl<'a> LowerCtx<'a> {
             strings,
             module,
             out: String::new(),
+            entry_slots: String::new(),
+            frame_size,
             tmp_seq: 0,
             label_seq: 0,
             scopes: Vec::new(),
@@ -975,6 +1044,19 @@ impl<'a> LowerCtx<'a> {
         self.out.push('\n');
     }
 
+    /// 局所変数と分岐の合流値の格納先を関数の入口で一度だけ確保する。
+    /// ポインタは生成器の load と store だけが使い、NEPL の値には含めない。
+    fn stack_slot(&mut self, ty: LlTy) -> String {
+        debug_assert_ne!(ty, LlTy::Void);
+        let ptr = self.next_tmp();
+        self.entry_slots.push_str(&format!("  {} = alloca {}\n", ptr, ty.ir()));
+        ptr
+    }
+
+    fn result_slot(&mut self, ty: LlTy) -> Option<String> {
+        (ty != LlTy::Void).then(|| self.stack_slot(ty))
+    }
+
     /// LLVM の unreachable は実行不能であることを表明する。
     /// NEPL のトラップには実行を停止する命令も必要である。
     fn emit_trap(&mut self) {
@@ -983,10 +1065,15 @@ impl<'a> LowerCtx<'a> {
     }
 
     fn emit_alloc_call(&mut self, size: i64) -> String {
+        let ptr = self.next_tmp();
+        self.emit_alloc_into(&ptr, size);
+        ptr
+    }
+
+    fn emit_alloc_into(&mut self, ptr: &str, size: i64) {
         self.module.uses_allocator = true;
         // 大きさが 0 の集成型にも、確保失敗と区別できるアドレスを与える。
         let size = if size == 0 { 1 } else { size };
-        let ptr = self.next_tmp();
         self.push_line(&format!(
             "  {} = call i32 {}(i32 {})",
             ptr, self.module.alloc_symbol, size
@@ -1007,7 +1094,6 @@ impl<'a> LowerCtx<'a> {
         self.push_line(&format!("{}:", failed));
         self.emit_trap();
         self.push_line(&format!("{}:", ok));
-        ptr
     }
 
     fn next_tmp(&mut self) -> String {
@@ -1032,7 +1118,7 @@ impl<'a> LowerCtx<'a> {
 
     fn bind_local(&mut self, name: &str, ptr: String, ty: LlTy) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_string(), LocalBinding { ptr, ty });
+            scope.insert(name.to_string(), LocalBinding { ptr, ty, stable_bytes: None });
         }
     }
 
@@ -1160,10 +1246,7 @@ fn emit_required_externs(
         if !needs_local && !required(link) {
             continue;
         }
-        let sig = FnSig {
-            params: llvm_parameter_types(types, external.params.iter().copied()),
-            ret: llty_for_type(types, external.result),
-        };
+        let sig = FnSig::new(types, external.params.iter().copied(), external.result);
         if declared.insert(external.name.clone()) {
             let params = sig
                 .params
@@ -1217,6 +1300,9 @@ fn try_lower_entry_from_hir(
         crate::llvm_ir::collect_global_names(line, &mut raw_symbols);
     }
     let mut lowering = ModuleLowering::new(&sigs, alloc_helper_symbol, out);
+    lowering.frames = runtime_frame::Plan::prepare(
+        prepared, &function_map, alloc_helper_symbol, &raw_symbols,
+    ).unwrap_or_default();
 
     if !prepared.reachable_set.is_empty() {
         out.push('\n');
@@ -1319,9 +1405,12 @@ fn try_lower_entry_from_hir(
     }
 
     if resolved_entry == "main" && emitted_functions.iter().any(|n| n == "__nepl_entry_main") {
-        out.push_str(
-            "define i32 @main() {\nentry:\n  call void @__nepl_entry_main()\n  ret i32 0\n}\n\n",
-        );
+        out.push_str("define i32 @main() {\nentry:\n  call void @__nepl_entry_main()\n");
+        if sigs.get("main").is_some_and(|sig| sig.diverges) {
+            out.push_str("  unreachable\n}\n\n");
+        } else {
+            out.push_str("  ret i32 0\n}\n\n");
+        }
         emitted_functions.push(String::from("main"));
     }
 
@@ -1376,7 +1465,11 @@ fn emit_alias_to_symbol(
     ));
     if sig.ret == LlTy::Void {
         out.push_str(&format!("  call void {}({})\n", ll_symbol(base), call_args));
-        out.push_str("  ret void\n");
+        if sig.diverges {
+            out.push_str("  call void @llvm.trap()\n  unreachable\n");
+        } else {
+            out.push_str("  ret void\n");
+        }
     } else {
         out.push_str(&format!(
             "  %0 = call {} {}({})\n",
@@ -1460,14 +1553,12 @@ fn collect_hir_signatures(types: &TypeCtx, module: &HirModule) -> BTreeMap<Strin
         if crate::wasm_shared::should_skip_wasm_codegen_for_generic(types, f) {
             continue;
         }
-        let params = llvm_parameter_types(types, f.params.iter().map(|p| p.ty));
-        let ret = llty_for_type(types, f.result);
-        out.insert(f.name.clone(), FnSig { params, ret });
+        let sig = FnSig::new(types, f.params.iter().map(|p| p.ty), f.result);
+        out.insert(f.name.clone(), sig);
     }
     for ex in &module.externs {
-        let params = llvm_parameter_types(types, ex.params.iter().copied());
-        let ret = llty_for_type(types, ex.result);
-        out.insert(ex.local_name.clone(), FnSig { params, ret });
+        let sig = FnSig::new(types, ex.params.iter().copied(), ex.result);
+        out.insert(ex.local_name.clone(), sig);
     }
     out
 }
@@ -1502,6 +1593,9 @@ fn lower_hir_function(
             params.push(format!("{} %p{}", pty.ir(), idx));
         }
     }
+    if ctx.module.frames.output(&func.name).is_some() {
+        params.push(String::from("i32 %nepl.result"));
+    }
     ctx.push_line(&format!(
         "define {} {}({}) {{",
         ret_ty.ir(),
@@ -1509,6 +1603,7 @@ fn lower_hir_function(
         params.join(", ")
     ));
     ctx.push_line("entry:");
+    let entry_end = ctx.out.len();
 
     ctx.begin_scope();
     for (idx, p) in func.params.iter().enumerate() {
@@ -1517,49 +1612,44 @@ fn lower_hir_function(
             ctx.bind_zero_sized_local(p.name.as_str());
             continue;
         }
-        let ptr = ctx.next_tmp();
-        ctx.push_line(&format!("  {} = alloca {}", ptr, pty.ir()));
-        ctx.push_line(&format!(
-            "  store {} %p{}, {}* {}",
-            pty.ir(),
-            idx,
-            pty.ir(),
-            ptr
-        ));
-        ctx.bind_local(p.name.as_str(), ptr, pty);
+        let binding = ctx.declare_value(types, &p.name, p.ty, pty, p.mutable);
+        ctx.initialize_value(&binding, &format!("%p{idx}"));
     }
 
-    let ret_val = lower_hir_block(types, &mut ctx, block)?;
-    match ret_ty {
-        LlTy::Void => {
+    let output = ctx.module.frames.output(&func.name).map(|bytes| AggregateOutput {
+        address: "%nepl.result",
+        bytes,
+    });
+    let ret_val = lower_hir_block(types, &mut ctx, block, output)?;
+    match ret_val {
+        Lowered::Diverged => {}
+        Lowered::Unit if ret_ty == LlTy::Void => {
+            ctx.release_frame();
             ctx.push_line("  ret void");
         }
-        _ => {
-            if let Some(v) = ret_val {
-                if v.ty == ret_ty {
-                    ctx.push_line(&format!("  ret {} {}", ret_ty.ir(), v.repr));
-                } else {
-                    llvm_codegen_bail!(
-                        "internal compiler error: return type mismatch in '{}' ({:?} -> {:?})",
-                        func.name,
-                        v.ty,
-                        ret_ty
-                    );
-                }
-            } else {
-                let zero = match ret_ty {
-                    LlTy::I32 => "0",
-                    LlTy::I64 => "0",
-                    LlTy::F32 => "0.0",
-                    LlTy::F64 => "0.0",
-                    LlTy::Void => "",
-                };
-                ctx.push_line(&format!("  ret {} {}", ret_ty.ir(), zero));
-            }
+        Lowered::Value(v) if v.ty == ret_ty => {
+            let value = ctx.return_value(v.repr);
+            ctx.release_frame();
+            ctx.push_line(&format!("  ret {} {}", ret_ty.ir(), value));
+        }
+        Lowered::Value(v) => {
+            llvm_codegen_bail!(
+                "internal compiler error: return type mismatch in '{}' ({:?} -> {:?})",
+                func.name,
+                v.ty,
+                ret_ty
+            );
+        }
+        Lowered::Unit => {
+            llvm_codegen_bail!(
+                "internal compiler error: missing return value in '{}'",
+                func.name
+            );
         }
     }
     ctx.end_scope();
     ctx.push_line("}");
+    ctx.finish_entry(entry_end);
     Ok(ctx.out)
 }
 
@@ -1567,12 +1657,18 @@ fn lower_hir_block(
     types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
     block: &HirBlock,
-) -> Result<Option<LlValue>, LlvmCodegenError> {
+    output: Option<AggregateOutput<'_>>,
+) -> Result<Lowered, LlvmCodegenError> {
     ctx.begin_scope();
     predeclare_block_locals(types, ctx, block);
-    let mut last = None;
-    for line in &block.lines {
-        let v = lower_hir_expr(types, ctx, &line.expr)?;
+    let mut last = Lowered::Unit;
+    for (index, line) in block.lines.iter().enumerate() {
+        let target = output.filter(|_| !line.drop_result && index + 1 == block.lines.len());
+        let v = lower_hir_expr_into(types, ctx, &line.expr, target)?;
+        if matches!(v, Lowered::Diverged) {
+            last = v;
+            break;
+        }
         if !line.drop_result {
             last = v;
         }
@@ -1583,7 +1679,7 @@ fn lower_hir_block(
 
 fn predeclare_block_locals(types: &TypeCtx, ctx: &mut LowerCtx<'_>, block: &HirBlock) {
     for line in &block.lines {
-        if let HirExprKind::Let { name, value, .. } = &line.expr.kind {
+        if let HirExprKind::Let { name, value, mutable } = &line.expr.kind {
             if ctx.lookup_local_current(name.as_str()).is_some() {
                 continue;
             }
@@ -1592,9 +1688,7 @@ fn predeclare_block_locals(types: &TypeCtx, ctx: &mut LowerCtx<'_>, block: &HirB
                 ctx.bind_zero_sized_local(name.as_str());
                 continue;
             }
-            let ptr = ctx.next_tmp();
-            ctx.push_line(&format!("  {} = alloca {}", ptr, llty.ir()));
-            ctx.bind_local(name.as_str(), ptr, llty);
+            ctx.declare_value(types, name, value.ty, llty, *mutable);
         }
     }
 }
@@ -1604,7 +1698,7 @@ fn lower_i32_arithmetic_intrinsic(
     ctx: &mut LowerCtx<'_>,
     kind: I32ArithmeticPrimitive,
     args: &[HirExpr],
-) -> Result<Option<LlValue>, LlvmCodegenError> {
+) -> Result<Lowered, LlvmCodegenError> {
     let Some(expected) = kind.codegen_argument_count() else {
         llvm_codegen_bail!(
             "internal compiler error: unsupported i32 arithmetic intrinsic in '{}'",
@@ -1618,13 +1712,13 @@ fn lower_i32_arithmetic_intrinsic(
             ctx.function_name
         );
     }
-    let Some(a) = lower_hir_expr(types, ctx, &args[0])? else {
+    let Some(a) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
         llvm_codegen_bail!(
             "internal compiler error: i32 arithmetic intrinsic lhs must produce a value in '{}'",
             ctx.function_name
         );
     };
-    let Some(b) = lower_hir_expr(types, ctx, &args[1])? else {
+    let Some(b) = continuing_value!(lower_hir_expr(types, ctx, &args[1])) else {
         llvm_codegen_bail!(
             "internal compiler error: i32 arithmetic intrinsic rhs must produce a value in '{}'",
             ctx.function_name
@@ -1649,24 +1743,61 @@ fn lower_i32_arithmetic_intrinsic(
     };
     let out = ctx.next_tmp();
     ctx.push_line(&format!("  {} = {} i32 {}, {}", out, op, a.repr, b.repr));
-    Ok(Some(LlValue {
+    Ok(Lowered::Value(LlValue {
         ty: LlTy::I32,
         repr: out,
     }))
 }
 
+/// 構築が完了するまで他の式から参照されない格納先を表す。
+/// 対象は呼び出し側が予約した返値と、新しい構造体や列挙子の各フィールドである。
+#[derive(Clone, Copy)]
+struct AggregateOutput<'a> {
+    address: &'a str,
+    bytes: i64,
+}
+
+fn construction_slot(
+    ctx: &mut LowerCtx<'_>,
+    output: Option<AggregateOutput<'_>>,
+    bytes: i64,
+) -> String {
+    match output {
+        Some(target) if target.bytes == bytes => String::from(target.address),
+        _ => ctx.aggregate_slot(bytes),
+    }
+}
+
 fn lower_field_store(
     types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
+    fresh_address: Option<&str>,
     base: &str,
     offset: i64,
     field: &HirExpr,
-) -> Result<(), LlvmCodegenError> {
-    let value = lower_hir_expr(types, ctx, field)?;
+) -> Result<Lowered, LlvmCodegenError> {
     let ty = types.resolve_id(field.ty);
+    let field_address;
+    let output = if let Some(address) = fresh_address.filter(|_| ctx.frame_size.is_some()
+        && is_aggregate_storage_type(types, ty)
+        && matches!(field.kind, HirExprKind::StructConstruct { .. }
+            | HirExprKind::TupleConstruct { .. } | HirExprKind::EnumConstruct { .. }))
+    {
+        let address = if offset == 0 {
+            address
+        } else {
+            field_address = ctx.next_tmp();
+            ctx.push_line(&format!("  {field_address} = add i32 {address}, {offset}"));
+            field_address.as_str()
+        };
+        Some(AggregateOutput { address, bytes: storage_size_bytes(types, ty) as i64 })
+    } else {
+        None
+    };
+    let value = continuing_value!(lower_hir_expr_into(types, ctx, field, output));
     let expected = llty_for_type(types, ty);
     if expected == LlTy::Void {
-        return Ok(());
+        return Ok(Lowered::Unit);
     }
     let Some(v) = value else {
         llvm_codegen_bail!(
@@ -1681,6 +1812,9 @@ fn lower_field_store(
         );
     }
     if is_aggregate_storage_type(types, ty) {
+        if output.is_some_and(|target| target.address == v.repr) {
+            return Ok(Lowered::Unit);
+        }
         let src = ctx.linear_i8_ptr_from_i32(v.repr.as_str());
         emit_copy_linear_bytes_llvm(ctx, base, offset, &src, 0, storage_size_bytes(types, ty) as i64);
     } else {
@@ -1696,7 +1830,7 @@ fn lower_field_store(
             ctx.push_line(&format!("  store {} {}, {}* {}, align 1", ir, v.repr, ir, typed));
         }
     }
-    Ok(())
+    Ok(Lowered::Unit)
 }
 
 /// unit を返す式にも副作用があり得るため、各実引数をソース順に一度だけ評価する。
@@ -1707,30 +1841,83 @@ fn lower_call_arguments(
 ) -> Result<Option<Vec<LlValue>>, LlvmCodegenError> {
     let mut values = Vec::new();
     for arg in args {
-        if let Some(value) = lower_hir_expr(types, ctx, arg)? {
-            values.push(value);
-        } else if matches!(types.get(types.resolve_id(arg.ty)), TypeKind::Never) {
-            return Ok(None);
+        match lower_hir_expr(types, ctx, arg)? {
+            Lowered::Value(value) => values.push(value),
+            Lowered::Unit => {}
+            Lowered::Diverged => return Ok(None),
         }
     }
     Ok(Some(values))
+}
+
+/// 合流点に到達する経路だけが結果を書き込み、分岐を生成する。
+fn lower_join_arm(
+    types: &TypeCtx,
+    ctx: &mut LowerCtx<'_>,
+    expr: &HirExpr,
+    ty: LlTy,
+    slot: Option<&str>,
+    end_label: &str,
+    output: Option<AggregateOutput<'_>>,
+) -> Result<bool, LlvmCodegenError> {
+    match (lower_hir_expr_into(types, ctx, expr, output)?, slot) {
+        (Lowered::Diverged, _) => return Ok(false),
+        (Lowered::Unit, None) => {}
+        (Lowered::Value(value), Some(slot)) if value.ty == ty => {
+            ctx.push_line(&format!(
+                "  store {} {}, {}* {}, align 1",
+                ty.ir(),
+                value.repr,
+                ty.ir(),
+                slot
+            ));
+        }
+        _ => {
+            llvm_codegen_bail!(
+                "internal compiler error: branch result type mismatch in '{}'",
+                ctx.function_name
+            );
+        }
+    }
+    ctx.push_line(&format!("  br label %{}", end_label));
+    Ok(true)
+}
+
+fn lower_place_operand(
+    types: &TypeCtx,
+    ctx: &mut LowerCtx<'_>,
+    expr: &HirExpr,
+) -> Result<Lowered, LlvmCodegenError> {
+    if let Some(value) = ctx.stable_address(expr) {
+        return Ok(Lowered::Value(value));
+    }
+    lower_hir_expr(types, ctx, expr)
 }
 
 fn lower_hir_expr(
     types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
     expr: &HirExpr,
-) -> Result<Option<LlValue>, LlvmCodegenError> {
+) -> Result<Lowered, LlvmCodegenError> {
+    lower_hir_expr_into(types, ctx, expr, None)
+}
+
+fn lower_hir_expr_into(
+    types: &TypeCtx,
+    ctx: &mut LowerCtx<'_>,
+    expr: &HirExpr,
+    output: Option<AggregateOutput<'_>>,
+) -> Result<Lowered, LlvmCodegenError> {
     match &expr.kind {
-        HirExprKind::LiteralI32(v) => Ok(Some(LlValue {
+        HirExprKind::LiteralI32(v) => Ok(Lowered::Value(LlValue {
             ty: LlTy::I32,
             repr: format!("{}", v),
         })),
-        HirExprKind::LiteralF32(v) => Ok(Some(LlValue {
+        HirExprKind::LiteralF32(v) => Ok(Lowered::Value(LlValue {
             ty: LlTy::F32,
             repr: llvm_f32_literal(*v),
         })),
-        HirExprKind::LiteralBool(v) => Ok(Some(LlValue {
+        HirExprKind::LiteralBool(v) => Ok(Lowered::Value(LlValue {
             ty: LlTy::I32,
             repr: if *v {
                 String::from("1")
@@ -1739,11 +1926,11 @@ fn lower_hir_expr(
             },
         })),
         HirExprKind::LiteralStr(id) => lower_hir_string_literal(types, ctx, *id as usize),
-        HirExprKind::Unit => Ok(None),
+        HirExprKind::Unit => Ok(Lowered::Unit),
         HirExprKind::Var(name) => {
             let Some(binding) = ctx.lookup_local_fuzzy(name.as_str()) else {
                 if let Some(fid) = ctx.function_id_of(name.as_str()) {
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: format!("{}", fid),
                     }));
@@ -1758,51 +1945,33 @@ fn lower_hir_expr(
             };
             let bty = binding.ty;
             if bty == LlTy::Void {
-                return Ok(None);
+                return Ok(Lowered::Unit);
             }
-            let bptr = binding.ptr.clone();
-            let tmp = ctx.next_tmp();
-            ctx.push_line(&format!(
-                "  {} = load {}, {}* {}",
-                tmp,
-                bty.ir(),
-                bty.ir(),
-                bptr
-            ));
-            Ok(Some(LlValue { ty: bty, repr: tmp }))
+            let binding = binding.clone();
+            let tmp = ctx.read_value(&binding);
+            Ok(Lowered::Value(LlValue { ty: bty, repr: tmp }))
         }
-        HirExprKind::Let { name, value, .. } => {
-            let Some(v) = lower_hir_expr(types, ctx, value)? else {
+        HirExprKind::Let { name, value, mutable } => {
+            let Some(v) = continuing_value!(lower_hir_expr(types, ctx, value)) else {
                 if llty_for_type(types, value.ty) == LlTy::Void
                     && ctx.lookup_local_fuzzy(name.as_str()).is_none()
                 {
                     ctx.bind_zero_sized_local(name.as_str());
                 }
-                return Ok(None);
+                return Ok(Lowered::Unit);
             };
-            let (ptr, pty) = if let Some(binding) = ctx.lookup_local_fuzzy(name.as_str()).cloned() {
-                (binding.ptr, binding.ty)
-            } else {
-                let ptr = ctx.next_tmp();
-                ctx.push_line(&format!("  {} = alloca {}", ptr, v.ty.ir()));
-                ctx.bind_local(name.as_str(), ptr.clone(), v.ty);
-                (ptr, v.ty)
-            };
-            if v.ty != pty {
+            let binding = ctx.lookup_local_fuzzy(name).cloned().unwrap_or_else(|| {
+                ctx.declare_value(types, name, value.ty, v.ty, *mutable)
+            });
+            if v.ty != binding.ty {
                 llvm_codegen_bail!(
                     "internal compiler error: let type mismatch in llvm codegen ({:?} -> {:?})",
                     v.ty,
-                    pty
+                    binding.ty
                 );
             }
-            ctx.push_line(&format!(
-                "  store {} {}, {}* {}",
-                v.ty.ir(),
-                v.repr,
-                pty.ir(),
-                ptr
-            ));
-            Ok(None)
+            ctx.initialize_value(&binding, &v.repr);
+            Ok(Lowered::Unit)
         }
         HirExprKind::Set { name, value } => {
             let Some(binding) = ctx.lookup_local_fuzzy(name.as_str()).cloned() else {
@@ -1814,14 +1983,14 @@ fn lower_hir_expr(
                     )),
                 ));
             };
-            let Some(v) = lower_hir_expr(types, ctx, value)? else {
+            let Some(v) = continuing_value!(lower_hir_expr(types, ctx, value)) else {
                 if binding.ty != LlTy::Void {
                     llvm_codegen_bail!(
                         "internal compiler error: set value did not produce a value in llvm codegen for '{}'",
                         name
                     );
                 }
-                return Ok(None);
+                return Ok(Lowered::Unit);
             };
             if v.ty != binding.ty {
                 llvm_codegen_bail!(
@@ -1830,18 +1999,12 @@ fn lower_hir_expr(
                     binding.ty
                 );
             }
-            ctx.push_line(&format!(
-                "  store {} {}, {}* {}",
-                v.ty.ir(),
-                v.repr,
-                binding.ty.ir(),
-                binding.ptr
-            ));
-            Ok(None)
+            ctx.assign_value(&binding, &v.repr);
+            Ok(Lowered::Unit)
         }
         HirExprKind::FnValue(name) | HirExprKind::MemoizedFunctionValue(name) => {
             if let Some(fid) = ctx.function_id_of(name.as_str()) {
-                Ok(Some(LlValue {
+                Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: format!("{}", fid),
                 }))
@@ -1879,7 +2042,7 @@ fn lower_hir_expr(
                 }
             };
             let Some(lowered_args) = lower_call_arguments(types, ctx, args)? else {
-                return Ok(None);
+                return Ok(Lowered::Diverged);
             };
             let Some(sig) = ctx.sigs.get(callee_name) else {
                 return Err(llvm_codegen_error(
@@ -1909,6 +2072,9 @@ fn lower_hir_expr(
                 }
                 args_ir.push(format!("{} {}", ty.ir(), v.repr));
             }
+            if let Some(destination) = ctx.result_argument(callee_name) {
+                args_ir.push(destination);
+            }
             match sig.ret {
                 LlTy::Void => {
                     ctx.push_line(&format!(
@@ -1917,7 +2083,12 @@ fn lower_hir_expr(
                         ll_symbol(callee_name),
                         args_ir.join(", ")
                     ));
-                    Ok(None)
+                    if sig.diverges {
+                        // 外部関数が宣言と異なり復帰した場合も後続の式を評価しない。
+                        ctx.emit_trap();
+                        return Ok(Lowered::Diverged);
+                    }
+                    Ok(Lowered::Unit)
                 }
                 ret => {
                     let tmp = ctx.next_tmp();
@@ -1928,7 +2099,7 @@ fn lower_hir_expr(
                         ll_symbol(callee_name),
                         args_ir.join(", ")
                     ));
-                    Ok(Some(LlValue { ty: ret, repr: tmp }))
+                    Ok(Lowered::Value(LlValue { ty: ret, repr: tmp }))
                 }
             }
         }
@@ -1939,7 +2110,7 @@ fn lower_hir_expr(
             args,
             ..
         } => {
-            let Some(callee_v) = lower_hir_expr(types, ctx, callee)? else {
+            let Some(callee_v) = continuing_value!(lower_hir_expr(types, ctx, callee)) else {
                 llvm_codegen_bail!(
                     "internal compiler error: call_indirect callee must produce a value in '{}'",
                     ctx.function_name
@@ -1953,10 +2124,11 @@ fn lower_hir_expr(
             }
 
             let Some(lowered_args) = lower_call_arguments(types, ctx, args)? else {
-                return Ok(None);
+                return Ok(Lowered::Diverged);
             };
             let param_ll = llvm_parameter_types(types, params.iter().copied());
             let ret_ll = llty_for_type(types, *result);
+            let diverges = matches!(types.get(types.resolve_id(*result)), TypeKind::Never);
             if lowered_args.len() != param_ll.len() {
                 llvm_codegen_bail!(
                     "internal compiler error: call_indirect argument length mismatch in '{}'",
@@ -1977,7 +2149,7 @@ fn lower_hir_expr(
                 if !ctx.reachable.contains(name) {
                     continue;
                 }
-                if sig.params == param_ll && sig.ret == ret_ll {
+                if sig.params == param_ll && sig.ret == ret_ll && sig.diverges == diverges {
                     if let Some(fid) = ctx.function_id_of(name.as_str()) {
                         candidates.push((name.clone(), fid));
                     }
@@ -1996,13 +2168,7 @@ fn lower_hir_expr(
             for _ in &candidates {
                 case_labels.push(ctx.next_label("calli_case"));
             }
-            let result_slot = if ret_ll != LlTy::Void {
-                let s = ctx.next_tmp();
-                ctx.push_line(&format!("  {} = alloca {}", s, ret_ll.ir()));
-                Some(s)
-            } else {
-                None
-            };
+            let result_slot = ctx.result_slot(ret_ll);
             ctx.push_line(&format!(
                 "  switch i32 {}, label %{} [",
                 callee_v.repr, default_label
@@ -2027,13 +2193,24 @@ fn lower_hir_expr(
                         args_ir
                     ));
                 } else {
+                    let with_destination;
+                    let args = if let Some(destination) = ctx.result_argument(name) {
+                        with_destination = if args_ir.is_empty() {
+                            destination
+                        } else {
+                            format!("{args_ir}, {destination}")
+                        };
+                        with_destination.as_str()
+                    } else {
+                        args_ir.as_str()
+                    };
                     let r = ctx.next_tmp();
                     ctx.push_line(&format!(
                         "  {} = call {} {}({})",
                         r,
                         ret_ll.ir(),
                         ll_symbol(name.as_str()),
-                        args_ir
+                        args
                     ));
                     if let Some(slot) = result_slot.as_ref() {
                         ctx.push_line(&format!(
@@ -2045,10 +2222,17 @@ fn lower_hir_expr(
                         ));
                     }
                 }
-                ctx.push_line(&format!("  br label %{}", end_label));
+                if diverges {
+                    ctx.emit_trap();
+                } else {
+                    ctx.push_line(&format!("  br label %{}", end_label));
+                }
             }
             ctx.push_line(&format!("{}:", default_label));
             ctx.emit_trap();
+            if diverges {
+                return Ok(Lowered::Diverged);
+            }
             ctx.push_line(&format!("{}:", end_label));
             if let Some(slot) = result_slot {
                 let out = ctx.next_tmp();
@@ -2059,12 +2243,12 @@ fn lower_hir_expr(
                     ret_ll.ir(),
                     slot
                 ));
-                Ok(Some(LlValue {
+                Ok(Lowered::Value(LlValue {
                     ty: ret_ll,
                     repr: out,
                 }))
             } else {
-                Ok(None)
+                Ok(Lowered::Unit)
             }
         }
         HirExprKind::If {
@@ -2072,7 +2256,7 @@ fn lower_hir_expr(
             then_branch,
             else_branch,
         } => {
-            let Some(cond_v) = lower_hir_expr(types, ctx, cond)? else {
+            let Some(cond_v) = continuing_value!(lower_hir_expr(types, ctx, cond)) else {
                 llvm_codegen_bail!(
                     "internal compiler error: if condition must produce a value in '{}'",
                     ctx.function_name
@@ -2087,13 +2271,7 @@ fn lower_hir_expr(
             let cond_i1 = ctx.next_tmp();
             ctx.push_line(&format!("  {} = icmp ne i32 {}, 0", cond_i1, cond_v.repr));
             let result_ty = llty_for_type(types, expr.ty);
-            let result_slot = if result_ty != LlTy::Void {
-                let slot = ctx.next_tmp();
-                ctx.push_line(&format!("  {} = alloca {}", slot, result_ty.ir()));
-                Some(slot)
-            } else {
-                None
-            };
+            let result_slot = ctx.result_slot(result_ty);
             let then_label = ctx.next_label("if_then");
             let else_label = ctx.next_label("if_else");
             let end_label = ctx.next_label("if_end");
@@ -2103,44 +2281,16 @@ fn lower_hir_expr(
             ));
 
             ctx.push_line(&format!("{}:", then_label));
-            if let Some(tv) = lower_hir_expr(types, ctx, then_branch)? {
-                if let Some(slot) = result_slot.as_ref() {
-                    if tv.ty != result_ty {
-                        llvm_codegen_bail!(
-                            "internal compiler error: then branch result type mismatch in '{}' ({:?} vs {:?})",
-                            ctx.function_name, tv.ty, result_ty
-                        );
-                    }
-                    ctx.push_line(&format!(
-                        "  store {} {}, {}* {}",
-                        tv.ty.ir(),
-                        tv.repr,
-                        tv.ty.ir(),
-                        slot
-                    ));
-                }
-            }
-            ctx.push_line(&format!("  br label %{}", end_label));
-
+            let then_joins = lower_join_arm(
+                types, ctx, then_branch, result_ty, result_slot.as_deref(), &end_label, output,
+            )?;
             ctx.push_line(&format!("{}:", else_label));
-            if let Some(ev) = lower_hir_expr(types, ctx, else_branch)? {
-                if let Some(slot) = result_slot.as_ref() {
-                    if ev.ty != result_ty {
-                        llvm_codegen_bail!(
-                            "internal compiler error: else branch result type mismatch in '{}' ({:?} vs {:?})",
-                            ctx.function_name, ev.ty, result_ty
-                        );
-                    }
-                    ctx.push_line(&format!(
-                        "  store {} {}, {}* {}",
-                        ev.ty.ir(),
-                        ev.repr,
-                        ev.ty.ir(),
-                        slot
-                    ));
-                }
+            let else_joins = lower_join_arm(
+                types, ctx, else_branch, result_ty, result_slot.as_deref(), &end_label, output,
+            )?;
+            if !then_joins && !else_joins {
+                return Ok(Lowered::Diverged);
             }
-            ctx.push_line(&format!("  br label %{}", end_label));
             ctx.push_line(&format!("{}:", end_label));
             if let Some(slot) = result_slot {
                 let tmp = ctx.next_tmp();
@@ -2151,12 +2301,12 @@ fn lower_hir_expr(
                     result_ty.ir(),
                     slot
                 ));
-                Ok(Some(LlValue {
+                Ok(Lowered::Value(LlValue {
                     ty: result_ty,
                     repr: tmp,
                 }))
             } else {
-                Ok(None)
+                Ok(Lowered::Unit)
             }
         }
         HirExprKind::While { cond, body } => {
@@ -2165,7 +2315,7 @@ fn lower_hir_expr(
             let end_label = ctx.next_label("while_end");
             ctx.push_line(&format!("  br label %{}", cond_label));
             ctx.push_line(&format!("{}:", cond_label));
-            let Some(cond_v) = lower_hir_expr(types, ctx, cond)? else {
+            let Some(cond_v) = continuing_value!(lower_hir_expr(types, ctx, cond)) else {
                 llvm_codegen_bail!(
                     "internal compiler error: while condition must produce a value in '{}'",
                     ctx.function_name
@@ -2184,10 +2334,11 @@ fn lower_hir_expr(
                 cmp, body_label, end_label
             ));
             ctx.push_line(&format!("{}:", body_label));
-            let _ = lower_hir_expr(types, ctx, body)?;
-            ctx.push_line(&format!("  br label %{}", cond_label));
+            if !matches!(lower_hir_expr(types, ctx, body)?, Lowered::Diverged) {
+                ctx.push_line(&format!("  br label %{}", cond_label));
+            }
             ctx.push_line(&format!("{}:", end_label));
-            Ok(None)
+            Ok(Lowered::Unit)
         }
         HirExprKind::EnumConstruct {
             name: _,
@@ -2203,7 +2354,7 @@ fn lower_hir_expr(
             let total_size =
                 ((storage_size_bytes(types, expr.ty) as i64).max(payload_storage_size)) as i32;
 
-            let ptr = ctx.emit_alloc_call(i64::from(total_size));
+            let ptr = construction_slot(ctx, output, i64::from(total_size));
 
             let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
             emit_zero_linear_bytes_llvm(ctx, base_ptr8.as_str(), total_size);
@@ -2217,10 +2368,12 @@ fn lower_hir_expr(
             ctx.push_line(&format!("  store i32 {}, i32* {}, align 1", tag, tag_ptr));
 
             if let Some(p) = payload {
-                lower_field_store(types, ctx, &base_ptr8, payload_offset, p)?;
+                let _ = continuing_value!(lower_field_store(
+                    types, ctx, Some(&ptr), &base_ptr8, payload_offset, p
+                ));
             }
 
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: ptr,
             }))
@@ -2233,18 +2386,20 @@ fn lower_hir_expr(
                 offsets.push(total_size as i64);
                 total_size += storage_size_bytes(types, f.ty) as i32;
             }
-            let ptr = ctx.emit_alloc_call(i64::from(total_size));
+            let ptr = construction_slot(ctx, output, i64::from(total_size));
             let base_ptr8 = ctx.linear_i8_ptr_from_i32(ptr.as_str());
             for (field, offset) in fields.iter().zip(offsets) {
-                lower_field_store(types, ctx, &base_ptr8, offset, field)?;
+                let _ = continuing_value!(lower_field_store(
+                    types, ctx, Some(&ptr), &base_ptr8, offset, field
+                ));
             }
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: ptr,
             }))
         }
         HirExprKind::Match { scrutinee, arms } => {
-            let Some(scr_v) = lower_hir_expr(types, ctx, scrutinee)? else {
+            let Some(scr_v) = continuing_value!(lower_hir_expr(types, ctx, scrutinee)) else {
                 llvm_codegen_bail!(
                     "internal compiler error: match scrutinee must produce a value in '{}'",
                     ctx.function_name
@@ -2281,13 +2436,7 @@ fn lower_hir_expr(
             };
 
             let result_ty = llty_for_type(types, expr.ty);
-            let result_slot = if result_ty != LlTy::Void {
-                let slot = ctx.next_tmp();
-                ctx.push_line(&format!("  {} = alloca {}", slot, result_ty.ir()));
-                Some(slot)
-            } else {
-                None
-            };
+            let result_slot = ctx.result_slot(result_ty);
             let end_label = ctx.next_label("match_end");
             let default_label = ctx.next_label("match_default");
             let mut arm_labels = Vec::with_capacity(arms.len());
@@ -2326,6 +2475,7 @@ fn lower_hir_expr(
             }
             ctx.push_line("  ]");
 
+            let mut joins = false;
             for (idx, arm) in arms.iter().enumerate() {
                 ctx.push_line(&format!("{}:", arm_labels[idx]));
                 ctx.begin_scope();
@@ -2345,8 +2495,7 @@ fn lower_hir_expr(
                                     ));
                                     out
                                 };
-                                let local_ptr = ctx.next_tmp();
-                                ctx.push_line(&format!("  {} = alloca i32", local_ptr));
+                                let local_ptr = ctx.stack_slot(LlTy::I32);
                                 ctx.push_line(&format!(
                                     "  store i32 {}, i32* {}, align 1",
                                     payload_addr, local_ptr
@@ -2359,7 +2508,7 @@ fn lower_hir_expr(
                                 let base_ptr8 = ctx.linear_i8_ptr_from_i32(scr_v.repr.as_str());
                                 if is_aggregate_storage_type(types, payload_ty) {
                                     let payload_size = storage_size_bytes(types, payload_ty) as i64;
-                                    let payload_obj = ctx.emit_alloc_call(payload_size);
+                                    let payload_obj = ctx.aggregate_slot(payload_size);
                                     let dst_ptr8 = ctx.linear_i8_ptr_from_i32(payload_obj.as_str());
                                     emit_copy_linear_bytes_llvm(
                                         ctx,
@@ -2369,8 +2518,7 @@ fn lower_hir_expr(
                                         payload_offset,
                                         payload_size,
                                     );
-                                    let local_ptr = ctx.next_tmp();
-                                    ctx.push_line(&format!("  {} = alloca i32", local_ptr));
+                                    let local_ptr = ctx.stack_slot(LlTy::I32);
                                     ctx.push_line(&format!(
                                         "  store i32 {}, i32* {}, align 1",
                                         payload_obj, local_ptr
@@ -2383,7 +2531,7 @@ fn lower_hir_expr(
                                         payload_ptr8, base_ptr8, payload_offset
                                     ));
 
-                                    let local_ptr = ctx.next_tmp();
+                                    let local_ptr = ctx.stack_slot(payload_ll);
                                     let local_val = if matches!(
                                         types.get(types.resolve_id(payload_ty)),
                                         TypeKind::U8
@@ -2420,11 +2568,6 @@ fn lower_hir_expr(
                                         loaded
                                     };
                                     ctx.push_line(&format!(
-                                        "  {} = alloca {}",
-                                        local_ptr,
-                                        payload_ll.ir()
-                                    ));
-                                    ctx.push_line(&format!(
                                         "  store {} {}, {}* {}, align 1",
                                         payload_ll.ir(),
                                         local_val,
@@ -2438,33 +2581,18 @@ fn lower_hir_expr(
                     }
                 }
 
-                let arm_val = lower_hir_expr(types, ctx, &arm.body)?;
-                if let Some(slot) = result_slot.as_ref() {
-                    let Some(v) = arm_val else {
-                        ctx.end_scope();
-                        continue;
-                    };
-                    if v.ty != result_ty {
-                        llvm_codegen_bail!(
-                            "internal compiler error: match arm result type mismatch in '{}' ({:?} vs {:?})",
-                            ctx.function_name, result_ty, v.ty
-                        );
-                    }
-                    ctx.push_line(&format!(
-                        "  store {} {}, {}* {}, align 1",
-                        v.ty.ir(),
-                        v.repr,
-                        v.ty.ir(),
-                        slot
-                    ));
-                }
+                joins |= lower_join_arm(
+                    types, ctx, &arm.body, result_ty, result_slot.as_deref(), &end_label, output,
+                )?;
                 ctx.end_scope();
-                ctx.push_line(&format!("  br label %{}", end_label));
             }
 
             if wildcard_idx.is_none() {
                 ctx.push_line(&format!("{}:", default_label));
                 ctx.emit_trap();
+            }
+            if !joins {
+                return Ok(Lowered::Diverged);
             }
 
             ctx.push_line(&format!("{}:", end_label));
@@ -2477,15 +2605,15 @@ fn lower_hir_expr(
                     result_ty.ir(),
                     slot
                 ));
-                Ok(Some(LlValue {
+                Ok(Lowered::Value(LlValue {
                     ty: result_ty,
                     repr: tmp,
                 }))
             } else {
-                Ok(None)
+                Ok(Lowered::Unit)
             }
         }
-        HirExprKind::Block(block) => lower_hir_block(types, ctx, block),
+        HirExprKind::Block(block) => lower_hir_block(types, ctx, block, output),
         HirExprKind::Intrinsic {
             name,
             type_args,
@@ -2498,7 +2626,7 @@ fn lower_hir_expr(
                     } else {
                         storage_align_bytes(types, *ty) as i64
                     };
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: format!("{}", size),
                     }));
@@ -2511,7 +2639,7 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 }
-                let Some(ptr_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(ptr_v) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic load pointer must produce a value in '{}'",
                         ctx.function_name
@@ -2527,7 +2655,7 @@ fn lower_hir_expr(
                 let ty_kind = types.get(ty_id);
                 if is_aggregate_storage_type(types, ty_id) {
                     let size = storage_size_bytes(types, ty_id) as i64;
-                    let dst = ctx.emit_alloc_call(size);
+                    let dst = ctx.aggregate_slot(size);
                     let dst_ptr = ctx.linear_i8_ptr_from_i32(dst.as_str());
                     let src_ptr = ctx.linear_i8_ptr_from_i32(ptr_v.repr.as_str());
                     for off in 0..size {
@@ -2551,7 +2679,7 @@ fn lower_hir_expr(
                             byte, dst_byte_ptr
                         ));
                     }
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: dst,
                     }));
@@ -2562,7 +2690,7 @@ fn lower_hir_expr(
                     let out = ctx.next_tmp();
                     ctx.push_line(&format!("  {} = load i8, i8* {}, align 1", raw, p_ptr));
                     ctx.push_line(&format!("  {} = zext i8 {} to i32", out, raw));
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: out,
                     }));
@@ -2577,7 +2705,7 @@ fn lower_hir_expr(
                     out_ty.ir(),
                     p_ptr
                 ));
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: out_ty,
                     repr: out,
                 }));
@@ -2589,13 +2717,13 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 }
-                let Some(ptr_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(ptr_v) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic store pointer must produce a value in '{}'",
                         ctx.function_name
                     );
                 };
-                let Some(val_v) = lower_hir_expr(types, ctx, &args[1])? else {
+                let Some(val_v) = continuing_value!(lower_hir_expr(types, ctx, &args[1])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic store value must produce a value in '{}'",
                         ctx.function_name
@@ -2640,7 +2768,7 @@ fn lower_hir_expr(
                             byte, dst_byte_ptr
                         ));
                     }
-                    return Ok(None);
+                    return Ok(Lowered::Unit);
                 }
                 if matches!(ty_kind, TypeKind::U8) {
                     if val_v.ty != LlTy::I32 {
@@ -2653,7 +2781,7 @@ fn lower_hir_expr(
                     let b = ctx.next_tmp();
                     ctx.push_line(&format!("  {} = trunc i32 {} to i8", b, val_v.repr));
                     ctx.push_line(&format!("  store i8 {}, i8* {}, align 1", b, p_ptr));
-                    return Ok(None);
+                    return Ok(Lowered::Unit);
                 }
                 let store_ty = llty_for_type(types, ty_id);
                 if val_v.ty != store_ty {
@@ -2670,11 +2798,11 @@ fn lower_hir_expr(
                     store_ty.ir(),
                     p_ptr
                 ));
-                return Ok(None);
+                return Ok(Lowered::Unit);
             }
             if name == "unreachable" {
                 ctx.emit_trap();
-                return Ok(None);
+                return Ok(Lowered::Diverged);
             }
             if name == "get_field" {
                 if args.len() != 2 {
@@ -2684,7 +2812,7 @@ fn lower_hir_expr(
                     );
                 }
                 let field_ty = expr.ty;
-                let Some(mut base_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(mut base_v) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic get_field base must produce a value in '{}'",
                         ctx.function_name
@@ -2706,7 +2834,7 @@ fn lower_hir_expr(
                             && types.resolve_named_type_id(field_ty) == *ty
                     })
                 {
-                    let Some(index) = lower_hir_expr(types, ctx, &args[1])? else {
+                    let Some(index) = continuing_value!(lower_hir_expr(types, ctx, &args[1])) else {
                         llvm_codegen_bail!("missing tuple index in '{}'", ctx.function_name);
                     };
                     let valid = ctx.next_tmp();
@@ -2732,18 +2860,18 @@ fn lower_hir_expr(
                 };
                 if is_aggregate_storage_type(types, field_ty) {
                     let size = storage_size_bytes(types, field_ty) as i64;
-                    let dst = ctx.emit_alloc_call(size);
+                    let dst = ctx.aggregate_slot(size);
                     let dst_ptr8 = ctx.linear_i8_ptr_from_i32(dst.as_str());
                     let src_base8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
                     emit_copy_linear_bytes_llvm(ctx, &dst_ptr8, 0, &src_base8, offset, size);
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: dst,
                     }));
                 }
                 let out_ty = llty_for_type(types, field_ty);
                 if out_ty == LlTy::Void {
-                    return Ok(None);
+                    return Ok(Lowered::Unit);
                 }
                 let base_ptr8 = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
                 let field_ptr8 = llvm_i8_ptr_at(ctx, &base_ptr8, offset);
@@ -2752,7 +2880,7 @@ fn lower_hir_expr(
                     let out = ctx.next_tmp();
                     ctx.push_line(&format!("  {} = load i8, i8* {}, align 1", byte, field_ptr8));
                     ctx.push_line(&format!("  {} = zext i8 {} to i32", out, byte));
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: out,
                     }));
@@ -2772,7 +2900,7 @@ fn lower_hir_expr(
                     out_ty.ir(),
                     typed_ptr
                 ));
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: out_ty,
                     repr: out,
                 }));
@@ -2796,7 +2924,7 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 };
-                let Some(base_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(base_v) = continuing_value!(lower_place_operand(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic get_field_ref base must produce a value in '{}'",
                         ctx.function_name
@@ -2809,11 +2937,11 @@ fn lower_hir_expr(
                     );
                 }
                 if offset == 0 {
-                    return Ok(Some(base_v));
+                    return Ok(Lowered::Value(base_v));
                 }
                 let out = ctx.next_tmp();
                 ctx.push_line(&format!("  {} = add i32 {}, {}", out, base_v.repr, offset));
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: out,
                 }));
@@ -2837,7 +2965,7 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 };
-                let Some(base_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(base_v) = continuing_value!(lower_place_operand(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: intrinsic set_field base must produce a value in '{}'",
                         ctx.function_name
@@ -2850,8 +2978,7 @@ fn lower_hir_expr(
                     );
                 }
                 let base = ctx.linear_i8_ptr_from_i32(base_v.repr.as_str());
-                lower_field_store(types, ctx, &base, offset, &args[2])?;
-                return Ok(None);
+                return lower_field_store(types, ctx, None, &base, offset, &args[2]);
             }
             if let Some(kind) = I32ArithmeticPrimitive::from_codegen_intrinsic_name(name) {
                 return lower_i32_arithmetic_intrinsic(types, ctx, kind, args);
@@ -2867,7 +2994,7 @@ fn lower_hir_expr(
                         ctx.function_name
                     );
                 }
-                let Some(token_v) = lower_hir_expr(types, ctx, &args[0])? else {
+                let Some(token_v) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: collection slot borrow target must produce an address in '{}'",
                         ctx.function_name
@@ -2880,7 +3007,7 @@ fn lower_hir_expr(
                         token_v.ty
                     );
                 }
-                let Some(offset_v) = lower_hir_expr(types, ctx, &args[1])? else {
+                let Some(offset_v) = continuing_value!(lower_hir_expr(types, ctx, &args[1])) else {
                     llvm_codegen_bail!(
                         "internal compiler error: collection slot borrow offset must produce i32 in '{}'",
                         ctx.function_name
@@ -2903,16 +3030,16 @@ fn lower_hir_expr(
                 ));
                 ctx.push_line(&format!("  {} = load i32, i32* {}, align 1", raw, raw_ptr));
                 ctx.push_line(&format!("  {} = add i32 {}, {}", addr, raw, offset_v.repr));
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: addr,
                 }));
             }
             if CollectionSlotLifecyclePrimitive::from_intrinsic_name(name).is_some() {
                 for arg in args {
-                    let _ = lower_hir_expr(types, ctx, arg)?;
+                    let _ = continuing_value!(lower_hir_expr(types, ctx, arg));
                 }
-                return Ok(None);
+                return Ok(Lowered::Unit);
             }
             Err(llvm_codegen_error(
                 format!(
@@ -2931,7 +3058,10 @@ fn lower_hir_expr(
             }
             let inner_ty = types.resolve_id(inner.ty);
             if is_aggregate_storage_type(types, inner_ty) {
-                let Some(v) = lower_hir_expr(types, ctx, inner)? else {
+                if let Some(value) = ctx.stable_address(inner) {
+                    return Ok(Lowered::Value(value));
+                }
+                let Some(v) = continuing_value!(lower_hir_expr(types, ctx, inner)) else {
                     llvm_codegen_bail!(
                         "internal compiler error: aggregate address-of must produce a value in '{}'",
                         ctx.function_name
@@ -2956,16 +3086,16 @@ fn lower_hir_expr(
                     let src = ctx.linear_i8_ptr_from_i32(&v.repr);
                     emit_copy_linear_bytes_llvm(ctx, &dst, 0, &src, 0, size);
                     ctx.push_line(&format!("  store i32 {}, i32* {}", ptr, binding.ptr));
-                    return Ok(Some(LlValue {
+                    return Ok(Lowered::Value(LlValue {
                         ty: LlTy::I32,
                         repr: ptr,
                     }));
                 }
-                return Ok(Some(v));
+                return Ok(Lowered::Value(v));
             }
 
-            let Some(v) = lower_hir_expr(types, ctx, inner)? else {
-                return Ok(Some(LlValue {
+            let Some(v) = continuing_value!(lower_hir_expr(types, ctx, inner)) else {
+                return Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: String::from("0"),
                 }));
@@ -3003,13 +3133,13 @@ fn lower_hir_expr(
                     p_ptr
                 ));
             }
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: ptr,
             }))
         }
         HirExprKind::Deref(inner) => {
-            let Some(ptr_v) = lower_hir_expr(types, ctx, inner)? else {
+            let Some(ptr_v) = continuing_value!(lower_hir_expr(types, ctx, inner)) else {
                 llvm_codegen_bail!(
                     "internal compiler error: deref pointer must produce a value in '{}'",
                     ctx.function_name
@@ -3025,11 +3155,11 @@ fn lower_hir_expr(
             let ty = types.resolve_id(expr.ty);
             if is_aggregate_storage_type(types, ty) {
                 let size = storage_size_bytes(types, ty) as i64;
-                let dst = ctx.emit_alloc_call(size);
+                let dst = ctx.aggregate_slot(size);
                 let dst_ptr = ctx.linear_i8_ptr_from_i32(dst.as_str());
                 let src_ptr = ctx.linear_i8_ptr_from_i32(ptr_v.repr.as_str());
                 emit_copy_linear_bytes_llvm(ctx, dst_ptr.as_str(), 0, src_ptr.as_str(), 0, size);
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: dst,
                 }));
@@ -3042,14 +3172,14 @@ fn lower_hir_expr(
                 let out = ctx.next_tmp();
                 ctx.push_line(&format!("  {} = load i8, i8* {}, align 1", raw, p_ptr));
                 ctx.push_line(&format!("  {} = zext i8 {} to i32", out, raw));
-                return Ok(Some(LlValue {
+                return Ok(Lowered::Value(LlValue {
                     ty: LlTy::I32,
                     repr: out,
                 }));
             }
             let out_ty = llty_for_type(types, ty);
             if out_ty == LlTy::Void {
-                return Ok(None);
+                return Ok(Lowered::Unit);
             }
             let p_ptr = ctx.linear_typed_ptr_from_i32(ptr_v.repr.as_str(), out_ty);
             let out = ctx.next_tmp();
@@ -3060,12 +3190,12 @@ fn lower_hir_expr(
                 out_ty.ir(),
                 p_ptr
             ));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: out_ty,
                 repr: out,
             }))
         }
-        HirExprKind::Drop { .. } => Ok(None),
+        HirExprKind::Drop { .. } => Ok(Lowered::Unit),
     }
 }
 
@@ -3073,7 +3203,7 @@ fn lower_hir_string_literal(
     _types: &TypeCtx,
     ctx: &mut LowerCtx<'_>,
     id: usize,
-) -> Result<Option<LlValue>, LlvmCodegenError> {
+) -> Result<Lowered, LlvmCodegenError> {
     let Some(s) = ctx.strings.get(id) else {
         llvm_codegen_bail!(
             "internal compiler error: string literal id {} was out of bounds in '{}'",
@@ -3096,7 +3226,7 @@ fn lower_hir_string_literal(
         let ptr8 = ctx.linear_i8_ptr_from_i32(off.as_str());
         ctx.push_line(&format!("  store i8 {}, i8* {}, align 1", *b as i32, ptr8));
     }
-    Ok(Some(LlValue {
+    Ok(Lowered::Value(LlValue {
         ty: LlTy::I32,
         repr: ptr_tmp,
     }))
@@ -3263,7 +3393,11 @@ fn lower_i32_literal_expr(expr: &PrefixExpr) -> Option<i32> {
 #[cfg(test)]
 mod entry_tests;
 #[cfg(test)]
+mod never_tests;
+#[cfg(test)]
 mod raw_tests;
+#[cfg(test)]
+mod stack_tests;
 
 #[cfg(test)]
 mod tests {

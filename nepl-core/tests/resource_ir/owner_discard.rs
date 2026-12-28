@@ -90,7 +90,7 @@ fn ignored_payload_points_to_the_pattern() {
 #[test]
 fn overwriting_a_pending_result_reports_only_the_old_value() {
     let body = "    let mut r make true\n    set r make false\n    release r";
-    assert_owner_diagnostic(body, "set r", "resource.owner.leak");
+    assert_owner_diagnostic(body, "r make false", "resource.owner.leak");
 }
 
 #[test]
@@ -329,17 +329,17 @@ fn forward %fn StringBuilder Result StringBuilder str \out:
     sb_append_result out ","
 
 fn separate %fn StringBuilder fn bool Result StringBuilder str \out\first:
-    if first (Result::Ok out) (forward out)
+    if first Result::Ok out forward out
 
 fn update %fn PendingText fn bool Result PendingText str \pending\first:
-    match separate (get pending "out") first:
+    match separate get pending "out" first:
         Result::Err e:
             Result::Err e
         Result::Ok next:
             Result::Ok PendingText next
 
 fn main %fn bool i32 \first:
-    let pending PendingText (unwrap_ok string_builder_new_result)
+    let pending PendingText unwrap_ok string_builder_new_result
     match update pending first:
         Result::Err _:
             1
@@ -350,10 +350,10 @@ fn main %fn bool i32 \first:
 
 #[test]
 fn forwarding_a_call_and_returning_an_owner_have_distinct_exit_obligations() {
-    let branch = "    if first (Result::Ok out) (forward out)";
+    let branch = "    if first Result::Ok out forward out";
     for path in [
         branch,
-        "    if first (forward out) (Result::Ok out)",
+        "    if first forward out Result::Ok out",
         "    match first:\n        true:\n            let result forward out\n            result\n        _:\n            Result::Ok out",
     ] {
         compile_resource_source_with_target(
@@ -434,7 +434,7 @@ fn decode %fn Source Result str str \source:
         Source::Text text:
             Result::Ok text
         Source::Bytes bytes:
-            io_bytebuf_free bytes
+            free bytes
             Result::Err "binary"
 
 fn forward %fn Source Result str str \source:
@@ -450,7 +450,7 @@ fn main %fn void i32 \void:
 
 #[test]
 fn forwarding_a_mixed_enum_does_not_create_an_owner_for_a_copy_view() {
-    for arg in [r#"Source::Text "input""#, "Source::Bytes io_bytebuf_empty"] {
+    for arg in [r#"Source::Text "input""#, "Source::Bytes empty"] {
         let source = FORWARD_COPY_VIEW.replace(r#"Source::Text "input""#, arg);
         for call in ["decode", "forward"] {
             compile_resource_source_with_target(
@@ -465,10 +465,194 @@ fn forwarding_a_mixed_enum_does_not_create_an_owner_for_a_copy_view() {
 #[test]
 fn a_mixed_enum_still_requires_releasing_its_owner_payload() {
     assert_compile_resource_source_reports_code(
-        &FORWARD_COPY_VIEW.replace("            io_bytebuf_free bytes\n", ""),
+        &FORWARD_COPY_VIEW.replace("            free bytes\n", ""),
         CompileTarget::Wasm,
         "resource.owner.maybe_leak",
     );
+}
+
+const NESTED_EVENT: &str = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Event:
+    Data %ByteBuf
+    Closed
+
+fn receive %fn ByteBuf fn bool Result Event i32 \data\closed:
+    if closed:
+        then:
+            free data
+            Result::Ok Event::Closed
+        else: Result::Ok Event::Data data
+
+fn extract %fn Result Event i32 Event \input:
+    match input:
+        Result::Ok value: value
+        Result::Err _:
+            #intrinsic "unreachable"
+
+fn main %fn void i32 \void:
+    let data unwrap_ok from_str "abc"
+    match unwrap_ok receive data false:
+        Event::Closed: unit
+        Event::Data bytes: free bytes
+    0
+"#;
+
+#[test]
+fn selecting_an_empty_inner_variant_excludes_the_sibling_owner() {
+    for call in ["unwrap_ok", "extract"] {
+        let source = NESTED_EVENT.replace("unwrap_ok receive", &format!("{call} receive"));
+        let closed = source
+            .replace("receive data false", "receive data true")
+            .replace("Event::Data bytes: free bytes", "_:\n            #intrinsic \"unreachable\"");
+        let moved = source.replace(
+            &format!("match {call} receive data false:"),
+            &format!("let event {call} receive data false\n    match event:"),
+        );
+        for input in [&source, &closed, &moved] {
+            compile_resource_source_with_target(input, CompileTarget::Wasm)
+                .unwrap_or_else(|err| panic!("{input}\n{err:?}"));
+        }
+        assert_compile_resource_source_reports_code(
+            &source.replace("Event::Data bytes: free bytes", "Event::Data _: unit"),
+            CompileTarget::Wasm,
+            "resource.owner.maybe_leak",
+        );
+        assert_compile_resource_source_reports_code(
+            &source.replace(
+                "Data bytes: free bytes",
+                "Data bytes:\n            free bytes\n            free bytes",
+            ),
+            CompileTarget::Wasm,
+            "resource.cell.moved",
+        );
+    }
+}
+
+const FRESH_EVENT: &str = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Event:
+    Data %ByteBuf
+    Closed
+
+fn receive %fn bool Event \closed:
+    if closed:
+        then: Event::Closed
+        else: Event::Data unwrap_ok from_str "abc"
+
+fn main %fn void i32 \void:
+    match receive false:
+        Event::Closed: unit
+        _: unit
+    0
+"#;
+
+#[test]
+fn unbound_payloads_keep_the_owner_obligation_for_every_remaining_variant() {
+    for input in [
+        FRESH_EVENT.to_string(),
+        FRESH_EVENT.replace("        _: unit", "        Event::Data: unit"),
+        FRESH_EVENT.replace("        _: unit", "        Event::Data _: unit"),
+        FRESH_EVENT.replace("        _: unit", "        Event::Data bytes: unit"),
+        FRESH_EVENT.replace("        Event::Closed: unit\n", ""),
+        FRESH_EVENT.replace("    Closed\n", "    Closed\n    Paused\n"),
+        FRESH_EVENT.replace(
+            "match receive false:",
+            "let event receive false\n    match event:",
+        ),
+        FRESH_EVENT
+            .replace("enum Event:", "enum Event<.T>:")
+            .replace("Data %ByteBuf", "Data %.T")
+            .replace("bool Event ", "bool Event ByteBuf "),
+    ] {
+        assert_compile_resource_source_reports_code(
+            &input,
+            CompileTarget::Wasm,
+            "resource.owner.maybe_leak",
+        );
+    }
+}
+
+#[test]
+fn a_returned_owner_survives_a_control_expression_before_the_local_binding() {
+    for selector in [
+        "if active:\n        then: receive false\n        else: Event::Closed",
+        "match active:\n        true: receive false\n        false: Event::Closed",
+    ] {
+        let program = FRESH_EVENT
+            .replace(
+                "fn main %fn void i32 \\void:\n    match receive false:",
+                &format!("fn inspect %fn bool i32 \\active:\n    let event {selector}\n    match event:"),
+            )
+            .replace("        _: unit", "        Event::Data bytes: free bytes");
+        let source = format!("{program}\nfn main %fn void i32 \\void:\n    inspect true\n");
+        compile_resource_source_with_target(&source, CompileTarget::Wasm)
+            .unwrap_or_else(|err| panic!("{source}\n{err:?}"));
+        for discarded in ["Event::Data _: unit", "_: unit"] {
+            let leaked = source.replace("Event::Data bytes: free bytes", discarded);
+            assert_compile_resource_source_reports_code(
+                &leaked,
+                CompileTarget::Wasm,
+                "resource.owner.maybe_leak",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wildcard_does_not_discard_a_borrow_or_a_payload_handled_elsewhere() {
+    let released = FRESH_EVENT.replace("Event::Closed: unit", "Event::Data bytes: free bytes");
+    let borrowed = released.replace(
+        "match receive false:",
+        "let event receive false\n    match &event:\n        Event::Closed: unit\n        _: unit\n    match event:",
+    );
+    let diverging = FRESH_EVENT
+        .replace("receive false", "receive true")
+        .replace("        _: unit", "        _:\n            #intrinsic \"unreachable\"");
+    for input in [&released, &borrowed, &diverging] {
+        compile_resource_source_with_target(input, CompileTarget::Wasm)
+            .unwrap_or_else(|err| panic!("{input}\n{err:?}"));
+    }
+}
+
+#[test]
+fn a_wildcard_in_a_returned_match_preserves_pending_result_owners() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+fn receive %fn bool Result ByteBuf i32 \closed:
+    if closed:
+        then: Result::Err 2
+        else: Result::Ok unwrap_ok from_str "abc"
+
+fn check %fn void Result i32 i32 \void:
+    match receive false:
+        Result::Err _: Result::Err 7
+        _: Result::Ok 1
+
+fn main %fn void i32 \void:
+    unwrap_ok check
+"#;
+    let explicit = source.replace("_: Result::Ok 1", "Result::Ok: Result::Ok 1");
+    for input in [source, explicit.as_str()] {
+        assert_compile_resource_source_reports_code(input, CompileTarget::Wasm, "resource.owner.leak");
+    }
+    let released = source.replace(
+        "_: Result::Ok 1",
+        "Result::Ok bytes:\n            free bytes\n            Result::Ok 1",
+    );
+    compile_resource_source_with_target(&released, CompileTarget::Wasm).unwrap();
 }
 
 const PENDING_RESULT: &str = include_str!("../../../tests/compiler/pending_owner_returns.n.md");

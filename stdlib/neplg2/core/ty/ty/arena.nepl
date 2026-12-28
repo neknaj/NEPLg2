@@ -73,16 +73,16 @@ pub fn selfhost_type_arena_free %impure fn SelfhostTypeArena unit \arena:
 //: [計算量/けいさんりょう]
 //: - 3 表の[要素/ようそ]数の合計を n とすると、時間と[追加/ついか][領域/りょういき]は O(n)、[呼/よ]び[出/だ]しの深さは O(1) である。
 pub fn selfhost_type_arena_fork %impure fn &SelfhostTypeArena Result SelfhostTypeArena StdErrorKind \source:
-    match v::try_clone (field::get_ref source "records"):
+    match v::try_clone field::get_ref source "records":
         Result::Err e:
             Result::Err e
         Result::Ok records:
-            match v::try_clone (field::get_ref source "function_args"):
+            match v::try_clone field::get_ref source "function_args":
                 Result::Err e:
                     v::free records
                     Result::Err e
                 Result::Ok function_args:
-                    match v::try_clone (field::get_ref source "type_args"):
+                    match v::try_clone field::get_ref source "type_args":
                         Result::Err e:
                             v::free records
                             v::free function_args
@@ -150,7 +150,7 @@ pub fn selfhost_type_arena_alloc_into_arena %impure fn SelfhostTypeArenaAlloc Se
 //: selfhost_type_arena_push_record: record を arena に[追加/ついか]する
 pub fn selfhost_type_arena_push_record %impure fn SelfhostTypeArena impure fn SelfhostTypeRecord Result SelfhostTypeArenaAlloc StdErrorKind \arena\record:
     let valid match record:
-        SelfhostTypeRecord::Reference reference: and (ge reference.target.index 0) (lt reference.target.index selfhost_type_arena_len &arena)
+        SelfhostTypeRecord::Reference reference: and ge reference.target.index 0 lt reference.target.index selfhost_type_arena_len &arena
         _: true
     if not valid:
         then:
@@ -163,7 +163,7 @@ pub fn selfhost_type_arena_push_record %impure fn SelfhostTypeArena impure fn Se
             let type_args %Vec SelfhostTypeId field::get arena "type_args"
             match v::push records record:
                 Result::Ok next_records:
-                    Result::Ok selfhost_type_arena_alloc_new (SelfhostTypeArena next_records function_args type_args) type_id
+                    Result::Ok selfhost_type_arena_alloc_new SelfhostTypeArena next_records function_args type_args type_id
                 Result::Err e:
                     let error %StdErrorKind field::get e "error"
                     v::free v::into_owner e
@@ -257,7 +257,7 @@ pub fn selfhost_type_arena_add_applied_named %impure fn SelfhostTypeArena impure
                 Result::Ok next_type_args:
                     let args %SelfhostAppliedTypeArgRange selfhost_applied_type_arg_range_new_unchecked first_arg arg_count
                     let record %SelfhostTypeRecord selfhost_type_record_applied nominal_id args
-                    selfhost_type_arena_push_record (SelfhostTypeArena records function_args next_type_args) record
+                    selfhost_type_arena_push_record SelfhostTypeArena records function_args next_type_args record
                 Result::Err e:
                     v::free records
                     v::free function_args
@@ -282,7 +282,7 @@ pub fn selfhost_type_arena_add_function %impure fn SelfhostTypeArena impure fn S
             let args %SelfhostFunctionTypeArgRange:
                 if eq arg_count 0 selfhost_function_type_arg_range_empty selfhost_function_type_arg_range_new_unchecked first_arg arg_count
             let record %SelfhostTypeRecord selfhost_type_record_function effect args result
-            selfhost_type_arena_push_record (SelfhostTypeArena records next_args type_args) record
+            selfhost_type_arena_push_record SelfhostTypeArena records next_args type_args record
         Result::Err e:
             v::free records
             v::free type_args
@@ -355,7 +355,7 @@ fn selfhost_type_arena_find_kind_loop %fn &SelfhostTypeArena fn SelfhostTypeKind
 //: - checker が `unit` などの primitive expectation を作るとき、arena-local TypeId を固定 index に決め打ちせず取得できるようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(type_id)`: arena 内で最初に見つかった同じ TypeKind の TypeId です。
+//: - `some type_id`: arena 内で最初に見つかった同じ TypeKind の TypeId です。
 //: - `none`: arena に該当 kind が存在しません。
 //:
 //: [計算量/けいさんりょう]:
@@ -390,7 +390,7 @@ pub fn selfhost_type_arena_named_id %fn &SelfhostTypeArena fn SelfhostTypeId Opt
 //: - TypeArena 内の型が generic type parameter である場合だけ、その binder slot を取得します。
 //:
 //: [場合分/ばあいわ]け:
-//: - `some(binding)`: `type_id` が有効で、record が `Parameter` variant です。
+//: - `some binding`: `type_id` が有効で、record が `Parameter` variant です。
 //: - `none`: `type_id` が範囲外、または record が type parameter 以外です。
 pub fn selfhost_type_arena_type_parameter_binding %fn &SelfhostTypeArena fn SelfhostTypeId Option SelfhostTypeParameterBinding \arena\type_id:
     match selfhost_type_arena_get_record arena type_id:
@@ -583,11 +583,11 @@ pub fn enter_binder %impure fn SelfhostTypeArena Result SelfhostTypeArena StdErr
                         SelfhostTypeRecord::Parameter parameter:
                             let binding selfhost_type_parameter_record_binding parameter
                             let depth binding.binder_depth
-                            if or (lt depth 0) (eq depth 2147483647):
+                            if or lt depth 0 eq depth 2147483647:
                                 then: set valid false
                                 else:
-                                    let nested SelfhostTypeParameterBinding (add depth 1) binding.parameter_index
-                                    v::replace records index (selfhost_type_record_parameter nested)
+                                    let nested SelfhostTypeParameterBinding add depth 1 binding.parameter_index
+                                    v::replace records index selfhost_type_record_parameter nested
                         _: unit
             set index add index 1
     if valid:

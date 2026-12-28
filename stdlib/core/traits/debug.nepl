@@ -46,7 +46,7 @@
 //:     fn debug_string %fn Label str \value:
 //:         value.text
 //: fn main %fn void i32 \void:
-//:     if eq (debug_string (Label "東")) "東" 1 0
+//:     if eq debug_string Label "東" "東" 1 0
 //: ```
 trait Debug:
     //: [診断/しんだん]に使用する表現を[返/かえ]す。
@@ -65,7 +65,7 @@ trait Debug:
 //:| #import "core/traits/debug" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (debug_string true) "true" 1 0
+//:     if eq debug_string true "true" 1 0
 //: ```
 pub fn debug_string <.T: Debug> %fn .T str \x:
     Debug::debug_string x

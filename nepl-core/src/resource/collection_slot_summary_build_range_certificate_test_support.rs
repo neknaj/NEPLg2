@@ -1,4 +1,5 @@
 extern crate alloc;
+use crate::resource::{I32ArithmeticPrimitive, ResourceScalar};
 use crate::ast::Effect;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
@@ -109,6 +110,8 @@ pub(super) fn collect_loop_induction_summary_ops(
             output: next.clone(),
             target: ResourceCallTarget::User {
                 name: "add".to_string(),
+                scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add)),
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: vec![index.clone(), one.clone()],
@@ -176,6 +179,8 @@ pub(super) fn collect_loop_induction_summary_ops(
                     output: unsafe_load_output,
                     target: ResourceCallTarget::User {
                         name: "raw_load_probe".to_string(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: Vec::new(),
                     },
                     args: vec![storage.clone()],
@@ -279,6 +284,8 @@ fn opaque_pure_user_call_op(output: Place, args: Vec<Place>, span: Span) -> Reso
         output,
         target: ResourceCallTarget::User {
             name: "opaque_preserve_probe".to_string(),
+            scalar: None,
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         args,

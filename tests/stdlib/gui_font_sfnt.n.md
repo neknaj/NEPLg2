@@ -26,11 +26,11 @@ fn sfnt_tag4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
     or or or shl a 24 shl b 16 shl c 8 d
 
 fn sfnt_push_u8 %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn sfnt_push_u16_be %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\value:
@@ -823,9 +823,9 @@ fn sfnt_finish %impure fn Result ByteBuilder str Result ByteBuf str \builder_res
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -1392,34 +1392,34 @@ fn parse_valid_values %impure fn void TestReport \void:
                     let report5 %TestReport test_report_push report4 assert_eq "glyph count" 321 gui_sfnt_metrics_num_glyphs &metrics
                     let report6 %TestReport test_report_push report5 assert_eq "face count" 1 gui_sfnt_metadata_face_count &metadata
                     test_report_push report6 assert "ttf container" sfnt_container_is_ttf container_kind
-            io_bytebuf_free bytes
+            free bytes
             report
 
 fn append_error_cases %impure fn TestReport TestReport \report0:
-    let empty %ByteBuf io_bytebuf_empty
-    let truncated_ok %bool sfnt_error_is_unexpected_eof gui_sfnt_parse_metadata &empty none
-    io_bytebuf_free empty
+    let empty_buffer %ByteBuf empty
+    let truncated_ok %bool sfnt_error_is_unexpected_eof gui_sfnt_parse_metadata &empty_buffer none
+    free empty_buffer
     let report1 %TestReport test_report_push report0 assert "truncated header" truncated_ok
     let report2 %TestReport match build_missing_maxp_sfnt:
         Result::Err _message:
             test_report_push report1 assert false
         Result::Ok bytes:
             let ok %bool sfnt_error_is_missing_table gui_sfnt_parse_metadata &bytes none
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report1 assert "missing maxp" ok
     let report3 %TestReport match build_invalid_offset_sfnt:
         Result::Err _message:
             test_report_push report2 assert false
         Result::Ok bytes:
             let offset_ok %bool sfnt_error_is_invalid_offset gui_sfnt_parse_metadata &bytes none
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report2 assert "invalid table offset" offset_ok
     let report4 %TestReport match build_high_bit_offset_sfnt:
         Result::Err _message:
             test_report_push report3 assert false
         Result::Ok bytes:
             let high_offset_ok %bool sfnt_error_is_invalid_offset gui_sfnt_parse_metadata &bytes none
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report3 assert "high bit table offset" high_offset_ok
     let report5 %TestReport match build_ttc_header:
         Result::Err _message:
@@ -1427,7 +1427,7 @@ fn append_error_cases %impure fn TestReport TestReport \report0:
         Result::Ok bytes:
             let required_ok %bool sfnt_error_is_face_required gui_sfnt_parse_metadata &bytes none
             let range_ok %bool sfnt_error_is_invalid_face gui_sfnt_parse_metadata &bytes some 2
-            io_bytebuf_free bytes
+            free bytes
             let ttc_report %TestReport test_report_push report4 assert "ttc face required" required_ok
             test_report_push ttc_report assert "ttc out of range" range_ok
     let report6 %TestReport match build_oversized_ttc_header:
@@ -1435,14 +1435,14 @@ fn append_error_cases %impure fn TestReport TestReport \report0:
             test_report_push report5 assert false
         Result::Ok bytes:
             let huge_ok %bool sfnt_error_is_invalid_directory gui_sfnt_parse_metadata &bytes some 0
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report5 assert "ttc oversized face count" huge_ok
     match build_valid_sfnt:
         Result::Err _message:
             test_report_push report6 assert false
         Result::Ok bytes:
             let one_ok %bool sfnt_error_is_invalid_face gui_sfnt_parse_metadata &bytes some 1
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report6 assert "single face rejects one" one_ok
 
 fn append_name_cases %impure fn TestReport TestReport \report0:
@@ -1460,42 +1460,42 @@ fn append_name_cases %impure fn TestReport TestReport \report0:
                     let r1 %TestReport test_report_push report0 assert "family name" family_ok
                     let r2 %TestReport test_report_push r1 assert "subfamily name" subfamily_ok
                     test_report_push r2 assert "full name" full_name_ok
-            io_bytebuf_free bytes
+            free bytes
             next_report
     let report2 %TestReport match build_valid_sfnt:
         Result::Err _message:
             test_report_push report1 assert false
         Result::Ok bytes:
             let missing_ok %bool sfnt_name_error_is gui_sfnt_parse_names &bytes none GuiSfntParseErrorKind::MissingTable
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report1 assert "missing name table" missing_ok
     let report3 %TestReport match build_unsupported_name_sfnt:
         Result::Err _message:
             test_report_push report2 assert false
         Result::Ok bytes:
             let unsupported_ok %bool sfnt_name_error_is gui_sfnt_parse_names &bytes none GuiSfntParseErrorKind::UnsupportedNameEncoding
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report2 assert "unsupported name encoding" unsupported_ok
     let report4 %TestReport match build_odd_utf16_name_sfnt:
         Result::Err _message:
             test_report_push report3 assert false
         Result::Ok bytes:
             let malformed_ok %bool sfnt_name_error_is gui_sfnt_parse_names &bytes none GuiSfntParseErrorKind::MalformedNameRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report3 assert "odd utf16 name length" malformed_ok
     match build_non_ascii_name_sfnt:
         Result::Err _message:
             test_report_push report4 assert false
         Result::Ok bytes:
             let character_ok %bool sfnt_name_error_is gui_sfnt_parse_names &bytes none GuiSfntParseErrorKind::UnsupportedNameCharacter
-            io_bytebuf_free bytes
+            free bytes
             let report5 %TestReport test_report_push report4 assert "non ascii name character" character_ok
             match build_overlapping_string_offset_name_sfnt:
                 Result::Err _message:
                     test_report_push report5 assert false
                 Result::Ok bytes2:
                     let offset_ok %bool sfnt_name_error_is gui_sfnt_parse_names &bytes2 none GuiSfntParseErrorKind::MalformedNameRecord
-                    io_bytebuf_free bytes2
+                    free bytes2
                     test_report_push report5 assert "name string offset overlaps records" offset_ok
 
 fn append_cmap_cases %impure fn TestReport TestReport \report0:
@@ -1510,7 +1510,7 @@ fn append_cmap_cases %impure fn TestReport TestReport \report0:
                     test_report_push report0 assert_eq "cmap glyph A" 36 gui_glyph_id_raw &glyph
             let missing_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'B' GuiSfntParseErrorKind::MissingGlyphMapping
             let outside_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 65536 GuiSfntParseErrorKind::UnsupportedCmapEncoding
-            io_bytebuf_free bytes
+            free bytes
             let r1 %TestReport test_report_push next_report assert "cmap missing glyph" missing_ok
             test_report_push r1 assert "cmap outside bmp" outside_ok
     let report2 %TestReport match build_valid_sfnt:
@@ -1518,35 +1518,35 @@ fn append_cmap_cases %impure fn TestReport TestReport \report0:
             test_report_push report1 assert false
         Result::Ok bytes:
             let missing_table_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MissingTable
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report1 assert "missing cmap table" missing_table_ok
     let report3 %TestReport match build_unsupported_cmap_encoding_sfnt:
         Result::Err _message:
             test_report_push report2 assert false
         Result::Ok bytes:
             let unsupported_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::UnsupportedCmapEncoding
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report2 assert "unsupported cmap encoding" unsupported_ok
     let report4 %TestReport match build_unsupported_selected_format_cmap_sfnt:
         Result::Err _message:
             test_report_push report3 assert false
         Result::Ok bytes:
             let format_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::UnsupportedCmapTableFormat
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report3 assert "unsupported selected cmap format" format_ok
     let report5 %TestReport match build_zero_glyph_cmap_sfnt:
         Result::Err _message:
             test_report_push report4 assert false
         Result::Ok bytes:
             let zero_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MissingGlyphMapping
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report4 assert "cmap glyph zero rejected" zero_ok
     let report6 %TestReport match build_malformed_cmap_sfnt:
         Result::Err _message:
             test_report_push report5 assert false
         Result::Ok bytes:
             let malformed_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MalformedCmapRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report5 assert "malformed cmap segment count" malformed_ok
     let report7 %TestReport match build_glyph_array_cmap_sfnt:
         Result::Err _message:
@@ -1557,42 +1557,42 @@ fn append_cmap_cases %impure fn TestReport TestReport \report0:
                     test_report_push report6 assert false
                 Result::Ok glyph:
                     test_report_push report6 assert_eq "cmap glyph array A" 36 gui_glyph_id_raw &glyph
-            io_bytebuf_free bytes
+            free bytes
             next_report
     let report8 %TestReport match build_zero_glyph_array_cmap_sfnt:
         Result::Err _message:
             test_report_push report7 assert false
         Result::Ok bytes:
             let zero_entry_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MissingGlyphMapping
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report7 assert "cmap glyph array zero rejected" zero_entry_ok
     let report9 %TestReport match build_out_of_range_glyph_array_cmap_sfnt:
         Result::Err _message:
             test_report_push report8 assert false
         Result::Ok bytes:
             let range_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MalformedCmapRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report8 assert "cmap glyph array range malformed" range_ok
     let report10 %TestReport match build_overlapping_cmap_subtable_sfnt:
         Result::Err _message:
             test_report_push report9 assert false
         Result::Ok bytes:
             let overlap_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MalformedCmapRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report9 assert "cmap subtable overlaps records" overlap_ok
     let report11 %TestReport match build_short_cmap_header_sfnt:
         Result::Err _message:
             test_report_push report10 assert false
         Result::Ok bytes:
             let short_header_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MalformedCmapRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report10 assert "short cmap header" short_header_ok
     match build_short_cmap_subtable_sfnt:
         Result::Err _message:
             test_report_push report11 assert false
         Result::Ok bytes:
             let short_subtable_ok %bool sfnt_cmap_error_is gui_sfnt_lookup_glyph_id &bytes none 'A' GuiSfntParseErrorKind::MalformedCmapRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report11 assert "short cmap subtable" short_subtable_ok
 
 fn append_hmtx_cases %impure fn TestReport TestReport \report0:
@@ -1615,49 +1615,49 @@ fn append_hmtx_cases %impure fn TestReport TestReport \report0:
                 Result::Ok metric3:
                     let r2 %TestReport test_report_push next_report assert_eq "hmtx glyph3 advance" 600 gui_sfnt_horizontal_metric_advance_width &metric3
                     test_report_push r2 assert_eq "hmtx glyph3 lsb" -40 gui_sfnt_horizontal_metric_left_side_bearing &metric3
-            io_bytebuf_free bytes
+            free bytes
             metric3_report
     let report2 %TestReport match build_valid_sfnt:
         Result::Err _message:
             test_report_push report1 assert false
         Result::Ok bytes:
             let missing_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph1 GuiSfntParseErrorKind::MissingTable
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report1 assert "missing hmtx table" missing_ok
     let report3 %TestReport match build_short_hhea_hmtx_sfnt:
         Result::Err _message:
             test_report_push report2 assert false
         Result::Ok bytes:
             let short_hhea_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph1 GuiSfntParseErrorKind::MalformedHmtxRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report2 assert "short hhea for hmtx" short_hhea_ok
     let report4 %TestReport match build_zero_hmetrics_count_sfnt:
         Result::Err _message:
             test_report_push report3 assert false
         Result::Ok bytes:
             let zero_count_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph1 GuiSfntParseErrorKind::MalformedHmtxRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report3 assert "zero hmetrics count" zero_count_ok
     let report5 %TestReport match build_too_many_hmetrics_sfnt:
         Result::Err _message:
             test_report_push report4 assert false
         Result::Ok bytes:
             let too_many_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph1 GuiSfntParseErrorKind::MalformedHmtxRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report4 assert "too many hmetrics" too_many_ok
     let report6 %TestReport match build_valid_hmtx_sfnt:
         Result::Err _message:
             test_report_push report5 assert false
         Result::Ok bytes:
             let outside_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph4 GuiSfntParseErrorKind::MissingGlyphMetric
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report5 assert "hmtx glyph outside maxp" outside_ok
     match build_short_hmtx_length_sfnt:
         Result::Err _message:
             test_report_push report6 assert false
         Result::Ok bytes:
             let short_len_ok %bool sfnt_hmtx_error_is gui_sfnt_lookup_horizontal_metric &bytes none glyph1 GuiSfntParseErrorKind::MalformedHmtxRecord
-            io_bytebuf_free bytes
+            free bytes
             test_report_push report6 assert "short hmtx declared length" short_len_ok
 
 fn main %impure fn void i32 \void:

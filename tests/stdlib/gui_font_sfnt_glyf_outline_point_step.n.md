@@ -5,6 +5,7 @@
 ## point read step distinguishes point and terminal end
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_step_and_cursor_errors
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -195,11 +196,11 @@ fn prepare_full_storage %impure fn &GuiSfntSimpleGlyphOutlineStorageCapacity imp
                     push4_region_scalars storage_x y_cursor 20 25 30 35
 
 fn push_u8_or_free %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -207,9 +208,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -266,7 +267,7 @@ fn point_step_first_point_ok %impure fn void bool \void:
                             let cursor %GuiSfntSimpleGlyphOutlinePointReadCursor gui_sfnt_simple_glyph_outline_point_read_cursor 0
                             match gui_sfnt_simple_glyph_outline_storage_read_point_step &bytes glyf stream &storage cursor:
                                 Result::Err _error:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Ok step:
@@ -282,7 +283,7 @@ fn point_step_first_point_ok %impure fn void bool \void:
                                             let y_ok %bool eq 20 gui_sfnt_simple_glyph_point_y &point
                                             let curve_ok %bool bool_matches gui_sfnt_simple_glyph_point_on_curve &point true
                                             and index_ok and x_ok and y_ok curve_ok
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and status_ok and next_ok point_ok
         _:
@@ -308,7 +309,7 @@ fn point_step_last_point_advances_to_end_ok %impure fn void bool \void:
                             let cursor %GuiSfntSimpleGlyphOutlinePointReadCursor gui_sfnt_simple_glyph_outline_point_read_cursor 3
                             match gui_sfnt_simple_glyph_outline_storage_read_point_step &bytes glyf stream &storage cursor:
                                 Result::Err _error:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Ok step:
@@ -323,7 +324,7 @@ fn point_step_last_point_advances_to_end_ok %impure fn void bool \void:
                                             let y_ok %bool eq 35 gui_sfnt_simple_glyph_point_y &point
                                             let end_ok %bool bool_matches gui_sfnt_simple_glyph_point_end_of_contour &point true
                                             and index_ok and y_ok end_ok
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and status_ok and next_ok point_ok
         _:
@@ -349,7 +350,7 @@ fn point_step_terminal_end_ok %impure fn void bool \void:
                             let cursor %GuiSfntSimpleGlyphOutlinePointReadCursor gui_sfnt_simple_glyph_outline_point_read_cursor 4
                             match gui_sfnt_simple_glyph_outline_storage_read_point_step &bytes glyf stream &storage cursor:
                                 Result::Err _error:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Ok step:
@@ -362,7 +363,7 @@ fn point_step_terminal_end_ok %impure fn void bool \void:
                                         Option::Some point:
                                             let _index %i32 gui_sfnt_simple_glyph_point_index &point
                                             false
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and status_ok and next_ok point_ok
         _:
@@ -388,12 +389,12 @@ fn point_step_cursor_too_far_ok %impure fn void bool \void:
                             let cursor %GuiSfntSimpleGlyphOutlinePointReadCursor gui_sfnt_simple_glyph_outline_point_read_cursor 5
                             match gui_sfnt_simple_glyph_outline_storage_read_point_step &bytes glyf stream &storage cursor:
                                 Result::Ok _step:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
                                     let kind_ok %bool point_step_error_kind_is &error GuiSfntSimpleGlyphOutlinePointReadStepErrorKind::CursorOutOfRange
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     kind_ok
         _:
@@ -419,7 +420,7 @@ fn point_step_wraps_point_read_failure_ok %impure fn void bool \void:
                             let cursor %GuiSfntSimpleGlyphOutlinePointReadCursor gui_sfnt_simple_glyph_outline_point_read_cursor 0
                             match gui_sfnt_simple_glyph_outline_storage_read_point_step &bytes glyf stream &storage cursor:
                                 Result::Ok _step:
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     false
                                 Result::Err error:
@@ -429,7 +430,7 @@ fn point_step_wraps_point_read_failure_ok %impure fn void bool \void:
                                             false
                                         Option::Some point_error:
                                             point_read_error_kind_is &point_error GuiSfntSimpleGlyphOutlinePointReadErrorKind::FlagReadFailed
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     gui_sfnt_simple_glyph_outline_storage_free storage
                                     and kind_ok sub_ok
         _:

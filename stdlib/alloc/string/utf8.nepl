@@ -14,7 +14,8 @@
 #import "core/mem/raw" as *
 #import "core/result" as *
 #import "core/option" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 
 //: StringUtf8LeadKind: UTF-8 leading byte の分類
@@ -197,11 +198,11 @@ pub fn string_utf8_lead_kind %fn i32 StringUtf8LeadKind \b:
 //:
 //: [契約/けいやく]:
 //: - `idx < 0` または `byte_len <= idx` は `Err` です。
-//: - `load_u8` が `Option::None` を返した場合も sentinel byte ではなく `Err` へ変換します。
+//: - `load` が `Option::None` を返した場合は `Err` に変換する。
 //: - `data` が指す領域の所有権は caller に残り、この helper は解放も再確保もしません。
 //:
 //: [現状/げんじょう]:
-//: - 範囲確認後に `mem_ptr_add data idx` で非所有 pointer view を作り、typed `load_u8` を 1 回だけ呼びます。
+//: - 範囲を確認し、`mem_ptr_add data idx` で得た `MemPtr u8` から `load` で 1 バイトを読み出す。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
@@ -219,12 +220,12 @@ pub fn string_utf8_lead_kind %fn i32 StringUtf8LeadKind \b:
 //:| #import "core/math/bool" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok %bool match alloc_region_bytes<u8> 1:
+//:     let ok %bool match %Result RegionToken u8 str alloc_region_bytes 1:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok region:
 //:             let data %MemPtr u8 region_ptr &region
-//:             let valid %bool match store_u8 data 65:
+//:             let valid %bool match store data 65:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
@@ -233,7 +234,7 @@ pub fn string_utf8_lead_kind %fn i32 StringUtf8LeadKind \b:
 //:                             false
 //:                         Result::Ok _:
 //:                             true
-//:             let freed %bool match dealloc_region<u8> region:
+//:             let freed %bool match dealloc_region region:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
@@ -252,7 +253,7 @@ fn string_utf8_byte_at_checked %fn MemPtr u8 fn i32 fn i32 Result i32 str \data\
             Result::Err "string.utf8 index out of range"
         else:
             let ptr %MemPtr u8 mem_ptr_add data idx
-            match load_u8 ptr:
+            match load ptr:
                 Option::Some b:
                     Result::Ok b
                 Option::None:
@@ -284,21 +285,21 @@ fn string_utf8_byte_at_checked %fn MemPtr u8 fn i32 fn i32 Result i32 str \data\
 //:| #import "core/math/bool" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok %bool match alloc_region_bytes<u8> 2:
+//:     let ok %bool match %Result RegionToken u8 str alloc_region_bytes 2:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok region:
 //:             let data %MemPtr u8 region_ptr &region
-//:             let b0 %bool match store_u8 data 0xC2:
+//:             let b0 %bool match store data 0xC2:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             let b1 %bool match region_ptr_at<u8,u8> &region 1:
+//:             let b1 %bool match %Result MemPtr u8 str region_ptr_at &region 1:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p1:
-//:                     match store_u8 p1 0xA2:
+//:                     match store p1 0xA2:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
@@ -308,7 +309,7 @@ fn string_utf8_byte_at_checked %fn MemPtr u8 fn i32 fn i32 Result i32 str \data\
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             let freed %bool match dealloc_region<u8> region:
+//:             let freed %bool match dealloc_region region:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
@@ -364,30 +365,30 @@ fn string_utf8_validate_two %fn MemPtr u8 fn i32 fn i32 Result unit str \data\i\
 //:| #import "core/math/bool" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok %bool match alloc_region_bytes<u8> 3:
+//:     let ok %bool match %Result RegionToken u8 str alloc_region_bytes 3:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok region:
 //:             let data %MemPtr u8 region_ptr &region
-//:             let b0 %bool match store_u8 data 0xE0:
+//:             let b0 %bool match store data 0xE0:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             let b1 %bool match region_ptr_at<u8,u8> &region 1:
+//:             let b1 %bool match %Result MemPtr u8 str region_ptr_at &region 1:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p1:
-//:                     match store_u8 p1 0x80:
+//:                     match store p1 0x80:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
 //:                             true
-//:             let b2 %bool match region_ptr_at<u8,u8> &region 2:
+//:             let b2 %bool match %Result MemPtr u8 str region_ptr_at &region 2:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p2:
-//:                     match store_u8 p2 0x80:
+//:                     match store p2 0x80:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
@@ -397,7 +398,7 @@ fn string_utf8_validate_two %fn MemPtr u8 fn i32 fn i32 Result unit str \data\i\
 //:                     true
 //:                 Result::Ok _:
 //:                     false
-//:             let freed %bool match dealloc_region<u8> region:
+//:             let freed %bool match dealloc_region region:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
@@ -469,39 +470,39 @@ fn string_utf8_validate_three %fn MemPtr u8 fn i32 fn i32 fn i32 Result unit str
 //:| #import "core/math/bool" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let ok %bool match alloc_region_bytes<u8> 4:
+//:     let ok %bool match %Result RegionToken u8 str alloc_region_bytes 4:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok region:
 //:             let data %MemPtr u8 region_ptr &region
-//:             let b0 %bool match store_u8 data 0xF4:
+//:             let b0 %bool match store data 0xF4:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             let b1 %bool match region_ptr_at<u8,u8> &region 1:
+//:             let b1 %bool match %Result MemPtr u8 str region_ptr_at &region 1:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p1:
-//:                     match store_u8 p1 0x90:
+//:                     match store p1 0x90:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
 //:                             true
-//:             let b2 %bool match region_ptr_at<u8,u8> &region 2:
+//:             let b2 %bool match %Result MemPtr u8 str region_ptr_at &region 2:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p2:
-//:                     match store_u8 p2 0x80:
+//:                     match store p2 0x80:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
 //:                             true
-//:             let b3 %bool match region_ptr_at<u8,u8> &region 3:
+//:             let b3 %bool match %Result MemPtr u8 str region_ptr_at &region 3:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok p3:
-//:                     match store_u8 p3 0x80:
+//:                     match store p3 0x80:
 //:                         Result::Err _e:
 //:                             false
 //:                         Result::Ok _:
@@ -511,7 +512,7 @@ fn string_utf8_validate_three %fn MemPtr u8 fn i32 fn i32 fn i32 Result unit str
 //:                     true
 //:                 Result::Ok _:
 //:                     false
-//:             let freed %bool match dealloc_region<u8> region:
+//:             let freed %bool match dealloc_region region:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:

@@ -17,69 +17,84 @@ use super::lower_aggregate_projection::{
     aggregate_field_projection, aggregate_field_projection_by_selector, reference_target_type,
 };
 use super::lower_raw_memory::raw_memory_op_from_intrinsic;
-use super::model::{Place, PlaceProjection, RawMemoryOp, ResourceOp};
+use super::model::{Place, PlaceProjection, RawMemoryOp, ResourceExprKind, ResourceOp};
 use super::place_utils::raw_memory_cell_place;
 
-pub(super) fn lower_compiler_field_load_source(
-    name: &str,
-    args: &[HirExpr],
-    field_ty: TypeId,
+/// 構造体とタプルの射影を一つの場所として求める。途中の所有者を値として
+/// 読み出すと、末端が Copy の場合もその所有者全体が移動する。
+pub(super) fn lower_field_source(
+    expr: &HirExpr,
     ops: &mut Vec<ResourceOp>,
     ctx: &mut LoweringContext,
     env: &LoweringEnvironment,
-) -> Option<Place> {
-    if !matches!(raw_memory_op_from_intrinsic(name), Some(RawMemoryOp::Load)) {
-        return None;
-    }
-    let address = args.first()?;
-    let (base_expr, offset_bytes) = compiler_field_address_base_and_offset(address)?;
-    let projection = aggregate_field_projection(env.types, base_expr.ty, offset_bytes, field_ty)?;
-    if let Some(source) =
-        lower_raw_aggregate_field_source(base_expr, projection.clone(), field_ty, ops, ctx, env)
-    {
-        return Some(source);
-    }
-    let mut base = place_from_expr_skeleton(base_expr, ctx);
-    if matches!(&base.root, super::model::PlaceRoot::Unknown) {
-        base = lower_expr_skeleton(base_expr, ops, ctx, env);
-    }
-    Some(base.with_projection(projection, field_ty))
-}
-
-pub(super) fn lower_get_field_intrinsic_source(
-    name: &str,
-    args: &[HirExpr],
-    field_ty: TypeId,
-    ops: &mut Vec<ResourceOp>,
-    ctx: &mut LoweringContext,
-    env: &LoweringEnvironment,
-) -> Option<Place> {
-    if FieldAccessorKind::from_intrinsic_name(helper_base_name(name))
-        != Some(FieldAccessorKind::Get)
-    {
-        return None;
-    }
-    let owner = args.first()?;
-    let selector = args.get(1)?;
-    let Some(projection) = aggregate_field_projection_by_selector(
-        env.types,
-        owner.ty,
-        selector,
-        field_ty,
-        env.string_literals,
-    ) else {
+) -> Option<(Place, ResourceExprKind)> {
+    let HirExprKind::Intrinsic { name, args, .. } = &expr.kind else {
         return None;
     };
-    if let Some(source) =
-        lower_raw_aggregate_field_source(owner, projection.clone(), field_ty, ops, ctx, env)
+    let (owner, projection, kind) = if FieldAccessorKind::from_intrinsic_name(helper_base_name(name))
+        == Some(FieldAccessorKind::Get)
     {
-        return Some(source);
+        let owner = args.first()?;
+        let projection = aggregate_field_projection_by_selector(
+            env.types,
+            owner.ty,
+            args.get(1)?,
+            expr.ty,
+            env.string_literals,
+        )?;
+        (owner, projection, ResourceExprKind::Borrow)
+    } else {
+        if raw_memory_op_from_intrinsic(name) != Some(RawMemoryOp::Load) {
+            return None;
+        }
+        let (owner, offset) =
+            compiler_field_address_base_and_offset(args.first()?, env.scalars, env.types)?;
+        let projection = aggregate_field_projection(env.types, owner.ty, offset, expr.ty)?;
+        (owner, projection, ResourceExprKind::Intrinsic)
+    };
+
+    // コンパイラが生成するフィールド取得も load を用いる。型付きの射影を
+    // 先に確定し、生のメモリから集成体を取得するときだけセルを起点とする。
+    let base = if let Some((place, _)) = lower_field_source(owner, ops, ctx, env) {
+        place
+    } else if let Some(address) = env.callee_effects.load_address(owner) {
+        let address = lower_place_operand(address, ops, ctx, env);
+        raw_memory_cell_place(&address, owner.ty)
+    } else {
+        lower_non_field_place(owner, ops, ctx, env)
+    };
+    Some((base.with_projection(projection, expr.ty), kind))
+}
+
+/// 借用や間接参照の対象に対しても、値の読み出しを介さずに位置を求める。
+pub(super) fn lower_place_operand(
+    expr: &HirExpr,
+    ops: &mut Vec<ResourceOp>,
+    ctx: &mut LoweringContext,
+    env: &LoweringEnvironment,
+) -> Place {
+    if let Some((place, _)) = lower_field_source(expr, ops, ctx, env) {
+        return place;
     }
-    let mut base = place_from_expr_skeleton(owner, ctx);
-    if matches!(&base.root, super::model::PlaceRoot::Unknown) {
-        base = lower_expr_skeleton(owner, ops, ctx, env);
+    lower_non_field_place(expr, ops, ctx, env)
+}
+
+fn lower_non_field_place(
+    expr: &HirExpr,
+    ops: &mut Vec<ResourceOp>,
+    ctx: &mut LoweringContext,
+    env: &LoweringEnvironment,
+) -> Place {
+    if let HirExprKind::Deref(inner) = &expr.kind {
+        return lower_place_operand(inner, ops, ctx, env)
+            .with_projection(PlaceProjection::Deref, expr.ty);
     }
-    Some(base.with_projection(projection, field_ty))
+    let place = place_from_expr_skeleton(expr, ctx);
+    if matches!(&place.root, super::model::PlaceRoot::Unknown) {
+        lower_expr_skeleton(expr, ops, ctx, env)
+    } else {
+        place
+    }
 }
 
 pub(super) fn lower_get_field_ref_intrinsic_source(
@@ -120,7 +135,7 @@ pub(super) fn lower_reference_address_projection_source(
     ctx: &mut LoweringContext,
     env: &LoweringEnvironment,
 ) -> Option<Place> {
-    if AddressProjectionPrimitive::from_symbol(name) != Some(AddressProjectionPrimitive::Add)
+    if AddressProjectionPrimitive::from_intrinsic(name) != Some(AddressProjectionPrimitive::Add)
         || args.len() != 2
     {
         return None;
@@ -157,11 +172,7 @@ fn referenced_field_place(
     let base = if owner_ref_target.is_some() {
         reference_owner_target_place(owner, owner_ty, ops, ctx, env)
     } else {
-        let mut base = place_from_expr_skeleton(owner, ctx);
-        if matches!(&base.root, super::model::PlaceRoot::Unknown) {
-            base = lower_expr_skeleton(owner, ops, ctx, env);
-        }
-        base
+        lower_place_operand(owner, ops, ctx, env)
     };
     Some(base.with_projection(projection, field_ty))
 }
@@ -174,31 +185,7 @@ fn reference_owner_target_place(
     env: &LoweringEnvironment,
 ) -> Place {
     if let HirExprKind::AddrOf(inner) = &owner.kind {
-        let mut source = place_from_expr_skeleton(inner, ctx);
-        if matches!(&source.root, super::model::PlaceRoot::Unknown) {
-            source = lower_expr_skeleton(inner, ops, ctx, env);
-        }
-        return source;
+        return lower_place_operand(inner, ops, ctx, env);
     }
-    let mut base = place_from_expr_skeleton(owner, ctx);
-    if matches!(&base.root, super::model::PlaceRoot::Unknown) {
-        base = lower_expr_skeleton(owner, ops, ctx, env);
-    }
-    base.with_projection(PlaceProjection::Deref, target_ty)
-}
-
-fn lower_raw_aggregate_field_source(
-    base_expr: &HirExpr,
-    projection: PlaceProjection,
-    field_ty: TypeId,
-    ops: &mut Vec<ResourceOp>,
-    ctx: &mut LoweringContext,
-    env: &LoweringEnvironment,
-) -> Option<Place> {
-    let address = env.callee_effects.load_address(base_expr)?;
-    let mut address_place = place_from_expr_skeleton(address, ctx);
-    if matches!(&address_place.root, super::model::PlaceRoot::Unknown) {
-        address_place = lower_expr_skeleton(address, ops, ctx, env);
-    }
-    Some(raw_memory_cell_place(&address_place, base_expr.ty).with_projection(projection, field_ty))
+    lower_place_operand(owner, ops, ctx, env).with_projection(PlaceProjection::Deref, target_ty)
 }

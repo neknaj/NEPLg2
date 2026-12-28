@@ -12,7 +12,7 @@
 //: - segment がない場合や glyph id 0 は `MissingGlyphMapping` です。
 //:
 //: ### [計算量/けいさんりょう]
-//: - encoding record scan は record 数 `n` に対して O(n) です。format 4 segment scan は segment 数 `m` に対して O(m) です。
+//: - [符号化/ふごうか]レコード n [件/けん]は O(n)、形式 4 の[区間/くかん] m [個/こ]の[検索/けんさく]は O(log(m + 1)) である。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
@@ -76,7 +76,7 @@ fn gui_sfnt_cmap_record_offset %fn &GuiSfntCmapSubtableRecord i32 \record:
     *field::get_ref record "offset"
 
 fn gui_sfnt_cmap_checked_range %fn &ByteBuf fn i32 fn i32 fn GuiSfntParseErrorKind Result unit GuiSfntParseError \bytes\offset\size\kind:
-    let total %i32 io_bytebuf_len_ref bytes
+    let total %i32 len bytes
     if:
         or lt offset 0 lt size 0
         then:
@@ -99,7 +99,7 @@ fn gui_sfnt_cmap_read_u8 %fn &ByteBuf fn i32 fn GuiSfntParseErrorKind Result i32
         Result::Err error:
             Result::Err error
         Result::Ok _:
-            match io_bytebuf_byte_at bytes offset:
+            match byte_at bytes offset:
                 Option::Some byte:
                     Result::Ok byte
                 Option::None:
@@ -165,23 +165,26 @@ fn gui_sfnt_cmap_parse_record_at %fn &ByteBuf fn i32 Result GuiSfntCmapSubtableR
                                 Result::Ok offset:
                                     Result::Ok gui_sfnt_cmap_subtable_record platform_id encoding_id offset
 
-fn gui_sfnt_cmap_scan_records %fn &ByteBuf fn i32 fn i32 fn i32 Result GuiSfntCmapSubtableRecord GuiSfntParseError \bytes\records_offset\count\index:
-    if:
-        ge index count
-        then:
-            Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::UnsupportedCmapEncoding records_offset
-        else:
-            let record_offset %i32 add records_offset mul index 8
+//: [符号化/ふごうか]レコードを[先頭/せんとう]から[調/しら]べ、[最初/さいしょ]に[対応/たいおう]するものを[返/かえ]す。
+//: レコードの[件数/けんすう]にかかわらず[呼/よ]び[出/だ]しの[深/ふか]さを[一定/いってい]に[保/たも]つ。
+fn gui_sfnt_cmap_scan_records %fn &ByteBuf fn i32 fn i32 Result GuiSfntCmapSubtableRecord GuiSfntParseError \bytes\records_offset\count:
+    let mut index 0
+    let mut result %Result GuiSfntCmapSubtableRecord GuiSfntParseError Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::UnsupportedCmapEncoding records_offset
+    while lt index count:
+        do:
+            let record_offset add records_offset mul index 8
             match gui_sfnt_cmap_parse_record_at bytes record_offset:
                 Result::Err error:
-                    Result::Err error
+                    set result Result::Err error
+                    set index count
                 Result::Ok record:
-                    if:
-                        gui_sfnt_cmap_subtable_record_selected record
+                    if gui_sfnt_cmap_subtable_record_selected record:
                         then:
-                            Result::Ok record
+                            set result Result::Ok record
+                            set index count
                         else:
-                            gui_sfnt_cmap_scan_records bytes records_offset count add index 1
+                            set index add index 1
+    result
 
 fn gui_sfnt_cmap_table_relative_range_is_valid %fn GuiSfntTableRecord fn i32 fn i32 bool \table\offset\size:
     let table_length %i32 gui_sfnt_table_record_length &table
@@ -257,30 +260,41 @@ fn gui_sfnt_cmap_format4_segment_glyph %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 
                                                 else:
                                                     gui_sfnt_cmap_finish_glyph_id gui_sfnt_cmap_mod_u16 add glyph_raw delta_raw glyph_offset
 
-fn gui_sfnt_cmap_format4_scan_segments %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result GuiGlyphId GuiSfntParseError \bytes\subtable_start\subtable_length\code_point\seg_count\index\end_code_start\start_code_start\id_delta_start\id_range_offset_start:
-    if:
-        ge index seg_count
-        then:
-            Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingGlyphMapping subtable_start
-        else:
-            let end_offset %i32 add end_code_start mul index 2
-            let start_offset %i32 add start_code_start mul index 2
-            match gui_sfnt_cmap_read_u16_be bytes end_offset GuiSfntParseErrorKind::MalformedCmapRecord:
+//: [形式/けいしき] 4 の endCode は[昇順/しょうじゅん]である。[符号位置/ふごういち][以上/いじょう]の[終端/しゅうたん]を[持/も]つ
+//: [最初/さいしょ]の[区間/くかん]を[二分探索/にぶんたんさく]し、[始端/したん]より[前/まえ]なら[対応/たいおう]なしとする。
+fn gui_sfnt_cmap_format4_scan_segments %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result GuiGlyphId GuiSfntParseError \bytes\subtable_start\subtable_length\code_point\seg_count\end_code_start\start_code_start\id_delta_start\id_range_offset_start:
+    let mut low 0
+    let mut high seg_count
+    let mut failure %Option GuiSfntParseError Option::None
+    while lt low high:
+        do:
+            let mid div_s add low high 2
+            let offset add end_code_start mul mid 2
+            match gui_sfnt_cmap_read_u16_be bytes offset GuiSfntParseErrorKind::MalformedCmapRecord:
                 Result::Err error:
-                    Result::Err error
+                    set failure Option::Some error
+                    set low high
                 Result::Ok end_code:
+                    if lt end_code code_point:
+                        then: set low add mid 1
+                        else: set high mid
+    match failure:
+        Option::Some error: Result::Err error
+        Option::None:
+            if eq low seg_count:
+                then: Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingGlyphMapping subtable_start
+                else:
+                    let offset mul low 2
+                    let start_offset add start_code_start offset
                     match gui_sfnt_cmap_read_u16_be bytes start_offset GuiSfntParseErrorKind::MalformedCmapRecord:
-                        Result::Err error:
-                            Result::Err error
+                        Result::Err error: Result::Err error
                         Result::Ok start_code:
-                            if:
-                                and ge code_point start_code le code_point end_code
-                                then:
-                                    let id_delta_offset %i32 add id_delta_start mul index 2
-                                    let id_range_offset_offset %i32 add id_range_offset_start mul index 2
-                                    gui_sfnt_cmap_format4_segment_glyph bytes subtable_start subtable_length code_point start_code id_delta_offset id_range_offset_offset
+                            if lt code_point start_code:
+                                then: Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingGlyphMapping subtable_start
                                 else:
-                                    gui_sfnt_cmap_format4_scan_segments bytes subtable_start subtable_length code_point seg_count add index 1 end_code_start start_code_start id_delta_start id_range_offset_start
+                                    let id_delta_offset add id_delta_start offset
+                                    let id_range_offset_offset add id_range_offset_start offset
+                                    gui_sfnt_cmap_format4_segment_glyph bytes subtable_start subtable_length code_point start_code id_delta_offset id_range_offset_offset
 
 fn gui_sfnt_cmap_parse_format4 %fn &ByteBuf fn i32 fn i32 fn i32 Result GuiGlyphId GuiSfntParseError \bytes\subtable_start\subtable_length\code_point:
     match gui_sfnt_cmap_read_u16_be bytes add subtable_start 2 GuiSfntParseErrorKind::MalformedCmapRecord:
@@ -332,7 +346,7 @@ fn gui_sfnt_cmap_parse_format4 %fn &ByteBuf fn i32 fn i32 fn i32 Result GuiGlyph
                                                                         then:
                                                                             Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MalformedCmapRecord reserved_pad_offset
                                                                         else:
-                                                                            gui_sfnt_cmap_format4_scan_segments bytes subtable_start length code_point seg_count 0 end_code_start start_code_start id_delta_start id_range_offset_start
+                                                                            gui_sfnt_cmap_format4_scan_segments bytes subtable_start length code_point seg_count end_code_start start_code_start id_delta_start id_range_offset_start
 
 fn gui_sfnt_cmap_lookup_in_selected_record %fn &ByteBuf fn GuiSfntTableRecord fn GuiSfntCmapSubtableRecord fn i32 fn i32 Result GuiGlyphId GuiSfntParseError \bytes\table\record\records_end\code_point:
     let table_offset %i32 gui_sfnt_table_record_offset &table
@@ -403,7 +417,7 @@ fn gui_sfnt_cmap_parse_table %fn &ByteBuf fn GuiSfntTableRecord fn i32 Result Gu
                                                 then:
                                                     Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MalformedCmapRecord table_offset
                                                 else:
-                                                    match gui_sfnt_cmap_scan_records bytes add table_offset 4 count 0:
+                                                    match gui_sfnt_cmap_scan_records bytes add table_offset 4 count:
                                                         Result::Err error:
                                                             Result::Err error
                                                         Result::Ok record:
@@ -424,9 +438,15 @@ pub fn gui_sfnt_lookup_glyph_id %fn &ByteBuf fn Option i32 fn i32 Result GuiGlyp
         Result::Err error:
             Result::Err error
         Result::Ok metadata:
-            let directory %GuiSfntDirectory gui_sfnt_metadata_directory &metadata
-            match gui_sfnt_directory_cmap &directory:
-                Option::None:
-                    Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingTable 0
-                Option::Some table:
-                    gui_sfnt_cmap_parse_table bytes table code_point
+            gui_sfnt_lookup_glyph_id bytes &metadata code_point
+
+//: ## gui_sfnt_lookup_glyph_id
+//: cmap で[符号位置/ふごういち]に[対応/たいおう]する[字形/じけい]を[調/しら]べる。
+//: [同/おな]じバイト[列/れつ]から[取得/しゅとく]したメタデータを[渡/わた]す。[文字/もじ]ごとのディレクトリの[再解析/さいかいせき]を[省/はぶ]く。
+pub fn gui_sfnt_lookup_glyph_id %fn &ByteBuf fn &GuiSfntMetadata fn i32 Result GuiGlyphId GuiSfntParseError \bytes\metadata\code_point:
+    let directory %GuiSfntDirectory gui_sfnt_metadata_directory metadata
+    match gui_sfnt_directory_cmap &directory:
+        Option::None:
+            Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingTable 0
+        Option::Some table:
+            gui_sfnt_cmap_parse_table bytes table code_point

@@ -278,12 +278,12 @@ pub fn selfhost_memo_call_lower_error_kind_eq %fn SelfhostMemoCallLowerErrorKind
 //: - call result type は source function value の callable type と一致している必要があります。違う場合は checker 側の memo_call signature projection が壊れています。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(expr)`: `MemoizedFunctionValue` HIR leaf です。
-//: - `Err(PrimitiveIdentityMismatch)`: callee は trusted stdlib `memo_call` ではありません。
-//: - `Err(ArgumentCountUnsupported)`: Phase 1 が受理する 1 引数形ではありません。
-//: - `Err(ArgumentNotFunctionValue)`: 引数が明示 `@ident` function value ではありません。
-//: - `Err(ResultTypeMismatch)`: call result type と function value type が一致しません。
-//: - `Err(FunctionValueFailed(_))`: source function value が memoized value Phase 1 gate を通りません。
+//: - `Result::Ok expr`: `MemoizedFunctionValue` HIR leaf です。
+//: - `Result::Err SelfhostMemoCallLowerError SelfhostMemoCallLowerErrorKind::PrimitiveIdentityMismatch span`: callee は trusted stdlib `memo_call` ではありません。
+//: - `Result::Err SelfhostMemoCallLowerError SelfhostMemoCallLowerErrorKind::ArgumentCountUnsupported span`: Phase 1 が受理する 1 引数形ではありません。
+//: - `Result::Err SelfhostMemoCallLowerError SelfhostMemoCallLowerErrorKind::ArgumentNotFunctionValue span`: 引数が明示 `@ident` function value ではありません。
+//: - `Result::Err SelfhostMemoCallLowerError SelfhostMemoCallLowerErrorKind::ResultTypeMismatch span`: call result type と function value type が一致しません。
+//: - `Result::Err SelfhostMemoCallLowerError SelfhostMemoCallLowerErrorKind::FunctionValueFailed reason span`: source function value が memoized value Phase 1 gate を通りません。
 //:
 //: [計算量/けいさんりょう]:
 //: - 1 個の checked argument だけを読むため O(1) です。
@@ -316,7 +316,7 @@ pub fn selfhost_hir_expr_memo_call_from_direct_call_plan %fn SelfhostReducedCall
                                                         Result::Ok expr:
                                                             Result::Ok expr
                                                         Result::Err e:
-                                                            Result::Err selfhost_memo_call_lower_error_new (SelfhostMemoCallLowerErrorKind::FunctionValueFailed e.kind) source_argument.span
+                                                            Result::Err selfhost_memo_call_lower_error_new SelfhostMemoCallLowerErrorKind::FunctionValueFailed e.kind source_argument.span
                                         Option::None:
                                             Result::Err selfhost_memo_call_lower_error_new SelfhostMemoCallLowerErrorKind::ArgumentNotFunctionValue source_argument.span
                                 Option::None:

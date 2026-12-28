@@ -1,183 +1,60 @@
-//: access: JsonValue の variant accessor
+//: JSON の値を型に応じて取り出す。
 //:
-//: [目的/もくてき]:
-//: - `JsonValue` の variant を match し、期待する payload だけを `Option` として取り出します。
-//: - JSON kind 判定を enum match に集約し、数値 tag や文字列 tag に依存しない形を保ちます。
-//:
-//: [注意/ちゅうい]:
-//: - Array/Object accessor は typed JSON fragment を呼び出し側へ返します。
+//: `extract` は戻り型の指定に従って `JsonValue` の種類を照合する。
+//: 一致すると `Option::Some` に値を格納し、異なる種類と `null` には `Option::None` を返す。
+//: いずれの操作も定数時間で完了する。文字列の内容は複製せず、元の値と共有する。
 
 #indent 4
 
 #import "core/option" as *
 #import "./types" as *
 
-//: json_is_null: JSON null かどうかを判定する
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::Null` なら `true`、それ以外なら `false` を返します。
-//:
-//: [実装/じっそう]:
-//: - `JsonValue` を match し、Null variant だけを成功扱いにします。
-//:
-//: [注意/ちゅうい]:
-//: - payload を持つ variant は読み捨てます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
+//: `JsonValue::Null` の場合に限り `true` を返す。
 pub fn json_is_null %fn JsonValue bool \v:
     match v:
         JsonValue::Null:
             true
-        JsonValue::Bool b:
-            false
-        JsonValue::Number n:
-            false
-        JsonValue::String s:
-            false
-        JsonValue::Array a:
-            false
-        JsonValue::Object o:
+        _:
             false
 
-//: json_as_bool: JSON Bool payload を取り出す
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::Bool` のときだけ `Option::Some` を返します。
-//:
-//: [実装/じっそう]:
-//: - `Bool` に格納した `bool` をそのまま返す。数値の 0 と 1 は `Number` として区別する。
-//:
-//: [注意/ちゅうい]:
-//: - Bool 以外の variant は `Option::None` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
-pub fn json_as_bool %fn JsonValue Option bool \v:
+//: `JsonValue::Bool` の[真偽値/しんぎち]を `Option bool` として返す。数値の 0 と 1 は対象外である。
+pub fn extract %fn JsonValue Option bool \v:
     match v:
         JsonValue::Bool b:
             some b
-        JsonValue::Null:
-            none
-        JsonValue::Number n:
-            none
-        JsonValue::String s:
-            none
-        JsonValue::Array a:
-            none
-        JsonValue::Object o:
+        _:
             none
 
-//: json_as_number: JSON Number payload を取り出す
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::Number` のときだけ `Option::Some` を返します。
-//:
-//: [実装/じっそう]:
-//: - `JsonValue` を match し、Number payload をそのまま返します。
-//:
-//: [注意/ちゅうい]:
-//: - 現行 JSON Number は i32 のみです。Bool や String からの暗黙変換は行いません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
-pub fn json_as_number %fn JsonValue Option i32 \v:
+//: `JsonValue::Number` の[整数/せいすう]を `Option i32` として返す。数値を表す文字列も区別する。
+pub fn extract %fn JsonValue Option i32 \v:
     match v:
         JsonValue::Number n:
             some n
-        JsonValue::Null:
-            none
-        JsonValue::Bool b:
-            none
-        JsonValue::String s:
-            none
-        JsonValue::Array a:
-            none
-        JsonValue::Object o:
+        _:
             none
 
-//: json_as_string: JSON String payload を取り出す
-//:
-//: [目的/もくてき]:
-//: - `JsonValue::String` のときだけ `Option::Some` を返します。
-//:
-//: [実装/じっそう]:
-//: - `JsonValue` を match し、String payload をそのまま返します。
-//:
-//: [注意/ちゅうい]:
-//: - raw pointer は公開しません。String 以外は `Option::None` を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1) です。
-pub fn json_as_string %fn JsonValue Option str \v:
+//: `JsonValue::String` に格納した[文字列/もじれつ]をエスケープせずに `Option str` として返す。
+pub fn extract %fn JsonValue Option str \v:
     match v:
         JsonValue::String s:
             some s
-        JsonValue::Null:
-            none
-        JsonValue::Bool b:
-            none
-        JsonValue::Number n:
-            none
-        JsonValue::Array a:
-            none
-        JsonValue::Object o:
+        _:
             none
 
-//: json_as_array: Array を取り出す
-//:
-//: [目的/もくてき]:
-//: - Array のときのみ `JsonArray` fragment を返します。
-//:
-//: [実装/じっそう]:
-//: - match で分岐し、Array の typed fragment を返します。
-//:
-//: [注意/ちゅうい]:
-//: - 返った `JsonArray` は Copy な fragment value です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn json_as_array %fn JsonValue Option JsonArray \v:
+//: `JsonValue::Array` の[配列/はいれつ]を `Option JsonArray` として返す。配列の文字列は確定時のまま保持する。
+pub fn extract %fn JsonValue Option JsonArray \v:
     match v:
         JsonValue::Array a:
             some a
-        JsonValue::Null:
-            none
-        JsonValue::Bool b:
-            none
-        JsonValue::Number n:
-            none
-        JsonValue::String s:
-            none
-        JsonValue::Object o:
+        _:
             none
 
-//: json_as_object: Object を取り出す
-//:
-//: [目的/もくてき]:
-//: - Object のときのみ `JsonObject` fragment を返します。
-//:
-//: [実装/じっそう]:
-//: - match で分岐し、Object の typed fragment を返します。
-//:
-//: [注意/ちゅうい]:
-//: - 返った `JsonObject` は Copy な fragment value です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
-pub fn json_as_object %fn JsonValue Option JsonObject \v:
+//: `JsonValue::Object` のオブジェクトを `Option JsonObject` として返す。各項目の順序を保持する。
+pub fn extract %fn JsonValue Option JsonObject \v:
     match v:
         JsonValue::Object o:
             some o
-        JsonValue::Null:
-            none
-        JsonValue::Bool b:
-            none
-        JsonValue::Number n:
-            none
-        JsonValue::String s:
-            none
-        JsonValue::Array a:
+        _:
             none
 
 //: neplg2:test[stdio, normalize_newlines]
@@ -192,7 +69,7 @@ pub fn json_as_object %fn JsonValue Option JsonObject \v:
 //:| #import "alloc/encoding/json/access" as *
 //: fn main %impure fn void i32 \void:
 //:     let checks0 checks_push checks_new assert json_is_null json_null
-//:     let checks1 checks_push checks0 assert is_some json_as_bool json_bool true
+//:     let checks1 checks_push checks0 assert is_some %Option bool extract json true
 //:     let shown checks_print_report checks1
 //:     checks_exit_code shown
 //: ```

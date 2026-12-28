@@ -25,7 +25,7 @@
 //:         |> push 7 |> unwrap_ok
 //:         |> push 9 |> unwrap_ok
 //:     assert_eq 2 len &v
-//:     assert ge (cap &v) 2
+//:     assert ge cap &v 2
 //:     assert_eq 7 unwrap get &v 0
 //:     let x unwrap get &v 1
 //:     free v
@@ -53,7 +53,7 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
     store raw element
-    #intrinsic "collection_slot_initialize_empty" <.T> (storage, byte_off)
+    #intrinsic "collection_slot_initialize_empty" <.T> storage byte_off
 
 //: ## push
 //: [末尾/まつび]に[要素/ようそ]を[追加/ついか]する
@@ -109,7 +109,7 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+//:     let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
 //:     let observed_len %i32 len &v1
 //:     let ok %bool eq observed_len 1
 //:     free v1
@@ -126,8 +126,8 @@ fn vec_push_slot_store_initialized <.T> %impure fn &RegionToken .T impure fn i32
 //: struct PlainPayload:
 //:     value %i32
 //: fn main %impure fn void i32 \void:
-//:     let v0 %Vec PlainPayload vec_empty
-//:     let _ unwrap_ok push v0 (PlainPayload 7)
+//:     let v0 %Vec PlainPayload empty
+//:     let _ unwrap_ok push v0 PlainPayload 7
 //:     0
 //: ```
 //:
@@ -220,7 +220,7 @@ pub fn into_rejected <.T> %fn VecPushError .T VecPushRejected .T \e:
 //:             with_rejected rejected @recover_failed_push
 //: fn main %impure fn void i32 \void:
 //:     let items %Vec DropPayload unwrap_ok new
-//:     push_or_recover items (DropPayload 7)
+//:     push_or_recover items DropPayload 7
 //: ```
 pub fn with_rejected <.T,.R> %impure fn VecPushRejected .T impure fn impure fn Vec .T impure fn .T .R .R \rejected\callback:
     let vec %Vec .T field::get rejected "vec"
@@ -346,7 +346,7 @@ fn vec_realloc_region_or_keep <.T> %impure fn RegionToken .T impure fn i32 Resul
                         Result::Ok grown_region:
                             Result::Ok grown_region
                         Result::Err e:
-                            Result::Err VecReallocRegionError (region_realloc_error_region e) StdErrorKind::OutOfMemory
+                            Result::Err VecReallocRegionError region_realloc_error_region e StdErrorKind::OutOfMemory
 
 //: ## vec_push_storage_checked
 //: `Copy` 型と `Drop` 型に共通する `push` の実装である。
@@ -372,7 +372,7 @@ fn vec_realloc_region_or_keep <.T> %impure fn RegionToken .T impure fn i32 Resul
 //:     let grown unwrap_ok push v 41
 //:     let next unwrap_ok push grown 42
 //:     assert_eq 2 len &next
-//:     assert ge (cap &next) 2
+//:     assert ge cap &next 2
 //:     assert_eq 41 unwrap get &next 0
 //:     let last unwrap get &next 1
 //:     free next
@@ -388,13 +388,13 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_invariant:
         VecStorageInvariant::Invalid _reason:
-            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) StdErrorKind::InvalidOperation
+            Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap v_storage element StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
             let next_len %i32 add v_len 1
             if:
                 le next_len 0
                 then:
-                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) StdErrorKind::CapacityExceeded
+                    Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap v_storage element StdErrorKind::CapacityExceeded
                 else:
                     let byte_off %i32 mul v_len size_of %.T
                     if:
@@ -402,7 +402,7 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
                         then:
                             match next_capacity v_cap size_of %.T:
                                 Result::Err grow_error:
-                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element) grow_error
+                                    Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap v_storage element grow_error
                                 Result::Ok grown_cap:
                                     match v_storage:
                                         VecStorage::Empty:
@@ -412,27 +412,27 @@ fn vec_push_storage_checked <.T> %impure fn Vec .T impure fn .T Result Vec .T Ve
                                                     match %Result RegionToken .T str alloc_region grown_cap:
                                                         Result::Ok grown_region:
                                                             vec_push_slot_store_initialized &grown_region byte_off element
-                                                            Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
+                                                            Result::Ok Vec OwnedBuffer next_len next_len grown_cap VecStorage::Owned grown_region
                                                         Result::Err _e:
-                                                            Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::OutOfMemory
+                                                            Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty element StdErrorKind::OutOfMemory
                                                 else:
-                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::InvalidOperation
+                                                    Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty element StdErrorKind::InvalidOperation
                                         VecStorage::Owned v_region:
                                             match vec_realloc_region_or_keep v_region grown_cap:
                                                 Result::Ok grown_region:
                                                     vec_push_slot_store_initialized &grown_region byte_off element
-                                                    Result::Ok Vec (OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region))
+                                                    Result::Ok Vec OwnedBuffer next_len next_len grown_cap VecStorage::Owned grown_region
                                                 Result::Err e:
                                                     let error %StdErrorKind vec_realloc_region_error_kind &e
                                                     let old_region %RegionToken .T field::get e "region"
-                                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap (VecStorage::Owned old_region))) element) error
+                                                    Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Owned old_region element error
                         else:
                             match v_storage:
                                 VecStorage::Empty:
-                                    Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::InvalidOperation
+                                    Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty element StdErrorKind::InvalidOperation
                                 VecStorage::Owned v_region:
                                     vec_push_slot_store_initialized &v_region byte_off element
-                                    Result::Ok Vec (OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region))
+                                    Result::Ok Vec OwnedBuffer next_len next_len v_cap VecStorage::Owned v_region
 
 //: ## push
 //: Copy payload を `Vec` の末尾へ追加する
@@ -508,7 +508,7 @@ pub fn push <.T: Copy> %impure fn Vec .T impure fn .T Result Vec .T VecPushError
 //:         unit
 //: fn main %impure fn void i32 \void:
 //:     let v0 %Vec DropPayload unwrap_ok new
-//:     let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
+//:     let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
 //:     let observed_len %i32 len &v1
 //:     free v1
 //:     let report:

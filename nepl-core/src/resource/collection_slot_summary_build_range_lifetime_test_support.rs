@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use crate::resource::{I32ArithmeticPrimitive, ResourceScalar};
 use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
 
 use crate::ast::Effect;
@@ -103,6 +104,8 @@ pub(super) fn collect_loop_induction_summary_ops(
             output: next.clone(),
             target: ResourceCallTarget::User {
                 name: "add".to_string(),
+                scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add)),
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: vec![index.clone(), one],

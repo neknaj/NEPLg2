@@ -50,7 +50,7 @@ fn main %impure fn void i32 \void:
                                     let checks1 checks_push checks0 check_eq 2 selfhost_body_segment_list_len &segments
                                     let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::ExpressionLine
                                     let checks3 checks_push checks2 check_segment_kind &segments 1 SelfhostBodySegmentKind::ExpressionLine
-                                    selfhost_body_segment_list_free segments
+                                    free segments
                                     selfhost_module_ast_free ast
                                     v::free tokens
                                     let shown checks_print_report checks3
@@ -126,7 +126,7 @@ fn main %impure fn void i32 \void:
                                     let checks0 checks_new
                                     let checks1 checks_push checks0 check_eq 1 selfhost_body_segment_list_len &segments
                                     let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::ExpressionLine
-                                    selfhost_body_segment_list_free segments
+                                    free segments
                                     selfhost_module_ast_free ast
                                     v::free tokens
                                     let shown checks_print_report checks2
@@ -211,7 +211,7 @@ fn check_nested_segments %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxR
             let checks2 checks_push checks1 check_segment_kind &nested 0 SelfhostBodySegmentKind::ExpressionLine
             let checks3 checks_push checks2 check_segment_kind &nested 1 SelfhostBodySegmentKind::BlockIntro
             let checks4 checks_push checks3 check_segment_kind &nested 2 SelfhostBodySegmentKind::BlockIntro
-            selfhost_body_segment_list_free nested
+            free nested
             Result::Ok checks4
         Result::Err _e:
             Result::Err "nested body segmenter failed"
@@ -234,13 +234,13 @@ fn main %impure fn void i32 \void:
                                             let checks2 checks_push checks1 check_segment_kind &segments 0 SelfhostBodySegmentKind::BlockIntro
                                             let checks3 checks_push checks2 check_segment_kind &segments 1 SelfhostBodySegmentKind::ExpressionLine
                                             let checks4 checks_push checks3 check_nonempty_range first.body
-                                            selfhost_body_segment_list_free segments
+                                            free segments
                                             selfhost_module_ast_free ast
                                             v::free tokens
                                             let shown checks_print_report checks4
                                             checks_exit_code shown
                                         Result::Err e:
-                                            selfhost_body_segment_list_free segments
+                                            free segments
                                             selfhost_module_ast_free ast
                                             v::free tokens
                                             let checks checks_push checks_new Result::Err e
@@ -303,11 +303,11 @@ fn main %impure fn void i32 \void:
     let segments unwrap_ok selfhost_body_segment_list_from_envelope &tokens body.envelope
     let first unwrap selfhost_body_segment_list_get &segments 0
     let last unwrap selfhost_body_segment_list_get &segments 1
-    let count eq (selfhost_body_segment_list_len &segments) 2
+    let count eq selfhost_body_segment_list_len &segments 2
     let header matches_range source first.head "fn id <.T: Clone> %fn .T .T \\x"
     let result matches_range source first.body "x"
     let call matches_range source last.head "id 3"
-    selfhost_body_segment_list_free segments
+    free segments
     selfhost_module_ast_free ast
     v::free tokens
     if and count and header and result call 0 1
@@ -315,7 +315,7 @@ fn main %impure fn void i32 \void:
 
 ## 単行ブロックに属するセミコロン
 
-括弧で囲んだ初期化式と関数末尾の単行ブロックをそれぞれ 1 個の構文単位として取得する。どちらも内部のセミコロンで分割しない。
+初期化式と関数末尾の単行ブロックをそれぞれ 1 個の構文単位として取得する。内部のセミコロンは各ブロックの文を区切る。
 
 neplg2:test
 ret: 0
@@ -339,7 +339,7 @@ fn matches_range %fn str fn SelfhostSyntaxRange fn str bool \source\range\expect
         SelfhostSyntaxRange::Range items: s::range_eq source items.span.start items.span.end expected
 
 fn main %impure fn void i32 \void:
-    let source "fn outer %fn void i32 \\void:\n    let a %i32 (block 1; 2)\n    block a; 3\n"
+    let source "fn outer %fn void i32 \\void:\n    let a %i32 block 1; 2\n    block a; 3\n"
     let tokens unwrap_ok lex_all source
     let ast unwrap_ok selfhost_parse_module_tokens source &tokens
     let outer unwrap selfhost_module_ast_get &ast 0
@@ -347,10 +347,10 @@ fn main %impure fn void i32 \void:
     let segments unwrap_ok selfhost_body_segment_list_from_envelope &tokens body.envelope
     let first unwrap selfhost_body_segment_list_get &segments 0
     let last unwrap selfhost_body_segment_list_get &segments 1
-    let count eq (selfhost_body_segment_list_len &segments) 2
-    let binding matches_range source first.head "let a %i32 (block 1; 2)"
+    let count eq selfhost_body_segment_list_len &segments 2
+    let binding matches_range source first.head "let a %i32 block 1; 2"
     let result matches_range source last.head "block a; 3"
-    selfhost_body_segment_list_free segments
+    free segments
     selfhost_module_ast_free ast
     v::free tokens
     if and count and binding result 0 1

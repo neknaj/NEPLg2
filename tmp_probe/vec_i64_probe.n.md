@@ -1,12 +1,18 @@
 neplg2:test
+ret: 0
 ```neplg2
-| #entry main
-| #target wasi
-| #import "alloc/vec" as *
-| #import "core/math" as *
-fn main <()->i32> ():
-    let v0 <Vec<i64>> vec_new<i64>;
-    let x <i64> i64_extend_i32_u 1;
-    let v1 <Vec<i64>> vec_push<i64> v0 x;
-    if eq vec_len v1 1 0 1
+#entry main
+#target wasi
+#import "alloc/collections/vec" as *
+#import "core/math" as *
+#import "core/result" as *
+
+fn main %impure fn void i32 \void:
+    let x %i64 extend_u 1
+    let xs %Vec i64:
+        unwrap_ok new
+        |> push x |> unwrap_ok
+    let n len &xs
+    free xs
+    if eq n 1 0 1
 ```

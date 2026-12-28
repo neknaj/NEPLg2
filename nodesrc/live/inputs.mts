@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname, extname, sep } from "node:path";
 import type { Frontend, FunctionLoader, InputUnit } from "../../web/src/runtime/live-program.ts";
 import { frontend, functionFrontend, references, signatureLoader } from "./assets.mts";
+import type { ProofCheckpoint } from "./checkpoint.mts";
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 export function virtualPath(path: string) {
@@ -35,10 +36,10 @@ export class FileInputs {
         this.entries = entries;
     }
 
-    async initialize() {
+    async initialize(checkpoint?: ProofCheckpoint) {
         for (const { compiler } of this.entries) {
             if (compiler === "neplc" || compiler === "rpnc" || compiler === "rust") {
-                if (!this.#frontends.has(compiler)) this.#frontends.set(compiler, await frontend(compiler));
+                if (!this.#frontends.has(compiler)) this.#frontends.set(compiler, await frontend(compiler, checkpoint));
             } else this.#validate ??= await signatureLoader();
         }
     }

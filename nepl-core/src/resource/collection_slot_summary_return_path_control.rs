@@ -3,7 +3,6 @@ extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::collection_slot_summary_build_nested::apply_summary_condition_fact;
 use super::collection_slot_summary_build_state::{
     CollectionSlotDropTraversalRangeCertificateCandidate, CollectionSlotSummaryBuildState,
     CollectionSlotTransformRangeCertificateCandidate,
@@ -129,7 +128,13 @@ fn control_arm_return_path_states(
             condition_fact,
             truthy_path,
         );
-        apply_summary_condition_fact(&mut path.state, Some(condition_fact), truthy_path);
+        engine.apply_branch_condition_fact(
+            &mut path.state.cells,
+            &mut path.state.raw_aliases,
+            &mut path.state.pending_reallocs,
+            Some(condition_fact),
+            truthy_path,
+        );
     }
     let mut out = Vec::new();
     for arm_path in return_path_states_after_ops(engine, params, path, arm_ops) {
@@ -180,7 +185,13 @@ pub(super) fn return_value_branch_arm_start(
             condition_fact,
             truthy_path,
         );
-        apply_summary_condition_fact(&mut path.state, Some(condition_fact), truthy_path);
+        engine.apply_branch_condition_fact(
+            &mut path.state.cells,
+            &mut path.state.raw_aliases,
+            &mut path.state.pending_reallocs,
+            Some(condition_fact),
+            truthy_path,
+        );
     }
     path
 }

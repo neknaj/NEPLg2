@@ -4,17 +4,25 @@ use alloc::vec::Vec;
 
 use crate::types::{TypeCtx, TypeId};
 
-use super::cell_state::{raw_cell_suffix_after_address, CellTable};
+use super::cell_state::CellTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::RawCellInitializationFunctionSummaryIndex;
 use super::initialized_summary_apply_param::apply_param_initialization_summary;
 use super::initialized_summary_apply_return::apply_return_initialization_summary;
+use super::initialized_summary_read::record_param_read;
 use super::initialized_summary_variant_model::RawCellInitializationVariantParamRequirement;
 use super::model::{CellState, Place, RawMemoryOp, ResourceCallTarget, ResourceLocal, ResourceOp};
 use super::place_utils::raw_memory_cell_place;
 use super::raw_cell_lifecycle::{CopyRawElementType, RawCellLifecycleEvent};
-use super::summary_projection::summary_suffix_for_params;
-use super::variant_name::normalize_variant_name;
+
+/// この区間の読み出しに影響を及ぼす命令は、最後の load までに限られる。
+/// 入れ子の制御構造は各経路を処理する際に別の区間として検査する。
+fn through_last_load(ops: &[ResourceOp]) -> &[ResourceOp] {
+    let last = ops.iter().rposition(|op| matches!(op, ResourceOp::RawMemory {
+        operation: RawMemoryOp::Load | RawMemoryOp::LoadU8, ..
+    }));
+    last.map_or(&[], |index| &ops[..=index])
+}
 
 pub(super) fn collect_variant_param_required_raw_cells(
     out: &mut Vec<RawCellInitializationVariantParamRequirement>,
@@ -26,12 +34,16 @@ pub(super) fn collect_variant_param_required_raw_cells(
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
+    let path_ops = through_last_load(path_ops);
+    if path_ops.is_empty() {
+        return;
+    }
     let mut local_cells = initial_cells.clone();
     let mut local_aliases = raw_aliases.clone();
     for op in path_ops {
         match op {
             ResourceOp::RawMemory {
-                operation: RawMemoryOp::Load,
+                operation: operation @ (RawMemoryOp::Load | RawMemoryOp::LoadU8),
                 output,
                 args,
                 ..
@@ -42,7 +54,11 @@ pub(super) fn collect_variant_param_required_raw_cells(
                     variant,
                     &mut local_cells,
                     &mut local_aliases,
-                    output.ty,
+                    if *operation == RawMemoryOp::LoadU8 {
+                        types.u8()
+                    } else {
+                        output.ty
+                    },
                     args,
                     params,
                 );
@@ -91,7 +107,7 @@ fn apply_local_call_initialization_summary(
     target: &ResourceCallTarget,
     args: &[Place],
 ) {
-    let ResourceCallTarget::User { name, type_args } = target else {
+    let ResourceCallTarget::User { name, type_args, .. } = target else {
         return;
     };
     let Some(summary) = raw_init_summaries.get(name) else {
@@ -102,6 +118,7 @@ fn apply_local_call_initialization_summary(
         local_cells,
         local_aliases,
         output,
+        args,
         type_args,
         summary,
     );
@@ -126,28 +143,18 @@ fn collect_load_requirements(
     let has_local_initialization =
         raw_load_has_local_initialization(local_cells, local_aliases, &address, cell_ty, types);
     if !has_local_initialization {
-        for address_alias in local_aliases.aliases_for(&address) {
-            let cell = raw_memory_cell_place(&address_alias, cell_ty);
-            for (param_index, param) in params.iter().enumerate() {
-                for param_alias in local_aliases.aliases_for(&param.place) {
-                    let Some(suffix) = raw_cell_suffix_after_address(&cell, &param_alias) else {
-                        continue;
-                    };
-                    let Some(suffix) = summary_suffix_for_params(params, &suffix) else {
-                        continue;
-                    };
-                    push_unique_variant_param_requirement(
-                        out,
-                        RawCellInitializationVariantParamRequirement {
-                            variant: normalize_variant_name(variant),
-                            param_index,
-                            suffix,
-                            ty: cell_ty,
-                        },
-                    );
-                }
-            }
-        }
+        record_param_read(
+            out,
+            types,
+            local_aliases,
+            params,
+            &raw_memory_cell_place(&address, cell_ty),
+            None,
+            Some(variant),
+            None,
+            &[],
+            None,
+        );
     }
     if has_local_initialization {
         local_cells.apply_raw_cell_lifecycle_event(
@@ -270,7 +277,7 @@ fn raw_store_cell_type(types: &TypeCtx, operation: &RawMemoryOp, args: &[Place])
     }
 }
 
-fn raw_load_has_local_initialization(
+pub(super) fn raw_load_has_local_initialization(
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
     address: &Place,
@@ -280,19 +287,10 @@ fn raw_load_has_local_initialization(
     raw_aliases.aliases_for(address).iter().any(|alias| {
         let cell = raw_memory_cell_place(alias, cell_ty);
         matches!(
-            cells.availability_state_with_types(types, &cell),
+            cells.availability_state_with_aliases(types, &cell, Some(raw_aliases)),
             CellState::Initialized(_)
         ) || cells.raw_cell_initialized_by_byte_range(alias, cell_ty, raw_aliases, types)
     })
-}
-
-fn push_unique_variant_param_requirement(
-    cells: &mut Vec<RawCellInitializationVariantParamRequirement>,
-    cell: RawCellInitializationVariantParamRequirement,
-) {
-    if !cells.iter().any(|existing| existing == &cell) {
-        cells.push(cell);
-    }
 }
 
 #[cfg(test)]
@@ -304,6 +302,40 @@ mod tests {
 
     use super::*;
     use crate::resource::model::{ResourceId, ResourceLocal};
+
+    #[test]
+    fn variant_requirement_ends_at_the_last_load_of_either_width() {
+        let types = TypeCtx::new();
+        let a = Place::local(String::from("a"), types.i32());
+        let b = Place::local(String::from("b"), types.i32());
+        let params = [param("a", a.clone()), param("b", b.clone())];
+        let mut aliases = RawCellAddressAliases::default();
+        aliases.mark(&a);
+        aliases.mark(&b);
+        let store = |n, address| raw_store(
+            Place::temporary(ResourceId(n), types.unit()),
+            address,
+            Place::temporary(ResourceId(0), types.i32()),
+        );
+        let ops = [
+            store(1, a.clone()),
+            raw_load(Place::temporary(ResourceId(2), types.i32()), a.clone()),
+            ResourceOp::RawMemory {
+                operation: RawMemoryOp::LoadU8,
+                output: Place::temporary(ResourceId(3), types.i32()),
+                args: vec![b.clone()],
+                span: Span::dummy(),
+            },
+            store(4, b),
+        ];
+        assert!(through_last_load(&ops[..1]).is_empty());
+        assert_eq!(through_last_load(&ops[..2]), &ops[..2]);
+        assert_eq!(through_last_load(&ops), &ops[..3]);
+        let out = collect_requirements(&types, &CellTable::default(), &aliases, &params, &ops);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].param_index, 1);
+        assert_eq!(out[0].ty, types.u8());
+    }
 
     #[test]
     fn variant_requirement_skips_raw_load_initialized_by_prefix_state() {

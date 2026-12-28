@@ -31,7 +31,7 @@
 //:     trunc_s -3.75
 //: ```
 pub fn trunc_s %fn f32 i32 \a:
-    #intrinsic "f32_to_i32" <> (a)
+    #intrinsic "f32_to_i32" a
 
 //: trunc_u は f32 の[値/あたい]を 0 [方向/ほうこう]に[丸/まる]め、[符号/ふごう]なし 32 ビットの[整数/せいすう]を[返/かえ]す。
 //: NaN、[無限大/むげんだい]、[丸/まる]めた[結果/けっか]が 0 から 2^32 − 1 までの[範囲/はんい]に[収/おさ]まらない[値/あたい]はトラップを[生/しょう]じる。
@@ -82,7 +82,7 @@ pub fn trunc_u %fn f32 i32 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     trunc_sat_s (div 1.0 0.0)
+//:     trunc_sat_s div 1.0 0.0
 //: ```
 pub fn trunc_sat_s %fn f32 i32 \a:
     #if[target=wasm]
@@ -110,7 +110,7 @@ pub fn trunc_sat_s %fn f32 i32 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     trunc_sat_u (div 0.0 0.0)
+//:     trunc_sat_u div 0.0 0.0
 //: ```
 pub fn trunc_sat_u %fn f32 i32 \a:
     #if[target=wasm]
@@ -138,7 +138,7 @@ pub fn trunc_sat_u %fn f32 i32 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     trunc_s (promote -3.75)
+//:     trunc_s promote -3.75
 //: ```
 pub fn trunc_s %fn f64 i32 \a:
     #if[target=wasm]
@@ -174,7 +174,7 @@ pub fn trunc_s %fn f64 i32 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     trunc_u (promote -0.75)
+//:     trunc_u promote -0.75
 //: ```
 pub fn trunc_u %fn f64 i32 \a:
     #if[target=wasm]
@@ -210,7 +210,7 @@ pub fn trunc_u %fn f64 i32 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     trunc_sat_s (promote (div 1.0 0.0))
+//:     trunc_sat_s promote div 1.0 0.0
 //: ```
 pub fn trunc_sat_s %fn f64 i32 \a:
     #if[target=wasm]
@@ -238,7 +238,7 @@ pub fn trunc_sat_s %fn f64 i32 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     trunc_sat_u (promote (div 1.0 0.0))
+//:     trunc_sat_u promote div 1.0 0.0
 //: ```
 pub fn trunc_sat_u %fn f64 i32 \a:
     #if[target=wasm]

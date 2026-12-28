@@ -714,12 +714,12 @@ fn gui_bare_display_memory_storage_state_equal %fn &GuiBareDisplayStorageState f
 
 pub fn gui_bare_display_memory_color_equal %fn Rgba8888 fn Rgba8888 bool \left\right:
     and:
-        eq rgba8888_r &left rgba8888_r &right
+        eq r &left r &right
         and:
-            eq rgba8888_g &left rgba8888_g &right
+            eq g &left g &right
             and:
-                eq rgba8888_b &left rgba8888_b &right
-                eq rgba8888_a &left rgba8888_a &right
+                eq b &left b &right
+                eq a &left a &right
 
 pub fn gui_bare_display_memory_span_equal %fn &GuiRgba8888RowTileRlePresentRunRowSpan fn &GuiRgba8888RowTileRlePresentRunRowSpan bool \left\right:
     let left_color %Rgba8888 gui_rgba8888_row_tile_rle_present_run_row_span_color left

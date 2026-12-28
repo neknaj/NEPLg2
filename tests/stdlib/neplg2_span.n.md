@@ -163,15 +163,15 @@ fn main %impure fn void i32 \void:
     let end source_span_empty_unchecked 3 7
     let checks:
         checks_new
-        |> checks_push check eq first (source_span_new_unchecked 3 1 4)
+        |> checks_push check eq first source_span_new_unchecked 3 1 4
         |> checks_push check ne first other
-        |> checks_push check ne first (source_span_new_unchecked 3 0 4)
+        |> checks_push check ne first source_span_new_unchecked 3 0 4
         |> checks_push check ne first split
         |> checks_push check source_span_is_valid source 3 first
         |> checks_push check not source_span_is_valid source 5 first
         |> checks_push check not source_span_is_valid source split
-        |> checks_push check not source_span_is_valid source (source_span_new_unchecked 3 2 4)
-        |> checks_push check not source_span_is_valid source (source_span_new_unchecked 3 7 8)
+        |> checks_push check not source_span_is_valid source source_span_new_unchecked 3 2 4
+        |> checks_push check not source_span_is_valid source source_span_new_unchecked 3 7 8
         |> checks_push check source_span_is_valid source end
         |> checks_push check source_span_contains second end
         |> checks_push check not source_span_contains second 7

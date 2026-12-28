@@ -1,83 +1,53 @@
-//: # std/fs/path/normalize/range_stack
-//: path component range stack の owner 操作
-//:
-//: ### 目的
-//: - 正規化中の component stack を `Vec i32` の `[start,end)` pair として扱う操作を集約します。
-//:
-//: ### 注意
-//: - stack element は Copy な byte offset だけです。owned substring は作らず、元 path 上の range だけを保持します。
-
 #indent 4
 
-#import "alloc/collections/vec" as v
+//: # パス成分の範囲を保持する配列
+//: `alloc/fs/path/ranges` で各成分の開始位置と終了位置を対として扱う。
+//: 各操作は配列の所有権を受け取り、成功時に更新後の配列を返す。
+
 #import "alloc/collections/vec" as { Vec }
-#import "core/field" as field
+#import "alloc/fs/path/ranges" as ranges
 #import "core/result" as *
-#import "core/field" as *
 #import "std/fs/error" as *
 
-//: fs_normalize_range_push_raw_errno: component range を stack に積み、失敗を raw errno で返す
-//:
-//: 目的:
-//: - path component の `[start,end)` byte range を Copy な `i32` pair として stack に積みます。
-//:
-//: 実装(アルゴリズム):
-//: - `Vec i32` に start/end を順に push します。
-//:
-//: 注意(重要):
-//: - 失敗時は `v::push` が返した stack owner をこの関数内で閉じ、呼び出し側へ errno 12 を返します。
-//: - `Vec i32` storage を consuming に更新するため、effect は `impure` です。
-//:
-//: 計算量:
-//: - ならし O(1)
+//: 一成分を追加する。確保に失敗した場合は途中の配列を解放して errno 12 を返す。
 pub fn fs_normalize_range_push_raw_errno %impure fn Vec i32 impure fn i32 impure fn i32 Result Vec i32 i32 \stack\start\end:
-    match v::push stack start:
-        Result::Err e:
-            let returned %Vec i32 v::into_owner e
-            v::free returned
-            Result::Err 12
-        Result::Ok with_start:
-            match v::push with_start end:
-                Result::Err e:
-                    let returned %Vec i32 v::into_owner e
-                    v::free returned
-                    Result::Err 12
-                Result::Ok with_end:
-                    Result::Ok with_end
+    match fs_normalize_range_push stack start end:
+        Result::Ok next: Result::Ok next
+        Result::Err _: Result::Err 12
 
-//: fs_normalize_range_push: component range を stack に積む
+//: 一成分の追加に失敗した場合、操作と標準ライブラリの診断を `FsError` に記録する。
 //:
-//: [目的/もくてき]:
-//: - range stack の push failure を `FsError` として[返/かえ]し、通常 public API から raw errno を[隠/かく]します。
-//: - 内部では `fs_normalize_range_push_raw_errno` と同じ owner 更新を行うため、effect は `impure` です。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
 //:| #import "std/fs/path/normalize/range_stack" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial %Vec i32 v::empty
+//:     let first unwrap_ok fs_normalize_range_push initial 0 3
+//:     let stack unwrap_ok fs_normalize_range_push first 4 6
+//:     assert_eq 4 v::len &stack
+//:     assert_eq 4 unwrap v::get &stack 2
+//:     assert_eq 6 unwrap v::get &stack 3
+//:     let prior fs_normalize_range_pop stack
+//:     assert_eq 2 v::len &prior
+//:     assert_eq 0 unwrap v::get &prior 0
+//:     assert_eq 3 unwrap v::get &prior 1
+//:     v::free prior
+//:     0
 //: ```
 pub fn fs_normalize_range_push %impure fn Vec i32 impure fn i32 impure fn i32 Result Vec i32 FsError \stack\start\end:
-    match fs_normalize_range_push_raw_errno stack start end:
-        Result::Ok next_stack:
-            Result::Ok next_stack
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::NormalizePathBuilder e
+    match ranges::push stack start end:
+        Result::Ok next_stack: Result::Ok next_stack
+        Result::Err e: Result::Err fs_error_from_std_error FsOperation::NormalizePathBuilder e
 
-//: fs_normalize_range_pop: component range を stack から 1 件捨てる
-//:
-//: 目的:
-//: - `..` component を処理するため、直前の start/end pair を stack から取り除きます。
-//:
-//: 実装(アルゴリズム):
-//: - `Vec i32` は `[start0,end0,start1,end1,...]` なので、末尾を 2 回 `pop` します。
-//:
-//: 注意(重要):
-//: - 呼び出し側は stack に少なくとも 1 component、つまり 2 要素あることを確認してから呼びます。
-//: - `Vec i32` storage を consuming に縮めるため、effect は `impure` です。
-//:
-//: 計算量:
-//: - O(1)
+//: 末尾の一成分を除去する。呼び出し側は少なくとも一対の存在を確認する。
 pub fn fs_normalize_range_pop %impure fn Vec i32 Vec i32 \stack:
-    let popped_end v::pop stack
-    let without_end %Vec i32 field::get popped_end "vec"
-    let popped_start v::pop without_end
-    field::get popped_start "vec"
+    ranges::pop stack

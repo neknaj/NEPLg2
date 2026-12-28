@@ -45,7 +45,7 @@ impl<'a> BlockChecker<'a> {
         let has_function_value_binding = if symbol_resolved || qualified_call.is_some() {
             false
         } else {
-            self.lookup_unqualified_value_any(&id)
+            self.lookup_unqualified_value_for_read(&id, true)
                 .map(|b| {
                     let rty = self.ctx.resolve_id(b.ty);
                     matches!(self.ctx.get(rty), TypeKind::Function { .. })

@@ -23,9 +23,47 @@ use super::key::normalize_definition_span_mangle;
 use super::stable_hash::ResourceSummaryStableHasher;
 use super::stable_type_key::ResourceSummaryStableTypeKey;
 
-// この module は store/hit 実装の直前に、Resource IR body の安定した識別子を固定する
-// staging module である。cache map に接続するまではテストからだけ参照されるため、
-// module 全体の未使用 warning はここで局所的に抑止する。
+/// 型、式、分岐、値の同一性を共通の順序で走査する。永続要約は従来の hash を
+/// 使用し、配布時の検査記録は対象範囲を制限して命令列自体を照合する。
+pub(super) trait BodySink {
+    fn write_str(&mut self, value: &str);
+    fn write_u64(&mut self, value: u64);
+    fn write_i64(&mut self, value: i64);
+    fn write_i32(&mut self, value: i32);
+    fn write_usize(&mut self, value: usize);
+    fn write_bool(&mut self, value: bool);
+    fn write_type(&mut self, types: &TypeCtx, ty: TypeId) -> Option<()> {
+        self.write_str(ResourceSummaryStableTypeKey::from_type(types, ty)?.as_str());
+        Some(())
+    }
+    fn check_op(&mut self, _ops: &[ResourceOp], _index: usize) -> Option<()> {
+        Some(())
+    }
+    fn check_place(&mut self, _place: &Place) -> Option<()> {
+        Some(())
+    }
+}
+
+impl BodySink for ResourceSummaryStableHasher {
+    fn write_str(&mut self, value: &str) {
+        ResourceSummaryStableHasher::write_str(self, value);
+    }
+    fn write_u64(&mut self, value: u64) {
+        ResourceSummaryStableHasher::write_u64(self, value);
+    }
+    fn write_i64(&mut self, value: i64) {
+        ResourceSummaryStableHasher::write_i64(self, value);
+    }
+    fn write_i32(&mut self, value: i32) {
+        ResourceSummaryStableHasher::write_i32(self, value);
+    }
+    fn write_usize(&mut self, value: usize) {
+        ResourceSummaryStableHasher::write_usize(self, value);
+    }
+    fn write_bool(&mut self, value: bool) {
+        ResourceSummaryStableHasher::write_bool(self, value);
+    }
+}
 
 /// Resource summary value cache key に入れる Resource IR body hash。
 ///
@@ -54,22 +92,30 @@ pub(super) fn resource_function_body_hash(
     types: &TypeCtx,
     function: &ResourceFunction,
 ) -> Option<u64> {
-    let mut ctx = ResourceFunctionBodyHashContext::new(types, function)?;
-    let mut hash = ResourceSummaryStableHasher::new("neplg2-resource-function-body-v4");
+    let mut hash = ResourceSummaryStableHasher::new("neplg2-resource-function-body-v5");
+    write_body(&mut hash, types, function)?;
+    Some(hash.finish())
+}
 
-    hash_type_list(&mut hash, &ctx, &function.type_params)?;
-    hash_resource_locals(&mut hash, &mut ctx, &function.params)?;
-    hash_type(&mut hash, &ctx, function.result)?;
-    hash_effect(&mut hash, function.effect);
-    hash_block_id(&mut hash, &ctx, function.entry_block)?;
+pub(super) fn write_body(
+    hash: &mut impl BodySink,
+    types: &TypeCtx,
+    function: &ResourceFunction,
+) -> Option<()> {
+    let mut ctx = ResourceFunctionBodyHashContext::new(types, function)?;
+    hash_type_list(hash, &ctx, &function.type_params)?;
+    hash_resource_locals(hash, &mut ctx, &function.params)?;
+    hash_type(hash, &ctx, function.result)?;
+    hash_effect(hash, function.effect);
+    hash_block_id(hash, &ctx, function.entry_block)?;
     hash.write_usize(function.blocks.len());
     for block in &function.blocks {
-        hash_block_id(&mut hash, &ctx, block.id)?;
-        hash_ops(&mut hash, &mut ctx, &block.ops)?;
-        hash_terminator(&mut hash, &mut ctx, &block.terminator)?;
+        hash_block_id(hash, &ctx, block.id)?;
+        hash_ops(hash, &mut ctx, &block.ops)?;
+        hash_terminator(hash, &mut ctx, &block.terminator)?;
     }
 
-    Some(hash.finish())
+    Some(())
 }
 
 struct ResourceFunctionBodyHashContext<'a> {
@@ -122,17 +168,15 @@ impl<'a> ResourceFunctionBodyHashContext<'a> {
 }
 
 fn hash_type(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     ty: TypeId,
 ) -> Option<()> {
-    let key = ResourceSummaryStableTypeKey::from_type(ctx.types, ty)?;
-    hash.write_str(key.as_str());
-    Some(())
+    hash.write_type(ctx.types, ty)
 }
 
 fn hash_type_list(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     items: &[TypeId],
 ) -> Option<()> {
@@ -144,7 +188,7 @@ fn hash_type_list(
 }
 
 fn hash_resource_locals(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     locals: &[ResourceLocal],
 ) -> Option<()> {
@@ -159,7 +203,7 @@ fn hash_resource_locals(
 }
 
 fn hash_block_id(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     id: ResourceBlockId,
 ) -> Option<()> {
@@ -168,19 +212,20 @@ fn hash_block_id(
 }
 
 fn hash_ops(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     ops: &[ResourceOp],
 ) -> Option<()> {
     hash.write_usize(ops.len());
-    for op in ops {
+    for (index, op) in ops.iter().enumerate() {
+        hash.check_op(ops, index)?;
         hash_op(hash, ctx, op)?;
     }
     Some(())
 }
 
 fn hash_op(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     op: &ResourceOp,
 ) -> Option<()> {
@@ -429,7 +474,7 @@ fn hash_op(
 }
 
 fn hash_function_value_identity(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     identity: &FunctionValueIdentity,
 ) -> Option<()> {
@@ -441,7 +486,7 @@ fn hash_function_value_identity(
 }
 
 fn hash_function_value_kind(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     value_kind: ResourceFunctionValueKind,
 ) {
     match value_kind {
@@ -451,7 +496,7 @@ fn hash_function_value_kind(
 }
 
 fn hash_terminator(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     terminator: &ResourceTerminator,
 ) -> Option<()> {
@@ -472,12 +517,16 @@ fn hash_terminator(
 }
 
 fn hash_expr_kind(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     kind: ResourceExprKind,
 ) -> Option<()> {
     match kind {
         ResourceExprKind::Literal => hash.write_str("literal"),
+        ResourceExprKind::LiteralStrBytes(bytes) => {
+            hash.write_str("literal_str_bytes");
+            hash.write_i32(bytes);
+        }
         ResourceExprKind::LiteralI32(value) => {
             hash.write_str("literal_i32");
             hash.write_i32(value);
@@ -506,7 +555,7 @@ fn hash_expr_kind(
 }
 
 fn hash_places(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     places: &[Place],
 ) -> Option<()> {
@@ -518,7 +567,7 @@ fn hash_places(
 }
 
 fn hash_optional_place(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     place: &Option<Place>,
 ) -> Option<()> {
@@ -533,10 +582,11 @@ fn hash_optional_place(
 }
 
 fn hash_place(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     place: &Place,
 ) -> Option<()> {
+    hash.check_place(place)?;
     hash_place_root(hash, ctx, &place.root)?;
     hash.write_usize(place.projections.len());
     for projection in &place.projections {
@@ -547,7 +597,7 @@ fn hash_place(
 }
 
 fn hash_place_root(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     root: &PlaceRoot,
 ) -> Option<()> {
@@ -575,7 +625,7 @@ fn hash_place_root(
 }
 
 fn hash_place_projection(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     projection: &PlaceProjection,
 ) -> Option<()> {
@@ -610,7 +660,7 @@ fn hash_place_projection(
 }
 
 fn hash_resource_offset(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     offset: &ResourceOffset,
 ) -> Option<()> {
@@ -649,7 +699,7 @@ fn hash_resource_offset(
 }
 
 fn hash_call_target(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     target: &ResourceCallTarget,
 ) -> Option<()> {
@@ -658,10 +708,17 @@ fn hash_call_target(
             hash.write_str("builtin");
             hash.write_str(name);
         }
-        ResourceCallTarget::User { name, type_args } => {
+        ResourceCallTarget::User {
+            name,
+            type_args,
+            scalar,
+            non_owning_address_view,
+        } => {
             hash.write_str("user");
             hash_resource_function_symbol(hash, name);
             hash_type_list(hash, ctx, type_args)?;
+            hash.write_str(scalar.map_or("ordinary", |op| op.stable_name()));
+            hash.write_bool(*non_owning_address_view);
         }
         ResourceCallTarget::Trait {
             application,
@@ -678,7 +735,7 @@ fn hash_call_target(
     Some(())
 }
 
-fn hash_aggregate_kind(hash: &mut ResourceSummaryStableHasher, kind: &AggregateKind) {
+fn hash_aggregate_kind(hash: &mut impl BodySink, kind: &AggregateKind) {
     match kind {
         AggregateKind::Enum { name, variant } => {
             hash.write_str("enum");
@@ -701,7 +758,7 @@ fn hash_aggregate_kind(hash: &mut ResourceSummaryStableHasher, kind: &AggregateK
 }
 
 fn hash_match_arms(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     arms: &[ResourceMatchArm],
 ) -> Option<()> {
@@ -717,7 +774,7 @@ fn hash_match_arms(
     Some(())
 }
 
-fn hash_match_pattern(hash: &mut ResourceSummaryStableHasher, pattern: &ResourceMatchPattern) {
+fn hash_match_pattern(hash: &mut impl BodySink, pattern: &ResourceMatchPattern) {
     match pattern {
         ResourceMatchPattern::Variant(variant) => {
             hash.write_str("variant");
@@ -736,7 +793,7 @@ fn hash_match_pattern(hash: &mut ResourceSummaryStableHasher, pattern: &Resource
 }
 
 fn hash_optional_match_bind_mode(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     mode: Option<ResourceMatchBindMode>,
 ) {
     match mode {
@@ -750,7 +807,7 @@ fn hash_optional_match_bind_mode(
 }
 
 fn hash_optional_condition_fact(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     fact: &Option<ResourceConditionFact>,
 ) -> Option<()> {
@@ -765,7 +822,7 @@ fn hash_optional_condition_fact(
 }
 
 fn hash_condition_fact(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     fact: &ResourceConditionFact,
 ) -> Option<()> {
@@ -817,7 +874,7 @@ fn hash_condition_fact(
 }
 
 fn hash_condition_facts(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &mut ResourceFunctionBodyHashContext<'_>,
     facts: &[ResourceConditionFact],
 ) -> Option<()> {
@@ -829,7 +886,7 @@ fn hash_condition_facts(
 }
 
 fn hash_collection_slot_lifecycle_event(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     ctx: &ResourceFunctionBodyHashContext<'_>,
     event: CollectionSlotLifecycleEvent,
 ) -> Option<()> {
@@ -869,7 +926,7 @@ fn hash_collection_slot_lifecycle_event(
 }
 
 fn hash_collection_slot_replacement(
-    hash: &mut ResourceSummaryStableHasher,
+    hash: &mut impl BodySink,
     replacement: CollectionSlotReplacement,
 ) {
     match replacement {
@@ -878,7 +935,7 @@ fn hash_collection_slot_replacement(
     }
 }
 
-fn hash_effect_op(hash: &mut ResourceSummaryStableHasher, effect: &EffectOp) {
+fn hash_effect_op(hash: &mut impl BodySink, effect: &EffectOp) {
     match effect {
         EffectOp::Pure => hash.write_str("pure"),
         EffectOp::UserCall { name, effect } => {
@@ -923,35 +980,35 @@ fn hash_effect_op(hash: &mut ResourceSummaryStableHasher, effect: &EffectOp) {
     }
 }
 
-fn hash_private_effect_region(hash: &mut ResourceSummaryStableHasher, region: PrivateEffectRegion) {
+fn hash_private_effect_region(hash: &mut impl BodySink, region: PrivateEffectRegion) {
     hash.write_str(region.as_str());
     if let Some(id) = region.numeric_id() {
         hash.write_u64(u64::from(id));
     }
 }
 
-fn hash_effect(hash: &mut ResourceSummaryStableHasher, effect: Effect) {
+fn hash_effect(hash: &mut impl BodySink, effect: Effect) {
     match effect {
         Effect::Pure => hash.write_str("pure"),
         Effect::Impure => hash.write_str("impure"),
     }
 }
 
-fn hash_raw_body_kind(hash: &mut ResourceSummaryStableHasher, kind: RawBodyKind) {
+fn hash_raw_body_kind(hash: &mut impl BodySink, kind: RawBodyKind) {
     match kind {
         RawBodyKind::Wasm => hash.write_str("wasm"),
         RawBodyKind::LlvmIr => hash.write_str("llvmir"),
     }
 }
 
-fn hash_borrow_kind(hash: &mut ResourceSummaryStableHasher, kind: BorrowKind) {
+fn hash_borrow_kind(hash: &mut impl BodySink, kind: BorrowKind) {
     match kind {
         BorrowKind::Shared => hash.write_str("shared"),
         BorrowKind::Unique => hash.write_str("unique"),
     }
 }
 
-fn hash_raw_address_alias_kind(hash: &mut ResourceSummaryStableHasher, kind: RawAddressAliasKind) {
+fn hash_raw_address_alias_kind(hash: &mut impl BodySink, kind: RawAddressAliasKind) {
     match kind {
         RawAddressAliasKind::Transparent => hash.write_str("transparent"),
         RawAddressAliasKind::InternalHelper => hash.write_str("internal_helper"),
@@ -959,7 +1016,7 @@ fn hash_raw_address_alias_kind(hash: &mut ResourceSummaryStableHasher, kind: Raw
     }
 }
 
-fn hash_raw_address_view_kind(hash: &mut ResourceSummaryStableHasher, kind: RawAddressViewKind) {
+fn hash_raw_address_view_kind(hash: &mut impl BodySink, kind: RawAddressViewKind) {
     match kind {
         RawAddressViewKind::Offset => hash.write_str("offset"),
         RawAddressViewKind::MemPtrOffset => hash.write_str("mem_ptr_offset"),
@@ -968,7 +1025,7 @@ fn hash_raw_address_view_kind(hash: &mut ResourceSummaryStableHasher, kind: RawA
     }
 }
 
-fn hash_storage_origin(hash: &mut ResourceSummaryStableHasher, origin: StorageOrigin) {
+fn hash_storage_origin(hash: &mut impl BodySink, origin: StorageOrigin) {
     match origin {
         StorageOrigin::Owned => hash.write_str("owned"),
         StorageOrigin::Unmanaged => hash.write_str("unmanaged"),
@@ -976,7 +1033,7 @@ fn hash_storage_origin(hash: &mut ResourceSummaryStableHasher, origin: StorageOr
     }
 }
 
-fn hash_i32_relation_op(hash: &mut ResourceSummaryStableHasher, op: ResourceI32RelationOp) {
+fn hash_i32_relation_op(hash: &mut impl BodySink, op: ResourceI32RelationOp) {
     match op {
         ResourceI32RelationOp::Eq => hash.write_str("eq"),
         ResourceI32RelationOp::Ne => hash.write_str("ne"),
@@ -987,7 +1044,7 @@ fn hash_i32_relation_op(hash: &mut ResourceSummaryStableHasher, op: ResourceI32R
     }
 }
 
-fn hash_i32_value_condition(hash: &mut ResourceSummaryStableHasher, condition: I32ValueCondition) {
+fn hash_i32_value_condition(hash: &mut impl BodySink, condition: I32ValueCondition) {
     match condition {
         I32ValueCondition::EqZero => hash.write_str("eq_zero"),
         I32ValueCondition::NeZero => hash.write_str("ne_zero"),
@@ -998,7 +1055,7 @@ fn hash_i32_value_condition(hash: &mut ResourceSummaryStableHasher, condition: I
     }
 }
 
-fn hash_optional_str(hash: &mut ResourceSummaryStableHasher, value: Option<&str>) {
+fn hash_optional_str(hash: &mut impl BodySink, value: Option<&str>) {
     match value {
         Some(value) => {
             hash.write_str("some");
@@ -1008,12 +1065,12 @@ fn hash_optional_str(hash: &mut ResourceSummaryStableHasher, value: Option<&str>
     }
 }
 
-fn hash_resource_function_symbol(hash: &mut ResourceSummaryStableHasher, symbol: &str) {
+fn hash_resource_function_symbol(hash: &mut impl BodySink, symbol: &str) {
     let normalized = normalize_definition_span_mangle(symbol);
     hash.write_str(&normalized);
 }
 
-fn hash_usize_list(hash: &mut ResourceSummaryStableHasher, values: &[usize]) {
+fn hash_usize_list(hash: &mut impl BodySink, values: &[usize]) {
     hash.write_usize(values.len());
     for value in values {
         hash.write_usize(*value);
@@ -1116,6 +1173,8 @@ mod tests {
                     output: output.clone(),
                     target: ResourceCallTarget::User {
                         name: target_name.into(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: Vec::new(),
                     },
                     args: Vec::new(),
@@ -1182,6 +1241,30 @@ mod tests {
             resource_function_body_hash(&types, &first),
             resource_function_body_hash(&types, &second)
         );
+    }
+
+    #[test]
+    fn resource_function_body_hash_tracks_decoded_literal_bytes() {
+        let types = TypeCtx::new();
+        let key = |bytes| {
+            let mut f = simple_function(&types, 0, 0, 0);
+            let ty = types.str();
+            f.result = ty;
+            let block = &mut f.blocks[0];
+            let ResourceOp::Expr { kind, output, ty: expr_ty, .. } = &mut block.ops[0] else {
+                unreachable!()
+            };
+            *kind = ResourceExprKind::LiteralStrBytes(bytes);
+            *expr_ty = ty;
+            output.ty = ty;
+            let ResourceTerminator::Return { value: Some(value), .. } = &mut block.terminator else {
+                unreachable!()
+            };
+            value.ty = ty;
+            resource_function_body_hash(&types, &f).expect("a literal has a stable body key")
+        };
+        assert_ne!(key(0), key(1));
+        assert_ne!(key(4), key(5));
     }
 
     #[test]
@@ -1292,10 +1375,53 @@ mod tests {
     }
 
     #[test]
+    fn resource_function_body_hash_tracks_the_verified_call_operation() {
+        use crate::resource::{I32ArithmeticPrimitive, ResourceScalar};
+        let types = TypeCtx::new();
+        let body_hash = |operation: Option<I32ArithmeticPrimitive>| {
+            let mut function = call_body(&types, "binary");
+            let ResourceOp::Call {
+                target: ResourceCallTarget::User { scalar, .. },
+                args,
+                ..
+            } = &mut function.blocks[0].ops[0] else {
+                panic!("expected a user call")
+            };
+            *scalar = operation.map(ResourceScalar::Arithmetic);
+            *args = vec![
+                Place::i32_constant(9, types.i32()),
+                Place::i32_constant(2, types.i32()),
+            ];
+            resource_function_body_hash(&types, &function).expect("stable binary call")
+        };
+        let add = body_hash(Some(I32ArithmeticPrimitive::Add));
+        let sub = body_hash(Some(I32ArithmeticPrimitive::Sub));
+        let ordinary = body_hash(None);
+        assert_ne!(add, sub);
+        assert_ne!(add, ordinary);
+        assert_ne!(sub, ordinary);
+    }
+
+    #[test]
+    fn resource_function_body_hash_tracks_verified_address_views() {
+        let types = TypeCtx::new();
+        let mut function = call_body(&types, "read");
+        let ordinary = resource_function_body_hash(&types, &function).expect("user call");
+        let ResourceOp::Call {
+            target: ResourceCallTarget::User { non_owning_address_view, .. }, ..
+        } = &mut function.blocks[0].ops[0] else {
+            panic!("expected a user call")
+        };
+        *non_owning_address_view = true;
+        let projection = resource_function_body_hash(&types, &function).expect("view");
+        assert_ne!(ordinary, projection);
+    }
+
+    #[test]
     fn resource_function_body_hash_normalizes_called_function_def_span_mangle() {
         let types = TypeCtx::new();
-        let first = call_body(&types, "callee__def7_10_20__i32__i32__pure");
-        let second = call_body(&types, "callee__def7_12_22__i32__i32__pure");
+        let first = call_body(&types, "callee__def$00000007_0000000a_00000014__i32__i32__pure");
+        let second = call_body(&types, "callee__def$00000007_0000000c_00000016__i32__i32__pure");
 
         assert_eq!(
             resource_function_body_hash(&types, &first),
@@ -1310,7 +1436,7 @@ mod tests {
         let first = function_value_body(
             function_ty,
             FunctionValueIdentity::new(
-                "callee__def7_10_20__i32__i32__pure".into(),
+                "callee__def$00000007_0000000a_00000014__i32__i32__pure".into(),
                 None,
                 function_ty,
                 Effect::Pure,
@@ -1321,7 +1447,7 @@ mod tests {
         let second = function_value_body(
             function_ty,
             FunctionValueIdentity::new(
-                "callee__def7_12_22__i32__i32__pure".into(),
+                "callee__def$00000007_0000000c_00000016__i32__i32__pure".into(),
                 None,
                 function_ty,
                 Effect::Pure,

@@ -4,10 +4,9 @@ use alloc::vec::Vec;
 
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_i32_condition_context::I32ConditionQueryContext;
-use super::initialized_alias_i32_offset::{
-    merge_i32_derived_value, place_has_raw_address_projection, scalar_alias_rank,
-};
+use super::initialized_alias_i32_offset::merge_i32_derived_value;
 use super::initialized_alias_relation_op::relation_holds;
+use super::initialized_alias_scalar::I32KnownConditions;
 use super::model::{I32ValueCondition, Place, PlaceRoot, ResourceI32RelationOp};
 
 impl RawCellAddressAliases {
@@ -15,11 +14,9 @@ impl RawCellAddressAliases {
         Self::canonical_scalar(place, self.scalar_aliases_for(place))
     }
 
-    pub(super) fn canonical_scalar(place: &Place, aliases: Vec<Place>) -> Place {
-        aliases
-            .into_iter()
-            .filter(|alias| !place_has_raw_address_projection(alias))
-            .min_by_key(scalar_alias_rank)
+    pub(super) fn canonical_scalar(place: &Place, mut aliases: Vec<Place>) -> Place {
+        Self::canonical_scalar_index(&aliases)
+            .map(|index| aliases.swap_remove(index))
             .unwrap_or_else(|| place.clone())
     }
 
@@ -41,11 +38,7 @@ impl RawCellAddressAliases {
     ) {
         let left_aliases = self.scalar_fact_recording_sources(left);
         let right_aliases = self.scalar_fact_recording_sources(right);
-        for left in &left_aliases {
-            for right in &right_aliases {
-                self.i32_relations.add_relation(left, op, right);
-            }
-        }
+        self.i32_relations.add_relation(left_aliases, op, right_aliases);
     }
 
     pub(super) fn add_i32_difference(
@@ -56,12 +49,8 @@ impl RawCellAddressAliases {
     ) {
         let minuend_aliases = self.scalar_fact_recording_sources(minuend);
         let subtrahend_aliases = self.scalar_fact_recording_sources(subtrahend);
-        for minuend in &minuend_aliases {
-            for subtrahend in &subtrahend_aliases {
-                self.i32_differences
-                    .add_difference(minuend, subtrahend, difference);
-            }
-        }
+        self.i32_differences
+            .add_difference(minuend_aliases, subtrahend_aliases, difference);
     }
 
     pub(super) fn add_i32_scale(&mut self, source: &Place, target: &Place, scale: usize) {
@@ -109,8 +98,19 @@ impl RawCellAddressAliases {
         if let PlaceRoot::I32Constant(value) = place.root {
             return Some(value);
         }
-        let aliases = self.scalar_aliases_for_value_with_context(place, context);
-        self.i32_facts.value_for_aliases(&aliases)
+        context.with_scalar_aliases(self, place, |entry| {
+            *entry.value.get_or_insert_with(|| self.i32_facts.value_for_aliases(&entry.aliases))
+        })
+    }
+
+    pub(super) fn known_i32_conditions_with_context(
+        &self,
+        place: &Place,
+        context: &mut I32ConditionQueryContext,
+    ) -> I32KnownConditions {
+        context.with_scalar_aliases(self, place, |entry| {
+            *entry.conditions.get_or_insert_with(|| self.i32_facts.known_conditions(&entry.aliases))
+        })
     }
 
     pub(super) fn i32_relation_truth(
@@ -322,10 +322,10 @@ impl RawCellAddressAliases {
         place: &Place,
         context: &mut I32ConditionQueryContext,
     ) -> Option<i32> {
-        let aliases = self.scalar_aliases_for_value_with_context(place, context);
-        if !self.i32_offsets.has_offset_for_aliases(&aliases)
-            && !self.i32_scales.has_scaled_source_for_aliases(&aliases)
-        {
+        if !context.with_scalar_aliases(self, place, |entry| {
+            self.i32_offsets.has_offset_for_aliases(&entry.aliases)
+                || self.i32_scales.has_scaled_source_for_aliases(&entry.aliases)
+        }) {
             return None;
         }
         let mut value = None;
@@ -393,9 +393,11 @@ impl RawCellAddressAliases {
         place: &Place,
         context: &mut I32ConditionQueryContext,
     ) -> Vec<(Place, usize)> {
-        let aliases = self.scalar_aliases_for_value_with_context(place, context);
+        let sources = context.with_scalar_aliases(self, place, |entry| {
+            self.i32_scales.scaled_sources_for_aliases(&entry.aliases)
+        });
         let mut out = Vec::new();
-        for (source, scale) in self.i32_scales.scaled_sources_for_aliases(&aliases) {
+        for (source, scale) in sources {
             let candidate = (
                 self.canonicalize_scalar_with_context(&source, context),
                 scale,
@@ -432,19 +434,9 @@ impl RawCellAddressAliases {
     }
 
     pub(super) fn i32_difference_sources(&self, place: &Place) -> Vec<(Place, Place)> {
-        let mut out = Vec::new();
-        for (minuend, subtrahend) in self
-            .i32_differences
-            .difference_sources_for_aliases(&self.scalar_aliases_for(place))
-        {
-            let pair = (
-                self.canonicalize_scalar(&minuend),
-                self.canonicalize_scalar(&subtrahend),
-            );
-            if !out.iter().any(|existing| existing == &pair) {
-                out.push(pair);
-            }
-        }
-        out
+        self.i32_differences
+            .difference_sources_for_aliases(&self.scalar_aliases_for(place), |p| {
+                self.canonicalize_scalar(p)
+            })
     }
 }

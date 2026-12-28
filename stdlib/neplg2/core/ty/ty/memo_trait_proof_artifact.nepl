@@ -60,25 +60,25 @@
 //:     let summary selfhost_memo_trait_neplproof_artifact_stage0
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_header_result_is_ok summary.accepted_header
-//:     let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.header_schema_mismatch) SelfhostMemoTraitNeplProofArtifactErrorKind::ArtifactSchemaMismatch
+//:     let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.header_schema_mismatch SelfhostMemoTraitNeplProofArtifactErrorKind::ArtifactSchemaMismatch
 //:     let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_record_key_result_is_ok summary.accepted_key
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.key_schema_mismatch) SelfhostMemoTraitNeplProofArtifactErrorKind::CanonicalKeySchemaMismatch
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.key_payload_placeholder) SelfhostMemoTraitNeplProofArtifactErrorKind::CanonicalPayloadHashPlaceholder
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.policy_schema_mismatch) SelfhostMemoTraitNeplProofArtifactErrorKind::PolicySchemaMismatch
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.key_schema_mismatch SelfhostMemoTraitNeplProofArtifactErrorKind::CanonicalKeySchemaMismatch
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.key_payload_placeholder SelfhostMemoTraitNeplProofArtifactErrorKind::CanonicalPayloadHashPlaceholder
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.policy_schema_mismatch SelfhostMemoTraitNeplProofArtifactErrorKind::PolicySchemaMismatch
 //:     let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_record_result_is_ok summary.accepted_record
 //:     let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_index_entry_result_is_ok summary.accepted_index
-//:     let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.index_out_of_range) SelfhostMemoTraitNeplProofArtifactErrorKind::RecordIndexOutOfRange
-//:     let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.index_fingerprint_mismatch) SelfhostMemoTraitNeplProofArtifactErrorKind::IndexFingerprintMismatch
-//:     let checks11 checks_push checks10 check selfhost_memo_trait_neplproof_artifact_error_kind_eq (unwrap_err summary.index_record_hash_mismatch) SelfhostMemoTraitNeplProofArtifactErrorKind::IndexRecordHashMismatch
+//:     let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.index_out_of_range SelfhostMemoTraitNeplProofArtifactErrorKind::RecordIndexOutOfRange
+//:     let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.index_fingerprint_mismatch SelfhostMemoTraitNeplProofArtifactErrorKind::IndexFingerprintMismatch
+//:     let checks11 checks_push checks10 check selfhost_memo_trait_neplproof_artifact_error_kind_eq unwrap_err summary.index_record_hash_mismatch SelfhostMemoTraitNeplProofArtifactErrorKind::IndexRecordHashMismatch
 //:     let index_summary unwrap_ok selfhost_memo_trait_neplproof_index_validation_stage0
 //:     let checks12 checks_push checks11 check selfhost_memo_trait_neplproof_index_validation_result_is_ok index_summary.accepted
-//:     let checks13 checks_push checks12 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.record_count_mismatch) SelfhostMemoTraitNeplProofIndexValidationErrorKind::RecordCountMismatch
-//:     let checks14 checks_push checks13 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.index_count_mismatch) SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexCountMismatch
-//:     let checks15 checks_push checks14 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.record_invalid) SelfhostMemoTraitNeplProofIndexValidationErrorKind::RecordInvalid
-//:     let checks16 checks_push checks15 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.index_entry_invalid) SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexEntryInvalid
-//:     let checks17 checks_push checks16 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.index_record_mismatch) SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordMismatch
-//:     let checks18 checks_push checks17 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.index_record_ordinal_duplicate) SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordOrdinalDuplicate
-//:     let checks19 checks_push checks18 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq (unwrap_err index_summary.index_record_ordinal_missing) SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordOrdinalMissing
+//:     let checks13 checks_push checks12 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.record_count_mismatch SelfhostMemoTraitNeplProofIndexValidationErrorKind::RecordCountMismatch
+//:     let checks14 checks_push checks13 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.index_count_mismatch SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexCountMismatch
+//:     let checks15 checks_push checks14 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.record_invalid SelfhostMemoTraitNeplProofIndexValidationErrorKind::RecordInvalid
+//:     let checks16 checks_push checks15 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.index_entry_invalid SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexEntryInvalid
+//:     let checks17 checks_push checks16 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.index_record_mismatch SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordMismatch
+//:     let checks18 checks_push checks17 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.index_record_ordinal_duplicate SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordOrdinalDuplicate
+//:     let checks19 checks_push checks18 check selfhost_memo_trait_neplproof_index_validation_error_kind_eq unwrap_err index_summary.index_record_ordinal_missing SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordOrdinalMissing
 //:     let shown checks_print_report checks19
 //:     checks_exit_code shown
 //: ```
@@ -318,8 +318,8 @@ fn selfhost_memo_trait_neplproof_index_entry_new %fn SelfhostMemoTraitCanonicalT
 //: selfhost_memo_trait_neplproof_header_result: artifact header を[検査/けんさ]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(header)`: schema version と件数境界が現 compiler で受理できる形です。
-//: - `Err(kind)`: schema mismatch または負の件数です。caller は record payload を読まず fail-closed にできます。
+//: - `Result::Ok header`: schema version と件数境界が現 compiler で受理できる形です。
+//: - `Result::Err kind`: schema mismatch または負の件数です。caller は record payload を読まず fail-closed にできます。
 pub fn selfhost_memo_trait_neplproof_header_result %fn i32 fn i32 fn i32 fn i32 fn i32 Result SelfhostMemoTraitNeplProofHeader SelfhostMemoTraitNeplProofArtifactErrorKind \artifact_schema_version\canonical_payload_schema_version\policy_schema_version\record_count\index_count:
     if:
         not eq artifact_schema_version selfhost_memo_trait_neplproof_artifact_schema_version
@@ -531,7 +531,7 @@ fn selfhost_memo_trait_neplproof_index_validation_record_loop %fn &Vec SelfhostM
 //: [戻/もど]り[値/ち]:
 //: - `Ok true`: 前方に同じ record ordinal が存在します。
 //: - `Ok false`: 前方に同じ record ordinal は存在しません。
-//: - `Err(IndexEntryMissing)`: vector length から有効と判断した位置を読み出せないため、decoded index table の内部破損として扱います。
+//: - `Result::Err SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexEntryMissing`: vector length から有効と判断した位置を読み出せないため、decoded index table の内部破損として扱います。
 fn selfhost_memo_trait_neplproof_index_validation_duplicate_before_loop %fn &Vec SelfhostMemoTraitNeplProofIndexEntry fn i32 fn i32 fn i32 Result bool SelfhostMemoTraitNeplProofIndexValidationErrorKind \indexes\record_ordinal\idx\scan:
     if:
         ge scan idx
@@ -594,7 +594,7 @@ fn selfhost_memo_trait_neplproof_index_validation_entry_loop %fn &Vec SelfhostMe
 //: [戻/もど]り[値/ち]:
 //: - `Ok true`: 指定 record ordinal を指す index entry が存在します。
 //: - `Ok false`: index entry は読めたが、指定 record ordinal を指す entry は存在しません。
-//: - `Err(IndexEntryMissing)`: vector length から有効と判断した位置を読み出せないため、coverage 不足ではなく decoded index vector の破損として扱います。
+//: - `Result::Err SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexEntryMissing`: vector length から有効と判断した位置を読み出せないため、coverage 不足ではなく decoded index vector の破損として扱います。
 fn selfhost_memo_trait_neplproof_index_validation_record_covered_loop %fn &Vec SelfhostMemoTraitNeplProofIndexEntry fn i32 fn i32 Result bool SelfhostMemoTraitNeplProofIndexValidationErrorKind \indexes\record_ordinal\idx:
     let n %i32 v::len indexes
     if:
@@ -642,7 +642,7 @@ fn selfhost_memo_trait_neplproof_index_validation_coverage_loop %fn &Vec Selfhos
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: header 件数、record payload、index entry、record ordinal coverage がすべて整合しています。
-//: - `Err(kind)`: decoded artifact が fail-closed に拒否される理由です。
+//: - `Result::Err kind`: decoded artifact が fail-closed に拒否される理由です。
 //:
 //: [契約/けいやく]:
 //: - この関数は file I/O、byte decode、serializer、proof store への投入を行いません。
@@ -1179,7 +1179,7 @@ fn selfhost_memo_trait_neplproof_artifact_stage0_policy %fn i32 SelfhostMemoTrai
 
 //: selfhost_memo_trait_neplproof_artifact_stage0_proof: focused smoke 用の stored proof を[作/つく]る
 fn selfhost_memo_trait_neplproof_artifact_stage0_proof %fn void SelfhostMemoTraitStoredAggregateProof \void:
-    selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+    selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
 
 //: selfhost_memo_trait_neplproof_index_validation_stage0_summary_new: index table validation summary を[作/つく]る
 fn selfhost_memo_trait_neplproof_index_validation_stage0_summary_new %fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind fn Result unit SelfhostMemoTraitNeplProofIndexValidationErrorKind SelfhostMemoTraitNeplProofIndexValidationStage0Summary \accepted\record_count_mismatch\index_count_mismatch\record_invalid\index_entry_invalid\index_record_mismatch\index_record_ordinal_duplicate\index_record_ordinal_missing:
@@ -1360,7 +1360,7 @@ pub fn selfhost_memo_trait_neplproof_artifact_stage0 %fn void SelfhostMemoTraitN
     let fingerprint %SelfhostMemoTraitCanonicalTypeFingerprint SelfhostMemoTraitCanonicalTypeFingerprint canonical_schema 1001
     let mismatched_fingerprint %SelfhostMemoTraitCanonicalTypeFingerprint SelfhostMemoTraitCanonicalTypeFingerprint canonical_schema 2002
     let bad_schema_fingerprint %SelfhostMemoTraitCanonicalTypeFingerprint SelfhostMemoTraitCanonicalTypeFingerprint add canonical_schema 1 1001
-    let accepted_header %Result SelfhostMemoTraitNeplProofHeader SelfhostMemoTraitNeplProofArtifactErrorKind selfhost_memo_trait_neplproof_header_result (selfhost_memo_trait_neplproof_artifact_schema_version) canonical_schema policy_schema 1 1
+    let accepted_header %Result SelfhostMemoTraitNeplProofHeader SelfhostMemoTraitNeplProofArtifactErrorKind selfhost_memo_trait_neplproof_header_result selfhost_memo_trait_neplproof_artifact_schema_version canonical_schema policy_schema 1 1
     let header_schema_mismatch %Result SelfhostMemoTraitNeplProofHeader SelfhostMemoTraitNeplProofArtifactErrorKind selfhost_memo_trait_neplproof_header_result add selfhost_memo_trait_neplproof_artifact_schema_version 1 canonical_schema policy_schema 1 1
     let accepted_key %Result SelfhostMemoTraitNeplProofRecordKey SelfhostMemoTraitNeplProofArtifactErrorKind selfhost_memo_trait_neplproof_record_key_result fingerprint canonical_schema 3003 policy
     let key_schema_mismatch %Result SelfhostMemoTraitNeplProofRecordKey SelfhostMemoTraitNeplProofArtifactErrorKind selfhost_memo_trait_neplproof_record_key_result bad_schema_fingerprint canonical_schema 3003 policy

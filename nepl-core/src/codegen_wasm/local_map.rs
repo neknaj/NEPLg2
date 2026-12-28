@@ -16,6 +16,7 @@ pub(super) struct LocalMap {
     alloc_helper_idx: Option<u32>,
     pub(super) used_inline_allocator: bool,
     pub(super) loops: super::aggregate_frame::LoopScopes,
+    pub(super) frame: Option<super::runtime_frame::Frame>,
 }
 
 impl LocalMap {
@@ -28,18 +29,23 @@ impl LocalMap {
             alloc_helper_idx: None,
             used_inline_allocator: false,
             loops: Default::default(),
+            frame: None,
         }
     }
 
     pub(super) fn register_param(&mut self, name: String, wasm_type: Option<ValType>) {
         let idx = if wasm_type.is_some() {
-            let idx = self.next_idx;
-            self.next_idx += 1;
-            idx
+            self.register_anonymous_param()
         } else {
             0
         };
         self.bind_name(name, idx);
+    }
+
+    pub(super) fn register_anonymous_param(&mut self) -> u32 {
+        let idx = self.next_idx;
+        self.next_idx += 1;
+        idx
     }
 
     pub(super) fn ensure_local(&mut self, name: String, wasm_type: Option<ValType>) -> u32 {

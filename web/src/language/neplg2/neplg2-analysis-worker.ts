@@ -102,7 +102,10 @@ async function handleAnalyze(request: AnalysisRequest) {
         delete semantics.prepared_wasm;
         if (semantics.ok) {
             try {
-                prepared = { wasm, module: await WebAssembly.compile(wasm) };
+                const bytes = wasm.buffer instanceof ArrayBuffer
+                    ? new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength)
+                    : Uint8Array.from(wasm);
+                prepared = { wasm: bytes, module: await WebAssembly.compile(bytes) };
             } catch {
                 // ブラウザで事前コンパイルできない場合は、通常の実行経路で診断する。
             }

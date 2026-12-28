@@ -3,6 +3,7 @@
 //: # lexer/byte
 //: byte offset ベースの基本走査 helper を[定義/ていぎ]します。
 
+#import "core/ascii" as { is_ascii_digit, is_ascii_alpha, is_ascii_alnum }
 #import "core/str" as string
 #import "core/math" as *
 
@@ -32,21 +33,19 @@ pub fn lex_byte_or_end %fn str fn i32 i32 \source\idx:
 //: [計算量/けいさんりょう]:
 //: - 比較だけなので O(1) です。
 pub fn lex_is_digit %fn i32 bool \ch:
-    and ge ch '0' le ch '9'
+    is_ascii_digit ch
 
 //: lex_is_alpha: ASCII alphabet か[返/かえ]す
 pub fn lex_is_alpha %fn i32 bool \ch:
-    let upper %bool and ge ch 'A' le ch 'Z'
-    let lower %bool and ge ch 'a' le ch 'z'
-    or upper lower
+    is_ascii_alpha ch
 
 //: lex_is_ident_start: identifier [先頭/せんとう] byte か[返/かえ]す
 pub fn lex_is_ident_start %fn i32 bool \ch:
-    or lex_is_alpha ch eq ch '_'
+    or is_ascii_alpha ch eq ch '_'
 
 //: lex_is_ident_continue: identifier [継続/けいぞく] byte か[返/かえ]す
 pub fn lex_is_ident_continue %fn i32 bool \ch:
-    or lex_is_ident_start ch lex_is_digit ch
+    or is_ascii_alnum ch eq ch '_'
 
 //: [指定/してい][位置/いち]から[最初/さいしょ]の LF の[位置/いち]を[求/もと]める。[末尾/まつび]まで LF がないときは n を[返/かえ]す。
 pub fn lex_find_lf %fn str fn i32 fn i32 i32 \source\n\idx:
@@ -76,7 +75,7 @@ pub fn lex_is_doc_comment_at %fn str fn i32 fn i32 bool \source\n\idx:
         then:
             false
         else:
-            or (string::starts_with_at source idx "//:") and (string::starts_with_at source idx "///") (or eq remaining 3 ne (lex_byte_or_end source add idx 3) '/')
+            or string::starts_with_at source idx "//:" and string::starts_with_at source idx "///" or eq remaining 3 ne lex_byte_or_end source add idx 3 '/'
 
 //: [空白/くうはく]と[通常/つうじょう]のコメントを[除/のぞ]く。LF とドキュメントコメントはトークンの[生成/せいせい]に[使/つか]う。
 //: [時間/じかん]は[読/よ]み[飛/と]ばすバイト[数/すう]に[比例/ひれい]し、[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。

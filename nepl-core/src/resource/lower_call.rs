@@ -6,9 +6,12 @@ use alloc::string::{String, ToString};
 use crate::ast::Effect;
 use crate::effects::{intrinsic_internal_effect, raw_callee_internal_effect, InternalEffect};
 use crate::hir::FuncRef;
+use crate::resource_primitives::MemoryHelperPrimitive;
 use crate::runtime_helpers::helper_base_name;
 
 use super::lower::LoweringEnvironment;
+use super::model::ResourceScalar;
+use super::owner_raw_address::returns_non_owning_address_view;
 use super::model::{EffectOp, ResourceCallTarget, ResourceTraitApplication, ResourceTraitMethodId};
 
 pub(super) fn call_effect_skeleton(callee: &FuncRef, env: &LoweringEnvironment) -> EffectOp {
@@ -71,12 +74,18 @@ pub(super) fn intrinsic_effect_skeleton(name: &str) -> Option<EffectOp> {
     }
 }
 
-pub(super) fn lower_call_target(callee: &FuncRef) -> ResourceCallTarget {
+pub(super) fn lower_call_target(
+    callee: &FuncRef,
+    scalar: Option<ResourceScalar>,
+    memory: Option<MemoryHelperPrimitive>,
+) -> ResourceCallTarget {
     match callee {
         FuncRef::Builtin(name) => ResourceCallTarget::Builtin { name: name.clone() },
         FuncRef::User(name, type_args, _) => ResourceCallTarget::User {
             name: name.clone(),
             type_args: type_args.clone(),
+            scalar,
+            non_owning_address_view: returns_non_owning_address_view(memory),
         },
         FuncRef::Trait {
             application,

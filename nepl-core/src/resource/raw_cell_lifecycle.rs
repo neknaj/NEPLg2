@@ -1,12 +1,17 @@
+use alloc::vec::Vec;
+
 use crate::layout::storage_size_bytes;
 use crate::types::{TypeCtx, TypeId};
 
 use super::cell_state::CellTable;
-use super::cell_state_raw_range::InitializedRawRangeUnit;
+use super::cell_state_raw_range::{InitializedRawByteRange, InitializedRawRangeUnit};
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::Place;
+use super::model::{CellStateEntry, Place};
 use super::place_utils::raw_memory_cell_place;
 use super::raw_cell_value_flow::RawCellValueFlowKind;
+
+#[cfg(test)]
+mod realloc_tests;
 
 #[derive(Clone, Copy)]
 pub(super) struct CopyRawElementType {
@@ -50,6 +55,7 @@ pub(super) enum RawCellLifecycleEvent<'a> {
     ReallocSuccessTransfer {
         source: &'a Place,
         result: &'a Place,
+        count: Option<&'a Place>,
         collection_managed_non_copy_cells: &'a [Place],
     },
     BulkCopyInitializedRawState {
@@ -69,6 +75,28 @@ pub(super) enum RawCellLifecycleEvent<'a> {
 }
 
 impl CellTable {
+    /// 一括複製と再確保はいずれも、複製した範囲に完全に収まるセルだけを保持する。
+    fn copied_raw_state(
+        &self,
+        source: &Place,
+        destination: &Place,
+        count: Option<&Place>,
+        raw_aliases: &RawCellAddressAliases,
+        types: &TypeCtx,
+    ) -> (Vec<CellStateEntry>, Vec<InitializedRawByteRange>) {
+        let Some(count) = count else {
+            return Default::default();
+        };
+        (
+            self.copy_initialized_copy_raw_cells_covered_by_count(
+                source, destination, count, raw_aliases, types,
+            ),
+            self.copy_initialized_raw_byte_ranges_for_bulk_copy(
+                source, destination, count, raw_aliases,
+            ),
+        )
+    }
+
     pub(super) fn apply_raw_cell_lifecycle_event(
         &mut self,
         event: RawCellLifecycleEvent<'_>,
@@ -77,13 +105,13 @@ impl CellTable {
     ) {
         let invalidated = match &event {
             RawCellLifecycleEvent::DiscardCellsUnderAddress { address }
+            | RawCellLifecycleEvent::StoreValue { address, .. }
             | RawCellLifecycleEvent::ReleaseStorage { address }
             | RawCellLifecycleEvent::ReallocSuccessTransfer { source: address, .. }
             | RawCellLifecycleEvent::BulkCopyInitializedRawState { destination: address, .. }
             | RawCellLifecycleEvent::FillBytes { address, .. }
             | RawCellLifecycleEvent::FillCopyElements { address, .. } => Some(*address),
-            RawCellLifecycleEvent::MoveOutLoadedCell { .. }
-            | RawCellLifecycleEvent::StoreValue { .. } => None,
+            RawCellLifecycleEvent::MoveOutLoadedCell { .. } => None,
         };
         if let Some(address) = invalidated {
             for candidate in raw_aliases.conditional_aliases_for(address) {
@@ -133,14 +161,17 @@ impl CellTable {
             RawCellLifecycleEvent::ReleaseStorage { address } => {
                 self.clear_raw_cells_under(address);
                 self.release_owned_raw_storage_under(address);
+                raw_aliases.forget_released_cells(address);
             }
             RawCellLifecycleEvent::ReallocSuccessTransfer {
                 source,
                 result,
+                count,
                 collection_managed_non_copy_cells,
             } => {
                 let source_owned = self.owns_raw_storage_under(source);
-                let relocated = self.copy_initialized_copy_raw_cells(source, result, types);
+                let (relocated, relocated_ranges) =
+                    self.copied_raw_state(source, result, count, raw_aliases, types);
                 let relocated_collection_cells = self
                     .relocate_collection_managed_non_copy_raw_cells(
                         source,
@@ -148,7 +179,6 @@ impl CellTable {
                         collection_managed_non_copy_cells,
                         types,
                     );
-                let relocated_ranges = self.copy_initialized_raw_byte_ranges_under(source, result);
                 self.clear_raw_cells_under(source);
                 self.clear_raw_cells_under(result);
                 self.release_owned_raw_storage_under(source);
@@ -165,27 +195,8 @@ impl CellTable {
                 destination,
                 count,
             } => {
-                let copied = count
-                    .map(|count| {
-                        self.copy_initialized_copy_raw_cells_covered_by_count(
-                            source,
-                            destination,
-                            count,
-                            raw_aliases,
-                            types,
-                        )
-                    })
-                    .unwrap_or_default();
-                let copied_ranges = count
-                    .map(|count| {
-                        self.copy_initialized_raw_byte_ranges_for_bulk_copy(
-                            source,
-                            destination,
-                            count,
-                            raw_aliases,
-                        )
-                    })
-                    .unwrap_or_default();
+                let (copied, copied_ranges) =
+                    self.copied_raw_state(source, destination, count, raw_aliases, types);
                 self.clear_raw_cells_under(destination);
                 self.extend_entries(copied);
                 self.extend_initialized_raw_byte_ranges(copied_ranges);

@@ -64,7 +64,7 @@ struct CleanupPayload:
     value %i32
 
 fn main %fn void i32 \void:
-    let v %Vec CleanupPayload vec_empty
+    let v %Vec CleanupPayload empty
     let ok %bool is_empty &v
     if ok 0 1
 ```
@@ -138,7 +138,7 @@ impl Drop for DropPayload:
 fn main %impure fn void i32 \void:
     let new_result %Result Vec DropPayload StdErrorKind new
     let v0 %Vec DropPayload unwrap_ok new_result
-    let push_result %Result Vec DropPayload VecPushError DropPayload push v0 (DropPayload 7)
+    let push_result %Result Vec DropPayload VecPushError DropPayload push v0 DropPayload 7
     let v1 %Vec DropPayload unwrap_ok push_result
     let ok %bool eq len &v1 1
     free v1

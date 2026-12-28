@@ -35,6 +35,7 @@ use crate::source_map::SourceMap;
 use crate::span::Span;
 use crate::typecheck::materialized_callable_symbol_for_link_symbol;
 use crate::types::{TypeCtx, TypeId, TypeKind};
+use crate::wasm_shared::{wasm_import_sig, wasm_indirect_sig, wasm_sig};
 
 mod aggregate;
 mod aggregate_frame;
@@ -43,8 +44,13 @@ mod closed_values;
 mod command;
 mod enum_helpers;
 mod local_map;
+mod optimize;
+mod runtime_frame;
+pub(crate) mod session;
+pub use session::{WasmCodeCache, WasmCodeStats};
 mod string_bounds;
 mod string_data;
+mod tail_call;
 
 use aggregate::aggregate_field_layout;
 use aggregate_frame::Allocation;
@@ -194,7 +200,7 @@ pub(crate) fn export_neplobj_direct_call_fragments_for_wasm_with_declarations(
         else {
             continue;
         };
-        let Some((params, results)) = wasm_sig(ctx, function.result, &function.params) else {
+        let Some((params, results)) = wasm_sig(ctx, function) else {
             continue;
         };
         let Some(params) = neplobj_wasm_val_types_from_encoder(&params) else {
@@ -580,6 +586,16 @@ pub(crate) fn generate_wasm_for_target(
     neplobj_direct_call_fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
     target: CompileTarget,
 ) -> Result<CodegenResult, Vec<Diagnostic>> {
+    generate_wasm_in_session(ctx, module, neplobj_direct_call_fragments, target, None)
+}
+
+pub(crate) fn generate_wasm_in_session(
+    ctx: &TypeCtx,
+    module: &HirModule,
+    neplobj_direct_call_fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
+    target: CompileTarget,
+    mut emission: Option<&mut session::Emission<'_>>,
+) -> Result<CodegenResult, Vec<Diagnostic>> {
     if crate::log::is_verbose() {
         let names = module
             .functions
@@ -597,7 +613,7 @@ pub(crate) fn generate_wasm_for_target(
 
     // Extern imports
     for ext in &module.externs {
-        let Some(sig) = wasm_sig_ids(ctx, ext.result, &ext.params) else {
+        let Some(sig) = wasm_import_sig(ctx, ext) else {
             return Err(vec![codegen_error(
                 format!(
                     "unsupported extern signature reached wasm codegen for '{}'",
@@ -618,8 +634,9 @@ pub(crate) fn generate_wasm_for_target(
         ));
     }
 
-    // User functions
-    for f in &module.functions {
+    // 型変数を含む関数を除いた後の順序と、元の HIR の添字を対応付ける。
+    let mut source_indices = Vec::new();
+    for (source_index, f) in module.functions.iter().enumerate() {
         if crate::log::is_verbose() && f.name.contains("partition") {
             wasm_log!(
                 "wasm codegen candidate partition-like: {} skip={} func_ty={}",
@@ -631,7 +648,7 @@ pub(crate) fn generate_wasm_for_target(
         if crate::wasm_shared::should_skip_wasm_codegen_for_generic(ctx, f) {
             continue;
         }
-        let Some(sig) = wasm_sig(ctx, f.result, &f.params) else {
+        let Some(sig) = wasm_sig(ctx, f) else {
             return Err(vec![codegen_error(
                 format!(
                     "unsupported function signature reached wasm codegen for '{}'",
@@ -644,6 +661,9 @@ pub(crate) fn generate_wasm_for_target(
             )]);
         };
         functions.push(FuncLower::user(f, sig));
+        if emission.is_some() {
+            source_indices.push(source_index);
+        }
     }
 
     let command = command::prepare(ctx, module, target, &functions, &mut imports)?;
@@ -676,6 +696,18 @@ pub(crate) fn generate_wasm_for_target(
     }
     let total_function_slots =
         next_index + functions.len() as u32 + neplobj_link_tokens.len() as u32;
+
+    let allocator_name = allocator_symbol(ctx, module);
+    let allocator = allocator_name.and_then(|name| name_to_index.get(name).copied());
+    let runtime = allocator.and_then(|alloc| {
+        if !neplobj_direct_call_fragments.is_empty() {
+            return None;
+        }
+        let release = crate::runtime_helpers::frame_deallocator(ctx, module, allocator_name?)?;
+        let dealloc = *name_to_index.get(release)?;
+        let runtime = runtime_frame::Runtime { alloc, dealloc };
+        runtime_frame::prepare(ctx, module, &mut functions, runtime, &name_to_index, next_index)
+    });
 
     // Type section dedup
     let mut type_section = TypeSection::new();
@@ -777,22 +809,33 @@ pub(crate) fn generate_wasm_for_target(
     }
 
     let mut code_section = CodeSection::new();
-    let allocator = allocator_symbol(ctx, module).and_then(|name| name_to_index.get(name).copied());
     let operations = arithmetic::direct_operations(ctx, &functions, next_index);
     let scoped = allocator.is_none()
         && imports.is_empty()
         && neplobj_direct_call_fragments.is_empty()
         && closed_values::eligible(ctx, module.entry.as_deref(), &functions);
-    for f in &functions {
+    if let Some(cache) = emission.as_deref_mut() {
+        cache.check_links(ctx, &name_to_index, &sig_map, &operations);
+    }
+    for (index, f) in functions.iter().enumerate() {
         let allocation = if scoped {
             Allocation::Scoped {
                 entry: module.entry.as_ref() == Some(&f.name),
             }
+        } else if let Some(runtime) = runtime {
+            Allocation::Runtime(runtime)
         } else {
             Allocation::Heap(allocator.filter(|index| name_to_index.get(&f.name) != Some(index)))
         };
         let FuncBodyLower::User(function) = f.body;
-        let stream = lower_user_instruction_stream(
+        if let Some(cache) = emission.as_deref_mut() {
+            if let Some(body) = cache.reuse(source_indices[index], function, allocation, &mut strings) {
+                code_section.function(body);
+                continue;
+            }
+            strings.begin_function();
+        }
+        let mut stream = lower_user_instruction_stream(
             ctx,
             function,
             &name_to_index,
@@ -801,7 +844,24 @@ pub(crate) fn generate_wasm_for_target(
             allocation,
         )
         .map_err(|d| vec![d])?;
-        code_section.function(&encode_wasm_function_body(stream, &operations));
+        tail_call::lower(ctx, f, next_index + index as u32, &mut stream);
+        let mut direct_calls = Vec::new();
+        let body = encode_wasm_function_body(
+            stream,
+            &operations,
+            emission.is_some().then_some(&mut direct_calls),
+            matches!(function.body, HirBody::Block(_)).then_some(f.params.len() as u32),
+        );
+        code_section.function(&body);
+        if let Some(cache) = emission.as_deref_mut() {
+            cache.store(
+                source_indices[index],
+                allocation,
+                strings.finish_function(),
+                direct_calls,
+                body,
+            );
+        }
     }
     for (fragment, token) in neplobj_direct_call_fragments
         .iter()
@@ -830,8 +890,9 @@ pub(crate) fn generate_wasm_for_target(
     if let Some(entry) = &module.entry {
         if let Some(idx) = name_to_index.get(entry) {
             export_section.export("main", ExportKind::Func, *idx);
+            let entry = crate::qualified_name::without_definition_position(entry);
             if entry != "main" && entry != "_start" {
-                export_section.export(entry, ExportKind::Func, *idx);
+                export_section.export(&entry, ExportKind::Func, *idx);
             }
             let start = if let Some(adapter) = command {
                 let ty = sig_map.get(&(Vec::new(), Vec::new())).copied().unwrap_or_else(|| {
@@ -898,6 +959,9 @@ pub(crate) fn generate_wasm_for_target(
     }
     module_bytes.section(&code_section);
     module_bytes.section(&data_section);
+    if let Some(cache) = emission {
+        cache.finish_links(name_to_index, sig_map);
+    }
 
     Ok(CodegenResult {
         bytes: Some(module_bytes.finish()),
@@ -1139,7 +1203,7 @@ fn wasm_base_function_index_map(
     let mut name_to_index = BTreeMap::new();
     let mut next_index = 0u32;
     for ext in &module.externs {
-        if wasm_sig_ids(ctx, ext.result, &ext.params).is_none() {
+        if wasm_import_sig(ctx, ext).is_none() {
             return Err(NeplObjWasmDirectCallLinkPlanReject::UnsupportedBackend {
                 symbol: ext.local_name.clone(),
             });
@@ -1158,7 +1222,7 @@ fn wasm_base_function_index_map(
         if crate::wasm_shared::should_skip_wasm_codegen_for_generic(ctx, f) {
             continue;
         }
-        if wasm_sig(ctx, f.result, &f.params).is_none() {
+        if wasm_sig(ctx, f).is_none() {
             return Err(NeplObjWasmDirectCallLinkPlanReject::UnsupportedBackend {
                 symbol: f.name.clone(),
             });
@@ -1243,22 +1307,6 @@ impl ImportLower {
             results,
         }
     }
-}
-
-pub(crate) fn wasm_sig(
-    ctx: &TypeCtx,
-    result: TypeId,
-    params: &[HirParam],
-) -> Option<(Vec<ValType>, Vec<ValType>)> {
-    crate::wasm_shared::wasm_sig(ctx, result, params)
-}
-
-pub(crate) fn wasm_sig_ids(
-    ctx: &TypeCtx,
-    result: TypeId,
-    params: &[TypeId],
-) -> Option<(Vec<ValType>, Vec<ValType>)> {
-    crate::wasm_shared::wasm_sig_ids(ctx, result, params)
 }
 
 fn valtype(kind: &TypeKind) -> Option<ValType> {
@@ -1349,6 +1397,9 @@ fn emit_alloc_call(locals: &mut LocalMap, insts: &mut Vec<Instruction<'static>>,
     }
     // 大きさが 0 の集成型にも、確保失敗と区別できるアドレスを与える。
     let size = size.max(1);
+    if locals.emit_frame_slot(size, insts) {
+        return;
+    }
     let Some(idx) = locals.alloc_helper_idx() else {
         locals.used_inline_allocator = true;
         emit_inline_alloc(locals, insts, size as u32);
@@ -1470,6 +1521,7 @@ fn lower_user_instruction_stream(
     }
     let mut insts: Vec<Instruction<'static>> = Vec::new();
     let entry_base = locals.begin_allocations(allocation, &mut insts);
+    let result_slot = locals.begin_frame(ctx, func, &mut insts);
 
     match &func.body {
         HirBody::Block(block) => {
@@ -1534,6 +1586,9 @@ fn lower_user_instruction_stream(
     if let Some(base) = entry_base {
         aggregate_frame::restore(base, 0, &mut insts);
     }
+    if let Allocation::Runtime(runtime) = allocation {
+        locals.end_frame(runtime, result_slot, &mut insts);
+    }
     Ok(LoweredUserWasmInstructionStream {
         used_inline_allocator: locals.used_inline_allocator,
         local_decls: locals.local_decls(),
@@ -1542,16 +1597,28 @@ fn lower_user_instruction_stream(
 }
 
 fn encode_wasm_function_body(
-    stream: LoweredUserWasmInstructionStream,
+    mut stream: LoweredUserWasmInstructionStream,
     operations: &BTreeMap<u32, Instruction<'static>>,
+    mut direct_calls: Option<&mut Vec<u32>>,
+    params: Option<u32>,
 ) -> Function {
+    for inst in &mut stream.instructions {
+        if let Instruction::Call(index) = inst {
+            // 定数に畳み込んだ呼び出しも、定義の編集に応じて再生成する。
+            if let Some(calls) = direct_calls.as_deref_mut() {
+                calls.push(*index);
+            }
+            if let Some(op) = operations.get(index) {
+                *inst = op.clone();
+            }
+        }
+    }
+    if let Some(params) = params {
+        optimize::simplify(params, &mut stream.local_decls, &mut stream.instructions);
+    }
     let mut wasm_func = Function::new(stream.local_decls);
     for inst in &stream.instructions {
-        let operation = match inst {
-            Instruction::Call(index) => operations.get(index).unwrap_or(inst),
-            _ => inst,
-        };
-        wasm_func.instruction(operation);
+        wasm_func.instruction(inst);
     }
     wasm_func.instruction(&Instruction::End);
     wasm_func
@@ -1703,18 +1770,29 @@ fn missing_direct_call_name(ctx: &TypeCtx, callee: &FuncRef) -> String {
     }
 }
 
+/// Wasm の空の結果列だけでは `unit` と `never` を区別できない。
+/// 非復帰の呼び出しの直後を到達不能にし、値を要求する文脈でもスタックを整合させる。
+fn mark_nonreturning_call(ctx: &TypeCtx, result: TypeId, insts: &mut Vec<Instruction<'static>>) {
+    if ctx.resolve_id(result) == ctx.never() {
+        insts.push(Instruction::Unreachable);
+    }
+}
+
 fn emit_direct_call(
     ctx: &TypeCtx,
     callee: &FuncRef,
-    span: Span,
+    expr: &HirExpr,
     name_map: &BTreeMap<String, u32>,
+    locals: &mut LocalMap,
     insts: &mut Vec<Instruction<'static>>,
 ) -> LowerResult<()> {
     if let Some(idx) = match callee {
         FuncRef::Builtin(n) | FuncRef::User(n, _, _) => name_map.get(n),
         FuncRef::Trait { .. } => None,
     } {
+        locals.emit_result_argument(ctx, expr.ty, insts);
         insts.push(Instruction::Call(*idx));
+        mark_nonreturning_call(ctx, expr.ty, insts);
         Ok(())
     } else {
         Err(codegen_error(
@@ -1722,7 +1800,7 @@ fn emit_direct_call(
                 "unknown function '{}' reached wasm codegen",
                 missing_direct_call_name(ctx, callee)
             ),
-            span,
+            expr.span,
             DiagnosticCode::Backend(crate::diagnostic_codes::BackendDiagnosticCode::Wasm(
                 crate::diagnostic_codes::WasmDiagnosticCode::FunctionUnknown,
             )),
@@ -1768,7 +1846,7 @@ fn emit_copy_linear_bytes(
 
 enum SimpleExprFrame<'a> {
     Expr(&'a HirExpr),
-    FinishCall { callee: &'a FuncRef, span: Span },
+    FinishCall { callee: &'a FuncRef, expr: &'a HirExpr },
 }
 
 fn gen_simple_expr_iteratively(
@@ -1802,7 +1880,7 @@ fn gen_simple_expr_iteratively(
                     HirExprKind::Var(name) => {
                         if let Some(idx) = locals.lookup(name) {
                             if valtype(&ctx.get(expr.ty)).is_some() {
-                                insts.push(Instruction::LocalGet(idx));
+                                locals.read_binding(ctx, idx, expr.ty, insts);
                             }
                         } else if let Some(fidx) = find_function_value_index(name_map, name) {
                             insts.push(Instruction::I32Const(fidx as i32));
@@ -1826,10 +1904,7 @@ fn gen_simple_expr_iteratively(
                         }
                     }
                     HirExprKind::Call { callee, args } => {
-                        stack.push(SimpleExprFrame::FinishCall {
-                            callee,
-                            span: expr.span,
-                        });
+                        stack.push(SimpleExprFrame::FinishCall { callee, expr });
                         for arg in args.iter().rev() {
                             stack.push(SimpleExprFrame::Expr(arg));
                         }
@@ -1851,8 +1926,8 @@ fn gen_simple_expr_iteratively(
                     }
                 }
             }
-            SimpleExprFrame::FinishCall { callee, span } => {
-                emit_direct_call(ctx, callee, span, name_map, insts)?;
+            SimpleExprFrame::FinishCall { callee, expr } => {
+                emit_direct_call(ctx, callee, expr, name_map, locals, insts)?;
             }
         }
     }
@@ -2103,7 +2178,7 @@ fn gen_expr(
         HirExprKind::Var(name) => {
             if let Some(idx) = locals.lookup(name) {
                 if valtype(&ctx.get(expr.ty)).is_some() {
-                    insts.push(Instruction::LocalGet(idx));
+                    locals.read_binding(ctx, idx, expr.ty, insts);
                 }
                 valtype(&ctx.get(expr.ty))
             } else if let Some(fidx) = find_function_value_index(name_map, name) {
@@ -2139,7 +2214,7 @@ fn gen_expr(
             for arg in args {
                 gen_expr(ctx, arg, name_map, sig_map, strings, locals, insts)?;
             }
-            emit_direct_call(ctx, callee, expr.span, name_map, insts)?;
+            emit_direct_call(ctx, callee, expr, name_map, locals, insts)?;
             valtype(&ctx.get(expr.ty))
         }
         HirExprKind::CallIndirect {
@@ -2152,13 +2227,18 @@ fn gen_expr(
             for arg in args {
                 gen_expr(ctx, arg, name_map, sig_map, strings, locals, insts)?;
             }
+            let output = locals.emit_result_argument(ctx, *result, insts);
             gen_expr(ctx, callee, name_map, sig_map, strings, locals, insts)?;
-            if let Some(sig) = wasm_sig_ids(ctx, *result, params) {
+            if let Some(mut sig) = wasm_indirect_sig(ctx, *result, params) {
+                if output {
+                    sig.0.push(ValType::I32);
+                }
                 if let Some(type_idx) = sig_map.get(&sig) {
                     insts.push(Instruction::CallIndirect {
                         type_index: *type_idx,
                         table_index: 0,
                     });
+                    mark_nonreturning_call(ctx, *result, insts);
                 } else {
                     return Err(codegen_error(
                         "missing wasm signature for indirect call",
@@ -2549,7 +2629,7 @@ fn gen_expr(
                 let size = 12;
                 emit_alloc_call(locals, insts, size);
                 let ptr_local = locals.alloc_temp(ValType::I32);
-                insts.push(Instruction::LocalTee(ptr_local));
+                insts.push(Instruction::LocalSet(ptr_local));
 
                 // file_id
                 insts.push(Instruction::LocalGet(ptr_local));
@@ -2886,9 +2966,12 @@ fn gen_expr(
             insts.push(Instruction::End);
             control_result(ctx, expr, result_ty, insts)
         }
-        HirExprKind::Let { name, value, .. } => {
+        HirExprKind::Let { name, value, mutable } => {
             let idx = locals.ensure_local(name.clone(), valtype(&ctx.get(value.ty)));
             gen_expr(ctx, value, name_map, sig_map, strings, locals, insts)?;
+            if *mutable && locals.new_mutable_binding(ctx, idx, value.ty, insts) {
+                return Ok(None);
+            }
             if valtype(&ctx.get(value.ty)).is_some() {
                 insts.push(Instruction::LocalSet(idx));
             }
@@ -2900,7 +2983,9 @@ fn gen_expr(
                 if locals.tracking_iteration() && is_aggregate_storage_type(ctx, value.ty) {
                     locals.track_assignment(idx, storage_size_bytes(ctx, value.ty));
                 }
-                if valtype(&ctx.get(value.ty)).is_some() {
+                if locals.stable_binding(idx) && is_aggregate_storage_type(ctx, value.ty) {
+                    locals.write_binding(ctx, idx, value.ty, insts);
+                } else if valtype(&ctx.get(value.ty)).is_some() {
                     insts.push(Instruction::LocalSet(idx));
                 }
             } else {
@@ -2924,6 +3009,12 @@ fn gen_expr(
             }
             let inner_ty = ctx.resolve_id(inner.ty);
             if is_aggregate_storage_type(ctx, inner_ty) {
+                if let HirExprKind::Var(name) = &inner.kind {
+                    if let Some(idx) = locals.lookup(name).filter(|&idx| locals.stable_binding(idx)) {
+                        insts.push(Instruction::LocalGet(idx));
+                        return Ok(Some(ValType::I32));
+                    }
+                }
                 gen_expr(ctx, inner, name_map, sig_map, strings, locals, insts)?;
                 if let Some(name) = crate::runtime_helpers::mutable_copy_local(ctx, expr) {
                     let Some(local) = locals.lookup(name) else {

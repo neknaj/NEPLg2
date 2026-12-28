@@ -75,8 +75,8 @@ const freeSection = codes.api.slice(codes.api.indexOf('fn free '));
 const forbiddenImplementationPatterns = [
     /\balloc_raw\b/,
     /\bdealloc_raw\b/,
-    /\bload_i32\b/,
-    /\bstore_i32\b/,
+    /\bload(?:_i32)?\b/,
+    /\bstore(?:_i32)?\b/,
     /\bMemPtr\b/,
     /\bunwrap\b/,
     /\bunwrap_ok\b/,
@@ -192,7 +192,7 @@ assert.match(
 
 assert.match(
     rehashErrSection,
-    /HashMapUpdateError\s+\(HashMap\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\)\s+d/,
+    /HashMapUpdateError\s+HashMap\s+count0\s+old_cap\s+tombstones0\s+old_storage\s+hasher\s+d/,
     'HashMap rehash allocation failure must return the consumed owner in the error payload',
 );
 
@@ -222,7 +222,7 @@ assert.doesNotMatch(
 
 assert.match(
     removeSection,
-    /fn\s+remove\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*HashMapUpdateError\s+\(HashMap\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\)\s+diag_key_not_found/,
+    /fn\s+remove\s+<\.K:\s*HashKey&Copy,\.V:\s*Copy,\.H:\s*Hasher<\.K>&Copy>\s+<\(HashMap<\.K,\.V,\.H>,\.K\)\*>Result<HashMap<\.K,\.V,\.H>,\s*HashMapUpdateError<\.K,\.V,\.H>>>[\s\S]*HashMapUpdateError\s+HashMap\s+count0\s+cap0\s+tombstones0\s+storage\s+hasher\s+diag_key_not_found/,
     'HashMap remove-missing must return the consumed owner instead of destroying storage internally',
 );
 

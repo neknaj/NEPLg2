@@ -98,6 +98,19 @@ const fixtures = [
     quotedLiterals(),
     keywords(),
     prefixedIntegers(),
+    // 字句解析器は構文解析器が禁止する丸括弧も個々のトークンとして識別する。
+    {
+        id: "delimiter_tokens",
+        source: "<> " + String.fromCodePoint(40, 41) + "\n",
+        expected: [
+            tok("LAngle", 0, 1),
+            tok("RAngle", 1, 2),
+            tok("LParen", 3, 4),
+            tok("RParen", 4, 5),
+            tok("Newline", 5, 5),
+            tok("Eof", 6, 6),
+        ],
+    },
     {
         id: 'directives_keywords_literals',
         source: `#target core
@@ -108,7 +121,7 @@ const fixtures = [
 #capability io
 #prelude "std/prelude"
 #no_prelude
-#intrinsic "unreachable" <> ()
+#intrinsic "unreachable"
 fn main %fn void i32 \\void:
     let mut x 0x2a;
     set x 1.5;
@@ -134,48 +147,44 @@ fn main %fn void i32 \\void:
             tok('Newline', 141, 141),
             tok('DirIntrinsic', 142, 152),
             tok('StringLiteral', 153, 166, 'unreachable'),
-            tok('LAngle', 167, 168),
-            tok('RAngle', 168, 169),
-            tok('LParen', 170, 171),
-            tok('RParen', 171, 172),
-            tok('Newline', 172, 172),
-            tok('KwFn', 173, 175),
-            tok('Ident', 176, 180, 'main'),
-            tok('Percent', 181, 182),
-            tok('KwFn', 182, 184),
-            tok('VoidMarker', 185, 189),
-            tok('Ident', 190, 193, 'i32'),
-            tok('Backslash', 194, 195),
-            tok('VoidMarker', 195, 199),
-            tok('Colon', 199, 200),
-            tok('Newline', 200, 200),
-            tok('Indent', 201, 201),
-            tok('KwLet', 205, 208),
-            tok('KwMut', 209, 212),
-            tok('Ident', 213, 214, 'x'),
-            tok('IntLiteral', 215, 219, '0x2a'),
-            tok('Semicolon', 219, 220),
-            tok('Newline', 220, 220),
-            tok('KwSet', 225, 228),
-            tok('Ident', 229, 230, 'x'),
-            tok('FloatLiteral', 231, 234, '1.5'),
-            tok('Semicolon', 234, 235),
-            tok('Newline', 235, 235),
-            tok('KwIf', 240, 242),
-            tok('KwCond', 243, 247),
-            tok('BoolLiteral', 248, 252, 'true'),
-            tok('KwThen', 253, 257),
-            tok('CharLiteral', 258, 261, '97'),
-            tok('KwElse', 262, 266),
-            tok('StringLiteral', 267, 270, 's'),
-            tok('Newline', 270, 270),
-            tok('Ident', 275, 281, 'Result'),
-            tok('PathSep', 281, 283),
-            tok('Ident', 283, 285, 'Ok'),
-            tok('Ident', 286, 287, 'x'),
-            tok('Newline', 287, 287),
-            tok('Dedent', 288, 288),
-            tok('Eof', 288, 288),
+            tok('Newline', 166, 166),
+            tok('KwFn', 167, 169),
+            tok('Ident', 170, 174, 'main'),
+            tok('Percent', 175, 176),
+            tok('KwFn', 176, 178),
+            tok('VoidMarker', 179, 183),
+            tok('Ident', 184, 187, 'i32'),
+            tok('Backslash', 188, 189),
+            tok('VoidMarker', 189, 193),
+            tok('Colon', 193, 194),
+            tok('Newline', 194, 194),
+            tok('Indent', 195, 195),
+            tok('KwLet', 199, 202),
+            tok('KwMut', 203, 206),
+            tok('Ident', 207, 208, 'x'),
+            tok('IntLiteral', 209, 213, '0x2a'),
+            tok('Semicolon', 213, 214),
+            tok('Newline', 214, 214),
+            tok('KwSet', 219, 222),
+            tok('Ident', 223, 224, 'x'),
+            tok('FloatLiteral', 225, 228, '1.5'),
+            tok('Semicolon', 228, 229),
+            tok('Newline', 229, 229),
+            tok('KwIf', 234, 236),
+            tok('KwCond', 237, 241),
+            tok('BoolLiteral', 242, 246, 'true'),
+            tok('KwThen', 247, 251),
+            tok('CharLiteral', 252, 255, '97'),
+            tok('KwElse', 256, 260),
+            tok('StringLiteral', 261, 264, 's'),
+            tok('Newline', 264, 264),
+            tok('Ident', 269, 275, 'Result'),
+            tok('PathSep', 275, 277),
+            tok('Ident', 277, 279, 'Ok'),
+            tok('Ident', 280, 281, 'x'),
+            tok('Newline', 281, 281),
+            tok('Dedent', 282, 282),
+            tok('Eof', 282, 282),
         ],
     },
     {
@@ -321,9 +330,9 @@ fn inspect %impure fn i32 impure fn str unit \id\source:
                                 Option::Some span:
                                     body id span.start span.end
                                 Option::None:
-                                    ()
+                                    unit
                         Option::None:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                     set i add i 1
             free tokens
 

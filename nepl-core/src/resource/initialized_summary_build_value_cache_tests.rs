@@ -166,6 +166,7 @@ fn raw_init_complete_leaf_summary_for(
             address_suffix: Vec::new(),
             address_ty: ty,
             count: RawCellInitializationReturnCount::KnownI32 { value: 4, ty },
+            count_nonnegative: false,
             unit: InitializedRawRangeUnit::Bytes,
             ty,
         }],
@@ -210,7 +211,9 @@ fn raw_init_complete_leaf_summary_for(
             ty,
         }],
         variant_required_param_cells: vec![RawCellInitializationVariantParamRequirement {
-            variant: String::from("Ready"),
+            variant: Some(String::from("Ready")),
+            guards: Vec::new(),
+            byte_count: None,
             param_index: 0,
             suffix: Vec::new(),
             ty,
@@ -254,6 +257,8 @@ fn raw_init_dependent_function(
                 output: Place::temporary(ResourceId(10), types.unit()),
                 target: ResourceCallTarget::User {
                     name: String::from(dependency),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: Vec::new(),
                 },
                 args: vec![param],

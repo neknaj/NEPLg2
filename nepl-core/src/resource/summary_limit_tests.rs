@@ -37,7 +37,7 @@ fn finish %impure fn Vec Item i32 \data:
 
 fn main %impure fn void i32 \void:
     let empty %Vec Item unwrap_ok with_capacity 0
-    finish (empty |> push (Item 7) |> unwrap_ok)
+    empty |> push Item 7 |> unwrap_ok |> finish
 "#
             .to_string(),
         )

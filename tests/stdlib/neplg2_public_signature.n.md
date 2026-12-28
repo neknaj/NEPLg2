@@ -19,17 +19,17 @@ ret: 0
 
 fn main %impure fn void i32 \void:
     let arena0 unwrap_ok selfhost_type_arena_new
-    let variable unwrap_ok (selfhost_type_arena_add_fresh_inference_variable arena0)
+    let variable unwrap_ok selfhost_type_arena_add_fresh_inference_variable arena0
     let result_type selfhost_type_arena_alloc_type_id &variable
     let arena1 selfhost_type_arena_alloc_into_arena variable
     let args %Result Vec SelfhostTypeId StdErrorKind v::new
-    let function unwrap_ok (selfhost_type_arena_add_function arena1 (unwrap_ok args) result_type)
+    let function unwrap_ok selfhost_type_arena_add_function arena1 unwrap_ok args result_type
     let signature selfhost_type_arena_alloc_type_id &function
     let arena selfhost_type_arena_alloc_into_arena function
     let table unwrap_ok selfhost_memo_trait_stable_nominal_key_table_new
     let result selfhost_memo_trait_public_function_signature_shape_hash_result &arena &table signature SelfhostEffectKind::Pure
     selfhost_type_arena_free arena
     selfhost_memo_trait_stable_nominal_key_table_free table
-    assert eq (unwrap_err result) SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable
+    assert eq unwrap_err result SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind::UnresolvedInferenceVariable
     0
 ```

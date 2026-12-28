@@ -1,0 +1,259 @@
+#indent 4
+
+//: # モジュール全体の関数型の返却位置
+//: 全ての関数宣言に定義 ID と型 ID を付与した後、仮引数の型式だけでは決まらない境界を求める。
+//: 宣言順に依存しないように、境界の制約を収集する間は署名表を変更しない。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as string
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/parser/module_parser/declaration" as { local_function_header }
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/candidate_collection" as *
+#import "../expr/call_candidate" as *
+#import "./function_bindings" as *
+#import "./callable_constraints" as *
+#import "./callable_uses" as *
+
+//: 仮引数または結果に、返却位置が未決定の関数型を含む宣言を抽出する。
+fn open_signature %fn &SelfhostTypeArena fn SelfhostCallableSignature bool \arena\signature:
+    match signature.generic_state:
+        SelfhostGenericInferenceState::NoneRequired:
+            let callable signature.callable_type
+            match selfhost_type_arena_function_result arena callable:
+                Option::None: false
+                Option::Some result:
+                    or has_open_parameter arena callable gt unwrap_or selfhost_type_arena_function_arg_count arena result 0 1
+        _: false
+
+//: 未確定の署名を持つ宣言に限って名前を収集する。型や名前そのものは複製しない。
+//: 対象がないモジュールではベクトルの領域確保と全ての本体の追加走査を省略する。
+fn open_names %impure fn &SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable Result Vec str StdErrorKind \arena\scope\table:
+    let entries signature_entries table
+    let mut result %Result Vec str StdErrorKind Result::Ok v::empty
+    let mut index 0
+    let count v::len entries
+    while lt index count:
+        do:
+            let signature unwrap v::get entries index
+            if open_signature arena signature:
+                then:
+                    match selfhost_name_scope_get scope signature.def_id:
+                        Option::None: unit
+                        Option::Some binding:
+                            set result match result:
+                                Result::Err e: Result::Err e
+                                Result::Ok names:
+                                    match v::push names binding.name:
+                                        Result::Ok next: Result::Ok next
+                                        Result::Err e:
+                                            let failure %StdErrorKind field::get e "error"
+                                            v::free v::into_owner e
+                                            set index count
+                                            Result::Err failure
+                else: unit
+            set index add index 1
+    result
+
+//: 名前が式中に現れる本体を抽出する。明示した関数参照と、期待型から決まる関数値を同様に扱う。
+//: 同名の局所変数やオーバーロードは、後続の候補収集で定義 ID を参照して区別する。
+fn mentions_target %fn str fn &Vec SelfhostToken fn SelfhostSyntaxRange fn &Vec str bool \source\tokens\range\targets:
+    match range:
+        SelfhostSyntaxRange::Empty: false
+        SelfhostSyntaxRange::Range items:
+            let end add items.first_token items.token_count
+            let mut index items.first_token
+            let mut found false
+            while and not found lt index end:
+                do:
+                    match v::get tokens index:
+                        Option::None: set index end
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::Ident:
+                                    let mut target 0
+                                    while and not found lt target v::len targets:
+                                        do:
+                                            let name unwrap v::get targets target
+                                            set found string::range_eq source token.span.start token.span.end name
+                                            set target add target 1
+                                _: unit
+                    set index add index 1
+            found
+
+//: 自由な識別子を根拠に推定しない。通常の構文診断を妨げず、領域確保の失敗だけを伝える。
+fn collect_line %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn SelfhostFunctionBindings impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \source\tokens\arena\links\bindings\range\expected:
+    match selfhost_expr_prefix_list_from_syntax_range tokens range:
+        Result::Err error:
+            match error.kind:
+                SelfhostExprPrefixBuildErrorKind::OutOfMemory:
+                    free bindings
+                    Result::Err StdErrorKind::OutOfMemory
+                _: Result::Ok bindings
+        Result::Ok prefix:
+            let evidence collect_uses source tokens arena links &bindings &prefix expected
+            selfhost_expr_prefix_list_free prefix
+            match evidence:
+                Result::Err e:
+                    free bindings
+                    Result::Err e
+                Result::Ok binding:
+                    match binding.name:
+                        Option::None: Result::Ok bindings
+                        Option::Some name: bind_value bindings arena source name SelfhostDefKind::Local false binding.ty
+
+//: 局所関数は同名の外側の関数を隠す。局所宣言の型を解決する前に外側の宣言へ制約を渡さない。
+fn shadow_functions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn SelfhostFunctionBindings impure fn &SelfhostBodySegmentList Result SelfhostFunctionBindings StdErrorKind \source\tokens\arena\bindings\segments:
+    let count selfhost_body_segment_list_len segments
+    let mut state %Result SelfhostFunctionBindings StdErrorKind Result::Ok bindings
+    let mut index 0
+    while lt index count:
+        do:
+            let segment unwrap selfhost_body_segment_list_get segments index
+            match local_function_header source tokens segment.head:
+                Option::None: unit
+                Option::Some header:
+                    match selfhost_named_declaration header:
+                        Option::None: unit
+                        Option::Some named:
+                            set state match state:
+                                Result::Err e: Result::Err e
+                                Result::Ok current: bind_value current arena source named.span SelfhostDefKind::Local false none
+            set index add index 1
+    state
+
+//: 字下げの範囲に入るたびに束縛の有効範囲を限定する。局所関数の本体は固有の仮引数を持つ。
+fn collect_block %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn SelfhostFunctionBindings impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeId Result unit StdErrorKind \source\tokens\arena\links\bindings\body\expected:
+    match selfhost_body_segment_list_from_envelope tokens body:
+        Result::Err error:
+            free bindings
+            match error.kind:
+                SelfhostBodySegmentErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                _: Result::Ok unit
+        Result::Ok segments:
+            let count selfhost_body_segment_list_len &segments
+            let mut state shadow_functions source tokens arena bindings &segments
+            let mut index 0
+            while lt index count:
+                do:
+                    let segment unwrap selfhost_body_segment_list_get &segments index
+                    set index add index 1
+                    let target if eq index count expected none
+                    set state match state:
+                        Result::Err e:
+                            set index count
+                            Result::Err e
+                        Result::Ok current:
+                            if is_some local_function_header source tokens segment.head:
+                                then: Result::Ok current
+                                else:
+                                    match collect_line source tokens arena links current segment.head target:
+                                        Result::Err e: Result::Err e
+                                        Result::Ok next:
+                                            match segment.kind:
+                                                SelfhostBodySegmentKind::ExpressionLine: Result::Ok next
+                                                SelfhostBodySegmentKind::BlockIntro:
+                                                    match fork_bindings &next enclosing_effect &next:
+                                                        Result::Err e:
+                                                            free next
+                                                            Result::Err e
+                                                        Result::Ok child:
+                                                            match collect_block source tokens arena links child segment.body target:
+                                                                Result::Err e:
+                                                                    free next
+                                                                    Result::Err e
+                                                                Result::Ok _: Result::Ok next
+            free segments
+            match state:
+                Result::Err e: Result::Err e
+                Result::Ok final_bindings:
+                    free final_bindings
+                    Result::Ok unit
+
+//: 宣言に対応する仮引数の束縛を再利用し、呼び出しの制約をアリーナ内の位置に対応付ける。
+fn collect_body %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn &Vec str impure fn SelfhostDefId impure fn SelfhostSyntaxRange impure fn SelfhostSyntaxRange Result unit StdErrorKind \source\tokens\scope\table\arena\links\targets\id\parameters\body:
+    match selfhost_callable_signature_table_find table id:
+        Option::None: Result::Ok unit
+        Option::Some signature:
+            let callable signature.callable_type
+            if or open_signature arena signature mentions_target source tokens body targets:
+                then:
+                    match function_bindings scope source tokens parameters arena table signature:
+                        Result::Err e: Result::Err e
+                        Result::Ok bindings:
+                            collect_block source tokens arena links bindings body selfhost_type_arena_function_result arena callable
+                else: Result::Ok unit
+
+//: 名前解決と署名登録に共通する名前付き宣言の出現順を用いる。型や列挙型も定義 ID を一つ占める。
+//: 条件付き宣言は本体検査と同じ位置で保留し、選択されていない本体から境界を導かない。
+fn collect_module %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn &Vec str Result unit StdErrorKind \source\tokens\ast\scope\table\arena\links\targets:
+    let count selfhost_module_ast_len ast
+    let mut index 0
+    let mut ordinal 0
+    let mut conditional false
+    let mut failure %Option StdErrorKind none
+    while and lt index count is_none failure:
+        do:
+            let item unwrap selfhost_module_ast_get ast index
+            set index add index 1
+            let active not conditional
+            match item.kind:
+                SelfhostModuleItemKind::IfTargetDirective: set conditional true
+                SelfhostModuleItemKind::IfProfileDirective: set conditional true
+                SelfhostModuleItemKind::DocComment: unit
+                _: set conditional false
+            match item.declaration:
+                Option::None: unit
+                Option::Some header:
+                    match selfhost_named_declaration header:
+                        Option::None: unit
+                        Option::Some named:
+                            let id SelfhostDefId ordinal
+                            set ordinal add ordinal 1
+                            match named.kind:
+                                SelfhostDefKind::Function:
+                                    let body_range if active item.declaration_body none
+                                    match body_range:
+                                        Option::None: unit
+                                        Option::Some body:
+                                            match collect_body source tokens scope table arena links targets id header.lambda_header body.envelope:
+                                                Result::Err e: set failure some e
+                                                Result::Ok _: unit
+                                _: unit
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None: Result::Ok unit
+
+//: 検査器と共通 IR が同じ署名を参照するよう、型アリーナの受け渡し前に全制約を反映する。
+pub fn resolve_boundaries %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostTypeArena Result SelfhostTypeArena StdErrorKind \source\tokens\ast\scope\table\arena:
+    match open_names &arena scope table:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok targets:
+            let result if eq v::len &targets 0:
+                then: Result::Ok arena
+                else:
+                    match v::filled selfhost_type_arena_function_arg_len &arena -1:
+                        Result::Err e:
+                            selfhost_type_arena_free arena
+                            Result::Err e
+                        Result::Ok links:
+                            let updated match collect_module source tokens ast scope table &arena &links &targets:
+                                Result::Err e:
+                                    selfhost_type_arena_free arena
+                                    Result::Err e
+                                Result::Ok _: resolve_constraints arena &links table
+                            v::free links
+                            updated
+            v::free targets
+            result

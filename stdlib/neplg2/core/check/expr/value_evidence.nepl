@@ -19,19 +19,19 @@
 //:     match selfhost_value_type_evidence_table_new:
 //:         Result::Err _e: 1
 //:         Result::Ok parent0:
-//:             let outer selfhost_value_type_evidence_new (SelfhostDefId 0) (selfhost_type_id_new 3) source_span_empty_unchecked 0 0
+//:             let outer selfhost_value_type_evidence_new SelfhostDefId 0 selfhost_type_id_new 3 source_span_empty_unchecked 0 0
 //:             match selfhost_value_type_evidence_table_add parent0 outer:
 //:                 Result::Err _e: 1
 //:                 Result::Ok parent:
 //:                     match selfhost_value_type_evidence_table_fork &parent:
 //:                         Result::Err _e:
-//:                             selfhost_value_type_evidence_table_free parent
+//:                             free parent
 //:                             1
 //:                         Result::Ok child0:
-//:                             let local selfhost_value_type_evidence_new (SelfhostDefId 1) (selfhost_type_id_new 7) source_span_empty_unchecked 0 0
+//:                             let local selfhost_value_type_evidence_new SelfhostDefId 1 selfhost_type_id_new 7 source_span_empty_unchecked 0 0
 //:                             match selfhost_value_type_evidence_table_add child0 local:
 //:                                 Result::Err _e:
-//:                                     selfhost_value_type_evidence_table_free parent
+//:                                     free parent
 //:                                     1
 //:                                 Result::Ok child:
 //:                                     let parent_isolated %bool match selfhost_value_type_evidence_table_find &parent SelfhostDefId 1:
@@ -43,8 +43,8 @@
 //:                                     let child_local %bool match selfhost_value_type_evidence_table_find &child SelfhostDefId 1:
 //:                                         Option::Some evidence: eq evidence.value_type selfhost_type_id_new 7
 //:                                         Option::None: false
-//:                                     selfhost_value_type_evidence_table_free child
-//:                                     selfhost_value_type_evidence_table_free parent
+//:                                     free child
+//:                                     free parent
 //:                                     if and and parent_isolated child_kept child_local 0 1
 //: ```
 
@@ -85,6 +85,7 @@ pub struct SelfhostValueTypeEvidence:
     def_id %SelfhostDefId
     value_type %SelfhostTypeId
     span %SelfhostSourceSpan
+    mutable %bool
 
 impl Clone for SelfhostValueTypeEvidence:
     fn clone %fn &SelfhostValueTypeEvidence SelfhostValueTypeEvidence \self:
@@ -103,7 +104,7 @@ pub struct SelfhostValueTypeEvidenceTable:
 
 //: selfhost_value_type_evidence_new: 値型証拠 record を[作/つく]る
 pub fn selfhost_value_type_evidence_new %fn SelfhostDefId fn SelfhostTypeId fn SelfhostSourceSpan SelfhostValueTypeEvidence \def_id\value_type\span:
-    SelfhostValueTypeEvidence def_id value_type span
+    SelfhostValueTypeEvidence def_id value_type span false
 
 //: selfhost_value_type_evidence_table_new: [空/から]の値型証拠 table を[作/つく]る
 pub fn selfhost_value_type_evidence_table_new %impure fn void Result SelfhostValueTypeEvidenceTable StdErrorKind \void:
@@ -114,14 +115,14 @@ pub fn selfhost_value_type_evidence_table_new %impure fn void Result SelfhostVal
         Result::Err e:
             Result::Err e
 
-//: selfhost_value_type_evidence_table_free: 値型証拠 table の buffer を[解放/かいほう]する
-pub fn selfhost_value_type_evidence_table_free %impure fn SelfhostValueTypeEvidenceTable unit \table:
+//: `SelfhostValueTypeEvidenceTable` の所有権を受け取り、定義 ID と値の型を対応付ける表を[解放/かいほう]する。
+pub fn free %impure fn SelfhostValueTypeEvidenceTable unit \table:
     v::free field::get table "entries"
 
 //: パターンごとに束縛を[追加/ついか]できるよう、親の `DefId` と[型/かた]の対応を順に[複製/ふくせい]する。
 //: 元の表は借用し、[複製/ふくせい]した表は独立して[解放/かいほう]できる。時間と[追加/ついか][領域/りょういき]は[要素/ようそ]数に比例する。
 pub fn selfhost_value_type_evidence_table_fork %impure fn &SelfhostValueTypeEvidenceTable Result SelfhostValueTypeEvidenceTable StdErrorKind \table:
-    match v::try_clone (field::get_ref table "entries"):
+    match v::try_clone field::get_ref table "entries":
         Result::Err e: Result::Err e
         Result::Ok entries: Result::Ok SelfhostValueTypeEvidenceTable entries
 
@@ -166,7 +167,7 @@ fn selfhost_value_type_evidence_table_find_loop %fn &SelfhostValueTypeEvidenceTa
 //: selfhost_value_type_evidence_table_find: DefId に対応する値型証拠を[返/かえ]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(evidence)`: caller が同じ arena 内で parameter type と比較できる型証拠が存在します。
+//: - `Option::Some evidence`: caller が同じ arena 内で parameter type と比較できる型証拠が存在します。
 //: - `None`: binding は存在しても型証拠が未登録です。この場合、argument checker は成功扱いせず fail-closed にします。
 pub fn selfhost_value_type_evidence_table_find %fn &SelfhostValueTypeEvidenceTable fn SelfhostDefId Option SelfhostValueTypeEvidence \table\def_id:
     let entries %&Vec SelfhostValueTypeEvidence field::get_ref table "entries"

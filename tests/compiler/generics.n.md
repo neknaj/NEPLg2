@@ -718,9 +718,10 @@ enum Option<.T>:
     None
     Some %.T
 
-fn main %fn void i32 \void:
-    let x %(Option i32 bool) Option::None
-    0
+struct Container:
+    value %Option i32 bool
+
+fn main %fn void i32 \void: 0
 ```
 
 ## generics_missing_type_argument_points_to_the_type
@@ -738,9 +739,10 @@ enum Option<.T>:
     None
     Some %.T
 
-fn main %fn void i32 \void:
-    let x %(Option) Option::None
-    0
+struct Container:
+    value %Option
+
+fn main %fn void i32 \void: 0
 ```
 
 ## type_arity_determines_where_the_value_expression_begins

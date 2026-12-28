@@ -1,4 +1,5 @@
-use crate::hir::{FuncRef, HirBlock, HirBody, HirExpr, HirExprKind, HirFunction, HirMatchPattern};
+use crate::hir::selected_definitions::{single_return, ungroup};
+use crate::hir::{HirExpr, HirExprKind, HirFunction, HirMatchPattern};
 use crate::types::TypeKind;
 
 use super::lower::LoweringEnvironment;
@@ -73,36 +74,11 @@ fn argument_index(function: &HirFunction, expr: &HirExpr) -> Option<usize> {
 
 fn actual_variant<'a>(expr: &'a HirExpr, env: &'a LoweringEnvironment) -> Option<&'a str> {
     let expr = match &expr.kind {
-        HirExprKind::Call {
-            callee: FuncRef::User(name, _, _),
-            ..
-        } => single_return(env.function(name)?)?,
+        HirExprKind::Call { callee, .. } => single_return(env.function(callee)?)?,
         _ => expr,
     };
     match &expr.kind {
         HirExprKind::EnumConstruct { variant, .. } => Some(variant),
         _ => None,
     }
-}
-
-fn single_return(function: &HirFunction) -> Option<&HirExpr> {
-    let HirBody::Block(block) = &function.body else {
-        return None;
-    };
-    ungroup(only_value(block)?)
-}
-
-fn ungroup(mut expr: &HirExpr) -> Option<&HirExpr> {
-    while let HirExprKind::Block(block) = &expr.kind {
-        expr = only_value(block)?;
-    }
-    Some(expr)
-}
-
-/// 同名の再束縛や再代入が先行する場合、変数名だけでは仮引数との対応を決定できない。
-fn only_value(block: &HirBlock) -> Option<&HirExpr> {
-    let [line] = block.lines.as_slice() else {
-        return None;
-    };
-    (!line.drop_result).then_some(&line.expr)
 }

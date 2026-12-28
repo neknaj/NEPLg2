@@ -1,12 +1,7 @@
-//: char: Unicode scalar value と ASCII / UTF-8 helper を集めるライブラリ
-//:
-//: [目的/もくてき]:
-//: - `char` primitive を stdlib から扱うための明示変換、ASCII 分類、UTF-8 encode 用 helper を提供します。
-//: - `str` の byte API と混同しないよう、値としての文字は `char_*`、byte offset を扱う処理は `str_*` 側に分けます。
-//:
-//: [注意/ちゅうい]:
-//: - `char` は Unicode scalar value です。surrogate range と `0x10FFFF` 超過は scalar value ではありません。
-//: - `char_from_i32_result` は検証済み code point だけを `char` に戻します。検証なしの変換には `core/cast` を直接使わないでください。
+//: # Unicode スカラー値、ASCII の分類、UTF-8 の符号化
+//: `char` は Unicode スカラー値を表す。文字の整数表現は `core/cast/char` の `cast` で取得する。
+//: 任意の整数から文字を得る場合は `char_from_i32_result` で範囲とサロゲートを検査する。
+//: `str` 内の位置は UTF-8 の先頭からのバイト数で指定する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -14,6 +9,7 @@
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/option" as *
 //:| #import "core/result" as *
@@ -33,7 +29,7 @@
 //:     let too_large %Result char str char_from_i32_result 0x110000
 //:     let report:
 //:         test_report_new "core_char_basic"
-//:         |> test_report_push assert_eq "ascii codepoint" 65 char_to_i32 a
+//:         |> test_report_push assert_eq "ascii codepoint" 65 cast a
 //:         |> test_report_push assert "ascii alpha" char_is_ascii_alpha a
 //:         |> test_report_push assert "ascii digit" char_is_ascii_digit '7'
 //:         |> test_report_push assert "ascii whitespace" char_is_ascii_whitespace '\n'
@@ -54,8 +50,11 @@
 
 #import "core/traits/copy/primitive" as *
 
-#import "core/cast" as *
-#import "core/math/i32" as *
+#import "core/ascii" as *
+#import "core/cast/char" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i32/bitwise/binary" as *
+#import "core/math/i32/bitwise/shift" as *
 #import "core/math/bool" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -95,12 +94,13 @@ impl Copy for CharUtf8Step:
 //: ```neplg2
 //:| #entry main
 //:| #target std
+//:| #import "core/cast/char" as *
 //:| #import "core/char" as *
 //:| #import "core/field" as field
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let step %CharUtf8Step char_utf8_step_new 'A' 3
-//:     let value_code %i32 char_to_i32 *field::get_ref &step "value"
+//:     let value_code cast *field::get_ref &step "value"
 //:     let next %i32 *field::get_ref &step "next"
 //:     let report:
 //:         test_report_new "char_utf8_step_new_doc"
@@ -112,13 +112,8 @@ impl Copy for CharUtf8Step:
 pub fn char_utf8_step_new %fn char fn i32 CharUtf8Step \value\next:
     CharUtf8Step value next
 
-//: char_to_i32: char の Unicode scalar value を i32 code point として返す
-//:
-//: [目的/もくてき]:
-//: - `char` 変数を ASCII 分類、UTF-8 encode、parser 判定で使うための明示変換を提供します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `core/char` を使用する既存のコードとの互換性を保つ。
+//: `core/cast/char` の `cast c` と同じく、文字の Unicode スカラー値を定数時間で返す。
 pub fn char_to_i32 %fn char i32 \c:
     cast c
 
@@ -134,36 +129,20 @@ pub fn char_is_valid_scalar_code %fn i32 bool \code:
         and ge code 0 le code 0x10FFFF
         not and ge code 0xD800 le code 0xDFFF
 
-//: char_from_i32_result: code point を検証して char へ変換する
-//:
-//: [目的/もくてき]:
-//: - UTF-8 decode などで得た i32 code point を、Unicode scalar value のときだけ `char` として返します。
-//:
-//: [注意/ちゅうい]:
-//: - surrogate range と `0x10FFFF` 超過は `Err` です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `0` 以上 `0x10FFFF` 以下で、サロゲート領域 `0xD800` から `0xDFFF` に含まれない
+//: 整数を `char` に変換する。範囲外の場合は `Result::Err` を返す。処理時間は一定である。
 pub fn char_from_i32_result %fn i32 Result char str \code:
     if:
         char_is_valid_scalar_code code
         then:
-            Result::Ok %char cast code
+            Result::Ok cast code
         else:
             Result::Err "char.invalid scalar value"
 
-//: char_to_u8_result: char を 1 byte の値として取り出す
-//:
-//: [目的/もくてき]:
-//: - ASCII / binary 境界で、`0..=255` に収まる `char` だけを byte 値へ変換します。
-//:
-//: [注意/ちゅうい]:
-//: - ASCII 専用 API ではありません。ASCII だけを受けたい場合は `char_is_ascii` も確認してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: 文字の Unicode スカラー値が `0` 以上 `255` 以下なら、その値を `i32` で返す。
+//: `256` 以上では `Result::Err` を返す。UTF-8 の符号化とは独立した範囲検査であり、処理時間は一定である。
 pub fn char_to_u8_result %fn char Result i32 str \c:
-    let code %i32 char_to_i32 c
+    let code cast c
     if:
         and ge code 0 le code 255
         then:
@@ -171,39 +150,159 @@ pub fn char_to_u8_result %fn char Result i32 str \c:
         else:
             Result::Err "char.not byte"
 
-//: char_is_ascii: char が ASCII 範囲か判定する
+//: 制御文字を含む ASCII の範囲を検査する。判定には文字の Unicode スカラー値を用いる。
+//:
+//: UTF-8 が 1 バイトから 2 バイトに移る境界を検査する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let last %char '\u{7f}'
+//:     let next %char '\u{80}'
+//:     assert char_is_ascii last
+//:     assert_eq 1 char_utf8_len last
+//:     assert_eq false char_is_ascii next
+//:     assert_eq 2 char_utf8_len next
+//:     0
+//: ```
 pub fn char_is_ascii %fn char bool \c:
-    le char_to_i32 c 0x7F
+    is_ascii c
 
-//: char_is_ascii_digit: char が ASCII 数字か判定する
+//: ASCII の十進数字を受理する。全角数字は範囲から外れる。
+//:
+//: 整数から復元した文字が十進数字かを判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let digit unwrap_ok char_from_i32_result 50
+//:     let colon unwrap_ok char_from_i32_result 58
+//:     assert char_is_ascii_digit digit
+//:     assert_eq false char_is_ascii_digit colon
+//:     0
+//: ```
 pub fn char_is_ascii_digit %fn char bool \c:
-    let code %i32 char_to_i32 c
-    and ge code '0' le code '9'
+    is_ascii_digit c
 
-//: char_is_ascii_upper: char が ASCII 大文字か判定する
+//: ASCII の英大文字を受理する。ロケールに依存せずに符号位置を比較する。
+//:
+//: 大文字を表す ASCII の最後の文字と、それに続く角括弧を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert char_is_ascii_upper 'Z'
+//:     assert_eq false char_is_ascii_upper '['
+//:     0
+//: ```
 pub fn char_is_ascii_upper %fn char bool \c:
-    let code %i32 char_to_i32 c
-    and ge code 'A' le code 'Z'
+    is_ascii_upper c
 
-//: char_is_ascii_lower: char が ASCII 小文字か判定する
+//: ASCII の英小文字を受理する。アクセント記号付きの文字は範囲から外れる。
+//:
+//: 同じ小文字でも、ASCII の範囲外にある文字は受理しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert char_is_ascii_lower 'a'
+//:     assert_eq false char_is_ascii_lower 'á'
+//:     0
+//: ```
 pub fn char_is_ascii_lower %fn char bool \c:
-    let code %i32 char_to_i32 c
-    and ge code 'a' le code 'z'
+    is_ascii_lower c
 
-//: char_is_ascii_alpha: char が ASCII 英字か判定する
+//: ASCII の英大文字と英小文字を受理し、その間の記号を除く。
+//:
+//: 大文字と小文字のいずれも受理し、両者の間にある区切り記号を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert char_is_ascii_alpha 'X'
+//:     assert char_is_ascii_alpha 'x'
+//:     assert_eq false char_is_ascii_alpha '_'
+//:     0
+//: ```
 pub fn char_is_ascii_alpha %fn char bool \c:
-    or char_is_ascii_upper c char_is_ascii_lower c
+    is_ascii_alpha c
 
-//: char_is_ascii_alnum: char が ASCII 英数字か判定する
+//: ASCII の英字と十進数字を受理する。アンダースコアなど識別子に使う記号は呼び出し側で判定する。
+//:
+//: 識別子の先頭には使用しない数字も、英数字の判定では受理する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let suffix %char '5'
+//:     assert_eq false char_is_ascii_alpha suffix
+//:     assert char_is_ascii_alnum suffix
+//:     assert_eq false char_is_ascii_alnum '\t'
+//:     0
+//: ```
 pub fn char_is_ascii_alnum %fn char bool \c:
-    or char_is_ascii_alpha c char_is_ascii_digit c
+    is_ascii_alnum c
 
-//: char_is_ascii_hex_digit: char が ASCII 16 進数字か判定する
+//: ASCII の十六進数字を受理する。英字の大文字と小文字を区別しない。
+//:
+//: 受理した文字を十六進数の桁に変換する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/char" as *
+//:| #import "core/cast/char" as *
+//:| #import "core/str/integer/common/radix" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let digit %char 'd'
+//:     assert char_is_ascii_hex_digit digit
+//:     assert_eq 13 digit_or cast digit -1
+//:     assert_eq false char_is_ascii_hex_digit 'g'
+//:     0
+//: ```
 pub fn char_is_ascii_hex_digit %fn char bool \c:
-    let code %i32 char_to_i32 c
-    let lower %bool and ge code 'a' le code 'f'
-    let upper %bool and ge code 'A' le code 'F'
-    or char_is_ascii_digit c or lower upper
+    is_ascii_hex_digit c
 
 //: char_is_ascii_whitespace: char が ASCII 空白文字か判定する
 //:
@@ -231,7 +330,7 @@ pub fn char_is_ascii_whitespace %fn char bool \c:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 pub fn char_utf8_len %fn char i32 \c:
-    let code %i32 char_to_i32 c
+    let code cast c
     if:
         le code 0x7F
         then:
@@ -289,7 +388,7 @@ pub fn char_utf8_cont_byte %fn i32 i32 \bits:
 //: [注意/ちゅうい]:
 //: - `char_utf8_len` で必要 byte 数を確認してから使ってください。
 pub fn char_utf8_byte0 %fn char i32 \c:
-    let code %i32 char_to_i32 c
+    let code cast c
     if:
         le code 0x7F
         then:
@@ -333,7 +432,7 @@ pub fn char_utf8_byte0 %fn char i32 \c:
 //:             1
 //: ```
 fn char_utf8_byte1 %fn char i32 \c:
-    let code %i32 char_to_i32 c
+    let code cast c
     if:
         le code 0x7FF
         then:
@@ -372,7 +471,7 @@ fn char_utf8_byte1 %fn char i32 \c:
 //:             1
 //: ```
 fn char_utf8_byte2 %fn char i32 \c:
-    let code %i32 char_to_i32 c
+    let code cast c
     if:
         le code 0xFFFF
         then:
@@ -406,7 +505,7 @@ fn char_utf8_byte2 %fn char i32 \c:
 //:             1
 //: ```
 fn char_utf8_byte3 %fn char i32 \c:
-    char_utf8_cont_byte char_to_i32 c
+    char_utf8_cont_byte cast c
 
 //: char_utf8_byte_at: UTF-8 encode 後の byte を index で取り出す
 //:

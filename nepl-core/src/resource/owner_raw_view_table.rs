@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use super::model::Place;
+use super::model::{Place, PlaceProjection};
 use super::owner_raw_view_model::RawAddressViewOwnership;
 use super::place_utils::{place_suffix_after_prefix, replace_place_prefix};
 
@@ -96,6 +96,24 @@ impl RawAddressViewTable {
         self.entries
             .iter()
             .any(|entry| same_raw_view_place(&entry.place, place))
+    }
+
+    /// 変位の計算では元のアドレスの所有区分を引き継ぐ。別のフィールドや
+    /// 間接参照先の値には適用せず、同じ経路に複数の記録があれば最も近いものを使う。
+    /// 領域の範囲検査に使うアドレスには、変位を含めた元の射影を保つ。
+    pub(super) fn offset_source<'a>(&'a self, source: &'a Place) -> &'a Place {
+        if !matches!(source.projections.last(), Some(PlaceProjection::StorageOffset(_))) {
+            return source;
+        }
+        self.entries
+            .iter()
+            .filter(|entry| {
+                source.suffix_after(&entry.place).is_some_and(|suffix| {
+                    suffix.iter().all(|p| matches!(p, PlaceProjection::StorageOffset(_)))
+                })
+            })
+            .max_by_key(|entry| entry.place.projections.len())
+            .map_or(source, |entry| &entry.place)
     }
 
     pub(super) fn contains_non_owning(&self, place: &Place) -> bool {

@@ -5,6 +5,7 @@ use crate::types::{TypeCtx, TypeKind};
 
 use super::initialized_alias::RawCellAddressAliases;
 use super::model::{OwnerState, PlaceProjection, ResourceFunction};
+use super::owner_raw_view::RawAddressViewTable;
 use super::owner_state::OwnerTable;
 use super::owner_summary_i32_leaf::{i32_leaf_places, raw_i32_owner_leaf_places};
 use super::owner_summary_leaf::{owner_leaf_places, type_is_copy_owner_view, OwnerLeafPlace};
@@ -47,7 +48,7 @@ pub(super) fn seed_owner_summary_parameters(
     let mut parameter_storage_sources = Vec::new();
     let mut parameter_condition_sources = Vec::new();
     for (index, param) in function.params.iter().enumerate() {
-        seed_raw_pointer_parameter_alias(types, &param.place, raw_aliases);
+        seed_raw_pointer_parameter_alias(types, &param.place, raw_aliases, None);
         for leaf in i32_leaf_places(types, &param.place) {
             parameter_condition_sources.push(OwnerParameterConditionSource {
                 source: OwnerProjectionSource {
@@ -87,10 +88,11 @@ pub(super) fn seed_owner_check_parameters(
     summaries: &OwnerReturnSummaryIndex<'_>,
     owners: &mut OwnerTable,
     raw_aliases: &mut RawCellAddressAliases,
+    raw_views: &mut RawAddressViewTable,
     storage_origins: &mut StorageOriginTable,
 ) {
     for param in &function.params {
-        seed_raw_pointer_parameter_alias(types, &param.place, raw_aliases);
+        seed_raw_pointer_parameter_alias(types, &param.place, raw_aliases, Some(raw_views));
         for leaf in owner_check_seed_leaf_places(types, function, summaries, &param.place) {
             owners.allocate(&leaf.place);
             raw_aliases.mark(&leaf.place);
@@ -150,15 +152,22 @@ fn seed_raw_pointer_parameter_alias(
     types: &TypeCtx,
     place: &super::model::Place,
     raw_aliases: &mut RawCellAddressAliases,
+    mut check_views: Option<&mut RawAddressViewTable>,
 ) {
-    if type_is_raw_pointer(types, place.ty) {
-        for leaf in raw_i32_owner_leaf_places(types, place) {
-            raw_aliases.mark(&leaf.place);
-        }
+    let borrowed = raw_address_reference_target_place(types, place);
+    let base = borrowed.as_ref().unwrap_or(place);
+    let pointer = type_is_raw_pointer(types, base.ty);
+    if !pointer && borrowed.is_none() {
+        return;
     }
-    if let Some(target) = raw_address_reference_target_place(types, place) {
-        for leaf in raw_i32_owner_leaf_places(types, &target) {
-            raw_aliases.mark(&leaf.place);
+    for leaf in raw_i32_owner_leaf_places(types, base) {
+        raw_aliases.mark(&leaf.place);
+        // 本体の検査では MemPtr のアドレスを非所有の参照として扱い、変位や
+        // 局所変数を経てもこの区分を引き継ぐ。要約では呼び出し元の所有者を追跡する。
+        if pointer {
+            if let Some(views) = check_views.as_deref_mut() {
+                views.mark_non_owning_projection(&leaf.place);
+            }
         }
     }
 }

@@ -55,11 +55,11 @@ fn run_case %fn void i32 \void:
     let read_paint %GuiPaint alpha_mask_rect_command_paint &payload
     let read_color %Rgba8888 gui_paint_color &read_paint
     assert_eq 77 alpha_mask_id_raw &read_id
-    assert_eq 4 gui_rect_x &read_rect
-    assert_eq 5 gui_rect_y &read_rect
-    assert_eq 128 gui_rect_width &read_rect
-    assert_eq 32 gui_rect_height &read_rect
-    assert_eq 128 cast rgba8888_a &read_color
+    assert_eq 4 x &read_rect
+    assert_eq 5 y &read_rect
+    assert_eq 128 width &read_rect
+    assert_eq 32 height &read_rect
+    assert_eq 128 cast a &read_color
     assert_eq 77 alpha_mask_variant_code render_command_alpha_mask_rect mask rect paint
     0
 

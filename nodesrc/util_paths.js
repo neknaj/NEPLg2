@@ -38,9 +38,8 @@ function candidateDistDirs(hintDir) {
 
     const base = [];
 
-    if (env) {
-        base.push(path.resolve(env));
-    }
+    // 指定した処理系で比較できるように、他のビルドの更新時刻に左右されない候補に限定する。
+    if (env) return [path.resolve(env)];
 
     if (hintDir) {
         const r = path.resolve(hintDir);

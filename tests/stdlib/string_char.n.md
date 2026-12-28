@@ -22,7 +22,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/string" as *
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/result" as *
 #import "std/test" as *
 
@@ -31,7 +31,7 @@ fn expect_char %impure fn str impure fn Result char str impure fn i32 Result uni
         Result::Err _e:
             Result::Err label
         Result::Ok c:
-            check_eq expected_code char_to_i32 c
+            check_eq expected_code cast c
 
 fn expect_str_ok %impure fn str impure fn Result str str impure fn str Result unit str \label\got\expected:
     match got:
@@ -75,6 +75,7 @@ stdout: mlstr:
 #indent 4
 
 #import "alloc/string" as *
+#import "core/cast/char" as *
 #import "core/char" as *
 #import "core/field" as *
 #import "core/result" as *
@@ -88,7 +89,7 @@ fn expect_next %impure fn str impure fn Result CharUtf8Step str impure fn i32 im
         Result::Ok item:
             let c %char get item "value"
             let next %i32 get item "next"
-            let code_ok %Result unit str check_eq expected_code char_to_i32 c
+            let code_ok %Result unit str check_eq expected_code cast c
             match code_ok:
                 Result::Err e:
                     Result::Err e
@@ -133,19 +134,19 @@ fn byte_builder_text %impure fn void Result str str \void:
         Result::Err _e:
             Result::Err "byte builder alloc"
         Result::Ok b0:
-            match byte_builder_push_char_utf8 b0 'A':
+            match push b0 %char 'A':
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                     Result::Err "byte builder push A"
                 Result::Ok b1:
-                    match byte_builder_push_char_utf8 b1 'あ':
+                    match push b1 %char 'あ':
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
                             Result::Err "byte builder push hira"
                         Result::Ok b2:
-                            match byte_builder_finish b2:
+                            match finish b2:
                                 Result::Err e:
-                                    byte_builder_error_free e
+                                    free e
                                     Result::Err "byte builder finish"
                                 Result::Ok bytes:
                                     match from_utf8 bytes:
@@ -196,4 +197,37 @@ fn main %fn void i32 \void:
     let out string_builder_empty |> try_append 'A' |> unwrap_ok
     string_builder_free out
     0
+```
+
+## string_builder_decimal_and_byte
+
+整数 65 の十進表記、ASCII の文字、バイト値の違いを検査する。`i32` の最小値、最大値、ゼロと負の整数を文字列と交互に追記する。
+
+neplg2:test
+ret: 1
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/string/builder" as *
+#import "core/result" as *
+#import "core/str" as *
+
+fn main %fn void i32 \void:
+    let text:
+        string_builder_empty
+        |> sb_append 65
+        |> sb_append ":"
+        |> sb_append_ascii 'A'
+        |> sb_append_byte 65
+        |> sb_append_result ":" |> unwrap_ok
+        |> sb_append_result -2147483648 |> unwrap_ok
+        |> sb_append ":"
+        |> sb_append 2147483647
+        |> sb_append ":"
+        |> sb_append_result 0 |> unwrap_ok
+        |> sb_append ":"
+        |> sb_append -1
+        |> sb_build
+    if eq text "65:AA:-2147483648:2147483647:0:-1" then 1 else 0
 ```

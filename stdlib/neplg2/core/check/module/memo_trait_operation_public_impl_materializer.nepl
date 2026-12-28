@@ -236,7 +236,7 @@ fn selfhost_memo_trait_operation_public_impl_materializer_validate_body_module_f
     if:
         ge index selfhost_memo_trait_operation_public_impl_materializer_record_table_len source
         then:
-            Result::Ok ()
+            Result::Ok unit
         else:
             let records %&Vec SelfhostMemoTraitOperationPublicImplMaterializerRecord field::get_ref source "records"
             match v::get records index:

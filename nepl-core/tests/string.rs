@@ -252,7 +252,9 @@ fn test_str_comparison() {
 fn test_str_operations() {
     check_text(
         r#"    let s "hello world"
-    if and (s |> starts_with "hello") (s |> ends_with "world") 1 0"#,
+    let prefix s |> starts_with "hello"
+    let suffix s |> ends_with "world"
+    if and prefix suffix 1 0"#,
     );
 }
 
@@ -272,6 +274,27 @@ fn main %fn void i32 \void:
     if eq text "hello world" 1 0
 "#;
     assert_eq!(run_main_i32(src), 1);
+}
+
+#[test]
+fn decimal_append_consumes_the_input_builder() {
+    for append in ["sb_append input 65", "unwrap_ok sb_append_result input 65"] {
+        let src = format!(
+            r#"#entry main
+#target core
+#import "alloc/string/builder" as *
+#import "core/result" as *
+
+fn main %fn void i32 \void:
+    let input string_builder_empty |> sb_append "n="
+    let next {append}
+    string_builder_free next
+    string_builder_free input
+    0
+"#
+        );
+        assert_eq!(error_codes(&src), ["resource.cell.moved"], "{append}");
+    }
 }
 
 #[test]
@@ -298,7 +321,7 @@ fn text_outlives_its_source_buffer() {
 fn main %fn void i32 \void:
     let bytes unwrap_ok from_str "aあb"
     let text &bytes |> from_utf8 1 4 |> unwrap_ok
-    io_bytebuf_free bytes
+    free bytes
     if eq text "あ" 1 0
 "#;
     assert_eq!(run_main_i32(src), 1);
@@ -329,8 +352,8 @@ fn byte_buffer_cannot_be_borrowed_after_a_move() {
 fn main %fn void i32 \void:
     let buf unwrap_ok from_str "あ"
     let moved buf
-    let n io_bytebuf_len &buf
-    io_bytebuf_free moved
+    let n len &buf
+    free moved
     n
 "#;
     assert_eq!(error_codes(src).first(), Some(&"resource.cell.moved"));

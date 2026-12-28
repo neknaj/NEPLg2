@@ -1,0 +1,101 @@
+//: # メッセージを 1 件保持する通信路
+//: 送信側と受信側が通信路を順に所有する。各操作は通信路を値で受け取り、次の所有者に状態を返す。
+//: `write` と `read` は 1 回だけ状態を調べて戻る。満杯のときの再送や未着時の待機は呼び出し側が決める。
+//: メッセージの型に `Copy` や `Clone` を要求しない。型ごとに必要な領域の大きさは固定であり、ヒープ確保もホスト呼び出しも行わない。
+//:
+//: 一つのイベントループでは、書き込みを受理した後に `core/task/notify` で受信側に通知できる。
+//: 通知が統合されてもメッセージは読み出すまで残る。通信路を閉じた場合も、待機中の受信側に通知する。
+//: これらの操作は純粋関数であり、割り込みや他の実行主体と共有する領域を原子的に更新する機能は持たない。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/channel" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let initial %Channel i32 new
+//:     let sent match write initial 42:
+//:         Write::Accepted next: next
+//:         Write::Full rejected: test_fail "満杯"
+//:         Write::Closed rejected: test_fail "終了済み"
+//:     match read sent:
+//:         Read::Ready item:
+//:             assert is_none finish item.channel
+//:             item.message
+//:         Read::Empty next: test_fail "未着"
+//:         Read::Closed next: test_fail "終端"
+//: ```
+
+#indent 4
+
+#import "core/option" as { Option }
+
+//: `Empty` と `Full` は受け付け中の状態である。`Draining` は終了後の未読の値を保持し、読み出すと `Closed` に移る。
+//: 通信路は線型値であり、各経路で次の所有者に渡すか `finish` で処理する。
+pub linear enum Channel<.T>:
+    Empty
+    Full %.T
+    Draining %.T
+    Closed
+
+//: 通信路とメッセージをまとめて呼び出し側に渡す。`.C` は通信路の型、`.T` はメッセージの型である。
+//: 受信時は取り出した値、送信を受理できなかった場合は送ろうとした値を `message` に保持する。
+pub struct Transfer<.C, .T>:
+    channel %.C
+    message %.T
+
+//: `Accepted` の場合だけ、送信した値が通信路に移る。`Full` は空きが生じた後に再送できる。`Closed` は再送を受け付けない。
+pub enum Write<.C, .T>:
+    Accepted %.C
+    Full %Transfer .C .T
+    Closed %Transfer .C .T
+
+//: `Ready` は受信した値を返す。`Empty` は次の送信を受け付ける状態、`Closed` は未読の値が残っていない終端である。
+pub enum Read<.C, .T>:
+    Ready %Transfer .C .T
+    Empty %.C
+    Closed %.C
+
+//: 1 件分の空の通信路を返す。`let inbox %Channel i32 new` のように期待型でメッセージの型を指定できる。
+//: メッセージの初期値は不要である。
+pub fn new <.T> %fn void Channel .T \void:
+    Channel::Empty
+
+//: 空の通信路だけに値を格納する。満杯または終了済みの場合は、格納済みの値を保持した通信路と送信元の値を返す。
+//: 終了後に未読の値が残る場合も `Write::Closed` を返す。状態の判定回数は一定である。
+pub fn write <.T> %fn Channel .T fn .T Write Channel .T .T \channel\message:
+    match channel:
+        Channel::Empty: Write::Accepted Channel::Full message
+        Channel::Full pending: Write::Full Transfer Channel::Full pending message
+        Channel::Draining pending: Write::Closed Transfer Channel::Draining pending message
+        Channel::Closed: Write::Closed Transfer Channel::Closed message
+
+//: 格納済みの値を 1 回だけ取り出し、更新後の通信路とともに返す。未着と終端のどちらでも通信路を返す。
+//: 終了後の最後の値を取り出した場合、次の `read` は終端を返す。状態の判定回数は一定である。
+pub fn read <.T> %fn Channel .T Read Channel .T .T \channel:
+    match channel:
+        Channel::Empty: Read::Empty Channel::Empty
+        Channel::Full message: Read::Ready Transfer Channel::Empty message
+        Channel::Draining message: Read::Ready Transfer Channel::Closed message
+        Channel::Closed: Read::Closed Channel::Closed
+
+//: 以後の書き込みを停止する。格納済みの値は読み出せる。繰り返し閉じても状態と値を保つ。
+pub fn close <.T> %fn Channel .T Channel .T \channel:
+    match channel:
+        Channel::Empty: Channel::Closed
+        Channel::Full message: Channel::Draining message
+        Channel::Draining message: Channel::Draining message
+        Channel::Closed: Channel::Closed
+
+//: 通信路の所有権を消費して利用を終える。未読の値がある場合は、閉じる前でも閉じた後でも呼び出し側に返す。
+//: メッセージが線型値の場合は、戻り値の `Option::Some` に含まれる値も処理する必要がある。
+pub fn finish <.T> %fn Channel .T Option .T \channel:
+    match channel:
+        Channel::Empty: Option::None
+        Channel::Full message: Option::Some message
+        Channel::Draining message: Option::Some message
+        Channel::Closed: Option::None

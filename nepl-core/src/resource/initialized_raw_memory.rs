@@ -2,12 +2,46 @@ use crate::span::Span;
 
 use super::cell_state::CellTable;
 use super::collection_slot_state_table::CollectionSlotStateTable;
+use super::i32_extent_proof::scalar_place_covers_count;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{OwnerStorageExtent, Place, RawMemoryOp};
+use super::initialized_summary_read_guard::ReadInputs;
+use super::model::{OwnerStorageExtent, Place, PlaceRoot, RawMemoryOp};
 use super::raw_cell_lifecycle::RawCellLifecycleEvent;
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceCheckOperation;
+
+/// 再確保が複製するのは旧サイズと新サイズの最小値である。成功を判定する前に
+/// 変数が更新されても転送量が変わらないよう、呼び出し時点の値だけを保存する。
+fn realloc_copy_count(
+    args: &[Place],
+    aliases: &RawCellAddressAliases,
+    inputs: Option<&ReadInputs<'_>>,
+) -> Option<Place> {
+    let snapshot = |arg: &Place| {
+        if inputs.is_some_and(|f| f.repeated(arg) && f.operand(arg).is_none()) {
+            return None;
+        }
+        if let Some(bytes) = aliases.i32_value(arg) {
+            return Some(Place::i32_constant(bytes, arg.ty));
+        }
+        if (arg.projections.is_empty() && matches!(arg.root, PlaceRoot::Temporary(_)))
+            || inputs.is_some_and(|f| f.operand(arg).is_some())
+        {
+            return Some(arg.clone());
+        }
+        None
+    };
+    let old = snapshot(args.get(1)?)?;
+    let new = snapshot(args.get(2)?)?;
+    if scalar_place_covers_count(aliases, &old, &new) {
+        Some(new)
+    } else if scalar_place_covers_count(aliases, &new, &old) {
+        Some(old)
+    } else {
+        None
+    }
+}
 
 impl ResourceCheckEngine<'_> {
     pub(super) fn check_raw_memory(
@@ -115,11 +149,16 @@ impl ResourceCheckEngine<'_> {
                     cells.mark_initialized(output);
                     raw_aliases.mark(output);
                     let storage_source = raw_aliases.canonicalize_owner_cell_address(&address);
-                    pending_reallocs.mark(
+                    pending_reallocs.mark_transfer(
                         &address,
                         &storage_source,
                         output,
-                        OwnerStorageExtent::Unknown,
+                        args.get(2)
+                            .map(OwnerStorageExtent::payload_bytes)
+                            .unwrap_or(OwnerStorageExtent::Unknown),
+                        realloc_copy_count(
+                            args, raw_aliases, self.raw_init_summaries.read_inputs(self.function),
+                        ),
                         collection_managed_non_copy_cells.unwrap_or_default(),
                     );
                 }
@@ -163,6 +202,28 @@ impl ResourceCheckEngine<'_> {
                     raw_aliases.clear(output);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::TypeCtx;
+    use alloc::string::String;
+
+    #[test]
+    fn realloc_copy_length_is_fixed_before_the_success_check() {
+        let ty = TypeCtx::new().i32();
+        let mut aliases = RawCellAddressAliases::default();
+        let size = Place::local(String::from("size"), ty);
+        let args = [Place::local(String::from("src"), ty), Place::i32_constant(4, ty), size.clone()];
+        assert_eq!(realloc_copy_count(&args, &aliases, None), None);
+        for (bytes, expected) in [(8, 4), (2, 2)] {
+            aliases.set_i32_value(&size, bytes);
+            let copied = realloc_copy_count(&args, &aliases, None);
+            aliases.set_i32_value(&size, 32);
+            assert_eq!(copied, Some(Place::i32_constant(expected, ty)));
         }
     }
 }

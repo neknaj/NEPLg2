@@ -118,12 +118,12 @@ pub fn lex_ident_or_keyword_token %fn str fn i32 fn i32 fn i32 SelfhostToken \so
 //: - [区間/くかん]のバイト[数/すう]を `n` として[時間/じかん]は `O(n)`、[追加/ついか][領域/りょういき]は `O(1)` である。
 pub fn is_identifier %fn str fn i32 fn i32 bool \source\start\end:
     if:
-        or (lt start 0) (or (ge start end) (gt end string::len source))
+        or lt start 0 or ge start end gt end string::len source
         then: false
         else if:
             not lex_is_ident_start lex_byte_or_end source start
             then: false
             else:
                 match lex_keyword_kind source start end:
-                    TokenKind::Ident: eq (lex_ident_end source end add start 1) end
+                    TokenKind::Ident: eq lex_ident_end source end add start 1 end
                     _: false

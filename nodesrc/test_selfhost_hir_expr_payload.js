@@ -7,15 +7,16 @@ const { readHirSource } = require("./selfhost_hir_sources");
 const { legacyTypeSyntaxView } = require("./source_policy/nepl_source_view");
 
 const repoRoot = path.resolve(__dirname, "..");
-const hir = legacyTypeSyntaxView(readHirSource(repoRoot));
+const source = readHirSource(repoRoot);
+const hir = legacyTypeSyntaxView(source);
 
-function topLevelBlock(src, kind, name) {
+function topLevelBlock(src, kind, name, signature = "") {
     const lines = src.split("\n");
     const decl = kind === "fn"
         ? new RegExp(`^(?:pub\\s+)?fn\\s+${name}\\s`)
         : new RegExp(`^(?:pub\\s+)?${kind}\\s+${name}`);
-    const start = lines.findIndex((line) => decl.test(line));
-    assert.notEqual(start, -1, `${kind} ${name} not found`);
+    const start = lines.findIndex((line) => decl.test(line) && line.includes(signature));
+    assert.notEqual(start, -1, `${kind} ${name} ${signature} not found`);
     const topLevel = /^(?:pub\s+)?(?:fn|struct|enum|impl)\s+/;
     let end = lines.length;
     for (let i = start + 1; i < lines.length; i += 1) {
@@ -100,13 +101,27 @@ assert.match(childAccessor, /\bSelfhostHirExprPayload::If\s+branches:/, "if payl
 assert.match(childAccessor, /\bSelfhostHirExprPayload::MemoizedFunctionValue\s+_identity:[\s\S]*selfhost_hir_child_range_empty/, "memoized function values must be leaf HIR expressions with no cache-state child range");
 assert.doesNotMatch(childAccessor, /\bexpr\.(?:first_child|child_count)\b/, "child range accessor must not read flat child fields");
 
+for (const [type, variant] of [
+    ["bool", "BoolLiteral"],
+    ["i32", "I32Literal"],
+    ["f32", "F32Literal"],
+    ["str", "StrLiteral"],
+]) {
+    const signature = `%fn SelfhostTypeId fn SelfhostSourceSpan fn ${type} SelfhostHirExpr`;
+    const block = topLevelBlock(source, "fn", "literal", signature);
+    assert.match(
+        block,
+        new RegExp(`^ +selfhost_hir_expr_new ty span SelfhostHirExprPayload::${variant} value\\s*$`, "m"),
+        `literal must retain the checked ${type} value, type ID and span`,
+    );
+}
+
+const charLiteral = topLevelBlock(source, "fn", "literal", "%fn SelfhostTypeId fn SelfhostSourceSpan fn char SelfhostHirExpr");
+assert.match(charLiteral, /^ +literal ty span cast value\s*$/m, "char must retain its type ID and reuse the integer payload");
+
 for (const fnName of [
     "selfhost_hir_expr_error",
     "selfhost_hir_expr_unit",
-    "selfhost_hir_expr_bool_literal",
-    "selfhost_hir_expr_i32_literal",
-    "selfhost_hir_expr_f32_literal",
-    "selfhost_hir_expr_str_literal",
     "selfhost_hir_expr_var",
     "selfhost_hir_expr_fn_value",
     "selfhost_hir_expr_memoized_function_value",

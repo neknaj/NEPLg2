@@ -8,7 +8,7 @@ module.exports = {
 #target core
 fn main %fn void i32 \\void:
     let x 1;
-    let y <i32> block:
+    let y %i32 block:
         let x 2;
         x
     y

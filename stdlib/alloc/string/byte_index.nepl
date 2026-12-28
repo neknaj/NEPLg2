@@ -62,7 +62,7 @@ pub fn checked_string_byte_index %fn str fn i32 Option StringByteIndex \s\idx:
 
 //: [文字列/もじれつ]のバイト[数/すう]を[格納/かくのう]する[先頭/せんとう]アドレスを[取得/しゅとく]する。
 fn string_byte_access_addr %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 //: [検査時/けんさじ]の[文字列/もじれつ]から 1 バイトを[読/よ]み、0〜255 の[整数/せいすう]を[返/かえ]す。
 //: [先頭/せんとう]の 4 バイトには[文字列/もじれつ]の[長/なが]さを[格納/かくのう]している。
@@ -91,7 +91,9 @@ pub fn string_byte_at_checked %fn StringByteIndex i32 \index:
 pub fn checked_string_byte_at %fn str fn i32 Option i32 \s\idx:
     string::byte_at s idx
 
-//: [範囲外/はんいがい]の[場合/ばあい]に[限/かぎ]り、バイトの[値域/ちいき]に[含/ふく]まれない -1 を[返/かえ]す。
+//: [指定/してい]したバイトが `expected` と[等/ひと]しいかを[判定/はんてい]する。
+//: `byte_at_or` が[範囲外/はんいがい]を[示/しめ]す `-1` を[返/かえ]した[場合/ばあい]は、`expected` が `-1` でも `false` を[返/かえ]す。
+//: [計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -102,17 +104,10 @@ pub fn checked_string_byte_at %fn str fn i32 Option i32 \s\idx:
 //: fn main %impure fn void i32 \void:
 //:     let in_range %bool string_byte_eq "AZ" 1 'Z'
 //:     let out_of_range %bool not string_byte_eq "AZ" 2 'Z'
-//:     if and in_range out_of_range 0 1
+//:     let before not string_byte_eq "AZ" -1 -1
+//:     let at_end not string_byte_eq "AZ" 2 -1
+//:     if and in_range and out_of_range and before at_end 0 1
 //: ```
-fn string_byte_or_invalid %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_at s idx:
-        Option::Some byte:
-            byte
-        Option::None:
-            -1
-
-//: [指定/してい]したバイトと expected が[等/ひと]しいかを[判定/はんてい]する。
-//: [範囲外/はんいがい]では expected が -1 でも false を[返/かえ]す。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -121,13 +116,16 @@ fn string_byte_or_invalid %fn str fn i32 i32 \s\idx:
 //:| #import "alloc/string/byte_index" as *
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
-//:     if and string_byte_eq "AZ" 0 'A' not string_byte_eq "AZ" 2 'Z' 0 1
+//:     let ascii and string_byte_eq "AZ" 0 'A' not string_byte_eq "AZ" 2 'Z'
+//:     let raw and string_byte_eq "\x00" 0 0 string_byte_eq "あ" 1 0x81
+//:     if and ascii raw 0 1
 //: ```
 pub fn string_byte_eq %fn str fn i32 fn i32 bool \s\idx\expected:
-    let actual %i32 string_byte_or_invalid s idx
+    let actual %i32 string::byte_at_or s idx -1
     and ne actual -1 eq actual expected
 
-//: [指定/してい]したバイトが ASCII の[空白/くうはく]、タブ、LF、CR のいずれかなら true を[返/かえ]す。
+//: `core/str` の `is_ascii_space_at` で ASCII の[空白/くうはく]、タブ、LF、CR を[判定/はんてい]する。
+//: [範囲外/はんいがい]では `false` を[返/かえ]す。[計算量/けいさんりょう]は O(1) である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -140,22 +138,14 @@ pub fn string_byte_eq %fn str fn i32 fn i32 bool \s\idx\expected:
 //:     let tab %bool string_byte_is_ascii_space "\tA" 0
 //:     let normal %bool not string_byte_is_ascii_space " A" 1
 //:     let outside %bool not string_byte_is_ascii_space " A" 2
-//:     if and and space tab and normal outside 0 1
+//:     let lf string_byte_is_ascii_space "\n" 0
+//:     let cr string_byte_is_ascii_space "\r" 0
+//:     let before not string_byte_is_ascii_space " " -1
+//:     let controls and and space tab and lf cr
+//:     if and controls and before and normal outside 0 1
 //: ```
 pub fn string_byte_is_ascii_space %fn str fn i32 bool \s\idx:
-    let actual %i32 string_byte_or_invalid s idx
-    if:
-        eq actual ' '
-        then true
-        else:
-            if:
-                eq actual '\t'
-                then true
-                else:
-                    if:
-                        eq actual '\n'
-                        then true
-                        else eq actual '\r'
+    string::is_ascii_space_at s idx
 
 //: [両方/りょうほう]の[添字/そえじ]が[範囲内/はんいない]で、[対応/たいおう]するバイトが[等/ひと]しいときに true を[返/かえ]す。
 //:
@@ -169,9 +159,9 @@ pub fn string_byte_is_ascii_space %fn str fn i32 bool \s\idx:
 //:     if and string_bytes_eq "AZ" 0 "A" 0 not string_bytes_eq "AZ" 1 "A" 0 0 1
 //: ```
 pub fn string_bytes_eq %fn str fn i32 fn str fn i32 bool \a\a_idx\b\b_idx:
-    match checked_string_byte_at a a_idx:
+    match string::byte_at a a_idx:
         Option::Some ba:
-            match checked_string_byte_at b b_idx:
+            match string::byte_at b b_idx:
                 Option::Some bb:
                     eq ba bb
                 Option::None:
@@ -197,9 +187,9 @@ pub fn string_bytes_eq %fn str fn i32 fn str fn i32 bool \a\a_idx\b\b_idx:
 //:             1
 //: ```
 pub fn string_bytes_cmp %fn str fn i32 fn str fn i32 Option i32 \a\a_idx\b\b_idx:
-    match checked_string_byte_at a a_idx:
+    match string::byte_at a a_idx:
         Option::Some ba:
-            match checked_string_byte_at b b_idx:
+            match string::byte_at b b_idx:
                 Option::Some bb:
                     if:
                         lt ba bb

@@ -76,7 +76,7 @@ pub(super) fn aggregate_field_projection_by_selector(
     }
 }
 
-fn aggregate_field_projection_by_index(
+pub(super) fn aggregate_field_projection_by_index(
     types: &TypeCtx,
     owner_ty: TypeId,
     index: usize,

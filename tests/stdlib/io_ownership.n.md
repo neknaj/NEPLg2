@@ -37,7 +37,7 @@ ret: 19
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let input open (unwrap_ok from_str "abc")
+    let input open unwrap_ok from_str "abc"
     match close input:
         Result::Ok _:
             19

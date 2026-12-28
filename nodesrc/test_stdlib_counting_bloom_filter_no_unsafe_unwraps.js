@@ -70,8 +70,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'CountingBloomFilter must not expose raw
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'CountingBloomFilter must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'CountingBloomFilter must not recover raw addresses for counter storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'CountingBloomFilter must not allocate counter storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_u8\b/, 'CountingBloomFilter must not read counter storage through raw byte loads');
-assert.doesNotMatch(code, /\bstore_u8\b/, 'CountingBloomFilter must not write counter storage through raw byte stores');
+assert.doesNotMatch(code, /\bload(?:_u8)?\b/, 'CountingBloomFilter must not read counter storage through raw byte loads');
+assert.doesNotMatch(code, /\bstore(?:_u8)?\b/, 'CountingBloomFilter must not write counter storage through raw byte stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'CountingBloomFilter must not deallocate counter storage through raw pointer APIs');
 assert.doesNotMatch(code, /fn\s+free\s+<\.T,\.H>\s+<\(CountingBloomFilter<\.T,\.H>\)->unit>[\s\S]*dealloc_ptr/, 'CountingBloomFilter.free must not unwrap checked deallocation for owned storage');
 assert.doesNotMatch(apiCode, /fn\s+clear\s+<\.T,\.H>\s+<\(CountingBloomFilter<\.T,\.H>\)\*>CountingBloomFilter<\.T,\.H>>/, 'CountingBloomFilter.clear must not accept unconstrained key/hasher payloads');

@@ -5,7 +5,7 @@
 
 #indent 4
 
-#if[target=llvm]
+#if[target=linux]
 #extern "c" "syscall" fn __fs_syscall %impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 i64
 
 #import "core/cast" as *
@@ -16,17 +16,18 @@
 #import "core/result" as *
 #import "platforms/stdio" as platform
 #import "./open_flags" as *
+#import "./errno" as linux
 pub #import "./io" as *
 
-//: ## __fs_copy_to_cstr
+//: ## copy_to_cstr
 //: パスの[範囲/はんい]を[検査/けんさ]し、[末尾/まつび]に NUL を[付加/ふか]した[領域/りょういき]を[返/かえ]す。
 //: [途中/とちゅう]の NUL は[別/べつ]のパスを[指/さ]すため[拒否/きょひ]する。[時間/じかん]と[追加領域/ついかりょういき]はパスの[長/なが]さに[比例/ひれい]する。
-#if[target=llvm]
-pub fn __fs_copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 i32 \src_ptr\src_len:
+#if[target=linux]
+fn copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 StdErrorKind \src_ptr\src_len:
     if:
         or le src_ptr 0 or le src_len 0 gt src_len sub 67108864 src_ptr
         then:
-            Result::Err 28
+            Result::Err StdErrorKind::InvalidOperation
         else:
             let mut valid true
             let mut i 0
@@ -37,12 +38,12 @@ pub fn __fs_copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 i32 
             if:
                 not valid
                 then:
-                    Result::Err 28
+                    Result::Err StdErrorKind::InvalidOperation
                 else:
                     let size add src_len 1
-                    match alloc_region<u8> size:
+                    match %Result RegionToken u8 str alloc_region size:
                         Result::Err _:
-                            Result::Err 12
+                            Result::Err StdErrorKind::OutOfMemory
                         Result::Ok dst_region:
                             let dst %MemPtr u8 region_ptr &dst_region
                             let start mem_ptr_addr dst
@@ -50,9 +51,20 @@ pub fn __fs_copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 i32 
                             store_u8 add start src_len 0
                             Result::Ok dst_region
 
+//: 旧来のパス変換 API はメモリ確保の失敗を 12 とし、不正な範囲と NUL を 28 とする。
+//: この番号は Linux の syscall の結果には使用しない。
+#if[target=linux]
+pub fn __fs_copy_to_cstr %impure fn i32 impure fn i32 Result RegionToken u8 i32 \src_ptr\src_len:
+    match copy_to_cstr src_ptr src_len:
+        Result::Ok region: Result::Ok region
+        Result::Err reason:
+            match reason:
+                StdErrorKind::OutOfMemory: Result::Err 12
+                _: Result::Err 28
+
 //: ## __linux_syscall_openat_path
 //: NUL で[終端/しゅうたん]したパスを openat に[渡/わた]す。AT_FDCWD はカレントディレクトリを[表/あらわ]す。
-#if[target=llvm]
+#if[target=linux]
 pub fn __linux_syscall_openat_path %impure fn i32 impure fn i32 impure fn i32 i64 \path_ptr\flags\mode:
     #llvmir:
         define i64 @__linux_syscall_openat_path(i32 %path_ptr, i32 %flags, i32 %mode) {
@@ -71,66 +83,72 @@ pub fn __linux_syscall_openat_path %impure fn i32 impure fn i32 impure fn i32 i6
             ret i64 %ret
         }
 
-//: ## wasi_path_open
-//: フラグと[出力領域/しゅつりょくりょういき]を[検査/けんさ]した[後/あと]に[限/かぎ]り openat を[実行/じっこう]する。
-//: ファイル[作成時/さくせいじ]の[許可/きょか]モードは 0666 であり、ホストの umask が[適用/てきよう]される。
-#if[target=llvm]
-pub fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32 \dirfd\dirflags\path_ptr\path_len\oflags\rights_base\_rights_inheriting\fdflags\fd_out:
-    if:
-        or ne dirfd 3 or le fd_out 0 gt fd_out 67108860
-        then:
-            28
+//: ## path_open_status
+//: WASI Preview 1 の要求に応答する。Ok は応答番号を、Err は要求を処理する前のローカル診断を保持する。
+//: パスを準備できなかった場合は openat を呼ばない。失敗時の errno は作業領域を解放する前に取得する。
+//: ファイル作成時の許可モードは 0666 であり、ホストの umask が適用される。
+#if[target=linux]
+pub fn path_open_status %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 Result i32 StdErrorKind \dirfd\dirflags\path_ptr\path_len\oflags\rights_base\_rights_inheriting\fdflags\fd_out:
+    if or ne dirfd 3 or le fd_out 0 gt fd_out 67108860:
+        then: Result::Err StdErrorKind::InvalidOperation
         else:
             match open_flags dirflags oflags rights_base fdflags:
-                Result::Err e:
-                    e
+                Result::Err e: Result::Ok e
                 Result::Ok flags:
-                    match __fs_copy_to_cstr path_ptr path_len:
-                        Result::Err e:
-                            e
+                    match copy_to_cstr path_ptr path_len:
+                        Result::Err cause: Result::Err cause
                         Result::Ok cpath_region:
                             let cpath %MemPtr u8 region_ptr &cpath_region
                             let fd64 __linux_syscall_openat_path mem_ptr_addr cpath flags 438
-                            let _ dealloc_region<u8> cpath_region
-                            if:
-                                lt fd64 %i64 cast 0
-                                then:
-                                    1
-                                else:
-                                    store_i32 fd_out %i32 cast fd64
-                                    0
+                            let code if lt fd64 %i64 cast 0 linux::last 0
+                            let _ dealloc_region cpath_region
+                            if eq code 0:
+                                then: store_i32 fd_out %i32 cast fd64
+                                else: unit
+                            Result::Ok code
+
+//: ## wasi_path_open
+//: WASI Preview 1 互換の整数を返す。ローカルの確保失敗を ENOMEM、無効な入力を EINVAL に変換する。
+#if[target=linux]
+pub fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32 \dirfd\dirflags\path_ptr\path_len\oflags\rights_base\rights_inheriting\fdflags\fd_out:
+    match path_open_status dirfd dirflags path_ptr path_len oflags rights_base rights_inheriting fdflags fd_out:
+        Result::Ok code: code
+        Result::Err cause:
+            match cause:
+                StdErrorKind::OutOfMemory: 48
+                _: 28
 
 //: ## wasi_path_filestat_get
 //: [属性取得/ぞくせいしゅとく]の[要求/ようきゅう]に ENOSYS を[返/かえ]す。
-#if[target=llvm]
+#if[target=linux]
 pub fn wasi_path_filestat_get %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_dirfd\_flags\_path_ptr\_path_len\_buf:
     52
 
 //: ## wasi_fd_readdir
 //: [取得済/しゅとくず]みバイト[数/すう]を 0 に[設定/せってい]し、ENOSYS を[返/かえ]す。
-#if[target=llvm]
+#if[target=linux]
 pub fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32 \_fd\_buf\_buf_len\_cookie\bufused:
     store_i32 bufused 0;
     52
 
 //: ## wasi_fd_read
 //: [実行環境/じっこうかんきょう]に[応/おう]じて[読/よ]み[込/こ]みを[実行/じっこう]する。
-#if[target=llvm]
+#if[target=linux]
 pub fn wasi_fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
     platform::fd_read fd iovs count result
 
 //: ## wasi_fd_write
 //: [実行環境/じっこうかんきょう]に[応/おう]じて[書/か]き[込/こ]みを[実行/じっこう]する。
-#if[target=llvm]
+#if[target=linux]
 pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \fd\iovs\count\result:
     platform::fd_write fd iovs count result
 //: ## wasi_fd_close
 //: [記述子/きじゅつし]を[閉/と]じる。[成功時/せいこうじ]は 0 を[返/かえ]す。
-#if[target=llvm]
+#if[target=linux]
 pub fn wasi_fd_close %impure fn i32 i32 \fd:
     let rc64 %i64 __fs_syscall %i64 cast 3 %i64 cast fd %i64 cast 0 %i64 cast 0 %i64 cast 0 %i64 cast 0 %i64 cast 0;
     if:
         cond:
             lt rc64 %i64 cast 0
-        then 1
+        then linux::last
         else 0

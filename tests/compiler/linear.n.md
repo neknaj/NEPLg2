@@ -324,7 +324,7 @@ fn finish %fn Ticket i32 \ticket:
         Ticket::Open id:
             id
 
-fn apply %fn Ticket fn (fn Ticket i32) i32 \x\f:
+fn apply %fn Ticket fn fn Ticket i32 i32 \x\f:
     f x
 
 fn main %fn void i32 \void:
@@ -484,7 +484,7 @@ fn main %fn void i32 \void:
         true
         then finish t
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 ```
 
 ## 反復ごとに元の値を消費して次の値を代入する

@@ -47,10 +47,10 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_canonical_fingerprint_result_is_ok summary.named_fingerprint
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_canonical_fingerprint_result_is_ok summary.applied_fingerprint
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq (unwrap_err summary.missing_nominal) SelfhostMemoTraitCanonicalFingerprintErrorKind::MissingNominalKey
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq (unwrap_err summary.duplicate_nominal) SelfhostMemoTraitCanonicalFingerprintErrorKind::DuplicateNominalKey
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq (unwrap_err summary.parameter_unsupported) SelfhostMemoTraitCanonicalFingerprintErrorKind::TypeParameterUnsupported
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq (unwrap_err summary.fuel_exhausted) SelfhostMemoTraitCanonicalFingerprintErrorKind::TraversalFuelExhausted
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq unwrap_err summary.missing_nominal SelfhostMemoTraitCanonicalFingerprintErrorKind::MissingNominalKey
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq unwrap_err summary.duplicate_nominal SelfhostMemoTraitCanonicalFingerprintErrorKind::DuplicateNominalKey
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq unwrap_err summary.parameter_unsupported SelfhostMemoTraitCanonicalFingerprintErrorKind::TypeParameterUnsupported
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_fingerprint_error_kind_eq unwrap_err summary.fuel_exhausted SelfhostMemoTraitCanonicalFingerprintErrorKind::TraversalFuelExhausted
 //:             let shown checks_print_report checks6
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -235,7 +235,7 @@ fn selfhost_memo_trait_canonical_key_mix3 %fn i32 fn i32 fn i32 i32 \a\b\c:
 
 //: selfhost_memo_trait_canonical_key_mix4: canonical key fingerprint 用に 4 値を[混/ま]ぜる
 fn selfhost_memo_trait_canonical_key_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_canonical_key_mix2 (selfhost_memo_trait_canonical_key_mix2 a b) (selfhost_memo_trait_canonical_key_mix2 c d)
+    selfhost_memo_trait_canonical_key_mix2 selfhost_memo_trait_canonical_key_mix2 a b selfhost_memo_trait_canonical_key_mix2 c d
 
 //: selfhost_memo_trait_stable_nominal_key_result: stable nominal key を検査して[作/つく]る
 pub fn selfhost_memo_trait_stable_nominal_key_result %fn Option i32 fn Option i32 fn Option i32 fn i32 Result SelfhostMemoTraitStableNominalKey SelfhostMemoTraitStableNominalKeyErrorKind \module_fingerprint\definition_fingerprint\constructor_ordinal\type_arity:
@@ -397,7 +397,7 @@ fn selfhost_memo_trait_stable_nominal_key_table_find_loop %fn &SelfhostMemoTrait
                                 Option::Some _existing:
                                     Result::Err SelfhostMemoTraitCanonicalFingerprintErrorKind::DuplicateNominalKey
                                 Option::None:
-                                    selfhost_memo_trait_stable_nominal_key_table_find_loop table nominal_id add idx 1 (some record.key)
+                                    selfhost_memo_trait_stable_nominal_key_table_find_loop table nominal_id add idx 1 some record.key
                         else:
                             selfhost_memo_trait_stable_nominal_key_table_find_loop table nominal_id add idx 1 found
                 Option::None:
@@ -461,7 +461,7 @@ fn selfhost_memo_trait_canonical_type_fingerprint_node_result %fn &SelfhostMemoT
                 Option::Some node:
                     match node:
                         SelfhostCanonicalTypeKeyNode::Primitive kind:
-                            selfhost_memo_trait_canonical_fingerprint_nonzero_result selfhost_memo_trait_canonical_key_mix3 781101 selfhost_memo_trait_canonical_type_fingerprint_schema_version (selfhost_memo_trait_canonical_fingerprint_primitive_code kind)
+                            selfhost_memo_trait_canonical_fingerprint_nonzero_result selfhost_memo_trait_canonical_key_mix3 781101 selfhost_memo_trait_canonical_type_fingerprint_schema_version selfhost_memo_trait_canonical_fingerprint_primitive_code kind
                         SelfhostCanonicalTypeKeyNode::Named nominal_id:
                             match selfhost_memo_trait_stable_nominal_key_table_find_result nominal_table nominal_id:
                                 Result::Ok nominal_key:
@@ -511,7 +511,7 @@ fn selfhost_memo_trait_canonical_type_fingerprint_args_result %fn &SelfhostMemoT
                                 Option::Some arg_key:
                                     match selfhost_memo_trait_canonical_type_fingerprint_node_result nominal_table arena arg_key sub fuel 1:
                                         Result::Ok arg_hash:
-                                            selfhost_memo_trait_canonical_type_fingerprint_args_result nominal_table arena args add idx 1 (selfhost_memo_trait_canonical_key_mix2 acc arg_hash) sub fuel 1
+                                            selfhost_memo_trait_canonical_type_fingerprint_args_result nominal_table arena args add idx 1 selfhost_memo_trait_canonical_key_mix2 acc arg_hash sub fuel 1
                                         Result::Err e:
                                             Result::Err e
                                 Option::None:
@@ -522,7 +522,7 @@ pub fn selfhost_memo_trait_canonical_type_fingerprint_result %fn &SelfhostMemoTr
     let fuel %i32 add add selfhost_canonical_type_key_arena_node_len arena selfhost_canonical_type_key_arena_arg_len arena 1
     match selfhost_memo_trait_canonical_type_fingerprint_node_result nominal_table arena root fuel:
         Result::Ok root_hash:
-            Result::Ok SelfhostMemoTraitCanonicalTypeFingerprint (selfhost_memo_trait_canonical_type_fingerprint_schema_version) root_hash
+            Result::Ok SelfhostMemoTraitCanonicalTypeFingerprint selfhost_memo_trait_canonical_type_fingerprint_schema_version root_hash
         Result::Err e:
             Result::Err e
 
@@ -605,7 +605,7 @@ fn selfhost_memo_trait_canonical_key_stage0_summary_new %fn Result SelfhostMemoT
 //: selfhost_memo_trait_canonical_key_stage0_build_table: stage0 用 stable nominal key table を[作/つく]る
 fn selfhost_memo_trait_canonical_key_stage0_build_table %impure fn bool Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \duplicate:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:

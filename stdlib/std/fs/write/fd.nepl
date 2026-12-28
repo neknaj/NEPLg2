@@ -5,7 +5,6 @@
 
 #import "alloc/io/bytebuf" as *
 #import "core/result" as *
-#import "std/fs/constants" as *
 #import "std/fs/error" as *
 #import "std/io/write" as *
 
@@ -13,25 +12,17 @@
 //: ホストの errno を[保持/ほじ]する。[領域確保/りょういきかくほ]の[失敗/しっぱい]は 12、[進捗/しんちょく]を[確認/かくにん]できない[出力/しゅつりょく]は 5 を[返/かえ]す。
 //: [失敗時/しっぱいじ]も ByteBuf の[所有権/しょゆうけん]は write_all に[移/うつ]る。
 pub fn fs_write_fd_bytes_raw_errno %impure fn i32 impure fn ByteBuf Result unit i32 \fd\bytes:
-    match write_all fd bytes:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err cause:
-            match cause:
-                WriteError::InvalidInput:
-                    Result::Err fs_errno_inval
-                WriteError::OutOfMemory:
-                    Result::Err 12
-                WriteError::InvalidCount:
-                    Result::Err 5
-                WriteError::Host errno:
-                    Result::Err errno
+    map_err fs_write_fd_bytes fd bytes fs_error_to_errno
 
 //: ## fs_write_fd_bytes
-//: [出力/しゅつりょく]に[失敗/しっぱい]した[場合/ばあい]は[操作/そうさ]の[種別/しゅべつ]と errno を FsError に[記録/きろく]する。
+//: ホストが返した番号、領域の確保失敗、報告されたバイト数の誤りを区別して保持する。
+//: 成功時も失敗時も write_all が入力バッファを消費する。
 pub fn fs_write_fd_bytes %impure fn i32 impure fn ByteBuf Result unit FsError \fd\bytes:
-    match fs_write_fd_bytes_raw_errno fd bytes:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::WriteFd e
+    match write_all fd bytes:
+        Result::Ok _: Result::Ok unit
+        Result::Err cause:
+            match cause:
+                WriteError::Host errno: Result::Err fs_error_from_errno FsOperation::WriteFd WasiErrno errno
+                WriteError::InvalidInput: Result::Err fs_error_from_std_error FsOperation::WriteFd StdErrorKind::InvalidOperation
+                WriteError::OutOfMemory: Result::Err fs_error_from_std_error FsOperation::WriteFd StdErrorKind::OutOfMemory
+                WriteError::InvalidCount: Result::Err fs_error_from_std_error FsOperation::WriteFd StdErrorKind::IoError

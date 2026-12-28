@@ -97,8 +97,8 @@ pub fn dirty_region_rect_unchecked %fn GuiRect DirtyRegion \rect:
 //: [目的/もくてき]:
 //: - `GuiRect` 自体は相対座標として[負/ふ]の x/y を[許/ゆる]すため、ここでは width/height だけを[検査/けんさ]します。
 pub fn dirty_region_rect_is_valid %fn &GuiRect bool \rect:
-    let width %i32 gui_rect_width rect
-    let height %i32 gui_rect_height rect
+    let width %i32 width rect
+    let height %i32 height rect
     and:
         ge width 0
         ge height 0
@@ -135,26 +135,18 @@ pub fn dirty_region_is_full %fn DirtyRegion bool \region:
 //: [実装/じっそう]:
 //: - left/top は min、right/bottom は max を[取/と]り、その[差/さ]から width/height を[作/つく]ります。
 fn dirty_region_rect_union %fn GuiRect fn GuiRect GuiRect \a\b:
-    let a_x %i32 gui_rect_x &a
-    let b_x %i32 gui_rect_x &b
-    let a_y %i32 gui_rect_y &a
-    let b_y %i32 gui_rect_y &b
+    let a_x %i32 x &a
+    let b_x %i32 x &b
+    let a_y %i32 y &a
+    let b_y %i32 y &b
     let a_right %i32 gui_rect_right &a
     let b_right %i32 gui_rect_right &b
     let a_bottom %i32 gui_rect_bottom &a
     let b_bottom %i32 gui_rect_bottom &b
-    let left %i32 if lt a_x b_x:
-        then a_x
-        else b_x
-    let top %i32 if lt a_y b_y:
-        then a_y
-        else b_y
-    let right %i32 if gt a_right b_right:
-        then a_right
-        else b_right
-    let bottom %i32 if gt a_bottom b_bottom:
-        then a_bottom
-        else b_bottom
+    let left %i32 min a_x b_x
+    let top %i32 min a_y b_y
+    let right %i32 max a_right b_right
+    let bottom %i32 max a_bottom b_bottom
     GuiRect left top sub right left sub bottom top
 
 //: dirty_region_merge: 2 つの dirty region を O(1) で[畳/たた]む

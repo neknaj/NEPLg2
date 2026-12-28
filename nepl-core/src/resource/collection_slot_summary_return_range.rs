@@ -596,7 +596,7 @@ mod tests {
             &mut forwarded,
             &engine,
             &[],
-            ReturnPathBuildState {
+            &ReturnPathBuildState {
                 transfers: Vec::new(),
                 state: CollectionSlotSummaryBuildState::new(
                     &types,
@@ -608,11 +608,111 @@ mod tests {
             &[],
             &ResourceCallTarget::User {
                 name: "callee".to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             &[],
         );
         assert_eq!(forwarded, summaries[0].return_paths);
+    }
+
+    /// 同じ一時変数を二つの分岐で使う。整数の射影は共通だが、値と variant は経路ごとに異なる。
+    #[test]
+    fn return_paths_keep_branch_local_constants_under_their_own_variant() {
+        use crate::resource::collection_slot_summary_return_path::collect_return_paths_from_ops;
+        use crate::resource::model::{AggregateKind, ResourceExprKind, ResourceOp};
+        use crate::types::EnumVariantInfo;
+
+        let mut types = TypeCtx::new();
+        let scalar_ty = types.i32();
+        let result_ty = types.register_named(
+            "Outcome".to_string(),
+            TypeKind::Enum {
+                name: "Outcome".to_string(),
+                is_linear: false,
+                type_params: Vec::new(),
+                variants: ["Ready", "Failed"]
+                    .iter()
+                    .map(|name| EnumVariantInfo {
+                        name: name.to_string(),
+                        payload: Some(scalar_ty),
+                    })
+                    .collect(),
+            },
+        );
+        let scalar = Place::local("payload".to_string(), scalar_ty);
+        let arm_output = Place::local("arm".to_string(), result_ty);
+        let output = Place::local("result".to_string(), result_ty);
+        let condition = Place::local("condition".to_string(), types.bool());
+        let span = Span::dummy();
+        let arm = |variant: &str, value: i32| {
+            vec![
+                ResourceOp::Expr {
+                    kind: ResourceExprKind::LiteralI32(value),
+                    output: scalar.clone(),
+                    ty: scalar_ty,
+                    span,
+                },
+                ResourceOp::Construct {
+                    output: arm_output.clone(),
+                    kind: AggregateKind::Enum {
+                        name: "Outcome".to_string(),
+                        variant: variant.to_string(),
+                    },
+                    inputs: vec![scalar.clone()],
+                    span,
+                },
+            ]
+        };
+        let raw = RawCellAddressReturnSummaryIndex::new(&[]);
+        let summaries = I32ScalarReturnSummaryIndex::new(&[]);
+        let init = RawCellInitializationFunctionSummaryIndex::new(&[]);
+        let slots = CollectionSlotLifecycleFunctionSummaryIndex::new(&[]);
+        let engine = summary_test_engine(&types, &raw, &summaries, &init, &slots);
+        let start = CollectionSlotSummaryBuildState::new(
+            &types,
+            &empty_summary_function(result_ty),
+        );
+        for [(first, a), (second, b)] in [
+            [("Ready", 7), ("Failed", 11)],
+            [("Failed", 11), ("Ready", 7)],
+        ] {
+            let ops = [
+                ResourceOp::Expr {
+                    kind: ResourceExprKind::Literal,
+                    output: condition.clone(),
+                    ty: types.bool(),
+                    span,
+                },
+                ResourceOp::Branch {
+                    output: output.clone(),
+                    condition: condition.clone(),
+                    condition_fact: None,
+                    then_ops: arm(first, a),
+                    then_value: arm_output.clone(),
+                    else_ops: arm(second, b),
+                    else_value: arm_output.clone(),
+                    span,
+                },
+            ];
+            let mut paths = Vec::new();
+            collect_return_paths_from_ops(&mut paths, &engine, &[], &start, &ops, &output);
+            assert_eq!(paths.len(), 2);
+            for (path, (variant, value)) in paths.iter().zip([(first, a), (second, b)]) {
+                assert_eq!(path.return_variant.as_deref(), Some(variant));
+                let constants = &path.i32_scalar_facts.constants;
+                assert_eq!(constants.len(), 1);
+                assert_eq!(constants[0].value, value);
+                assert_eq!(
+                    constants[0].return_projection,
+                    vec![PlaceProjection::EnumPayload {
+                        variant: variant.to_string(),
+                    }]
+                );
+            }
+            assert_eq!(start.raw_aliases.i32_value(&scalar), None);
+        }
     }
 
     #[test]
@@ -641,20 +741,12 @@ mod tests {
         let mut cells = CellTable::default();
         let mut collection_slots = CollectionSlotStateTable::new();
         let mut raw_aliases = RawCellAddressAliases::default();
-        let initial_cells = cells.clone();
-        let initial_collection_slots = collection_slots.clone();
-        let initial_raw_aliases = raw_aliases.clone();
-        let initial_variant_initializations = PendingVariantRawCellInitializations::default();
-        let mut variant_initializations = initial_variant_initializations.clone();
+        let mut variant_initializations = PendingVariantRawCellInitializations::default();
 
         engine.apply_collection_slot_return_paths(
             &mut cells,
             &mut collection_slots,
             &mut raw_aliases,
-            &initial_cells,
-            &initial_collection_slots,
-            &initial_raw_aliases,
-            &initial_variant_initializations,
             &mut variant_initializations,
             &output,
             &[],

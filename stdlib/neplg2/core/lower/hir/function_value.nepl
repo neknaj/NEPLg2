@@ -142,9 +142,9 @@ pub fn selfhost_function_value_candidate_is_accepted_monomorphic %fn SelfhostCal
 //: - `candidate.name` は表示・symbol 用、`candidate.def_id` は定義 identity 用、`candidate.callable_type` は関数値 expression の型用、`candidate.effect` は effect proof 用として保持します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(identity)`: monomorphic な named function value として HIR に保存できます。
-//: - `Err(GenericUnsupported)`: generic 実体を HIR identity に保存する設計がまだないため、この candidate は accepted path へ進めません。
-//: - `Err(IdentityBuildFailed)`: HIR identity constructor の不変条件に違反しました。
+//: - `Result::Ok identity`: monomorphic な named function value として HIR に保存できます。
+//: - `Result::Err SelfhostFunctionValueLowerError SelfhostFunctionValueLowerErrorKind::GenericUnsupported span`: generic 実体を HIR identity に保存する設計がまだないため、この candidate は accepted path へ進めません。
+//: - `Result::Err SelfhostFunctionValueLowerError SelfhostFunctionValueLowerErrorKind::IdentityBuildFailed span`: HIR identity constructor の不変条件に違反しました。
 pub fn selfhost_function_value_identity_from_candidate %fn SelfhostCallableCandidate Result SelfhostHirFunctionValueIdentity SelfhostFunctionValueLowerError \candidate:
     if:
         not selfhost_function_value_candidate_is_accepted_monomorphic candidate
@@ -213,8 +213,8 @@ pub fn selfhost_memoized_function_value_identity_is_phase1_accepted %fn Selfhost
 //: - effect が `Pure` でない identity は `MemoSourceImpureUnsupported` です。memoization は impure function の結果を pure に見せる仕組みではありません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(identity)`: Phase 1 の memoized HIR payload に入れてよい typed identity です。
-//: - `Err(error)`: `error.kind` が fail-closed 理由を保持します。
+//: - `Result::Ok identity`: Phase 1 の memoized HIR payload に入れてよい typed identity です。
+//: - `Result::Err error`: `error.kind` が fail-closed 理由を保持します。
 //:
 //: [計算量/けいさんりょう]:
 //: - identity field の検査だけなので O(1) です。
@@ -248,8 +248,8 @@ pub fn selfhost_memoized_function_value_identity_phase1_result %fn SelfhostHirFu
 //: - この関数は private cache allocation、hit/miss state、sealed backend representation を作りません。それらは Resource IR / backend の後続 issue で扱います。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(expr)`: `SelfhostHirExprKind::MemoizedFunctionValue` を返す typed HIR expression です。
-//: - `Err(error)`: identity が Phase 1 条件を満たさないため、memoized value を生成しません。
+//: - `Result::Ok expr`: `SelfhostHirExprKind::MemoizedFunctionValue` を返す typed HIR expression です。
+//: - `Result::Err error`: identity が Phase 1 条件を満たさないため、memoized value を生成しません。
 //:
 //: [計算量/けいさんりょう]:
 //: - 検査と HIR record 構築だけなので O(1) です。
@@ -272,8 +272,8 @@ pub fn selfhost_hir_expr_memoized_function_value_from_identity %fn SelfhostHirFu
 //: - user-defined 同名 `memo_call` の primitive 判定、`MemoKey` / `MemoValue`、sealed private cache proof はこの helper の責務ではありません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(expr)`: candidate 由来の DefId-linked pure monomorphic identity を持つ memoized function value expression です。
-//: - `Err(error)`: candidate が Phase 1 memoized value 境界に入れない理由です。
+//: - `Result::Ok expr`: candidate 由来の DefId-linked pure monomorphic identity を持つ memoized function value expression です。
+//: - `Result::Err error`: candidate が Phase 1 memoized value 境界に入れない理由です。
 //:
 //: [計算量/けいさんりょう]:
 //: - candidate 検査と HIR record 構築だけなので O(1) です。

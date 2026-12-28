@@ -32,25 +32,25 @@ pub fn conflicting_item %fn &SelfhostNameScope Option SelfhostSourceSpan \names:
     let mut duplicate %Option SelfhostSourceSpan none
     let mut function %Option SelfhostSourceSpan none
     let mut limit count
-    while and (lt index count) (is_none duplicate):
+    while and lt index count is_none duplicate:
         do:
-            match selfhost_name_scope_get names (SelfhostDefId index):
+            match selfhost_name_scope_get names SelfhostDefId index:
                 Option::None: unit
                 Option::Some item:
                     if aggregate item.kind:
                         then:
                             let mut cursor 0
-                            while and (or (lt cursor index) (lt cursor limit)) (is_none duplicate):
+                            while and or lt cursor index lt cursor limit is_none duplicate:
                                 do:
-                                    match selfhost_name_scope_get names (SelfhostDefId cursor):
+                                    match selfhost_name_scope_get names SelfhostDefId cursor:
                                         Option::None: unit
                                         Option::Some other:
                                             if eq item.name other.name:
                                                 then:
-                                                    if and (lt cursor index) (aggregate other.kind):
+                                                    if and lt cursor index aggregate other.kind:
                                                         then: set duplicate some item.span
                                                         else:
-                                                            if and (lt cursor limit) (eq other.kind SelfhostDefKind::Function):
+                                                            if and lt cursor limit eq other.kind SelfhostDefKind::Function:
                                                                 then:
                                                                     set function some other.span
                                                                     set limit cursor
@@ -120,7 +120,7 @@ pub fn module_constructors %impure fn &Vec SelfhostToken impure fn &SelfhostModu
                                             if aggregate named.kind:
                                                 then:
                                                     let mut search true
-                                                    while and search (lt cursor end):
+                                                    while and search lt cursor end:
                                                         do:
                                                             match v::get tokens cursor:
                                                                 Option::None: set search false

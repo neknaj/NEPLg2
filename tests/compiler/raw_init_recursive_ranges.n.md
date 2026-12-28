@@ -28,7 +28,7 @@ fn replay_len %fn &Table fn i32 i32 \table\depth:
         else: replay_len table sub depth 1
 
 fn main %impure fn void i32 \void:
-    let t Table %Vec i32 v::vec_empty "AあB"
+    let t Table %Vec i32 v::empty "AあB"
     let n replay_len &t 4
     v::free t.values
     n
@@ -63,7 +63,7 @@ fn forward %fn &Table fn i32 i32 \table\depth:
     replay_len table depth
 
 fn main %impure fn void i32 \void:
-    let t Table %Vec i32 v::vec_empty "AあB"
+    let t Table %Vec i32 v::empty "AあB"
     let n replay_len &t 4
     v::free t.values
     n

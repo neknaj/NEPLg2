@@ -175,10 +175,21 @@ assert.match(
     /#import "neplg2\/core\/check\/expr\/argument_payload" as \*[\s\S]*#import "neplg2\/core\/check\/expr\/body_line" as \*[\s\S]*#import "neplg2\/core\/check\/expr\/checked_tree" as \*[\s\S]*#import "neplg2\/core\/check\/expr\/checked_tree_id" as \*[\s\S]*#import "neplg2\/core\/hir\/hir" as \*[\s\S]*#import "\.\/function_value" as \*/,
     "direct call lowering must be the explicit layer that knows checked arguments, checked tree ranges, body-line success, HIR, and function-value lowering",
 );
+const checkedArgument = directCall.slice(
+    directCall.indexOf("pub fn selfhost_hir_lower_checked_argument "),
+    directCall.indexOf("fn selfhost_hir_lower_direct_call_arguments "),
+);
+for (const variant of ["BoolLiteral", "I32Literal", "F32Literal", "CharLiteral", "StrLiteral"]) {
+    assert.match(
+        checkedArgument,
+        new RegExp("SelfhostCheckedArgumentKind::" + variant + " value:\\s+let expr literal ty span value\\s+match selfhost_hir_module_add_expr module expr:"),
+        variant + " must pass the checked value, type ID and span directly to the HIR literal constructor",
+    );
+}
 assert.match(
-    directCall,
-    /#import "core\/char" as \*[\s\S]*pub fn selfhost_hir_lower_checked_argument[\s\S]*SelfhostCheckedArgumentKind::UnitValue:[\s\S]*selfhost_hir_expr_unit ty span[\s\S]*SelfhostCheckedArgumentKind::BoolLiteral value:[\s\S]*selfhost_hir_expr_bool_literal ty span value[\s\S]*SelfhostCheckedArgumentKind::I32Literal value:[\s\S]*selfhost_hir_expr_i32_literal ty span value[\s\S]*SelfhostCheckedArgumentKind::F32Literal value:[\s\S]*selfhost_hir_expr_f32_literal ty span value[\s\S]*SelfhostCheckedArgumentKind::CharLiteral value:[\s\S]*selfhost_hir_expr_i32_literal ty span char_to_i32 value[\s\S]*SelfhostCheckedArgumentKind::StrLiteral value:[\s\S]*selfhost_hir_expr_str_literal ty span value[\s\S]*SelfhostCheckedArgumentKind::NamedValue identity:[\s\S]*selfhost_hir_value_identity_new identity\.name identity\.def_id ty identity\.kind[\s\S]*selfhost_hir_expr_var ty span hir_identity[\s\S]*SelfhostCheckedArgumentKind::FunctionValue candidate:[\s\S]*selfhost_hir_expr_fn_value_from_candidate candidate span[\s\S]*SelfhostDirectCallLowerErrorKind::UnsupportedArgumentKind/,
-    "direct call lowering must lower UnitValue, literal value including f32 and i32-backed char payloads, NamedValue, and FunctionValue payloads without re-reading source and fail closed for unsupported argument kinds",
+    checkedArgument,
+    /SelfhostCheckedArgumentKind::UnitValue:[\s\S]*selfhost_hir_expr_unit ty span[\s\S]*SelfhostCheckedArgumentKind::NamedValue identity:[\s\S]*selfhost_hir_value_identity_new identity\.name identity\.def_id ty identity\.kind[\s\S]*selfhost_hir_expr_var ty span hir_identity[\s\S]*SelfhostCheckedArgumentKind::FunctionValue candidate:[\s\S]*selfhost_hir_expr_fn_value_from_candidate candidate span[\s\S]*SelfhostDirectCallLowerErrorKind::UnsupportedArgumentKind/,
+    "direct call lowering must retain unit, named and function value identities and reject unsupported argument kinds",
 );
 assert.match(
     directCall,

@@ -1,5 +1,31 @@
 //: # streamio/writer/append/text
 //: `str` の UTF-8 バイト[列/れつ]を `StreamWriter` に[追記/ついき]する。
+//:
+//: 空文字列の追加後も、UTF-8 のバイト数に従って未送信分を保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "雪"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/writer/append/text" as ops
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let same unwrap_ok ops::append writer ""
+//:     assert_eq 0 b::len buffer &same
+//:     let pending unwrap_ok ops::append same "雪"
+//:     assert_eq 3 b::len buffer &pending
+//:     unwrap_ok close pending
+//:     0
+//: ```
 
 #indent 4
 
@@ -8,7 +34,7 @@
 #import "std/streamio/writer/state" as *
 
 //: ## append
-//: `byte_builder_push_str` が[文字列/もじれつ]を[一括/いっかつ]で[複製/ふくせい]する。
+//: `push` が[文字列/もじれつ]を[一括/いっかつ]で[複製/ふくせい]する。
 //: [失敗時/しっぱいじ]は `StreamWriterError` から[出力先/しゅつりょくさき]とバッファを[回収/かいしゅう]できる。
 //:
 //: neplg2:test
@@ -35,7 +61,7 @@
 pub fn append %impure fn StreamWriter impure fn str Result StreamWriter StreamWriterError \w\s:
     let destination target &w
     let builder into_buffer w
-    match byte_builder_push_str builder s:
+    match push builder s:
         Result::Ok next_builder:
             Result::Ok from_buffer next_builder destination
         Result::Err e:

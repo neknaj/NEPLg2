@@ -29,7 +29,8 @@ use nepl_core::resource::{
     ResourceEffectBoundaryDiagnostic, ResourceEffectCallKind, ResourceExprKind, ResourceFunction,
     ResourceFunctionCheck, ResourceFunctionValueKind, ResourceI32RelationOp, ResourceId,
     ResourceLocal, ResourceMatchArm, ResourceMatchBindMode, ResourceMatchPattern, ResourceModule,
-    ResourceOffset, ResourceOp, ResourceOwnerDiagnostic, ResourceOwnerOperation,
+    ResourceOffset, ResourceOp, ResourceOwnerDiagnostic, ResourceOwnerOperation, ResourceScalar,
+    I32ArithmeticPrimitive,
     ResourceTerminator, StorageOrigin, UnknownEffectReason,
 };
 use nepl_core::source_map::CompilerMemoryType;
@@ -49,10 +50,24 @@ mod collection_growth;
 mod collection_queries;
 #[path = "resource_ir/condition_paths.rs"]
 mod condition_paths;
+#[path = "resource_ir/definition_identity.rs"]
+mod definition_identity;
 #[path = "resource_ir/function_fields.rs"]
 mod function_fields;
+#[path = "resource_ir/iov_count.rs"]
+mod iov_count;
+#[path = "resource_ir/mem_ptr_initialization.rs"]
+mod mem_ptr_initialization;
+#[path = "resource_ir/memory_definitions.rs"]
+mod memory_definitions;
+#[path = "resource_ir/nested_fields.rs"]
+mod nested_fields;
 #[path = "resource_ir/owner_discard.rs"]
 mod owner_discard;
+#[path = "resource_ir/owner_prefix.rs"]
+mod owner_prefix;
+#[path = "resource_ir/parameter_cells.rs"]
+mod parameter_cells;
 #[path = "resource_ir/variant_paths.rs"]
 mod variant_paths;
 
@@ -76,7 +91,14 @@ fn typecheck_resource_source(source: &str) -> (HirModule, TypeCtx) {
 
 /// コンパイラと同じ順序で型引数を確定し、各呼び出しに対応する所有権の要約を検査する。
 fn monomorphize_resource_source(source: &str) -> (HirModule, TypeCtx) {
-    let (module, mut types) = typecheck_resource_source(source);
+    monomorphize_resource_source_with_target(source, CompileTarget::Wasm)
+}
+
+fn monomorphize_resource_source_with_target(
+    source: &str,
+    target: CompileTarget,
+) -> (HirModule, TypeCtx) {
+    let (module, mut types) = typecheck_resource_source_with_target(source, target);
     let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
     assert!(mono.unresolved_trait_calls.is_empty(), "{:?}", mono.unresolved_trait_calls);
     (mono.module, types)
@@ -608,12 +630,12 @@ struct Pair:
     left <i32>
     right <i32>
 
-fn pair_size <()->i32> ():
+fn pair_size %fn void i32 \void:
     size_of %Pair
 
-fn main <()->i32> ():
-    let size <i32> pair_size
-    let align <i32> align_of %Pair
+fn main %fn void i32 \void:
+    let size %i32 pair_size
+    let align %i32 align_of %Pair
     add size align
 "#;
 
@@ -802,9 +824,9 @@ fn resource_ir_lowering_coverage_guards_collection_slot_lifecycle() {
 struct LocalOwner:
     value <i32>
 
-fn lifecycle_and_relocate <(&RegionToken<LocalOwner>,&RegionToken<LocalOwner>,i32)->()> (old_storage, new_storage, off):
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (old_storage, off)
-    #intrinsic "collection_slot_storage_relocate" <> (old_storage, new_storage)
+fn lifecycle_and_relocate %fn &RegionToken LocalOwner fn &RegionToken LocalOwner fn i32 unit \old_storage\new_storage\off:
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> old_storage off
+    #intrinsic "collection_slot_storage_relocate" old_storage new_storage
 "#;
 
     let (module, types) = typecheck_resource_stdlib_source(
@@ -887,8 +909,8 @@ fn resource_ir_lowering_coverage_guards_collection_slot_drop_traversal() {
 struct LocalOwner:
     value <i32>
 
-fn drop_traversal <(&RegionToken<LocalOwner>)->()> (storage):
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, 0)
+fn drop_traversal %fn &RegionToken LocalOwner unit \storage:
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage 0
 "#;
 
     let (module, types) = typecheck_resource_stdlib_source(
@@ -956,7 +978,7 @@ struct LocalOwner:
     value %i32
 
 fn transform %fn &RegionToken LocalOwner fn &RegionToken LocalOwner unit \source\output:
-    #intrinsic "collection_slot_transform_range" <LocalOwner> (source, 3, output, 1)
+    #intrinsic "collection_slot_transform_range" <LocalOwner> source 3 output 1
 "#;
     let (module, types) = typecheck_resource_stdlib_source(
         source,
@@ -1388,6 +1410,8 @@ fn resource_ir_effect_check_propagates_internal_alloc_return_summary() {
                         output: from_call.clone(),
                         target: ResourceCallTarget::User {
                             name: "make_raw".to_string(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: vec![],
                         },
                         args: vec![],
@@ -2309,6 +2333,8 @@ fn resource_ir_effect_check_reports_raw_alloc_escape_through_returned_slot_alias
                             output: alias.clone(),
                             target: ResourceCallTarget::User {
                                 name: "slot_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![main_slot.clone()],
@@ -2424,6 +2450,8 @@ fn typed_resource_ir_effect_check_reports_raw_alloc_escape_through_returned_i32_
                             output: alias.clone(),
                             target: ResourceCallTarget::User {
                                 name: "slot_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![main_slot.clone()],
@@ -2911,6 +2939,8 @@ fn resource_ir_effect_check_reports_raw_alloc_escape_through_identity_call() {
                             output: forwarded.clone(),
                             target: ResourceCallTarget::User {
                                 name: "raw_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![raw],
@@ -3006,6 +3036,8 @@ fn typed_resource_ir_effect_check_keeps_i32_raw_identity_parameter_summary() {
                             output: forwarded.clone(),
                             target: ResourceCallTarget::User {
                                 name: "raw_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![raw],
@@ -3163,10 +3195,10 @@ fn resource_ir_lowering_initializes_bare_callable_var_references() {
 #indent 4
 #target wasm
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn get_op <(bool)->(i32)->i32> (con):
+fn get_op %fn bool fn i32 i32 \con:
     if con:
         then:
             id;
@@ -3175,7 +3207,7 @@ fn get_op <(bool)->(i32)->i32> (con):
             id
             @id
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let f get_op true
     f 1
 "#;
@@ -3239,6 +3271,139 @@ fn main <()->i32> ():
 }
 
 #[test]
+fn resource_ir_scalar_operations_follow_the_selected_body_on_both_targets() {
+    use nepl_core::resource::{BooleanPrimitive, I32ComparisonPrimitive};
+
+    let source = r#"
+#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as arithmetic
+#import "core/math/i32/compare" as compare
+#import "core/math/bool" as logic
+
+fn main %fn i32 fn i32 i32 \a\b:
+    let x arithmetic::add a b
+    let y arithmetic::sub a b
+    let z arithmetic::mul a b
+    let p compare::eq a b
+    let q compare::ne a b
+    let r compare::lt a b
+    let s compare::le a b
+    let t compare::gt a b
+    let u compare::ge a b
+    let v logic::and p q
+    let w logic::or r s
+    if v x if w y if t a if u b z
+"#;
+    let expected = [
+        ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add),
+        ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Sub),
+        ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Mul),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Eq),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Ne),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Lt),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Le),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Gt),
+        ResourceScalar::Comparison(I32ComparisonPrimitive::Ge),
+        ResourceScalar::Boolean(BooleanPrimitive::And),
+        ResourceScalar::Boolean(BooleanPrimitive::Or),
+    ];
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let (hir, types) = typecheck_resource_source_with_target(source, target);
+        let resource = lower_hir_module(&hir, &types);
+        let main = resource.functions.iter().find(|f| f.origin_name == "main").unwrap();
+        let operations = main.blocks.iter().flat_map(|block| &block.ops).filter_map(|op| {
+            match op {
+                ResourceOp::Call {
+                    target: ResourceCallTarget::User { scalar, .. },
+                    ..
+                } => Some(*scalar),
+                _ => None,
+            }
+        }).collect::<Vec<_>>();
+        assert_eq!(operations, expected.map(Some), "{target:?}\n{}", resource.dump_text());
+    }
+}
+
+#[test]
+fn resource_ir_names_alone_cannot_create_scalar_or_branch_facts() {
+    let source = r#"
+#entry main
+#target core
+#no_prelude
+
+fn add %fn i32 fn i32 i32 \a\b:
+    a
+
+fn sub %fn i32 fn i32 i32 \a\b:
+    b
+
+fn mul %fn i32 fn i32 i32 \a\b:
+    7
+
+fn eq %fn i32 fn i32 bool \a\b:
+    false
+
+fn lt %fn i32 fn i32 bool \a\b:
+    true
+
+fn and %fn bool fn bool bool \a\b:
+    a
+
+fn or %fn bool fn bool bool \a\b:
+    b
+
+fn main %fn i32 fn i32 i32 \i\limit:
+    let a add i 1
+    let b sub limit i
+    let c mul i 0
+    let first if eq i 0 a b
+    let second if lt i limit first c
+    let third if lt add i 4 sub limit 1 first second
+    let fourth if and true false first third
+    if or false true second fourth
+"#;
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let (module, mut types) = typecheck_resource_source_with_target(source, target);
+        let mono = nepl_core::monomorphize::monomorphize(&mut types, module);
+        assert!(mono.unresolved_trait_calls.is_empty());
+        let resource = lower_hir_module(&mono.module, &types);
+        let main = resource.functions.iter().find(|f| f.origin_name == "main").unwrap();
+        let mut branches = 0;
+        let mut calls = 0;
+        for op in main.blocks.iter().flat_map(|block| &block.ops) {
+            match op {
+                ResourceOp::Call {
+                    target: ResourceCallTarget::User { scalar, .. },
+                    ..
+                } => {
+                    calls += 1;
+                    assert_eq!(*scalar, None, "{target:?}: {op:?}");
+                }
+                ResourceOp::Branch { condition_fact, .. } => {
+                    branches += 1;
+                    assert_eq!(*condition_fact, None, "{target:?}: {op:?}");
+                }
+                ResourceOp::RawAddressAlias { source, .. }
+                | ResourceOp::RawAddressView { source, .. } => {
+                    // 引数の返却自体から別名関係を導出できても、算術オフセットは生じない。
+                    assert!(
+                        !source.projections.iter().any(|part| {
+                            matches!(part, PlaceProjection::StorageOffset(_))
+                        }),
+                        "ordinary user arithmetic generated an address offset: {op:?}",
+                    );
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(calls, 10, "{target:?}\n{}", resource.dump_text());
+        assert_eq!(branches, 5, "{target:?}\n{}", resource.dump_text());
+    }
+}
+
+#[test]
 fn resource_ir_lowering_preserves_nonzero_i32_relation_condition_fact() {
     let source = r#"
 #entry main
@@ -3247,7 +3412,7 @@ fn resource_ir_lowering_preserves_nonzero_i32_relation_condition_fact() {
 
 #import "core/math" as *
 
-fn main <(i32,i32)->i32> (i, len):
+fn main %fn i32 fn i32 i32 \i\len:
     if lt i len:
         then:
             i
@@ -3299,8 +3464,8 @@ fn resource_ir_lowering_preserves_loop_i32_relation_condition_fact() {
 
 #import "core/math" as *
 
-fn main <(i32)->i32> (len):
-    let mut i <i32> 0
+fn main %fn i32 i32 \len:
+    let mut i %i32 0
     while lt i len:
         do:
             set i add i 1
@@ -3352,8 +3517,8 @@ fn resource_ir_lowering_keeps_known_conjuncts_in_partial_loop_condition_fact() {
 
 #import "core/math" as *
 
-fn main <(bool,i32)->i32> (flag, len):
-    let mut i <i32> 0
+fn main %fn bool fn i32 i32 \flag\len:
+    let mut i %i32 0
     while and flag lt i len:
         do:
             set i add i 1
@@ -3424,10 +3589,10 @@ fn resource_ir_lowering_uses_wasi_import_symbol_for_external_io_effect() {
 #import "core/math" as *
 #import "core/cast" as *
 
-#extern "wasi_snapshot_preview1" "fd_readdir" fn wasi_fd_readdir <(i32,i32,i32,i64,i32)*>i32>
+#extern "wasi_snapshot_preview1" "fd_readdir" fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32
 
-fn main <()*>i32> ():
-    let cookie <i64> <i64> cast 0
+fn main %impure fn void i32 \void:
+    let cookie %i64 cast 0
     wasi_fd_readdir 0 0 0 cookie 0
 "#;
     let (hir, types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
@@ -3451,13 +3616,13 @@ fn resource_ir_lowers_dedicated_memory_helpers_once_per_call() {
 #import "core/mem" as *
 #import "core/mem/internal" as *
 
-fn main <()->i32> ():
-    let p <MemPtr<u8>> mem_ptr_wrap<u8> 16
-    let q <MemPtr<u8>> mem_ptr_add<u8> p 1
-    let raw <i32> 17
-    let token <RegionToken<u8>> region_new<u8> raw 8
-    let view <MemPtr<u8>> region_ptr<u8> &token
-    let raw_ref <&i32> region_token_raw_ref<u8> &token
+fn main %fn void i32 \void:
+    let p %MemPtr u8 mem_ptr_wrap<u8> 16
+    let q %MemPtr u8 mem_ptr_add<u8> p 1
+    let raw %i32 17
+    let token %RegionToken u8 region_new<u8> raw 8
+    let view %MemPtr u8 region_ptr<u8> &token
+    let raw_ref %&i32 region_token_raw_ref<u8> &token
     0
 "#;
     let (hir, types) = typecheck_resource_source(source);
@@ -3499,10 +3664,10 @@ fn resource_ir_lowering_preserves_symbolic_mem_ptr_add_offset() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <(i32)->i32> (idx):
-    let raw <i32> alloc_raw 16
-    let ptr <MemPtr<i32>> mem_ptr_wrap raw
-    let slot <MemPtr<i32>> mem_ptr_add ptr idx
+fn main %fn i32 i32 \idx:
+    let raw %i32 alloc_raw 16
+    let ptr %MemPtr i32 mem_ptr_wrap raw
+    let slot %MemPtr i32 mem_ptr_add ptr idx
     mem_ptr_addr slot
 "#;
     let (hir, types) = typecheck_resource_source(source);
@@ -3973,6 +4138,8 @@ fn resource_ir_effect_check_reports_raw_alloc_escape_through_higher_order_helper
                             output: forwarded.clone(),
                             target: ResourceCallTarget::User {
                                 name: "apply".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![raw, function_value],
@@ -4190,9 +4357,9 @@ fn compile_rejects_checked_mem_ptr_wrapper_with_forged_positive_address() {
 #import "core/mem/internal" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let p <MemPtr<i32>> mem_ptr_wrap<i32> 16
-    match store_i32 p 7:
+fn main %impure fn void i32 \void:
+    let p %MemPtr i32 mem_ptr_wrap<i32> 16
+    match store p 7:
         Result::Ok _:
             1
         Result::Err _:
@@ -4216,9 +4383,9 @@ fn compile_accepts_checked_mem_ptr_wrapper_with_null_sentinel() {
 #import "core/mem/internal" as *
 #import "core/option" as *
 
-fn main <()*>i32> ():
-    let p <MemPtr<i32>> mem_ptr_wrap<i32> 0
-    match load_i32 p:
+fn main %impure fn void i32 \void:
+    let p %MemPtr i32 mem_ptr_wrap<i32> 0
+    match load p:
         Option::None:
             1
         Option::Some _:
@@ -4238,11 +4405,11 @@ fn compile_accepts_checked_mem_ptr_wrapper_from_region_provenance() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            match store_i32 p 7:
+            let p %MemPtr i32 region_ptr &region
+            match store p 7:
                 Result::Ok _:
                     match dealloc_region<i32> region:
                         Result::Ok _:
@@ -4346,25 +4513,25 @@ fn compile_accepts_checked_region_pointer_from_region_provenance() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Ok token:
-            let p <MemPtr<u8>> region_ptr &token
-            match store_u8 p 7:
+            let p %MemPtr u8 region_ptr &token
+            match store p 7:
                 Result::Ok _:
                     match dealloc_region<u8> token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            ()
+                            unit
                 Result::Err _:
                     match dealloc_region<u8> token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            ()
+                            unit
         Result::Err _:
-            ()
+            unit
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasm)
@@ -4380,32 +4547,32 @@ fn compile_accepts_checked_region_ptr_at_from_region_provenance() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<i32> 1:
         Result::Ok token:
             match region_ptr_at<i32,i32> &token 0:
                 Result::Ok p:
-                    match store_i32 p 9:
+                    match store p 9:
                         Result::Ok _:
                             match dealloc_region<i32> token:
                                 Result::Ok _:
-                                    ()
+                                    unit
                                 Result::Err _:
-                                    ()
+                                    unit
                         Result::Err _:
                             match dealloc_region<i32> token:
                                 Result::Ok _:
-                                    ()
+                                    unit
                                 Result::Err _:
-                                    ()
+                                    unit
                 Result::Err _:
                     match dealloc_region<i32> token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            ()
+                            unit
         Result::Err _:
-            ()
+            unit
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasm)
@@ -4421,27 +4588,27 @@ fn compile_accepts_callback_returned_region_pointer_without_owner_transfer() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn id_ptr <(MemPtr<u8>)->MemPtr<u8>> (p):
+fn id_ptr %fn MemPtr u8 MemPtr u8 \p:
     p
 
-fn apply_ptr <(MemPtr<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (p, f):
+fn apply_ptr %fn MemPtr u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \p\f:
     f p
 
-fn borrowed_region_ptr_via_callback_param <(&RegionToken<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (token, f):
-    let p <MemPtr<u8>> region_ptr token
+fn borrowed_region_ptr_via_callback_param %fn &RegionToken u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \token\f:
+    let p %MemPtr u8 region_ptr token
     apply_ptr p f
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Ok token:
-            let _p <MemPtr<u8>> borrowed_region_ptr_via_callback_param &token @id_ptr
+            let _p %MemPtr u8 borrowed_region_ptr_via_callback_param &token @id_ptr
             match dealloc_region<u8> token:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    ()
+                    unit
         Result::Err _:
-            ()
+            unit
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasm).expect(
@@ -4458,11 +4625,11 @@ fn resource_ir_lowering_does_not_treat_mem_ptr_store_wrapper_as_direct_raw_memor
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            match store_i32 p 1:
+            let p %MemPtr i32 region_ptr &region
+            match store p 1:
                 Result::Ok _:
                     match dealloc_region region:
                         Result::Ok _:
@@ -4953,7 +5120,7 @@ const RAW_AGGREGATE_PROJECTION: &str = r#"
 #import "core/traits/copy" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
 struct Holder:
     ptr %MemPtr u8
@@ -5226,13 +5393,13 @@ fn resource_ir_lowering_carries_typechecked_indirect_call_effect() {
 #target core
 #import "core/math" as *
 
-fn square <(i32)->i32> (x):
+fn square %fn i32 i32 \x:
     mul x x
 
-fn apply <(i32, (i32)->i32)->i32> (value, callback):
+fn apply %fn i32 fn fn i32 i32 i32 \value\callback:
     callback value
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     apply 5 @square
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -5562,8 +5729,8 @@ fn generic_drop_bound_type_param_requires_whole_value_drop_requirement() {
 
 #import "core/traits/drop" as *
 
-fn generic_consume <.T: Drop> <(.T)->()> (value):
-    ()
+fn generic_consume <.T: Drop> %fn .T unit \value:
+    unit
 "#;
     let (module, types) = typecheck_resource_source(source);
     let resource = lower_hir_module(&module, &types);
@@ -5595,17 +5762,17 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn consume <(Guard)->i32> (_g):
+fn consume %fn Guard i32 \_g:
     0
 
-fn main <()->i32> ():
-    let x <Guard> Guard 1
-    let _ <i32> if true:
+fn main %fn void i32 \void:
+    let x %Guard Guard 1
+    let _ %i32 if true:
         then:
-            let x <Guard> Guard 2
+            let x %Guard Guard 2
             0
         else:
             0
@@ -5734,17 +5901,17 @@ enum LocalResult:
     Ok <i32>
     Err <i32>
 
-fn make_err <()->LocalResult> ():
+fn make_err %fn void LocalResult \void:
     LocalResult::Err 7
 
-fn forward_shadow <(i32)->LocalResult> (e):
+fn forward_shadow %fn i32 LocalResult \e:
     match make_err:
         LocalResult::Err e:
             LocalResult::Err e
         LocalResult::Ok value:
             LocalResult::Ok value
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match forward_shadow 1:
         LocalResult::Err code:
             code
@@ -5778,20 +5945,20 @@ enum GuardResult:
     Err <Guard>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn make_guard_err <()->GuardResult> ():
+fn make_guard_err %fn void GuardResult \void:
     GuardResult::Err Guard 2
 
-fn run <(Guard)->i32> (g):
+fn run %fn Guard i32 \g:
     match make_guard_err:
         GuardResult::Err g:
             0
         GuardResult::Ok value:
             value
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     run Guard 1
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -5826,13 +5993,13 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn ignore <(Guard)->i32> (_g):
+fn ignore %fn Guard i32 \_g:
     1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     ignore Guard 7
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -6060,11 +6227,11 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn main <()->i32> ():
-    let mut g <Guard> Guard 0
+fn main %fn void i32 \void:
+    let mut g %Guard Guard 0
     set g Guard 1
     0
 "#;
@@ -6130,17 +6297,17 @@ struct Pair:
     right <GuardB>
 
 impl Drop for GuardA:
-    fn drop <(&GuardA)*>()> (_self):
-        ()
+    fn drop %impure fn &GuardA unit \_self:
+        unit
 
 impl Drop for GuardB:
-    fn drop <(&GuardB)*>()> (_self):
-        ()
+    fn drop %impure fn &GuardB unit \_self:
+        unit
 
-fn main <()->i32> ():
-    let mut p <Pair> Pair (GuardA 0) (GuardB 0)
-    let left <GuardA> field::get p "left"
-    set p Pair (GuardA 1) (GuardB 1)
+fn main %fn void i32 \void:
+    let mut p %Pair Pair GuardA 0 GuardB 0
+    let left %GuardA field::get p "left"
+    set p Pair GuardA 1 GuardB 1
     0
 "#;
     let (source_module, _) = typecheck_resource_source(source);
@@ -6191,15 +6358,15 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn consume <(Guard)->i32> (_g):
+fn consume %fn Guard i32 \_g:
     0
 
-fn main <()->i32> ():
-    let mut g <Guard> Guard 0
-    let _ <i32> consume g
+fn main %fn void i32 \void:
+    let mut g %Guard Guard 0
+    let _ %i32 consume g
     set g Guard 1
     0
 "#;
@@ -6382,11 +6549,11 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn main <()->i32> ():
-    let mut g <Guard> Guard 0
+fn main %fn void i32 \void:
+    let mut g %Guard Guard 0
     set g Guard 1
     0
 "#;
@@ -6474,17 +6641,17 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn consume <(Guard)->i32> (_g):
+fn consume %fn Guard i32 \_g:
     0
 
-fn main <()->i32> ():
-    let x <Guard> Guard 1
-    let _ <i32> if true:
+fn main %fn void i32 \void:
+    let x %Guard Guard 1
+    let _ %i32 if true:
         then:
-            let x <Guard> Guard 2
+            let x %Guard Guard 2
             0
         else:
             0
@@ -6542,13 +6709,13 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn ignore <(Guard)->i32> (_g):
+fn ignore %fn Guard i32 \_g:
     1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     ignore Guard 7
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -6594,13 +6761,13 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn ignore <(Guard)->i32> (_g):
+fn ignore %fn Guard i32 \_g:
     1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     ignore Guard 7
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -6711,8 +6878,8 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
 struct Holder:
     guard <Guard>
@@ -6722,9 +6889,9 @@ enum MaybeGuard:
     Some <Guard>
     None
 
-fn main <()->i32> ():
-    let h <Holder> Holder (Guard 1) 2
-    let e <MaybeGuard> MaybeGuard::Some Guard 3
+fn main %fn void i32 \void:
+    let h %Holder Holder Guard 1 2
+    let e %MaybeGuard MaybeGuard::Some Guard 3
     0
 "#;
     let (module, types) = typecheck_resource_source(source);
@@ -7330,6 +7497,8 @@ fn resource_ir_cell_check_preserves_raw_address_returned_by_helper() {
                             output: returned.clone(),
                             target: ResourceCallTarget::User {
                                 name: "slot_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![ptr.clone()],
@@ -7447,6 +7616,8 @@ fn resource_ir_cell_check_preserves_initialized_raw_cells_returned_by_helper() {
                             output: returned.clone(),
                             target: ResourceCallTarget::User {
                                 name: "make_slot".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -7590,6 +7761,8 @@ fn resource_ir_cell_check_preserves_initialized_raw_cells_returned_by_branch_hel
                             output: call_output.clone(),
                             target: ResourceCallTarget::User {
                                 name: "make_slot".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -7703,6 +7876,8 @@ fn resource_ir_cell_check_summarizes_unit_helper_argument_raw_cell_initializatio
                             output: call_output,
                             target: ResourceCallTarget::User {
                                 name: "fill_slot".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_buf.clone()],
@@ -7847,6 +8022,8 @@ fn resource_ir_cell_check_keeps_conditional_unit_helper_argument_init_conservati
                             output: call_output,
                             target: ResourceCallTarget::User {
                                 name: "maybe_fill_slot".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_buf.clone()],
@@ -7906,17 +8083,17 @@ fn resource_ir_cell_check_applies_result_ok_param_raw_cell_initialization() {
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            match store_i32 p 123:
+            let p %MemPtr i32 region_ptr &region
+            match store p 123:
                 Result::Err _e:
                     0
                 Result::Ok _:
-                    let v <i32> match load_i32 p:
+                    let v %i32 match load p:
                         Option::None:
                             0
                         Option::Some x:
@@ -7965,17 +8142,17 @@ fn resource_ir_cell_check_applies_result_ok_region_ptr_direct_store_initializati
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            match store_i32 p 123:
+            let p %MemPtr i32 region_ptr &region
+            match store p 123:
                 Result::Err _e:
                     0
                 Result::Ok _:
-                    let v <i32> match load_i32 p:
+                    let v %i32 match load p:
                         Option::None:
                             0
                         Option::Some x:
@@ -8024,7 +8201,7 @@ fn resource_ir_cell_check_applies_result_ok_region_ptr_at_direct_store_initializ
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
@@ -8033,11 +8210,11 @@ fn main <()->i32> ():
                 Result::Err _ptr_err:
                     0
                 Result::Ok p:
-                    match store_i32 p 123:
+                    match store p 123:
                         Result::Err _store_err:
                             0
                         Result::Ok _:
-                            let v <i32> match load_i32 p:
+                            let v %i32 match load p:
                                 Option::None:
                                     0
                                 Option::Some x:
@@ -8086,25 +8263,25 @@ fn resource_ir_cell_check_does_not_apply_result_err_param_raw_cell_initializatio
 #import "core/option" as *
 #import "core/result" as *
 
-fn maybe_store <(bool,MemPtr<i32>,i32)->Result<(),str>> (flag, p, v):
+fn maybe_store %fn bool fn MemPtr i32 fn i32 Result unit str \flag\p\v:
     if:
         flag
         then:
-            let raw <i32> mem_ptr_addr p
+            let raw %i32 mem_ptr_addr p
             store_i32 raw v
-            Result<(),str>::Ok ()
+            Result<unit,str>::Ok unit
         else:
-            Result<(),str>::Err "skip"
+            Result<unit,str>::Err "skip"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
+            let p %MemPtr i32 region_ptr &region
             match maybe_store false p 123:
                 Result::Err _e:
-                    let v <i32> match load_i32 p:
+                    let v %i32 match load p:
                         Option::None:
                             0
                         Option::Some x:
@@ -8165,9 +8342,9 @@ fn resource_ir_cell_check_skips_unreachable_mem_ptr_load_some_requirement() {
 #import "core/math" as *
 #import "core/option" as *
 
-fn main <()->i32> ():
-    let p <MemPtr<i32>> mem_ptr_wrap 0
-    match load_i32 p:
+fn main %fn void i32 \void:
+    let p %MemPtr i32 mem_ptr_wrap 0
+    match load p:
         Option::None:
             1
         Option::Some _v:
@@ -8211,13 +8388,13 @@ fn resource_ir_cell_check_keeps_reachable_mem_ptr_load_some_requirement() {
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            let v <i32> match load_i32 p:
+            let p %MemPtr i32 region_ptr &region
+            let v %i32 match load p:
                 Option::None:
                     0
                 Option::Some x:
@@ -8262,30 +8439,30 @@ fn resource_ir_owner_check_applies_result_ok_mem_ptr_dealloc_consumption() {
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<i32> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region:
-            let p <MemPtr<i32>> region_ptr &region
-            match store_i32 p 123:
+            let p %MemPtr i32 region_ptr &region
+            match store p 123:
                 Result::Err _store:
                     match dealloc_region region:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            ()
+                            unit
                 Result::Ok _store:
-                    let _v <i32> match load_i32 p:
+                    let _v %i32 match load p:
                         Option::None:
                             0
                         Option::Some x:
                             x
                     match dealloc_region region:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -8321,7 +8498,7 @@ fn resource_ir_owner_check_proves_checked_dealloc_err_unreachable_for_computed_a
 #import "core/math" as *
 #import "core/result" as *
 
-fn release_arg_vector <(i32,i32)->i32> (idx, argc):
+fn release_arg_vector %fn i32 fn i32 i32 \idx\argc:
     if lt idx 0:
         then:
             0
@@ -8330,7 +8507,7 @@ fn release_arg_vector <(i32,i32)->i32> (idx, argc):
                 then:
                     0
                 else:
-                    let argv_size <i32> mul argc 4
+                    let argv_size %i32 mul argc 4
                     match alloc_region_bytes<u8> argv_size:
                         Result::Err _e:
                             0
@@ -8341,7 +8518,7 @@ fn release_arg_vector <(i32,i32)->i32> (idx, argc):
                                 Result::Err _:
                                     2
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     release_arg_vector 0 1
 "#;
 
@@ -8385,13 +8562,13 @@ fn resource_ir_owner_check_applies_result_ok_raw_dealloc_consumption() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc 8:
         Result::Err _e:
             0
         Result::Ok p:
             store_i32 p 77
-            let ok <i32> if eq load_i32 p 77 1 0
+            let ok %i32 if eq load_i32 p 77 1 0
             match dealloc p 8:
                 Result::Err _e:
                     0
@@ -8443,8 +8620,8 @@ fn resource_ir_owner_check_resolves_unwrap_ok_raw_dealloc_consumption() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let data <i32> unwrap_ok alloc 8
+fn main %impure fn void unit \void:
+    let data %i32 unwrap_ok alloc 8
     store_i32 data 77;
     unwrap_ok dealloc data 8;
 "#;
@@ -8492,7 +8669,7 @@ fn resource_ir_owner_check_accepts_borrowed_region_ptr_at_then_region_dealloc() 
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<i32> 1:
         Result::Err _e:
             0
@@ -8505,7 +8682,7 @@ fn main <()*>i32> ():
                         Result::Ok _:
                             0
                 Result::Ok p:
-                    match store_i32 p 321:
+                    match store p 321:
                         Result::Err _e:
                             match dealloc_region token:
                                 Result::Err _drop:
@@ -8513,7 +8690,7 @@ fn main <()*>i32> ():
                                 Result::Ok _:
                                     0
                         Result::Ok _:
-                            let v <i32> match load_i32 p:
+                            let v %i32 match load p:
                                 Option::None:
                                     0
                                 Option::Some x:
@@ -8544,14 +8721,14 @@ fn resource_ir_owner_check_accepts_borrowed_region_ptr_retag_then_region_dealloc
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<u8> 16:
         Result::Err _e:
             0
         Result::Ok token:
-            let p_u8 <MemPtr<u8>> region_ptr &token
-            let p_i32 <MemPtr<i32>> mem_ptr_wrap mem_ptr_addr p_u8
-            match fill_i32 p_i32 4 7:
+            let p_u8 %MemPtr u8 region_ptr &token
+            let p_i32 %MemPtr i32 mem_ptr_wrap mem_ptr_addr p_u8
+            match fill p_i32 4 7:
                 Result::Err _e:
                     match dealloc_region token:
                         Result::Err _drop:
@@ -8559,7 +8736,7 @@ fn main <()*>i32> ():
                         Result::Ok _:
                             0
                 Result::Ok _:
-                    let ok <i32> match load_i32 p_i32:
+                    let ok %i32 match load p_i32:
                         Option::None:
                             0
                         Option::Some v:
@@ -8590,14 +8767,14 @@ fn resource_ir_cell_check_accepts_retagged_mem_ptr_after_byte_and_word_fill() {
 #import "core/option" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<u8> 16:
         Result::Err _e:
             0
         Result::Ok token:
-            let p_u8 <MemPtr<u8>> region_ptr &token
-            let p_i32 <MemPtr<i32>> mem_ptr_wrap mem_ptr_addr p_u8
-            match fill_u8 p_u8 16 0:
+            let p_u8 %MemPtr u8 region_ptr &token
+            let p_i32 %MemPtr i32 mem_ptr_wrap mem_ptr_addr p_u8
+            match fill p_u8 16 0:
                 Result::Err _e:
                     match dealloc_region token:
                         Result::Err _drop:
@@ -8605,7 +8782,7 @@ fn main <()*>i32> ():
                         Result::Ok _:
                             0
                 Result::Ok _:
-                    match fill_i32 p_i32 4 7:
+                    match fill p_i32 4 7:
                         Result::Err _e:
                             match dealloc_region token:
                                 Result::Err _drop:
@@ -8613,7 +8790,7 @@ fn main <()*>i32> ():
                                 Result::Ok _:
                                     0
                         Result::Ok _:
-                            let ok <i32> match load_i32 p_i32:
+                            let ok %i32 match load p_i32:
                                 Option::None:
                                     0
                                 Option::Some v:
@@ -8641,7 +8818,7 @@ fn main <()*>i32> ():
         .collect::<Vec<_>>();
     assert!(
         main_diagnostics.is_empty(),
-        "retagged MemPtr fill_i32 must initialize the typed cell read by load_i32: {:#?}\nresource:\n{}",
+        "retagged MemPtr<i32> fill must initialize the typed cell read by load: {:#?}\nresource:\n{}",
         main_diagnostics,
         resource.dump_text()
     );
@@ -8664,19 +8841,19 @@ fn resource_ir_owner_check_rejects_raw_dealloc_after_region_dealloc_consumes_tok
 #import "core/math" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<i32> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region:
-            let raw <i32> *region_token_raw_ref &region
-            let r <Result<(),str>> dealloc_region region
+            let raw %i32 *region_token_raw_ref &region
+            let r %Result unit str dealloc_region region
             dealloc_raw raw 4
             match r:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _drop:
-                    ()
+                    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -8722,28 +8899,28 @@ fn resource_ir_owner_check_rejects_old_raw_dealloc_after_realloc_region_consumes
 #import "core/math" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<i32> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region:
-            let old_raw <i32> *region_token_raw_ref &region
-            let r <Result<RegionToken<i32>,RegionReallocError<i32>>> realloc_region_bytes_keep<i32> region 8
+            let old_raw %i32 *region_token_raw_ref &region
+            let r %Result RegionToken i32 RegionReallocError i32 realloc_region_bytes_keep<i32> region 8
             dealloc_raw old_raw 4
             match r:
                 Result::Ok q:
                     match dealloc_region q:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
                 Result::Err _grow:
-                    let old <RegionToken<i32>> region_realloc_error_region<i32> _grow
+                    let old %RegionToken i32 region_realloc_error_region<i32> _grow
                     match dealloc_region old:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            ()
+                            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -8952,6 +9129,8 @@ fn resource_ir_cell_check_summarizes_initialized_cells_behind_returned_header_po
                             output: returned_header.clone(),
                             target: ResourceCallTarget::User {
                                 name: "make_header".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -9017,16 +9196,16 @@ fn resource_ir_cell_check_preserves_dynamic_fill_origin_across_local_reads() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let n <i32> 4
-    let pref_len <i32> add n 1
-    let pref <i32> unwrap_ok alloc mul pref_len 4
+fn main %fn void i32 \void:
+    let n %i32 4
+    let pref_len %i32 add n 1
+    let pref %i32 unwrap_ok alloc mul pref_len 4
     fill_i32 pref pref_len 0
-    let i <i32> 1
-    let im1 <i32> sub i 1
-    let prev_off <i32> mul im1 4
-    let prev_ptr <i32> add pref prev_off
-    let prev <i32> if and ge im1 0 lt im1 pref_len:
+    let i %i32 1
+    let im1 %i32 sub i 1
+    let prev_off %i32 mul im1 4
+    let prev_ptr %i32 add pref prev_off
+    let prev %i32 if and ge im1 0 lt im1 pref_len:
         then:
             load_i32 prev_ptr
         else:
@@ -9071,26 +9250,26 @@ fn resource_ir_cell_check_preserves_dynamic_fill_across_impure_i32_reads() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn next <()*>i32> ():
+fn next %impure fn void i32 \void:
     1
 
-fn main <()*>i32> ():
-    let n <i32> 4
-    let pref_len <i32> add n 1
-    let pref <i32> unwrap_ok alloc mul pref_len 4
+fn main %impure fn void i32 \void:
+    let n %i32 4
+    let pref_len %i32 add n 1
+    let pref %i32 unwrap_ok alloc mul pref_len 4
     fill_i32 pref pref_len 0
-    let l1 <i32> next
-    let r1 <i32> next
-    let l <i32> sub l1 1
-    let left_off <i32> mul l 4
-    let right_off <i32> mul r1 4
-    let left_ptr <i32> add pref left_off
-    let right_ptr <i32> add pref right_off
-    let diff <i32> if:
+    let l1 %i32 next
+    let r1 %i32 next
+    let l %i32 sub l1 1
+    let left_off %i32 mul l 4
+    let right_off %i32 mul r1 4
+    let left_ptr %i32 add pref left_off
+    let right_ptr %i32 add pref right_off
+    let diff %i32 if:
         and and ge l 0 lt l pref_len and ge r1 0 lt r1 pref_len
         then:
-            let left <i32> load_i32 left_ptr
-            let right <i32> load_i32 right_ptr
+            let left %i32 load_i32 left_ptr
+            let right %i32 load_i32 right_ptr
             sub right left
         else:
             0
@@ -9367,6 +9546,8 @@ fn resource_ir_cell_check_raw_memory_call_does_not_consume_store_value_twice() {
                 output: store_out.clone(),
                 target: ResourceCallTarget::User {
                     name: "store".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![owned_ty],
                 },
                 args: vec![ptr.clone(), value.clone()],
@@ -10036,8 +10217,8 @@ fn resource_ir_owner_check_rejects_raw_dealloc_extent_mismatch() {
 #import "core/mem/allocator" as *
 #import "core/math" as *
 
-fn main <()*>()> ():
-    let p <i32> alloc_raw 4
+fn main %impure fn void unit \void:
+    let p %i32 alloc_raw 4
     dealloc_raw p 8
 "#;
 
@@ -10069,9 +10250,9 @@ fn resource_ir_owner_check_rejects_raw_realloc_old_extent_mismatch() {
 #import "core/mem/allocator" as *
 #import "core/math" as *
 
-fn main <()*>()> ():
-    let p <i32> alloc_raw 4
-    let q <i32> realloc_raw p 8 16
+fn main %impure fn void unit \void:
+    let p %i32 alloc_raw 4
+    let q %i32 realloc_raw p 8 16
     if:
         lt 0 q
         then:
@@ -10108,9 +10289,9 @@ fn resource_ir_owner_check_accepts_symbolic_raw_dealloc_extent_match() {
 #import "core/mem/allocator" as *
 #import "core/math" as *
 
-fn main <(i32)*>()> (len):
-    let bytes <i32> mul len 4
-    let p <i32> alloc_raw bytes
+fn main %impure fn i32 unit \len:
+    let bytes %i32 mul len 4
+    let p %i32 alloc_raw bytes
     dealloc_raw p bytes
 "#;
 
@@ -10144,12 +10325,12 @@ fn resource_ir_owner_check_rejects_region_new_extent_mismatch_through_summary() 
 #import "core/mem/allocator" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let raw <i32> alloc_raw 4
-    let token <RegionToken<i32>> region_new<i32> raw 8
+fn main %impure fn void unit \void:
+    let raw %i32 alloc_raw 4
+    let token %RegionToken i32 region_new<i32> raw 8
     match dealloc_region<i32> token:
         Result::Ok _:
-            ()
+            unit
         Result::Err _drop:
             dealloc_raw raw 4
 "#;
@@ -10183,21 +10364,21 @@ fn resource_ir_owner_check_rejects_region_new_extent_mismatch_before_realloc_sum
 #import "core/mem/allocator" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let raw <i32> alloc_raw 4
-    let token <RegionToken<i32>> region_new<i32> raw 8
+fn main %impure fn void unit \void:
+    let raw %i32 alloc_raw 4
+    let token %RegionToken i32 region_new<i32> raw 8
     match realloc_region_bytes_keep<i32> token 16:
         Result::Ok q:
             match dealloc_region<i32> q:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    ()
+                    unit
         Result::Err e:
-            let old <RegionToken<i32>> region_realloc_error_region<i32> e
+            let old %RegionToken i32 region_realloc_error_region<i32> e
             match dealloc_region old:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
                     dealloc_raw raw 4
 "#;
@@ -10231,25 +10412,25 @@ fn resource_ir_owner_check_preserves_region_realloc_result_owner() {
 #import "core/mem/allocator" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region_bytes<i32> 4:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region:
             match realloc_region_bytes_keep<i32> region 8:
                 Result::Ok grown:
                     match dealloc_region<i32> grown:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                 Result::Err e:
-                    let old <RegionToken<i32>> region_realloc_error_region<i32> e
+                    let old %RegionToken i32 region_realloc_error_region<i32> e
                     match dealloc_region<i32> old:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -10648,6 +10829,8 @@ fn resource_ir_owner_check_reports_helper_alloc_return_leak() {
                         output: main_owned.clone(),
                         target: ResourceCallTarget::User {
                             name: "alloc_owner".to_string(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: vec![],
                         },
                         args: vec![],
@@ -10734,6 +10917,8 @@ fn resource_ir_owner_check_does_not_treat_plain_i32_identity_as_owner_return() {
                             output: returned.clone(),
                             target: ResourceCallTarget::User {
                                 name: "owner_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![p.clone()],
@@ -10831,6 +11016,8 @@ fn resource_ir_owner_summary_does_not_treat_bool_parameters_as_owners() {
                             output: returned,
                             target: ResourceCallTarget::User {
                                 name: "bool_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![flag],
@@ -10871,13 +11058,13 @@ struct Token:
     kind <i32>
     span <SourceSpan>
 
-fn make_token <(i32,i32,i32)->Token> (file_id, start, end):
-    let span <SourceSpan> SourceSpan file_id start end
+fn make_token %fn i32 fn i32 fn i32 Token \file_id\start\end:
+    let span %SourceSpan SourceSpan file_id start end
     Token 0 span
 
-fn main <()*>()> ():
-    let token <Token> make_token 0 1 2
-    ()
+fn main %impure fn void unit \void:
+    let token %Token make_token 0 1 2
+    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -10938,6 +11125,8 @@ fn resource_ir_owner_check_does_not_freshen_recursive_copy_summary() {
                             output: recursive_output.clone(),
                             target: ResourceCallTarget::User {
                                 name: "copy_loop".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![helper_param],
@@ -10972,6 +11161,8 @@ fn resource_ir_owner_check_does_not_freshen_recursive_copy_summary() {
                         output: main_returned,
                         target: ResourceCallTarget::User {
                             name: "copy_loop".to_string(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: vec![],
                         },
                         args: vec![main_arg],
@@ -11053,6 +11244,8 @@ fn resource_ir_owner_check_consumes_non_returned_owner_call_argument() {
                             output: call_result,
                             target: ResourceCallTarget::User {
                                 name: "consume_owner".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![p],
@@ -11140,6 +11333,8 @@ fn resource_ir_owner_check_does_not_consume_storage_origin_only_scalar_argument(
                             output: call_result,
                             target: ResourceCallTarget::User {
                                 name: "consume_raw_i32".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![scalar],
@@ -11223,6 +11418,8 @@ fn resource_ir_owner_check_lets_direct_raw_memory_op_consume_argument() {
                             output: call_result,
                             target: ResourceCallTarget::User {
                                 name: "dealloc_raw".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![p.clone()],
@@ -11989,6 +12186,8 @@ fn resource_ir_owner_check_reports_aggregate_owner_return_leak_in_caller() {
                         output: main_wrapper,
                         target: ResourceCallTarget::User {
                             name: "make_wrapper".to_string(),
+                            scalar: None,
+                            non_owning_address_view: false,
                             type_args: vec![],
                         },
                         args: vec![],
@@ -12101,6 +12300,8 @@ fn resource_ir_owner_check_transfers_aggregate_owner_descendants_returned_by_hel
                             output: returned,
                             target: ResourceCallTarget::User {
                                 name: "id_wrapper".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![wrapper],
@@ -12147,10 +12348,10 @@ fn resource_ir_owner_check_reinitializes_self_update_aggregate_return() {
 struct Boxed:
     ptr <i32>
 
-fn id_box <(Boxed)->Boxed> (box):
+fn id_box %fn Boxed Boxed \box:
     box
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     let mut box Boxed alloc_raw 4
     set box id_box box
     dealloc_raw field::get box "ptr" 4
@@ -12191,11 +12392,11 @@ fn resource_ir_owner_check_reinitializes_self_update_fresh_projection_return() {
 struct Boxed:
     ptr <i32>
 
-fn replace_box <(Boxed)*>Boxed> (box):
+fn replace_box %impure fn Boxed Boxed \box:
     dealloc_raw field::get box "ptr" 4
     Boxed alloc_raw 4
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     let mut box Boxed alloc_raw 4
     set box replace_box box
     dealloc_raw field::get box "ptr" 4
@@ -12230,10 +12431,10 @@ fn resource_ir_owner_check_reinitializes_self_update_report_projection_returns()
 #import "alloc/string" as *
 #import "std/test" as *
 
-fn main <()* >i32> ():
+fn main %impure fn void i32 \void:
     let mut report test_report_new "probe"
     set report test_report_push report assert "initial" true
-    let text <str> concat "prefix-" "suffix"
+    let text %str concat "prefix-" "suffix"
     set report test_report_push report assert_eq "concat after allocation" "prefix-suffix" text
     set report test_report_push report assert "after concat" true
     let shown test_report_print_stdout report
@@ -12268,7 +12469,7 @@ fn resource_ir_owner_check_accepts_checks_print_machine_report_return() {
 
 #import "std/test" as *
 
-fn main <()* >i32> ():
+fn main %impure fn void i32 \void:
     let mut report checks_new
     set report checks_push report assert "initial" true
     let shown checks_print_machine report
@@ -12308,19 +12509,19 @@ struct Triple:
     second <str>
     third <str>
 
-fn consume_str <(str)->()> (s):
+fn consume_str %fn str unit \s:
     len s
-    ()
+    unit
 
-fn push_triple <(Triple)->Triple> (t):
-    let first0 <str> field::get t "first"
-    let second0 <str> field::get t "second"
-    let third0 <str> field::get t "third"
-    let second1 <str> concat second0 "x"
-    let third1 <str> concat third0 "y"
+fn push_triple %fn Triple Triple \t:
+    let first0 %str field::get t "first"
+    let second0 %str field::get t "second"
+    let third0 %str field::get t "third"
+    let second1 %str concat second0 "x"
+    let third1 %str concat third0 "y"
     Triple first0 second1 third1
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     let mut t Triple "a" "b" "c"
     set t push_triple t
     consume_str field::get t "first"
@@ -12359,16 +12560,16 @@ fn resource_ir_owner_check_reinitializes_self_update_str_concat_projection() {
 struct Holder:
     text <str>
 
-fn consume_str <(str)->()> (s):
+fn consume_str %fn str unit \s:
     len s
-    ()
+    unit
 
-fn holder_push <(Holder)->Holder> (h):
-    let text0 <str> field::get h "text"
-    let text1 <str> concat text0 "x"
+fn holder_push %fn Holder Holder \h:
+    let text0 %str field::get h "text"
+    let text1 %str concat text0 "x"
     Holder text1
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     let mut h Holder "a"
     set h holder_push h
     consume_str field::get h "text"
@@ -12406,8 +12607,8 @@ fn resource_ir_owner_check_refines_zero_alloc_result_branch() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn alloc_result <()*>Result<i32, str>> ():
-    let p <i32> alloc_raw 4
+fn alloc_result %impure fn void Result i32 str \void:
+    let p %i32 alloc_raw 4
     if:
         eq p 0
         then:
@@ -12415,12 +12616,12 @@ fn alloc_result <()*>Result<i32, str>> ():
         else:
             ok<i32, str> p
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_result:
         Result::Ok p:
             dealloc_raw p 4
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = monomorphize_resource_source(source);
@@ -12454,22 +12655,22 @@ fn resource_ir_owner_check_refines_realloc_result_branches() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn checked_realloc_load <()->i32> ():
-    let p <i32> alloc_raw 4
+fn checked_realloc_load %fn void i32 \void:
+    let p %i32 alloc_raw 4
     store_i32 p 123
-    let grown <i32> realloc_raw p 4 8
+    let grown %i32 realloc_raw p 4 8
     if:
         lt 0 grown
         then:
-            let v <i32> load_i32 grown
+            let v %i32 load_i32 grown
             dealloc_raw grown 8
             v
         else:
-            let v <i32> load_i32 p
+            let v %i32 load_i32 p
             dealloc_raw p 4
             v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     checked_realloc_load
 "#;
 
@@ -12508,10 +12709,10 @@ fn resource_ir_owner_check_safe_realloc_variant_return_preserves_err_owner() {
 #import "core/result" as *
 #import "core/option" as *
 
-fn grow_or_keep <(bool)->i32> (grow):
-    let p <i32> alloc_raw 4
+fn grow_or_keep %fn bool i32 \grow:
+    let p %i32 alloc_raw 4
     store_i32 p 77
-    let new_size <i32> if:
+    let new_size %i32 if:
         grow
         then:
             8
@@ -12519,17 +12720,17 @@ fn grow_or_keep <(bool)->i32> (grow):
             0
     match realloc p 4 new_size:
         Result::Err _e:
-            let v <i32> load_i32 p
+            let v %i32 load_i32 p
             dealloc_raw p 4
             v
         Result::Ok q:
-            let v <i32> load_i32 q
+            let v %i32 load_i32 q
             dealloc_raw q new_size
             v
 
-fn main <()->i32> ():
-    let a <i32> grow_or_keep true
-    let b <i32> grow_or_keep false
+fn main %fn void i32 \void:
+    let a %i32 grow_or_keep true
+    let b %i32 grow_or_keep false
     add a b
 "#;
 
@@ -12565,29 +12766,29 @@ fn resource_ir_owner_check_accepts_realloc_owner_replacement_assignment() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn grow_replace_and_free <()*>()> ():
+fn grow_replace_and_free %impure fn void unit \void:
     match alloc_region_bytes<i32> 4:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region0:
-            let mut region <RegionToken<i32>> region0
+            let mut region %RegionToken i32 region0
             match realloc_region_bytes_keep<i32> region 8:
                 Result::Ok grown:
                     set region grown
                     match dealloc_region<i32> region:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
                 Result::Err _grow:
                     set region region_realloc_error_region<i32> _grow
                     match dealloc_region<i32> region:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     grow_replace_and_free
 "#;
 
@@ -12623,14 +12824,14 @@ fn resource_ir_owner_check_accepts_loop_realloc_owner_replacement() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn loop_grow_replace_and_free <()*>()> ():
+fn loop_grow_replace_and_free %impure fn void unit \void:
     match alloc_region_bytes<i32> 4:
         Result::Err _e:
-            ()
+            unit
         Result::Ok region0:
-            let mut region <RegionToken<i32>> region0
-            let mut cap <i32> 4
-            let mut done <i32> 0
+            let mut region %RegionToken i32 region0
+            let mut cap %i32 4
+            let mut done %i32 0
             while eq done 0:
                 do:
                     match realloc_region_bytes_keep<i32> region 8:
@@ -12643,11 +12844,11 @@ fn loop_grow_replace_and_free <()*>()> ():
                             set done 1
             match dealloc_region<i32> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _drop:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     loop_grow_replace_and_free
 "#;
 
@@ -12685,12 +12886,12 @@ fn resource_ir_owner_check_preserves_branch_result_variant_owner_return() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_branch_result <(bool)*>Result<ByteBuf, StdErrorKind>> (ok_flag):
+fn make_branch_result %impure fn bool Result ByteBuf StdErrorKind \ok_flag:
     match alloc_region_bytes<u8> 3:
         Result::Err _e:
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
         Result::Ok out:
-            let res <Result<ByteBuf, StdErrorKind>> if:
+            let res %Result ByteBuf StdErrorKind if:
                 cond:
                     ok_flag
                 then:
@@ -12698,18 +12899,18 @@ fn make_branch_result <(bool)*>Result<ByteBuf, StdErrorKind>> (ok_flag):
                 else:
                     match dealloc_region<u8> out:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                     Result<ByteBuf, StdErrorKind>::Err StdErrorKind::InvalidOperation
             res
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match make_branch_result true:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -12748,15 +12949,15 @@ fn resource_ir_owner_check_preserves_branch_result_from_owner_returning_helper()
 #import "core/math" as *
 #import "core/result" as *
 
-fn finish_bytes <(RegionToken<u8>,i32)*>Result<ByteBuf, StdErrorKind>> (region, len):
+fn finish_bytes %impure fn RegionToken u8 impure fn i32 Result ByteBuf StdErrorKind \region\len:
     Result<ByteBuf, StdErrorKind>::Ok io_bytebuf_finish_region region len
 
-fn make_helper_branch_result <(bool)*>Result<ByteBuf, StdErrorKind>> (ok_flag):
+fn make_helper_branch_result %impure fn bool Result ByteBuf StdErrorKind \ok_flag:
     match alloc_region_bytes<u8> 3:
         Result::Err _e:
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
         Result::Ok out:
-            let res <Result<ByteBuf, StdErrorKind>> if:
+            let res %Result ByteBuf StdErrorKind if:
                 cond:
                     ok_flag
                 then:
@@ -12764,18 +12965,18 @@ fn make_helper_branch_result <(bool)*>Result<ByteBuf, StdErrorKind>> (ok_flag):
                 else:
                     match dealloc_region<u8> out:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                     Result<ByteBuf, StdErrorKind>::Err StdErrorKind::InvalidOperation
             res
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match make_helper_branch_result true:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -12815,7 +13016,7 @@ fn resource_ir_owner_check_prefers_live_return_owner_over_moved_source_alias() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn finish_or_error <(RegionToken<u8>,i32,bool)*>Result<ByteBuf, StdErrorKind>> (region, len, ok_flag):
+fn finish_or_error %impure fn RegionToken u8 impure fn i32 impure fn bool Result ByteBuf StdErrorKind \region\len\ok_flag:
     if:
         cond:
             ok_flag
@@ -12824,25 +13025,25 @@ fn finish_or_error <(RegionToken<u8>,i32,bool)*>Result<ByteBuf, StdErrorKind>> (
         else:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::InvalidOperation
 
-fn make_helper_result <(bool)*>Result<ByteBuf, StdErrorKind>> (ok_flag):
+fn make_helper_result %impure fn bool Result ByteBuf StdErrorKind \ok_flag:
     match alloc_region_bytes<u8> 3:
         Result::Err _e:
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
         Result::Ok out:
-            let res <Result<ByteBuf, StdErrorKind>> finish_or_error out 3 ok_flag;
+            let res %Result ByteBuf StdErrorKind finish_or_error out 3 ok_flag;
             res
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match make_helper_result true:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -12883,17 +13084,17 @@ fn resource_ir_owner_check_does_not_reconsume_unconditional_variant_argument() {
 #import "core/result" as *
 #import "std/text" as *
 
-fn make_text_bytes <()* >Result<ByteBuf, StdErrorKind>> ():
+fn make_text_bytes %impure fn void Result ByteBuf StdErrorKind \void:
     match alloc_region_bytes<u8> 2:
         Result::Err _e:
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
         Result::Ok region:
-            let out <MemPtr<u8>> region_ptr &region
-            store_u8 out 'o'
-            store_u8 mem_ptr_add out 1 'k'
+            let out %MemPtr u8 region_ptr &region
+            store out 'o'
+            store mem_ptr_add out 1 'k'
             Result<ByteBuf, StdErrorKind>::Ok io_bytebuf_finish_region region 2
 
-fn main <()* >str> ():
+fn main %impure fn void str \void:
     match make_text_bytes:
         Result::Ok bytes:
             match from_utf8 bytes:
@@ -12943,8 +13144,8 @@ fn resource_ir_owner_check_moves_result_payload_field_owner_to_match_bind() {
 struct Boxed:
     ptr <i32>
 
-fn make_box <()*>Result<Boxed, str>> ():
-    let p <i32> alloc_raw 4
+fn make_box %impure fn void Result Boxed str \void:
+    let p %i32 alloc_raw 4
     if:
         eq p 0
         then:
@@ -12952,15 +13153,15 @@ fn make_box <()*>Result<Boxed, str>> ():
         else:
             ok<Boxed, str> Boxed p
 
-fn unwrap_box <(Result<Boxed, str>)*>Boxed> (r):
+fn unwrap_box %impure fn Result Boxed str Boxed \r:
     match r:
         Result::Ok box:
             box
         Result::Err _e:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-fn main <()*>()> ():
-    let box <Boxed> unwrap_box make_box;
+fn main %impure fn void unit \void:
+    let box %Boxed unwrap_box make_box;
     dealloc_raw field::get box "ptr" 4
 "#;
 
@@ -12994,22 +13195,22 @@ fn resource_ir_owner_check_vec_push_error_owner_does_not_leak_through_result_err
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn push_or_error <(Vec<i32>,i32)*>Result<Vec<i32>,str>> (items, item):
+fn push_or_error %impure fn Vec i32 impure fn i32 Result Vec i32 str \items\item:
     match push<i32> items item:
         Result::Ok out:
             Result<Vec<i32>,str>::Ok out
         Result::Err err:
-            let returned <Vec<i32>> into_owner err
+            let returned %Vec i32 into_owner err
             free<i32> returned
             Result<Vec<i32>,str>::Err "oom"
 
-fn main <()*>()> ():
-    let items <Vec<i32>> unwrap_ok new<i32>
+fn main %impure fn void unit \void:
+    let items %Vec i32 unwrap_ok new<i32>
     match push_or_error items 1:
         Result::Ok out:
             free<i32> out
         Result::Err _err:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13061,26 +13262,26 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn recover_failed_push <(Vec<DropPayload>,DropPayload)*>i32> (returned, rejected):
+fn recover_failed_push %impure fn Vec DropPayload impure fn DropPayload i32 \returned\rejected:
     Drop::drop &rejected
     free<DropPayload> returned
     1
 
-fn push_or_recover <(Vec<DropPayload>,DropPayload)*>i32> (items, item):
+fn push_or_recover %impure fn Vec DropPayload impure fn DropPayload i32 \items\item:
     match push<DropPayload> items item:
         Result::Ok out:
             free<DropPayload> out
             0
         Result::Err err:
-            let rejected <VecPushRejected<DropPayload>> into_rejected err
+            let rejected %VecPushRejected DropPayload into_rejected err
             with_rejected rejected @recover_failed_push
 
-fn main <()*>i32> ():
-    let items <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    push_or_recover items (DropPayload 7)
+fn main %impure fn void i32 \void:
+    let items %Vec DropPayload unwrap_ok new<DropPayload>
+    push_or_recover items DropPayload 7
 "#;
 
     let (module, mut types) = typecheck_resource_source(source);
@@ -13125,7 +13326,7 @@ fn resource_ir_initialized_check_vec_push_drop_error_rejected_with_recovers_slot
 #[test]
 fn resource_ir_initialized_check_vec_push_drop_error_rejected_with_full_storage() {
     check_push_recovery_slots(
-        "    let items %Vec DropPayload unwrap_ok with_capacity 1\n    let items %Vec DropPayload unwrap_ok push items (DropPayload 1)",
+        "    let items %Vec DropPayload unwrap_ok with_capacity 1\n    let items %Vec DropPayload unwrap_ok push items DropPayload 1",
     );
 }
 
@@ -13162,7 +13363,7 @@ fn push_or_recover %impure fn Vec DropPayload impure fn DropPayload i32 \items\i
 
 fn main %impure fn void i32 \void:
 {setup}
-    push_or_recover items (DropPayload 7)
+    push_or_recover items DropPayload 7
 "#
     );
 
@@ -13295,7 +13496,7 @@ fn resource_ir_owner_check_recursive_vec_result_err_does_not_keep_inactive_ok_ow
 #import "core/math" as *
 #import "core/result" as *
 
-fn step_a <(i32,Vec<i32>)*>Result<Vec<i32>,str>> (n, items):
+fn step_a %impure fn i32 impure fn Vec i32 Result Vec i32 str \n\items:
     if:
         le n 0
         then:
@@ -13305,11 +13506,11 @@ fn step_a <(i32,Vec<i32>)*>Result<Vec<i32>,str>> (n, items):
                 Result::Ok out:
                     step_b sub n 1 out
                 Result::Err err:
-                    let returned <Vec<i32>> into_owner err
+                    let returned %Vec i32 into_owner err
                     free<i32> returned
                     Result<Vec<i32>,str>::Err "oom"
 
-fn step_b <(i32,Vec<i32>)*>Result<Vec<i32>,str>> (n, items):
+fn step_b %impure fn i32 impure fn Vec i32 Result Vec i32 str \n\items:
     if:
         le n 0
         then:
@@ -13317,13 +13518,13 @@ fn step_b <(i32,Vec<i32>)*>Result<Vec<i32>,str>> (n, items):
         else:
             step_a n items
 
-fn main <()*>()> ():
-    let items <Vec<i32>> unwrap_ok new<i32>
+fn main %impure fn void unit \void:
+    let items %Vec i32 unwrap_ok new<i32>
     match step_a 2 items:
         Result::Ok out:
             free<i32> out
         Result::Err _err:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13367,38 +13568,38 @@ struct Boxed:
 struct OwnedErr:
     ptr <i32>
 
-fn make_result <(bool)*>Result<Boxed, OwnedErr>> (ok_flag):
+fn make_result %impure fn bool Result Boxed OwnedErr \ok_flag:
     if:
         cond:
             ok_flag
         then:
-            let p <i32> alloc_raw 4
+            let p %i32 alloc_raw 4
             if:
                 cond:
                     eq p 0
                 then:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     ok<Boxed, OwnedErr> Boxed p
         else:
-            let e <i32> alloc_raw 4
+            let e %i32 alloc_raw 4
             if:
                 cond:
                     eq e 0
                 then:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     err<Boxed, OwnedErr> OwnedErr e
 
-fn unwrap_box <(Result<Boxed, OwnedErr>)*>Boxed> (r):
+fn unwrap_box %impure fn Result Boxed OwnedErr Boxed \r:
     match r:
         Result::Ok box:
             box
         Result::Err _e:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-fn main <()*>()> ():
-    let box <Boxed> unwrap_box make_result true;
+fn main %impure fn void unit \void:
+    let box %Boxed unwrap_box make_result true;
     dealloc_raw field::get box "ptr" 4
 "#;
 
@@ -13436,20 +13637,20 @@ fn resource_ir_owner_check_rejects_region_ptr_raw_owner_return() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn alloc_addr <()*>Result<i32, str>> ():
+fn alloc_addr %impure fn void Result i32 str \void:
     match alloc_region_bytes<u8> 8:
         Result::Err _e:
             err<i32, str> "oom"
         Result::Ok region:
-            let node_ptr <MemPtr<u8>> region_ptr &region
+            let node_ptr %MemPtr u8 region_ptr &region
             ok<i32, str> mem_ptr_addr node_ptr
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_addr:
         Result::Ok p:
             dealloc_raw p 8
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = monomorphize_resource_source(source);
@@ -13505,14 +13706,14 @@ fn resource_ir_owner_check_transfers_raw_owner_through_str_from_addr() {
 #import "core/field" as *
 #import "core/result" as *
 
-fn finish_region <(RegionToken<u8>)->str> (region):
-    let base_raw <i32> get region "raw"
+fn finish_region %fn RegionToken u8 str \region:
+    let base_raw %i32 get region "raw"
     string_from_addr_unchecked base_raw
 
-fn string_from_addr_unchecked <(i32)->str> (addr):
-    #intrinsic "str_from_addr_unchecked" <> (addr)
+fn string_from_addr_unchecked %fn i32 str \addr:
+    #intrinsic "str_from_addr_unchecked" addr
 
-fn main <()* >str> ():
+fn main %impure fn void str \void:
     match alloc_region_bytes<u8> 4:
         Result::Ok region:
             finish_region region
@@ -13533,13 +13734,13 @@ fn resource_ir_owner_check_preserves_str_owner_through_str_addr_helper() {
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn main <()* >str> ():
+fn main %impure fn void str \void:
     match concat_result "a" "b":
         Result::Ok s:
-            let _addr <i32> string_addr s
+            let _addr %i32 string_addr s
             s
         Result::Err e:
             e
@@ -13578,16 +13779,16 @@ fn resource_ir_owner_check_rejects_dealloc_through_str_addr_helper_view() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match concat_result "a" "b":
         Result::Ok s:
-            let addr <i32> string_addr s
+            let addr %i32 string_addr s
             dealloc_raw addr len s
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13619,23 +13820,23 @@ fn resource_ir_owner_check_rejects_dealloc_through_result_wrapped_str_addr_view(
 #import "core/math" as *
 #import "core/result" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn string_addr_result <(str)->Result<i32,str>> (s):
-    let addr <i32> string_addr s
+fn string_addr_result %fn str Result i32 str \s:
+    let addr %i32 string_addr s
     Result<i32,str>::Ok addr
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match concat_result "a" "b":
         Result::Ok s:
             match string_addr_result s:
                 Result::Ok addr:
                     dealloc_raw addr len s
                 Result::Err _e:
-                    ()
+                    unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13666,20 +13867,20 @@ fn resource_ir_owner_check_rejects_region_token_forged_from_str_addr_view() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn forge_region_from_str <(str)*>Result<(), str>> (s):
-    let raw <i32> string_addr s
-    let token <RegionToken<u8>> region_new<u8> raw 1
+fn forge_region_from_str %impure fn str Result unit str \s:
+    let raw %i32 string_addr s
+    let token %RegionToken u8 region_new<u8> raw 1
     dealloc_region token
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match forge_region_from_str "abc":
         Result::Ok _:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13714,16 +13915,16 @@ fn resource_ir_owner_check_rejects_region_token_forged_from_fixed_raw() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn forge_fixed_region <()* >Result<(), str>> ():
-    let token <RegionToken<u8>> region_new<u8> 16 1
+fn forge_fixed_region %impure fn void Result unit str \void:
+    let token %RegionToken u8 region_new<u8> 16 1
     dealloc_region token
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match forge_fixed_region:
         Result::Ok _:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13758,16 +13959,16 @@ fn resource_ir_owner_check_rejects_returned_region_token_forged_from_fixed_raw()
 #import "core/math" as *
 #import "core/result" as *
 
-fn forge_fixed_region <()* >RegionToken<u8>> ():
+fn forge_fixed_region %impure fn void RegionToken u8 \void:
     region_new<u8> 16 1
 
-fn main <()*>()> ():
-    let token <RegionToken<u8>> forge_fixed_region
+fn main %impure fn void unit \void:
+    let token %RegionToken u8 forge_fixed_region
     match dealloc_region token:
         Result::Ok _:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13804,20 +14005,20 @@ fn resource_ir_owner_check_accepts_returned_allocated_region_token() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_region <()* >RegionToken<u8>> ():
+fn make_region %impure fn void RegionToken u8 \void:
     match alloc_region<u8> 1:
         Result::Ok token:
             token
         Result::Err _e:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-fn main <()*>()> ():
-    let token <RegionToken<u8>> make_region
+fn main %impure fn void unit \void:
+    let token %RegionToken u8 make_region
     match dealloc_region token:
         Result::Ok _:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -13844,20 +14045,20 @@ fn typecheck_rejects_region_token_struct_constructor_outside_memory_boundary() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn forge_region_from_str <(str)*>Result<(), str>> (s):
-    let raw <i32> string_addr s
-    let token <RegionToken<u8>> RegionToken raw 1
+fn forge_region_from_str %impure fn str Result unit str \s:
+    let raw %i32 string_addr s
+    let token %RegionToken u8 RegionToken raw 1
     dealloc_region token
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match forge_region_from_str "abc":
         Result::Ok _:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     assert_compile_resource_source_reports_code(
@@ -13875,7 +14076,7 @@ fn typecheck_marks_imported_compiler_memory_types_in_type_context() {
 #target std
 #import "core/mem" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -13905,11 +14106,11 @@ pub struct MemPtr:
     raw <i32>
     tag <i32>
 
-fn make <()->MemPtr> ():
+fn make %fn void MemPtr \void:
     MemPtr 1 2
 
-fn main <()->i32> ():
-    let _p <MemPtr> make
+fn main %fn void i32 \void:
+    let _p %MemPtr make
     0
 "#;
 
@@ -13951,7 +14152,7 @@ pub struct RegionToken<.T>:
     raw <i32>
     size <i32>
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -13997,10 +14198,10 @@ fn typecheck_allows_user_struct_named_region_token() {
 struct RegionToken:
     value <i32>
 
-fn make <()->RegionToken> ():
+fn make %fn void RegionToken \void:
     RegionToken 3
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14016,10 +14217,10 @@ fn typecheck_rejects_region_token_field_access_outside_memory_boundary() {
 #import "core/mem" as *
 #import "core/field" as *
 
-fn reveal_ptr <(RegionToken<u8>)->MemPtr<u8>> (token):
+fn reveal_ptr %fn RegionToken u8 MemPtr u8 \token:
     get token "ptr"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14039,10 +14240,10 @@ fn typecheck_allows_region_token_field_access_with_owner_field_boundary() {
 #import "core/mem" as *
 #import "core/field" as field
 
-fn reveal_raw <(RegionToken<u8>)->i32> (token):
+fn reveal_raw %fn RegionToken u8 i32 \token:
     field::get token "raw"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14059,10 +14260,10 @@ fn typecheck_rejects_mem_ptr_field_access_outside_compiler_memory_field_boundary
 #import "core/mem" as *
 #import "core/field" as field
 
-fn reveal_raw <(MemPtr<u8>)->i32> (ptr):
+fn reveal_raw %fn MemPtr u8 i32 \ptr:
     field::get ptr "raw"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14091,10 +14292,10 @@ fn typecheck_rejects_compiler_owned_aggregate_mem_ptr_payload_field_access() {
 struct PtrHolder:
     ptr <MemPtr<u8>>
 
-fn reveal_ptr <(PtrHolder)->MemPtr<u8>> (holder):
+fn reveal_ptr %fn PtrHolder MemPtr u8 \holder:
     field::get holder "ptr"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14122,10 +14323,10 @@ fn typecheck_allows_local_struct_to_take_a_complete_owned_value() {
 struct VecBox:
     items <Vec<i32>>
 
-fn box_vec <(Vec<i32>)->VecBox> (items):
+fn box_vec %fn Vec i32 VecBox \items:
     VecBox items
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14144,10 +14345,10 @@ fn typecheck_allows_owner_backed_constructor_inside_compiler_owned_source() {
 struct VecBox:
     items <Vec<i32>>
 
-fn box_vec <(Vec<i32>)->VecBox> (items):
+fn box_vec %fn Vec i32 VecBox \items:
     VecBox items
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14166,10 +14367,10 @@ fn typecheck_allows_local_generic_struct_to_take_a_complete_owned_value() {
 struct OwnerBox<.T>:
     item <.T>
 
-fn box_vec <(Vec<i32>)->OwnerBox<Vec<i32>>> (items):
+fn box_vec %fn Vec i32 OwnerBox Vec i32 \items:
     OwnerBox<Vec<i32>> items
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14186,10 +14387,10 @@ fn typecheck_rejects_hashmap_owner_storage_reconstruction_outside_boundary() {
 #import "alloc/collections/hashmap" as *
 #import "core/traits/hash" as *
 
-fn rebuild <(HashMapStorage<i32,i32>,DefaultHash32)->HashMap<i32,i32,DefaultHash32>> (storage, hasher):
+fn rebuild %fn HashMapStorage i32 i32 fn DefaultHash32 HashMap i32 i32 DefaultHash32 \storage\hasher:
     HashMap<i32,i32,DefaultHash32> 0 4 0 storage hasher
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14210,10 +14411,10 @@ fn typecheck_rejects_hashmap_owner_storage_field_projection_outside_boundary() {
 #import "core/field" as field
 #import "core/traits/hash" as *
 
-fn steal_storage <(HashMap<i32,i32,DefaultHash32>)->HashMapStorage<i32,i32>> (map):
+fn steal_storage %fn HashMap i32 i32 DefaultHash32 HashMapStorage i32 i32 \map:
     field::get map "storage"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14236,10 +14437,10 @@ fn typecheck_allows_moving_a_complete_owned_field_in_its_defining_file() {
 struct VecBox:
     items <Vec<i32>>
 
-fn steal_items <(VecBox)->Vec<i32>> (box):
+fn steal_items %fn VecBox Vec i32 \box:
     field::get box "items"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14313,7 +14514,7 @@ fn typecheck_allows_owner_backed_aggregate_scalar_metadata_field_projection() {
 fn stack_len_from_ref %fn &Stack i32 i32 \s:
     *field::get_ref s "len"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14331,10 +14532,10 @@ fn typecheck_allows_user_struct_named_region_token_field_access() {
 struct RegionToken:
     value <i32>
 
-fn read_value <(RegionToken)->i32> (token):
-    #intrinsic "get_field" <> (token,"value")
+fn read_value %fn RegionToken i32 \token:
+    #intrinsic "get_field" token "value"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14467,10 +14668,10 @@ fn typecheck_rejects_mem_ptr_struct_constructor_outside_memory_boundary() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn make <()->MemPtr<u8>> ():
+fn make %fn void MemPtr u8 \void:
     MemPtr 0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14492,10 +14693,10 @@ fn typecheck_allows_user_struct_named_mem_ptr() {
 struct MemPtr:
     raw <i32>
 
-fn make <()->MemPtr> ():
+fn make %fn void MemPtr \void:
     MemPtr 3
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14512,11 +14713,11 @@ fn typecheck_rejects_mem_ptr_field_access_outside_memory_boundary() {
 #import "core/mem/internal" as *
 #import "core/field" as *
 
-fn reveal_raw <()->i32> ():
-    let p <MemPtr<u8>> mem_ptr_wrap 16
+fn reveal_raw %fn void i32 \void:
+    let p %MemPtr u8 mem_ptr_wrap 16
     get p "raw"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14538,10 +14739,10 @@ fn typecheck_allows_user_struct_named_mem_ptr_field_access() {
 struct MemPtr:
     raw <i32>
 
-fn read_raw <(MemPtr)->i32> (p):
-    #intrinsic "get_field" <> (p,"raw")
+fn read_raw %fn MemPtr i32 \p:
+    #intrinsic "get_field" p "raw"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -14561,25 +14762,25 @@ fn resource_ir_owner_check_rejects_region_token_forged_from_region_ptr_helper() 
 #import "core/math" as *
 #import "core/result" as *
 
-fn borrowed_region_ptr <(&RegionToken<u8>)->MemPtr<u8>> (token):
+fn borrowed_region_ptr %fn &RegionToken u8 MemPtr u8 \token:
     region_ptr token
 
-fn forge_region_from_region_ptr <(RegionToken<u8>)*>Result<(), str>> (token):
-    let p <MemPtr<u8>> borrowed_region_ptr &token
-    let raw <i32> mem_ptr_addr p
-    let forged <RegionToken<u8>> region_new<u8> raw 1
+fn forge_region_from_region_ptr %impure fn RegionToken u8 Result unit str \token:
+    let p %MemPtr u8 borrowed_region_ptr &token
+    let raw %i32 mem_ptr_addr p
+    let forged %RegionToken u8 region_new<u8> raw 1
     dealloc_region forged
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok token:
             match forge_region_from_region_ptr token:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _e:
-                    ()
+                    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -14619,35 +14820,35 @@ fn resource_ir_owner_check_accepts_region_ptr_through_known_identity_callback() 
 #import "core/math" as *
 #import "core/result" as *
 
-fn id_ptr <(MemPtr<u8>)->MemPtr<u8>> (p):
+fn id_ptr %fn MemPtr u8 MemPtr u8 \p:
     p
 
-fn apply_ptr <(MemPtr<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (p, f):
+fn apply_ptr %fn MemPtr u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \p\f:
     f p
 
-fn borrowed_region_ptr_via_callback <(&RegionToken<u8>)->MemPtr<u8>> (token):
-    let p <MemPtr<u8>> region_ptr token
+fn borrowed_region_ptr_via_callback %fn &RegionToken u8 MemPtr u8 \token:
+    let p %MemPtr u8 region_ptr token
     apply_ptr p @id_ptr
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok token:
-            let p <MemPtr<u8>> borrowed_region_ptr_via_callback &token
-            match store_u8 p 7:
+            let p %MemPtr u8 borrowed_region_ptr_via_callback &token
+            match store p 7:
                 Result::Err _e:
                     match dealloc_region token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
                 Result::Ok _:
                     match dealloc_region token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -14686,35 +14887,35 @@ fn resource_ir_owner_check_preserves_region_ptr_through_callback_parameter() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn id_ptr <(MemPtr<u8>)->MemPtr<u8>> (p):
+fn id_ptr %fn MemPtr u8 MemPtr u8 \p:
     p
 
-fn apply_ptr <(MemPtr<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (p, f):
+fn apply_ptr %fn MemPtr u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \p\f:
     f p
 
-fn borrowed_region_ptr_via_callback_param <(&RegionToken<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (token, f):
-    let p <MemPtr<u8>> region_ptr token
+fn borrowed_region_ptr_via_callback_param %fn &RegionToken u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \token\f:
+    let p %MemPtr u8 region_ptr token
     apply_ptr p f
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok token:
-            let p <MemPtr<u8>> borrowed_region_ptr_via_callback_param &token @id_ptr
-            match store_u8 p 7:
+            let p %MemPtr u8 borrowed_region_ptr_via_callback_param &token @id_ptr
+            match store p 7:
                 Result::Err _e:
                     match dealloc_region token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
                 Result::Ok _:
                     match dealloc_region token:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _drop:
-                            ()
+                            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -14753,32 +14954,32 @@ fn resource_ir_owner_check_rejects_region_token_forged_from_higher_order_region_
 #import "core/math" as *
 #import "core/result" as *
 
-fn id_ptr <(MemPtr<u8>)->MemPtr<u8>> (p):
+fn id_ptr %fn MemPtr u8 MemPtr u8 \p:
     p
 
-fn apply_ptr <(MemPtr<u8>, (MemPtr<u8>)->MemPtr<u8>)->MemPtr<u8>> (p, f):
+fn apply_ptr %fn MemPtr u8 fn fn MemPtr u8 MemPtr u8 MemPtr u8 \p\f:
     f p
 
-fn borrowed_region_ptr_via_callback <(&RegionToken<u8>)->MemPtr<u8>> (token):
-    let p <MemPtr<u8>> region_ptr token
+fn borrowed_region_ptr_via_callback %fn &RegionToken u8 MemPtr u8 \token:
+    let p %MemPtr u8 region_ptr token
     apply_ptr p @id_ptr
 
-fn forge_region_from_callback_ptr <(RegionToken<u8>)*>Result<(), str>> (token):
-    let p <MemPtr<u8>> borrowed_region_ptr_via_callback &token
-    let raw <i32> mem_ptr_addr p
-    let forged <RegionToken<u8>> region_new<u8> raw 1
+fn forge_region_from_callback_ptr %impure fn RegionToken u8 Result unit str \token:
+    let p %MemPtr u8 borrowed_region_ptr_via_callback &token
+    let raw %i32 mem_ptr_addr p
+    let forged %RegionToken u8 region_new<u8> raw 1
     dealloc_region forged
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok token:
             match forge_region_from_callback_ptr token:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _e:
-                    ()
+                    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -14840,25 +15041,25 @@ fn resource_ir_owner_check_rejects_region_token_forged_from_region_ptr_at_ok_pay
 #import "core/math" as *
 #import "core/result" as *
 
-fn forge_region_from_region_ptr_at <(RegionToken<u8>)*>Result<(), str>> (token):
+fn forge_region_from_region_ptr_at %impure fn RegionToken u8 Result unit str \token:
     match region_ptr_at<u8,u8> &token 0:
         Result::Err e:
-            Result<(), str>::Err e
+            Result<unit,str>::Err e
         Result::Ok p:
-            let raw <i32> mem_ptr_addr p
-            let forged <RegionToken<u8>> region_new<u8> raw 1
+            let raw %i32 mem_ptr_addr p
+            let forged %RegionToken u8 region_new<u8> raw 1
             dealloc_region forged
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region<u8> 1:
         Result::Err _e:
-            ()
+            unit
         Result::Ok token:
             match forge_region_from_region_ptr_at token:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _e:
-                    ()
+                    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -14894,7 +15095,7 @@ fn resource_ir_owner_check_accepts_concat_result_output_region_transfer() {
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn main <()* >str> ():
+fn main %impure fn void str \void:
     match concat_result "a" "b":
         Result::Ok s:
             s
@@ -14930,14 +15131,14 @@ fn resource_ir_effect_check_accepts_owned_str_return_identity() {
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn make_text <()* >str> ():
+fn make_text %impure fn void str \void:
     match concat_result "a" "b":
         Result::Ok text:
             text
         Result::Err e:
             e
 
-fn main <()* >i32> ():
+fn main %impure fn void i32 \void:
     len make_text
 "#;
 
@@ -14955,8 +15156,8 @@ fn resource_ir_owner_check_accepts_string_from_mem_unchecked_result_transfer() {
 #import "core/str" as *
 #import "core/result" as *
 
-fn main <()* >str> ():
-    let src <str> "abc"
+fn main %impure fn void str \void:
+    let src %str "abc"
     match string_from_mem_unchecked_result string_data_ptr src len src:
         Result::Ok copied:
             copied
@@ -14994,8 +15195,8 @@ fn resource_ir_owner_check_keeps_source_after_string_from_mem_copy() {
 #import "core/str" as *
 #import "core/result" as *
 
-fn main <()* >i32> ():
-    let src <str> "abc"
+fn main %impure fn void i32 \void:
+    let src %str "abc"
     match string_from_mem_unchecked_result string_data_ptr src len src:
         Result::Ok _copied:
             len src
@@ -15037,13 +15238,13 @@ fn resource_ir_owner_check_rejects_string_from_mem_oversized_region_span() {
 #import "core/mem/raw" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<u8> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let p <MemPtr<u8>> region_ptr &region
-            let copied_len <i32> match string_from_mem_unchecked_result p 100:
+            let p %MemPtr u8 region_ptr &region
+            let copied_len %i32 match string_from_mem_unchecked_result p 100:
                 Result::Ok copied:
                     1
                 Result::Err _e:
@@ -15063,6 +15264,34 @@ fn main <()*>i32> ():
 }
 
 #[test]
+fn resource_ir_owner_check_allows_a_scalar_field_as_both_length_and_fill_value() {
+    let source = r#"
+#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as v
+#import "core/math/i32/arith" as *
+#import "core/result" as *
+
+struct Definition:
+    code %i32
+
+fn apply %impure fn Definition i32 \definition:
+    let n definition.code
+    match v::filled n sub n 1:
+        Result::Err _: 0
+        Result::Ok limits:
+            v::free limits
+            42
+
+fn main %impure fn void i32 \void:
+    apply Definition 2
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("copying an integer field does not create a raw address alias");
+}
+
+#[test]
 fn resource_ir_owner_check_rejects_cstr_bounded_oversized_region_span() {
     let source = r#"
 #entry main
@@ -15078,6 +15307,7 @@ fn main %impure fn void i32 \void:
             0
         Result::Ok region:
             let p %MemPtr u8 region_ptr &region
+            unwrap_ok store p 65
             let status %i32 match cstr_to_str_bounded_result p 100:
                 Result::Ok _s:
                     1
@@ -15092,7 +15322,23 @@ fn main %impure fn void i32 \void:
 
     let exact = source.replace("p 100", "p 1");
     compile_resource_source_with_target(&exact, CompileTarget::Wasm)
-        .expect("a scan within the allocation must be permitted");
+        .expect("the complete input to the bounded scan is initialized");
+
+    let uninitialized = exact.replace("            unwrap_ok store p 65\n", "");
+    assert_ne!(uninitialized, exact);
+    let error = compile_resource_source_with_target(&uninitialized, CompileTarget::Wasm)
+        .expect_err("a bounded scan still requires initialized bytes");
+    let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
+        panic!("expected initialization diagnostics");
+    };
+    let start = uninitialized.find("cstr_to_str_bounded_result").unwrap();
+    assert!(
+        diagnostics.iter().any(|d| d.code.as_str() == "resource.cell.uninit"
+            && d.primary.span.file_id == FileId(0)
+            && d.primary.span.start as usize == start),
+        "{diagnostics:#?}"
+    );
+
     let error = compile_resource_source_with_target(source, CompileTarget::Wasm)
         .expect_err("a changing loop index must not be frozen at its initial value");
     let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
@@ -15111,14 +15357,14 @@ fn main %impure fn void i32 \void:
 
     let tail = source
         .replace("alloc_region<u8> 1", "alloc_region<u8> 4")
-        .replace("p 100", "(mem_ptr_add p 1) 3");
+        .replace("store p 65", "fill p 4 65")
+        .replace("p 100", "mem_ptr_add p 1 3");
     compile_resource_source_with_raw_boundary(&tail, CompileTarget::Wasm)
         .expect("the last three bytes are within the four-byte allocation");
-    let error = compile_resource_source_with_raw_boundary(
-        &tail.replace("p 1) 3", "p 1) 4"),
-        CompileTarget::Wasm,
-    )
-    .expect_err("the offset and length must fit together");
+    let oversized = tail.replace("mem_ptr_add p 1 3", "mem_ptr_add p 1 4");
+    assert_ne!(oversized, tail);
+    let error = compile_resource_source_with_raw_boundary(&oversized, CompileTarget::Wasm)
+        .expect_err("the offset and length must fit together");
     let nepl_core::CoreError::Diagnostics(diagnostics) = error else {
         panic!("expected owner diagnostics");
     };
@@ -15140,8 +15386,8 @@ fn resource_ir_owner_check_accepts_string_from_mem_string_source_span() {
 #import "core/str" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let src <str> "A"
+fn main %impure fn void i32 \void:
+    let src %str "A"
     match string_from_mem_unchecked_result string_data_ptr src 1:
         Result::Ok copied:
             1
@@ -15162,15 +15408,15 @@ fn resource_ir_owner_check_keeps_string_source_after_slice_result_consumer() {
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn consume_slice <(Result<str,str>)->()> (slice):
+fn consume_slice %fn Result str str unit \slice:
     match slice:
         Result::Ok _text:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 
-fn main <()* >i32> ():
-    let s <str> "Aあ💯"
+fn main %impure fn void i32 \void:
+    let s %str "Aあ💯"
     consume_slice str_slice_chars_result s 1 3
     len s
 "#;
@@ -15205,15 +15451,15 @@ fn resource_ir_owner_check_keeps_string_source_after_byte_slice_result_consumer(
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn consume_slice <(Result<str,str>)->()> (slice):
+fn consume_slice %fn Result str str unit \slice:
     match slice:
         Result::Ok _text:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 
-fn main <()* >i32> ():
-    let s <str> "Aあ💯"
+fn main %impure fn void i32 \void:
+    let s %str "Aあ💯"
     consume_slice str_slice_result s 1 4
     len s
 "#;
@@ -15248,15 +15494,15 @@ fn resource_ir_owner_check_keeps_string_source_after_char_index_result_consumer(
 #import "alloc/string" as *
 #import "core/result" as *
 
-fn consume_index <(Result<i32,str>)->()> (index):
+fn consume_index %fn Result i32 str unit \index:
     match index:
         Result::Ok _byte:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 
-fn main <()* >i32> ():
-    let s <str> "Aあ💯"
+fn main %impure fn void i32 \void:
+    let s %str "Aあ💯"
     consume_index str_char_byte_index_result s 1
     len s
 "#;
@@ -15292,8 +15538,8 @@ fn resource_ir_owner_check_forwards_nested_byte_builder_result_owner() {
 #import "core/result" as *
 
 fn release_failed_builder %fn ByteBuilderError Result ByteBuf StdErrorKind \error:
-    let kind byte_builder_error_kind &error
-    byte_builder_error_free error
+    let kind error_kind &error
+    free error
     Result::Err kind
 
 fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
@@ -15301,15 +15547,15 @@ fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
         Result::Err e:
             Result::Err e
         Result::Ok b0:
-            match byte_builder_push_char_utf8 b0 'A':
+            match push b0 %char 'A':
                 Result::Err e:
                     release_failed_builder e
                 Result::Ok b1:
-                    match byte_builder_push_char_utf8 b1 'あ':
+                    match push b1 %char 'あ':
                         Result::Err e:
                             release_failed_builder e
                         Result::Ok b2:
-                            match byte_builder_finish b2:
+                            match finish b2:
                                 Result::Ok bytes:
                                     Result::Ok bytes
                                 Result::Err e:
@@ -15318,9 +15564,9 @@ fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
 fn main %fn void unit \void:
     match make_bytes:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -15354,8 +15600,8 @@ fn resource_ir_effect_check_accepts_byte_builder_finish_owner_return() {
 #import "core/result" as *
 
 fn release_failed_builder %fn ByteBuilderError Result ByteBuf StdErrorKind \error:
-    let kind byte_builder_error_kind &error
-    byte_builder_error_free error
+    let kind error_kind &error
+    free error
     Result::Err kind
 
 fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
@@ -15363,11 +15609,11 @@ fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
         Result::Err e:
             Result::Err e
         Result::Ok b0:
-            match byte_builder_push_u8 b0 65:
+            match push b0 65:
                 Result::Err e:
                     release_failed_builder e
                 Result::Ok b1:
-                    match byte_builder_finish b1:
+                    match finish b1:
                         Result::Ok bytes:
                             Result::Ok bytes
                         Result::Err e:
@@ -15376,9 +15622,9 @@ fn make_bytes %fn void Result ByteBuf StdErrorKind \void:
 fn main %fn void unit \void:
     match make_bytes:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     compile_resource_source_with_target(source, CompileTarget::Wasi)
@@ -15395,11 +15641,11 @@ fn resource_ir_initialized_accepts_byte_builder_finish_empty_result_match() {
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match byte_builder_finish byte_builder_empty:
+    match finish byte_builder_empty:
         Result::Ok _:
             1
         Result::Err e:
-            byte_builder_error_free e
+            free e
             0
 "#;
 
@@ -15443,14 +15689,14 @@ fn resource_ir_effect_check_accepts_vec_owner_result_return_identity() {
 #import "core/result" as *
 #import "std/fs/path/normalize/range_stack" as range_stack
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match v::new<i32>:
         Result::Err _e:
-            ()
+            unit
         Result::Ok stack:
             match range_stack::fs_normalize_range_push stack 0 1:
                 Result::Err _e:
-                    ()
+                    unit
                 Result::Ok next:
                     v::free<i32> next
 "#;
@@ -15489,10 +15735,10 @@ fn resource_ir_owner_check_accepts_vec_free_region_token_cleanup() {
 #import "alloc/collections/vec" as v
 #import "core/result" as *
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match v::new<i32>:
         Result::Err _e:
-            ()
+            unit
         Result::Ok stack:
             v::free<i32> stack
 "#;
@@ -15526,14 +15772,14 @@ fn resource_ir_owner_check_accepts_fs_normalize_range_push_result_owner_cleanup(
 #import "core/result" as *
 #import "std/fs/path/normalize/range_stack" as range_stack
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match v::new<i32>:
         Result::Err _e:
-            ()
+            unit
         Result::Ok stack:
             match range_stack::fs_normalize_range_push stack 0 1:
                 Result::Err _e:
-                    ()
+                    unit
                 Result::Ok next:
                     v::free<i32> next
 "#;
@@ -15572,20 +15818,20 @@ fn resource_ir_owner_check_accepts_fs_normalize_build_ranges_builder_cleanup() {
 #import "std/fs/path/normalize/build" as normalize_build
 #import "std/fs/path/normalize/range_stack" as range_stack
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match v::new<i32>:
         Result::Err _e:
-            ()
+            unit
         Result::Ok stack0:
             match range_stack::fs_normalize_range_push stack0 0 1:
                 Result::Err _e:
-                    ()
+                    unit
                 Result::Ok stack:
                     let result %Result StringBuilder FsError normalize_build::fs_normalize_build_ranges_builder "a" &stack
                     v::free<i32> stack
                     match result:
                         Result::Err _e:
-                            ()
+                            unit
                         Result::Ok sb:
                             string_builder_free sb
 "#;
@@ -15620,10 +15866,10 @@ fn resource_ir_owner_check_accepts_string_builder_free_cleanup() {
 #import "alloc/string/builder" as *
 #import "core/result" as *
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match string_builder_new_result:
         Result::Err _e:
-            ()
+            unit
         Result::Ok sb:
             string_builder_free sb
 "#;
@@ -15657,7 +15903,7 @@ fn resource_ir_effect_check_accepts_string_builder_build_str_return() {
 #import "alloc/string/builder" as *
 #import "core/result" as *
 
-fn main <()* >i32> ():
+fn main %impure fn void i32 \void:
     match string_builder_new_result:
         Result::Err _e:
             0
@@ -15685,12 +15931,12 @@ fn resource_ir_owner_check_accepts_string_builder_build_wrapper_str_observer() {
 #target std
 #import "alloc/string" as *
 
-fn main <()* >i32> ():
-    let mut sb <StringBuilder> string_builder_new;
+fn main %impure fn void i32 \void:
+    let mut sb %StringBuilder string_builder_new;
     set sb sb_append sb "Error: ";
-    set sb sb_append_i32 sb 404;
+    set sb sb_append sb 404;
     set sb sb_append sb " Not Found";
-    let res <str> sb_build sb;
+    let res %str sb_build sb;
     len res
 "#;
 
@@ -15703,8 +15949,10 @@ fn main <()* >i32> ():
         .filter(|diagnostic| {
             let function = owner_diagnostic_function(diagnostic);
             function.starts_with("main__")
-                || function.starts_with("sb_append_i32__")
-                || function.starts_with("sb_append_i32_result__")
+                || function.starts_with("sb_append__")
+                || function.starts_with("sb_append_result__")
+                || function.starts_with("append_or_empty__")
+                || function.starts_with("try_append__")
                 || function.starts_with("sb_build__")
                 || function.starts_with("sb_build_result__")
         })
@@ -15733,11 +15981,11 @@ fn resource_ir_owner_check_byte_builder_free_closes_region_by_token_size() {
 fn main %fn void unit \void:
     match byte_builder_new:
         Result::Ok b0:
-            match byte_builder_push_u8 b0 65:
+            match push b0 65:
                 Result::Ok b1:
-                    byte_builder_free b1
+                    free b1
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
         Result::Err _:
             unit
 "#;
@@ -15755,20 +16003,20 @@ fn resource_ir_owner_check_forwards_byte_builder_owner_through_text_result_mappi
 #import "alloc/io" as *
 #import "core/result" as *
 
-fn byte_builder_text <()*>Result<str,str>> ():
+fn byte_builder_text %impure fn void Result str str \void:
     match byte_builder_new:
         Result::Err _e:
             Result<str,str>::Err "byte builder alloc"
         Result::Ok b0:
-            match byte_builder_push_char_utf8 b0 'A':
+            match push b0 %char 'A':
                 Result::Err _e:
                     Result<str,str>::Err "byte builder push A"
                 Result::Ok b1:
-                    match byte_builder_push_char_utf8 b1 'あ':
+                    match push b1 %char 'あ':
                         Result::Err _e:
                             Result<str,str>::Err "byte builder push hira"
                         Result::Ok b2:
-                            match byte_builder_finish b2:
+                            match finish b2:
                                 Result::Err _e:
                                     Result<str,str>::Err "byte builder finish"
                                 Result::Ok bytes:
@@ -15778,12 +16026,12 @@ fn byte_builder_text <()*>Result<str,str>> ():
                                         Result::Ok text:
                                             Result<str,str>::Ok text
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match byte_builder_text:
         Result::Ok _text:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -15825,13 +16073,13 @@ fn main %fn void unit \void:
             let value %u32 cast 624485
             match leb::append b0 value:
                 Result::Ok b1:
-                    match byte_builder_finish b1:
+                    match finish b1:
                         Result::Ok bytes:
-                            io_bytebuf_free bytes
+                            free bytes
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
         Result::Err _:
             unit
 "#;
@@ -15877,16 +16125,16 @@ fn main %fn void unit \void:
         Result::Err _:
             unit
         Result::Ok b0:
-            match byte_builder_push_str b0 text:
+            match push b0 text:
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                 Result::Ok b1:
                     let _ len text
-                    match byte_builder_finish b1:
+                    match finish b1:
                         Result::Ok bytes:
-                            io_bytebuf_free bytes
+                            free bytes
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -15921,9 +16169,9 @@ fn resource_ir_owner_check_test_report_push_rebuilds_owned_fields() {
 #target std
 #import "std/test" as *
 
-fn main <()* >()> ():
-    let report0 <TestReport> test_report_new "owner-check"
-    let report1 <TestReport> test_report_push report0 assert "ok" true
+fn main %impure fn void unit \void:
+    let report0 %TestReport test_report_new "owner-check"
+    let report1 %TestReport test_report_push report0 assert "ok" true
     let _ report1
     unit
 "#;
@@ -15969,24 +16217,24 @@ fn resource_ir_owner_check_keeps_bytebuf_owner_after_raw_address_view() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn make_nonempty <()* >Result<ByteBuf, StdErrorKind>> ():
+fn make_nonempty %impure fn void Result ByteBuf StdErrorKind \void:
     match alloc_region_bytes<u8> 3:
         Result::Ok region:
-            let out <MemPtr<u8>> region_ptr &region
-            let out_raw <i32> mem_ptr_addr out
-            let data <MemPtr<u8>> string_data_ptr "abc"
-            let data_raw <i32> mem_ptr_addr data
+            let out %MemPtr u8 region_ptr &region
+            let out_raw %i32 mem_ptr_addr out
+            let data %MemPtr u8 string_data_ptr "abc"
+            let data_raw %i32 mem_ptr_addr data
             mem_copy out_raw data_raw 3
             Result<ByteBuf, StdErrorKind>::Ok io_bytebuf_finish_region region 3
         Result::Err _e:
             Result<ByteBuf, StdErrorKind>::Err StdErrorKind::OutOfMemory
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     match make_nonempty:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
         Result::Err _e:
-            ()
+            unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -16063,9 +16311,9 @@ fn resource_ir_owner_check_unwrap_ok_push_transfers_vec_owner() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok push<i32> v0 7
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new<i32>
+    let v1 %Vec i32 unwrap_ok push<i32> v0 7
     free<i32> v1
     0
 "#;
@@ -16098,9 +16346,9 @@ fn resource_ir_initialized_check_vec_push_free_closes_stdlib_lifecycle() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok push<i32> v0 7
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new<i32>
+    let v1 %Vec i32 unwrap_ok push<i32> v0 7
     free<i32> v1
     0
 "#;
@@ -16180,10 +16428,10 @@ fn resource_ir_initialized_check_vec_grow_relocates_stdlib_lifecycle() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok with_capacity<i32> 1
-    let v1 <Vec<i32>> unwrap_ok push<i32> v0 7
-    let v2 <Vec<i32>> unwrap_ok push<i32> v1 9
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok with_capacity<i32> 1
+    let v1 %Vec i32 unwrap_ok push<i32> v0 7
+    let v2 %Vec i32 unwrap_ok push<i32> v1 9
     free<i32> v2
     0
 "#;
@@ -16250,10 +16498,10 @@ fn resource_ir_initialized_check_vec_clear_then_free_closes_stdlib_lifecycle() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok push<i32> v0 7
-    let v2 <Vec<i32>> clear<i32> v1
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new<i32>
+    let v1 %Vec i32 unwrap_ok push<i32> v0 7
+    let v2 %Vec i32 clear<i32> v1
     free<i32> v2
     0
 "#;
@@ -16312,11 +16560,11 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v <Vec<DropPayload>> unwrap_ok with_capacity<DropPayload> 2
+fn main %impure fn void i32 \void:
+    let v %Vec DropPayload unwrap_ok with_capacity<DropPayload> 2
     free<DropPayload> v
     0
 "#;
@@ -16467,12 +16715,12 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new<DropPayload>
+    let v1 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 DropPayload 7
     free<DropPayload> v1
     0
 "#;
@@ -16576,12 +16824,12 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new<DropPayload>
+    let v1 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 DropPayload 7
     free<DropPayload> v1
     0
 "#;
@@ -16627,13 +16875,13 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok with_capacity<DropPayload> 1
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 (DropPayload 9)
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok with_capacity<DropPayload> 1
+    let v1 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 DropPayload 7
+    let v2 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 DropPayload 9
     free<DropPayload> v2
     0
 "#;
@@ -16710,11 +16958,11 @@ fn resource_ir_initialized_check_vec_copy_drop_last_closes_tail_slot() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v0 7
-    let v2 <Vec<i32>> unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v1 9
-    let v3 <Vec<i32>> drop_last<i32> v2
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new<i32>
+    let v1 %Vec i32 unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v0 7
+    let v2 %Vec i32 unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v1 9
+    let v3 %Vec i32 drop_last<i32> v2
     free<i32> v3
     0
 "#;
@@ -16901,8 +17149,8 @@ fn recover_drop_pop %impure fn Vec DropPayload impure fn Option DropPayload i32 
 
 fn main %impure fn void i32 \void:
     let v0 %Vec DropPayload unwrap_ok new
-    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
-    let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 9)
+    let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
+    let v2 %Vec DropPayload unwrap_ok push v1 DropPayload 9
     let popped %VecPop DropPayload pop v2
     with_item popped @recover_drop_pop
 "#;
@@ -17013,14 +17261,14 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 7)
-    let v2 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 (DropPayload 9)
-    let v3 <Vec<DropPayload>> drop_last<DropPayload> v2
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new<DropPayload>
+    let v1 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 DropPayload 7
+    let v2 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v1 DropPayload 9
+    let v3 %Vec DropPayload drop_last<DropPayload> v2
     free<DropPayload> v3
     0
 "#;
@@ -17104,9 +17352,9 @@ fn resource_ir_initialized_check_vec_copy_replace_emits_replace_lifecycle() {
 #import "alloc/collections/vec" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let v0 <Vec<i32>> unwrap_ok new<i32>
-    let v1 <Vec<i32>> unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v0 7
+fn main %impure fn void i32 \void:
+    let v0 %Vec i32 unwrap_ok new<i32>
+    let v1 %Vec i32 unwrap_ok<Vec<i32>, VecPushError<i32>> push<i32> v0 7
     replace<i32> &v1 0 9
     free<i32> v1
     0
@@ -17192,8 +17440,8 @@ impl Drop for DropPayload:
 
 fn main %impure fn void i32 \void:
     let v0 %Vec DropPayload unwrap_ok new
-    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
-    let v2 %Vec DropPayload unwrap_ok replace v1 0 (DropPayload 9)
+    let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
+    let v2 %Vec DropPayload unwrap_ok replace v1 0 DropPayload 9
     free v2
     0
 "#;
@@ -17293,8 +17541,8 @@ fn recover_failed_replace %impure fn Vec DropPayload impure fn DropPayload i32 \
 
 fn main %impure fn void i32 \void:
     let v0 %Vec DropPayload unwrap_ok new
-    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
-    match replace v1 4 (DropPayload 9):
+    let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
+    match replace v1 4 DropPayload 9:
         Result::Ok v2:
             free v2
             1
@@ -17362,19 +17610,19 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn local_realloc_region_or_keep <.T> <(RegionToken<.T>,i32)->Result<RegionToken<.T>, RegionReallocError<.T>>> (region, new_cap):
-    let elem_size <i32> size_of<.T>
-    let new_bytes <i32> mul new_cap elem_size
+fn local_realloc_region_or_keep <.T> %fn RegionToken .T fn i32 Result RegionToken .T RegionReallocError .T \region\new_cap:
+    let elem_size %i32 size_of<.T>
+    let new_bytes %i32 mul new_cap elem_size
     match realloc_region_bytes_keep<.T> region new_bytes:
         Result::Ok grown_region:
             Result::Ok<RegionToken<.T>, RegionReallocError<.T>> grown_region
         Result::Err e:
             Result::Err<RegionToken<.T>, RegionReallocError<.T>> e
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<DropPayload> 1:
         Result::Ok region:
             match local_realloc_region_or_keep<DropPayload> region 2:
@@ -17385,7 +17633,7 @@ fn main <()*>i32> ():
                         Result::Err _:
                             1
                 Result::Err e:
-                    let old <RegionToken<DropPayload>> region_realloc_error_region<DropPayload> e
+                    let old %RegionToken DropPayload region_realloc_error_region<DropPayload> e
                     match dealloc_region<DropPayload> old:
                         Result::Ok _:
                             0
@@ -17474,27 +17722,27 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn store_one <.T> <(&RegionToken<.T>,.T)->()> (storage, item):
-    let data <MemPtr<.T>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
+fn store_one <.T> %fn &RegionToken .T fn .T unit \storage\item:
+    let data %MemPtr .T region_ptr storage
+    let raw %i32 mem_ptr_addr data
     store<.T> raw item
-    #intrinsic "collection_slot_initialize_empty" <.T> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <.T> storage 0
 
-fn cleanup_one <.T: Drop> <(&RegionToken<.T>)*>()> (storage):
-    let data <MemPtr<.T>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    let loaded <.T> load<.T> raw
+fn cleanup_one <.T: Drop> %impure fn &RegionToken .T unit \storage:
+    let data %MemPtr .T region_ptr storage
+    let raw %i32 mem_ptr_addr data
+    let loaded %.T load<.T> raw
     Drop::drop &loaded
-    #intrinsic "collection_slot_drop_traversal" <.T> (storage, 1)
+    #intrinsic "collection_slot_drop_traversal" <.T> storage 1
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<DropPayload> 1:
         Result::Ok region:
             store_one<DropPayload> &region DropPayload 7
-            let new_size <i32> mul 2 size_of<DropPayload>
+            let new_size %i32 mul 2 size_of<DropPayload>
             match realloc_region_bytes_keep<DropPayload> region new_size:
                 Result::Ok grown:
                     cleanup_one<DropPayload> &grown
@@ -17504,7 +17752,7 @@ fn main <()*>i32> ():
                         Result::Err _:
                             1
                 Result::Err e:
-                    let old <RegionToken<DropPayload>> region_realloc_error_region<DropPayload> e
+                    let old %RegionToken DropPayload region_realloc_error_region<DropPayload> e
                     cleanup_one<DropPayload> &old
                     match dealloc_region<DropPayload> old:
                         Result::Ok _:
@@ -17581,12 +17829,12 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok with_capacity<DropPayload> 2
-    let v1 <Vec<DropPayload>> clear<DropPayload> v0
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok with_capacity<DropPayload> 2
+    let v1 %Vec DropPayload clear<DropPayload> v0
     free<DropPayload> v1
     0
 "#;
@@ -17744,15 +17992,15 @@ fn resource_ir_owner_check_reports_leaked_conditional_owner_return() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn maybe_alloc <(bool)->i32> (flag):
+fn maybe_alloc %fn bool i32 \flag:
     if flag:
         alloc_raw 4
     else:
         0
 
-fn main <()->()> ():
-    let _p <i32> maybe_alloc true
-    ()
+fn main %fn void unit \void:
+    let _p %i32 maybe_alloc true
+    unit
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -17878,21 +18126,21 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn store_payload <(i32,DropPayload)->()> (ptr, payload):
+fn store_payload %fn i32 fn DropPayload unit \ptr\payload:
     store<DropPayload> ptr payload
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match alloc_region<DropPayload> 1:
         Result::Err _e:
             0
         Result::Ok region:
-            let ptr <MemPtr<DropPayload>> region_ptr &region
-            let raw <i32> mem_ptr_addr ptr
-            store_payload raw (DropPayload 7)
-            let mut loaded <DropPayload> load<DropPayload> raw
+            let ptr %MemPtr DropPayload region_ptr &region
+            let raw %i32 mem_ptr_addr ptr
+            store_payload raw DropPayload 7
+            let mut loaded %DropPayload load<DropPayload> raw
             set loaded DropPayload 0
             match dealloc_region region:
                 Result::Err _drop:
@@ -17937,46 +18185,46 @@ fn resource_ir_owner_check_returns_aggregate_with_raw_cell_owner_stored_through_
 struct HeaderBox:
     hdr <i32>
 
-fn make_box <()*>HeaderBox> ():
-    let hdr <i32> alloc_raw 16
+fn make_box %impure fn void HeaderBox \void:
+    let hdr %i32 alloc_raw 16
     if:
         cond:
             eq hdr 0
         then:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else:
-            let entries <i32> alloc_raw 8
+            let entries %i32 alloc_raw 8
             if:
                 cond:
                     eq entries 0
                 then:
                     dealloc_raw hdr 16
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     store_i32 add hdr 8 entries
                     HeaderBox hdr
 
-fn replace_entries <(HeaderBox)*>HeaderBox> (box):
-    let hdr <i32> field::get box "hdr"
-    let old_entries <i32> load_i32 add hdr 8
-    let new_entries <i32> alloc_raw 8
+fn replace_entries %impure fn HeaderBox HeaderBox \box:
+    let hdr %i32 field::get box "hdr"
+    let old_entries %i32 load_i32 add hdr 8
+    let new_entries %i32 alloc_raw 8
     if:
         cond:
             eq new_entries 0
         then:
             dealloc_raw old_entries 8
             dealloc_raw hdr 16
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else:
             dealloc_raw old_entries 8
             store_i32 add hdr 8 new_entries
             box
 
-fn main <()*>()> ():
-    let box0 <HeaderBox> make_box
-    let box1 <HeaderBox> replace_entries box0
-    let hdr <i32> field::get box1 "hdr"
-    let entries <i32> load_i32 add hdr 8
+fn main %impure fn void unit \void:
+    let box0 %HeaderBox make_box
+    let box1 %HeaderBox replace_entries box0
+    let hdr %i32 field::get box1 "hdr"
+    let entries %i32 load_i32 add hdr 8
     dealloc_raw entries 8
     dealloc_raw hdr 16
 "#;
@@ -18018,36 +18266,36 @@ fn resource_ir_owner_check_keeps_raw_address_load_as_nonowning_view() {
 struct HeaderBox:
     hdr <i32>
 
-fn make_box <()*>HeaderBox> ():
-    let hdr <i32> alloc_raw 16
+fn make_box %impure fn void HeaderBox \void:
+    let hdr %i32 alloc_raw 16
     if:
         cond:
             eq hdr 0
         then:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else:
-            let entries <i32> alloc_raw 8
+            let entries %i32 alloc_raw 8
             if:
                 cond:
                     eq entries 0
                 then:
                     dealloc_raw hdr 16
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     store_i32 add hdr 8 entries
                     HeaderBox hdr
 
-fn touch_entries <()*>HeaderBox> ():
-    let ready <HeaderBox> make_box
-    let hdr <i32> field::get ready "hdr"
-    let entries <i32> load_i32 add hdr 8
+fn touch_entries %impure fn void HeaderBox \void:
+    let ready %HeaderBox make_box
+    let hdr %i32 field::get ready "hdr"
+    let entries %i32 load_i32 add hdr 8
     store_i32 entries 123
     ready
 
-fn main <()*>()> ():
-    let box1 <HeaderBox> touch_entries
-    let hdr <i32> field::get box1 "hdr"
-    let entries <i32> load_i32 add hdr 8
+fn main %impure fn void unit \void:
+    let box1 %HeaderBox touch_entries
+    let hdr %i32 field::get box1 "hdr"
+    let entries %i32 load_i32 add hdr 8
     dealloc_raw entries 8
     dealloc_raw hdr 16
 "#;
@@ -18094,44 +18342,44 @@ fn resource_ir_owner_check_keeps_aggregate_raw_cell_root_through_loop_address_vi
 struct HeaderBox:
     hdr <i32>
 
-fn make_box <()*>HeaderBox> ():
-    let hdr <i32> alloc_raw 16
+fn make_box %impure fn void HeaderBox \void:
+    let hdr %i32 alloc_raw 16
     if:
         cond:
             eq hdr 0
         then:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else:
-            let entries <i32> alloc_raw 8
+            let entries %i32 alloc_raw 8
             if:
                 cond:
                     eq entries 0
                 then:
                     dealloc_raw hdr 16
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     store_i32 add hdr 8 entries
                     HeaderBox hdr
 
-fn slot_ptr <(i32)->i32> (entries):
+fn slot_ptr %fn i32 i32 \entries:
     add entries 0
 
-fn touch_entries_loop <()*>HeaderBox> ():
-    let ready <HeaderBox> make_box
-    let hdr <i32> field::get ready "hdr"
-    let entries <i32> load_i32 add hdr 8
-    let mut placed <bool> false
+fn touch_entries_loop %impure fn void HeaderBox \void:
+    let ready %HeaderBox make_box
+    let hdr %i32 field::get ready "hdr"
+    let entries %i32 load_i32 add hdr 8
+    let mut placed %bool false
     while not placed:
         do:
-            let slot <i32> slot_ptr entries
+            let slot %i32 slot_ptr entries
             store_i32 slot 123
             set placed true
     ready
 
-fn main <()*>()> ():
-    let box1 <HeaderBox> touch_entries_loop
-    let hdr <i32> field::get box1 "hdr"
-    let entries <i32> load_i32 add hdr 8
+fn main %impure fn void unit \void:
+    let box1 %HeaderBox touch_entries_loop
+    let hdr %i32 field::get box1 "hdr"
+    let entries %i32 load_i32 add hdr 8
     dealloc_raw entries 8
     dealloc_raw hdr 16
 "#;
@@ -18174,41 +18422,41 @@ fn resource_ir_owner_check_moves_aliased_raw_cell_owner_into_enum_payload() {
 struct HeaderBox:
     hdr <i32>
 
-fn make_box <()*>HeaderBox> ():
-    let hdr <i32> alloc_raw 16
+fn make_box %impure fn void HeaderBox \void:
+    let hdr %i32 alloc_raw 16
     if:
         cond:
             eq hdr 0
         then:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else:
-            let entries <i32> alloc_raw 8
+            let entries %i32 alloc_raw 8
             if:
                 cond:
                     eq entries 0
                 then:
                     dealloc_raw hdr 16
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 else:
                     store_i32 add hdr 8 entries
                     HeaderBox hdr
 
-fn wrap_box <()*>Result<HeaderBox, i32>> ():
-    let ready <HeaderBox> make_box
-    let hdr <i32> field::get ready "hdr"
-    let entries <i32> load_i32 add hdr 8
+fn wrap_box %impure fn void Result HeaderBox i32 \void:
+    let ready %HeaderBox make_box
+    let hdr %i32 field::get ready "hdr"
+    let entries %i32 load_i32 add hdr 8
     store_i32 entries 7
     Result::Ok ready
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match wrap_box:
         Result::Ok box1:
-            let hdr <i32> field::get box1 "hdr"
-            let entries <i32> load_i32 add hdr 8
+            let hdr %i32 field::get box1 "hdr"
+            let entries %i32 load_i32 add hdr 8
             dealloc_raw entries 8
             dealloc_raw hdr 16
         Result::Err _code:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -18249,15 +18497,15 @@ struct Pair:
     left <i32>
     right <i32>
 
-fn consume_left_return_right <(Pair)*>i32> (pair):
+fn consume_left_return_right %impure fn Pair i32 \pair:
     dealloc_raw field::get pair "left" 4
     field::get pair "right"
 
-fn main <()*>()> ():
-    let left <i32> alloc_raw 4
-    let right <i32> alloc_raw 4
-    let pair <Pair> Pair left right
-    let retained <i32> consume_left_return_right pair
+fn main %impure fn void unit \void:
+    let left %i32 alloc_raw 4
+    let right %i32 alloc_raw 4
+    let pair %Pair Pair left right
+    let retained %i32 consume_left_return_right pair
     dealloc_raw retained 4
 "#;
 
@@ -18326,54 +18574,54 @@ enum StepError:
     Retained <RetainedError>
     SourceOnly <SourceOnlyError>
 
-fn step_budget <(WritingOwner,i32)*>Result<Step,StepError>> (owner, remaining):
+fn step_budget %impure fn WritingOwner impure fn i32 Result Step StepError \owner\remaining:
     Result<Step,StepError>::Ok Step owner true
 
-fn free_source <(SourceOwner)*>()> (owner):
+fn free_source %impure fn SourceOwner unit \owner:
     match field::get owner "state":
         SourceState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         SourceState::Closed:
-            ()
+            unit
 
-fn free_writer <(WriterOwner)*>()> (owner):
+fn free_writer %impure fn WriterOwner unit \owner:
     match field::get owner "state":
         WriterState::Ready region:
             match dealloc_region<i32> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         WriterState::Closed:
-            ()
+            unit
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region_bytes<u8> 1:
         Result::Err _:
-            ()
+            unit
         Result::Ok source_region:
             match alloc_region_bytes<i32> 4:
                 Result::Err _:
                     match dealloc_region<u8> source_region:
                         Result::Ok _:
-                            ()
+                            unit
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                 Result::Ok writer_region:
-                    let owner <WritingOwner> WritingOwner (SourceOwner SourceState::Ready source_region) (WriterOwner WriterState::Ready writer_region) 0
+                    let owner %WritingOwner WritingOwner SourceOwner SourceState::Ready source_region WriterOwner WriterState::Ready writer_region 0
                     match step_budget owner 0:
                         Result::Ok step:
-                            let returned <WritingOwner> field::get step "owner"
-                            let returned_source <SourceOwner> field::get returned "source"
-                            let returned_writer <WriterOwner> field::get returned "writer"
+                            let returned %WritingOwner field::get step "owner"
+                            let returned_source %SourceOwner field::get returned "source"
+                            let returned_writer %WriterOwner field::get returned "writer"
                             free_source returned_source
                             free_writer returned_writer
                         Result::Err _:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
 "#;
 
     let (module, types) = typecheck_resource_stdlib_source(
@@ -18438,20 +18686,20 @@ enum StepError:
     Nested <NestedError>
     SourceOnly <OuterOwner>
 
-fn free_outer <(OuterOwner)*>()> (owner):
-    let inner <InnerOwner> field::get owner "inner"
-    let leaf <LeafOwner> field::get inner "leaf"
+fn free_outer %impure fn OuterOwner unit \owner:
+    let inner %InnerOwner field::get owner "inner"
+    let leaf %LeafOwner field::get inner "leaf"
     match field::get leaf "state":
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         LeafState::Empty:
-            ()
+            unit
 
-fn route <(OwnerPair,bool,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_error, source_only):
+fn route %impure fn OwnerPair impure fn bool impure fn bool impure fn bool Result Step StepError \owner\ok_path\direct_error\source_only:
     if:
         ok_path
         then:
@@ -18463,14 +18711,14 @@ fn route <(OwnerPair,bool,bool,bool)*>Result<Step,StepError>> (owner, ok_path, d
             else if:
                 source_only
                 then:
-                    let source <OuterOwner> field::get owner "source"
-                    let writer <OuterOwner> field::get owner "writer"
+                    let source %OuterOwner field::get owner "source"
+                    let writer %OuterOwner field::get owner "writer"
                     free_outer writer
                     Result<Step,StepError>::Err StepError::SourceOnly source
                 else:
                     Result<Step,StepError>::Err StepError::Nested NestedError owner
 
-fn budget <(OwnerPair,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, completed, exhausted, lower_ok, direct_error, source_only):
+fn budget %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\completed\exhausted\lower_ok\direct_error\source_only:
     if:
         completed
         then:
@@ -18482,7 +18730,7 @@ fn budget <(OwnerPair,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner,
             else:
                 route owner lower_ok direct_error source_only
 
-fn probe <(OwnerPair,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, completed, exhausted, lower_ok, direct_error, source_only):
+fn probe %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\completed\exhausted\lower_ok\direct_error\source_only:
     budget owner completed exhausted lower_ok direct_error source_only
 "#;
 
@@ -18542,7 +18790,7 @@ enum CursorTerminal:
     LineSegment <SegmentStep>
     QuadraticSegment <SegmentStep>
 
-fn route_terminal <(CursorOwner,i32)*>Result<CursorTerminal,i32>> (cursor, tag):
+fn route_terminal %impure fn CursorOwner impure fn i32 Result CursorTerminal i32 \cursor\tag:
     if:
         eq tag 0
         then:
@@ -18558,29 +18806,29 @@ fn route_terminal <(CursorOwner,i32)*>Result<CursorTerminal,i32>> (cursor, tag):
                 else:
                     Result<CursorTerminal,i32>::Ok CursorTerminal::QuadraticSegment SegmentStep cursor
 
-fn free_leaf <(LeafOwner)*>()> (leaf):
+fn free_leaf %impure fn LeafOwner unit \leaf:
     match field::get leaf "state":
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         LeafState::Empty:
-            ()
+            unit
 
-fn free_cursor <(CursorOwner)*>()> (cursor):
+fn free_cursor %impure fn CursorOwner unit \cursor:
     free_leaf field::get cursor "first"
     free_leaf field::get cursor "second"
 
-fn cursor_step <(CursorOwner,i32,bool)*>Result<CursorTerminal,i32>> (cursor, tag, keep_owner):
+fn cursor_step %impure fn CursorOwner impure fn i32 impure fn bool Result CursorTerminal i32 \cursor\tag\keep_owner:
     if:
         keep_owner
         then:
             route_terminal cursor tag
         else:
             free_cursor cursor
-            let empty <CursorOwner> CursorOwner (LeafOwner LeafState::Empty) (LeafOwner LeafState::Empty)
+            let empty %CursorOwner CursorOwner LeafOwner LeafState::Empty LeafOwner LeafState::Empty
             route_terminal empty tag
 
 enum DrainTerminal:
@@ -18588,7 +18836,7 @@ enum DrainTerminal:
     MetricPushed <CursorOwner>
     Completed <CursorOwner>
 
-fn drain_step <(CursorOwner,i32)*>Result<DrainTerminal,CursorOwner>> (cursor, tag):
+fn drain_step %impure fn CursorOwner impure fn i32 Result DrainTerminal CursorOwner \cursor\tag:
     if:
         eq tag 0
         then:
@@ -18604,7 +18852,7 @@ fn drain_step <(CursorOwner,i32)*>Result<DrainTerminal,CursorOwner>> (cursor, ta
                 else:
                     Result<DrainTerminal,CursorOwner>::Err cursor
 
-fn drain_to_complete <(CursorOwner,i32,i32)*>Result<CursorOwner,CursorOwner>> (cursor, tag, remaining):
+fn drain_to_complete %impure fn CursorOwner impure fn i32 impure fn i32 Result CursorOwner CursorOwner \cursor\tag\remaining:
     if:
         le remaining 0
         then:
@@ -18622,10 +18870,10 @@ fn drain_to_complete <(CursorOwner,i32,i32)*>Result<CursorOwner,CursorOwner>> (c
                         DrainTerminal::Completed completed:
                             Result<CursorOwner,CursorOwner>::Ok completed
 
-fn consume_step <(CursorOwner,i32)*>()> (cursor, tag):
+fn consume_step %impure fn CursorOwner impure fn i32 unit \cursor\tag:
     match cursor_step cursor tag true:
         Result::Err _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         Result::Ok terminal:
             match terminal:
                 CursorTerminal::Completed completed:
@@ -18637,16 +18885,16 @@ fn consume_step <(CursorOwner,i32)*>()> (cursor, tag):
                 CursorTerminal::QuadraticSegment step:
                     free_cursor field::get step "cursor"
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match alloc_region_bytes<u8> 1:
         Result::Err _:
-            ()
+            unit
         Result::Ok first_region:
             match alloc_region_bytes<u8> 1:
                 Result::Err _:
                     free_leaf LeafOwner LeafState::Ready first_region
                 Result::Ok second_region:
-                    let cursor <CursorOwner> CursorOwner (LeafOwner LeafState::Ready first_region) (LeafOwner LeafState::Ready second_region)
+                    let cursor %CursorOwner CursorOwner LeafOwner LeafState::Ready first_region LeafOwner LeafState::Ready second_region
                     match drain_to_complete cursor 1 2:
                         Result::Err error_owner:
                             free_cursor error_owner
@@ -18766,69 +19014,69 @@ struct BuildError:
 struct Checkpoint:
     completed <CompletedOwner>
 
-fn sink_owner <(VecOwner,VecOwner)->SinkOwner> (path_sink_scalars, raster_mask_scalars):
+fn sink_owner %fn VecOwner fn VecOwner SinkOwner \path_sink_scalars\raster_mask_scalars:
     SinkOwner 0 0 path_sink_scalars raster_mask_scalars
 
-fn writer_owner <(SinkOwner)->WriterOwner> (owner):
+fn writer_owner %fn SinkOwner WriterOwner \owner:
     WriterOwner owner
 
-fn request_owner <(WriterOwner)->RequestOwner> (writer):
+fn request_owner %fn WriterOwner RequestOwner \writer:
     RequestOwner writer
 
-fn plan_owner <(RequestOwner)->PlanOwner> (request):
+fn plan_owner %fn RequestOwner PlanOwner \request:
     PlanOwner request
 
-fn cursor_owner <(PlanOwner,i32)->CursorOwner> (plan, scalar_index):
+fn cursor_owner %fn PlanOwner fn i32 CursorOwner \plan\scalar_index:
     CursorOwner plan scalar_index
 
-fn drain_owner <(CursorOwner,VecOwner,i32)->DrainOwner> (cursor, metrics, progress):
+fn drain_owner %fn CursorOwner fn VecOwner fn i32 DrainOwner \cursor\metrics\progress:
     DrainOwner cursor metrics progress
 
-fn drain_error_from_cursor <(CursorOwner,VecOwner,i32)->DrainError> (cursor, metrics, progress):
+fn drain_error_from_cursor %fn CursorOwner fn VecOwner fn i32 DrainError \cursor\metrics\progress:
     DrainError DrainRecoveryOwner::Cursor cursor metrics progress
 
-fn drain_error_from_completed <(CompletedOwner)->DrainError> (completed):
-    let plan <PlanOwner> field::get completed "plan"
-    let metrics <VecOwner> field::get completed "metrics"
-    let progress <i32> field::get completed "progress"
+fn drain_error_from_completed %fn CompletedOwner DrainError \completed:
+    let plan %PlanOwner field::get completed "plan"
+    let metrics %VecOwner field::get completed "metrics"
+    let progress %i32 field::get completed "progress"
     DrainError DrainRecoveryOwner::Completed plan metrics progress
 
-fn build_error <(BuildErrorPayload)->BuildError> (payload):
+fn build_error %fn BuildErrorPayload BuildError \payload:
     BuildError payload
 
-fn checkpoint_owner <(CompletedOwner)->Checkpoint> (completed):
+fn checkpoint_owner %fn CompletedOwner Checkpoint \completed:
     Checkpoint completed
 
-fn cursor_invariants <(&CursorOwner)->Result<(),i32>> (cursor):
+fn cursor_invariants %fn &CursorOwner Result unit i32 \cursor:
     if:
         ge *field::get_ref cursor "scalar_index" 0
         then:
-            Result<(),i32>::Ok ()
+            Result<unit,i32>::Ok unit
         else:
-            Result<(),i32>::Err 1
+            Result<unit,i32>::Err 1
 
-fn cursor_state_step <(CursorOwner)*>Result<CursorTerminal,CursorError>> (cursor):
+fn cursor_state_step %impure fn CursorOwner Result CursorTerminal CursorError \cursor:
     match cursor_invariants &cursor:
         Result::Err _:
             Result<CursorTerminal,CursorError>::Err CursorError cursor
         Result::Ok _:
             Result<CursorTerminal,CursorError>::Ok CursorTerminal::StateUpdated cursor
 
-fn cursor_line_step <(CursorOwner)*>Result<CursorTerminal,CursorError>> (cursor):
+fn cursor_line_step %impure fn CursorOwner Result CursorTerminal CursorError \cursor:
     match cursor_invariants &cursor:
         Result::Err _:
             Result<CursorTerminal,CursorError>::Err CursorError cursor
         Result::Ok _:
             Result<CursorTerminal,CursorError>::Ok CursorTerminal::Line CursorStep cursor
 
-fn cursor_quadratic_step <(CursorOwner)*>Result<CursorTerminal,CursorError>> (cursor):
+fn cursor_quadratic_step %impure fn CursorOwner Result CursorTerminal CursorError \cursor:
     match cursor_invariants &cursor:
         Result::Err _:
             Result<CursorTerminal,CursorError>::Err CursorError cursor
         Result::Ok _:
             Result<CursorTerminal,CursorError>::Ok CursorTerminal::Quadratic CursorStep cursor
 
-fn cursor_step <(CursorOwner,i32)*>Result<CursorTerminal,CursorError>> (cursor, tag):
+fn cursor_step %impure fn CursorOwner impure fn i32 Result CursorTerminal CursorError \cursor\tag:
     match cursor_invariants &cursor:
         Result::Err _:
             Result<CursorTerminal,CursorError>::Err CursorError cursor
@@ -18836,7 +19084,7 @@ fn cursor_step <(CursorOwner,i32)*>Result<CursorTerminal,CursorError>> (cursor, 
             if:
                 eq tag 0
                 then:
-                    let plan <PlanOwner> field::get cursor "plan"
+                    let plan %PlanOwner field::get cursor "plan"
                     Result<CursorTerminal,CursorError>::Ok CursorTerminal::Completed plan
                 else if:
                     eq tag 1
@@ -18853,16 +19101,16 @@ fn cursor_step <(CursorOwner,i32)*>Result<CursorTerminal,CursorError>> (cursor, 
                             else:
                                 Result<CursorTerminal,CursorError>::Err CursorError cursor
 
-fn drain_step <(DrainOwner,i32)*>Result<DrainTerminal,DrainError>> (owner, tag):
-    let cursor <CursorOwner> field::get owner "cursor"
-    let metrics <VecOwner> field::get owner "metrics"
-    let progress <i32> field::get owner "progress"
+fn drain_step %impure fn DrainOwner impure fn i32 Result DrainTerminal DrainError \owner\tag:
+    let cursor %CursorOwner field::get owner "cursor"
+    let metrics %VecOwner field::get owner "metrics"
+    let progress %i32 field::get owner "progress"
     if:
         eq tag 0
         then:
             match cursor_step cursor tag:
                 Result::Err lower:
-                    let returned_cursor <CursorOwner> field::get lower "cursor"
+                    let returned_cursor %CursorOwner field::get lower "cursor"
                     Result<DrainTerminal,DrainError>::Err drain_error_from_cursor returned_cursor metrics progress
                 Result::Ok terminal:
                     match terminal:
@@ -18871,15 +19119,15 @@ fn drain_step <(DrainOwner,i32)*>Result<DrainTerminal,DrainError>> (owner, tag):
                         CursorTerminal::StateUpdated next:
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::StateUpdated DrainOwner next metrics progress
                         CursorTerminal::Line step:
-                            let next <CursorOwner> field::get step "cursor"
+                            let next %CursorOwner field::get step "cursor"
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::MetricPushed DrainOwner next metrics progress
                         CursorTerminal::Quadratic step:
-                            let next <CursorOwner> field::get step "cursor"
+                            let next %CursorOwner field::get step "cursor"
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::MetricPushed DrainOwner next metrics progress
         else:
             match cursor_step cursor tag:
                 Result::Err lower:
-                    let returned_cursor <CursorOwner> field::get lower "cursor"
+                    let returned_cursor %CursorOwner field::get lower "cursor"
                     Result<DrainTerminal,DrainError>::Err drain_error_from_cursor returned_cursor metrics progress
                 Result::Ok terminal:
                     match terminal:
@@ -18888,21 +19136,21 @@ fn drain_step <(DrainOwner,i32)*>Result<DrainTerminal,DrainError>> (owner, tag):
                         CursorTerminal::StateUpdated next:
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::StateUpdated DrainOwner next metrics progress
                         CursorTerminal::Line step:
-                            let next <CursorOwner> field::get step "cursor"
+                            let next %CursorOwner field::get step "cursor"
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::MetricPushed DrainOwner next metrics progress
                         CursorTerminal::Quadratic step:
-                            let next <CursorOwner> field::get step "cursor"
+                            let next %CursorOwner field::get step "cursor"
                             Result<DrainTerminal,DrainError>::Ok DrainTerminal::MetricPushed DrainOwner next metrics progress
 
-fn completed_invariants <(&CompletedOwner)->Result<(),i32>> (owner):
+fn completed_invariants %fn &CompletedOwner Result unit i32 \owner:
     if:
         ge *field::get_ref owner "progress" 0
         then:
-            Result<(),i32>::Ok ()
+            Result<unit,i32>::Ok unit
         else:
-            Result<(),i32>::Err 1
+            Result<unit,i32>::Err 1
 
-fn drain_to_checkpoint <(DrainOwner,i32,i32,bool)*>Result<Checkpoint,BuildError>> (owner, remaining, tag, completed_valid):
+fn drain_to_checkpoint %impure fn DrainOwner impure fn i32 impure fn i32 impure fn bool Result Checkpoint BuildError \owner\remaining\tag\completed_valid:
     if:
         le remaining 0
         then:
@@ -18929,13 +19177,13 @@ fn drain_to_checkpoint <(DrainOwner,i32,i32,bool)*>Result<Checkpoint,BuildError>
                                         else:
                                             Result<Checkpoint,BuildError>::Err build_error BuildErrorPayload::Step drain_error_from_completed completed
 
-fn probe <(VecOwner,VecOwner,VecOwner,i32,i32,bool)*>Result<Checkpoint,BuildError>> (path_sink_scalars, raster_mask_scalars, metrics, remaining, tag, completed_valid):
-    let sink <SinkOwner> sink_owner path_sink_scalars raster_mask_scalars
-    let writer <WriterOwner> writer_owner sink
-    let request <RequestOwner> request_owner writer
-    let plan <PlanOwner> plan_owner request
-    let cursor <CursorOwner> cursor_owner plan 0
-    let owner <DrainOwner> drain_owner cursor metrics 0
+fn probe %impure fn VecOwner impure fn VecOwner impure fn VecOwner impure fn i32 impure fn i32 impure fn bool Result Checkpoint BuildError \path_sink_scalars\raster_mask_scalars\metrics\remaining\tag\completed_valid:
+    let sink %SinkOwner sink_owner path_sink_scalars raster_mask_scalars
+    let writer %WriterOwner writer_owner sink
+    let request %RequestOwner request_owner writer
+    let plan %PlanOwner plan_owner request
+    let cursor %CursorOwner cursor_owner plan 0
+    let owner %DrainOwner drain_owner cursor metrics 0
     drain_to_checkpoint owner remaining tag completed_valid
 "#;
 
@@ -19021,26 +19269,26 @@ enum StepError:
     SourceReadFailed <SourceReadError>
     WriterPushFailed <SourceOwner>
 
-fn free_outer <(OuterOwner)*>()> (owner):
-    let inner <InnerOwner> field::get owner "inner"
-    let leaf <LeafOwner> field::get inner "leaf"
+fn free_outer %impure fn OuterOwner unit \owner:
+    let inner %InnerOwner field::get owner "inner"
+    let leaf %LeafOwner field::get inner "leaf"
     match field::get leaf "state":
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         LeafState::Empty:
-            ()
+            unit
 
-fn free_writer <(WriterOwner)*>()> (owner):
-    let first <OuterOwner> field::get owner "first"
-    let second <OuterOwner> field::get owner "second"
+fn free_writer %impure fn WriterOwner unit \owner:
+    let first %OuterOwner field::get owner "first"
+    let second %OuterOwner field::get owner "second"
     free_outer first
     free_outer second
 
-fn route <(WritingOwner,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, ok_path, source_read, writer_push):
+fn route %impure fn WritingOwner impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\ok_path\source_read\writer_push:
     if:
         ok_path
         then:
@@ -19052,14 +19300,14 @@ fn route <(WritingOwner,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, o
             else if:
                 writer_push
                 then:
-                    let source <SourceOwner> field::get owner "source"
-                    let writer <WriterOwner> field::get owner "writer"
+                    let source %SourceOwner field::get owner "source"
+                    let writer %WriterOwner field::get owner "writer"
                     free_writer writer
                     Result<BudgetStep,StepError>::Err StepError::WriterPushFailed source
                 else:
                     Result<BudgetStep,StepError>::Err StepError::AlreadyCompleted owner
 
-fn budget <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, completed, exhausted, lower_ok, source_read, writer_push):
+fn budget %impure fn WritingOwner impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\completed\exhausted\lower_ok\source_read\writer_push:
     if:
         completed
         then:
@@ -19071,7 +19319,7 @@ fn budget <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>
             else:
                 route owner lower_ok source_read writer_push
 
-fn probe <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, completed, exhausted, lower_ok, source_read, writer_push):
+fn probe %impure fn WritingOwner impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\completed\exhausted\lower_ok\source_read\writer_push:
     budget owner completed exhausted lower_ok source_read writer_push
 "#;
 
@@ -19100,25 +19348,25 @@ fn probe <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>>
     let negative_source = [
         source,
         r#"
-fn double_move_source_first <(SourceOwner)*>()> (owner):
-    let index <SourceIndexOwner> field::get owner "index"
+fn double_move_source_first %impure fn SourceOwner unit \owner:
+    let index %SourceIndexOwner field::get owner "index"
     free_outer field::get index "first"
     free_outer field::get index "first"
 
-fn double_move_source_second <(SourceOwner)*>()> (owner):
-    let index <SourceIndexOwner> field::get owner "index"
+fn double_move_source_second %impure fn SourceOwner unit \owner:
+    let index %SourceIndexOwner field::get owner "index"
     free_outer field::get index "second"
     free_outer field::get index "second"
 
-fn double_move_source_third <(SourceOwner)*>()> (owner):
+fn double_move_source_third %impure fn SourceOwner unit \owner:
     free_outer field::get owner "third"
     free_outer field::get owner "third"
 
-fn double_move_writer_first <(WriterOwner)*>()> (owner):
+fn double_move_writer_first %impure fn WriterOwner unit \owner:
     free_outer field::get owner "first"
     free_outer field::get owner "first"
 
-fn double_move_writer_second <(WriterOwner)*>()> (owner):
+fn double_move_writer_second %impure fn WriterOwner unit \owner:
     free_outer field::get owner "second"
     free_outer field::get owner "second"
 "#,
@@ -19198,7 +19446,7 @@ enum StepError:
     Direct <OwnerBag>
     Nested <NestedError>
 
-fn route <(OwnerBag,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_error):
+fn route %impure fn OwnerBag impure fn bool impure fn bool Result Step StepError \owner\ok_path\direct_error:
     if:
         ok_path
         then:
@@ -19210,7 +19458,7 @@ fn route <(OwnerBag,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_
             else:
                 Result<Step,StepError>::Err StepError::Nested NestedError owner
 
-fn probe <(OwnerBag,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_error):
+fn probe %impure fn OwnerBag impure fn bool impure fn bool Result Step StepError \owner\ok_path\direct_error:
     route owner ok_path direct_error
 "#
         );
@@ -19297,34 +19545,34 @@ struct JoinError:
     owner <JoinOwner>
     kind <i32>
 
-fn free_leaf <(LeafOwner)*>()> (owner):
+fn free_leaf %impure fn LeafOwner unit \owner:
     match dealloc_region<u8> field::get owner "region":
         Result::Ok _:
-            ()
+            unit
         Result::Err _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-fn free_source <(SourceOwner)*>()> (owner):
-    let inner <SourceInner> field::get owner "inner"
+fn free_source %impure fn SourceOwner unit \owner:
+    let inner %SourceInner field::get owner "inner"
     free_leaf field::get inner "first"
     free_leaf field::get inner "second"
     free_leaf field::get owner "third"
 
-fn free_checkpoint <(CheckpointOwner)*>()> (owner):
-    let plan <PlanOwner> field::get owner "plan"
-    let inner <PlanInner> field::get plan "inner"
+fn free_checkpoint %impure fn CheckpointOwner unit \owner:
+    let plan %PlanOwner field::get owner "plan"
+    let inner %PlanInner field::get plan "inner"
     free_leaf field::get inner "first"
     free_leaf field::get inner "second"
     free_leaf field::get owner "metrics"
 
-fn free_join <(JoinOwner)*>()> (owner):
-    let provenance <ProvenanceOwner> field::get owner "provenance"
+fn free_join %impure fn JoinOwner unit \owner:
+    let provenance %ProvenanceOwner field::get owner "provenance"
     free_leaf field::get provenance "leaf"
-    let actual <ActualOwner> field::get owner "actual"
+    let actual %ActualOwner field::get owner "actual"
     free_source field::get actual "source"
     free_checkpoint field::get actual "checkpoint"
 
-fn borrowed_provenance_read <(&ProvenanceOwner,i32)->Result<i32,i32>> (owner, index):
+fn borrowed_provenance_read %fn &ProvenanceOwner fn i32 Result i32 i32 \owner\index:
     if:
         ge index 0
         then:
@@ -19332,7 +19580,7 @@ fn borrowed_provenance_read <(&ProvenanceOwner,i32)->Result<i32,i32>> (owner, in
         else:
             Result<i32,i32>::Err 1
 
-fn borrowed_actual_read <(&ActualOwner,i32)->Result<i32,i32>> (owner, index):
+fn borrowed_actual_read %fn &ActualOwner fn i32 Result i32 i32 \owner\index:
     if:
         ge index 0
         then:
@@ -19340,15 +19588,15 @@ fn borrowed_actual_read <(&ActualOwner,i32)->Result<i32,i32>> (owner, index):
         else:
             Result<i32,i32>::Err 2
 
-fn join_error <(JoinOwner,i32)->Result<JoinStep,JoinError>> (owner, kind):
+fn join_error %fn JoinOwner fn i32 Result JoinStep JoinError \owner\kind:
     Result<JoinStep,JoinError>::Err JoinError owner kind
 
-fn join_step <(JoinOwner,i32)->Result<JoinStep,JoinError>> (owner, budget):
-    let cursor <i32> *field::get_ref &owner "cursor"
+fn join_step %fn JoinOwner fn i32 Result JoinStep JoinError \owner\budget:
+    let cursor %i32 *field::get_ref &owner "cursor"
     if:
         le budget 0
         then:
-            Result<JoinStep,JoinError>::Ok JoinStep owner (JoinedRecord sub 0 1)
+            Result<JoinStep,JoinError>::Ok JoinStep owner JoinedRecord sub 0 1
         else:
             match borrowed_provenance_read field::get_ref &owner "provenance" cursor:
                 Result::Err kind:
@@ -19358,24 +19606,24 @@ fn join_step <(JoinOwner,i32)->Result<JoinStep,JoinError>> (owner, budget):
                         Result::Err kind:
                             join_error owner kind
                         Result::Ok actual:
-                            Result<JoinStep,JoinError>::Ok JoinStep owner (JoinedRecord add provenance actual)
+                            Result<JoinStep,JoinError>::Ok JoinStep owner JoinedRecord add provenance actual
 
-fn force_mismatch <(JoinOwner)->JoinError> (owner):
+fn force_mismatch %fn JoinOwner JoinError \owner:
     JoinError owner 3
 
-fn step_owner <(JoinStep)->JoinOwner> (step):
+fn step_owner %fn JoinStep JoinOwner \step:
     field::get step "owner"
 
-fn error_owner <(JoinError)->JoinOwner> (error):
+fn error_owner %fn JoinError JoinOwner \error:
     field::get error "owner"
 
-fn run_join <(JoinOwner)*>bool> (owner):
+fn run_join %impure fn JoinOwner bool \owner:
     match join_step owner 0:
         Result::Err error:
             free_join error_owner error
             false
         Result::Ok budget_step:
-            let forced <JoinError> force_mismatch step_owner budget_step
+            let forced %JoinError force_mismatch step_owner budget_step
             match join_step error_owner forced 1:
                 Result::Err error:
                     free_join error_owner error
@@ -19451,29 +19699,29 @@ enum StepTerminal:
     Progress <StepProgress>
     CompletedValue <CompactOwner>
 
-fn free_leaf <(LeafOwner)*>()> (owner):
+fn free_leaf %impure fn LeafOwner unit \owner:
     match field::get owner "state":
         LeafState::Empty:
-            ()
+            unit
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 
-fn free_input <(InputOwner)*>()> (owner):
-    let retired <RetiredOwner> field::get owner "retired"
-    let retained <RetainedOwner> field::get owner "retained"
+fn free_input %impure fn InputOwner unit \owner:
+    let retired %RetiredOwner field::get owner "retired"
+    let retained %RetainedOwner field::get owner "retained"
     free_leaf field::get retired "leaf"
     free_leaf field::get retained "leaf"
 
-fn free_compact <(CompactOwner)*>()> (owner):
-    let retained <RetainedOwner> field::get owner "retained"
+fn free_compact %impure fn CompactOwner unit \owner:
+    let retained %RetainedOwner field::get owner "retained"
     free_leaf field::get retained "leaf"
     free_leaf field::get owner "fresh"
 
-fn topology_start <(InputOwner,bool)*>Result<CompactOwner,StartError>> (input, valid):
+fn topology_start %impure fn InputOwner impure fn bool Result CompactOwner StartError \input\valid:
     if:
         not valid
         then:
@@ -19483,12 +19731,12 @@ fn topology_start <(InputOwner,bool)*>Result<CompactOwner,StartError>> (input, v
                 Result::Err _:
                     Result<CompactOwner,StartError>::Err StartError input
                 Result::Ok fresh:
-                    let retired <RetiredOwner> field::get input "retired"
-                    let retained <RetainedOwner> field::get input "retained"
+                    let retired %RetiredOwner field::get input "retired"
+                    let retained %RetainedOwner field::get input "retained"
                     free_leaf field::get retired "leaf"
-                    Result<CompactOwner,StartError>::Ok CompactOwner retained (LeafOwner LeafState::Ready fresh)
+                    Result<CompactOwner,StartError>::Ok CompactOwner retained LeafOwner LeafState::Ready fresh
 
-fn step <(CompactOwner,i32)*>Result<StepTerminal,StepError>> (owner, tag):
+fn step %impure fn CompactOwner impure fn i32 Result StepTerminal StepError \owner\tag:
     if:
         lt tag 0
         then:
@@ -19500,20 +19748,20 @@ fn step <(CompactOwner,i32)*>Result<StepTerminal,StepError>> (owner, tag):
             else:
                 Result<StepTerminal,StepError>::Ok StepTerminal::CompletedValue owner
 
-fn run_steps <(CompactOwner,i32)*>bool> (owner, remaining):
-    match step owner (if le remaining 0 then 1 else 0):
+fn run_steps %impure fn CompactOwner impure fn i32 bool \owner\remaining:
+    match step owner if le remaining 0 then 1 else 0:
         Result::Err error:
             free_compact field::get error "owner"
             false
         Result::Ok terminal:
             match terminal:
                 StepTerminal::Progress progress:
-                    run_steps (field::get progress "owner") (sub remaining 1)
+                    run_steps field::get progress "owner" sub remaining 1
                 StepTerminal::CompletedValue completed:
                     free_compact completed
                     true
 
-fn run <(InputOwner,bool,i32)*>bool> (input, valid, tag):
+fn run %impure fn InputOwner impure fn bool impure fn i32 bool \input\valid\tag:
     match topology_start input valid:
         Result::Err error:
             free_input field::get error "input"
@@ -19583,15 +19831,15 @@ enum StepTerminal:
     Progress <StepProgress>
     CompletedValue <CompactOwner>
 
-fn free_input <(InputOwner)*>()> (owner):
+fn free_input %impure fn InputOwner unit \owner:
     free<i32> field::get owner "retired"
     free<bool> field::get owner "retained"
 
-fn free_compact <(CompactOwner)*>()> (owner):
+fn free_compact %impure fn CompactOwner unit \owner:
     free<bool> field::get owner "retained"
     free<i32> field::get owner "fresh"
 
-fn topology_start <(InputOwner,bool)*>Result<CompactOwner,StartError>> (input, valid):
+fn topology_start %impure fn InputOwner impure fn bool Result CompactOwner StartError \input\valid:
     if:
         not valid
         then:
@@ -19601,12 +19849,12 @@ fn topology_start <(InputOwner,bool)*>Result<CompactOwner,StartError>> (input, v
                 Result::Err _:
                     Result<CompactOwner,StartError>::Err StartError input
                 Result::Ok fresh:
-                    let retired <Vec<i32>> field::get input "retired"
-                    let retained <Vec<bool>> field::get input "retained"
+                    let retired %Vec i32 field::get input "retired"
+                    let retained %Vec bool field::get input "retained"
                     free<i32> retired
                     Result<CompactOwner,StartError>::Ok CompactOwner retained fresh
 
-fn step <(CompactOwner,i32)*>Result<StepTerminal,StepError>> (owner, tag):
+fn step %impure fn CompactOwner impure fn i32 Result StepTerminal StepError \owner\tag:
     if:
         lt tag 0
         then:
@@ -19614,18 +19862,18 @@ fn step <(CompactOwner,i32)*>Result<StepTerminal,StepError>> (owner, tag):
         else if:
             eq tag 0
             then:
-                let retained <Vec<bool>> field::get owner "retained"
-                let fresh <Vec<i32>> field::get owner "fresh"
+                let retained %Vec bool field::get owner "retained"
+                let fresh %Vec i32 field::get owner "fresh"
                 match push<i32> fresh tag:
                     Result::Err push_error:
-                        let returned <Vec<i32>> into_owner push_error
-                        Result<StepTerminal,StepError>::Err StepError (CompactOwner retained returned)
+                        let returned %Vec i32 into_owner push_error
+                        Result<StepTerminal,StepError>::Err StepError CompactOwner retained returned
                     Result::Ok next:
-                        Result<StepTerminal,StepError>::Ok StepTerminal::Progress StepProgress (CompactOwner retained next) 0
+                        Result<StepTerminal,StepError>::Ok StepTerminal::Progress StepProgress CompactOwner retained next 0
             else:
                 Result<StepTerminal,StepError>::Ok StepTerminal::CompletedValue owner
 
-fn run <(InputOwner,bool,i32)*>bool> (input, valid, tag):
+fn run %impure fn InputOwner impure fn bool impure fn i32 bool \input\valid\tag:
     match topology_start input valid:
         Result::Err error:
             free_input field::get error "input"
@@ -19675,7 +19923,7 @@ fn resource_ir_owner_check_scales_owner_return_projection_depth() {
         for level in (1..=depth).rev() {
             let next = format!("depth_{}", level - 1);
             unwrap.push_str(&format!(
-                "    let {next} <Depth{}> field::get {current} \"inner\"\n",
+                "    let {next} %Depth{} field::get {current} \"inner\"\n",
                 level - 1
             ));
             current = next;
@@ -19711,19 +19959,19 @@ enum StepError:
     Direct <OwnerPair>
     Nested <NestedError>
 
-fn free_deep <(Depth{depth})*>()> (depth_{depth}):
-{unwrap}    let leaf <LeafOwner> field::get {current} "leaf"
+fn free_deep %impure fn Depth{depth} unit \depth_{depth}:
+{unwrap}    let leaf %LeafOwner field::get {current} "leaf"
     match field::get leaf "state":
         LeafState::Empty:
-            ()
+            unit
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 
-fn route <(OwnerPair,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_error):
+fn route %impure fn OwnerPair impure fn bool impure fn bool Result Step StepError \owner\ok_path\direct_error:
     if:
         ok_path
         then:
@@ -19735,7 +19983,7 @@ fn route <(OwnerPair,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct
             else:
                 Result<Step,StepError>::Err StepError::Nested NestedError owner
 
-fn probe <(OwnerPair,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct_error):
+fn probe %impure fn OwnerPair impure fn bool impure fn bool Result Step StepError \owner\ok_path\direct_error:
     route owner ok_path direct_error
 "#
         );
@@ -19756,7 +20004,7 @@ fn probe <(OwnerPair,bool,bool)*>Result<Step,StepError>> (owner, ok_path, direct
         let negative_source = [
             source.as_str(),
             &format!(
-                "\nfn double_move_deep <(OwnerPair)*>()> (owner):\n    free_deep field::get owner \"source\"\n    free_deep field::get owner \"source\"\n"
+                "\nfn double_move_deep %impure fn OwnerPair unit \\owner:\n    free_deep field::get owner \"source\"\n    free_deep field::get owner \"source\"\n"
             ),
         ]
         .concat();
@@ -19824,23 +20072,23 @@ fn resource_ir_owner_check_routes_production_suffix_depths_across_budget_variant
         for level in (1..=depth).rev() {
             let next = format!("depth_{}", level - 1);
             unwrap.push_str(&format!(
-                "    let {next} <Depth{}> field::get {current} \"inner\"\n",
+                "    let {next} %Depth{} field::get {current} \"inner\"\n",
                 level - 1
             ));
             current = next;
         }
         free_functions.push_str(&format!(
-            r#"fn free_depth_{depth} <(Depth{depth})*>()> (depth_{depth}):
-{unwrap}    let leaf <LeafOwner> field::get {current} "leaf"
+            r#"fn free_depth_{depth} %impure fn Depth{depth} unit \depth_{depth}:
+{unwrap}    let leaf %LeafOwner field::get {current} "leaf"
     match field::get leaf "state":
         LeafState::Empty:
-            ()
+            unit
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 
 "#
         ));
@@ -19887,11 +20135,11 @@ enum StepError:
     SourceReadFailed <SourceReadError>
     WriterPushFailed <SourceOwner>
 
-{free_functions}fn free_writer <(WriterOwner)*>()> (owner):
+{free_functions}fn free_writer %impure fn WriterOwner unit \owner:
     free_depth_{writer_depth} field::get owner "path_sink_scalars"
     free_depth_{writer_depth} field::get owner "raster_mask_scalars"
 
-fn route <(WritingOwner,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, ok_path, source_read, writer_push):
+fn route %impure fn WritingOwner impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\ok_path\source_read\writer_push:
     if:
         ok_path
         then:
@@ -19903,14 +20151,14 @@ fn route <(WritingOwner,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, o
             else if:
                 writer_push
                 then:
-                    let source <SourceOwner> field::get owner "source"
-                    let writer <WriterOwner> field::get owner "writer"
+                    let source %SourceOwner field::get owner "source"
+                    let writer %WriterOwner field::get owner "writer"
                     free_writer writer
                     Result<BudgetStep,StepError>::Err StepError::WriterPushFailed source
                 else:
                     Result<BudgetStep,StepError>::Err StepError::AlreadyCompleted owner
 
-fn budget <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, completed, exhausted, lower_ok, source_read, writer_push):
+fn budget %impure fn WritingOwner impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\completed\exhausted\lower_ok\source_read\writer_push:
     if:
         completed
         then:
@@ -19922,19 +20170,19 @@ fn budget <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>
             else:
                 route owner lower_ok source_read writer_push
 
-fn probe <(WritingOwner,bool,bool,bool,bool,bool)*>Result<BudgetStep,StepError>> (owner, completed, exhausted, lower_ok, source_read, writer_push):
+fn probe %impure fn WritingOwner impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result BudgetStep StepError \owner\completed\exhausted\lower_ok\source_read\writer_push:
     budget owner completed exhausted lower_ok source_read writer_push
 
-fn free_source <(SourceOwner)*>()> (owner):
+fn free_source %impure fn SourceOwner unit \owner:
     free_depth_{items_depth} field::get owner "items"
     free_depth_{spans_depth} field::get owner "spans"
     free_depth_{scalar_slots_depth} field::get owner "scalar_slots"
 
-fn free_writing_owner <(WritingOwner)*>()> (owner):
+fn free_writing_owner %impure fn WritingOwner unit \owner:
     free_source field::get owner "source"
     free_writer field::get owner "writer"
 
-fn free_step_error <(StepError)*>()> (error):
+fn free_step_error %impure fn StepError unit \error:
     match error:
         StepError::AlreadyCompleted owner:
             free_writing_owner owner
@@ -19943,7 +20191,7 @@ fn free_step_error <(StepError)*>()> (error):
         StepError::WriterPushFailed source:
             free_source source
 
-fn drain_eight <(WritingOwner,i32,bool,bool,bool)*>bool> \owner\remaining\lower_ok\source_read\writer_push:
+fn drain_eight %impure fn WritingOwner impure fn i32 impure fn bool impure fn bool impure fn bool bool \owner\remaining\lower_ok\source_read\writer_push:
     if le remaining 0:
         then:
             free_writing_owner owner
@@ -19954,7 +20202,7 @@ fn drain_eight <(WritingOwner,i32,bool,bool,bool)*>bool> \owner\remaining\lower_
                     free_step_error error
                     false
                 Result::Ok step:
-                    let next <WritingOwner> field::get step "owner"
+                    let next %WritingOwner field::get step "owner"
                     drain_eight next sub remaining 1 lower_ok source_read writer_push
 "#
     );
@@ -19974,23 +20222,23 @@ fn drain_eight <(WritingOwner,i32,bool,bool,bool)*>bool> \owner\remaining\lower_
 
     let negative_tail = format!(
         r#"
-fn double_move_items <(SourceOwner)*>()> (owner):
+fn double_move_items %impure fn SourceOwner unit \owner:
     free_depth_{items_depth} field::get owner "items"
     free_depth_{items_depth} field::get owner "items"
 
-fn double_move_spans <(SourceOwner)*>()> (owner):
+fn double_move_spans %impure fn SourceOwner unit \owner:
     free_depth_{spans_depth} field::get owner "spans"
     free_depth_{spans_depth} field::get owner "spans"
 
-fn double_move_scalar_slots <(SourceOwner)*>()> (owner):
+fn double_move_scalar_slots %impure fn SourceOwner unit \owner:
     free_depth_{scalar_slots_depth} field::get owner "scalar_slots"
     free_depth_{scalar_slots_depth} field::get owner "scalar_slots"
 
-fn double_move_path_sink_scalars <(WriterOwner)*>()> (owner):
+fn double_move_path_sink_scalars %impure fn WriterOwner unit \owner:
     free_depth_{writer_depth} field::get owner "path_sink_scalars"
     free_depth_{writer_depth} field::get owner "path_sink_scalars"
 
-fn double_move_raster_mask_scalars <(WriterOwner)*>()> (owner):
+fn double_move_raster_mask_scalars %impure fn WriterOwner unit \owner:
     free_depth_{writer_depth} field::get owner "raster_mask_scalars"
     free_depth_{writer_depth} field::get owner "raster_mask_scalars"
 "#
@@ -20051,16 +20299,16 @@ fn resource_ir_compiler_rejects_non_copy_move_from_live_shared_reference() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let x <LocalToken> LocalToken @token_id
-    let r <&LocalToken> &x
-    let y <LocalToken> x
-    let z <&LocalToken> r
+fn main %fn void i32 \void:
+    let x %LocalToken LocalToken @token_id
+    let r %&LocalToken &x
+    let y %LocalToken x
+    let z %&LocalToken r
     0
 "#;
 
@@ -20104,17 +20352,17 @@ fn resource_ir_compiler_rejects_local_reference_return_escape() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn leak <()->&LocalToken> ():
-    let t <LocalToken> LocalToken @token_id
+fn leak %fn void &LocalToken \void:
+    let t %LocalToken LocalToken @token_id
     &t
 
-fn main <()->i32> ():
-    let r <&LocalToken> leak
+fn main %fn void i32 \void:
+    let r %&LocalToken leak
     0
 "#;
 
@@ -20133,24 +20381,24 @@ fn resource_ir_compiler_rejects_branch_retained_borrow_move() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let x <LocalToken> LocalToken @token_id
-    let y <LocalToken> LocalToken @token_id
-    let mut r <&LocalToken> &x
-    let cnd <bool> true
+fn main %fn void i32 \void:
+    let x %LocalToken LocalToken @token_id
+    let y %LocalToken LocalToken @token_id
+    let mut r %&LocalToken &x
+    let cnd %bool true
     if cnd:
         then:
             set r &y
             0
         else:
             0
-    let moved <LocalToken> y
-    let still_live <&LocalToken> r
+    let moved %LocalToken y
+    let still_live %&LocalToken r
     0
 "#;
 
@@ -20169,22 +20417,22 @@ fn resource_ir_compiler_rejects_match_payload_borrow_move() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
 enum RefOpt:
     Some <&LocalToken>
     None
 
-fn main <()->i32> ():
-    let x <LocalToken> LocalToken @token_id
-    let e <RefOpt> RefOpt::Some &x
+fn main %fn void i32 \void:
+    let x %LocalToken LocalToken @token_id
+    let e %RefOpt RefOpt::Some &x
     match e:
         RefOpt::Some r:
-            let y <LocalToken> x
-            let keep <&LocalToken> r
+            let y %LocalToken x
+            let keep %&LocalToken r
             0
         RefOpt::None:
             0
@@ -20205,16 +20453,16 @@ fn resource_ir_compiler_rejects_inner_local_reference_assignment_escape() {
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let outer <LocalToken> LocalToken @token_id
-    let mut r <&LocalToken> &outer
+fn main %fn void i32 \void:
+    let outer %LocalToken LocalToken @token_id
+    let mut r %&LocalToken &outer
     block:
-        let inner <LocalToken> LocalToken @token_id
+        let inner %LocalToken LocalToken @token_id
         set r &inner
     0
 "#;
@@ -20234,20 +20482,20 @@ fn resource_ir_compiler_rejects_inner_local_struct_reference_assignment_escape()
 #target core
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
 struct RefBox:
     inner <&LocalToken>
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let outer <LocalToken> LocalToken @token_id
-    let mut b <RefBox> RefBox &outer
+fn main %fn void i32 \void:
+    let outer %LocalToken LocalToken @token_id
+    let mut b %RefBox RefBox &outer
     block:
-        let inner <LocalToken> LocalToken @token_id
-        let local <RefBox> RefBox &inner
+        let inner %LocalToken LocalToken @token_id
+        let local %RefBox RefBox &inner
         set b local
     0
 "#;
@@ -20274,24 +20522,24 @@ fn resource_ir_compiler_rejects_function_value_raw_writes_through_summaries() {
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn clobber_i32 <(MemPtr<i32>)*>()> (p):
-    let r <Result<(),str>> store_i32 p 0
-    ()
+fn clobber_i32 %impure fn MemPtr i32 unit \p:
+    let r %Result unit str store p 0
+    unit
 
-fn apply_clobber <(MemPtr<i32>, (MemPtr<i32>)*>())*>()> (p, f):
+fn apply_clobber %impure fn MemPtr i32 impure fn impure fn MemPtr i32 unit unit \p\f:
     f p
 
-fn forward_clobber <(MemPtr<i32>, (MemPtr<i32>)*>())*>()> (p, f):
+fn forward_clobber %impure fn MemPtr i32 impure fn impure fn MemPtr i32 unit unit \p\f:
     apply_clobber p f
 
-fn main <()*>i32> ():
-    let raw <i32> 16
-    let pi <MemPtr<i32>> mem_ptr_wrap<i32> raw
+fn main %impure fn void i32 \void:
+    let raw %i32 16
+    let pi %MemPtr i32 mem_ptr_wrap<i32> raw
     store<LocalToken> raw LocalToken @token_id
     forward_clobber pi @clobber_i32
     0
@@ -20309,27 +20557,27 @@ fn main <()*>i32> ():
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
 struct CallbackHolder:
-    cb <(MemPtr<i32>)*>()>
+    cb %impure fn MemPtr i32 unit
 
-fn clobber_i32 <(MemPtr<i32>)*>()> (p):
-    let r <Result<(),str>> store_i32 p 0
-    ()
+fn clobber_i32 %impure fn MemPtr i32 unit \p:
+    let r %Result unit str store p 0
+    unit
 
-fn call_holder <(MemPtr<i32>, CallbackHolder)*>()> (p, holder):
-    let f <(MemPtr<i32>)*>()> field::get holder "cb"
+fn call_holder %impure fn MemPtr i32 impure fn CallbackHolder unit \p\holder:
+    let f %impure fn MemPtr i32 unit field::get holder "cb"
     f p
 
-fn main <()*>i32> ():
-    let raw <i32> 16
-    let pi <MemPtr<i32>> mem_ptr_wrap<i32> raw
+fn main %impure fn void i32 \void:
+    let raw %i32 16
+    let pi %MemPtr i32 mem_ptr_wrap<i32> raw
     store<LocalToken> raw LocalToken @token_id
-    let holder <CallbackHolder> CallbackHolder @clobber_i32
+    let holder %CallbackHolder CallbackHolder @clobber_i32
     call_holder pi holder
     0
 "#,
@@ -20346,25 +20594,25 @@ fn main <()*>i32> ():
 #import "core/option" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn clobber_i32 <(MemPtr<i32>)*>()> (p):
-    let r <Result<(),str>> store_i32 p 0
-    ()
+fn clobber_i32 %impure fn MemPtr i32 unit \p:
+    let r %Result unit str store p 0
+    unit
 
-fn call_option <(MemPtr<i32>, Option<(MemPtr<i32>)*>()>)*>()> (p, opt):
+fn call_option %impure fn MemPtr i32 impure fn Option impure fn MemPtr i32 unit unit \p\opt:
     match opt:
         Option::Some f:
             f p
         Option::None:
-            ()
+            unit
 
-fn main <()*>i32> ():
-    let raw <i32> 16
-    let pi <MemPtr<i32>> mem_ptr_wrap<i32> raw
+fn main %impure fn void i32 \void:
+    let raw %i32 16
+    let pi %MemPtr i32 mem_ptr_wrap<i32> raw
     store<LocalToken> raw LocalToken @token_id
     call_option pi Option::Some @clobber_i32
     0
@@ -20641,6 +20889,8 @@ fn resource_ir_borrow_check_reports_borrow_token_returned_by_helper() {
                             output: returned.clone(),
                             target: ResourceCallTarget::User {
                                 name: "borrow_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![shared],
@@ -20732,6 +20982,8 @@ fn resource_ir_borrow_check_releases_non_returned_call_argument_borrow_token() {
                             output: call_out,
                             target: ResourceCallTarget::User {
                                 name: "observe".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![shared],
@@ -20817,6 +21069,8 @@ fn resource_ir_borrow_check_keeps_local_call_argument_borrow_token_live() {
                             output: call_out,
                             target: ResourceCallTarget::User {
                                 name: "observe".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![local_ref.clone()],
@@ -20918,6 +21172,8 @@ fn resource_ir_borrow_check_keeps_returned_call_argument_borrow_token_live() {
                             output: returned.clone(),
                             target: ResourceCallTarget::User {
                                 name: "borrow_id".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![shared],
@@ -21806,19 +22062,19 @@ fn resource_ir_cell_check_preserves_raw_cell_across_untouched_loop() {
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let p <i32> alloc_raw 16
+fn main %fn void i32 \void:
+    let p %i32 alloc_raw 16
     store<LocalToken> p LocalToken @token_id
-    let mut i <i32> 0
+    let mut i %i32 0
     while lt i 2:
         do:
             set i add i 1
-    let out <LocalToken> load<LocalToken> p
+    let out %LocalToken load<LocalToken> p
     i
 "#;
 
@@ -21856,22 +22112,22 @@ fn resource_ir_cell_check_realloc_transfers_copy_raw_cells() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn checked_realloc_slot <()->i32> ():
-    let slot <i32> alloc_raw 4
+fn checked_realloc_slot %fn void i32 \void:
+    let slot %i32 alloc_raw 4
     store_i32 slot 99
-    let grown <i32> realloc_raw slot 4 8
+    let grown %i32 realloc_raw slot 4 8
     if:
         lt 0 grown
         then:
-            let v <i32> load_i32 grown
+            let v %i32 load_i32 grown
             dealloc_raw grown 8
             v
         else:
-            let v <i32> load_i32 slot
+            let v %i32 load_i32 slot
             dealloc_raw slot 4
             v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     checked_realloc_slot
 "#;
 
@@ -21909,19 +22165,19 @@ fn resource_ir_cell_check_realloc_transfers_initialized_byte_ranges() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn checked_realloc_byte_range <()->i32> ():
-    let len <i32> 4
-    let p <i32> alloc_raw len
+fn checked_realloc_byte_range %fn void i32 \void:
+    let len %i32 4
+    let p %i32 alloc_raw len
     fill_u8 p len 65
-    let grown <i32> realloc_raw p len 8
+    let grown %i32 realloc_raw p len 8
     if:
         lt 0 grown
         then:
-            let i <i32> id 2
-            let v <i32> if:
+            let i %i32 id 2
+            let v %i32 if:
                 and ge i 0 lt i len
                 then:
                     load_u8 add grown i
@@ -21930,8 +22186,8 @@ fn checked_realloc_byte_range <()->i32> ():
             dealloc_raw grown 8
             v
         else:
-            let i <i32> id 2
-            let v <i32> if:
+            let i %i32 id 2
+            let v %i32 if:
                 and ge i 0 lt i len
                 then:
                     load_u8 add p i
@@ -21940,7 +22196,7 @@ fn checked_realloc_byte_range <()->i32> ():
             dealloc_raw p len
             v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     checked_realloc_byte_range
 "#;
 
@@ -21978,20 +22234,20 @@ fn resource_ir_cell_check_realloc_transfers_initialized_element_ranges() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn checked_realloc_element_range <()->i32> ():
-    let len <i32> 4
-    let p <i32> alloc_raw 16
+fn checked_realloc_element_range %fn void i32 \void:
+    let len %i32 4
+    let p %i32 alloc_raw 16
     fill_i32 p len 42
-    let grown <i32> realloc_raw p 16 32
+    let grown %i32 realloc_raw p 16 32
     if:
         lt 0 grown
         then:
-            let i <i32> id 2
-            let off <i32> mul i 4
-            let v <i32> if:
+            let i %i32 id 2
+            let off %i32 mul i 4
+            let v %i32 if:
                 and ge i 0 lt i len
                 then:
                     load_i32 add grown off
@@ -22000,9 +22256,9 @@ fn checked_realloc_element_range <()->i32> ():
             dealloc_raw grown 32
             v
         else:
-            let i <i32> id 2
-            let off <i32> mul i 4
-            let v <i32> if:
+            let i %i32 id 2
+            let off %i32 mul i 4
+            let v %i32 if:
                 and ge i 0 lt i len
                 then:
                     load_i32 add p off
@@ -22011,7 +22267,7 @@ fn checked_realloc_element_range <()->i32> ():
             dealloc_raw p 16
             v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     checked_realloc_element_range
 "#;
 
@@ -22049,17 +22305,17 @@ fn resource_ir_cell_check_bulk_copy_transfers_initialized_byte_ranges() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn copy_byte_range <()->i32> ():
-    let len <i32> 4
-    let src <i32> alloc_raw len
-    let dst <i32> alloc_raw len
+fn copy_byte_range %fn void i32 \void:
+    let len %i32 4
+    let src %i32 alloc_raw len
+    let dst %i32 alloc_raw len
     memset_u8 src len 65
     mem_copy dst src len
-    let i <i32> id 2
-    let v <i32> if:
+    let i %i32 id 2
+    let v %i32 if:
         and ge i 0 lt i len
         then:
             load_u8 add dst i
@@ -22069,7 +22325,7 @@ fn copy_byte_range <()->i32> ():
     dealloc_raw dst len
     v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     copy_byte_range
 "#;
 
@@ -22106,18 +22362,18 @@ fn resource_ir_cell_check_bulk_copy_transfers_initialized_copy_cells_with_extent
 #import "core/mem/allocator" as *
 #import "core/mem/raw" as *
 
-fn copy_i32_cell <()->i32> ():
-    let bytes <i32> 4
-    let src <i32> alloc_raw bytes
-    let dst <i32> alloc_raw bytes
+fn copy_i32_cell %fn void i32 \void:
+    let bytes %i32 4
+    let src %i32 alloc_raw bytes
+    let dst %i32 alloc_raw bytes
     store_i32 src 99
     mem_copy dst src bytes
-    let v <i32> load_i32 dst
+    let v %i32 load_i32 dst
     dealloc_raw src bytes
     dealloc_raw dst bytes
     v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     copy_i32_cell
 "#;
 
@@ -22155,19 +22411,19 @@ fn resource_ir_cell_check_bulk_move_transfers_initialized_element_ranges() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn move_element_range <()->i32> ():
-    let len <i32> 4
-    let bytes <i32> mul len 4
-    let src <i32> alloc_raw bytes
-    let dst <i32> alloc_raw bytes
+fn move_element_range %fn void i32 \void:
+    let len %i32 4
+    let bytes %i32 mul len 4
+    let src %i32 alloc_raw bytes
+    let dst %i32 alloc_raw bytes
     fill_i32 src len 42
     mem_move dst src bytes
-    let i <i32> id 2
-    let off <i32> mul i 4
-    let v <i32> if:
+    let i %i32 id 2
+    let off %i32 mul i 4
+    let v %i32 if:
         and ge i 0 lt i len
         then:
             load_i32 add dst off
@@ -22177,7 +22433,7 @@ fn move_element_range <()->i32> ():
     dealloc_raw dst bytes
     v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     move_element_range
 "#;
 
@@ -22215,14 +22471,14 @@ fn resource_ir_cell_check_bulk_copy_does_not_transfer_uncovered_byte_ranges() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let src_len <i32> 8
-    let copy_len <i32> 4
-    let src <i32> alloc_raw src_len
-    let dst <i32> alloc_raw src_len
+fn main %fn void i32 \void:
+    let src_len %i32 8
+    let copy_len %i32 4
+    let src %i32 alloc_raw src_len
+    let dst %i32 alloc_raw src_len
     memset_u8 src src_len 65
     mem_copy dst src copy_len
-    let value <i32> load_u8 add dst 7
+    let value %i32 load_u8 add dst 7
     dealloc_raw src src_len
     dealloc_raw dst src_len
     value
@@ -22258,23 +22514,23 @@ fn resource_ir_cell_check_raw_fill_helpers_initialize_copy_cells() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn fill_bytes <()->i32> ():
-    let p <i32> alloc_raw 8
+fn fill_bytes %fn void i32 \void:
+    let p %i32 alloc_raw 8
     memset_u8 p 8 65
-    let a <i32> load_u8 add p 0
-    let b <i32> load_u8 add p 7
+    let a %i32 load_u8 add p 0
+    let b %i32 load_u8 add p 7
     dealloc_raw p 8
     add a b
 
-fn fill_words <()->i32> ():
-    let p <i32> alloc_raw 16
+fn fill_words %fn void i32 \void:
+    let p %i32 alloc_raw 16
     fill_i32 p 4 42
-    let a <i32> load_i32 add p 0
-    let b <i32> load_i32 add p 12
+    let a %i32 load_i32 add p 0
+    let b %i32 load_i32 add p 12
     dealloc_raw p 16
     add a b
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add fill_bytes fill_words
 "#;
 
@@ -22318,10 +22574,10 @@ fn resource_ir_cell_check_byte_fill_requires_guard_for_symbolic_load() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <(i32,i32)->i32> (i, len):
-    let p <i32> alloc_raw len
+fn main %fn i32 fn i32 i32 \i\len:
+    let p %i32 alloc_raw len
     memset_u8 p len 0
-    let value <i32> load_u8 add p i
+    let value %i32 load_u8 add p i
     dealloc_raw p len
     value
 "#;
@@ -22356,10 +22612,10 @@ fn resource_ir_cell_check_byte_fill_accepts_symbolic_load_with_range_guard() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <(i32,i32)->i32> (i, len):
-    let p <i32> alloc_raw len
+fn main %fn i32 fn i32 i32 \i\len:
+    let p %i32 alloc_raw len
     memset_u8 p len 0
-    let value <i32> if and ge i 0 lt i len:
+    let value %i32 if and ge i 0 lt i len:
         then:
             load_u8 add p i
         else:
@@ -22402,11 +22658,11 @@ fn resource_ir_cell_check_word_fill_requires_guard_for_scaled_symbolic_load() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <(i32,i32)->i32> (i, len):
-    let p <i32> alloc_raw mul len 4
+fn main %fn i32 fn i32 i32 \i\len:
+    let p %i32 alloc_raw mul len 4
     fill_i32 p len 0
-    let off <i32> mul i 4
-    let value <i32> load_i32 add p off
+    let off %i32 mul i 4
+    let value %i32 load_i32 add p off
     dealloc_raw p mul len 4
     value
 "#;
@@ -22441,11 +22697,11 @@ fn resource_ir_cell_check_word_fill_accepts_scaled_symbolic_load_with_range_guar
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn main <(i32,i32)->i32> (i, len):
-    let p <i32> alloc_raw mul len 4
+fn main %fn i32 fn i32 i32 \i\len:
+    let p %i32 alloc_raw mul len 4
     fill_i32 p len 0
-    let off <i32> mul i 4
-    let value <i32> if and ge i 0 lt i len:
+    let off %i32 mul i 4
+    let value %i32 if and ge i 0 lt i len:
         then:
             load_i32 add p off
         else:
@@ -23127,6 +23383,8 @@ fn resource_ir_cell_check_fd_readdir_accepts_load_through_offset_raw_address_ali
                 output: access_end.clone(),
                 target: ResourceCallTarget::User {
                     name: String::from("add__i32_i32__i32__pure"),
+                    scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add)),
+                    non_owning_address_view: false,
                     type_args: Vec::new(),
                 },
                 args: vec![off.clone(), cell_width],
@@ -23165,6 +23423,8 @@ fn resource_ir_cell_check_fd_readdir_accepts_load_through_offset_raw_address_ali
                         output: rec.clone(),
                         target: ResourceCallTarget::User {
                             name: String::from("add__i32_i32__i32__pure"),
+                            scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add)),
+                            non_owning_address_view: false,
                             type_args: Vec::new(),
                         },
                         args: vec![buf.clone(), off_read.clone()],
@@ -24140,13 +24400,13 @@ fn resource_ir_cell_check_path_open_accepts_string_data_ptr_with_len() {
 #import "core/cast" as *
 #import "std/fs/raw" as *
 
-fn open_probe <(str)*>i32> (path):
-    let path_ptr <i32> mem_ptr_addr string_data_ptr path
-    let path_len <i32> len path
-    let rights <i64> cast 0
+fn open_probe %impure fn str i32 \path:
+    let path_ptr %i32 mem_ptr_addr string_data_ptr path
+    let path_len %i32 len path
+    let rights %i64 cast 0
     wasi_path_open 3 0 path_ptr path_len 0 rights rights 0 0
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     open_probe "abc"
 "#;
 
@@ -24186,13 +24446,13 @@ fn resource_ir_owner_check_path_open_accepts_non_owning_string_data_ptr() {
 #import "core/cast" as *
 #import "std/fs/raw" as *
 
-fn open_probe <(str)*>i32> (path):
-    let path_ptr <i32> mem_ptr_addr string_data_ptr path
-    let path_len <i32> len path
-    let rights <i64> cast 0
+fn open_probe %impure fn str i32 \path:
+    let path_ptr %i32 mem_ptr_addr string_data_ptr path
+    let path_len %i32 len path
+    let rights %i64 cast 0
     wasi_path_open 3 0 path_ptr path_len 0 rights rights 0 0
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     open_probe "abc"
 "#;
 
@@ -24233,7 +24493,7 @@ fn resource_ir_cell_check_fs_open_with_flags_accepts_string_path() {
 
 fn main %impure fn void i32 \void:
     let rights %i64 cast 0
-    match fs_open_with_flags "dir" 0 rights:
+    match fs_open_with_flags "資料/../dir" 0 rights:
         Result::Ok fd:
             fd
         Result::Err e:
@@ -24242,10 +24502,17 @@ fn main %impure fn void i32 \void:
 
     let (module, types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
     let resource = lower_hir_module(&module, &types);
-    assert!(resource
-        .functions
-        .iter()
-        .any(|f| f.origin_name == "fs_open_with_flags"));
+    let opens = [
+        "fs_open_with_flags",
+        "fs_open_with_flags_raw_errno",
+        "fs_open_normalized",
+    ];
+    for origin in opens {
+        assert!(
+            resource.functions.iter().any(|f| f.origin_name == origin),
+            "missing file open function {origin}"
+        );
+    }
     let report = check_resource_initialized_moves(&resource, &types);
     let diagnostics = report
         .diagnostics
@@ -24254,13 +24521,15 @@ fn main %impure fn void i32 \void:
             matches!(
                 diagnostic,
                 ResourceCheckDiagnostic::CellUnavailable { function, .. }
-                    if function == "fs_open_with_flags" || function.starts_with("fs_open_with_flags__")
+                    if resource.functions.iter().any(|f| {
+                        &f.name == function && opens.contains(&f.origin_name.as_str())
+                    })
             )
         })
         .collect::<Vec<_>>();
     assert!(
         diagnostics.is_empty(),
-        "fs_open_with_flags must preserve string path pointer/length proof through its local control flow: {:#?}\nresource:\n{}",
+        "the open helpers must preserve the normalized string path pointer/length proof: {:#?}\nresource:\n{}",
         diagnostics,
         resource.dump_text()
     );
@@ -24500,7 +24769,7 @@ fn resource_ir_owner_check_cliarg_get_accepts_region_token_return_summary() {
 #import "core/option" as *
 #import "std/env/cliarg/raw" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     match cliarg_get_checked 0:
         Option::Some _arg:
             1
@@ -24695,6 +24964,8 @@ fn fd_write_wrapper_owner_resource(include_payload_store: bool) -> (ResourceModu
             output: errno,
             target: ResourceCallTarget::User {
                 name: String::from("fd_write_wrapper"),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: vec![fd, iov.clone(), iov_count, out_ptr.clone()],
@@ -24826,6 +25097,13 @@ fn external_io_iov_owner_resource_with_iov_storage(
                 operation: RawMemoryOp::Alloc,
                 output: payload.clone(),
                 args: vec![alloc_len.clone()],
+                span,
+            },
+            // RawAddressView は直前に計算した値に領域との対応を付与する。
+            ResourceOp::Expr {
+                kind: ResourceExprKind::Intrinsic,
+                output: payload_view.clone(),
+                ty: i32_ty,
                 span,
             },
             ResourceOp::RawAddressView {
@@ -25007,6 +25285,8 @@ fn args_get_dependent_host_span_resource(
             output: table_bytes.clone(),
             target: ResourceCallTarget::User {
                 name: String::from("mul__i32_i32__i32__pure"),
+                scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Mul)),
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: vec![argc.clone(), four.clone()],
@@ -25219,6 +25499,8 @@ fn args_get_host_size_return_summary_resource() -> (ResourceModule, TypeCtx) {
                     output: sizes.clone(),
                     target: ResourceCallTarget::User {
                         name: String::from("sizes_helper"),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: Vec::new(),
                     },
                     args: vec![meta.clone()],
@@ -25248,6 +25530,8 @@ fn args_get_host_size_return_summary_resource() -> (ResourceModule, TypeCtx) {
                     output: table_bytes.clone(),
                     target: ResourceCallTarget::User {
                         name: String::from("mul__i32_i32__i32__pure"),
+                        scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Mul)),
+                        non_owning_address_view: false,
                         type_args: Vec::new(),
                     },
                     args: vec![argc, four],
@@ -25565,23 +25849,23 @@ fn resource_ir_cell_check_returned_raw_header_preserves_guarded_byte_range() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn make_header <(i32)->i32> (len):
-    let data <i32> alloc_raw len
+fn make_header %fn i32 i32 \len:
+    let data %i32 alloc_raw len
     fill_u8 data len 65
-    let header <i32> alloc_raw 8
+    let header %i32 alloc_raw 8
     store_i32 header data
     store_i32 add header 4 len
     header
 
-fn main <()->i32> ():
-    let header <i32> make_header 4
-    let data <i32> load_i32 header
-    let len <i32> load_i32 add header 4
-    let i <i32> id 2
-    let value <i32> if:
+fn main %fn void i32 \void:
+    let header %i32 make_header 4
+    let data %i32 load_i32 header
+    let len %i32 load_i32 add header 4
+    let i %i32 id 2
+    let value %i32 if:
         and ge i 0 lt i len
         then:
             load_u8 add data i
@@ -25626,23 +25910,23 @@ fn resource_ir_cell_check_returned_raw_header_rejects_unguarded_byte_range() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn make_header <(i32)->i32> (len):
-    let data <i32> alloc_raw len
+fn make_header %fn i32 i32 \len:
+    let data %i32 alloc_raw len
     fill_u8 data len 65
-    let header <i32> alloc_raw 8
+    let header %i32 alloc_raw 8
     store_i32 header data
     store_i32 add header 4 len
     header
 
-fn main <()->i32> ():
-    let header <i32> make_header 4
-    let data <i32> load_i32 header
-    let len <i32> load_i32 add header 4
-    let i <i32> id 2
-    let value <i32> load_u8 add data i
+fn main %fn void i32 \void:
+    let header %i32 make_header 4
+    let data %i32 load_i32 header
+    let len %i32 load_i32 add header 4
+    let i %i32 id 2
+    let value %i32 load_u8 add data i
     dealloc_raw data len
     dealloc_raw header 8
     value
@@ -25780,19 +26064,19 @@ fn resource_ir_owner_check_fd_read_iov_payload_uses_stored_raw_pointer_value() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn main <()*>()> ():
-    let cap <i32> 64
-    let buf <i32> alloc_raw cap
-    let iov <i32> alloc_raw 8
-    let nread <i32> alloc_raw 4
+fn main %impure fn void unit \void:
+    let cap %i32 64
+    let buf %i32 alloc_raw cap
+    let iov %i32 alloc_raw 8
+    let nread %i32 alloc_raw 4
     store_i32 iov add buf 0
     store_i32 add iov 4 cap
     store_i32 nread 0
-    let errno <i32> fd_read 0 iov 1 nread
+    let errno %i32 fd_read 0 iov 1 nread
     dealloc_raw nread 4
     dealloc_raw iov 8
     dealloc_raw buf cap
-    ()
+    unit
 "#;
 
     let (module, types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
@@ -25928,25 +26212,25 @@ struct Scanner:
     buf <i32>
     len <i32>
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn make_filled <(i32)->Scanner> (len):
-    let data <i32> alloc_raw len
+fn make_filled %fn i32 Scanner \len:
+    let data %i32 alloc_raw len
     fill_u8 data len 65
     Scanner data len
 
-fn make_unfilled <(i32)->Scanner> (len):
-    let data <i32> alloc_raw len
+fn make_unfilled %fn i32 Scanner \len:
+    let data %i32 alloc_raw len
     Scanner data len
 
-fn main <()->i32> ():
-    let mut sc <Scanner> make_filled 4
+fn main %fn void i32 \void:
+    let mut sc %Scanner make_filled 4
     set sc make_unfilled 4
-    let data <i32> field::get sc "buf"
-    let len <i32> field::get sc "len"
-    let i <i32> id 2
-    let value <i32> if:
+    let data %i32 field::get sc "buf"
+    let len %i32 field::get sc "len"
+    let i %i32 id 2
+    let value %i32 if:
         and ge i 0 lt i len
         then:
             load_u8 add data i
@@ -26156,18 +26440,18 @@ fn resource_ir_cell_check_rejects_double_non_copy_load_through_mem_ptr_alias() {
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()*>i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let r1 <i32> mem_ptr_addr p
-    let r2 <i32> mem_ptr_addr p
+fn main %impure fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
+    let r1 %i32 mem_ptr_addr p
+    let r2 %i32 mem_ptr_addr p
     store<LocalToken> r1 LocalToken @token_id
-    let a <LocalToken> load<LocalToken> r1
-    let b <LocalToken> load<LocalToken> r2
+    let a %LocalToken load<LocalToken> r1
+    let b %LocalToken load<LocalToken> r2
     0
 "#;
 
@@ -26188,18 +26472,18 @@ fn resource_ir_cell_check_preserves_mem_ptr_alias_after_region_token() {
 #import "core/result" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let raw <i32> mem_ptr_addr p
-    let token <RegionToken<LocalToken>> region_new<LocalToken> raw size_of<LocalToken>
+fn main %fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
+    let raw %i32 mem_ptr_addr p
+    let token %RegionToken LocalToken region_new<LocalToken> raw size_of<LocalToken>
     store<LocalToken> mem_ptr_addr p LocalToken @token_id
-    let a <LocalToken> load<LocalToken> mem_ptr_addr p
-    let r <Result<(),str>> dealloc_region<LocalToken> token
+    let a %LocalToken load<LocalToken> mem_ptr_addr p
+    let r %Result unit str dealloc_region<LocalToken> token
     0
 "#;
 
@@ -26238,21 +26522,21 @@ fn resource_ir_cell_check_preserves_region_token_ptr_helper_alias_after_token_mo
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn token_ptr <(RegionToken<LocalToken>)->MemPtr<LocalToken>> (token):
+fn token_ptr %fn RegionToken LocalToken MemPtr LocalToken \token:
     region_ptr &token
 
-fn main <()->i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let raw <i32> mem_ptr_addr p
-    let token <RegionToken<LocalToken>> region_new<LocalToken> raw size_of<LocalToken>
+fn main %fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
+    let raw %i32 mem_ptr_addr p
+    let token %RegionToken LocalToken region_new<LocalToken> raw size_of<LocalToken>
     store<LocalToken> mem_ptr_addr p LocalToken @token_id
-    let q <MemPtr<LocalToken>> token_ptr token
-    let a <LocalToken> load<LocalToken> mem_ptr_addr q
+    let q %MemPtr LocalToken token_ptr token
+    let a %LocalToken load<LocalToken> mem_ptr_addr q
     0
 "#;
 
@@ -26297,20 +26581,20 @@ fn resource_ir_cell_check_preserves_borrowed_region_ptr_at_known_offset_alias() 
 #import "core/result" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let raw <i32> mem_ptr_addr p
-    let token <RegionToken<LocalToken>> region_new<LocalToken> raw size_of<LocalToken>
+fn main %fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
+    let raw %i32 mem_ptr_addr p
+    let token %RegionToken LocalToken region_new<LocalToken> raw size_of<LocalToken>
     match region_ptr_at<LocalToken,LocalToken> &token 0:
         Result::Ok q:
             store<LocalToken> mem_ptr_addr p LocalToken @token_id
-            let a <LocalToken> load<LocalToken> mem_ptr_addr p
-            let b <LocalToken> load<LocalToken> mem_ptr_addr q
+            let a %LocalToken load<LocalToken> mem_ptr_addr p
+            let b %LocalToken load<LocalToken> mem_ptr_addr q
             0
         Result::Err _e:
             0
@@ -26348,23 +26632,23 @@ fn resource_ir_cell_check_rejects_borrowed_region_ptr_at_unknown_offset_dealloc_
 #import "core/result" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn choose_offset <(bool)->i32> (flag):
+fn choose_offset %fn bool i32 \flag:
     if flag 0 4
 
-fn main <()->i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
-    let raw <i32> mem_ptr_addr p
-    let token <RegionToken<LocalToken>> region_new<LocalToken> raw size_of<LocalToken>
-    let off <i32> choose_offset true
+fn main %fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
+    let raw %i32 mem_ptr_addr p
+    let token %RegionToken LocalToken region_new<LocalToken> raw size_of<LocalToken>
+    let off %i32 choose_offset true
     match region_ptr_at<LocalToken,LocalToken> &token off:
         Result::Ok q:
             store<LocalToken> mem_ptr_addr p LocalToken @token_id
-            let r <Result<(),str>> dealloc_region<LocalToken> token
+            let r %Result unit str dealloc_region<LocalToken> token
             0
         Result::Err _e:
             0
@@ -26400,13 +26684,13 @@ fn resource_ir_cell_check_preserves_str_addr_helper_parameter_raw_load() {
 #import "core/mem/raw" as *
 #import "core/math" as *
 
-fn string_addr <(str)->i32> (s):
-    #intrinsic "str_addr" <> (s)
+fn string_addr %fn str i32 \s:
+    #intrinsic "str_addr" s
 
-fn read_len <(str)->i32> (s):
+fn read_len %fn str i32 \s:
     load_i32 string_addr s
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     read_len "abc"
 "#;
 
@@ -26450,10 +26734,10 @@ fn resource_ir_lowering_preserves_string_data_ptr_offset_from_str_addr_wrapper()
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 
-fn str_data_addr_probe <(str)->i32> (s):
+fn str_data_addr_probe %fn str i32 \s:
     mem_ptr_addr string_data_ptr s
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     str_data_addr_probe "abc"
 "#;
 
@@ -26495,10 +26779,10 @@ fn resource_ir_lowering_coverage_accepts_transparent_addr_of_raw_address_helper(
 #import "core/mem" as *
 #import "core/result" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match string_alloc_region 3:
         Result::Ok region:
-            let data <MemPtr<u8>> string_region_data_ptr &region
+            let data %MemPtr u8 string_region_data_ptr &region
             0
         Result::Err _e:
             1
@@ -26524,13 +26808,13 @@ fn resource_ir_lowering_preserves_transparent_region_ptr_wrapper() {
 #import "core/mem" as *
 #import "core/result" as *
 
-fn region_data_ptr <(&RegionToken<u8>)->MemPtr<u8>> (region):
+fn region_data_ptr %fn &RegionToken u8 MemPtr u8 \region:
     region_ptr region
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match alloc_region_bytes<u8> 4:
         Result::Ok region:
-            let data <MemPtr<u8>> region_data_ptr &region
+            let data %MemPtr u8 region_data_ptr &region
             0
         Result::Err _e:
             1
@@ -26565,15 +26849,15 @@ fn resource_ir_cell_check_preserves_mem_ptr_parameter_offset_raw_load() {
 #import "core/math" as *
 #import "core/option" as *
 
-fn byte_at <(MemPtr<u8>,i32)->i32> (data, idx):
-    let ptr <MemPtr<u8>> mem_ptr_add data idx
-    match load_u8 ptr:
+fn byte_at %fn MemPtr u8 fn i32 i32 \data\idx:
+    let ptr %MemPtr u8 mem_ptr_add data idx
+    match load ptr:
         Option::Some b:
             b
         Option::None:
             0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -26619,11 +26903,11 @@ fn resource_ir_cell_check_preserves_direct_arithmetic_external_raw_load() {
 #import "core/math" as *
 #import "core/result" as *
 
-fn read_check <(i32,i32)->i32> (checks_data, i):
-    let r <Result<(),str>> load<Result<(),str>> add checks_data mul i size_of<Result<(),str>>
+fn read_check %fn i32 fn i32 i32 \checks_data\i:
+    let r %Result unit str load<Result<unit,str>> add checks_data mul i size_of<Result<unit,str>>
     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     read_check 16 0
 "#;
 
@@ -26666,11 +26950,11 @@ struct Span:
     start <i32>
 
 impl Clone for Span:
-    fn clone <(&Span)->Span> (self):
+    fn clone %fn &Span Span \self:
         *self
 
 impl Copy for Span:
-    fn copy_mark <(Span)->Span> (self):
+    fn copy_mark %fn Span Span \self:
         self
 
 struct Item:
@@ -26678,18 +26962,18 @@ struct Item:
     span <Span>
 
 impl Clone for Item:
-    fn clone <(&Item)->Item> (self):
+    fn clone %fn &Item Item \self:
         *self
 
 impl Copy for Item:
-    fn copy_mark <(Item)->Item> (self):
+    fn copy_mark %fn Item Item \self:
         self
 
-fn main <()->i32> ():
-    let p <i32> 16
+fn main %fn void i32 \void:
+    let p %i32 16
     store<Item> p Item 7 Span 42 3
-    let item <Item> load<Item> p
-    let got <i32> item.span.file_id
+    let item %Item load<Item> p
+    let got %i32 item.span.file_id
     got
 "#;
 
@@ -26734,11 +27018,11 @@ fn resource_ir_cell_check_preserves_external_raw_address_field_load() {
 struct List<.T>:
     ptr <i32>
 
-fn read_head <.T> <(List<.T>)->.T> (lst):
-    let lst_ptr <i32> field::get lst "ptr"
+fn read_head <.T> %fn List .T .T \lst:
+    let lst_ptr %i32 field::get lst "ptr"
     load<.T> lst_ptr
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -27015,18 +27299,18 @@ enum MaybeBox:
     Ready <Boxed>
     Empty
 
-fn pass_custom <(Boxed)->MaybeBox> (box):
+fn pass_custom %fn Boxed MaybeBox \box:
     MaybeBox::Ready box
 
-fn read_after_custom <(Boxed)->i32> (box):
+fn read_after_custom %fn Boxed i32 \box:
     match pass_custom box:
         MaybeBox::Ready ready:
-            let ptr <i32> field::get ready "ptr"
+            let ptr %i32 field::get ready "ptr"
             load_i32 ptr
         MaybeBox::Empty:
             0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -27066,21 +27350,21 @@ fn resource_ir_cell_check_preserves_direct_result_payload_raw_address_alias() {
 #import "core/result" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn ok_ptr <(MemPtr<LocalToken>)->Result<MemPtr<LocalToken>,str>> (p):
+fn ok_ptr %fn MemPtr LocalToken Result MemPtr LocalToken str \p:
     Result<MemPtr<LocalToken>,str>::Ok p
 
-fn main <()*>i32> ():
-    let p <MemPtr<LocalToken>> mem_ptr_wrap<LocalToken> 16
+fn main %impure fn void i32 \void:
+    let p %MemPtr LocalToken mem_ptr_wrap<LocalToken> 16
     match ok_ptr p:
         Result::Ok q:
             store<LocalToken> mem_ptr_addr p LocalToken @token_id
-            let a <LocalToken> load<LocalToken> mem_ptr_addr p
-            let b <LocalToken> load<LocalToken> mem_ptr_addr q
+            let a %LocalToken load<LocalToken> mem_ptr_addr p
+            let b %LocalToken load<LocalToken> mem_ptr_addr q
             0
         Result::Err _e:
             0
@@ -27124,18 +27408,18 @@ fn resource_ir_field_get_ref_deref_uses_borrowed_field_cell() {
 #import "core/field" as field
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
 struct Pair:
     token <LocalToken>
     count <i32>
 
-fn main <()->i32> ():
-    let p <Pair> Pair (LocalToken @token_id) 7
-    let count <i32> *field::get_ref &p "count"
+fn main %fn void i32 \void:
+    let p %Pair Pair LocalToken @token_id 7
+    let count %i32 *field::get_ref &p "count"
     count
 "#;
 
@@ -27175,11 +27459,11 @@ struct Holder<.T>:
     value <.T>
     count <i32>
 
-fn read_value <.T: Copy> <(Holder<.T>)->.T> (holder):
+fn read_value <.T: Copy> %fn Holder .T .T \holder:
     *field::get_ref &holder "value"
 
-fn main <()->i32> ():
-    let holder <Holder<i32>> Holder<i32> 42 7
+fn main %fn void i32 \void:
+    let holder %Holder i32 Holder<i32> 42 7
     read_value<i32> holder
 "#;
 
@@ -27212,15 +27496,15 @@ fn resource_ir_match_never_arm_does_not_poison_initialized_state() {
 #target core
 #import "core/result" as *
 
-fn main <()->i32> ():
-    let mut acc <i32> 0
-    let r <Result<i32,str>> Result::Ok 7
+fn main %fn void i32 \void:
+    let mut acc %i32 0
+    let r %Result i32 str Result::Ok 7
     match r:
         Result::Ok v:
             set acc v
             acc
         Result::Err _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 "#;
 
     let (module, types) = typecheck_resource_source(source);
@@ -27259,19 +27543,19 @@ fn resource_ir_cell_check_preserves_literal_arithmetic_helper_zero_offset() {
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn slot_ptr <.T,.V> <(i32,i32)->i32> (base, idx):
+fn slot_ptr <.T,.V> %fn i32 fn i32 i32 \base\idx:
     add base mul idx add size_of<.T> size_of<.V>
 
-fn main <()->i32> ():
-    let p <i32> alloc_raw 16
+fn main %fn void i32 \void:
+    let p %i32 alloc_raw 16
     store<LocalToken> slot_ptr<LocalToken,i32> p 0 LocalToken @token_id
     store_i32 add p size_of<LocalToken> 123
-    let a <LocalToken> load<LocalToken> p
+    let a %LocalToken load<LocalToken> p
     dealloc_raw p 16
     0
 "#;
@@ -27316,19 +27600,19 @@ fn resource_ir_cell_check_preserves_untracked_literal_helper_zero_offset_for_fir
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn slot_ptr <.T,.V> <(i32,i32)->i32> (base, idx):
+fn slot_ptr <.T,.V> %fn i32 fn i32 i32 \base\idx:
     add base mul idx add size_of<.T> size_of<.V>
 
-fn main <()->i32> ():
-    let p <i32> 16
+fn main %fn void i32 \void:
+    let p %i32 16
     store<LocalToken> slot_ptr<LocalToken,i32> p 0 LocalToken @token_id
     store_i32 add p size_of<LocalToken> 123
-    let a <LocalToken> load<LocalToken> p
+    let a %LocalToken load<LocalToken> p
     0
 "#;
 
@@ -27367,20 +27651,20 @@ fn resource_ir_cell_check_keeps_unknown_arithmetic_helper_offset_conservative() 
 #import "core/math" as *
 
 struct LocalToken:
-    raw <(i32)->i32>
+    raw %fn i32 i32
 
-fn token_id <(i32)->i32> (x):
+fn token_id %fn i32 i32 \x:
     x
 
-fn choose_offset <(bool)->i32> (flag):
+fn choose_offset %fn bool i32 \flag:
     if flag 0 size_of<LocalToken>
 
-fn slot_ptr <.T,.V> <(i32,i32)->i32> (base, idx):
+fn slot_ptr <.T,.V> %fn i32 fn i32 i32 \base\idx:
     add base mul idx add size_of<.T> size_of<.V>
 
-fn main <()->i32> ():
-    let p <i32> 16
-    let off <i32> choose_offset true
+fn main %fn void i32 \void:
+    let p %i32 16
+    let off %i32 choose_offset true
     store<LocalToken> p LocalToken @token_id
     store<LocalToken> slot_ptr<LocalToken,i32> p off LocalToken @token_id
     0
@@ -27479,10 +27763,10 @@ struct LocalToken:
 fn helper %fn &RegionToken LocalToken fn LocalToken LocalToken \storage\payload:
     let addr mem_ptr_addr region_ptr storage
     store addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalToken> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalToken> storage 0
     let loaded %LocalToken load addr
-    #intrinsic "collection_slot_move_out" <LocalToken> (storage, 0)
-    #intrinsic "collection_slot_move_out" <LocalToken> (storage, 0)
+    #intrinsic "collection_slot_move_out" <LocalToken> storage 0
+    #intrinsic "collection_slot_move_out" <LocalToken> storage 0
     loaded
 "#;
 
@@ -27533,13 +27817,13 @@ struct LocalOwner:
 fn move_slot %fn &RegionToken LocalOwner LocalOwner \storage:
     let raw mem_ptr_addr region_ptr storage
     let loaded %LocalOwner load raw
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
     loaded
 
 fn caller %fn &RegionToken LocalOwner fn LocalOwner i32 \storage\payload:
     let raw mem_ptr_addr region_ptr storage
     store raw payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
     let _ move_slot storage
     let _ move_slot storage
     0
@@ -27588,13 +27872,13 @@ fn resource_ir_collection_slot_source_non_copy_store_and_move_out_use_raw_value_
 struct LocalOwner:
     value <i32>
 
-fn store_then_move <(&RegionToken<LocalOwner>,LocalOwner)->LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn store_then_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
     loaded
 "#;
 
@@ -27657,14 +27941,14 @@ fn resource_ir_collection_slot_source_borrow_read_preserves_initialized_slot() {
 struct LocalOwner:
     value <i32>
 
-fn borrow_then_move <(&RegionToken<LocalOwner>,LocalOwner)->LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn borrow_then_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    #intrinsic "collection_slot_borrow_read" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    #intrinsic "collection_slot_borrow_read" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
     loaded
 "#;
 
@@ -27718,19 +28002,19 @@ fn resource_ir_collection_slot_borrow_ref_preserves_initialized_slot_and_borrows
 struct LocalOwner:
     value <i32>
 
-fn read_value <(&LocalOwner)->i32> (payload):
+fn read_value %fn &LocalOwner i32 \payload:
     *field::get_ref payload "value"
 
-fn borrow_ref_then_move <(&RegionToken<LocalOwner>,LocalOwner)->LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn borrow_ref_then_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let borrowed <&LocalOwner>:
-        #intrinsic "collection_slot_borrow_ref" <LocalOwner> (storage, 0)
-    let _value <i32> read_value borrowed
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let borrowed %&LocalOwner:
+        #intrinsic "collection_slot_borrow_ref" <LocalOwner> storage 0
+    let _value %i32 read_value borrowed
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
     loaded
 "#;
 
@@ -27800,15 +28084,15 @@ fn resource_ir_collection_slot_borrow_ref_rejects_moved_slot() {
 struct LocalOwner:
     value <i32>
 
-fn borrow_ref_after_move <(&RegionToken<LocalOwner>,LocalOwner)->LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn borrow_ref_after_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
-    let _borrowed <&LocalOwner>:
-        #intrinsic "collection_slot_borrow_ref" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
+    let _borrowed %&LocalOwner:
+        #intrinsic "collection_slot_borrow_ref" <LocalOwner> storage 0
     loaded
 "#;
 
@@ -27855,12 +28139,12 @@ fn resource_ir_collection_slot_borrow_ref_cannot_escape_return() {
 struct LocalOwner:
     value <i32>
 
-fn borrow_ref_escape <(&RegionToken<LocalOwner>,LocalOwner)->&LocalOwner> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn borrow_ref_escape %fn &RegionToken LocalOwner fn LocalOwner &LocalOwner \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    #intrinsic "collection_slot_borrow_ref" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    #intrinsic "collection_slot_borrow_ref" <LocalOwner> storage 0
 "#;
 
     let (module, types) = typecheck_resource_stdlib_source(
@@ -27903,16 +28187,16 @@ struct DropPayload:
     value <i32>
 
 impl Drop for DropPayload:
-    fn drop <(&DropPayload)*>()> (_self):
-        ()
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
-fn is_value_42 <(&DropPayload)->bool> (item):
+fn is_value_42 %fn &DropPayload bool \item:
     eq *field::get_ref item "value" 42
 
-fn main <()*>i32> ():
-    let v0 <Vec<DropPayload>> unwrap_ok new<DropPayload>
-    let v1 <Vec<DropPayload>> unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 (DropPayload 42)
-    let ok <bool> borrow_at_predicate_or<DropPayload> &v1 0 @is_value_42 false
+fn main %impure fn void i32 \void:
+    let v0 %Vec DropPayload unwrap_ok new<DropPayload>
+    let v1 %Vec DropPayload unwrap_ok<Vec<DropPayload>, VecPushError<DropPayload>> push<DropPayload> v0 DropPayload 42
+    let ok %bool borrow_at_predicate_or<DropPayload> &v1 0 @is_value_42 false
     free<DropPayload> v1
     if ok 0 1
 "#;
@@ -27956,7 +28240,7 @@ struct DropPayload:
 
 impl Drop for DropPayload:
     fn drop %impure fn &DropPayload unit \_self:
-        ()
+        unit
 
 fn is_positive %fn &DropPayload bool \item:
     lt 0 *field::get_ref item "value"
@@ -27966,8 +28250,8 @@ fn is_value_9 %fn &DropPayload bool \item:
 
 fn main %impure fn void i32 \void:
     let v0 %Vec DropPayload unwrap_ok new
-    let v1 %Vec DropPayload unwrap_ok push v0 (DropPayload 7)
-    let v2 %Vec DropPayload unwrap_ok push v1 (DropPayload 9)
+    let v1 %Vec DropPayload unwrap_ok push v0 DropPayload 7
+    let v2 %Vec DropPayload unwrap_ok push v1 DropPayload 9
     let count_ok %bool eq count &v2 @is_positive 2
     let any_ok %bool any &v2 @is_value_9
     let all_ok %bool all &v2 @is_positive
@@ -27977,7 +28261,7 @@ fn main %impure fn void i32 \void:
         Option::None:
             false
     free v2
-    if and (and count_ok any_ok) (and all_ok index_ok) 0 1
+    if and and count_ok any_ok and all_ok index_ok 0 1
 "#;
 
     let (module, mut types) = typecheck_resource_source(source);
@@ -28030,9 +28314,9 @@ fn recover_filter %impure fn Vec DropPayload impure fn StdErrorKind i32 \returne
 fn main %impure fn void i32 \void:
     let input %Vec DropPayload:
         unwrap_ok new
-        |> push (DropPayload 1) |> uwok
-        |> push (DropPayload 2) |> uwok
-        |> push (DropPayload 3) |> uwok
+        |> push DropPayload 1 |> uwok
+        |> push DropPayload 2 |> uwok
+        |> push DropPayload 3 |> uwok
     match input |> filter @is_even_payload:
         Result::Ok out:
             let correct %bool eq len &out 1
@@ -28117,10 +28401,10 @@ struct LocalOwner:
 fn borrow_after_move %fn &RegionToken LocalOwner fn LocalOwner LocalOwner \storage\payload:
     let addr mem_ptr_addr region_ptr storage
     store addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
     let loaded %LocalOwner load addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, 0)
-    #intrinsic "collection_slot_borrow_read" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage 0
+    #intrinsic "collection_slot_borrow_read" <LocalOwner> storage 0
     loaded
 "#;
 
@@ -28169,17 +28453,17 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn drop_slot <(&RegionToken<LocalOwner>,LocalOwner)*>i32> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn drop_slot %impure fn &RegionToken LocalOwner impure fn LocalOwner i32 \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
     Drop::drop &loaded
-    #intrinsic "collection_slot_drop_initialized" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_drop_initialized" <LocalOwner> storage 0
     0
 "#;
 
@@ -28247,11 +28531,11 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn main <()*>i32> ():
-    let g <LocalOwner> LocalOwner 1
+fn main %impure fn void i32 \void:
+    let g %LocalOwner LocalOwner 1
     Drop::drop &g
     0
 "#;
@@ -28316,16 +28600,16 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn drop_slot_without_drop <(&RegionToken<LocalOwner>,LocalOwner)->i32> (storage, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn drop_slot_without_drop %fn &RegionToken LocalOwner fn LocalOwner i32 \storage\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_drop_initialized" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_drop_initialized" <LocalOwner> storage 0
     0
 "#;
 
@@ -28374,18 +28658,18 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn replace_slot <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)->i32> (storage, old_payload, new_payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn replace_slot %fn &RegionToken LocalOwner fn LocalOwner fn LocalOwner i32 \storage\old_payload\new_payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr old_payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let mut loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let mut loaded %LocalOwner load<LocalOwner> addr
     set loaded LocalOwner 0
     store<LocalOwner> addr new_payload
-    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> storage 0
     0
 "#;
 
@@ -28444,27 +28728,27 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn replace_slot_missing_old_drop <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)->i32> (storage, old_payload, new_payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn replace_slot_missing_old_drop %fn &RegionToken LocalOwner fn LocalOwner fn LocalOwner i32 \storage\old_payload\new_payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr old_payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let old_value <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let old_value %LocalOwner load<LocalOwner> addr
     store<LocalOwner> addr new_payload
-    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> storage 0
     0
 
-fn replace_slot_missing_new_store <(&RegionToken<LocalOwner>,LocalOwner)->i32> (storage, old_payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn replace_slot_missing_new_store %fn &RegionToken LocalOwner fn LocalOwner i32 \storage\old_payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr old_payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let mut loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let mut loaded %LocalOwner load<LocalOwner> addr
     set loaded LocalOwner 0
-    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> storage 0
     0
 "#;
 
@@ -28528,14 +28812,14 @@ fn resource_ir_collection_slot_source_replace_return_old_accepts_load_and_store_
 struct LocalOwner:
     value <i32>
 
-fn replace_slot <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)->LocalOwner> (storage, old_payload, new_payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let addr <i32> mem_ptr_addr data
+fn replace_slot %fn &RegionToken LocalOwner fn LocalOwner fn LocalOwner LocalOwner \storage\old_payload\new_payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let addr %i32 mem_ptr_addr data
     store<LocalOwner> addr old_payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
-    let loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
+    let loaded %LocalOwner load<LocalOwner> addr
     store<LocalOwner> addr new_payload
-    #intrinsic "collection_slot_replace_return_old" <LocalOwner, LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_replace_return_old" <LocalOwner, LocalOwner> storage 0
     loaded
 "#;
 
@@ -28592,14 +28876,14 @@ fn resource_ir_collection_slot_source_symbolic_offset_move_out_accepts_value_flo
 struct LocalOwner:
     value <i32>
 
-fn store_then_move_at <(&RegionToken<LocalOwner>,i32,LocalOwner)->LocalOwner> (storage, off, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data off
-    let addr <i32> mem_ptr_addr slot
+fn store_then_move_at %fn &RegionToken LocalOwner fn i32 fn LocalOwner LocalOwner \storage\off\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data off
+    let addr %i32 mem_ptr_addr slot
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, off)
-    let loaded <LocalOwner> load<LocalOwner> addr
-    #intrinsic "collection_slot_move_out" <LocalOwner> (storage, off)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage off
+    let loaded %LocalOwner load<LocalOwner> addr
+    #intrinsic "collection_slot_move_out" <LocalOwner> storage off
     loaded
 "#;
 
@@ -28660,30 +28944,30 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn drop_slot_at <(&RegionToken<LocalOwner>,i32,LocalOwner)->i32> (storage, off, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data off
-    let addr <i32> mem_ptr_addr slot
+fn drop_slot_at %fn &RegionToken LocalOwner fn i32 fn LocalOwner i32 \storage\off\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data off
+    let addr %i32 mem_ptr_addr slot
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, off)
-    let mut loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage off
+    let mut loaded %LocalOwner load<LocalOwner> addr
     set loaded LocalOwner 0
-    #intrinsic "collection_slot_drop_initialized" <LocalOwner> (storage, off)
+    #intrinsic "collection_slot_drop_initialized" <LocalOwner> storage off
     0
 
-fn replace_slot_at <(&RegionToken<LocalOwner>,i32,LocalOwner,LocalOwner)->i32> (storage, off, old_payload, new_payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data off
-    let addr <i32> mem_ptr_addr slot
+fn replace_slot_at %fn &RegionToken LocalOwner fn i32 fn LocalOwner fn LocalOwner i32 \storage\off\old_payload\new_payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data off
+    let addr %i32 mem_ptr_addr slot
     store<LocalOwner> addr old_payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, off)
-    let mut loaded <LocalOwner> load<LocalOwner> addr
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage off
+    let mut loaded %LocalOwner load<LocalOwner> addr
     set loaded LocalOwner 0
     store<LocalOwner> addr new_payload
-    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> (storage, off)
+    #intrinsic "collection_slot_replace_drop_old" <LocalOwner, LocalOwner> storage off
     0
 "#;
 
@@ -28775,26 +29059,28 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn cleanup_region <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)->i32> (storage, first, second):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    let slot1 <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data size_of<LocalOwner>
-    let raw1 <i32> mem_ptr_addr slot1
+fn cleanup_region %fn &RegionToken LocalOwner fn LocalOwner fn LocalOwner i32 \storage\first\second:
+    let data %MemPtr LocalOwner region_ptr storage
+    let raw %i32 mem_ptr_addr data
+    let slot1 %MemPtr LocalOwner mem_ptr_add<LocalOwner> data size_of<LocalOwner>
+    let raw1 %i32 mem_ptr_addr slot1
     store<LocalOwner> raw first
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
     store<LocalOwner> raw1 second
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, size_of<LocalOwner>)
-    let mut loaded0 <LocalOwner> load<LocalOwner> raw
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner>:
+        storage
+        size_of<LocalOwner>
+    let mut loaded0 %LocalOwner load<LocalOwner> raw
     set loaded0 LocalOwner 0
-    let mut loaded1 <LocalOwner> load<LocalOwner> raw1
+    let mut loaded1 %LocalOwner load<LocalOwner> raw1
     set loaded1 LocalOwner 0
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, 2)
-    let total_size <i32> region_size storage
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage 2
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> storage
     0
 "#;
 
@@ -28865,13 +29151,13 @@ fn resource_ir_collection_slot_source_symbolic_offset_rejects_mismatched_value_f
 struct LocalOwner:
     value <i32>
 
-fn mismatched_offset <(&RegionToken<LocalOwner>,i32,LocalOwner)->i32> (storage, off, payload):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data off
-    let addr <i32> mem_ptr_addr slot
-    let other_off <i32> add off size_of<LocalOwner>
+fn mismatched_offset %fn &RegionToken LocalOwner fn i32 fn LocalOwner i32 \storage\off\payload:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data off
+    let addr %i32 mem_ptr_addr slot
+    let other_off %i32 add off size_of<LocalOwner>
     store<LocalOwner> addr payload
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, other_off)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage other_off
     0
 "#;
 
@@ -29929,6 +30215,8 @@ fn resource_ir_collection_slot_drop_traversal_summary_rejects_marker_only_cleanu
                 output: Place::temporary(ResourceId(787), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "drop_all_slots".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![storage.clone()],
@@ -30496,6 +30784,8 @@ fn resource_ir_collection_slot_call_summary_accepts_callee_certified_non_copy_ow
                 output: Place::temporary(ResourceId(762), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "store_then_move_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![main_address],
@@ -30590,6 +30880,8 @@ fn resource_ir_collection_slot_call_summary_accepts_callee_certified_non_copy_re
                 output: Place::temporary(ResourceId(767), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "replace_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![main_address],
@@ -30674,6 +30966,8 @@ fn resource_ir_collection_slot_call_summary_accepts_callee_certified_drop_proof(
                 output: Place::temporary(ResourceId(770), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "drop_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![main_address],
@@ -30725,6 +31019,8 @@ fn resource_ir_collection_slot_call_summary_does_not_certify_unproven_non_copy_o
                 output: Place::temporary(ResourceId(763), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "init_without_store".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![main_address],
@@ -31034,6 +31330,8 @@ fn resource_ir_collection_slot_call_summary_moves_slot_before_storage_dealloc() 
                 output: Place::temporary(ResourceId(700), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "drain_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![storage.clone()],
@@ -31119,6 +31417,8 @@ fn resource_ir_collection_slot_call_summary_returns_live_slot_state() {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "make_live_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -31219,6 +31519,8 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "identity_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -31334,6 +31636,8 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_storage_alias".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -31462,6 +31766,8 @@ fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_r
                             output: forwarded_result.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![alias_storage.clone()],
@@ -31513,6 +31819,8 @@ fn resource_ir_collection_slot_call_summary_uses_callsite_raw_alias_for_nested_r
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
                                 name: "wrap_alias_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -31697,6 +32005,8 @@ fn resource_ir_collection_slot_call_summary_transfers_match_bound_returned_paylo
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "extract_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_result],
@@ -31874,6 +32184,8 @@ fn resource_ir_collection_slot_call_summary_collects_match_bound_lifecycle_event
                             output: call_output,
                             target: ResourceCallTarget::User {
                                 name: "free_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_result],
@@ -31995,6 +32307,8 @@ fn resource_ir_collection_slot_call_summary_transfers_caller_slot_through_return
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -32150,6 +32464,8 @@ fn assert_collection_slot_nested_returned_enum_payload_transfer(
             output: forwarded_storage.clone(),
             target: ResourceCallTarget::User {
                 name: "identity_storage".to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: vec![],
             },
             args: vec![wrapper_param_storage.clone()],
@@ -32269,6 +32585,8 @@ fn assert_collection_slot_nested_returned_enum_payload_transfer(
                             output: returned_result.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_nested_err_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -32416,6 +32734,8 @@ fn resource_ir_collection_slot_call_summary_returns_released_storage_marker() {
                             output: returned_storage,
                             target: ResourceCallTarget::User {
                                 name: "make_released_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -32644,6 +32964,8 @@ fn resource_ir_collection_slot_return_summary_does_not_cross_join_indirect_calle
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "maybe_forward_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -32866,6 +33188,8 @@ fn resource_ir_collection_slot_return_summary_skips_never_branch_path_effects() 
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "skip_never_branch_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -33104,6 +33428,8 @@ fn resource_ir_collection_slot_return_summary_skips_never_match_arm_path_effects
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "skip_never_match_arm_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -33235,6 +33561,8 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_branch_value() 
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_branch_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -33377,6 +33705,8 @@ fn resource_ir_collection_slot_return_value_producer_skips_never_match_value() {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "return_match_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage],
@@ -33512,6 +33842,8 @@ fn resource_ir_collection_slot_return_path_state_only_replay_does_not_duplicate_
                             output: returned_storage,
                             target: ResourceCallTarget::User {
                                 name: "dealloc_and_return_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![caller_storage.clone()],
@@ -33626,6 +33958,8 @@ fn resource_ir_collection_slot_call_summary_replaces_stale_output_slot_state() {
                             output: returned_storage.clone(),
                             target: ResourceCallTarget::User {
                                 name: "make_empty_storage".to_string(),
+                                scalar: None,
+                                non_owning_address_view: false,
                                 type_args: vec![],
                             },
                             args: vec![],
@@ -34144,6 +34478,8 @@ fn resource_ir_collection_storage_relocate_call_summary_does_not_replay_without_
                 output: Place::temporary(ResourceId(709), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "relocate_storage".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![old_storage.clone(), new_storage.clone()],
@@ -34484,6 +34820,8 @@ fn resource_ir_collection_storage_dealloc_call_summary_does_not_replay_without_p
                 output: Place::temporary(ResourceId(732), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "release_without_raw_dealloc".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![storage.clone()],
@@ -34556,6 +34894,8 @@ fn resource_ir_collection_slot_call_summary_rejects_live_slot_during_storage_dea
                 output: Place::temporary(ResourceId(710), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "init_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![storage.clone()],
@@ -34649,6 +34989,8 @@ fn resource_ir_collection_slot_call_summary_merges_callee_branch_effects() {
                 output: Place::temporary(ResourceId(719), unit_ty),
                 target: ResourceCallTarget::User {
                     name: "maybe_init_slot".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: vec![],
                 },
                 args: vec![storage.clone()],
@@ -35791,12 +36133,12 @@ fn resource_ir_owner_check_accepts_stdio_fd_write_scratch_cleanup() {
 #import "core/result" as *
 #import "std/stdio/write" as *
 
-fn main <()*>()> ():
-    match stdio_write_fd_byte_result 1 82:
+fn main %impure fn void unit \void:
+    match write_fd 1 82:
         Result::Ok _:
-            ()
+            unit
         Result::Err _:
-            ()
+            unit
 "#;
 
     let (module, mut types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
@@ -35808,13 +36150,17 @@ fn main <()*>()> ():
         unresolved_trait_calls
     );
     let resource = lower_hir_module(&module, &types);
+    let prefixes = ["write_fd__", "write_all__", "write_once__"];
+    for prefix in prefixes {
+        assert!(
+            resource.functions.iter().any(|f| f.name.starts_with(prefix)),
+            "missing fd_write implementation {prefix}"
+        );
+    }
     let resource_dump = resource.dump_text();
     let stdio_dump = resource_dump
         .split("\nfn ")
-        .filter(|section| {
-            section.starts_with("stdio_write_fd_mem_result__")
-                || section.starts_with("stdio_fd_write_from_result__")
-        })
+        .filter(|section| prefixes.iter().any(|prefix| section.starts_with(prefix)))
         .collect::<Vec<_>>()
         .join("\nfn ");
     let report = check_resource_owner_obligations(&resource, &types);
@@ -35823,8 +36169,7 @@ fn main <()*>()> ():
         .iter()
         .filter(|diagnostic| {
             let function = owner_diagnostic_function(diagnostic);
-            function.starts_with("stdio_write_fd_mem_result__")
-                || function.starts_with("stdio_fd_write_from_result__")
+            prefixes.iter().any(|prefix| function.starts_with(prefix))
         })
         .collect::<Vec<_>>();
     assert!(
@@ -35853,27 +36198,27 @@ fn resource_ir_owner_check_accepts_fs_and_stdio_scratch_cleanup() {
 #import "std/stdio/read" as *
 #import "std/stdio/write" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     match fs_open_read "tests/fixtures/fs/read_sample.txt":
         Result::Ok _fd:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
     match fs_read_fd_bytes 0:
         Result::Ok _bytes:
-            ()
+            unit
         Result::Err _e:
-            ()
+            unit
     match stdio_read_all_bytes_result:
         Result::Ok _bytes:
-            ()
+            unit
         Result::Err _e:
-            ()
-    match stdio_write_fd_byte_result 1 82:
+            unit
+    match write_fd 1 82:
         Result::Ok _:
-            ()
+            unit
         Result::Err _:
-            ()
+            unit
 "#;
 
     let (module, mut types) = typecheck_resource_source_with_target(source, CompileTarget::Wasi);
@@ -35890,8 +36235,9 @@ fn main <()*>()> ():
         "fs_open_with_flags__",
         "fs_read_fd_bytes__",
         "stdio_read_all_bytes_result__",
-        "stdio_write_fd_byte_result__",
-        "stdio_write_fd_mem_result__",
+        "write_fd__",
+        "write_all__",
+        "write_once__",
     ];
     let diagnostics = report
         .diagnostics
@@ -35947,16 +36293,16 @@ fn resource_ir_compiler_accepts_vec_get_copy_str_option_return() {
 struct Parsed:
     input <Option<str>>
 
-fn parse <(&Vec<str>)->Parsed> (args):
+fn parse %fn &Vec str Parsed \args:
     Parsed v::get<str> args 0
 
-fn main <()* >i32> ():
-    let args <Vec<str>>:
+fn main %impure fn void i32 \void:
+    let args %Vec str:
         unwrap_ok v::new<str>
         |> v::push<str> "alpha" |> uwok
-    let parsed <Parsed> parse &args
-    let input_ref <&Option<str>> field::get_ref &parsed "input"
-    let ok <bool> match *input_ref:
+    let parsed %Parsed parse &args
+    let input_ref %&Option str field::get_ref &parsed "input"
+    let ok %bool match *input_ref:
         Option::Some text:
             eq text "alpha"
         Option::None:
@@ -35986,14 +36332,14 @@ struct SpanLike:
     end <i32>
 
 impl Clone for SpanLike:
-    fn clone <(&SpanLike)->SpanLike> (self):
+    fn clone %fn &SpanLike SpanLike \self:
         *self
 
 impl Copy for SpanLike:
-    fn copy_mark <(SpanLike)->SpanLike> (self):
+    fn copy_mark %fn SpanLike SpanLike \self:
         self
 
-fn maybe_span <(SpanLike,bool)*>Result<i32,SpanLike>> (span, ok):
+fn maybe_span %impure fn SpanLike impure fn bool Result i32 SpanLike \span\ok:
     if:
         ok
         then:
@@ -36001,7 +36347,7 @@ fn maybe_span <(SpanLike,bool)*>Result<i32,SpanLike>> (span, ok):
         else:
             Result<i32,SpanLike>::Err span
 
-fn maybe_text <(str,bool)*>Result<i32,str>> (text, ok):
+fn maybe_text %impure fn str impure fn bool Result i32 str \text\ok:
     if:
         ok
         then:
@@ -36009,15 +36355,15 @@ fn maybe_text <(str,bool)*>Result<i32,str>> (text, ok):
         else:
             Result<i32,str>::Err text
 
-fn main <()*>i32> ():
-    let span <SpanLike> SpanLike 0 10 14
-    let text <str> "alpha"
-    let span_ok <bool> match maybe_span span true:
+fn main %impure fn void i32 \void:
+    let span %SpanLike SpanLike 0 10 14
+    let text %str "alpha"
+    let span_ok %bool match maybe_span span true:
         Result::Ok _:
             eq span.start 10
         Result::Err _:
             false
-    let text_ok <bool> match maybe_text text true:
+    let text_ok %bool match maybe_text text true:
         Result::Ok _:
             eq text "alpha"
         Result::Err _:
@@ -36219,11 +36565,11 @@ struct SpanLike:
     end <i32>
 
 impl Clone for SpanLike:
-    fn clone <(&SpanLike)->SpanLike> (self):
+    fn clone %fn &SpanLike SpanLike \self:
         *self
 
 impl Copy for SpanLike:
-    fn copy_mark <(SpanLike)->SpanLike> (self):
+    fn copy_mark %fn SpanLike SpanLike \self:
         self
 
 struct DiagnosticLabel:
@@ -36231,11 +36577,11 @@ struct DiagnosticLabel:
     message <str>
 
 impl Clone for DiagnosticLabel:
-    fn clone <(&DiagnosticLabel)->DiagnosticLabel> (self):
+    fn clone %fn &DiagnosticLabel DiagnosticLabel \self:
         *self
 
 impl Copy for DiagnosticLabel:
-    fn copy_mark <(DiagnosticLabel)->DiagnosticLabel> (self):
+    fn copy_mark %fn DiagnosticLabel DiagnosticLabel \self:
         self
 
 struct Diagnostic:
@@ -36244,30 +36590,30 @@ struct Diagnostic:
     message <str>
 
 impl Clone for Diagnostic:
-    fn clone <(&Diagnostic)->Diagnostic> (self):
+    fn clone %fn &Diagnostic Diagnostic \self:
         *self
 
 impl Copy for Diagnostic:
-    fn copy_mark <(Diagnostic)->Diagnostic> (self):
+    fn copy_mark %fn Diagnostic Diagnostic \self:
         self
 
-fn label_new <(SpanLike,str)->DiagnosticLabel> (span, message):
+fn label_new %fn SpanLike fn str DiagnosticLabel \span\message:
     DiagnosticLabel span message
 
-fn diagnostic_with_primary <(i32,SpanLike,str)->Diagnostic> (code, span, message):
+fn diagnostic_with_primary %fn i32 fn SpanLike fn str Diagnostic \code\span\message:
     Diagnostic code some<DiagnosticLabel> label_new span "label" message
 
-fn fail_with_label <(SpanLike)->Result<i32,Diagnostic>> (span):
+fn fail_with_label %fn SpanLike Result i32 Diagnostic \span:
     Result<i32,Diagnostic>::Err diagnostic_with_primary 7 span "failed"
 
-fn main <()*>i32> ():
-    let span <SpanLike> SpanLike 0 10 14
+fn main %impure fn void i32 \void:
+    let span %SpanLike SpanLike 0 10 14
     match fail_with_label span:
         Result::Ok _value:
             1
         Result::Err diag:
-            let code_ok <bool> eq field::get diag "code" 7
-            let label_ok <bool> match field::get diag "primary":
+            let code_ok %bool eq field::get diag "code" 7
+            let label_ok %bool match field::get diag "primary":
                 Option::Some label:
                     eq field::get label "message" "label"
                 Option::None:
@@ -36320,7 +36666,7 @@ fn main %impure fn void i32 \void:
             eq resolved.path "user/app/util.nepl"
         Result::Err _diag:
             false
-    let current_still_available <bool> eq current_path "user/app/main.nepl"
+    let current_still_available %bool eq current_path "user/app/main.nepl"
     if and resolved_ok current_still_available 0 1
 "#;
 
@@ -36355,17 +36701,17 @@ fn resource_ir_owner_summary_returns_branch_report_with_copy_str_payloads() {
 #import "core/result" as *
 #import "std/test" as *
 
-fn push_err <(TestReport,bool)*>TestReport> (checks, ok):
+fn push_err %impure fn TestReport impure fn bool TestReport \checks\ok:
     if:
         ok
         then:
             checks_push checks check true
         else:
-            checks_push checks Result<(),str>::Err "bad"
+            checks_push checks Result<unit,str>::Err "bad"
 
-fn main <()*>i32> ():
-    let checks <TestReport> checks_new
-    let shown <TestReport> checks_print_report push_err checks false
+fn main %impure fn void i32 \void:
+    let checks %TestReport checks_new
+    let shown %TestReport checks_print_report push_err checks false
     checks_exit_code shown
 "#;
 

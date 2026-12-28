@@ -11,12 +11,14 @@ use super::collection_slot_summary_model::CollectionSlotLifecycleFunctionSummary
 use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::initialized_alias_flow::{
-    RawCellAddressReturnSummary, RawCellAddressReturnSummaryIndex,
-};
-use super::initialized_scalar_flow::{I32ScalarReturnSummary, I32ScalarReturnSummaryIndex};
+#[cfg(test)]
+use super::initialized_alias_flow::RawCellAddressReturnSummary;
+use super::initialized_alias_flow::RawCellAddressReturnSummaryIndex;
+#[cfg(test)]
+use super::initialized_scalar_flow::I32ScalarReturnSummary;
+use super::initialized_scalar_flow::I32ScalarReturnSummaryIndex;
 use super::initialized_summary::{
-    RawCellInitializationFunctionSummary, RawCellInitializationFunctionSummaryIndex,
+    RawCellInitializationFunctionSummary, RawCellInitializationFunctionSummaryIndex, ReturnFlowFacts,
 };
 #[cfg(test)]
 use super::initialized_summary_build_relevance::raw_cell_initialization_summary_relevance_with_graph;
@@ -31,13 +33,18 @@ use super::initialized_summary_build_value_cache::{
 use super::initialized_summary_cells::collect_return_initialized_raw_cells;
 use super::initialized_summary_param_byte_ranges::collect_param_initialized_raw_byte_ranges;
 use super::initialized_summary_param_cells::collect_param_initialized_raw_cells;
-use super::initialized_summary_release_build::collect_param_release_requirements_from_ops;
+use super::initialized_summary_read::ParamAccessRequirements;
+use super::initialized_summary_slot_read::certified_slot_reads;
+use super::initialized_summary_release_build::collect_param_access_requirements_from_ops;
 use super::initialized_summary_return_byte_ranges::collect_return_initialized_raw_byte_ranges;
 use super::initialized_summary_seed::seed_summary_input_place;
-use super::initialized_summary_variant_build::collect_variant_param_initialized_raw_cells_from_return;
+use super::initialized_summary_variant_build::{
+    collect_variant_param_initialized_raw_cells_from_return, variant_return_origin,
+};
 use super::initialized_summary_variant_merge::VariantReturnFacts;
+use super::initialized_summary_variant_type::return_type_may_have_variant_param_summary;
 use super::initialized_variant::PendingVariantRawCellInitializations;
-use super::model::{Place, ResourceFunction, ResourceModule, ResourceOp, ResourceTerminator};
+use super::model::{ResourceFunction, ResourceModule, ResourceTerminator};
 use super::owner_summary_type_params::owner_summary_type_params;
 use super::place_utils::reference_target_place;
 use super::raw_realloc::PendingRawReallocs;
@@ -88,8 +95,9 @@ pub(super) fn compute_raw_cell_initialization_function_summaries_with_recomputat
     compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
         module,
         types,
-        raw_alias_summaries,
-        i32_scalar_summaries,
+        &RawCellAddressReturnSummaryIndex::new(raw_alias_summaries),
+        &I32ScalarReturnSummaryIndex::new(i32_scalar_summaries),
+        &ReturnFlowFacts::new(module, types),
         dependency_graph,
         summary_value_cache,
         summary_value_cache_context,
@@ -101,8 +109,9 @@ pub(super) fn compute_raw_cell_initialization_function_summaries_with_recomputat
 pub(super) fn compute_call_boundary_raw_cell_initialization_function_summaries_with_recomputations(
     module: &ResourceModule,
     types: &TypeCtx,
-    raw_alias_summaries: &[RawCellAddressReturnSummary],
-    i32_scalar_summaries: &[I32ScalarReturnSummary],
+    raw_alias_summary_index: &RawCellAddressReturnSummaryIndex<'_>,
+    i32_scalar_summary_index: &I32ScalarReturnSummaryIndex<'_>,
+    return_flow_facts: &ReturnFlowFacts<'_>,
     dependency_graph: &ResourceSummaryDependencyGraph,
     summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
@@ -110,8 +119,9 @@ pub(super) fn compute_call_boundary_raw_cell_initialization_function_summaries_w
     compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
         module,
         types,
-        raw_alias_summaries,
-        i32_scalar_summaries,
+        raw_alias_summary_index,
+        i32_scalar_summary_index,
+        return_flow_facts,
         dependency_graph,
         summary_value_cache,
         summary_value_cache_context,
@@ -129,21 +139,21 @@ enum RawCellInitializationSummaryScope {
 fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
     module: &ResourceModule,
     types: &TypeCtx,
-    raw_alias_summaries: &[RawCellAddressReturnSummary],
-    i32_scalar_summaries: &[I32ScalarReturnSummary],
+    raw_alias_summary_index: &RawCellAddressReturnSummaryIndex<'_>,
+    i32_scalar_summary_index: &I32ScalarReturnSummaryIndex<'_>,
+    return_flow_facts: &ReturnFlowFacts<'_>,
     dependency_graph: &ResourceSummaryDependencyGraph,
     mut summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     summary_value_cache_context: Option<&ResourceSummaryValueCacheContext>,
     scope: RawCellInitializationSummaryScope,
 ) -> Result<(Vec<RawCellInitializationFunctionSummary>, usize), ResourceSummaryLimit> {
-    let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(raw_alias_summaries);
     let relevant = match scope {
         #[cfg(test)]
         RawCellInitializationSummaryScope::DirectBuilder => {
             raw_cell_initialization_summary_relevance_with_graph(
                 module,
                 types,
-                &raw_alias_summary_index,
+                raw_alias_summary_index,
                 dependency_graph,
             )
         }
@@ -151,7 +161,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
             raw_cell_initialization_call_boundary_summary_relevance_with_graph(
                 module,
                 types,
-                &raw_alias_summary_index,
+                raw_alias_summary_index,
                 dependency_graph,
             )
         }
@@ -196,27 +206,43 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
             );
         }
     }
+    // 初期化検査に必要な領域の移送は、読み出しや格納を伴わない経路から先に求める。
+    // 要素のライフサイクル全体は初期化要約の確定後に検査する。
+    let relocations = super::collection_slot_summary_build::initial_relocations(
+        module,
+        types,
+        raw_alias_summary_index,
+        i32_scalar_summary_index,
+        return_flow_facts,
+        dependency_graph,
+        &worklist_relevant_functions,
+    );
+    let collection_slot_summaries = CollectionSlotLifecycleFunctionSummaryIndex::new(&relocations);
     let mut worklist = SummaryWorklist::new_filtered_with_dependency_edges(
         module,
         worklist_relevant_functions,
         dependency_graph.raw_init_dependents(),
         dependency_graph.raw_init_initial_order(),
     );
-    let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(i32_scalar_summaries);
-    let empty_collection_slot_summaries = CollectionSlotLifecycleFunctionSummaryIndex::new(&[]);
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::Initialization)? {
+    while let Some(function_index) =
+        worklist.pop_for(module, ResourceSummaryKind::Initialization)?
+    {
         let function = &module.functions[function_index];
         let function_start = ResourceFunctionTimer::start();
         let summary = {
-            let raw_init_summary_index = summary_name_index.as_summary_index(&summaries);
+            let raw_init_summary_index = RawCellInitializationFunctionSummaryIndex::with_flow_facts(
+                summary_name_index.as_summary_index(&summaries),
+                return_flow_facts,
+            );
             function_raw_cell_initialization_summary(
                 function,
                 types,
-                &raw_alias_summary_index,
-                &i32_scalar_summary_index,
+                raw_alias_summary_index,
+                i32_scalar_summary_index,
                 &raw_init_summary_index,
-                &empty_collection_slot_summaries,
+                &collection_slot_summaries,
+                &dependency_graph.recursive_targets(module, function_index),
             )
         };
         function_start.log("raw_init_summary", function);
@@ -278,7 +304,8 @@ fn function_raw_cell_initialization_summary(
     raw_alias_summaries: &RawCellAddressReturnSummaryIndex<'_>,
     i32_scalar_summaries: &I32ScalarReturnSummaryIndex<'_>,
     raw_init_summaries: &RawCellInitializationFunctionSummaryIndex<'_>,
-    empty_collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
+    collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
+    recursive_targets: &[&str],
 ) -> RawCellInitializationFunctionSummary {
     let engine = ResourceCheckEngine {
         function: function.name.as_str(),
@@ -286,7 +313,7 @@ fn function_raw_cell_initialization_summary(
         raw_alias_summaries,
         i32_scalar_summaries,
         raw_init_summaries,
-        collection_slot_summaries: empty_collection_slot_summaries,
+        collection_slot_summaries,
         transform_range_certificates: None,
         diagnostics: Vec::new(),
         auto_drop_points: Vec::new(),
@@ -328,10 +355,30 @@ fn function_raw_cell_initialization_summary(
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let raw_init_timing = RawInitSummaryTiming::from_env(function);
     for block in &function.blocks {
+        let variant_origin = match &block.terminator {
+            ResourceTerminator::Return { value: Some(value), .. }
+                if return_type_may_have_variant_param_summary(types, value.ty) =>
+            {
+                variant_return_origin(&block.ops, value)
+            }
+            _ => None,
+        };
         #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
         let release_start = raw_init_timing.start("release_requirements");
-        collect_param_release_requirements_from_ops(
-            &mut out.param_release_requirements,
+        let slot_reads = if variant_origin.is_none() && function.blocks.len() == 1 {
+            certified_slot_reads(&engine, function, &block.ops)
+        } else {
+            Vec::new()
+        };
+        collect_param_access_requirements_from_ops(
+            &mut ParamAccessRequirements {
+                loop_candidates: None,
+                slot_reads: &slot_reads,
+                releases: &mut out.param_release_requirements,
+                reads: &mut variant_facts.requirements,
+                guarded_loads: variant_origin.is_some(),
+                recursive_targets,
+            },
             &engine,
             &mut cells,
             &mut collection_slots,
@@ -352,6 +399,8 @@ fn function_raw_cell_initialization_summary(
                 let return_cells_start = raw_init_timing.start("return_cells");
                 collect_return_initialized_raw_cells(
                     &mut path_return_cells,
+                    types,
+                    &function.params,
                     &cells,
                     &raw_aliases,
                     value,
@@ -367,6 +416,8 @@ fn function_raw_cell_initialization_summary(
                 let return_byte_ranges_start = raw_init_timing.start("return_byte_ranges");
                 collect_return_initialized_raw_byte_ranges(
                     &mut path_return_byte_ranges,
+                    types,
+                    &function.params,
                     &cells,
                     &raw_aliases,
                     value,
@@ -381,6 +432,7 @@ fn function_raw_cell_initialization_summary(
             let param_cells_start = raw_init_timing.start("param_cells");
             collect_param_initialized_raw_cells(
                 &mut path_param_cells,
+                types,
                 &cells,
                 &raw_aliases,
                 &function.params,
@@ -394,6 +446,7 @@ fn function_raw_cell_initialization_summary(
             let param_byte_ranges_start = raw_init_timing.start("param_byte_ranges");
             collect_param_initialized_raw_byte_ranges(
                 &mut path_param_byte_ranges,
+                types,
                 &cells,
                 &raw_aliases,
                 &function.params,
@@ -406,29 +459,48 @@ fn function_raw_cell_initialization_summary(
             value: Some(value), ..
         } = &block.terminator
         {
-            if ops_produce_return_by_branch_or_match(&block.ops, value) {
+            if !return_type_may_have_variant_param_summary(types, value.ty) {
+                continue;
+            }
+            // 直接構築した列挙値でも、引数を介した読み出しは呼び出し時の初期化を要する。
+            if let Some(origin) = variant_origin {
                 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
                 let variant_start = raw_init_timing.start("variant_param_cells");
                 collect_variant_param_initialized_raw_cells_from_return(
                     &mut variant_facts,
-                    function,
-                    types,
-                    raw_alias_summaries,
-                    i32_scalar_summaries,
-                    raw_init_summaries,
+                    &engine,
+                    &function.params,
                     &block.ops,
                     value,
+                    origin,
                 );
                 #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
                 raw_init_timing.finish("variant_param_cells", variant_start);
-            } else if !super::place_utils::place_is_never(types, value) {
+            } else if !super::place_utils::place_is_never(types, value)
+                && !variant_initializations.forward_return_writes(
+                    &mut variant_facts, types, &cells, &raw_aliases,
+                    function, value, recursive_targets,
+                )
+            {
                 variant_facts.record_unknown_return();
             }
         }
     }
-    variant_facts.finish(&mut out);
-    out.return_cells = guaranteed_return_cells.unwrap_or_default();
     out.return_byte_ranges = guaranteed_return_byte_ranges.unwrap_or_default();
+    out.return_cells = guaranteed_return_cells.unwrap_or_default();
+    variant_facts.finish(&mut out);
+    if out.type_params.is_empty() && !out.return_byte_ranges.is_empty() {
+        if let [block] = function.blocks.as_slice() {
+            if let ResourceTerminator::Return { value: Some(value), .. } = &block.terminator {
+                super::initialized_prefix_proof::record_count_bounds(
+                    types, &cells, &raw_aliases, &variant_initializations, value,
+                    &mut out.return_byte_ranges,
+                );
+            }
+        }
+    }
+    // 相互再帰で同じ読み出し条件が異なる順に集まっても、要約の変更と見なさない。
+    out.variant_required_param_cells.sort_unstable();
     out.param_cells = guaranteed_param_cells.unwrap_or_default();
     out.param_byte_ranges = guaranteed_param_byte_ranges.unwrap_or_default();
     // 親を初期化すると以前の子の状態が消えるため、短い射影から順に復元する。
@@ -437,14 +509,6 @@ fn function_raw_cell_initialization_summary(
     out.variant_param_cells
         .sort_by_key(|cell| cell.suffix.len());
     out
-}
-
-/// 戻り値を直接生成する分岐がある場合だけ、経路別に再検査する。
-fn ops_produce_return_by_branch_or_match(ops: &[ResourceOp], return_value: &Place) -> bool {
-    ops.iter().any(|op| matches!(op,
-        ResourceOp::Branch { output, .. } | ResourceOp::Match { output, .. }
-            if output == return_value
-    ))
 }
 
 fn merge_guaranteed_facts<T: Clone + Eq>(guaranteed: &mut Option<Vec<T>>, path: Vec<T>) {

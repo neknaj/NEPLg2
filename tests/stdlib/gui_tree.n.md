@@ -359,7 +359,7 @@ fn run_case %impure fn void i32 \void:
             let kind %GuiError layout_tree_arena_add_child_error_kind &error
             let rejected %LayoutNode layout_tree_arena_add_child_error_child &error
             let rejected_bounds %GuiRect layout_node_bounds &rejected
-            let rejected_x %i32 gui_rect_x &rejected_bounds
+            let rejected_x %i32 x &rejected_bounds
             let recovered %LayoutTreeArena layout_tree_arena_add_child_error_tree error
             let recovered_len %i32 layout_tree_arena_len &recovered
             layout_tree_arena_free recovered

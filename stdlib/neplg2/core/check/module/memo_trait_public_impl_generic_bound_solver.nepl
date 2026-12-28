@@ -234,7 +234,7 @@ fn selfhost_memo_trait_public_impl_generic_bound_solver_mix2 %fn i32 fn i32 i32 
 
 //: selfhost_memo_trait_public_impl_generic_bound_solver_mix4: 4 要素の fixed solver material を順序付きで[混/ま]ぜる
 fn selfhost_memo_trait_public_impl_generic_bound_solver_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_public_impl_generic_bound_solver_mix2 (selfhost_memo_trait_public_impl_generic_bound_solver_mix2 a b) (selfhost_memo_trait_public_impl_generic_bound_solver_mix2 c d)
+    selfhost_memo_trait_public_impl_generic_bound_solver_mix2 selfhost_memo_trait_public_impl_generic_bound_solver_mix2 a b selfhost_memo_trait_public_impl_generic_bound_solver_mix2 c d
 
 //: selfhost_memo_trait_public_impl_generic_bound_solver_shape_mismatch_new: shape mismatch payload を[作/つく]る
 pub fn selfhost_memo_trait_public_impl_generic_bound_solver_shape_mismatch_new %fn i32 fn i32 fn i32 SelfhostMemoTraitPublicImplGenericBoundSolverShapeMismatch \bound_ordinal\expected\actual:
@@ -330,7 +330,7 @@ fn selfhost_memo_trait_public_impl_generic_bound_solver_proof_hash_loop %fn &Sel
                         Option::Some proof:
                             match selfhost_memo_trait_public_impl_generic_bound_solver_record_hash_result bound proof index:
                                 Result::Ok record_hash:
-                                    selfhost_memo_trait_public_impl_generic_bound_solver_proof_hash_loop bounds proofs (add index 1) n selfhost_memo_trait_public_impl_generic_bound_solver_mix2 acc record_hash
+                                    selfhost_memo_trait_public_impl_generic_bound_solver_proof_hash_loop bounds proofs add index 1 n selfhost_memo_trait_public_impl_generic_bound_solver_mix2 acc record_hash
                                 Result::Err e:
                                     Result::Err e
                         Option::None:
@@ -532,9 +532,9 @@ fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_summary_new %fn R
 fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_build_parameters %impure fn void Result SelfhostMemoTraitPublicImplGenericParameterTable SelfhostMemoTraitPublicImplGenericBoundSolverErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_parameter_table_new:
         Result::Ok parameters0:
-            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7001 0 0:
+            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7001 0 0:
                 Result::Ok parameters1:
-                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 (selfhost_type_parameter_binding_new_unchecked 0 1) 7002 0 1:
+                    match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters1 selfhost_memo_trait_public_impl_generic_parameter_new 2 selfhost_type_parameter_binding_new_unchecked 0 1 7002 0 1:
                         Result::Ok parameters2:
                             Result::Ok parameters2
                         Result::Err e:
@@ -548,7 +548,7 @@ fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_build_parameters 
 fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_build_bounds %impure fn void Result SelfhostMemoTraitPublicImplGenericBoundTable SelfhostMemoTraitPublicImplGenericBoundSolverErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_bound_table_new:
         Result::Ok bounds0:
-            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 2 1 (some 7101) 1:
+            match selfhost_memo_trait_public_impl_generic_bound_table_push bounds0 selfhost_memo_trait_public_impl_generic_bound_new 2 1 some 7101 1:
                 Result::Ok bounds1:
                     Result::Ok bounds1
                 Result::Err e:
@@ -560,7 +560,7 @@ fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_build_bounds %imp
 fn selfhost_memo_trait_public_impl_generic_bound_solver_stage0_build_no_bound_parameters %impure fn void Result SelfhostMemoTraitPublicImplGenericParameterTable SelfhostMemoTraitPublicImplGenericBoundSolverErrorKind \void:
     match selfhost_memo_trait_public_impl_generic_parameter_table_new:
         Result::Ok parameters0:
-            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 (selfhost_type_parameter_binding_new_unchecked 0 0) 7003 0 0:
+            match selfhost_memo_trait_public_impl_generic_parameter_table_push parameters0 selfhost_memo_trait_public_impl_generic_parameter_new 1 selfhost_type_parameter_binding_new_unchecked 0 0 7003 0 0:
                 Result::Ok parameters1:
                     Result::Ok parameters1
                 Result::Err e:

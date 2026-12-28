@@ -64,7 +64,7 @@ fn summarize_payload_bytes_inner(
                 return OwnerExtentSummary::PayloadBytesParameterTypeSize { source, element_ty };
             }
         }
-        if let Some((source, 1)) = raw_aliases.i32_scaled_source(bytes) {
+        if let Some((source, scale)) = raw_aliases.i32_scaled_source(bytes) {
             let summary = summarize_payload_bytes_inner(
                 raw_aliases,
                 parameter_condition_sources,
@@ -72,7 +72,7 @@ fn summarize_payload_bytes_inner(
                 depth + 1,
             );
             if !matches!(summary, OwnerExtentSummary::Unknown) {
-                return summary;
+                return scale_payload_bytes(summary, scale);
             }
         }
     }
@@ -100,6 +100,11 @@ fn summarize_scaled_payload_bytes(
     scale: usize,
 ) -> OwnerExtentSummary {
     let summary = summarize_payload_bytes(raw_aliases, parameter_condition_sources, source);
+    scale_payload_bytes(summary, scale)
+}
+
+/// 単相化後に size_of が定数になっても、引数の個数と要素幅を一緒に保持する。
+fn scale_payload_bytes(summary: OwnerExtentSummary, scale: usize) -> OwnerExtentSummary {
     if scale == 1 {
         return summary;
     }

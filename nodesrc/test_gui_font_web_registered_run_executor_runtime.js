@@ -11,7 +11,7 @@ const source = (testName) => `#entry main
 #import "platforms/gui/web/font_registered_run_executor_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    ${testName} unit
+    ${testName}
 `;
 
 async function runCase(id, testName, runStatus, evidence) {

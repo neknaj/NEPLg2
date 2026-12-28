@@ -38,7 +38,7 @@ impl ResourceOwnerCheckEngine<'_> {
         let iovs = host_memory_address_place(self.types, raw_aliases, iovs);
         let iov_aliases = host_payload_address_value_candidates(raw_aliases, &iovs);
         let mut available = true;
-        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, self.types.i32()) {
+        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, iov_count, self.types.i32()) {
             let Some(length_cell) = iov_length_cell(&buffer_cell, self.types.i32()) else {
                 if self.defer_iov_payload_requirement(
                     raw_aliases,

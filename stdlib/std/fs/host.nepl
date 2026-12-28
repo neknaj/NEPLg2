@@ -1,0 +1,32 @@
+#indent 4
+
+//: # 作業ディレクトリの受け取り
+//:
+//: 起動処理では directory でホストがあらかじめ指定した作業ディレクトリを受け取る。
+//: 読み取りだけを許可する場合は、呼び出し先へ read_only による借用か、
+//: into_read_only による所有者を渡す。受け取り後の操作は std/fs/os を用いる。
+//: ホストが許可していない更新は OS 側で拒否される。
+//:
+//: 起動時に取得した作業ディレクトリのうち、読取り専用の部分でファイルを参照する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//: fn main %impure fn void i32 \void:
+//:     let files host::directory
+//:     let path "tests/fixtures/fs/read_sample.txt"
+//:     let value unwrap_ok %Result str VfsError read read_only &files path
+//:     free files
+//:     assert text::starts_with value "fs fixture text"
+//:     0
+//: ```
+
+pub #import "platforms/fs" as { directory }

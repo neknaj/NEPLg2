@@ -1,0 +1,216 @@
+#indent 4
+
+//: # 検査済みの定義から直接テキストを出力する
+//: 一度目の走査で出力のバイト数を求め、二度目に同じ順序で書き込む。
+//: 本体の語列を複製せず、検査済みの命令と実引数を借用する。
+
+#import "../types" as *
+#import "../order" as order
+#import "../order" as { ModuleForm }
+#import "../../types" as { PrefixWord, PrefixOp, PrefixIrError }
+#import "../../text/word" as lex
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as *
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i32/decimal" as decimal
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+
+//: 各項目の直前に空白を一つ置く。先頭の項目だけは空白を省く。
+enum Part:
+    Name %str
+    Number %i32
+    Common %PrefixWord
+
+//: 計数中は領域を持たず、書き込み時は計数済みのバイト数を保持する。
+struct Writer:
+    buffer %ByteBuilder
+    size %i32
+    measuring %bool
+
+//: キーワードの長さ、十進整数の桁数、または即値を含む一語の長さを返す。
+fn width %fn Part Result i32 PrefixIrError \item:
+    match item:
+        Part::Name name: Result::Ok text::len name
+        Part::Number value: Result::Ok decimal::len value
+        Part::Common word: lex::width word
+
+//: 単一関数と同じ規則で書き込み、失敗時はバッファをエラー値に移す。
+fn append %fn ByteBuilder fn Part Result ByteBuilder ByteBuilderError \buffer\item:
+    match item:
+        Part::Name name: lex::append buffer name
+        Part::Number value: lex::append buffer value
+        Part::Common word: lex::append buffer word.op
+
+//: 最初の失敗を保持する。検査の途中で出力を中止する場合もバッファを解放する。
+fn fail %fn Result Writer PrefixModuleError fn PrefixModuleError Result Writer PrefixModuleError \out\reason:
+    match out:
+        Result::Err cause: Result::Err cause
+        Result::Ok writer:
+            free field::get writer "buffer"
+            Result::Err reason
+
+//: 出力に失敗した時点で残りの命令の走査を停止する。
+fn active %fn &Result Writer PrefixModuleError bool \out:
+    match out:
+        Result::Ok _: true
+        Result::Err _: false
+
+//: 幅の上限は一つの演算名と符号付き十進整数である。区切りを含む長さを加算前に検査する。
+fn emit %fn Result Writer PrefixModuleError fn Part Result Writer PrefixModuleError \out\item:
+    match out:
+        Result::Err reason: Result::Err reason
+        Result::Ok writer:
+            let size writer.size
+            let measuring writer.measuring
+            let buffer field::get writer "buffer"
+            if measuring:
+                then:
+                    match width item:
+                        Result::Err reason:
+                            free buffer
+                            Result::Err PrefixModuleError::Prefix reason
+                        Result::Ok length:
+                            let extra if eq size 0 length add length 1
+                            if gt size sub 2147483647 extra:
+                                then:
+                                    free buffer
+                                    Result::Err PrefixModuleError::Prefix PrefixIrError::TooLarge
+                                else: Result::Ok Writer buffer add size extra true
+                else:
+                    match append buffer item:
+                        Result::Err failure: Result::Err PrefixModuleError::Prefix lex::release failure
+                        Result::Ok next: Result::Ok Writer next size false
+
+//: 関数型は署名番号を明記し、同形の署名を区別する。
+fn value_type %fn Result Writer PrefixModuleError fn IrType Result Writer PrefixModuleError \out\kind:
+    match kind:
+        IrType::I32: emit out Part::Name "i32"
+        IrType::Bool: emit out Part::Name "bool"
+        IrType::Function id: emit out Part::Name "fn" |> emit Part::Number id.index
+
+//: effect、仮引数の個数、仮引数型の列、戻り値の型を署名ごとに出力する。
+fn signature %fn &IrModule fn i32 fn Result Writer PrefixModuleError Result Writer PrefixModuleError \program\index\out:
+    let item unwrap ir::signature program index
+    let params item.parameters
+    let effect if item.pure "pure" "impure"
+    let mut current:
+        emit out Part::Name "sig"
+        |> emit Part::Name effect
+        |> emit Part::Number params.count
+    let mut i 0
+    while and active &current lt i params.count:
+        do:
+            let kind unwrap ir::parameter program add params.start i
+            set current value_type current kind
+            set i add i 1
+    value_type current item.result
+
+//: 値を定義する命令には `let` を置く。入力は評価済みの値を指す `ref` で表す。
+//: `call` の二つの即値は定義番号と実引数の個数である。引数の個数に固定の上限を設けない。
+fn instruction %fn &IrModule fn ModuleForm fn IrSpan fn Result Writer PrefixModuleError Result Writer PrefixModuleError \program\form\span\out:
+    let bound match form.binding:
+        Option::None: out
+        Option::Some id: emit out Part::Common PrefixWord PrefixOp::Bind id span
+    let mut current match form.op:
+        ModuleOp::Common op: emit bound Part::Common PrefixWord op span
+        ModuleOp::Bool value:
+            let name if value "true" "false"
+            emit bound Part::Name name
+        ModuleOp::Function id:
+            emit bound Part::Name "function" |> emit Part::Number id.index
+        ModuleOp::Indirect call:
+            emit bound Part::Name "call_indirect"
+            |> emit Part::Number call.signature.index
+            |> emit Part::Number call.count
+        ModuleOp::Call call:
+            let target call.target
+            emit bound Part::Name "call"
+            |> emit Part::Number target.index
+            |> emit Part::Number call.count
+    let mut i 0
+    while and active &current lt i form.arity:
+        do:
+            let id unwrap order::operand program form i
+            set current emit current Part::Common PrefixWord PrefixOp::Use id.index span
+            set i add i 1
+    current
+
+//: 本体ごとに局所命令番号を 0 から振り、借用する命令列の添字だけに先頭位置を加える。
+fn body %fn &IrModule fn i32 fn Result Writer PrefixModuleError Result Writer PrefixModuleError \program\index\out:
+    let definition unwrap ir::definition program index
+    let code definition.code
+    let mut current emit out Part::Name "body"
+    let mut i 0
+    while and active &current lt i code.count:
+        do:
+            let item unwrap ir::instruction program add code.start i
+            set current match order::form item IrFunctionId index i:
+                Result::Err reason: fail current reason
+                Result::Ok form: instruction program form item.span current
+            set i add i 1
+    current
+
+//: 同形の署名でも番号を保持する。宣言を全て出力してから本体を定義順に続ける。
+fn visit %fn &IrModule fn Writer Result Writer PrefixModuleError \program\start:
+    let entry ir::entry program
+    let types ir::signature_count program
+    let definitions ir::definition_count program
+    let mut out:
+        emit Result::Ok start Part::Name "module"
+        |> emit Part::Number entry.index
+        |> emit Part::Number types
+        |> emit Part::Number definitions
+    let mut i 0
+    while and active &out lt i types:
+        do:
+            set out signature program i out
+            set i add i 1
+    set i 0
+    while and active &out lt i definitions:
+        do:
+            let definition unwrap ir::definition program i
+            let id definition.signature
+            set out emit out Part::Name "def" |> emit Part::Number id.index
+            set i add i 1
+    set i 0
+    while and active &out lt i definitions:
+        do:
+            set out body program i out
+            set i add i 1
+    out
+
+//: 計数時の長さと実際に書き込んだバイト数の一致を確認し、出力を確定する。
+fn complete %fn Writer Result ByteBuf PrefixModuleError \writer:
+    let size writer.size
+    let buffer field::get writer "buffer"
+    if ne len &buffer size:
+        then:
+            free buffer
+            Result::Err PrefixModuleError::Prefix PrefixIrError::Storage StdErrorKind::InvalidOperation
+        else:
+            match finish buffer:
+                Result::Err failure: Result::Err PrefixModuleError::Prefix lex::release failure
+                Result::Ok bytes: Result::Ok bytes
+
+//: 署名の型、命令、実引数の延べ数に比例する時間でテキストを生成する。
+//: バッファは計数が成功した場合に一度だけ確保し、失敗時はその所有権を回収する。
+pub fn write %fn &IrModule Result ByteBuf PrefixModuleError \program:
+    match visit program Writer byte_builder_empty 0 true:
+        Result::Err reason: Result::Err reason
+        Result::Ok measured:
+            let size measured.size
+            free field::get measured "buffer"
+            match byte_builder_with_capacity size:
+                Result::Err kind: Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                Result::Ok buffer:
+                    match visit program Writer buffer size false:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok writer: complete writer

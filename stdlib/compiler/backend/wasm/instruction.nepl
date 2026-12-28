@@ -1,0 +1,89 @@
+#indent 4
+
+//: # WebAssembly の命令、即値、出力時の診断を単一関数とモジュールで共有する。
+
+#import "./types" as *
+#import "compiler/ir/model" as *
+#import "compiler/backend/common/output" as { Output, OutputError, reject, byte, advance, written }
+#import "alloc/io/leb128" as leb
+#import "core/cast" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[読/よ]み[出/だ]せなかった[命令/めいれい]の[添字/そえじ]を[返/かえ]す。
+pub fn diagnostic %fn OutputError WasmError \error:
+    match error:
+        OutputError::TooLarge: WasmError::TooLarge
+        OutputError::Buffer kind: WasmError::Buffer kind
+        OutputError::LengthMismatch: WasmError::LengthMismatch
+        OutputError::Rejected index: WasmError::MissingInstruction index
+
+//: セクションの[長/なが]さ、[要素数/ようそすう]、[添字/そえじ]を[符号/ふごう]なし LEB128 で[出力/しゅつりょく]する。
+pub fn unsigned %fn Output fn i32 Output \out\value:
+    let word %u32 cast value
+    match out:
+        Output::Failed error: Output::Failed error
+        Output::Count size: advance size leb::len word
+        Output::Write builder: written leb::append builder word
+
+//: i32.const の[即値/そくち]は[負/ふ]の[値/あたい]を[含/ふく]むため、[符号/ふごう][付/つ]き LEB128 を[用/もち]いる。
+pub fn signed %fn Output fn i32 Output \out\value:
+    match out:
+        Output::Failed error: Output::Failed error
+        Output::Count size: advance size leb::len value
+        Output::Write builder: written leb::append builder value
+
+//: [演算/えんざん]の[種類/しゅるい]を WebAssembly の i32 [命令/めいれい]に[対応/たいおう]させる。
+//: [除数/じょすう]が 0 の[場合/ばあい]と −2147483648 ÷ −1 の[場合/ばあい]は[実行時/じっこうじ]にトラップする。
+fn opcode %fn IrBinaryOp i32 \kind:
+    match kind:
+        IrBinaryOp::Add: 0x6A
+        IrBinaryOp::Sub: 0x6B
+        IrBinaryOp::Mul: 0x6C
+        IrBinaryOp::DivS: 0x6D
+        IrBinaryOp::RemS: 0x6F
+        IrBinaryOp::Eq: 0x46
+        IrBinaryOp::LtS: 0x48
+
+//: [先頭/せんとう]の n [個/こ]は[引数/ひきすう]に[使/つか]う。[命令/めいれい] i の[値/あたい]は local.get (i + n) で[読/よ]む。
+pub fn local %fn Output fn i32 fn IrValueId Output \out\parameters\id:
+    out
+    |> byte 0x20
+    |> unsigned add id.index parameters
+
+//: [値/あたい]を[生成/せいせい]する[命令/めいれい]の[結果/けっか]は local.set で[保存/ほぞん]する。
+//: select は[真/しん]の[値/あたい]、[偽/ぎ]の[値/あたい]、[条件/じょうけん]の[順/じゅん]でスタックに[積/つ]む。
+//: if (result i32) の両側では値を一つだけ残し、end の直後で合流した値を保存する。
+//: If と Else の位置に対応するローカル変数は使用しない。
+pub fn instruction %fn Output fn i32 fn i32 fn IrOp Output \out\parameters\index\op:
+    let value match op:
+        IrOp::Input parameter:
+            out |> byte 0x20 |> unsigned parameter
+        IrOp::Bool flag:
+            let n if flag 1 0
+            out |> byte 0x41 |> byte n
+        IrOp::Function id:
+            out |> byte 0x41 |> signed id.index
+        IrOp::Call _:
+            reject out index
+        IrOp::Const n:
+            out |> byte 0x41 |> signed n
+        IrOp::Binary binary:
+            out |> local parameters binary.left |> local parameters binary.right |> byte opcode binary.kind
+        IrOp::Select choice:
+            out |> local parameters choice.when_true |> local parameters choice.when_false |> local parameters choice.condition |> byte 0x1B
+        IrOp::If branch:
+            out |> local parameters branch.condition |> byte 0x04 |> byte 0x7F
+        IrOp::Else arm:
+            out |> local parameters arm.when_true |> byte 0x05
+        IrOp::End id:
+            out |> local parameters id |> byte 0x0B
+        IrOp::Return id:
+            out |> local parameters id |> byte 0x0F
+    match op:
+        IrOp::If _: value
+        IrOp::Else _: value
+        IrOp::Return _: value
+        _: value |> byte 0x21 |> unsigned add index parameters

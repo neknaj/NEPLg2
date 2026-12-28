@@ -1,0 +1,53 @@
+#indent 4
+
+//: # 混在式における条件分岐
+//: 処理対象は構文検査を終えた単一の式である。全ての枝を検査し、実行時には一方だけを評価する。
+
+#import "compiler/ir/compose" as { IrContract }
+#import "compiler/syntax/prefix" as p
+#import "compiler/syntax/prefix" as { PrefixExpression }
+#import "core/traits/copy" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+
+//: 条件も各枝も Wide とし、0 との比較結果だけを真偽値とする。
+fn conditional %fn void IrContract \void:
+    IrContract 3 0 0 0 0 0
+
+//: まだ親に結合されていない式の根を同じ表で連結する。左の子ほど先に完結する。
+//: 正の値は条件式、負の値は真の枝の終了を表す。絶対値は後置順における親の添字である。
+//: 親は子より後にあり、添字が 0 になることはない。制御命令を挿入しない節には 0 を記録する。
+//: 各節を一度登録し、根を除く各節を一度取り出す。再帰呼び出しを用いない。
+fn schedule %impure fn &PrefixExpression impure fn &Vec Token impure fn &Vec i32 unit \tree\tokens\steps:
+    let mut top -1
+    let mut i 0
+    while lt i p::len tree:
+        do:
+            let node unwrap p::get tree i
+            let conditional_node match unwrap v::get tokens node.operation:
+                Token::IfZero: true
+                _: false
+            let mut left node.arity
+            while gt left 0:
+                do:
+                    let child top
+                    let link unwrap v::get steps child
+                    set top link
+                    let trigger if conditional_node:
+                        then:
+                            match left:
+                                1: i
+                                2: sub 0 i
+                                _: 0
+                        else: 0
+                    v::replace steps child trigger
+                    set left sub left 1
+            v::replace steps i top
+            set top i
+            set i add i 1
+    v::replace steps top 0

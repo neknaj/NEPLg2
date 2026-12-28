@@ -51,14 +51,14 @@
 //:         SelfhostMemoTraitPublicSurfaceSeedRegistryErrorKind::PublicSurfaceRejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyMethodSignatureRejected SelfhostMemoTraitMethodSignatureErrorKind::MethodCountMismatch SelfhostMemoTraitSourceKind::MemoKeyTrait
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check is_ok summary.accepted_registry
-//:     let checks2 checks_push checks1 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.private_visibility_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyPrivateVisibility
-//:     let checks3 checks_push checks2 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.trait_body_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyTraitBodyNormalizationUnsupported
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.duplicate_key_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyCandidateDuplicate
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.missing_value_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoValueCandidateMissing
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.malformed_header_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::TraitHeaderMissing
-//:     let checks7 checks_push checks6 check selfhost_memo_trait_public_surface_seed_error_kind_eq (unwrap_err summary.trait_header_rejected) SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyTraitBodyNormalizationUnsupported
+//:     let checks2 checks_push checks1 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.private_visibility_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyPrivateVisibility
+//:     let checks3 checks_push checks2 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.trait_body_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyTraitBodyNormalizationUnsupported
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.duplicate_key_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyCandidateDuplicate
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.missing_value_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoValueCandidateMissing
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.malformed_header_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::TraitHeaderMissing
+//:     let checks7 checks_push checks6 check selfhost_memo_trait_public_surface_seed_error_kind_eq unwrap_err summary.trait_header_rejected SelfhostMemoTraitPublicSurfaceSeedErrorKind::MemoKeyTraitBodyNormalizationUnsupported
 //:     let checks8 checks_push checks7 check is_ok summary.method_surface_accepted_registry
-//:     let checks9 checks_push checks8 check selfhost_memo_trait_public_surface_seed_registry_error_kind_eq (unwrap_err summary.method_surface_rejected_registry) expected_method_error
+//:     let checks9 checks_push checks8 check selfhost_memo_trait_public_surface_seed_registry_error_kind_eq unwrap_err summary.method_surface_rejected_registry expected_method_error
 //:     let shown checks_print_report checks9
 //:     checks_exit_code shown
 //: ```
@@ -1010,7 +1010,7 @@ fn selfhost_memo_trait_trusted_source_registry_from_public_surface_seed_with_tok
 
 //: selfhost_memo_trait_public_surface_stage0_module_seed: stage0 用 external module seed を[作/つく]る
 fn selfhost_memo_trait_public_surface_stage0_module_seed %fn void SelfhostMemoTraitStableSourceModuleSeed \void:
-    selfhost_memo_trait_stable_source_module_seed_new (some 301) (some 401)
+    selfhost_memo_trait_stable_source_module_seed_new some 301 some 401
 
 //: selfhost_memo_trait_public_surface_stage0_header_named: stage0 用 declaration header を[作/つく]る
 fn selfhost_memo_trait_public_surface_stage0_header_named %fn SelfhostModuleDeclarationVisibility fn i32 fn i32 SelfhostModuleDeclarationHeader \visibility\start\end:

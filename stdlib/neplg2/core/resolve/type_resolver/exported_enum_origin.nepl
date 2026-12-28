@@ -217,9 +217,9 @@ fn contains_nominal %fn &SelfhostTypeArena bool \arena:
     let n selfhost_type_arena_len arena
     let mut idx 0
     let mut invalid false
-    while and (not invalid) lt idx n:
+    while and not invalid lt idx n:
         do:
-            set invalid match selfhost_type_arena_get_record arena (selfhost_type_id_new idx):
+            set invalid match selfhost_type_arena_get_record arena selfhost_type_id_new idx:
                 Option::None: true
                 Option::Some record:
                     match record:
@@ -255,7 +255,7 @@ fn exported_enum %fn &SelfhostPublicExportTable fn i32 fn SelfhostExportName Res
     match selfhost_public_export_table_next table owner name 0:
         Option::None: Result::Err SelfhostExportedEnumOriginErrorKind::ExportMissing
         Option::Some idx:
-            match selfhost_public_export_table_next table owner name (add idx 1):
+            match selfhost_public_export_table_next table owner name add idx 1:
                 Option::Some _: Result::Err SelfhostExportedEnumOriginErrorKind::ExportDuplicate
                 Option::None:
                     match selfhost_public_export_table_get table idx:
@@ -298,10 +298,10 @@ fn origin_file %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn Selfhos
                         SelfhostVfsExactLookupErrorKind::FileIdOrdinalMismatch: Result::Err SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
                 Result::Ok file:
                     if:
-                        or (ne node.file_id entry.origin_module_file_id) (ne file.file_id entry.origin_module_file_id)
+                        or ne node.file_id entry.origin_module_file_id ne file.file_id entry.origin_module_file_id
                         then: Result::Err SelfhostExportedEnumOriginErrorKind::OriginIdentityMismatch
                         else if:
-                            or (ge entry.original_name_span.start entry.original_name_span.end) (not source_span_is_valid file.source file.file_id entry.original_name_span)
+                            or ge entry.original_name_span.start entry.original_name_span.end not source_span_is_valid file.source file.file_id entry.original_name_span
                             then: Result::Err SelfhostExportedEnumOriginErrorKind::OriginalNameSpanInvalid
                             else if:
                                 not string::range_eq file.source entry.original_name_span.start entry.original_name_span.end entry.original_name
@@ -340,12 +340,12 @@ fn selfhost_exported_enum_origin_parse %impure fn i32 impure fn SelfhostTypeAren
                         Option::None: selfhost_resolved_enum_module_session_materialize_with_file_id_result constructors file.source file.file_id
                     match session_result:
                         Result::Err e:
-                            selfhost_name_scope_free scope
+                            free scope
                             selfhost_type_arena_free arena
                             Result::Err SelfhostExportedEnumOriginErrorKind::EnumSurface e.kind
                         Result::Ok session:
                             let selected checked_definition &scope &session entry
-                            selfhost_name_scope_free scope
+                            free scope
                             match selected:
                                 Result::Err e:
                                     selfhost_resolved_enum_session_free session
@@ -418,7 +418,7 @@ pub fn selfhost_exported_enum_origin_context_project_payload_result %impure fn S
         Result::Ok projection:
             let payload %SelfhostResolvedEnumPayload selfhost_resolved_enum_payload_projection_payload &projection
             let next_arena %SelfhostTypeArena into_arena projection
-            Result::Ok SelfhostExportedEnumPayloadContext (SelfhostExportedEnumOriginContext next_arena session witness) payload
+            Result::Ok SelfhostExportedEnumPayloadContext SelfhostExportedEnumOriginContext next_arena session witness payload
 
 //: [具体化/ぐたいか]したペイロードを[複製/ふくせい]する。[型/かた] ID の[参照/さんしょう]には[同/おな]じアリーナを[使用/しよう]する。
 pub fn selfhost_exported_enum_payload_context_payload %fn &SelfhostExportedEnumPayloadContext SelfhostResolvedEnumPayload \context:

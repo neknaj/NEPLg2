@@ -39,7 +39,13 @@ const typeArgumentInference = fs.readFileSync(typeArgumentInferencePath, 'utf8')
 assert.match(typeExpectation, /enum\s+TypeExpectationSource\s*{[\s\S]*ExplicitAscription[\s\S]*BlockResult[\s\S]*OuterConsumerArgument[\s\S]*}/);
 assert.match(typeExpectation, /struct\s+TypeExpectation\s*{[\s\S]*target:\s*TypeId[\s\S]*base_depth:\s*usize[\s\S]*span:\s*Span[\s\S]*source:\s*TypeExpectationSource[\s\S]*}/);
 assert.match(typeExpectation, /fn\s+call_result_expectation_after_args\s*\(/);
-assert.match(typeExpectation, /TypeExpectationSource::ExplicitAscription\s*=>\s*self\.span/);
+assert.match(typeExpectation, /ExplicitAscription\s*\{\s*ends_before_pipe:\s*bool,\s*anonymous:\s*bool,?\s*\}/);
+assert.match(typeExpectation, /TypeExpectationSource::ExplicitAscription\s*\{\s*\.\.\s*\}\s*=>\s*self\.span/);
+assert.match(
+    typeExpectation,
+    /TypeExpectationSource::BlockResult\s*\|\s*TypeExpectationSource::OuterConsumerArgument\s*=>\s*\{\s*expression_span\s*\}/,
+    'Inferred expectations must point to the expression that produced the value',
+);
 
 for (const [name, source] of [
     ['prefix_check.rs', prefixCheck],
@@ -84,6 +90,16 @@ assert.match(
     'outer-consumer expectation construction must remain typed after call-resolution helper splits',
 );
 assert.match(callReduction, /call_result_expectation_after_args/);
+for (const [name, source] of [
+    ['call_reduction.rs', callReduction],
+    ['call_pipe.rs', callPipe],
+]) {
+    assert.match(
+        source,
+        /self\.nested_result_expectation\s*\(/,
+        name + ' must share result selection across prefix calls and pipe stages',
+    );
+}
 assert.match(
     overloadSelection,
     /let\s+func_data\s*=\s*match\s+self\.ctx\.get\(binding\.ty\)[\s\S]*let\s+checkpoint\s*=\s*self\.ctx\.checkpoint\(\);[\s\S]*self\.ctx\.instantiate\(binding\.ty\)/,

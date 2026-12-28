@@ -3,6 +3,7 @@
 //: # [検証済/けんしょうず]みの[関数/かんすう]の[保存/ほぞん]
 //:
 //: [命令列/めいれいれつ]を[二度/にど][走査/そうさ]し、[長/なが]さの[計算/けいさん]と[書/か]き[込/こ]みを[行/おこな]う。
+//: 第 1〜3 版の読取範囲を超えるタグは計数時に拒否する。真偽値の保存には prefix::encode を用いる。
 
 #import "./types" as *
 #import "./format" as wire
@@ -17,27 +18,38 @@
 #import "core/option" as *
 #import "core/result" as *
 
+//: 命令長と同じ走査で、分岐を含むかどうかに応じて保存形式を決める。
+struct Encoding:
+    mark %i32
+    size %i32
+
 //: ヘッダと[検査値/けんさち]の[領域/りょういき]を[含/ふく]め、i32 で[表/あらわ]せる[長/なが]さかどうかを[加算前/かさんまえ]に[調/しら]べる。
-fn measure %fn &IrFunction Result i32 CacheError \function:
+fn measure %fn &IrFunction Result Encoding CacheError \function:
     let count ir::len function
-    let mut size if eq (ir::arity function) 1 16 20
+    let mut mark wire::marker_for IrSignature ir::arity function
+    let mut size if eq mark wire::marker 16 20
     let mut i 0
     let mut error %Option CacheError none
-    while and (lt i count) (is_none error):
+    while and lt i count is_none error:
         do:
             match ir::get function i:
                 Option::None: set error some CacheError::MissingInstruction i
                 Option::Some instruction:
                     let tag wire::tag instruction.op
-                    match wire::width tag:
-                        Option::None: set error some CacheError::InvalidTag (CacheTag i (sub size 4) tag)
-                        Option::Some extra:
-                            if gt size (sub 2147483647 extra):
+                    let width if gt tag 16 none wire::width tag
+                    match width:
+                        Option::None: set error some CacheError::InvalidTag CacheTag i sub size 4 tag
+                        Option::Some width:
+                            let extra if and eq tag 14 eq mark wire::marker add width 4 width
+                            if eq tag 14:
+                                then: set mark wire::branch_marker
+                                else: unit
+                            if gt size sub 2147483647 extra:
                                 then: set error some CacheError::TooLarge
                                 else: set size add size extra
             set i add i 1
     match error:
-        Option::None: Result::Ok size
+        Option::None: Result::Ok Encoding mark size
         Option::Some reason: Result::Err reason
 
 //: [定数/ていすう]の[全/すべ]てのビットと[参照先/さんしょうさき]の[添字/そえじ]を[保/たも]つ。[参照先/さんしょうさき]は[評価順/ひょうかじゅん]に[並/なら]べる。
@@ -45,28 +57,43 @@ fn record %fn Result Writer CacheError fn IrInstruction Result Writer CacheError
     let span instruction.span
     let start:
         out
-        |> byte (wire::tag instruction.op)
+        |> byte wire::tag instruction.op
         |> word span.file_id
         |> word span.start
         |> word span.end
     match instruction.op:
-        IrOp::Input _: start
+        IrOp::Input index: if gt index 3 word start index start
+        IrOp::Bool _: start
+        IrOp::Function id: start |> word id.index
+        IrOp::Call call:
+            let target match call.target:
+                IrCallee::Direct id: id.index
+                IrCallee::Indirect id: id.index
+            start
+            |> word target
+            |> word call.signature.index
+            |> word call.arguments.start
+            |> word call.arguments.count
         IrOp::Const value: start |> word value
         IrOp::Binary binary: start |> word binary.left.index |> word binary.right.index
         IrOp::Select choice: start |> word choice.condition.index |> word choice.when_true.index |> word choice.when_false.index
         IrOp::Return id: start |> word id.index
+        IrOp::If branch: start |> word branch.condition.index |> word branch.otherwise |> word branch.merge
+        IrOp::Else arm: start |> word arm.when_true.index |> word arm.merge
+        IrOp::End id: start |> word id.index
 
 //: ヘッダの[次/つぎ]に[命令列/めいれいれつ]を[書/か]く。[途中/とちゅう]で[命令/めいれい]が[得/え]られなければバッファを[解放/かいほう]する。
-fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \function\buffer\size:
+fn write %fn &IrFunction fn ByteBuilder fn Encoding Result ByteBuf CacheError \function\buffer\encoding:
+    let size encoding.size
     let count ir::len function
     let initial begin buffer
     let parameters ir::arity function
-    let header initial |> word (wire::marker_for (IrSignature parameters)) |> word count
-    let mut out if eq parameters 1:
-        then: header |> word (sub size 16)
-        else: header |> word (sub size 20) |> word parameters
+    let header initial |> word encoding.mark |> word count
+    let mut out if eq encoding.mark wire::marker:
+        then: header |> word sub size 16
+        else: header |> word sub size 20 |> word parameters
     let mut i 0
-    while and (lt i count) (active &out):
+    while and lt i count active &out:
         do:
             match ir::get function i:
                 Option::Some instruction: set out record out instruction
@@ -78,7 +105,7 @@ fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \functi
 //:
 //: ### [契約/けいやく]
 //: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[同/おな]じ[命令/めいれい]とソース[位置/いち]から[同/おな]じバイト[列/れつ]を[返/かえ]す。
-//: [呼/よ]び[出/だ]し[側/がわ]が[出力/しゅつりょく]を[所有/しょゆう]し、[利用後/りようご]に `io_bytebuf_free` で[解放/かいほう]する。
+//: [呼/よ]び[出/だ]し[側/がわ]が[出力/しゅつりょく]を[所有/しょゆう]し、[利用後/りようご]に `free` で[解放/かいほう]する。
 //: [長/なが]さが i32 に[収/おさ]まらないときは `TooLarge`、バッファの[操作/そうさ]に[失敗/しっぱい]したときは `Buffer` を[返/かえ]す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
@@ -100,22 +127,22 @@ fn write %fn &IrFunction fn ByteBuilder fn i32 Result ByteBuf CacheError \functi
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 7 0 3
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const -17) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const -17 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
 //:     let function unwrap_ok ir::verify code
 //:     let result cache::encode &function
 //:     ir::free function
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok data:
-//:             let size io_bytebuf_len &data
-//:             io_bytebuf_free data
+//:             let size len &data
+//:             free data
 //:             size
 //: ```
 pub fn encode %fn &IrFunction Result ByteBuf CacheError \function:
     match measure function:
         Result::Err error: Result::Err error
-        Result::Ok size:
-            match byte_builder_with_capacity size:
+        Result::Ok encoding:
+            match byte_builder_with_capacity encoding.size:
                 Result::Err error: Result::Err CacheError::Buffer error
-                Result::Ok buffer: write function buffer size
+                Result::Ok buffer: write function buffer encoding

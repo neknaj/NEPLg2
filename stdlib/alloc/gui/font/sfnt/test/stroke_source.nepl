@@ -1,0 +1,27 @@
+//: 元の輪郭に対する線の幅、結合方法、塗りの有無を明示して線分の検査を行う。
+//: 色と線幅を固定し、線分の向きや描画順に起因する相違を識別する。
+
+#indent 4
+#import "./line" as @merge with tests
+#import "core/gui/geometry" as *
+#import "core/gui/render_command" as *
+#import "core/gui/render_style" as *
+#import "core/option" as *
+#import "core/result" as *
+
+#test
+//: 不透明な赤を使い、幅 2 の実線を原点に配置する。結合方法と塗りの有無を選択できる。
+fn test_stroke_config %fn GuiStrokeJoin fn Option GuiPaint GuiSfntSimpleGlyphRenderStrokeRequestConfig \join\fill:
+    let red test_red
+    let color gui_paint_color &red
+    let stroke unwrap_ok gui_stroke_new color 2 GuiStrokeCap::Butt join 4.0 GuiStrokeDash::Solid
+    let paint unwrap_ok gui_glyph_paint_result fill some stroke gui_shadow_ref_none GuiBlendMode::SourceOver
+    GuiSfntSimpleGlyphRenderStrokeRequestConfig gui_point_new 0 0 paint
+
+#test
+//: 負の座標から始まる直線を記録する。座標差は横 8、縦 6 である。
+fn test_stroke_plan %impure fn void GuiSfntSimpleGlyphRenderStrokeSegmentPlanOwner \void:
+    let writer test_line_writer -2 1 6 7
+    let config test_stroke_config GuiStrokeJoin::Bevel none
+    let request unwrap_ok gui_sfnt_simple_glyph_render_stroke_request_owner_start writer config
+    unwrap_ok gui_sfnt_simple_glyph_render_stroke_segment_plan_owner_start request

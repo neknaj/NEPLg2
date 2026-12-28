@@ -25,12 +25,12 @@ pub(super) fn collect_return_paths_from_call_summary(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    callsite: ReturnPathBuildState,
+    callsite: &ReturnPathBuildState,
     args: &[Place],
     target: &ResourceCallTarget,
     target_suffix: &[PlaceProjection],
 ) {
-    let ResourceCallTarget::User { name, type_args } = target else {
+    let ResourceCallTarget::User { name, type_args, .. } = target else {
         return;
     };
     if let Some(summary) = engine.collection_slot_summaries.get(name) {
@@ -51,7 +51,7 @@ pub(super) fn collect_return_paths_from_indirect_call_summary(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    callsite: ReturnPathBuildState,
+    callsite: &ReturnPathBuildState,
     callee: &Place,
     args: &[Place],
     target_suffix: &[PlaceProjection],
@@ -62,7 +62,7 @@ pub(super) fn collect_return_paths_from_indirect_call_summary(
                 out,
                 engine,
                 params,
-                callsite.clone(),
+                callsite,
                 args,
                 summary,
                 &[],
@@ -76,7 +76,7 @@ fn collect_return_paths_from_summary(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    callsite: ReturnPathBuildState,
+    callsite: &ReturnPathBuildState,
     args: &[Place],
     summary: &CollectionSlotLifecycleFunctionSummary,
     type_args: &[crate::types::TypeId],
@@ -111,7 +111,7 @@ fn collect_return_paths_from_summary(
             engine,
             args,
             params,
-            &callsite.state.raw_aliases,
+            &callsite.state,
             &callee_path.ops,
         );
         let mut return_transfers = Vec::new();
@@ -119,7 +119,7 @@ fn collect_return_paths_from_summary(
             &mut return_transfers,
             engine,
             params,
-            &callsite,
+            callsite,
             args,
             &callee_path.return_transfers,
             target_suffix,
@@ -194,7 +194,7 @@ fn collect_legacy_return_path_from_summary(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    callsite: ReturnPathBuildState,
+    callsite: &ReturnPathBuildState,
     args: &[Place],
     summary: &CollectionSlotLifecycleFunctionSummary,
     type_args: &[crate::types::TypeId],
@@ -206,7 +206,7 @@ fn collect_legacy_return_path_from_summary(
         engine,
         args,
         params,
-        &callsite.state.raw_aliases,
+        &callsite.state,
         &summary.ops,
     );
     let mut return_transfers = Vec::new();
@@ -214,7 +214,7 @@ fn collect_legacy_return_path_from_summary(
         &mut return_transfers,
         engine,
         params,
-        &callsite,
+        callsite,
         args,
         &summary.return_transfers,
         target_suffix,
@@ -243,13 +243,13 @@ fn collect_legacy_return_path_from_summary(
     {
         return;
     }
-    let mut ops = callsite.ops;
+    let mut ops = callsite.ops.clone();
     ops.extend(translated_ops);
     push_return_path(
         out,
         CollectionSlotLifecycleReturnPath {
             return_variant: None,
-            preconditions: callsite.preconditions,
+            preconditions: callsite.preconditions.clone(),
             ops,
             return_transfers,
             return_slots,

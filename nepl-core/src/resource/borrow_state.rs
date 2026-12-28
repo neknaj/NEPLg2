@@ -363,6 +363,17 @@ impl BorrowTable {
         self.bindings.push(binding);
     }
 
+    /// 所有者のスコープを越えた参照は、その時点で失効する。
+    /// 同じ戻り値に格納された他のフィールドや分岐元の借用は残す。
+    pub(super) fn expire_binding(&mut self, binding: &BorrowBinding) {
+        if let Some(index) = self.bindings.iter().position(|item| item == binding) {
+            self.bindings.remove(index);
+            if binding.parameter.is_none() {
+                self.release_source(&binding.source);
+            }
+        }
+    }
+
     pub(super) fn release_token_tree(&mut self, token: &Place) {
         let mut index = 0;
         while index < self.bindings.len() {

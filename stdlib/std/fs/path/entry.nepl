@@ -1,20 +1,34 @@
 //: # std/fs/path/entry
-//: directory entry 名の path helper
+//: ディレクトリの項目名を UTF-8 のバイト順に整列し、現在と親のディレクトリを区別する。
+//: `fd_readdir` の出力から文字列を作成する処理は `std/fs/dir/read_fd` が担当する。
 //:
-//: ### 目的
-//: - directory entry の安定 sort と `.` / `..` 判定をまとめます。
-//: - fd_readdir buffer の raw byte range 変換は `std/fs/dir/read_fd` の raw ABI 境界に閉じ、path facade からは公開しません。
+//: ファイル名の先頭がピリオドでも、通常の項目名として比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/entry" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     assert not fs_dir_name_is_dot ".a"
+//:     assert fs_str_lt ".a" "a"
+//:     assert fs_str_lt ".a" ".b"
+//:     0
+//: ```
 
 #indent 4
 
 #import "alloc/string" as *
-#import "alloc/string/byte_index" as *
+#import "alloc/fs/path" as relative
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "std/fs/constants" as *
 #import "std/fs/error" as *
 
 //: `fs_str_lt a b` は UTF-8 のバイト列を辞書順で比較し、`a` が先の場合に真を返す。
@@ -40,34 +54,7 @@
 //:     0
 //: ```
 pub fn fs_str_lt %fn str fn str bool \a\b:
-    let la %i32 len a
-    let lb %i32 len b
-    let n %i32 min la lb
-    let mut i %i32 0
-    let mut done %bool false
-    let mut answer %bool false
-    while and not done lt i n:
-        do:
-            match string_bytes_cmp a i b i:
-                Option::Some ordering:
-                    if:
-                        lt ordering 0
-                        then:
-                            set answer true
-                            set done true
-                        else:
-                            if:
-                                gt ordering 0
-                                then:
-                                    set done true
-                                else:
-                                    set i add i 1
-                Option::None:
-                    set done true
-    if:
-        done
-        then answer
-        else lt la lb
+    relative::less a b
 
 //: fs_sort_strings_raw_errno: Vec str を in-place に安定した byte 順へ並べ、失敗を raw errno で返す
 //:
@@ -84,43 +71,37 @@ pub fn fs_str_lt %fn str fn str bool \a\b:
 //:
 //: 計算量:
 //: - entry 数 n、名前長比較を含めて最悪 O(n^2)
+//:
+//: 重複する名前をまとめずに保持し、大文字と小文字を区別して並べる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/entry" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec str unwrap_ok v::new
+//:     let first unwrap_ok v::push entries "a"
+//:     let second unwrap_ok v::push first "A"
+//:     let all unwrap_ok v::push second "a"
+//:     unwrap_ok fs_sort_strings_raw_errno &all
+//:     assert_eq 3 v::len &all
+//:     assert_eq "A" unwrap v::get &all 0
+//:     assert_eq "a" unwrap v::get &all 1
+//:     assert_eq "a" unwrap v::get &all 2
+//:     v::free all
+//:     0
+//: ```
 pub fn fs_sort_strings_raw_errno %impure fn &Vec str Result unit i32 \entries:
-    let n %i32 v::len entries
-    let mut i %i32 1
-    let mut sort_error %i32 0
-    while and eq sort_error 0 lt i n:
-        do:
-            match v::get entries i:
-                Option::None:
-                    set sort_error fs_errno_inval
-                Option::Some key:
-                    let mut j %i32 i
-                    let mut moving %bool true
-                    while and and eq sort_error 0 moving gt j 0:
-                        do:
-                            let prev_idx %i32 sub j 1
-                            match v::get entries prev_idx:
-                                Option::None:
-                                    set sort_error fs_errno_inval
-                                Option::Some prev:
-                                    if:
-                                        fs_str_lt key prev
-                                        then:
-                                            v::replace entries j prev
-                                            set j prev_idx
-                                        else:
-                                            set moving false
-                    if:
-                        eq sort_error 0
-                        then:
-                            v::replace entries j key
-                        else:
-                            unit
-            set i add i 1
-    if:
-        eq sort_error 0
-        then Result::Ok unit
-        else Result::Err sort_error
+    map_err fs_sort_strings entries fs_error_to_errno
 
 //: `fs_sort_strings entries` はディレクトリの項目名を UTF-8 の辞書順で安定に整列する。
 //: `entries` を借用し、要素を同じ領域内で移動する。成功時は `Ok unit`、
@@ -154,11 +135,65 @@ pub fn fs_sort_strings_raw_errno %impure fn &Vec str Result unit i32 \entries:
 //:     0
 //: ```
 pub fn fs_sort_strings %impure fn &Vec str Result unit FsError \entries:
-    match fs_sort_strings_raw_errno entries:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::SortEntries e
+    let n %i32 v::len entries
+    let mut i %i32 1
+    let mut valid true
+    while and valid lt i n:
+        do:
+            match v::get entries i:
+                Option::None:
+                    set valid false
+                Option::Some key:
+                    let mut j %i32 i
+                    let mut moving %bool true
+                    while and and valid moving gt j 0:
+                        do:
+                            let prev_idx %i32 sub j 1
+                            match v::get entries prev_idx:
+                                Option::None:
+                                    set valid false
+                                Option::Some prev:
+                                    if:
+                                        fs_str_lt key prev
+                                        then:
+                                            v::replace entries j prev
+                                            set j prev_idx
+                                        else:
+                                            set moving false
+                    if:
+                        valid
+                        then:
+                            v::replace entries j key
+                        else:
+                            unit
+            set i add i 1
+    if:
+        valid
+        then Result::Ok unit
+        else Result::Err fs_error_from_std_error FsOperation::SortEntries StdErrorKind::IndexOutOfBounds
 
+//: 項目名が `.` と `..` のどちらかに完全一致するときだけ真を返す。
+//: ピリオドで始まる通常のファイル名は保持する。判定時間と追加領域は一定である。
+//:
+//: 現在と親を指す名前を選び、長さと表記が異なる項目名を残す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/entry" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     assert fs_dir_name_is_dot "."
+//:     assert fs_dir_name_is_dot ".."
+//:     assert not fs_dir_name_is_dot ""
+//:     assert not fs_dir_name_is_dot "..."
+//:     assert not fs_dir_name_is_dot ".config"
+//:     assert not fs_dir_name_is_dot "．"
+//:     0
+//: ```
 pub fn fs_dir_name_is_dot %fn str bool \name:
     or eq name "." eq name ".."

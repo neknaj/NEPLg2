@@ -114,7 +114,7 @@ fn main %fn void i32 \void:
             match first:
                 Option::None: 0
                 Option::Some left:
-                    if and (eq last 130) (eq string_byte_at_checked left 88) 1 0
+                    if and eq last 130 eq string_byte_at_checked left 88 1 0
 ```
 
 ## byte_index_excludes_empty_and_extreme_offsets
@@ -136,6 +136,6 @@ fn rejected %fn str fn i32 bool \s\offset:
         Option::Some _: false
 
 fn main %fn void i32 \void:
-    let low sub (sub 0 2147483647) 1
-    if and (rejected "" 0) (and (rejected "abc" low) (rejected "abc" 2147483647)) 1 0
+    let low sub sub 0 2147483647 1
+    if and rejected "" 0 and rejected "abc" low rejected "abc" 2147483647 1 0
 ```

@@ -20,6 +20,7 @@
 #indent 4
 
 pub #import "./cast/signedness" as @merge
+pub #import "./cast/char" as @merge
 #import "core/math/i32/compare" as *
 #import "core/math/convert/width" as *
 #import "core/math/convert/float" as *
@@ -113,7 +114,7 @@ pub fn cast %fn i32 bool \v:
 //:     cast low
 //: ```
 pub fn cast %fn i32 u8 \v:
-    #intrinsic "i32_to_u8" <> (v)
+    #intrinsic "i32_to_u8" v
 
 //: cast は u8 を i32 に[変換/へんかん]する。
 //: [上位/じょうい]を 0 で[埋/う]め、0 から 255 までの[値/あたい]を[返/かえ]す。
@@ -130,41 +131,7 @@ pub fn cast %fn i32 u8 \v:
 //:     cast ascii
 //: ```
 pub fn cast %fn u8 i32 \v:
-    #intrinsic "u8_to_i32" <> (v)
-
-//: cast は char を i32 に[変換/へんかん]する。
-//: Unicode スカラー[値/ち]に[対応/たいおう]する[整数/せいすう]を[返/かえ]す。
-//:
-//: neplg2:test
-//: ret: 12354
-//: ```neplg2
-//:| #entry main
-//:| #target core
-//:| #no_prelude
-//:| #import "core/cast" as *
-//: fn main %fn void i32 \void:
-//:     let kana %char 'あ'
-//:     cast kana
-//: ```
-pub fn cast %fn char i32 \v:
-    #intrinsic "char_to_i32" <> (v)
-
-//: cast は i32 を char に[変換/へんかん]する。
-//: [検証/けんしょう][済/ず]みの Unicode スカラー[値/ち]を[渡/わた]す。[入力/にゅうりょく]を[検査/けんさ]するには core/char の char_from_i32_result を[用/もち]いる。
-//:
-//: neplg2:test
-//: ret: 128512
-//: ```neplg2
-//:| #entry main
-//:| #target core
-//:| #no_prelude
-//:| #import "core/cast" as *
-//: fn main %fn void i32 \void:
-//:     let letter %char cast 128512
-//:     cast letter
-//: ```
-pub fn cast %fn i32 char \v:
-    #intrinsic "i32_to_char" <> (v)
+    #intrinsic "u8_to_i32" v
 
 //: cast は i32 を i64 に[変換/へんかん]する。
 //: [符号/ふごう]ビットを[上位/じょうい]に[複製/ふくせい]し、[整数/せいすう]の[値/あたい]を[保/たも]つ。
@@ -179,7 +146,7 @@ pub fn cast %fn i32 char \v:
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
 //:     let x %i64 cast -1
-//:     cast (shr_u x (%i64 cast 32))
+//:     cast shr_u x %i64 cast 32
 //: ```
 pub fn cast %fn i32 i64 \v:
     extend_s v
@@ -196,8 +163,8 @@ pub fn cast %fn i32 i64 \v:
 //:| #import "core/cast" as *
 //:| #import "core/math/i64" as *
 //: fn main %fn void i32 \void:
-//:     let wide %i64 shl (%i64 cast 1) (%i64 cast 32)
-//:     cast (add wide (%i64 cast 37))
+//:     let wide %i64 shl %i64 cast 1 %i64 cast 32
+//:     cast add wide %i64 cast 37
 //: ```
 pub fn cast %fn i64 i32 \v:
     wrap v
@@ -374,7 +341,7 @@ pub fn cast %fn i64 i128 \v:
 //:| #import "core/cast" as *
 //:| #import "core/math/int128/types" as *
 //: fn main %fn void i32 \void:
-//:     let x i128 (%i64 cast 3) (%i64 cast -9)
+//:     let x i128 %i64 cast 3 %i64 cast -9
 //:     let low %i64 cast x
 //:     cast low
 //: ```
@@ -411,8 +378,46 @@ pub fn cast %fn i32 i128 \v:
 //:| #import "core/cast" as *
 //:| #import "core/math/int128/types" as *
 //: fn main %fn void i32 \void:
-//:     let wide i128 (%i64 cast 12) (%i64 cast 7)
+//:     let wide i128 %i64 cast 12 %i64 cast 7
 //:     cast wide
 //: ```
 pub fn cast %fn i128 i32 \v:
     wrap get v "lo"
+
+//: cast は i128 を u128 に[変換/へんかん]する。
+//: 上位と下位の各 64 ビットを保持する。負数の変換結果は元の値に 2^128 を加えた値である。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//:| #import "core/math/int128/types" as *
+//: fn main %fn void i32 \void:
+//:     let signed %i128 cast -1
+//:     let bits %u128 cast signed
+//:     cast bits.hi
+//: ```
+pub fn cast %fn i128 u128 \v:
+    u128 v.hi v.lo
+
+//: cast は u128 を i128 に[変換/へんかん]する。
+//: 上位と下位の各 64 ビットを保持する。最上位ビットが 1 の場合は元の値から 2^128 を引いた値を返す。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//:| #import "core/math/int128/types" as *
+//: fn main %fn void i32 \void:
+//:     let bits u128 %i64 cast -1 %i64 cast 7
+//:     let signed cast bits
+//:     cast signed.lo
+//: ```
+pub fn cast %fn u128 i128 \v:
+    i128 v.hi v.lo

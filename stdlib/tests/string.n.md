@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
     let msg %str:
         string_builder_new
         |> sb_append "Error: "
-        |> sb_append_i32 404
+        |> sb_append 404
         |> sb_append " Not Found"
         |> sb_build
     let second_is_b %bool match get second "kind":
@@ -211,7 +211,7 @@ fn main %impure fn void i32 \void:
                     Result::Err e:
                         Result::Err e
                     Result::Ok sb1:
-                        match sb_append_i32_result sb1 404:
+                        match sb_append_result sb1 404:
                             Result::Err e:
                                 Result::Err e
                             Result::Ok sb2:
@@ -257,12 +257,12 @@ fn main %impure fn void i32 \void:
             set report test_report_push report assert "copy valid utf8" eq src copied
         Result::Err e:
             set report test_report_push report test_assertion_fail "copy valid utf8" e;
-    match alloc_region_bytes<u8> 1:
+    match %Result RegionToken u8 str alloc_region_bytes 1:
         Result::Err e:
             set report test_report_push report test_assertion_fail "invalid buffer alloc" e
         Result::Ok region:
             let data %MemPtr u8 region_ptr &region
-            match store_u8 data 128:
+            match store data 128:
                 Result::Err e:
                     set report test_report_push report test_assertion_fail "invalid leading byte store" e
                 Result::Ok _:
@@ -271,7 +271,7 @@ fn main %impure fn void i32 \void:
                             set report test_report_push report test_assertion_failed AssertionKind::Bool "invalid leading byte rejected" "true" "false" text
                         Result::Err _e:
                             set report test_report_push report assert "invalid leading byte rejected" true;
-            match dealloc_region<u8> region:
+            match dealloc_region region:
                 Result::Ok _:
                     set report test_report_push report assert "invalid buffer dealloc" true
                 Result::Err e:
@@ -282,8 +282,8 @@ fn main %impure fn void i32 \void:
 
 ## string_to_f64_parser
 
-`to_f64` が整数部だけ、符号付き小数、先頭が小数点の値、指数表記を clean end-of-input で正しく受理し、
-不正な末尾や digit 不足を `Result::Err` として返すことを確認します。
+`parse` の関数型で `f64` を選択し、整数、符号付き小数、整数部を省略した小数、指数表記を解析する。
+仮数や指数の欠落を拒否し、末尾に不正な文字がある場合は元の文字列での位置を確認する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -299,39 +299,42 @@ stdout: "test_report name=\"string_to_f64_parser\" count=11 failed=0\nassertion 
 #import "core/result" as *
 #import "std/test" as *
 
-fn assert_f64_ok %fn str fn Result f64 i32 fn f64 TestAssertion \label\got\expected:
+fn assert_parsed %fn str fn Result f64 FloatParseError fn f64 TestAssertion \label\got\expected:
     match got:
         Result::Ok actual:
             assert label eq actual expected
         Result::Err _e:
             test_assertion_fail label "rejected"
 
-fn assert_f64_err %fn str fn Result f64 i32 TestAssertion \label\got:
+fn invalid_at %fn Result f64 FloatParseError fn i32 bool \got\position:
     match got:
-        Result::Ok _actual:
-            test_assertion_fail label "accepted"
-        Result::Err _e:
-            assert label true
+        Result::Ok _: false
+        Result::Err error:
+            match error:
+                FloatParseError::InvalidCharacter span:
+                    and eq span.start position eq span.end add position 1
+                _: false
 
 fn main %impure fn void i32 \void:
-    let expected_integer %f64 %f64 cast 123;
+    let read %fn str Result f64 FloatParseError parse
+    let expected_integer %f64 cast 123;
     let expected_signed_fraction %f64 div %f64 cast -3 %f64 cast 2;
     let expected_leading_fraction %f64 div %f64 cast 1 %f64 cast 2;
-    let expected_integer_exp %f64 %f64 cast 100;
-    let expected_fraction_exp %f64 %f64 cast 125;
+    let expected_integer_exp %f64 cast 100;
+    let expected_fraction_exp %f64 cast 125;
     let report:
         test_report_new "string_to_f64_parser"
-        |> test_report_push assert_f64_ok "integer" (to_f64 "123") expected_integer
-        |> test_report_push assert_f64_ok "signed fraction" (to_f64 "-1.5") expected_signed_fraction
-        |> test_report_push assert_f64_ok "leading fraction" (to_f64 ".5") expected_leading_fraction
-        |> test_report_push assert_f64_ok "integer exponent" (to_f64 "1e2") expected_integer_exp
-        |> test_report_push assert_f64_ok "fraction exponent" (to_f64 "1.25e2") expected_fraction_exp
-        |> test_report_push assert_f64_err "empty" (to_f64 "")
-        |> test_report_push assert_f64_err "sign only" (to_f64 "-")
-        |> test_report_push assert_f64_err "dot only" (to_f64 ".")
-        |> test_report_push assert_f64_err "missing exponent" (to_f64 "1e")
-        |> test_report_push assert_f64_err "trailing byte" (to_f64 "1x")
-        |> test_report_push assert_f64_err "trailing fraction byte" (to_f64 "1.2x")
+        |> test_report_push assert_parsed "integer" read "123" expected_integer
+        |> test_report_push assert_parsed "signed fraction" read "-1.5" expected_signed_fraction
+        |> test_report_push assert_parsed "leading fraction" read ".5" expected_leading_fraction
+        |> test_report_push assert_parsed "integer exponent" read "1e2" expected_integer_exp
+        |> test_report_push assert_parsed "fraction exponent" read "1.25e2" expected_fraction_exp
+        |> test_report_push assert "empty" is_err read ""
+        |> test_report_push assert "sign only" is_err read "-"
+        |> test_report_push assert "dot only" is_err read "."
+        |> test_report_push assert "missing exponent" is_err read "1e"
+        |> test_report_push assert "trailing byte" invalid_at read "1x" 1
+        |> test_report_push assert "trailing fraction byte" invalid_at read "1.2x" 3
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -370,10 +373,10 @@ fn assert_slice_err %fn str fn Result str str TestAssertion \label\got:
 fn main %impure fn void i32 \void:
     let report:
         test_report_new "string_slice_utf8_boundary"
-        |> test_report_push assert_slice_ok "full character" (str_slice_result "あ" 0 3) "あ"
-        |> test_report_push assert_slice_ok "second character" (str_slice_result "あい" 3 6) "い"
-        |> test_report_push assert_slice_err "cut end rejected" (str_slice_result "あ" 0 1)
-        |> test_report_push assert_slice_err "cut start rejected" (str_slice_result "あ" 1 3)
+        |> test_report_push assert_slice_ok "full character" str_slice_result "あ" 0 3 "あ"
+        |> test_report_push assert_slice_ok "second character" str_slice_result "あい" 3 6 "い"
+        |> test_report_push assert_slice_err "cut end rejected" str_slice_result "あ" 0 1
+        |> test_report_push assert_slice_err "cut start rejected" str_slice_result "あ" 1 3
         |> test_report_push assert_eq "unchecked invalid slice fallback" "" str_slice "あ" 0 1
     let shown test_report_print_stdout report
     test_report_exit_code shown

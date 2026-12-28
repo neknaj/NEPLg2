@@ -9,6 +9,29 @@
 //: ### [注意/ちゅうい]
 //: - `StreamScanner` は input bytes と typed cursor storage を所有する handle です。読み取りは borrow、解放は `close` で行います。
 //: - `scanner_from_bytes` は渡された `ByteBuf` を成功/失敗にかかわらず消費します。
+//:
+//: 区間の単位はバイトである。UTF-8 の文字の途中で終了する区間を拒否し、読取り位置を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok open ReadStream::Text "A字B"
+//:     assert_eq 5 state::stream_scanner_len &source
+//:     assert is_err state::stream_scanner_slice_to_str_result &source 1 2
+//:     assert_eq "字" unwrap_ok state::stream_scanner_slice_to_str_result &source 1 3
+//:     assert_eq 0 unwrap_ok state::stream_scanner_load_pos_result &source
+//:     close source
+//:     0
+//: ```
 
 #indent 4
 
@@ -36,6 +59,33 @@
 //: - `read` / `skip` / `is_eof` は `&StreamScanner` を[受/う]け[取/と]り、cursor だけを[進/すす]めます。
 //: - buffer と cursor storage の[解放/かいほう]は owner を[消費/しょうひ]する `close` が[担当/たんとう]します。
 //: - [別々/べつべつ]に `open` した scanner [同士/どうし]は[状態/じょうたい]を[共有/きょうゆう]しないので、[複数/ふくすう]の stream を[同時/どうじ]に[維持/いじ]できます。
+//:
+//: 一方の入力を読み進めても他方の読取り位置は変化しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//: fn main %impure fn void i32 \void:
+//:     let a %StreamScanner unwrap_ok open ReadStream::Text "12 3"
+//:     let b %StreamScanner unwrap_ok open ReadStream::Text "45"
+//:     let first %i32 read &a
+//:     assert_eq 2 state::stream_scanner_load_pos &a
+//:     assert_eq 0 state::stream_scanner_load_pos &b
+//:     let next %i32 read &b
+//:     close a
+//:     close b
+//:     assert_eq 12 first
+//:     assert_eq 45 next
+//:     0
+//: ```
 pub struct StreamScanner:
     bytes %ByteBuf
     cursor %Vec i32
@@ -58,7 +108,7 @@ pub struct StreamScanner:
 //:| close sc;
 //: ```
 pub fn stream_scanner_byte_at_result %fn &ByteBuf fn i32 Result i32 StreamScannerError \bytes\pos:
-    match io_bytebuf_byte_at bytes pos:
+    match byte_at bytes pos:
         Option::Some byte:
             Result::Ok byte
         Option::None:
@@ -69,6 +119,31 @@ pub fn stream_scanner_byte_at_result %fn &ByteBuf fn i32 Result i32 StreamScanne
 //:
 //: ### [注意/ちゅうい]
 //: - `*_result` API へ移行していない古い parser 用に、失敗を byte `0` へ丸めます。
+//:
+//: 値 0 のバイトと範囲外の位置を区別する場合は、読取りの成否を調べる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "\x00A"
+//:     assert_eq 0 state::stream_scanner_byte_at &data 0
+//:     assert_eq 65 state::stream_scanner_byte_at &data 1
+//:     assert_eq 0 state::stream_scanner_byte_at &data 2
+//:     assert_eq 0 unwrap_ok state::stream_scanner_byte_at_result &data 0
+//:     assert is_err state::stream_scanner_byte_at_result &data 2
+//:     buf::free data
+//:     0
+//: ```
 pub fn stream_scanner_byte_at %fn &ByteBuf fn i32 i32 \bytes\pos:
     match stream_scanner_byte_at_result bytes pos:
         Result::Ok byte:
@@ -105,6 +180,31 @@ pub fn stream_scanner_load_pos_result %fn &StreamScanner Result i32 StreamScanne
 //:
 //: ### [注意/ちゅうい]
 //: - 既存の scanner API は `Result` を返さないため、cursor storage が壊れている場合は 0 に丸めます。
+//:
+//: 読取り位置は数字の直後を指し、文字数と独立したバイト位置を記録する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//: fn main %impure fn void i32 \void:
+//:     let stream unwrap_ok open ReadStream::Text " 12字"
+//:     let value %i32 read &stream
+//:     assert_eq 12 value
+//:     assert_eq 3 state::stream_scanner_load_pos &stream
+//:     let last %str read &stream
+//:     assert_eq "字" last
+//:     assert_eq 6 state::stream_scanner_load_pos &stream
+//:     close stream
+//:     0
+//: ```
 pub fn stream_scanner_load_pos %fn &StreamScanner i32 \sc:
     match stream_scanner_load_pos_result sc:
         Result::Ok v:
@@ -138,6 +238,31 @@ pub fn stream_scanner_store_pos_result %impure fn &StreamScanner impure fn i32 R
 
 //: ## stream_scanner_store_pos
 //: scanner cursor position を書く互換 facade
+//:
+//: 有効な位置を保存し、別の位置を読んだ後で先頭の値を読み直す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//: fn main %impure fn void i32 \void:
+//:     let stream unwrap_ok open ReadStream::Text "10 20"
+//:     state::stream_scanner_store_pos &stream 3
+//:     let last %i32 read &stream
+//:     state::stream_scanner_store_pos &stream 0
+//:     let first %i32 read &stream
+//:     close stream
+//:     assert_eq 20 last
+//:     assert_eq 10 first
+//:     0
+//: ```
 pub fn stream_scanner_store_pos %impure fn &StreamScanner impure fn i32 unit \sc\pos:
     match stream_scanner_store_pos_result sc pos:
         Result::Ok _:
@@ -147,9 +272,33 @@ pub fn stream_scanner_store_pos %impure fn &StreamScanner impure fn i32 unit \sc
 
 //: ## stream_scanner_len
 //: scanner input byte length を返す
+//:
+//: 全体のバイト数は読取り後も変化しない。末尾の空区間を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner/state" as state
+//: fn main %impure fn void i32 \void:
+//:     let stream unwrap_ok open ReadStream::Text "字 7"
+//:     assert_eq 5 state::stream_scanner_len &stream
+//:     let word %str read &stream
+//:     assert_eq "字" word
+//:     assert_eq 5 state::stream_scanner_len &stream
+//:     assert_eq "" unwrap_ok state::stream_scanner_slice_to_str_result &stream 5 0
+//:     close stream
+//:     0
+//: ```
 pub fn stream_scanner_len %fn &StreamScanner i32 \sc:
     let bytes %&ByteBuf get_ref sc "bytes";
-    io_bytebuf_len_ref bytes
+    len bytes
 
 //: ## stream_scanner_slice_to_str_result
 //: scanner input の byte slice を UTF-8 検証して `str` へ複製する
@@ -170,10 +319,10 @@ pub fn stream_scanner_len %fn &StreamScanner i32 \sc:
 //: ```
 pub fn stream_scanner_slice_to_str_result %impure fn &StreamScanner impure fn i32 impure fn i32 Result str StreamScannerError \sc\start\tlen:
     let bytes %&ByteBuf get_ref sc "bytes";
-    let len %i32 io_bytebuf_len_ref bytes;
+    let byte_len %i32 len bytes;
     let end %i32 add start tlen;
     if:
-        or or or lt start 0 lt tlen 0 lt end start gt end len
+        or or or lt start 0 lt tlen 0 lt end start gt end byte_len
         then:
             Result::Err StreamScannerError::InvalidRange
         else:
@@ -182,7 +331,7 @@ pub fn stream_scanner_slice_to_str_result %impure fn &StreamScanner impure fn i3
                 then:
                     Result::Ok ""
                 else:
-                    match io_bytebuf_ptr_ref bytes:
+                    match ptr bytes:
                         Option::Some ptr:
                             match string_from_utf8_mem_result mem_ptr_add ptr start tlen:
                                 Result::Ok token:
@@ -229,25 +378,25 @@ pub fn stream_scanner_cursor_new %fn void Result Vec i32 StreamScannerError \voi
 //:| close sc;
 //: ```
 pub fn scanner_from_bytes %impure fn ByteBuf Result StreamScanner StreamScannerError \bytes:
-    let len %i32 io_bytebuf_len_ref &bytes;
-    match io_bytebuf_ptr_ref &bytes:
+    let byte_len %i32 len &bytes;
+    match ptr &bytes:
         Option::None:
             if:
-                eq len 0
+                eq byte_len 0
                 then:
                     match stream_scanner_cursor_new:
                         Result::Ok cursor:
                             Result::Ok StreamScanner bytes cursor
                         Result::Err e:
-                            io_bytebuf_free bytes
+                            free bytes
                             Result::Err e
                 else:
-                    io_bytebuf_free bytes
+                    free bytes
                     Result::Err StreamScannerError::InvalidByteBuffer
         Option::Some _buf:
             match stream_scanner_cursor_new:
                 Result::Ok cursor:
                     Result::Ok StreamScanner bytes cursor
                 Result::Err e:
-                    io_bytebuf_free bytes
+                    free bytes
                     Result::Err e

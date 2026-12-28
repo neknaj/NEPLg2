@@ -54,14 +54,14 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                     selfhost_resource_ir_canonical_symbol_table_free symbols
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
                             selfhost_resource_ir_canonical_symbol_table_free symbols
                             false
                         Result::Ok payloads0:
-                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                 Result::Err _e:
                                     free payloads0
                                     free places
@@ -69,7 +69,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                                     selfhost_resource_ir_canonical_symbol_table_free symbols
                                     false
                                 Result::Ok inputs0:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free inputs0
                                             free payloads0
@@ -98,7 +98,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                                                     free payloads0
                                                     false
                                                 Result::Ok inputs:
-                                                    let is_enum %bool or eq mode 2 (and ge mode 26 le mode 28)
+                                                    let is_enum %bool or eq mode 2 and ge mode 26 le mode 28
                                                     let offset_count %i32 if eq mode 28 1 if or is_enum eq mode 3 0 if eq mode 19 sub 0 1 if eq mode 20 3 2
                                                     let no_offset_records %bool le offset_count 0
                                                     let offset_key %SelfhostMemoCallBackendPrivateCacheProofKey if eq mode 21 wrong_key key
@@ -169,11 +169,11 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
                 Result::Err _e: false
                 Result::Ok named:
                     let name_symbol selfhost_resource_ir_interned_symbol &named
-                    match selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table named) "variant":
+                    match selfhost_resource_ir_canonical_symbol_table_intern selfhost_resource_ir_interned_into_table named "variant":
                         Result::Err _e: false
                         Result::Ok variant:
                             let variant_symbol selfhost_resource_ir_interned_symbol &variant
-                            selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_with_symbols mode (selfhost_resource_ir_interned_into_table variant) name_symbol variant_symbol
+                            selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_with_symbols mode selfhost_resource_ir_interned_into_table variant name_symbol variant_symbol
 
 //: Constructのvariant、独立したordered inputs/offsets、重複、usize narrowingを実validatorで検査する非production matrix
 //: i64 narrowingの0 / 最大 / 負 / 上限超過を先に検査し、その後mode 0..32を実行します。
@@ -194,4 +194,4 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0
     let excessive_rejected %bool match excessive:
         SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetNarrowResult::OutOfRange: true
         _: false
-    and (and zero_ok maximum_ok) and (and negative_rejected excessive_rejected) selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_case 0 33
+    and and zero_ok maximum_ok and and negative_rejected excessive_rejected selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_construct_payload_stage0_case 0 33

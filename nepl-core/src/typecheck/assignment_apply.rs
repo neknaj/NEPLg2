@@ -6,10 +6,10 @@ use crate::diagnostic::type_display::type_name;
 use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{HirExpr, HirExprKind};
 use crate::span::Span;
-use crate::types::TypeKind;
+use crate::types::{TypeId, TypeKind};
 
 use super::diagnostics::type_error;
-use super::{AssignKind, BlockChecker, StackEntry};
+use super::{AssignKind, BlockChecker, FieldAccessorKind, StackEntry};
 
 fn assignment_apply_dump_enabled() -> bool {
     #[cfg(target_os = "none")]
@@ -85,13 +85,46 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
+    /// 共有借用の対象がフィールドなら、基底から順に参照を射影する。
+    /// 値の読み出しを先行させると、所有権の移動や一時領域の確保が発生する。
+    fn address_of_expr(
+        &mut self,
+        operand: &HirExpr,
+        operand_ty: TypeId,
+        mutable: bool,
+        span: Span,
+    ) -> Option<HirExpr> {
+        if let HirExprKind::Intrinsic { name, args, .. } = &operand.kind {
+            if !mutable
+                && FieldAccessorKind::from_intrinsic_name(name) == Some(FieldAccessorKind::Get)
+            {
+                if let [base, selector] = args.as_slice() {
+                    let owner = self.address_of_expr(base, base.ty, false, base.span)?;
+                    return self.field_access_expr(
+                        FieldAccessorKind::GetRef,
+                        &owner,
+                        selector,
+                        None,
+                        span,
+                    );
+                }
+            }
+        }
+        Some(HirExpr {
+            ty: self.ctx.reference(operand_ty, mutable),
+            kind: HirExprKind::AddrOf(Box::new(operand.clone())),
+            span,
+        })
+    }
+
     pub(super) fn apply_assignment_function(
         &mut self,
         func: StackEntry,
+        params: &[TypeId],
         args: Vec<StackEntry>,
         assign: AssignKind,
     ) -> Option<StackEntry> {
-        if args.len() != 1 {
+        if args.len() != 1 || params.len() != 1 {
             self.diagnostics.push(type_error(
                 TypeDiagnosticCode::AssignmentArityMismatch,
                 "assignment expects one argument",
@@ -114,15 +147,14 @@ impl<'a> BlockChecker<'a> {
             if mutable {
                 self.check_mutable_place(&args[0].expr, func.expr.span);
             }
-            let inner_ty = args[0].ty;
-            let res_ty = self.ctx.reference(inner_ty, mutable);
+            let before = self.diagnostics.len();
+            let Some(expr) = self.address_of_expr(&args[0].expr, args[0].ty, mutable, unary_span) else {
+                // 引数そのものを演算結果と誤認すると、後続の参照外しでも診断が発生する。
+                return (self.diagnostics.len() > before).then(|| self.failed_call_result(unary_span));
+            };
             return Some(StackEntry {
-                ty: res_ty,
-                expr: HirExpr {
-                    ty: res_ty,
-                    kind: HirExprKind::AddrOf(Box::new(args[0].expr.clone())),
-                    span: unary_span,
-                },
+                ty: expr.ty,
+                expr,
                 type_args: Vec::new(),
                 assign: None,
                 origin: Default::default(),
@@ -166,97 +198,59 @@ impl<'a> BlockChecker<'a> {
             ));
             return None;
         };
-        if name == "_" && matches!(assign, AssignKind::Let) {
-            return Some(StackEntry {
-                ty: self.ctx.unit(),
-                expr: HirExpr {
-                    ty: self.ctx.unit(),
-                    kind: HirExprKind::Let {
-                        name: super::model::local_name(name, func.expr.span),
-                        mutable: false,
-                        value: Box::new(args[0].expr.clone()),
-                    },
-                    span: func.expr.span,
-                },
-                type_args: Vec::new(),
-                assign: None,
-                origin: Default::default(),
-                auto_call: true,
-            });
-        }
-        if let Some(b) = self.env.lookup_mut(name) {
-            let b_ty = b.ty;
-            let b_mut = b.mutable;
-            let b_defined = b.defined;
-            if let Err(_) = self.ctx.unify(b_ty, args[0].ty) {
-                self.diagnostics.push(type_error(
-                    TypeDiagnosticCode::AssignmentMismatch,
-                    "type mismatch in assignment",
-                    func.expr.span,
-                ));
-            }
-            match assign {
-                AssignKind::Let => {
-                    b.defined = true;
-                    b.ty = b_ty;
-                    assignment_apply_dump!("typecheck: marking binding defined {}", name);
-                    Some(StackEntry {
-                        ty: self.ctx.unit(),
-                        expr: HirExpr {
-                            ty: self.ctx.unit(),
-                            kind: HirExprKind::Let {
-                                name: b.hir_name().into(),
-                                mutable: b_mut,
-                                value: Box::new(args[0].expr.clone()),
-                            },
-                            span: func.expr.span,
-                        },
-                        type_args: Vec::new(),
-                        assign: None,
-                        origin: Default::default(),
-                        auto_call: true,
-                    })
+        let value = Box::new(args[0].expr.clone());
+        let kind = match assign {
+            // set の対象は左辺を検査した時点で決まっている。右辺に現れる同名の宣言とは区別する。
+            AssignKind::Set => HirExprKind::Set {
+                name: name.clone(),
+                value,
+            },
+            AssignKind::Let if name == "_" => HirExprKind::Let {
+                name: super::model::local_name(name, func.expr.span),
+                mutable: false,
+                value,
+            },
+            AssignKind::Let => {
+                let Some(binding) = self.env.lookup_mut(name) else {
+                    self.diagnostics.push(type_error(
+                        TypeDiagnosticCode::AssignmentUndefinedVariable,
+                        format!("undefined variable for assignment: {}", name),
+                        func.expr.span,
+                    ));
+                    return None;
+                };
+                binding.defined = true;
+                assignment_apply_dump!("typecheck: marking binding defined {}", name);
+                HirExprKind::Let {
+                    name: binding.hir_name().into(),
+                    mutable: binding.mutable,
+                    value,
                 }
-                AssignKind::Set => {
-                    if !b_defined {
-                        self.diagnostics.push(type_error(
-                            TypeDiagnosticCode::VariableUndefined,
-                            "cannot set undefined variable",
-                            func.expr.span,
-                        ));
-                    }
-                    if !b_mut {
-                        self.diagnostics.push(type_error(
-                            TypeDiagnosticCode::MutationImmutable,
-                            "variable is not mutable",
-                            func.expr.span,
-                        ));
-                    }
-                    Some(StackEntry {
-                        ty: self.ctx.unit(),
-                        expr: HirExpr {
-                            ty: self.ctx.unit(),
-                            kind: HirExprKind::Set {
-                                name: b.hir_name().into(),
-                                value: Box::new(args[0].expr.clone()),
-                            },
-                            span: func.expr.span,
-                        },
-                        type_args: Vec::new(),
-                        assign: None,
-                        origin: Default::default(),
-                        auto_call: true,
-                    })
-                }
-                _ => unreachable!(),
             }
-        } else {
+            _ => unreachable!(),
+        };
+        if self.ctx.unify(params[0], args[0].ty).is_err() {
             self.diagnostics.push(type_error(
-                TypeDiagnosticCode::AssignmentUndefinedVariable,
-                format!("undefined variable for assignment: {}", name),
+                TypeDiagnosticCode::AssignmentMismatch,
+                format!(
+                    "expected `{}` for this assignment, found `{}`",
+                    type_name(self.ctx, params[0]),
+                    type_name(self.ctx, args[0].ty),
+                ),
                 func.expr.span,
             ));
-            None
         }
+        Some(StackEntry {
+            ty: self.ctx.unit(),
+            expr: HirExpr {
+                ty: self.ctx.unit(),
+                kind,
+                span: func.expr.span,
+            },
+            type_args: Vec::new(),
+            assign: None,
+            origin: Default::default(),
+            auto_call: true,
+        })
     }
 }

@@ -140,6 +140,8 @@ pub(super) struct I32ScalarReturnRelation {
     pub(super) scalar_ty: TypeId,
 }
 
+mod variant;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct I32ScalarReturnConstant {
     pub(super) return_projection: Vec<PlaceProjection>,
@@ -185,6 +187,7 @@ const I32_SCALAR_SUMMARY_CONDITIONS: [I32ValueCondition; 6] = [
     I32ValueCondition::NonNegative,
 ];
 
+#[cfg(test)]
 pub(super) fn collect_i32_scalar_return_facts_for_value_suffix(
     params: &[ResourceLocal],
     types: &TypeCtx,
@@ -200,9 +203,12 @@ pub(super) fn collect_i32_scalar_return_facts_for_value_suffix(
         value,
         target_suffix,
         &mut cache,
+        None,
     )
 }
 
+/// collection slot の戻り経路は事実だけを使用する。型から決まる射影を
+/// 関数内で共有し、別名や条件の探索はその都度、現在の状態に限定する。
 pub(super) fn collect_i32_scalar_return_facts_for_value_suffix_cached(
     params: &[ResourceLocal],
     types: &TypeCtx,
@@ -210,6 +216,7 @@ pub(super) fn collect_i32_scalar_return_facts_for_value_suffix_cached(
     value: &Place,
     target_suffix: &[PlaceProjection],
     leaf_cache: &mut I32LeafProjectionCache,
+    timing_function: Option<&str>,
 ) -> I32ScalarReturnFacts {
     collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filter_inner(
         params,
@@ -221,7 +228,7 @@ pub(super) fn collect_i32_scalar_return_facts_for_value_suffix_cached(
         |_| true,
         true,
         false,
-        None,
+        timing_function,
     )
     .facts
 }
@@ -343,7 +350,7 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let leaf_generation_start =
         i32_scalar_return_detail_timing_start(timing_function, "leaf_generation", 0);
-    let mut leaves = if prune_return_leaves_by_projection_filter {
+    let leaves = if prune_return_leaves_by_projection_filter {
         leaf_cache.leaf_places_for_conditions_with_projection_filter(
             types,
             value,
@@ -363,18 +370,13 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let leaf_prepare_start =
         i32_scalar_return_detail_timing_start(timing_function, "leaf_prepare", leaves.len());
-    if !prune_return_leaves_by_projection_filter {
-        let mut projection = target_suffix.to_vec();
-        leaves.retain(|leaf| {
-            if target_suffix.is_empty() {
-                return projection_is_possible(&leaf.suffix);
-            }
-            projection.truncate(target_suffix.len());
-            projection.extend_from_slice(&leaf.suffix);
-            projection_is_possible(&projection)
-        });
-    }
-    let possible_return_projections = distinct_i32_return_projections(&leaves, target_suffix);
+    // 到達し得る射影を使って経路間の共通部分を求めるのは、条件付きの解析だけである。
+    // 全射影を対象とする呼び出しでは各葉をそのまま検査する。
+    let possible_return_projections = if prune_return_leaves_by_projection_filter {
+        distinct_i32_return_projections(&leaves, target_suffix)
+    } else {
+        Vec::new()
+    };
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     i32_scalar_return_detail_timing_finish(
         timing_function,
@@ -385,17 +387,16 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let fact_leaf_filter_start =
         i32_scalar_return_detail_timing_start(timing_function, "fact_leaf_filter", leaves.len());
-    let condition_candidate_projections =
-        i32_scalar_return_condition_candidate_projections(raw_aliases, value);
-    let parameter_candidate_projections =
-        i32_scalar_return_parameter_linked_candidate_projections(params, raw_aliases, value);
-    let offset_candidate_projections =
-        i32_scalar_return_offset_candidate_projections(raw_aliases, value);
+    let candidates = if leaves.is_empty() {
+        I32ScalarReturnCandidates::default()
+    } else {
+        I32ScalarReturnCandidates::new(params, raw_aliases, value)
+    };
     let fact_leaf_modes = i32_scalar_return_fact_leaf_modes(
         &leaves,
-        &condition_candidate_projections,
-        &parameter_candidate_projections,
-        &offset_candidate_projections,
+        &candidates.conditions,
+        &candidates.parameters,
+        &candidates.offsets,
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     i32_scalar_return_detail_timing_finish(
@@ -434,10 +435,17 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
         "relation_leaf_filter",
         leaves.len(),
     );
-    let relation_candidate_projections =
-        i32_scalar_return_relation_candidate_projections(params, raw_aliases, value);
-    let relation_leaf_indices =
-        i32_scalar_return_fact_leaf_indices(&leaves, &relation_candidate_projections);
+    let relation_leaf_indices = if leaves.len() < 2 {
+        Vec::new()
+    } else {
+        let mut projections = Vec::new();
+        let related = raw_aliases.i32_relations.condition_candidate_places();
+        push_i32_scalar_return_candidate_projections(&mut projections, value, related.iter());
+        for projection in candidates.offsets.into_iter().chain(candidates.parameters) {
+            push_unique_i32_scalar_projection(&mut projections, projection);
+        }
+        i32_scalar_return_fact_leaf_indices(&leaves, &projections)
+    };
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     i32_scalar_return_detail_timing_finish(
         timing_function,
@@ -455,6 +463,7 @@ fn collect_i32_scalar_return_facts_for_value_suffix_cached_with_projection_filte
         raw_aliases,
         &leaves,
         &relation_leaf_indices,
+        &candidates.condition_places,
         target_suffix,
         &mut condition_context,
         &mut facts,
@@ -661,12 +670,24 @@ pub(super) fn apply_i32_scalar_return_facts(
     facts: &I32ScalarReturnFacts,
     types: &TypeCtx,
 ) -> bool {
+    apply_i32_scalar_return_facts_on_path(raw_aliases, output, args, facts, types, None)
+}
+
+pub(super) fn apply_i32_scalar_return_facts_on_path(
+    raw_aliases: &mut RawCellAddressAliases,
+    output: &Place,
+    args: &[Place],
+    facts: &I32ScalarReturnFacts,
+    types: &TypeCtx,
+    selected: Option<&str>,
+) -> bool {
     let mut applied = false;
     for (alias, arg) in facts
         .aliases
         .iter()
         .filter_map(|alias| args.get(alias.parameter_index).map(|arg| (alias, arg)))
     {
+        let Some(active) = variant::active(&alias.return_projection, selected) else { continue };
         let source = projected_place_with_concrete_type(
             types,
             arg,
@@ -679,7 +700,11 @@ pub(super) fn apply_i32_scalar_return_facts(
             &alias.return_projection,
             alias.scalar_ty,
         );
-        raw_aliases.copy_scalar_facts_if_tracked(&source, &target);
+        if !active && variant::constrained(facts, &alias.return_projection) {
+            variant::copy_input_facts(raw_aliases, &source, &target);
+        } else {
+            raw_aliases.copy_scalar_facts_if_tracked(&source, &target);
+        }
         applied = true;
     }
     for (offset, arg) in facts
@@ -687,6 +712,10 @@ pub(super) fn apply_i32_scalar_return_facts(
         .iter()
         .filter_map(|offset| args.get(offset.parameter_index).map(|arg| (offset, arg)))
     {
+        let Some(active) = variant::active(&offset.return_projection, selected) else { continue };
+        if !active && variant::constrained(facts, &offset.return_projection) {
+            continue;
+        }
         let source = projected_place_with_concrete_type(
             types,
             arg,
@@ -703,6 +732,12 @@ pub(super) fn apply_i32_scalar_return_facts(
         applied = true;
     }
     for relation in &facts.relations {
+        if !relation.same_variant_context() {
+            continue;
+        }
+        let Some(active) = variant::active(&relation.left_return_projection, selected) else {
+            continue;
+        };
         let left = projected_place_with_concrete_type(
             types,
             output,
@@ -715,26 +750,40 @@ pub(super) fn apply_i32_scalar_return_facts(
             &relation.right_return_projection,
             relation.scalar_ty,
         );
+        if !active && variant::constrained(facts, &relation.left_return_projection)
+            && (!variant::local(raw_aliases, output, &left)
+                || !variant::local(raw_aliases, output, &right))
+        {
+            continue;
+        }
         raw_aliases.add_i32_relation(&left, relation.op, &right);
         applied = true;
     }
     for constant in &facts.constants {
+        let Some(active) = variant::active(&constant.return_projection, selected) else { continue };
         let target = projected_place_with_concrete_type(
             types,
             output,
             &constant.return_projection,
             constant.scalar_ty,
         );
+        if !active && !variant::local(raw_aliases, output, &target) {
+            continue;
+        }
         raw_aliases.set_i32_value(&target, constant.value);
         applied = true;
     }
     for condition in &facts.return_conditions {
+        let Some(active) = variant::active(&condition.return_projection, selected) else { continue };
         let target = projected_place_with_concrete_type(
             types,
             output,
             &condition.return_projection,
             condition.scalar_ty,
         );
+        if !active && !variant::local(raw_aliases, output, &target) {
+            continue;
+        }
         raw_aliases.add_i32_condition(&target, condition.condition);
         applied = true;
     }
@@ -758,10 +807,14 @@ fn collect_i32_scalar_return_leaf_relations(
     raw_aliases: &RawCellAddressAliases,
     leaves: &[OwnerLeafPlace],
     leaf_indices: &[usize],
+    condition_places: &[Place],
     target_suffix: &[PlaceProjection],
     condition_context: &mut I32ConditionQueryContext,
     facts: &mut I32ScalarReturnFacts,
 ) {
+    if leaf_indices.len() < 2 {
+        return;
+    }
     // leaf 間の等価性照会は同じ raw alias graph に対する純粋な問い合わせである。
     // return value に多数の i32 leaf がある場合でも、alias/offset 到達性の memo を
     // relation 収集全体で共有し、同じ探索を leaf pair ごとに繰り返さない。
@@ -771,6 +824,7 @@ fn collect_i32_scalar_return_leaf_relations(
         leaves,
         leaf_indices,
         &relation_index,
+        condition_places,
         condition_context,
     );
     for (left_position, left_index) in leaf_indices.iter().enumerate() {
@@ -829,6 +883,7 @@ fn i32_scalar_return_relation_leaf_profiles(
     leaves: &[OwnerLeafPlace],
     leaf_indices: &[usize],
     relation_index: &I32ScalarReturnRelationIndex,
+    condition_places: &[Place],
     condition_context: &mut I32ConditionQueryContext,
 ) -> Vec<I32ScalarReturnRelationLeafProfile> {
     let mut profiles: Vec<I32ScalarReturnRelationLeafProfile> = leaf_indices
@@ -868,13 +923,10 @@ fn i32_scalar_return_relation_leaf_profiles(
             }
         })
         .collect();
-    let zero_condition_candidate_places: BTreeSet<Place> =
-        i32_scalar_return_condition_connected_relation_candidate_places(
-            raw_aliases,
-            i32_scalar_return_non_relation_condition_candidate_places(raw_aliases),
-        )
-        .into_iter()
-        .collect();
+    if !profiles.iter().any(|profile| profile.direct_value == Some(0)) {
+        return profiles;
+    }
+    let zero_condition_candidate_places: BTreeSet<&Place> = condition_places.iter().collect();
     let needs_eq_zero_truth: Vec<bool> = profiles
         .iter()
         .enumerate()
@@ -1012,14 +1064,12 @@ impl I32ScalarReturnRelationIndex {
     fn new(raw_aliases: &RawCellAddressAliases) -> Self {
         let mut relation_indices_by_place: BTreeMap<Place, Vec<usize>> = BTreeMap::new();
         for (relation_index, relation) in raw_aliases.i32_relations.relations.iter().enumerate() {
-            relation_indices_by_place
-                .entry(relation.left.clone())
-                .or_default()
-                .push(relation_index);
-            relation_indices_by_place
-                .entry(relation.right.clone())
-                .or_default()
-                .push(relation_index);
+            for place in relation.operands.iter().flatten() {
+                relation_indices_by_place
+                    .entry(place.clone())
+                    .or_default()
+                    .push(relation_index);
+            }
         }
         Self {
             relation_indices_by_place,
@@ -1037,72 +1087,41 @@ impl I32ScalarReturnRelationIndex {
     }
 }
 
-fn i32_scalar_return_condition_candidate_projections(
-    raw_aliases: &RawCellAddressAliases,
-    value: &Place,
-) -> Vec<Vec<PlaceProjection>> {
-    let mut out = Vec::new();
-    let non_relation_condition_places =
-        i32_scalar_return_non_relation_condition_candidate_places(raw_aliases);
-    push_i32_scalar_return_candidate_projections(
-        &mut out,
-        value,
-        non_relation_condition_places.iter(),
-    );
-    let relation_condition_places = i32_scalar_return_condition_connected_relation_candidate_places(
-        raw_aliases,
-        non_relation_condition_places,
-    );
-    push_i32_scalar_return_candidate_projections(&mut out, value, relation_condition_places.iter());
-    out
+/// 同じ戻り値に対する条件・別名・変位の候補を一度だけ求める。
+/// 条件を伝える経路はゼロとの等価性の判定にも必要になる。
+#[derive(Default)]
+struct I32ScalarReturnCandidates {
+    condition_places: Vec<Place>,
+    conditions: Vec<Vec<PlaceProjection>>,
+    parameters: Vec<Vec<PlaceProjection>>,
+    offsets: Vec<Vec<PlaceProjection>>,
 }
 
-fn i32_scalar_return_offset_candidate_projections(
-    raw_aliases: &RawCellAddressAliases,
-    value: &Place,
-) -> Vec<Vec<PlaceProjection>> {
-    let mut out = Vec::new();
-    let offset_candidate_places = raw_aliases.i32_offsets.condition_candidate_places();
-    push_i32_scalar_return_candidate_projections(&mut out, value, offset_candidate_places.iter());
-    out
-}
-
-fn i32_scalar_return_relation_candidate_projections(
-    params: &[ResourceLocal],
-    raw_aliases: &RawCellAddressAliases,
-    value: &Place,
-) -> Vec<Vec<PlaceProjection>> {
-    let mut out = Vec::new();
-    let mut relation_candidate_places = Vec::new();
-    for place in raw_aliases.i32_relations.condition_candidate_places() {
-        push_unique_place(&mut relation_candidate_places, &place);
+impl I32ScalarReturnCandidates {
+    fn new(params: &[ResourceLocal], aliases: &RawCellAddressAliases, value: &Place) -> Self {
+        let mut result = Self::default();
+        let offsets = aliases.i32_offsets.condition_candidate_places();
+        push_i32_scalar_return_candidate_projections(&mut result.offsets, value, offsets.iter());
+        let mut sources = aliases.i32_facts.condition_candidate_places();
+        for place in offsets.into_iter().chain(aliases.i32_scales.condition_candidate_places()) {
+            push_unique_place(&mut sources, &place);
+        }
+        result.condition_places =
+            i32_scalar_return_condition_connected_relation_candidate_places(aliases, sources);
+        push_i32_scalar_return_candidate_projections(
+            &mut result.conditions,
+            value,
+            result.condition_places.iter(),
+        );
+        for param in params {
+            for suffix in aliases.scalar_alias_candidate_suffixes(value, &param.place) {
+                if !result.parameters.iter().any(|projection| projection.as_slice() == suffix) {
+                    result.parameters.push(suffix.to_vec());
+                }
+            }
+        }
+        result
     }
-    for place in raw_aliases.i32_offsets.condition_candidate_places() {
-        push_unique_place(&mut relation_candidate_places, &place);
-    }
-    push_i32_scalar_return_candidate_projections(&mut out, value, relation_candidate_places.iter());
-    for projection in
-        i32_scalar_return_parameter_linked_candidate_projections(params, raw_aliases, value)
-    {
-        push_unique_i32_scalar_projection(&mut out, projection);
-    }
-    out
-}
-
-fn i32_scalar_return_non_relation_condition_candidate_places(
-    raw_aliases: &RawCellAddressAliases,
-) -> Vec<Place> {
-    let mut out = Vec::new();
-    for place in raw_aliases.i32_facts.condition_candidate_places() {
-        push_unique_place(&mut out, &place);
-    }
-    for place in raw_aliases.i32_offsets.condition_candidate_places() {
-        push_unique_place(&mut out, &place);
-    }
-    for place in raw_aliases.i32_scales.condition_candidate_places() {
-        push_unique_place(&mut out, &place);
-    }
-    out
 }
 
 fn i32_scalar_return_condition_connected_relation_candidate_places(
@@ -1110,11 +1129,10 @@ fn i32_scalar_return_condition_connected_relation_candidate_places(
     mut condition_sources: Vec<Place>,
 ) -> Vec<Place> {
     for relation in &raw_aliases.i32_relations.relations {
-        if matches!(relation.left.root, PlaceRoot::I32Constant(_)) {
-            push_unique_place(&mut condition_sources, &relation.left);
-        }
-        if matches!(relation.right.root, PlaceRoot::I32Constant(_)) {
-            push_unique_place(&mut condition_sources, &relation.right);
+        for place in relation.operands.iter().flatten() {
+            if matches!(place.root, PlaceRoot::I32Constant(_)) {
+                push_unique_place(&mut condition_sources, place);
+            }
         }
     }
 
@@ -1122,19 +1140,13 @@ fn i32_scalar_return_condition_connected_relation_candidate_places(
     while changed {
         changed = false;
         for relation in &raw_aliases.i32_relations.relations {
-            let left_connected = condition_sources
-                .iter()
-                .any(|source| source == &relation.left);
-            let right_connected = condition_sources
-                .iter()
-                .any(|source| source == &relation.right);
-            if left_connected && !right_connected {
-                push_unique_place(&mut condition_sources, &relation.right);
-                changed = true;
-            }
-            if right_connected && !left_connected {
-                push_unique_place(&mut condition_sources, &relation.left);
-                changed = true;
+            let endpoints = relation.operands.iter().flatten();
+            if endpoints.clone().any(|p| condition_sources.contains(p)) {
+                let before = condition_sources.len();
+                for place in endpoints {
+                    push_unique_place(&mut condition_sources, place);
+                }
+                changed |= before != condition_sources.len();
             }
         }
     }
@@ -1152,25 +1164,6 @@ fn push_i32_scalar_return_candidate_projections<'a>(
         };
         push_unique_i32_scalar_projection(out, projection);
     }
-}
-
-fn i32_scalar_return_parameter_linked_candidate_projections(
-    params: &[ResourceLocal],
-    raw_aliases: &RawCellAddressAliases,
-    value: &Place,
-) -> Vec<Vec<PlaceProjection>> {
-    let mut out = Vec::new();
-    for param in params {
-        for place in raw_aliases
-            .scalar_alias_candidate_places_under_prefix_linked_to_prefix(value, &param.place)
-        {
-            let Some(projection) = place_suffix_after_prefix(&place, value) else {
-                continue;
-            };
-            push_unique_i32_scalar_projection(&mut out, projection);
-        }
-    }
-    out
 }
 
 fn i32_scalar_return_fact_leaf_modes(
@@ -1453,7 +1446,7 @@ fn i32_scalar_leaf_has_parameter_alias(leaf_aliases: &[Place], params: &[Resourc
     leaf_aliases.iter().any(|scalar_alias| {
         params
             .iter()
-            .any(|param| place_suffix_after_prefix(scalar_alias, &param.place).is_some())
+            .any(|param| scalar_alias.suffix_after(&param.place).is_some())
     })
 }
 
@@ -1745,11 +1738,11 @@ fn push_unique_i32_scalar_return_offset(
     offsets.push(offset);
 }
 
-fn push_unique_i32_scalar_return_relation(
+pub(super) fn push_unique_i32_scalar_return_relation(
     relations: &mut Vec<I32ScalarReturnRelation>,
     relation: I32ScalarReturnRelation,
 ) {
-    if relations.iter().any(|existing| existing == &relation) {
+    if !relation.same_variant_context() || relations.contains(&relation) {
         return;
     }
     relations.push(relation);

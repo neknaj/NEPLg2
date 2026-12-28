@@ -11,7 +11,7 @@
 //: [契約/けいやく]:
 //: - public entrypoint は HIR module borrow、root expr id、traversal fuel だけを受け取ります。caller supplied request table や source text は accepted authority にしません。
 //: - request entry は `memoized_expr_id` で HIR expression を引き直し、`selfhost_memo_call_backend_request_from_hir_expr_result` の再実行結果と `request_kind`、`source_function_def_id`、`function_ty`、`source_effect`、`type_arg_count` を照合します。
-//: - request が 0 件なら、memoized backend materialization は不要なので `Result::Ok(summary)` を返します。
+//: - request が 0 件なら、memoized backend materialization は不要なので `Result::Ok summary` を返します。
 //: - request が 1 件以上ある場合、現段階では `PrivateCacheProofUnavailable(expr_id)` を返します。この error は「不正な HIR」ではなく、PrivateCache proof boundary と stable artifact key projection が未接続であるため backend accepted path へ進めないことを示します。
 //: - `diagnostic_symbol`、`diagnostic_span`、関数名、`memo_call` という文字列、source token は accepted 判定や cache namespace の authority ではありません。
 //:
@@ -351,9 +351,9 @@ pub fn selfhost_memo_call_backend_preflight_stage0 %impure fn void Result Selfho
                             selfhost_hir_module_free memo_module
                             match non_empty_result:
                                 Result::Ok _unexpected:
-                                    Result::Ok SelfhostMemoCallBackendPreflightStage0Summary empty_request_count (Result::Ok 0)
+                                    Result::Ok SelfhostMemoCallBackendPreflightStage0Summary empty_request_count Result::Ok 0
                                 Result::Err e:
-                                    Result::Ok SelfhostMemoCallBackendPreflightStage0Summary empty_request_count (Result::Err e)
+                                    Result::Ok SelfhostMemoCallBackendPreflightStage0Summary empty_request_count Result::Err e
                         Result::Err e:
                             Result::Err SelfhostMemoCallBackendPreflightErrorKind::Stage0FixtureAllocFailed e
                 Result::Err e:

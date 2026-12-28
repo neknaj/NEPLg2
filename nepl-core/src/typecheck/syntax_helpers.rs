@@ -1,4 +1,4 @@
-use crate::ast::Directive;
+use crate::ast::{Block, Directive, Stmt};
 use crate::compiler::{BuildProfile, CompileTarget};
 
 pub(super) fn split_qualified_name(name: &str) -> Option<(&str, &str)> {
@@ -93,4 +93,27 @@ pub(super) fn gate_allows(
     test_mode: bool,
 ) -> Option<bool> {
     crate::target_gate::directive_gate_allows(d, target, active_profile, test_mode)
+}
+
+/// 宣言の事前登録、関数型の境界推論、本体の検査で同一の文を選択する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct StatementGates {
+    pub(super) target: CompileTarget,
+    pub(super) profile: BuildProfile,
+    pub(super) test_mode: bool,
+}
+
+impl StatementGates {
+    pub(super) fn active(self, block: &Block) -> impl Iterator<Item = &Stmt> + Clone {
+        let mut pending_if = None;
+        block.items.iter().filter_map(move |stmt| {
+            if let Stmt::Directive(d) = stmt {
+                if let Some(allowed) = gate_allows(d, self.target, self.profile, self.test_mode) {
+                    pending_if = Some(allowed);
+                    return None;
+                }
+            }
+            pending_if.take().unwrap_or(true).then_some(stmt)
+        })
+    }
 }

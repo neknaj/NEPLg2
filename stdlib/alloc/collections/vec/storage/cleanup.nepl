@@ -14,11 +14,11 @@
 //:| #import "core/option" as *
 //:| #import "core/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let empty %Vec i32 vec_empty
+//:     let initial %Vec i32 empty
 //:     let allocated %Vec i32 unwrap_ok with_capacity 2
-//:     assert_eq 0 cap &empty
+//:     assert_eq 0 cap &initial
 //:     assert_eq 2 cap &allocated
-//:     free empty
+//:     free initial
 //:     free allocated
 //:     let next %Vec i32 unwrap_ok filled 2 9
 //:     let x unwrap get &next 1

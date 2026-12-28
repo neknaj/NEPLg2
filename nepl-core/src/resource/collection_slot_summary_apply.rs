@@ -24,7 +24,7 @@ impl ResourceCheckEngine<'_> {
         args: &[Place],
         span: crate::span::Span,
     ) -> Option<Vec<CollectionSlotReturnPathState>> {
-        let ResourceCallTarget::User { name, type_args } = target else {
+        let ResourceCallTarget::User { name, type_args, .. } = target else {
             collection_slots.clear_storage_prefix(output);
             self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
             return None;
@@ -59,10 +59,6 @@ impl ResourceCheckEngine<'_> {
         summary: &CollectionSlotLifecycleFunctionSummary,
         span: crate::span::Span,
     ) -> Option<Vec<CollectionSlotReturnPathState>> {
-        let initial_cells = cells.clone();
-        let initial_collection_slots = collection_slots.clone();
-        let initial_raw_aliases = raw_aliases.clone();
-        let initial_variant_initializations = variant_initializations.clone();
         if summary.return_paths.is_empty() {
             self.apply_collection_slot_lifecycle_summary_ops(
                 cells,
@@ -74,6 +70,7 @@ impl ResourceCheckEngine<'_> {
             );
             collection_slots.clear_storage_prefix(output);
             self.apply_collection_slot_return_transfers(
+                cells,
                 collection_slots,
                 raw_aliases,
                 args,
@@ -104,10 +101,6 @@ impl ResourceCheckEngine<'_> {
                 cells,
                 collection_slots,
                 raw_aliases,
-                &initial_cells,
-                &initial_collection_slots,
-                &initial_raw_aliases,
-                &initial_variant_initializations,
                 variant_initializations,
                 output,
                 args,

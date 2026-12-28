@@ -31,6 +31,13 @@ function withoutComments(text) {
         .join("\n");
 }
 
+function activeFontPrograms(markdown) {
+    return Array.from(
+        markdown.matchAll(/^neplg2:test\r?\n(?:ret: 0\r?\n)?```neplg2\r?\n([\s\S]*?)^```/gm),
+        ([, source]) => withoutComments(source),
+    ).join("\n");
+}
+
 function functionSlice(source, name) {
     const start = source.indexOf(`fn ${name} `);
     if (start < 0) {
@@ -68,7 +75,7 @@ function optimizedOrderedAnyPattern(pattern) {
     if (!pattern.source.includes("[\\s\\S]*")) {
         return pattern;
     }
-    return new RegExp(pattern.source.replace(/\[\\s\\S\]\*/g, "[\\s\\S]*?"), pattern.flags);
+    return new RegExp(pattern.source.replace(/\[\\s\\S\]\*(?!\?)/g, "[\\s\\S]*?"), pattern.flags);
 }
 
 function assertMatch(text, pattern, message) {
@@ -421,6 +428,14 @@ const stdGuiTilePresentDispatchLoopImpl = withoutComments(stdGuiTilePresentDispa
 const allocRender2dComposite = read("stdlib/alloc/gui/render2d/composite.nepl");
 const allocRender2dCompositeImpl = withoutComments(allocRender2dComposite);
 const allocFontFacade = read("stdlib/alloc/gui/font.nepl");
+// フォントの描画と画素の生成にはウィンドウ、ホスト関数、表示の要求を持ち込まない。
+const allocationGui = withoutComments(readTreeWithExtension("stdlib/alloc/gui", ".nepl"));
+assertNoMatch(
+    allocationGui,
+    /^\s*(?:(?:pub\s+)?#import\s+"(?:\.\.?\/)*(?:std|platforms|features)\/|#extern\s+)/m,
+    "alloc/gui must render without host imports or display dependencies",
+);
+
 const allocFontRegisteredFace = read("stdlib/alloc/gui/font/registered_face.nepl");
 const allocFontRegisteredFaceImpl = withoutComments(allocFontRegisteredFace);
 const allocFontRegisteredFaceTable = read("stdlib/alloc/gui/font/registered_face_table.nepl");
@@ -471,30 +486,30 @@ const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteStep 
 const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCompleted = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_write_completed.nepl");
 const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncoded = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_encoded.nepl");
 const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePacket = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_packet.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_present_frame.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_run_cursor.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_run_step.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_completed_step.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_present_frame_recovery.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_start.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_step.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_run.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_end_frame.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_completed.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_terminal_record.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_record.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_schedule.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_request.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_loop.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_execution_driver.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_executor_session.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_completion.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicyTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_present_frame.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_run_cursor.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_run_step.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_completed_step.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_present_frame_recovery.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_start.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_step.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_run.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_end_frame.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_command_cursor_completed.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_terminal_record.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_record.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_schedule.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_request.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_loop.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_execution_driver.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_executor_session.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_completion.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicyTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test.nepl");
 const platformWebFontRegisteredBeginFrameRetryExecutor = read("stdlib/platforms/gui/web/font_registered_begin_frame_retry_executor.nepl");
 const platformWebFontRegisteredBeginFrameRetryExecutorTest = read("stdlib/platforms/gui/web/font_registered_begin_frame_retry_executor_test.nepl");
 const platformWebFontRegisteredBeginFrameRetrySuccessPhase = read("stdlib/platforms/gui/web/font_registered_begin_frame_retry_success_phase.nepl");
@@ -503,36 +518,36 @@ const platformWebFontRegisteredBeginFrameRetrySuccessPhaseRuntime = read("nodesr
 const platformWebFontRegisteredBeginFrameRetryYieldScheduler = read("stdlib/platforms/gui/web/font_registered_begin_frame_retry_yield_scheduler.nepl");
 const platformWebFontRegisteredBeginFrameRetryYieldSchedulerTest = read("stdlib/platforms/gui/web/font_registered_begin_frame_retry_yield_scheduler_test.nepl");
 const platformWebFontRegisteredBeginFrameRetryYieldSchedulerRuntime = read("nodesrc/test_gui_font_web_registered_retry_yield_scheduler_runtime.js");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecisionTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_record.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_record_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommand = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_command.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_command_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_record.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_completion.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_step_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_terminal_record_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_record_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_schedule_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_request_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_loop_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_execution_driver_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_executor_session_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_completion_test.nepl");
-const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResumeTest = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecisionTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decision_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_record.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_record_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommand = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_command.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_command_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_record.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_terminal_completion.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_step_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_terminal_record_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_record_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_schedule_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_request_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_dispatch_loop_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_execution_driver_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_executor_session_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_completion_test.nepl");
+const stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResumeTest = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume_test.nepl");
 const allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountFixture = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_count_fixture.nepl");
 const allocFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkImpl = withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedPathCommandSink);
 const allocFontSfntFacade = read("stdlib/alloc/gui/font/sfnt.nepl");
@@ -552,6 +567,7 @@ const allocFontSfntNameImpl = withoutComments(allocFontSfntName);
 const allocFontSfntCmapImpl = withoutComments(allocFontSfntCmap);
 const allocFontSfntHmtxImpl = withoutComments(allocFontSfntHmtx);
 const allocFontSfntGlyfImpl = withoutComments(allocFontSfntGlyf);
+const coverageMath = withoutComments(read("stdlib/alloc/gui/font/sfnt/coverage.nepl"));
 const allocFontSfntGlyfSpanIndexImpl = withoutComments(allocFontSfntGlyfSpanIndex);
 const allocFontSfntGlyfIndexedPathImpl = withoutComments(allocFontSfntGlyfIndexedPath);
 const allocFontSfntGlyfPointCodecImpl = withoutComments(allocFontSfntGlyfPointCodec);
@@ -2279,7 +2295,7 @@ assertMatch(
 );
 assertMatch(
     platformGuiWebFontResourceProviderImpl,
-    /Result::Err\s+kind:[\s\S]*io_bytebuf_free\s+bytes[\s\S]*Result::Err\s+kind/,
+    /match\s+gui_font_resource_validate_request_bytes_hash\s+request\s+&bytes:\s+Result::Err\s+kind:\s+free\s+bytes\s+Result::Err\s+kind\b/,
     "Web font resource provider must free ByteBuf on hash validation failure",
 );
 assertNoMatch(
@@ -2304,7 +2320,7 @@ assertMatch(
 );
 assertMatch(
     platformGuiNativeFontResourceProviderImpl,
-    /Result::Err\s+kind:[\s\S]*io_bytebuf_free\s+bytes[\s\S]*Result::Err\s+kind/,
+    /match\s+gui_font_resource_validate_request_bytes_hash\s+request\s+&bytes:\s+Result::Err\s+kind:\s+free\s+bytes\s+Result::Err\s+kind\b/,
     "native font resource provider must free ByteBuf on hash validation failure",
 );
 assertMatch(
@@ -4020,7 +4036,7 @@ assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, /impl\
 assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_source_contour_span_identity_eq"), ["eq gui_glyph_id_raw &left_glyph gui_glyph_id_raw &right_glyph", "eq gui_sfnt_simple_glyph_contour_span_index left gui_sfnt_simple_glyph_contour_span_index right", "eq gui_sfnt_simple_glyph_contour_span_start_point_index left gui_sfnt_simple_glyph_contour_span_start_point_index right", "eq gui_sfnt_simple_glyph_contour_span_end_point_index left gui_sfnt_simple_glyph_contour_span_end_point_index right", "eq gui_sfnt_simple_glyph_contour_span_point_count left gui_sfnt_simple_glyph_contour_span_point_count right"], "F5nxk checked/indexed span identity must compare both glyph, contour, start, end, and point count values");
 assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_source_contour_command_from_span"), ["eq local sub edge start", "ge edge start", "le edge end", "eq span_count add sub end start 1", "SpanIdentityMismatch"], "F5nxk identity finalizer must validate local/global edge and indexed span shape");
 const registeredStrokeMetricStart = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_metric_start");
-assertOrderedFragments(registeredStrokeMetricStart, ["completed_owner_summary sink", "let draw add line quadratic", "with_capacity<GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance> draw"], "F5nxk metric provenance must derive exact draw capacity from the owner-bound command summary");
+assertOrderedFragments(registeredStrokeMetricStart, ["completed_owner_summary sink", "let draw add line quadratic", "match %Result Vec GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricProvenance . vec::with_capacity draw:"], "F5nxk metric provenance must derive exact draw capacity from the owner-bound command summary");
 const registeredStrokeMetricStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_metric_step_budget");
 assertOrderedFragments(registeredStrokeMetricStep, ["ge next end", "Completed", "le budget 0", "StepBudgetExhausted", "stroke_source_contour_read_at borrowed_source next", "vec::push provenance item", "Result::Ok pushed", "add next 1"], "F5nxk metric drain must prefer terminal, process at most one command, and commit only after successful provenance push");
 const registeredStrokeMetricSeal = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_metric_seal");
@@ -4109,9 +4125,19 @@ assertOrderedFragments(functionSlice(allocFontSfntGlyf, "gui_sfnt_simple_glyph_r
 for (const fragment of ["join_stroke_join_geometry_start", "join_stroke_join_geometry_run", "stroke_join_geometry_test_force_start_storage_failure", "stroke_join_geometry_test_force_push_failure", "stroke_join_geometry_step_error_rejected", "stroke_join_geometry_completed_owner_geometries_cap", "stroke_join_geometry_completed_owner_free"]) {
     assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinTests.includes(fragment), `F5nxp registered join geometry runtime fixture must include ${fragment}`);
 }
-for (const fragment of ["production metric projection", "bevel", "miter", "parallel clip", "miter-limit clip", "round", "quadratic bevel", "Left/Right", "gui_sfnt_simple_glyph_render_stroke_join_geometry_test_policy_matrix"]) {
-    assert(guiFontRegisteredJoinGeometryPolicyMatrixTests.includes(fragment), `F5nxp focused owner-neutral policy fixture must include ${fragment}`);
-}
+const joinMatrixName = "gui_sfnt_simple_glyph_render_stroke_join_geometry_test_policy_matrix";
+assert(guiFontRegisteredJoinGeometryPolicyMatrixTests.includes(joinMatrixName), "F5nxp fixture must execute the policy matrix");
+const joinMatrix = functionSlice(allocFontSfntGlyf, joinMatrixName);
+assertOrderedFragments(joinMatrix, [
+    "ProjectionSide::Left",
+    "projection_from_side_edges 0 &bevel_join &left_from &left_to", "let bevel_ok",
+    "projection_from_side_edges 1 &miter_join &left_from &left_to", "let miter_ok",
+    "projection_from_side_edges 2 &parallel_join &left_from &parallel_to", "let parallel_ok", '"miter_clipped"',
+    "projection_from_side_edges 3 &limited_join &left_from &left_to", "let limited_ok", '"miter_clipped"',
+    "ProjectionSide::Right", "projection_from_side_edges 4 &round_join &right_from &right_to", "let round_ok",
+    "projection_from_side_edges 5 &quadratic_join &left_from &quadratic_to", "let quadratic_ok", '"quadratic_bevel"',
+    "and bevel_ok and miter_ok and parallel_ok and limited_ok and round_ok quadratic_ok",
+], "F5nxp matrix must check production left and right geometry, clipping, and quadratic bevel");
 assertNoMatch(guiFontRegisteredJoinGeometryPolicyMatrixTests, /neplg2:test\[skip\]/, "F5nxp focused owner-neutral policy matrix must execute instead of remaining source-policy-only");
 for (const helper of ["line_side_edge", "quadratic_side_edge", "closure", "policy_matrix"]) {
     assertMatch(allocFontSfntGlyf, new RegExp(`#test\\s*\\r?\\n(?:\\s*//:[^\\r\\n]*\\r?\\n)*(?:pub\\s+)?fn\\s+gui_sfnt_simple_glyph_render_stroke_join_geometry_test_${helper}\\b`), `F5nxp focused policy helper must remain test-only and absent from normal artifacts: ${helper}`);
@@ -4179,7 +4205,7 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_raster_coverage_shape_from_config &config",
         "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_source_invariants &join_geometry",
         "gui_sfnt_simple_glyph_raster_coverage_shape_cell_count &shape",
-        "vec::with_capacity<i32> cell_count",
+        "match %Result Vec i32 . vec::with_capacity cell_count:",
         "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellWriterOwner join_geometry shape cells 0",
     ],
     "F5nxq start must consume completed F5nxp authority, reuse shared coverage shape validation, and allocate exact cell storage",
@@ -4237,13 +4263,13 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_stroke_test_neutral_line_side_edge GuiSfntSimpleGlyphRenderStrokeSideEdgeProjectionSide::Right",
         "gui_sfnt_simple_glyph_render_stroke_join_closure_projection_from_side_edges 0 &left 0 &left &style",
         "gui_sfnt_simple_glyph_render_stroke_join_geometry_projection_from_side_edges 0 &left_join &left &left",
-        "vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection> 2",
+        "match %Result Vec GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection . vec::with_capacity 2:",
         "vec::push edges0 left",
         "vec::push edges1 right",
-        "vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord> 2",
+        "match %Result Vec GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord . vec::with_capacity 2:",
         "vec::push joins0 left_join",
         "vec::push joins1 right_join",
-        "vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinGeometryRecord> 2",
+        "match %Result Vec GuiSfntSimpleGlyphRenderStrokeJoinGeometryRecord . vec::with_capacity 2:",
         "vec::push geometries0 left_geometry",
         "vec::push geometries1 right_geometry",
         "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_source_invariants &completed",
@@ -4265,7 +4291,7 @@ assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinTests, /gui_f
 const registeredStrokeCoverageFixtureStart = functionSlice(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellTests, "coverage_start");
 const registeredStrokeCoverageFixtureWrite = functionSlice(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellTests, "coverage_write");
 const registeredStrokeCoverageFixtureFinish = functionSlice(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellTests, "coverage_finish");
-assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellTests, /gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner unit/, "F5nxq focused runtime must obtain its source from the test-only invariant-valid F5nxp owner factory");
+assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellTests, /gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner\b(?!\s+unit\b)/, "F5nxq focused runtime must obtain its source from the test-only invariant-valid F5nxp owner factory");
 assertOrderedFragments(
     registeredStrokeCoverageFixtureStart,
     [
@@ -4339,10 +4365,24 @@ for (const fragment of [
     "GuiSfntSimpleGlyphRenderStrokeJoinGeometryRecord::Round",
     "%i64 cast",
     "not parity",
-    "else 33554432.0",
+    "and ge coordinate -16777216 le coordinate 16777216",
 ]) {
     assert(registeredStrokeCoverageScanRegion.includes(fragment), `F5nxr registered projection-aware parity scan must include ${fragment}`);
 }
+const registeredStrokeAxis = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_quad_axis");
+assertOrderedFragments(registeredStrokeAxis, [
+    "coverage_scan_exact_coordinate p0",
+    "coverage_scan_exact_coordinate p1",
+    "coverage_scan_exact_coordinate p2",
+    "Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanErrorKind::CoordinateInvalid",
+    "let p0_f %f32 cast p0",
+    "let p1_f %f32 cast p1",
+    "let p2_f %f32 cast p2",
+    "if and inputs_valid terms_valid",
+    "then Result::Ok result",
+    "else Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanErrorKind::CoordinateInvalid",
+], "Reject invalid original coordinates before rounding, and propagate invalid intermediate terms explicitly");
+assertNoMatch(registeredStrokeAxis, /33554432\.0/, "A failed interpolation must return an error instead of a sentinel coordinate");
 assertOrderedFragments(
     registeredStrokeCoverageScanStep,
     [
@@ -4352,7 +4392,7 @@ assertOrderedFragments(
         "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanPhase::JoinSegment",
         "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanPhase::SampleCommit",
         "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanPhase::CellCommit",
-        "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_push (field::get owner \"writer\") coverage",
+        "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_push field::get owner \"writer\" coverage",
         "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_push_error_owner error",
         "add index 1",
     ],
@@ -4383,7 +4423,7 @@ assertOrderedFragments(
         "gt budget 1",
         "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanErrorKind::StepBudgetExceedsLimit",
         "le budget 0",
-        "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_step owner",
+        "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_step_unchecked owner",
     ],
     "F5nxr poll must probe terminal before its 0/1 micro-step budget",
 );
@@ -4403,16 +4443,20 @@ for (const fragment of [
     "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_error_owner forced",
     "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_bounded_run owner 256",
     "if le fuel 0:",
-    "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_bounded_run next (sub fuel 1)",
+    "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_bounded_run next sub fuel 1",
     "Option::Some value: eq value 0",
     "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_owner_free completed",
-    "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_quadratic_direction_contract unit",
+    "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_quadratic_direction_contract",
     "and direction_ok ok",
 ]) {
     assert(registeredStrokeCoverageScanTestContract.includes(fragment), `F5nxr fixed test-only contract must include ${fragment}`);
 }
-for (const entry of ["normal", "work_bound", "coordinate"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_${entry}_contract unit`), `F5nxr focused runtime must isolate the ${entry} owner graph`);
+assertNoMatch(registeredStrokeCoverageScanPollValidated, /_coverage_scan_cursor_invariant\b/, "F5nxr the verified cursor must be consumed without a second validation");
+assertNoMatch(registeredStrokeCoverageScanStep, /_coverage_scan_cursor_invariant\b/, "F5nxr the phase transition must consume a checked cursor");
+assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_recovery_contract"), ["join_geometry_test_completed_owner", "coverage_cell_writer_start", "coverage_scan_test_push_recovery_contract writer"], "F5nxr the recovery fixture must execute the push failure and retry path");
+assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanTests, /gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_coordinate_limits\b/, "F5nxr exercise the integer boundary before f32 rounding");
+for (const entry of ["normal", "work_bound", "coordinate", "recovery"]) {
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxr focused runtime must isolate the ${entry} owner graph`);
 }
 const registeredStrokeCoverageScanTestBoundary = allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.indexOf("\n#test", registeredStrokeCoverageScanRegionStart);
 for (const helper of ["gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_force_push_failure", "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_normal_contract", "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_work_bound_contract", "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_coordinate_contract", "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_test_quadratic_direction_contract"]) {
@@ -4445,7 +4489,7 @@ assertOrderedFragments(
         "coverage_cell_owner_cells_len &coverage_owner count",
         "coverage_cell_owner_cells_cap &coverage_owner count",
         "gt coverage_max div_s 2147483647 alpha_max",
-        "vec::with_capacity<i32> count",
+        "match %Result Vec i32 . vec::with_capacity count:",
         "ne vec::len &alpha_cells 0",
         "ne vec::cap &alpha_cells count",
     ],
@@ -4457,7 +4501,6 @@ for (const fragment of ["let expected_coverage_max %i64 mul %i64 cast scale %i64
 assertOrderedFragments(
     registeredStrokePackedMaskStep,
     [
-        "packed_mask_pack_owner_invariant &owner",
         "coverage_cell_owner_cell coverage_owner_ref index",
         "lt coverage 0",
         "gt coverage coverage_max",
@@ -4466,12 +4509,13 @@ assertOrderedFragments(
     ],
     "F5nxs step must normalize one checked cell and commit only after successful push",
 );
-assertOrderedFragments(registeredStrokePackedMaskPushAlpha, ["vec::push (field::get owner \"alpha_cells\") alpha", "Result::Ok cells", "add index 1", "vec::into_owner error", "PackedMaskPackOwner coverage_owner cells config index"], "F5nxs shared push boundary must recover returned storage and commit only after success");
+assertOrderedFragments(registeredStrokePackedMaskPushAlpha, ["vec::push field::get owner \"alpha_cells\" alpha", "Result::Ok cells", "add index 1", "vec::into_owner error", "PackedMaskPackOwner coverage_owner cells config index"], "F5nxs shared push boundary must recover returned storage and commit only after success");
 assertOrderedFragments(
     registeredStrokePackedMaskPoll,
     [
+        "packed_mask_pack_owner_invariant &owner",
         "eq index count",
-        "Completed (GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner",
+        "Completed GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner",
         "gt budget 1",
         "StepBudgetExceedsLimit",
         "eq budget 0",
@@ -4479,6 +4523,7 @@ assertOrderedFragments(
     ],
     "F5nxs poll must complete before enforcing its bounded 0/1-cell budget",
 );
+assertNoMatch(registeredStrokePackedMaskStep, /_packed_mask_pack_owner_invariant\b/, "F5nxs the normalization step must consume an already validated owner");
 assertNoMatch(
     registeredStrokePackedMaskRegion,
     /GuiSfntSimpleGlyphRenderStrokePackedMask|gui_sfnt_simple_glyph_render_stroke_packed_mask|GuiSfntSimpleGlyphRasterPackedMask|gui_sfnt_simple_glyph_raster_packed_mask|join_geometry %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometry|RenderCommand|AlphaMaskId|RenderTarget|render2d|platform|backend|Canvas|DOM|fallback|shadow|compositor|packed_mask_(?:drain|run)/,
@@ -4494,16 +4539,18 @@ for (const fragment of [
     "packed_mask_poll owner0 2",
     "RawCoverageNegative",
     "RawCoverageExceedsMax",
-    "packed_mask_test_force_alpha_storage_failure",
-    "vec::with_capacity<i32> 0",
-    "StdErrorKind::CapacityExceeded: true",
+    "packed_mask_test_grow_alpha",
+    "packed_mask_test_alpha_growth",
+    "match %Result Vec i32 . vec::with_capacity 0:",
+    "StdErrorKind::OutOfMemory: true",
+    "eq 0 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_pack_owner_alpha_cells_len &recovered",
     "packed_mask_test_finish owner2 127 255",
     "packed_mask_test_finish next 0 0",
 ]) {
     assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.includes(fragment), `F5nxs focused runtime contract must include ${fragment}`);
 }
 for (const entry of ["normal", "numeric", "recovery"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_${entry}_contract unit`), `F5nxs focused doctest must isolate the ${entry} owner graph`);
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxs focused doctest must isolate the ${entry} owner graph`);
 }
 assertOrderedFragments(spec, ["F5nxs", "唯一のdirect authority", "floor", "runtime bridge"], "F5nxs spec must preserve authority, numeric, and phase boundary");
 assertOrderedFragments(implementationPlan, ["Phase F5nxs", "sole direct authority", "floor", "native/Web/headless GUI表示"], "F5nxs plan must preserve authority, numeric, and later presentation phases");
@@ -4548,7 +4595,7 @@ assertOrderedFragments(
         "resource_reservation_config_mask_id &config",
         "resource_reservation_config_origin &config",
         "resource_reservation_config_paint &config",
-        "gui_rect_new (gui_point_x &origin) (gui_point_y &origin)",
+        "gui_rect_new x &origin y &origin",
         "ResourceReservationOwner packed_owner mask_id rect paint",
     ],
     "F5nxt start must preserve failure ownership and derive rect from origin plus nested shape",
@@ -4559,20 +4606,20 @@ assertNoMatch(
     "F5nxt must not reconstruct legacy reservation authority or enter registration, command, drain, or platform phases",
 );
 for (const fragment of [
-    "resource_reservation_test_completed_owner unit",
-    "resource_reservation_test_config 41 GuiBlendMode::SourceOver",
+    "resource_reservation_test_completed_owner",
+    "resource_reservation_test_config 41 -3 GuiBlendMode::SourceOver",
     "alpha_mask_id_raw &id 41",
-    "gui_rect_x &rect 7",
-    "gui_rect_y &rect (sub 0 3)",
+    "eq x &rect 7",
+    "eq y &rect sub 0 3",
     "resource_reservation_test_invalid_id_retry 0",
-    "resource_reservation_test_invalid_id_retry (sub 0 1)",
+    "resource_reservation_test_invalid_id_retry sub 0 1",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationStartErrorKind::UnsupportedBlendMode",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationStartErrorKind::AlphaStorageLenMismatch",
 ]) {
     assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.includes(fragment), `F5nxt focused runtime contract must include ${fragment}`);
 }
 for (const entry of ["normal", "recovery"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_${entry}_contract unit`), `F5nxt focused doctest must isolate the ${entry} owner graph`);
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxt focused doctest must isolate the ${entry} owner graph`);
 }
 assertOrderedFragments(spec, ["F5nxt", "positive `AlphaMaskId`", "SourceOver", "resource table登録"], "F5nxt spec must preserve authority, reservation metadata, and later registration boundary");
 assertOrderedFragments(implementationPlan, ["Phase F5nxt", "sole authority", "SourceOver", "resource table"], "F5nxt plan must preserve authority, derived rect, and later resource phases");
@@ -4617,8 +4664,8 @@ assertOrderedFragments(
     registeredStrokePackedMaskResourceTableRecord,
     [
         "resource_table_validate reservation",
-        "gui_rect_width &rect width",
-        "gui_rect_height &rect height",
+        "ne width &rect width",
+        "ne height &rect height",
         "ResourceRecord mask_id rect paint width height count alpha_max",
     ],
     "F5nxu record derivation must validate authority and copy metadata only",
@@ -4634,7 +4681,7 @@ assertOrderedFragments(
         "ResourceTableRegistrationOwner next_table resource",
         "vec::error_kind &push_error",
         "vec::into_owner push_error",
-        "TablePushFailed returned_table reservation (some storage_error)",
+        "TablePushFailed returned_table reservation some storage_error",
     ],
     "F5nxu must reject duplicates before consuming table storage and recover the table/reservation pair after push failure",
 );
@@ -4646,7 +4693,9 @@ assertNoMatch(
 for (const fragment of [
     "resource_table_test_reservation 41",
     "resource_table_lookup &table id",
-    "resource_table_test_duplicate unit",
+    "check_test_registration 2 41 gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_test_duplicate_second",
+    "match register_test_mask capacity raw_id -3:",
+    "match register_test_mask 1 raw_id 3:",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegisterErrorKind::DuplicateMaskId",
     "resource_table_new 0",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableRegisterErrorKind::TablePushFailed",
@@ -4658,7 +4707,7 @@ for (const fragment of [
     assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.includes(fragment), `F5nxu focused runtime contract must include ${fragment}`);
 }
 for (const entry of ["normal", "recovery"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_test_${entry}_contract unit`), `F5nxu focused doctest must isolate the ${entry} owner graph`);
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceTableTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxu focused doctest must isolate the ${entry} owner graph`);
 }
 assertOrderedFragments(spec, ["F5nxu", "metadata-only", "duplicate", "RenderCommand::AlphaMaskRect"], "F5nxu spec must preserve registered authority, metadata-only registration, and later command boundary");
 assertOrderedFragments(implementationPlan, ["Phase F5nxu", "metadata-only", "duplicate", "F5nxv"], "F5nxu plan must preserve validation/recovery and the later prepared-command phase");
@@ -4683,7 +4732,7 @@ assertNoMatch(registeredStrokePackedMaskResourcePrepareCommandRegion, /pub fn [^
 assertNoMatch(registeredStrokePackedMaskResourcePrepareCommandRegion, /prepared_command_owner_(?:command|with|into|take|split)/, "F5nxv must not expose command escape or split-owner helpers");
 assertOrderedFragments(
     registeredStrokePackedMaskResourcePrepareCommandRecordEqual,
-    ["resource_record_mask_id left", "resource_record_rect left", "resource_record_paint left", "alpha_mask_id_raw &left_id", "gui_rect_x &left_rect", "gui_rect_y &left_rect", "gui_rect_width &left_rect", "gui_rect_height &left_rect", "resource_prepare_command_rgba_equal left_color right_color", "resource_record_width_px left", "resource_record_height_px left", "resource_record_cell_count left", "resource_record_alpha_max left"],
+    ["resource_record_mask_id left", "resource_record_rect left", "resource_record_paint left", "alpha_mask_id_raw &left_id", "eq x &left_rect x &right_rect", "eq y &left_rect y &right_rect", "eq width &left_rect width &right_rect", "eq height &left_rect height &right_rect", "resource_prepare_command_rgba_equal left_color right_color", "resource_record_width_px left", "resource_record_height_px left", "resource_record_cell_count left", "resource_record_alpha_max left"],
     "F5nxv must compare every stored/expected record field before command construction",
 );
 assert(registeredStrokePackedMaskResourcePrepareCommandRecordEqual.includes("gui_paint_color &left_paint") && registeredStrokePackedMaskResourcePrepareCommandRecordEqual.includes("gui_paint_color &right_paint"), "F5nxv record equality must include every paint color channel through the RGBA equality helper");
@@ -4711,17 +4760,17 @@ assertNoMatch(
 );
 for (const fragment of [
     "resource_prepare_command_test_normal_contract",
-    "resource_prepare_command_test_record_mismatch unit",
+    "resource_prepare_command_test_record_mismatch",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePrepareCommandErrorKind::ResourceRecordMismatch",
     "resource_prepare_command_error_rejected error",
     "resource_prepare_command_rejected_with rejected",
-    "resource_prepare_command_test_storage unit",
+    "resource_prepare_command_test_storage",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePrepareCommandErrorKind::AlphaStorageLenMismatch",
 ]) {
     assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.includes(fragment), `F5nxv focused runtime contract must include ${fragment}`);
 }
 for (const entry of ["normal", "recovery"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePrepareCommandTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command_test_${entry}_contract unit`), `F5nxv focused doctest must isolate the ${entry} owner graph`);
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourcePrepareCommandTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxv focused doctest must isolate the ${entry} owner graph`);
 }
 assertOrderedFragments(spec, ["F5nxv", "sealed prepared owner", "raw `RenderCommand`", "F5nxw"], "F5nxv spec must preserve sealed command ownership and later drain boundary");
 assertOrderedFragments(implementationPlan, ["Phase F5nxv", "render_command_alpha_mask_rect", "sealed prepared owner", "F5nxw"], "F5nxv plan must preserve validation, command sealing, and the later drain phase");
@@ -5038,8 +5087,11 @@ for (const fragment of ["row_tile_descriptor_row_start &descriptor 3", "row_tile
 assertOrderedFragments(spec, ["F5nyf", "public F5nye", "gui_rgba8888_compositor_tile_payload_prepare", "payload-relative", "F5mf"], "F5nyf spec must preserve direct payload authority and later RLE scope");
 assertOrderedFragments(detailedDesign, ["F5nyf", "F5nye", "gui_rgba8888_compositor_tile_payload_prepare", "payload-relative", "F5mf"], "F5nyf design must preserve checked payload semantics and later RLE scope");
 assertOrderedFragments(implementationPlan, ["Phase F5nyf", "public F5nye", "gui_rgba8888_compositor_tile_payload_prepare", "TileIndexOutOfBounds", "Plan", "F5mf"], "F5nyf plan must preserve direct delegation, reachable recovery, and later RLE scope");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, /#test\s*\r?\n\s*pub\s+fn\s+gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_with_prepared_test_contract\b/, "F5nyg prepared callback seam must remain immediately test-only");
-assert((registeredStrokePackedMaskResourceSoftwareDrainWithPreparedTestContract.match(/callback prepared mode/g) || []).length === 1, "F5nyg prepared callback seam must move the prepared owner exactly once");
+assertMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour), /#test\s*\r?\n\s*pub\s+fn\s+gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_with_prepared_test_contract\b/, "F5nyg prepared callback seam must remain immediately test-only");
+const checkedCommand = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "check_configured_command");
+assert((registeredStrokePackedMaskResourceSoftwareDrainWithPreparedTestContract.match(/check_configured_command raw_id mode callback/g) || []).length === 1, "The public fixture passes its callback to the shared preparation code once");
+assertOrderedFragments(checkedCommand, ["match prepare_test_command raw_id:", "Option::None: false", "Option::Some prepared: callback prepared mode"], "Only a prepared command may reach the callback");
+assert((checkedCommand.match(/callback prepared mode/g) || []).length === 1, "F5nyg prepared callback seam must move the prepared owner exactly once");
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridge, ["completed_owner_into_compositor_tile_payload completed frame_config tile_config tile_index", "TilePayloadBridgeFailed lower", "Result::Ok payload", "gui_rgba8888_compositor_tile_rle_count_start payload", "RleCountStartFailed lower", "Result::Ok count"], "F5nyg must call public F5nyf and F5mf exactly once in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridge.match(/completed_owner_into_compositor_tile_payload completed frame_config tile_config tile_index/g) || []).length === 1, "F5nyg must call F5nyf exactly once");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridge.match(/gui_rgba8888_compositor_tile_rle_count_start payload/g) || []).length === 1, "F5nyg must call F5mf exactly once");
@@ -5049,14 +5101,14 @@ for (const fragment of [
     "RleCountStartFailed %GuiRgba8888CompositorTileRleCountStartError",
 ]) assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartError.includes(fragment), `F5nyg error must retain staged owner authority: ${fragment}`);
 for (const fragment of ["Completed %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompletedOwner", "DirtyOwner %GuiRgba8888SoftwareSurfaceDirtyOwner", "Entry %GuiRgba8888CompositorFrameEntryOwner", "Range %GuiRgba8888CompositorBatchRangeOwner", "Storage %GuiRgba8888CompositorByteStorageOwner", "Plan %GuiRgba8888CompositorTilePlanOwner", "Payload %GuiRgba8888CompositorTilePayloadOwner"]) assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartRecoveryDeclaration.includes(fragment), `F5nyg recovery must retain staged owner authority: ${fragment}`);
-assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartRecovery, ["TilePayloadBridgeFailed lower", "compositor_tile_payload_bridge_error_recovery lower", "Completed completed", "DirtyOwner owner", "Entry entry", "Range range", "Storage storage", "Plan plan", "RleCountStartFailed lower", "Payload (gui_rgba8888_compositor_tile_rle_count_start_error_payload lower)"], "F5nyg recovery must map complete lower errors to exact authority stages");
+assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartRecovery, ["TilePayloadBridgeFailed lower", "compositor_tile_payload_bridge_error_recovery lower", "Completed completed", "DirtyOwner owner", "Entry entry", "Range range", "Storage storage", "Plan plan", "RleCountStartFailed lower", "Payload gui_rgba8888_compositor_tile_rle_count_start_error_payload lower"], "F5nyg recovery must map complete lower errors to exact authority stages");
 for (const typeName of ["GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridgeError", "GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridgeRecovery"]) assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStart, new RegExp(`impl\\s+(?:Clone|Copy)\\s+for\\s+${typeName}\\b`), `F5nyg owner-bearing ${typeName} must remain affine`);
 for (const entry of ["software_drain_compositor_tile_rle_count_start_bridge_test_normal_contract", "software_drain_compositor_tile_rle_count_start_bridge_test_entry_recovery_contract", "software_drain_compositor_tile_rle_count_start_bridge_test_index_recovery_contract"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyg test adapter fixture must include ${entry}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyg test adapter fixture must include ${entry}`);
     assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes(entry), `F5nyg focused doctest must execute ${entry}`);
 }
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStart, /#test\b|bridge_test_/, "F5nyg production extension must not contain test declarations or fixture helpers");
-for (const fragment of ["metadata_frame_id &metadata 261", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "owner_accumulated_run_count &count 0", "owner_cursor_next_pixel_index &count 0", "RowTileRleCursorStatus::Ready", "owner_finish_payload count", "byte_count 64", "GuiRgba8888BitmapFramePrepareErrorKind::FrameIdInvalid", "GuiError::InvalidCommand", "RowTilePayloadPrepareErrorKind::DescriptorInvalid", "GuiRgba8888RowTilePlanDescriptorErrorKind::TileIndexOutOfBounds"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyg test adapter must preserve count-start and recovery evidence: ${fragment}`);
+for (const fragment of ["metadata_frame_id &metadata 261", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "owner_accumulated_run_count &count 0", "owner_cursor_next_pixel_index &count 0", "RowTileRleCursorStatus::Ready", "owner_finish_payload count", "byte_count 64", "GuiRgba8888BitmapFramePrepareErrorKind::FrameIdInvalid", "GuiError::InvalidCommand", "RowTilePayloadPrepareErrorKind::DescriptorInvalid", "GuiRgba8888RowTilePlanDescriptorErrorKind::TileIndexOutOfBounds"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyg test adapter must preserve count-start and recovery evidence: ${fragment}`);
 assertOrderedFragments(spec, ["F5nyg", "public F5nyf", "gui_rgba8888_compositor_tile_rle_count_start", "Ready", "F5mg"], "F5nyg spec must preserve direct count-start authority and later step scope");
 assertOrderedFragments(detailedDesign, ["F5nyg", "F5nyf", "gui_rgba8888_compositor_tile_rle_count_start", "zero accumulated runs", "F5mg"], "F5nyg design must preserve initial count semantics and later step scope");
 assertOrderedFragments(implementationPlan, ["Phase F5nyg", "public F5nyf", "gui_rgba8888_compositor_tile_rle_count_start", "Ready", "payload roundtrip", "F5mg"], "F5nyg plan must preserve direct delegation, honest recovery, and later step scope");
@@ -5068,18 +5120,18 @@ assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCom
 for (const fragment of ["Result Result GuiRgba8888CompositorTileRleCountStep GuiRgba8888CompositorTileRleCountStepError GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountStartBridgeError", "Result::Err lower: Result::Err lower", "Result::Err lower: Result::Ok Result::Err lower", "Result::Ok step: Result::Ok Result::Ok step"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStep.includes(fragment), `F5nyh nested result must retain exact lower authority: ${fragment}`);
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStep, /BridgeTerminal|BridgeRecovery|bridge_error_(?:recovery|free)/, "F5nyh nested result must not add a lossy wrapper");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStart, /compositor_tile_rle_count_(?:start|step)_bridge_test_entry_error_contract/, "F5nyh exact upstream error consumer must not enter the production count-start surface");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("compositor_tile_rle_count_step_bridge_test_entry_error_contract"), "F5nyh exact upstream error consumer must remain local to the test adapter");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("compositor_tile_rle_count_step_bridge_test_entry_error_contract"), "F5nyh exact upstream error consumer must remain local to the test adapter");
 for (const entry of ["software_drain_compositor_tile_rle_count_step_bridge_test_continuation_contract", "software_drain_compositor_tile_rle_count_step_bridge_test_budget_recovery_contract", "software_drain_compositor_tile_rle_count_step_bridge_test_entry_recovery_evidence"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyh test adapter fixture must include ${entry}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyh test adapter fixture must include ${entry}`);
     assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes(entry), `F5nyh focused doctest must execute ${entry}`);
 }
-for (const fragment of ["step_bridge::gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_count_step_budget", "Result::Err error", "Result::Ok step_result", "Result::Err error", "Result::Ok step", "gui_rgba8888_compositor_tile_rle_count_step_error_finish_entry error", "GuiRgba8888CompositorBatchRangeErrorKind::CursorNextBatchFailed", "GuiRgba8888RowBatchCursorErrorKind::CursorIndexPastEnd", "gui_rgba8888_compositor_tile_rle_count_step_finish_owner step", "compositor_tile_rle_count_step_bridge_test_entry_error_contract error", "GuiRgba8888RowTileRleCountStepStatus::Completed"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyh test adapter must consume and validate all three nested-result authorities: ${fragment}`);
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, /#import\s+"alloc\/gui\/font\/registered_face\/simple_glyph\/indexed\/stroke_compositor_tile_rle_count_fixture"\s+as\s+count_fixture/, "F5nyh test adapter must obtain its authority from the isolated fixture module");
+for (const fragment of ["step_bridge::gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_count_step_budget", "Result::Err error", "Result::Ok step_result", "Result::Err error", "Result::Ok step", "gui_rgba8888_compositor_tile_rle_count_step_error_finish_entry error", "GuiRgba8888CompositorBatchRangeErrorKind::CursorNextBatchFailed", "GuiRgba8888RowBatchCursorErrorKind::CursorIndexPastEnd", "gui_rgba8888_compositor_tile_rle_count_step_finish_owner step", "compositor_tile_rle_count_step_bridge_test_entry_error_contract error", "GuiRgba8888RowTileRleCountStepStatus::Completed"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyh test adapter must consume and validate all three nested-result authorities: ${fragment}`);
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, /#import\s+"alloc\/gui\/font\/registered_face\/simple_glyph\/indexed\/stroke_compositor_tile_rle_count_fixture"\s+as\s+count_fixture/, "F5nyh test adapter must obtain its authority from the isolated fixture module");
 assertNoMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests, /#import\s+"alloc\/gui\/font\/registered_face\/simple_glyph\/indexed\/stroke_source_contour"\s+as\s+source_contour_test_fixture/, "F5nyh focused doctest must not activate the source module test surface directly");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountFixture, /#test\b/, "F5nyh isolated fixture must not depend on transitive test-mode declarations");
 for (const productionSource of [allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStart, allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStep]) assertNoMatch(productionSource, /stroke_compositor_tile_rle_count_fixture/, "F5nyh isolated fixture must remain outside the production import graph");
 for (const fragment of ["GuiSfntSimpleGlyphRenderStrokeSourceSegmentLineMetricProjection", "gui_sfnt_simple_glyph_render_stroke_offset_projection_geometry", "gui_sfnt_simple_glyph_render_stroke_closure_style_projection_from_paint", "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_scan_start", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_table_register", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_prepare_command", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_poll"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountFixture.includes(fragment), `F5nyh isolated fixture must construct authority through production API: ${fragment}`);
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("GuiRgba8888BitmapFramePrepareErrorKind::FrameIdInvalid"), "F5nyh delegated upstream-kind fixture must pin exact F5nyg FrameIdInvalid evidence");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("GuiRgba8888BitmapFramePrepareErrorKind::FrameIdInvalid"), "F5nyh delegated upstream-kind fixture must pin exact F5nyg FrameIdInvalid evidence");
 assertOrderedFragments(spec, ["F5nyh", "F5nyg", "F5mg", "F5mh"], "F5nyh spec must preserve direct count-step delegation and later completed-count scope");
 assertOrderedFragments(detailedDesign, ["F5nyh", "F5nyg", "F5mg", "F5mh"], "F5nyh design must preserve direct count-step delegation and later completed-count scope");
 assertOrderedFragments(implementationPlan, ["Phase F5nyh", "public F5nyg", "F5mg", "F5mh"], "F5nyh plan must preserve direct delegation and later completed-count scope");
@@ -5091,10 +5143,10 @@ assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCom
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCountCompletedBridge), /completed_owner_into_compositor_tile_rle_count_start|gui_rgba8888_compositor_tile_rle_count_step_budget/, "F5nyi must not bypass F5nyh by calling F5nyg or F5mg directly");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountCompleted, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nyi production extension must remain fixture-free and lossless");
 for (const entry of ["software_drain_compositor_tile_rle_count_completed_bridge_test_completed_contract", "software_drain_compositor_tile_rle_count_completed_bridge_test_pending_contract", "software_drain_compositor_tile_rle_count_completed_bridge_test_budget_recovery_contract", "software_drain_compositor_tile_rle_count_completed_bridge_test_entry_recovery_contract"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyi test adapter must include ${entry}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(entry), `F5nyi test adapter must include ${entry}`);
     assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes(entry), `F5nyi focused doctest must execute ${entry}`);
 }
-for (const fragment of ["GuiRgba8888RowTileRleCountCompletedErrorKind::CountNotCompleted", "compositor_tile_rle_count_completed_error_total_run_count &error 0", "compositor_tile_rle_count_completed_error_cursor_next_pixel_index &error 0", "compositor_tile_rle_count_completed_error_finish_count_owner error", "owner_accumulated_run_count &recovered 0", "owner_cursor_next_pixel_index &recovered 0", "compositor_tile_rle_count_completed_owner_total_run_count &count_completed 1", "compositor_tile_rle_count_completed_owner_cursor_next_pixel_index &count_completed 16", "compositor_tile_rle_count_completed_owner_metadata &count_completed"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyi fixture must preserve completed evidence: ${fragment}`);
+for (const fragment of ["GuiRgba8888RowTileRleCountCompletedErrorKind::CountNotCompleted", "compositor_tile_rle_count_completed_error_total_run_count &error 0", "compositor_tile_rle_count_completed_error_cursor_next_pixel_index &error 0", "compositor_tile_rle_count_completed_error_finish_count_owner error", "owner_accumulated_run_count &recovered 0", "owner_cursor_next_pixel_index &recovered 0", "compositor_tile_rle_count_completed_owner_total_run_count &count_completed 1", "compositor_tile_rle_count_completed_owner_cursor_next_pixel_index &count_completed 16", "compositor_tile_rle_count_completed_owner_metadata &count_completed"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyi fixture must preserve completed evidence: ${fragment}`);
 assertOrderedFragments(spec, ["F5nyi", "F5nyh", "F5mh", "F5mi"], "F5nyi spec must preserve count continuation order");
 assertOrderedFragments(detailedDesign, ["F5nyi", "F5nyh", "F5mh", "F5mi"], "F5nyi design must preserve count continuation order");
 assertOrderedFragments(implementationPlan, ["Phase F5nyi", "F5nyh", "F5mh", "F5mi"], "F5nyi plan must preserve count continuation order");
@@ -5105,9 +5157,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeSe
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeSeedBridge), /(?:encode_cursor|cursor_start|writer|storage|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyj must stop before cursor restart and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeSeedBridge), /count_step_budget|count_completed_prepare|row_tile_rle_encode_seed_prepare/, "F5nyj must not bypass F5nyi or F5mi");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncodeSeed, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nyj production extension must remain fixture-free and lossless");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encode_seed_bridge_test_success_contract"), "F5nyj test adapter must include reachable seed success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encode_seed_bridge_test_success_contract"), "F5nyj test adapter must include reachable seed success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_encode_seed_bridge_test_success_contract"), "F5nyj focused doctest must execute reachable seed success");
-for (const fragment of ["encode_seed_owner_metadata &seed", "metadata_frame_id &metadata 261", "encode_seed_owner_total_run_count &seed 1", "encode_seed_owner_finish_payload seed", "byte_count_checked &payload", "eq count 64"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyj fixture must preserve seed evidence: ${fragment}`);
+for (const fragment of ["encode_seed_owner_metadata &seed", "metadata_frame_id &metadata 261", "encode_seed_owner_total_run_count &seed 1", "encode_seed_owner_finish_payload seed", "byte_count_checked &payload", "eq count 64"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyj fixture must preserve seed evidence: ${fragment}`);
 assertOrderedFragments(spec, ["F5nyj", "F5nyi", "F5mi", "F5mj"], "F5nyj spec must preserve encode continuation order");
 assertOrderedFragments(detailedDesign, ["F5nyj", "F5nyi", "F5mi", "F5mj"], "F5nyj design must preserve encode continuation order");
 assertOrderedFragments(implementationPlan, ["Phase F5nyj", "F5nyi", "F5mi", "F5mj"], "F5nyj plan must preserve encode continuation order");
@@ -5118,9 +5170,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeCu
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeCursorBridge), /(?:writer|storage|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyk must stop before writer and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleEncodeCursorBridge), /count_step_budget|count_completed_prepare|encode_seed_prepare|row_tile_rle_encode_cursor_start/, "F5nyk must not bypass F5nyj or F5mj");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncodeCursor, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nyk production extension must remain fixture-free and lossless");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encode_cursor_bridge_test_success_contract"), "F5nyk test adapter must include reachable cursor success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encode_cursor_bridge_test_success_contract"), "F5nyk test adapter must include reachable cursor success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_encode_cursor_bridge_test_success_contract"), "F5nyk focused doctest must execute reachable cursor success");
-for (const fragment of ["encode_cursor_owner_metadata &cursor", "metadata_frame_id &metadata 261", "encode_cursor_owner_total_run_count &cursor 1", "encode_cursor_owner_cursor_next_pixel_index &cursor 0", "encode_cursor_owner_cursor_pixel_count &cursor 16", "encode_cursor_owner_finish_payload cursor", "eq count 64"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyk fixture must preserve cursor evidence: ${fragment}`);
+for (const fragment of ["encode_cursor_owner_metadata &cursor", "metadata_frame_id &metadata 261", "encode_cursor_owner_total_run_count &cursor 1", "encode_cursor_owner_cursor_next_pixel_index &cursor 0", "encode_cursor_owner_cursor_pixel_count &cursor 16", "encode_cursor_owner_finish_payload cursor", "eq count 64"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyk fixture must preserve cursor evidence: ${fragment}`);
 assertOrderedFragments(spec, ["F5nyk", "F5nyj", "F5mj", "F5mk"], "F5nyk spec must preserve cursor continuation order");
 assertOrderedFragments(detailedDesign, ["F5nyk", "F5nyj", "F5mj", "F5mk"], "F5nyk design must preserve cursor continuation order");
 assertOrderedFragments(implementationPlan, ["Phase F5nyk", "F5nyj", "F5mj", "F5mk"], "F5nyk plan must preserve cursor continuation order");
@@ -5131,9 +5183,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriterPl
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriterPlanBridge), /(?:storage|write_cursor|encoded|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyl must stop before storage, writing, and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriterPlanBridge), /count_step_budget|count_completed_prepare|encode_seed_prepare|encode_cursor_start|row_tile_rle_writer_plan_prepare/, "F5nyl must not bypass F5nyk or F5mk");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriterPlan, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nyl production extension must remain fixture-free and lossless");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_writer_plan_bridge_test_success_contract"), "F5nyl test adapter must include reachable writer plan success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_writer_plan_bridge_test_success_contract"), "F5nyl test adapter must include reachable writer plan success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_writer_plan_bridge_test_success_contract"), "F5nyl focused doctest must execute reachable writer plan success");
-for (const fragment of ["writer_plan_owner_metadata &plan", "metadata_frame_id &metadata 261", "writer_plan_owner_total_run_count &plan 1", "writer_plan_owner_encoded_byte_count &plan 12", "writer_plan_owner_cursor_next_pixel_index &plan 0", "writer_plan_owner_cursor_pixel_count &plan 16", "writer_plan_owner_finish_payload plan", "eq count 64"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyl fixture must preserve writer plan evidence: ${fragment}`);
+for (const fragment of ["writer_plan_owner_metadata &plan", "metadata_frame_id &metadata 261", "writer_plan_owner_total_run_count &plan 1", "writer_plan_owner_encoded_byte_count &plan 12", "writer_plan_owner_cursor_next_pixel_index &plan 0", "writer_plan_owner_cursor_pixel_count &plan 16", "writer_plan_owner_finish_payload plan", "eq count 64"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyl fixture must preserve writer plan evidence: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nyk registered stroke compositor RLE encode-cursor bridge", "### F5nyl registered stroke compositor RLE writer-plan bridge", "F5mk", "F5ml"], "F5nyl spec must preserve writer-plan heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyk registered direct compositor RLE encode-cursor bridge", "### F5nyl registered direct compositor RLE writer-plan bridge", "F5mk", "F5ml"], "F5nyl design must preserve writer-plan heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyk", "## Phase F5nyl", "F5mk", "F5ml"], "F5nyl plan must preserve writer-plan heading order");
@@ -5144,9 +5196,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleStorageB
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleStorageBridge), /(?:write_cursor|write_step|encoded|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nym must stop before writing, sealing, and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleStorageBridge), /count_step_budget|count_completed_prepare|encode_seed_prepare|encode_cursor_start|writer_plan_prepare|row_tile_rle_storage_prepare/, "F5nym must not bypass F5nyl or F5ml");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleStorage, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nym production extension must remain fixture-free and lossless");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_storage_bridge_test_success_contract"), "F5nym test adapter must include reachable storage success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_storage_bridge_test_success_contract"), "F5nym test adapter must include reachable storage success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_storage_bridge_test_success_contract"), "F5nym focused doctest must execute reachable storage success");
-for (const fragment of ["storage_owner_metadata &storage", "metadata_frame_id &metadata 261", "storage_owner_total_run_count &storage 1", "storage_owner_encoded_byte_count &storage 12", "storage_owner_cursor_next_pixel_index &storage 0", "storage_owner_cursor_pixel_count &storage 16", "storage_owner_free storage", "Result::Ok _: evidence"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nym fixture must preserve storage evidence: ${fragment}`);
+for (const fragment of ["storage_owner_metadata &storage", "metadata_frame_id &metadata 261", "storage_owner_total_run_count &storage 1", "storage_owner_encoded_byte_count &storage 12", "storage_owner_cursor_next_pixel_index &storage 0", "storage_owner_cursor_pixel_count &storage 16", "storage_owner_free storage", "Result::Ok _: evidence"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nym fixture must preserve storage evidence: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nyl registered stroke compositor RLE writer-plan bridge", "### F5nym registered stroke compositor RLE storage bridge", "F5ml", "F5mm"], "F5nym spec must preserve storage heading order");
 assertOrderedFragments(spec, ["### F5nym registered stroke compositor RLE storage bridge", "allocation failure", "fixture", "既存F5ml回帰へ委譲", "F5mm"], "F5nym spec must delegate naturally unreachable allocation failure to the existing F5ml regression");
 assertOrderedFragments(detailedDesign, ["### F5nyl registered direct compositor RLE writer-plan bridge", "### F5nym registered direct compositor RLE storage bridge", "F5ml", "F5mm"], "F5nym design must preserve storage heading order");
@@ -5158,9 +5210,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteCur
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteCursorBridge), /(?:write_step|encoded|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyn must stop before writing, sealing, and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteCursorBridge), /writer_plan_budget|storage_prepare|row_tile_rle_write_cursor_start/, "F5nyn must not bypass F5nym or F5mm");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCursor, /#test\b|stroke_compositor_tile_rle_count_fixture|BridgeTerminal|BridgeRecovery/, "F5nyn production extension must remain fixture-free and lossless");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_cursor_bridge_test_success_contract"), "F5nyn test adapter must include reachable write cursor success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_cursor_bridge_test_success_contract"), "F5nyn test adapter must include reachable write cursor success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_write_cursor_bridge_test_success_contract"), "F5nyn focused doctest must execute reachable write cursor success");
-for (const fragment of ["write_cursor_owner_metadata &writer", "metadata_frame_id &metadata 262", "write_cursor_owner_total_run_count &writer 1", "write_cursor_owner_encoded_byte_count &writer 12", "write_cursor_owner_cursor_next_pixel_index &writer 0", "write_cursor_owner_cursor_pixel_count &writer 16", "write_cursor_owner_written_run_count &writer 0", "write_cursor_owner_written_byte_count &writer 0", "write_cursor_owner_free writer", "Result::Ok _: evidence"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyn fixture must preserve write cursor evidence: ${fragment}`);
+for (const fragment of ["write_cursor_owner_metadata &writer", "metadata_frame_id &metadata 262", "write_cursor_owner_total_run_count &writer 1", "write_cursor_owner_encoded_byte_count &writer 12", "write_cursor_owner_cursor_next_pixel_index &writer 0", "write_cursor_owner_cursor_pixel_count &writer 16", "write_cursor_owner_written_run_count &writer 0", "write_cursor_owner_written_byte_count &writer 0", "write_cursor_owner_free writer", "Result::Ok _: evidence"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyn fixture must preserve write cursor evidence: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nym registered stroke compositor RLE storage bridge", "### F5nyn registered stroke compositor RLE write-cursor bridge", "F5mm", "F5mn"], "F5nyn spec must preserve write cursor heading order");
 assertOrderedFragments(spec, ["### F5nyn registered stroke compositor RLE write-cursor bridge", "start failure", "fixture", "既存F5mm回帰へ委譲", "F5mn"], "F5nyn spec must delegate naturally unreachable start failure to the existing F5mm regression");
 assertOrderedFragments(detailedDesign, ["### F5nym registered direct compositor RLE storage bridge", "### F5nyn registered direct compositor RLE write-cursor bridge", "F5mm", "F5mn"], "F5nyn design must preserve write cursor heading order");
@@ -5172,9 +5224,9 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteSte
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteStepBridge), /(?:encoded|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyo must stop before sealing and transport");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleWriteStepBridge), /storage_budget|row_tile_rle_write_cursor_step_one/, "F5nyo must not bypass F5nyn or F5mn");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyo production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_step_bridge_test_success_contract"), "F5nyo adapter must include reachable write-step success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_step_bridge_test_success_contract"), "F5nyo adapter must include reachable write-step success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_write_step_bridge_test_success_contract"), "F5nyo doctest must execute write-step success");
-for (const fragment of ["WriteStepStatus::WroteRun", "metadata_frame_id &metadata 263", "write_step_total_run_count &written 1", "write_step_encoded_byte_count &written 12", "write_step_written_run_count &written 1", "write_step_written_byte_count &written 12", "write_step_cursor_next_pixel_index &written 16", "write_step_cursor_pixel_count &written 16", "write_step_finish_owner written", "write_cursor_owner_free writer"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyo fixture must preserve committed run evidence: ${fragment}`);
+for (const fragment of ["WriteStepStatus::WroteRun", "metadata_frame_id &metadata 263", "write_step_total_run_count &written 1", "write_step_encoded_byte_count &written 12", "write_step_written_run_count &written 1", "write_step_written_byte_count &written 12", "write_step_cursor_next_pixel_index &written 16", "write_step_cursor_pixel_count &written 16", "write_step_finish_owner written", "write_cursor_owner_free writer"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyo fixture must preserve committed run evidence: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nyn registered stroke compositor RLE write-cursor bridge", "### F5nyo registered stroke compositor first RLE write-step bridge", "F5mn"], "F5nyo spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyn registered direct compositor RLE write-cursor bridge", "### F5nyo registered direct compositor first RLE write-step bridge", "F5mn"], "F5nyo design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyn", "## Phase F5nyo", "F5mn"], "F5nyo plan heading order");
@@ -5184,9 +5236,9 @@ assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCom
 assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCompleted.match(/gui_rgba8888_compositor_tile_rle_write_step_one writer/g) || []).length === 1, "F5nyp must call F5mn exactly once");
 assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCompleted), /(?:seal|packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyp must stop before sealing and transport");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleWriteCompleted, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyp production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_completed_bridge_test_success_contract"), "F5nyp adapter must include reachable completion success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_write_completed_bridge_test_success_contract"), "F5nyp adapter must include reachable completion success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_write_completed_bridge_test_success_contract"), "F5nyp doctest must execute completion success");
-for (const fragment of ["WriteStepStatus::Completed", "metadata_frame_id &metadata 263", "write_step_total_run_count &terminal 1", "write_step_encoded_byte_count &terminal 12", "write_step_written_run_count &terminal 1", "write_step_written_byte_count &terminal 12", "write_step_cursor_next_pixel_index &terminal 16", "write_step_cursor_pixel_count &terminal 16", "write_step_finish_owner terminal", "write_cursor_owner_free writer"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyp fixture must preserve completion evidence: ${fragment}`);
+for (const fragment of ["WriteStepStatus::Completed", "metadata_frame_id &metadata 263", "write_step_total_run_count &terminal 1", "write_step_encoded_byte_count &terminal 12", "write_step_written_run_count &terminal 1", "write_step_written_byte_count &terminal 12", "write_step_cursor_next_pixel_index &terminal 16", "write_step_cursor_pixel_count &terminal 16", "write_step_finish_owner terminal", "write_cursor_owner_free writer"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyp fixture must preserve completion evidence: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nyo registered stroke compositor first RLE write-step bridge", "### F5nyp registered stroke compositor RLE write completion bridge", "F5mn"], "F5nyp spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyo registered direct compositor first RLE write-step bridge", "### F5nyp registered direct compositor RLE write completion bridge", "F5mn"], "F5nyp design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyo", "## Phase F5nyp", "F5mn"], "F5nyp plan heading order");
@@ -5196,9 +5248,9 @@ assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncoded.
 assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncoded.match(/gui_rgba8888_compositor_tile_rle_encoded_seal writer/g) || []).length === 1, "F5nyq must call F5mo exactly once");
 assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncoded), /(?:packet|scheduler|transport|upload|present|host|platform|backend|fallback)/i, "F5nyq must stop before packet construction and transport");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleEncoded, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyq production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encoded_bridge_test_success_contract"), "F5nyq adapter must include reachable encoded success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_encoded_bridge_test_success_contract"), "F5nyq adapter must include reachable encoded success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_encoded_bridge_test_success_contract"), "F5nyq doctest must execute encoded success");
-for (const fragment of ["encoded_owner_metadata &encoded", "metadata_frame_id &metadata 263", "encoded_owner_total_run_count &encoded 1", "encoded_owner_encoded_byte_count &encoded 12", "encoded_owner_cursor_next_pixel_index &encoded 16", "encoded_owner_cursor_pixel_count &encoded 16", "let evidence %i32 add add add add", "encoded_owner_free encoded"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyq fixture must preserve evidence 31: ${fragment}`);
+for (const fragment of ["encoded_owner_metadata &encoded", "metadata_frame_id &metadata 263", "encoded_owner_total_run_count &encoded 1", "encoded_owner_encoded_byte_count &encoded 12", "encoded_owner_cursor_next_pixel_index &encoded 16", "encoded_owner_cursor_pixel_count &encoded 16", "let evidence %i32 add add add add", "encoded_owner_free encoded"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyq fixture must preserve evidence 31: ${fragment}`);
 assertOrderedFragments(spec, ["### F5nyp registered stroke compositor RLE write completion bridge", "### F5nyq registered stroke compositor RLE encoded seal bridge", "F5mo"], "F5nyq spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyp registered direct compositor RLE write completion bridge", "### F5nyq registered direct compositor RLE encoded seal bridge", "F5mo"], "F5nyq design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyp", "## Phase F5nyq", "F5mo"], "F5nyq plan heading order");
@@ -5210,16 +5262,16 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePacketBr
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePacketBridge.includes(`${"Result::Ok ".repeat(12)}packet`), "F5nyr must return packet owner at the twelfth success layer");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePacketBridge), /(?:SurfaceId|present|transport|run_cursor|packet_record|record_reader|scheduler|upload|host|platform|backend|fallback)/i, "F5nyr must stop before packet records, present, and host transport");
 assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePacket, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyr production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_packet_bridge_test_success_contract"), "F5nyr adapter must include reachable packet success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_packet_bridge_test_success_contract"), "F5nyr adapter must include reachable packet success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_packet_bridge_test_success_contract"), "F5nyr doctest must execute packet success");
-for (const fragment of ["packet_owner_metadata &packet", "metadata_frame_id &metadata 263", "packet_owner_descriptor_frame_id &packet 263", "packet_owner_descriptor_batch_index &packet 0", "packet_owner_descriptor_tile_index &packet 0", "packet_owner_descriptor_plan_row_start &packet 3", "packet_owner_descriptor_plan_row_count &packet 1", "packet_owner_descriptor_row_start &packet 3", "packet_owner_descriptor_row_count &packet 1", "packet_owner_descriptor_width &packet 16", "packet_owner_descriptor_height &packet 16", "packet_owner_descriptor_stride_bytes &packet 64", "packet_owner_descriptor_tile_rows &packet 1", "packet_owner_descriptor_tile_count &packet 1", "packet_owner_descriptor_pixel_count &packet 16", "packet_owner_descriptor_total_run_count &packet 1", "packet_owner_descriptor_encoded_byte_count &packet 12", "packet_prepare_error_free error", "packet_owner_free packet"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyr fixture must preserve packet evidence 255: ${fragment}`);
-const f5nyrPacketFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_packet_bridge_test_consume");
+for (const fragment of ["packet_owner_metadata &packet", "metadata_frame_id &metadata 263", "packet_owner_descriptor_frame_id &packet 263", "packet_owner_descriptor_batch_index &packet 0", "packet_owner_descriptor_tile_index &packet 0", "packet_owner_descriptor_plan_row_start &packet 3", "packet_owner_descriptor_plan_row_count &packet 1", "packet_owner_descriptor_row_start &packet 3", "packet_owner_descriptor_row_count &packet 1", "packet_owner_descriptor_width &packet 16", "packet_owner_descriptor_height &packet 16", "packet_owner_descriptor_stride_bytes &packet 64", "packet_owner_descriptor_tile_rows &packet 1", "packet_owner_descriptor_tile_count &packet 1", "packet_owner_descriptor_pixel_count &packet 16", "packet_owner_descriptor_total_run_count &packet 1", "packet_owner_descriptor_encoded_byte_count &packet 12", "packet_prepare_error_free error", "packet_owner_free packet"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyr fixture must preserve packet evidence 255: ${fragment}`);
+const f5nyrPacketFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_packet_bridge_test_consume");
 assertOrderedFragments(f5nyrPacketFixtureConsume, ["let metadata_ok", "let identity_ok", "let plan_ok", "let tile_ok", "let shape_ok", "let tiling_ok", "let pixels_ok", "let encoded_ok", "let evidence %i32 add add add add add add add if metadata_ok then 1 else 0 if identity_ok then 2 else 0 if plan_ok then 4 else 0 if tile_ok then 8 else 0 if shape_ok then 16 else 0 if tiling_ok then 32 else 0 if pixels_ok then 64 else 0 if encoded_ok then 128 else 0", "packet_owner_free packet", "Result::Ok _: evidence"], "F5nyr fixture must derive evidence 255 from the packet owner before free");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "encoded owner prepares packet" 255 result'), "F5nyr doctest must require evidence 255");
 assertOrderedFragments(spec, ["### F5nyq registered stroke compositor RLE encoded seal bridge", "### F5nyr registered stroke compositor RLE packet bridge", "F5mp", "F5mq"], "F5nyr spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyq registered direct compositor RLE encoded seal bridge", "### F5nyr registered direct compositor RLE packet bridge", "F5mp", "F5mq"], "F5nyr design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyq", "## Phase F5nyr", "F5mp", "F5mq"], "F5nyr plan heading order");
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_present_frame_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_present_frame_budget");
 const f5nysErrorBranches = Array.from({ length: 13 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge, [...f5nysErrorBranches, `${"Result::Ok ".repeat(13)}present`], "F5nys must preserve all thirteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge.match(/packet_budget completed frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nys must call F5nyr exactly once");
@@ -5227,18 +5279,18 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentF
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge.includes("SurfaceId"), "F5nys must require caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result/, "F5nys must not reconstruct typed surface or frame authority");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameBridge), /(?:run_cursor|run_step|command_cursor|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/i, "F5nys must stop before run cursors, records, and host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nys production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_frame_bridge_test_success_contract"), "F5nys adapter must include reachable present-frame success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrame, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nys production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_frame_bridge_test_success_contract"), "F5nys adapter must include reachable present-frame success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_present_frame_bridge_test_success_contract"), "F5nys doctest must execute present-frame success");
-const f5nysPresentFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_bridge_test_consume");
+const f5nysPresentFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_bridge_test_consume");
 assertOrderedFragments(f5nysPresentFixtureConsume, ["present_frame_owner_metadata &present", "present_frame_owner_descriptor &present", "descriptor_surface &descriptor", "descriptor_frame &descriptor", "surface_id_raw &surface 7", "frame_id_raw &frame 263", "descriptor_expected_run_count &descriptor 1", "descriptor_expected_pixel_count &descriptor 16", "let evidence %i32 add add add add if metadata_ok then 1 else 0 if surface_ok then 2 else 0 if frame_ok then 4 else 0 if runs_ok then 8 else 0 if pixels_ok then 16 else 0", "present_frame_owner_free present", "Result::Ok _: evidence"], "F5nys fixture must derive evidence 31 from present-frame authority before free");
-for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nys fixture must clean error authority: ${fragment}`);
+for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nys fixture must clean error authority: ${fragment}`);
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "packet prepares present frame" 31 result'), "F5nys doctest must require evidence 31");
 assertOrderedFragments(spec, ["### F5nyr registered stroke compositor RLE packet bridge", "### F5nys registered stroke compositor RLE present-frame bridge", "F5mq", "F5mr"], "F5nys spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyr registered direct compositor RLE packet bridge", "### F5nys registered direct compositor RLE present-frame bridge", "F5mq", "F5mr"], "F5nys design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyr", "## Phase F5nys", "F5mq", "F5mr"], "F5nys plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_run_cursor_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_run_cursor_budget");
 const f5nytErrorBranches = Array.from({ length: 14 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge, [...f5nytErrorBranches, `${"Result::Ok ".repeat(14)}cursor`], "F5nyt must preserve all fourteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge.match(/present_frame_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyt must call F5nys exactly once");
@@ -5246,18 +5298,18 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCurso
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge.includes("SurfaceId"), "F5nyt must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|gui_rgba8888_row_tile_rle_present_run_cursor/, "F5nyt must not reconstruct authority or bypass F5mr");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunCursorBridge), /(?:present_run_step|run_cursor_step|command_cursor|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/i, "F5nyt must stop before run step, records, and host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyt production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_run_cursor_bridge_test_success_contract"), "F5nyt adapter must include reachable run-cursor success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunCursor, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyt production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_run_cursor_bridge_test_success_contract"), "F5nyt adapter must include reachable run-cursor success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_present_run_cursor_bridge_test_success_contract"), "F5nyt doctest must execute run-cursor success");
-const f5nytRunCursorFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_cursor_bridge_test_consume");
+const f5nytRunCursorFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_cursor_bridge_test_consume");
 assertOrderedFragments(f5nytRunCursorFixtureConsume, ["present_run_cursor_owner_metadata &cursor", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "owner_next_record_index &cursor 0", "owner_total_run_count &cursor 1", "let evidence %i32 add add if metadata_ok then 1 else 0 if initial_ok then 2 else 0 if count_ok then 4 else 0", "present_run_cursor_owner_free cursor", "Result::Ok _: evidence"], "F5nyt fixture must derive evidence 7 from initial run-cursor authority before free");
-for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free present_error", "present_run_cursor_start_error_free error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyt fixture must clean error authority: ${fragment}`);
+for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free present_error", "present_run_cursor_start_error_free error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyt fixture must clean error authority: ${fragment}`);
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "present frame starts run cursor" 7 result'), "F5nyt doctest must require evidence 7");
 assertOrderedFragments(spec, ["### F5nys registered stroke compositor RLE present-frame bridge", "### F5nyt registered stroke compositor RLE present run-cursor bridge", "F5mr", "F5ms"], "F5nyt spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nys registered direct compositor RLE present-frame bridge", "### F5nyt registered direct compositor RLE present run-cursor bridge", "F5mr", "F5ms"], "F5nyt design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nys", "## Phase F5nyt", "F5mr", "F5ms"], "F5nyt plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_run_step_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_run_step_budget");
 const f5nyuErrorBranches = Array.from({ length: 15 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge, [...f5nyuErrorBranches, `${"Result::Ok ".repeat(15)}step`], "F5nyu must preserve all fifteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge.match(/run_cursor_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyu must call F5nyt exactly once");
@@ -5265,18 +5317,18 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepB
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge.includes("SurfaceId"), "F5nyu must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|gui_rgba8888_row_tile_rle_present_run_cursor|gui_rgba8888_compositor_tile_rle_present_run_cursor_start/, "F5nyu must not reconstruct authority or bypass F5nyt and F5ms");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleRunStepBridge), /(?:command_cursor|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/i, "F5nyu must stop before commands, records, and host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyu production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_run_step_bridge_test_success_contract"), "F5nyu adapter must include reachable run-step success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleRunStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyu production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_run_step_bridge_test_success_contract"), "F5nyu adapter must include reachable run-step success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_present_run_step_bridge_test_success_contract"), "F5nyu doctest must execute run-step success");
-const f5nyuRunStepFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_step_bridge_test_consume");
+const f5nyuRunStepFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_run_step_bridge_test_consume");
 assertOrderedFragments(f5nyuRunStepFixtureConsume, ["present_run_step_result &step", "present_run_step_metadata &step", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "present_run_step_next_record_index &step 1", "present_run_step_total_run_count &step 1", "let evidence %i32 add add if ready_ok then 1 else 0 if metadata_ok then 2 else 0 if progress_ok then 4 else 0", "present_run_step_free step", "Result::Ok _: evidence"], "F5nyu fixture must derive evidence 7 from first run-step authority before free");
-for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free present_error", "present_run_cursor_start_error_free cursor_error", "present_run_step_error_free error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyu fixture must clean error authority: ${fragment}`);
+for (const fragment of ["count_step_error_free error", "count_completed_error_free error", "encode_seed_error_free error", "encode_cursor_error_free error", "writer_plan_error_free error", "storage_prepare_error_free error", "write_cursor_start_error_free error", "write_step_error_free first_error", "write_step_error_free second_error", "encoded_seal_error_free seal_error", "packet_prepare_error_free packet_error", "present_frame_prepare_error_free present_error", "present_run_cursor_start_error_free cursor_error", "present_run_step_error_free error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyu fixture must clean error authority: ${fragment}`);
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "run cursor advances first run" 7 result'), "F5nyu doctest must require evidence 7");
 assertOrderedFragments(spec, ["### F5nyt registered stroke compositor RLE present run-cursor bridge", "### F5nyu registered stroke compositor RLE first run-step bridge", "F5ms", "second step"], "F5nyu spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyt registered direct compositor RLE present run-cursor bridge", "### F5nyu registered direct compositor RLE first run-step bridge", "F5ms", "second step"], "F5nyu design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyt", "## Phase F5nyu", "F5ms", "second step"], "F5nyu plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_completed_step_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_completed_step_budget");
 const f5nyvErrorBranches = Array.from({ length: 16 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge, [...f5nyvErrorBranches, `${"Result::Ok ".repeat(16)}completed`], "F5nyv must preserve all sixteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge.match(/run_step_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyv must call F5nyu exactly once");
@@ -5288,18 +5340,18 @@ assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositor
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge.includes("SurfaceId"), "F5nyv must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|gui_rgba8888_row_tile_rle_present_run_cursor|present_run_cursor_start/, "F5nyv must not reconstruct authority or restart the run cursor");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCompletedStepBridge), /(?:command_cursor|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/i, "F5nyv must stop before commands, records, and host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyv production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_completed_step_bridge_test_success_contract"), "F5nyv adapter must include reachable completed-step success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCompletedStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyv production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_completed_step_bridge_test_success_contract"), "F5nyv adapter must include reachable completed-step success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_completed_step_bridge_test_success_contract"), "F5nyv doctest must execute completed-step success");
-const f5nyvCompletedStepFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_completed_step_bridge_test_consume");
+const f5nyvCompletedStepFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_completed_step_bridge_test_consume");
 assertOrderedFragments(f5nyvCompletedStepFixtureConsume, ["present_run_step_result &step", "present_run_step_metadata &step", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "present_run_step_next_record_index &step 1", "present_run_step_total_run_count &step 1", "let evidence %i32 add add if completed_ok then 1 else 0 if metadata_ok then 2 else 0 if progress_ok then 4 else 0", "present_run_step_free step", "Result::Ok _: evidence"], "F5nyv fixture must derive evidence 7 from the explicit completed step before free");
-for (const fragment of ["present_run_step_error_free first_step_error", "present_run_step_error_free second_error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyv fixture must keep distinct step error cleanup: ${fragment}`);
+for (const fragment of ["present_run_step_error_free first_step_error", "present_run_step_error_free second_error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyv fixture must keep distinct step error cleanup: ${fragment}`);
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "run stream reaches completion" 7 result'), "F5nyv doctest must require evidence 7");
 assertOrderedFragments(spec, ["### F5nyu registered stroke compositor RLE first run-step bridge", "### F5nyv registered stroke compositor RLE completed-step bridge", "F5ms", "F5nyw", "F5nyx", "F5mt"], "F5nyv spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyu registered direct compositor RLE first run-step bridge", "### F5nyv registered direct compositor RLE completed-step bridge", "F5ms", "F5nyw", "F5nyx", "F5mt"], "F5nyv design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyu", "## Phase F5nyv", "F5ms", "F5nyw", "F5nyx", "F5mt"], "F5nyv plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_present_frame_recovery_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_present_frame_recovery_budget");
 const f5nywErrorBranches = Array.from({ length: 17 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge, [...f5nywErrorBranches, `${"Result::Ok ".repeat(17)}present`], "F5nyw must preserve all seventeen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge.match(/completed_step_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyw must call F5nyv exactly once");
@@ -5309,18 +5361,18 @@ assert(f5nywRunStepCalls.length === 1 && f5nywRunStepCalls[0] === "gui_rgba8888_
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge.includes("SurfaceId"), "F5nyw must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_one|present_run_step_finish_owner/, "F5nyw must not reconstruct, restart, or split authority");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRlePresentFrameRecoveryBridge), /(?:command_cursor|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/i, "F5nyw must stop before commands, records, and host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyw production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_success_contract"), "F5nyw adapter must include reachable present-frame recovery success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRlePresentFrameRecovery, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyw production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_success_contract"), "F5nyw adapter must include reachable present-frame recovery success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_success_contract"), "F5nyw doctest must execute present-frame recovery success");
-const f5nywPresentFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_consume");
+const f5nywPresentFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_present_frame_recovery_bridge_test_consume");
 assertOrderedFragments(f5nywPresentFixtureConsume, ["present_frame_rewrap_error_free rewrap_error", "present_frame_owner_metadata &present", "present_frame_owner_descriptor &present", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw &recovered_surface 7", "frame_id_raw &recovered_frame 263", "descriptor_expected_run_count &descriptor 1", "descriptor_expected_pixel_count &descriptor 16", "let evidence %i32", "present_frame_owner_free present", "Result::Ok _: evidence"], "F5nyw fixture must validate and close recovered present-frame authority");
-for (const fragment of ["present_run_step_error_free first_step_error", "present_run_step_error_free second_step_error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyw fixture must keep distinct step cleanup: ${fragment}`);
+for (const fragment of ["present_run_step_error_free first_step_error", "present_run_step_error_free second_step_error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyw fixture must keep distinct step cleanup: ${fragment}`);
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "completed stream recovers present frame" 31 result'), "F5nyw doctest must require evidence 31");
 assertOrderedFragments(spec, ["### F5nyv registered stroke compositor RLE completed-step bridge", "### F5nyw registered stroke compositor RLE present-frame recovery bridge", "finish_present_frame", "F5nyx", "F5mt"], "F5nyw spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyv registered direct compositor RLE completed-step bridge", "### F5nyw registered direct compositor RLE present-frame recovery bridge", "finish-present-frame", "F5nyx", "F5mt"], "F5nyw design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyv", "## Phase F5nyw", "finish-present-frame", "F5nyx", "F5mt"], "F5nyw plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_start_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_start_budget");
 const f5nyxErrorBranches = Array.from({ length: 18 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge, [...f5nyxErrorBranches, `${"Result::Ok ".repeat(18)}cursor`], "F5nyx must preserve all eighteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge.match(/present_frame_recovery_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyx must call F5nyw exactly once");
@@ -5330,12 +5382,12 @@ assert(f5nyxCommandCursorCalls.length === 1 && f5nyxCommandCursorCalls[0] === "g
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge.includes("SurfaceId"), "F5nyx must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_|present_command_cursor_step/, "F5nyx must not reconstruct, restart, step, or split authority");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStartBridge), /(?:BeginFrame|RunPending|EndFrame|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/, "F5nyx must stop at BeginPending command-cursor authority");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyx production extension must remain fixture-free");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStart, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyx production extension must remain fixture-free");
 assertOrderedFragments(spec, ["### F5nyw registered stroke compositor RLE present-frame recovery bridge", "### F5nyx registered stroke compositor RLE command-cursor start bridge", "F5mt", "F5nyy", "BeginFrame"], "F5nyx spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyw registered direct compositor RLE present-frame recovery bridge", "### F5nyx registered direct compositor RLE command-cursor start bridge", "F5mt", "F5nyy", "BeginFrame"], "F5nyx design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyw", "## Phase F5nyx", "F5mt", "F5nyy", "BeginFrame"], "F5nyx plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_step_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_step_budget");
 const f5nyyErrorBranches = Array.from({ length: 19 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge, [...f5nyyErrorBranches, `${"Result::Ok ".repeat(19)}step`], "F5nyy must preserve all nineteen owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge.match(/command_cursor_start_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyy must call F5nyx exactly once");
@@ -5345,13 +5397,13 @@ assert(f5nyyCommandCursorCalls.length === 1 && f5nyyCommandCursorCalls[0] === "g
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge.includes("SurfaceId"), "F5nyy must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_|present_command_cursor_start\s/, "F5nyy must not reconstruct, restart, or bypass F5nyx/F5mt");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorStepBridge), /(?:BeginFrame|RunPending|EndFrame|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/, "F5nyy production must not recreate commands or enter the Run/host path");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyy production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract"), "F5nyy adapter must include reachable BeginFrame step success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorStep, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyy production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract"), "F5nyy adapter must include reachable BeginFrame step success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract"), "F5nyy doctest must execute BeginFrame step success");
-const f5nyyCommandStepFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_consume");
-const f5nyyCommandStepFixtureBeginEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_begin_evidence");
-const f5nyyCommandStepFixtureRunPending = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_run_pending");
-const f5nyyCommandStepFixtureSuccess = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract");
+const f5nyyCommandStepFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_consume");
+const f5nyyCommandStepFixtureBeginEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_begin_evidence");
+const f5nyyCommandStepFixtureRunPending = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_run_pending");
+const f5nyyCommandStepFixtureSuccess = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_step_bridge_test_success_contract");
 assertOrderedFragments(f5nyyCommandStepFixtureBeginEvidence, ["GuiRgba8888CompositorTileRlePresentCommand::BeginFrame", "metadata_frame_id &payload_metadata 263", "metadata_width &payload_metadata 16", "metadata_row_start &payload_metadata 3", "metadata_row_count &payload_metadata 1", "metadata_frame_id &canonical_metadata 263", "metadata_width &canonical_metadata 16", "metadata_row_start &canonical_metadata 3", "metadata_row_count &canonical_metadata 1", "surface_id_raw &payload_surface 7", "surface_id_raw &canonical_surface 7", "frame_id_raw &payload_frame 263", "frame_id_raw &canonical_frame 263", "descriptor_expected_run_count &payload 1", "descriptor_expected_run_count canonical 1", "descriptor_expected_pixel_count &payload 16", "descriptor_expected_pixel_count canonical 16"], "F5nyy fixture must validate BeginFrame payload and canonical descriptor");
 assert(f5nyyCommandStepFixtureBeginEvidence.includes("add add add add add 1 if metadata_ok then 2 else 0 if surface_ok then 4 else 0 if frame_ok then 8 else 0 if runs_ok then 16 else 0 if pixels_ok then 32 else 0"), "F5nyy fixture must derive BeginFrame evidence from all validated fields");
 assertOrderedFragments(f5nyyCommandStepFixtureConsume, ["present_command_cursor_step_error_free step_error", "present_command_cursor_step_result &step", "present_command_cursor_step_descriptor &step", "present_command_cursor_step_finish_owner step", "present_command_cursor_owner_phase &owner", "present_command_cursor_owner_free owner", "Result::Ok _: evidence"], "F5nyy fixture must validate RunPending continuation and owner cleanup");
@@ -5363,7 +5415,7 @@ assertOrderedFragments(spec, ["### F5nyx registered stroke compositor RLE comman
 assertOrderedFragments(detailedDesign, ["### F5nyx registered direct compositor RLE command-cursor start bridge", "### F5nyy registered direct compositor RLE BeginFrame step bridge", "F5mt", "F5nyz", "Run"], "F5nyy design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyx", "## Phase F5nyy", "F5mt", "F5nyz", "Run"], "F5nyy plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_run_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_run_budget");
 const f5nyzErrorBranches = Array.from({ length: 20 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge, [...f5nyzErrorBranches, `${"Result::Ok ".repeat(20)}step`], "F5nyz must preserve all twenty owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge.match(/command_cursor_step_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nyz must call F5nyy exactly once");
@@ -5375,17 +5427,17 @@ assert(f5nyzCommandCursorCalls.length === 2 && f5nyzCommandCursorCalls[0] === "g
 assert(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge.includes("SurfaceId"), "F5nyz must forward caller supplied typed SurfaceId");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_|present_command_cursor_start\s|present_command_cursor_step_result|present_command_cursor_step_descriptor|present_command_cursor_owner_phase/, "F5nyz must not inspect or reconstruct command/run authority");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorRunBridge), /(?:BeginFrame|RunPending|EndFrame|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback)/, "F5nyz production must not interpret Run or enter EndFrame/host paths");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyz production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_run_bridge_test_success_contract"), "F5nyz adapter must include reachable Run step success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorRun, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nyz production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_run_bridge_test_success_contract"), "F5nyz adapter must include reachable Run step success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_command_cursor_run_bridge_test_success_contract"), "F5nyz doctest must execute Run step success");
-const f5nyzRunFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_consume");
-const f5nyzRunFixtureEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_result_evidence");
-const f5nyzRunFixturePhaseEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_phase_evidence");
-assertOrderedFragments(f5nyzRunFixtureEvidence, ["PresentCommand::Run run", "rgba8888_r &color cast 11", "rgba8888_g &color cast 22", "rgba8888_b &color cast 33", "rgba8888_a &color cast 44", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1"], "F5nyz fixture must validate concrete Run color and canonical metadata");
-assertOrderedFragments(f5nyzRunFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if eq gui_rgba8888_row_tile_rle_run_pixel_offset &run 0 then 2 else 0", "let evidence2 %i32 add evidence1 if eq gui_rgba8888_row_tile_rle_run_pixel_count &run 16 then 4 else 0", "let evidence3 %i32 add evidence2 if color_ok then 8 else 0", "let evidence4 %i32 add evidence3 if metadata_ok then 16 else 0", "let evidence5 %i32 add evidence4 if eq surface_id_raw surface 7 then 32 else 0", "let evidence6 %i32 add evidence5 if eq frame_id_raw frame 263 then 64 else 0", "let evidence7 %i32 add evidence6 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor 1 then 128 else 0", "add evidence7 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor 16 then 256 else 0"], "F5nyz fixture must derive evidence 511 through one connected accumulator chain");
+const f5nyzRunFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_consume");
+const f5nyzRunFixtureEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_result_evidence");
+const f5nyzRunFixturePhaseEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_phase_evidence");
+assertOrderedFragments(f5nyzRunFixtureEvidence, ["PresentCommand::Run run", "let clear %u8 cast 0", "eq r &color clear", "eq g &color clear", "eq b &color clear", "eq a &color clear", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1"], "F5nyz fixture must validate concrete Run color and canonical metadata");
+assertOrderedFragments(f5nyzRunFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if eq gui_rgba8888_row_tile_rle_run_pixel_offset &run 0 then 2 else 0", "let evidence2 %i32 add evidence1 if eq gui_rgba8888_row_tile_rle_run_pixel_count &run 16 then 4 else 0", "let evidence3 %i32 add evidence2 if color_ok then 8 else 0", "let evidence4 %i32 add evidence3 if metadata_ok then 16 else 0", "let evidence5 %i32 add evidence4 if eq surface_id_raw &surface 7 then 32 else 0", "let evidence6 %i32 add evidence5 if eq frame_id_raw &frame 263 then 64 else 0", "let evidence7 %i32 add evidence6 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor 1 then 128 else 0", "add evidence7 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor 16 then 256 else 0"], "F5nyz fixture must derive evidence 511 through one connected accumulator chain");
 for (const helper of ["gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_result_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_run_bridge_test_phase_evidence"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nyz fixture helper must remain private: ${helper}`);
-    assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nyz fixture helper must not become public: ${helper}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nyz fixture helper must remain private: ${helper}`);
+    assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nyz fixture helper must not become public: ${helper}`);
 }
 assertOrderedFragments(f5nyzRunFixturePhaseEvidence, ["BeginPending: 0", "RunPending: 512", "Completed: 0"], "F5nyz fixture must assign phase evidence only to RunPending");
 assertOrderedFragments(f5nyzRunFixtureConsume, ["Result::Err step_error", "present_command_cursor_step_error_free step_error", "present_command_cursor_step_result &step", "present_command_cursor_step_descriptor &step", "result_evidence result &descriptor", "present_command_cursor_step_finish_owner step", "present_command_cursor_owner_phase &owner", "let evidence %i32 add result_evidence", "phase_evidence phase", "present_command_cursor_owner_free owner", "Result::Ok _: evidence"], "F5nyz fixture must preserve step-error cleanup, validate RunPending continuation, and free its owner");
@@ -5394,7 +5446,7 @@ assertOrderedFragments(spec, ["### F5nyy registered stroke compositor RLE BeginF
 assertOrderedFragments(detailedDesign, ["### F5nyy registered direct compositor RLE BeginFrame step bridge", "### F5nyz registered direct compositor RLE Run step bridge", "F5mt", "F5nza", "EndFrame"], "F5nyz design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyy", "## Phase F5nyz", "F5mt", "F5nza", "EndFrame"], "F5nyz plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_end_frame_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_end_frame_budget");
 const f5nzaErrorBranches = Array.from({ length: 21 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge, [...f5nzaErrorBranches, `${"Result::Ok ".repeat(21)}step`], "F5nza must preserve all twenty-one owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge.match(/command_cursor_run_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nza must call F5nyz exactly once");
@@ -5404,26 +5456,26 @@ assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositor
 const f5nzaCommandCursorCalls = [...registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge.matchAll(/\b(gui_rgba8888_compositor_tile_rle_present_command_cursor_[a-z_]+)\b/g)].map((match) => match[1]);
 assert(f5nzaCommandCursorCalls.length === 2 && f5nzaCommandCursorCalls[0] === "gui_rgba8888_compositor_tile_rle_present_command_cursor_step_finish_owner" && f5nzaCommandCursorCalls[1] === "gui_rgba8888_compositor_tile_rle_present_command_cursor_step", "F5nza F5mt allowlist must be finish-owner then step only");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorEndBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_|present_command_cursor_start\s|present_command_cursor_step_result|present_command_cursor_step_descriptor|present_command_cursor_owner_phase|PresentCommand::(?:BeginFrame|Run|EndFrame)|CommandCursorPhase::|CommandCursorStepResult::Completed|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback/, "F5nza production must not inspect commands or enter terminal, F5mu, or host paths");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nza production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_success_contract"), "F5nza adapter must include reachable EndFrame success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorEnd, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nza production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_success_contract"), "F5nza adapter must include reachable EndFrame success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_success_contract"), "F5nza doctest must execute EndFrame success");
-const f5nzaEndFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_consume");
-const f5nzaEndFixtureEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_result_evidence");
-const f5nzaEndFixturePhaseEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_phase_evidence");
-assertOrderedFragments(f5nzaEndFixtureEvidence, ["PresentCommand::EndFrame payload", "metadata_frame_id &payload_metadata 263", "metadata_width &payload_metadata 16", "metadata_row_start &payload_metadata 3", "metadata_row_count &payload_metadata 1", "metadata_frame_id &descriptor_metadata 263", "metadata_width &descriptor_metadata 16", "metadata_row_start &descriptor_metadata 3", "metadata_row_count &descriptor_metadata 1", "surface_id_raw payload_surface 7", "surface_id_raw descriptor_surface 7", "frame_id_raw payload_frame 263", "frame_id_raw descriptor_frame 263", "descriptor_expected_run_count &payload 1", "descriptor_expected_run_count descriptor 1", "descriptor_expected_pixel_count &payload 16", "descriptor_expected_pixel_count descriptor 16"], "F5nza fixture must validate concrete EndFrame payload and canonical descriptor");
+const f5nzaEndFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_consume");
+const f5nzaEndFixtureEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_result_evidence");
+const f5nzaEndFixturePhaseEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_phase_evidence");
+assertOrderedFragments(f5nzaEndFixtureEvidence, ["PresentCommand::EndFrame payload", "metadata_frame_id &payload_metadata 263", "metadata_width &payload_metadata 16", "metadata_row_start &payload_metadata 3", "metadata_row_count &payload_metadata 1", "metadata_frame_id &descriptor_metadata 263", "metadata_width &descriptor_metadata 16", "metadata_row_start &descriptor_metadata 3", "metadata_row_count &descriptor_metadata 1", "surface_id_raw &payload_surface 7", "surface_id_raw &descriptor_surface 7", "frame_id_raw &payload_frame 263", "frame_id_raw &descriptor_frame 263", "descriptor_expected_run_count &payload 1", "descriptor_expected_run_count descriptor 1", "descriptor_expected_pixel_count &payload 16", "descriptor_expected_pixel_count descriptor 16"], "F5nza fixture must validate concrete EndFrame payload and canonical descriptor");
 assertOrderedFragments(f5nzaEndFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if metadata_ok then 2 else 0", "let evidence2 %i32 add evidence1 if surface_ok then 4 else 0", "let evidence3 %i32 add evidence2 if frame_ok then 8 else 0", "let evidence4 %i32 add evidence3 if runs_ok then 16 else 0", "add evidence4 if pixels_ok then 32 else 0"], "F5nza fixture must derive evidence 63 through one connected accumulator chain");
 assertOrderedFragments(f5nzaEndFixturePhaseEvidence, ["BeginPending: 0", "RunPending: 0", "Completed: 64"], "F5nza fixture must assign phase evidence only to Completed");
 assertOrderedFragments(f5nzaEndFixtureConsume, ["Result::Err end_frame_command_step_error", "present_command_cursor_step_error_free end_frame_command_step_error", "present_command_cursor_step_result &step", "present_command_cursor_step_descriptor &step", "result_evidence result &descriptor", "present_command_cursor_step_finish_owner step", "present_command_cursor_owner_phase &owner", "let evidence %i32 add result_evidence", "phase_evidence phase", "present_command_cursor_owner_free owner", "Result::Ok _: evidence"], "F5nza fixture must preserve EndFrame step-error cleanup, validate Completed continuation, and free its owner");
 for (const helper of ["gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_result_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_phase_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_end_frame_bridge_test_consume"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nza fixture helper must remain private: ${helper}`);
-    assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nza fixture helper must not become public: ${helper}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nza fixture helper must remain private: ${helper}`);
+    assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nza fixture helper must not become public: ${helper}`);
 }
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "command cursor emits end frame" 127 result'), "F5nza doctest must require EndFrame payload 63 plus Completed phase 64 evidence");
 assertOrderedFragments(spec, ["### F5nyz registered stroke compositor RLE Run step bridge", "### F5nza registered stroke compositor RLE EndFrame step bridge", "F5mt", "F5nzb", "Completed"], "F5nza spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nyz registered direct compositor RLE Run step bridge", "### F5nza registered direct compositor RLE EndFrame step bridge", "F5mt", "F5nzb", "Completed"], "F5nza design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nyz", "## Phase F5nza", "F5mt", "F5nzb", "Completed"], "F5nza plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_completed_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_command_cursor_completed_budget");
 const f5nzbErrorBranches = Array.from({ length: 22 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge, [...f5nzbErrorBranches, `${"Result::Ok ".repeat(22)}step`], "F5nzb must preserve all twenty-two owner-bearing result layers in order");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge.match(/command_cursor_end_frame_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nzb must call F5nza exactly once");
@@ -5433,26 +5485,26 @@ assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositor
 const f5nzbCommandCursorCalls = [...registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge.matchAll(/\b(gui_rgba8888_compositor_tile_rle_present_command_cursor_[a-z_]+)\b/g)].map((match) => match[1]);
 assert(f5nzbCommandCursorCalls.length === 2 && f5nzbCommandCursorCalls[0] === "gui_rgba8888_compositor_tile_rle_present_command_cursor_step_finish_owner" && f5nzbCommandCursorCalls[1] === "gui_rgba8888_compositor_tile_rle_present_command_cursor_step", "F5nzb F5mt allowlist must be finish-owner then step only");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleCommandCursorCompletedBridge), /surface_id_result|surface_id_raw|surface_id_unchecked|frame_id_result|present_frame_rewrap\s|present_run_cursor_start|present_run_step_|present_command_cursor_start\s|present_command_cursor_step_result|present_command_cursor_step_descriptor|present_command_cursor_owner_phase|PresentCommand::|CommandCursorPhase::|CommandCursorStepResult::|host_command|packet_record|record_reader|host|dispatch|scheduler|transport|platform|backend|fallback/, "F5nzb production must not inspect terminal result or enter F5mu/host paths");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzb production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_success_contract"), "F5nzb adapter must include reachable terminal Completed success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCommandCursorCompleted, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzb production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_success_contract"), "F5nzb adapter must include reachable terminal Completed success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_success_contract"), "F5nzb doctest must execute terminal Completed success");
-const f5nzbCompletedFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_consume");
-const f5nzbCompletedFixtureEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_result_evidence");
-const f5nzbCompletedFixturePhaseEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_phase_evidence");
-assertOrderedFragments(f5nzbCompletedFixtureEvidence, ["StepResult::Command _: 0", "StepResult::Completed:", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw surface 7", "frame_id_raw frame 263", "descriptor_expected_run_count descriptor 1", "descriptor_expected_pixel_count descriptor 16"], "F5nzb fixture must accept only Completed and validate its concrete canonical descriptor");
-assertOrderedFragments(f5nzbCompletedFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if metadata_ok then 2 else 0", "let evidence2 %i32 add evidence1 if eq surface_id_raw surface 7 then 4 else 0", "let evidence3 %i32 add evidence2 if eq frame_id_raw frame 263 then 8 else 0", "let evidence4 %i32 add evidence3 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor 1 then 16 else 0", "add evidence4 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor 16 then 32 else 0"], "F5nzb fixture must derive Completed descriptor evidence 63 through one connected accumulator chain");
+const f5nzbCompletedFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_consume");
+const f5nzbCompletedFixtureEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_result_evidence");
+const f5nzbCompletedFixturePhaseEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_phase_evidence");
+assertOrderedFragments(f5nzbCompletedFixtureEvidence, ["StepResult::Command _: 0", "StepResult::Completed:", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw &surface 7", "frame_id_raw &frame 263", "descriptor_expected_run_count descriptor 1", "descriptor_expected_pixel_count descriptor 16"], "F5nzb fixture must accept only Completed and validate its concrete canonical descriptor");
+assertOrderedFragments(f5nzbCompletedFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if metadata_ok then 2 else 0", "let evidence2 %i32 add evidence1 if eq surface_id_raw &surface 7 then 4 else 0", "let evidence3 %i32 add evidence2 if eq frame_id_raw &frame 263 then 8 else 0", "let evidence4 %i32 add evidence3 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor 1 then 16 else 0", "add evidence4 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor 16 then 32 else 0"], "F5nzb fixture must derive Completed descriptor evidence 63 through one connected accumulator chain");
 assertOrderedFragments(f5nzbCompletedFixturePhaseEvidence, ["BeginPending: 0", "RunPending: 0", "Completed: 64"], "F5nzb fixture must assign phase evidence only to Completed");
 assertOrderedFragments(f5nzbCompletedFixtureConsume, ["Result::Err terminal_command_step_error", "present_command_cursor_step_error_free terminal_command_step_error", "present_command_cursor_step_result &step", "present_command_cursor_step_descriptor &step", "result_evidence result &descriptor", "present_command_cursor_step_finish_owner step", "present_command_cursor_owner_phase &owner", "let evidence %i32 add result_evidence", "phase_evidence phase", "present_command_cursor_owner_free owner", "Result::Ok _: evidence"], "F5nzb fixture must preserve terminal step-error cleanup, combine Completed evidence, and free its owner");
 for (const helper of ["gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_result_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_phase_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_completed_bridge_test_consume"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nzb fixture helper must remain private: ${helper}`);
-    assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nzb fixture helper must not become public: ${helper}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(`\nfn ${helper}`), `F5nzb fixture helper must remain private: ${helper}`);
+    assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nzb fixture helper must not become public: ${helper}`);
 }
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "command cursor reaches terminal completion" 127 result'), "F5nzb doctest must require Completed descriptor 63 plus Completed phase 64 evidence");
 assertOrderedFragments(spec, ["### F5nza registered stroke compositor RLE EndFrame step bridge", "### F5nzb registered stroke compositor RLE terminal Completed bridge", "F5mt", "F5nzc", "F5mu"], "F5nzb spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nza registered direct compositor RLE EndFrame step bridge", "### F5nzb registered direct compositor RLE terminal Completed bridge", "F5mt", "F5nzc", "F5mu"], "F5nzb design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nza", "## Phase F5nzb", "F5mt", "F5nzc", "F5mu"], "F5nzb plan heading order");
 
-const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_terminal_record_budget");
+const registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_terminal_record_budget");
 const f5nzcErrorBranches = Array.from({ length: 22 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge, [...f5nzcErrorBranches, `${"Result::Ok ".repeat(22)}gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner_from_step terminal_step`], "F5nzc must preserve twenty-two Result layers and add the terminal-record owner as the twenty-third authority layer");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge.match(/command_cursor_completed_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nzc must call F5nzb exactly once");
@@ -5460,31 +5512,31 @@ assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminal
 assertOrderedFragments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge, ["Result::Ok terminal_step:", "terminal_record_owner_from_step terminal_step"], "F5nzc must move the terminal step through the shared projection boundary");
 assertNoMatch(withoutComments(registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge), /present_command_cursor_step_result|present_command_cursor_step_descriptor|present_command_cursor_owner_phase|HostCommandStepResult::|PresentCommand::|host_execution|host_import|virtual_drain|schedule|dispatch|scheduler|transport|platform|backend|fallback/, "F5nzc production must not inspect projection/step state or enter host and virtual-drain paths");
 assert((registeredStrokePackedMaskResourceSoftwareDrainCompositorTileRleTerminalRecordBridge.match(/gui_rgba8888_compositor_tile_rle_present_host_command_[a-z_]+/g) || []).length === 0, "F5nzc nested bridge must delegate its F5mu projection to the shared step boundary");
-const f5nzcOwnerConstructor = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner");
-const f5nzcOwnerFromStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner_from_step");
-const f5nzcOwnerFree = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner_free");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner\b/, "F5nzc terminal-record owner constructor must remain private");
+const f5nzcOwnerConstructor = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner");
+const f5nzcOwnerFromStep = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner_from_step");
+const f5nzcOwnerFree = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner_free");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_terminal_record_owner\b/, "F5nzc terminal-record owner constructor must remain private");
 assertOrderedFragments(f5nzcOwnerConstructor, ["GuiRgba8888CompositorTileRlePresentCommandCursorStep", "GuiRgba8888CompositorTileRlePresentHostCommandStepResult", "TerminalRecordOwner step result"], "F5nzc owner constructor must retain the move-only step and Copy projection together");
 assertOrderedFragments(f5nzcOwnerFromStep, ["present_host_command_step_result &step", "terminal_record_owner step record_result"], "F5nzc shared step boundary must project once before moving the terminal step into its owner");
 assert((f5nzcOwnerFromStep.match(/gui_rgba8888_compositor_tile_rle_present_host_command_step_result &step/g) || []).length === 1, "F5nzc shared step boundary must borrow the terminal step into F5mu exactly once");
 assertOrderedFragments(f5nzcOwnerFree, ["terminal_record_owner_take_step owner", "present_command_cursor_step_free step"], "F5nzc owner free must recover and close its terminal step through the shared cursor boundary");
 assert((f5nzcOwnerFree.match(/terminal_record_owner_take_step owner/g) || []).length === 1, "F5nzc owner free must consume its terminal-record authority exactly once");
 assert((f5nzcOwnerFree.match(/present_command_cursor_step_free step/g) || []).length === 1, "F5nzc owner free must delegate terminal-step cleanup exactly once");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordOwner/, "F5nzc terminal-record owner must remain move-only");
-for (const api of ["terminal_record_owner_from_step", "terminal_record_owner_result", "terminal_record_owner_take_step", "terminal_record_owner_free"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_${api}`), `F5nzc owner must expose ${api}`);
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzc production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest.includes("software_drain_compositor_tile_rle_terminal_record_bridge_test_success_contract"), "F5nzc dedicated adapter must include reachable terminal projection success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordOwner/, "F5nzc terminal-record owner must remain move-only");
+for (const api of ["terminal_record_owner_from_step", "terminal_record_owner_result", "terminal_record_owner_take_step", "terminal_record_owner_free"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_${api}`), `F5nzc owner must expose ${api}`);
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecord, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzc production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest.includes("software_drain_compositor_tile_rle_terminal_record_bridge_test_success_contract"), "F5nzc dedicated adapter must include reachable terminal projection success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_terminal_record_bridge_test_success_contract"), "F5nzc doctest must execute terminal projection success");
-const f5nzcTerminalFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_consume");
-const f5nzcTerminalFixtureEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_result_evidence");
-const f5nzcTerminalFixturePhaseEvidence = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_evidence");
-assertOrderedFragments(f5nzcTerminalFixtureEvidence, ["HostCommandStepResult::Record _: 0", "HostCommandStepResult::Completed:", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw &surface) 7", "frame_id_raw &frame) 263", "descriptor_expected_run_count descriptor) 1", "descriptor_expected_pixel_count descriptor) 16"], "F5nzc dedicated fixture must accept only terminal Completed projection and validate its descriptor");
-assertOrderedFragments(f5nzcTerminalFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 (if metadata_ok then 2 else 0)", "let evidence2 %i32 add evidence1 (if eq (surface_id_raw &surface) 7 then 4 else 0)", "let evidence3 %i32 add evidence2 (if eq (frame_id_raw &frame) 263 then 8 else 0)", "let evidence4 %i32 add evidence3 (if eq (gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor) 1 then 16 else 0)", "add evidence4 (if eq (gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor) 16 then 32 else 0)"], "F5nzc dedicated fixture must derive projection evidence 63 through one connected accumulator chain");
+const f5nzcTerminalFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_consume");
+const f5nzcTerminalFixtureEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_result_evidence");
+const f5nzcTerminalFixturePhaseEvidence = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_evidence");
+assertOrderedFragments(f5nzcTerminalFixtureEvidence, ["HostCommandStepResult::Record _: 0", "HostCommandStepResult::Completed:", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw &surface 7", "frame_id_raw &frame 263", "descriptor_expected_run_count descriptor 1", "descriptor_expected_pixel_count descriptor 16"], "F5nzc dedicated fixture must accept only terminal Completed projection and validate its descriptor");
+assertOrderedFragments(f5nzcTerminalFixtureEvidence, ["let evidence0 %i32 1", "let evidence1 %i32 add evidence0 if metadata_ok then 2 else 0", "let evidence2 %i32 add evidence1 if eq surface_id_raw &surface 7 then 4 else 0", "let evidence3 %i32 add evidence2 if eq frame_id_raw &frame 263 then 8 else 0", "let evidence4 %i32 add evidence3 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_run_count descriptor 1 then 16 else 0", "add evidence4 if eq gui_rgba8888_compositor_tile_rle_present_frame_descriptor_expected_pixel_count descriptor 16 then 32 else 0"], "F5nzc dedicated fixture must derive projection evidence 63 through one connected accumulator chain");
 assertOrderedFragments(f5nzcTerminalFixturePhaseEvidence, ["BeginPending: 0", "RunPending: 0", "Completed: 64"], "F5nzc fixture must assign phase evidence only to Completed");
 assertOrderedFragments(f5nzcTerminalFixtureConsume, ["terminal_record_owner_result &terminal_record", "terminal_record_owner_take_step terminal_record", "present_command_cursor_step_descriptor &step", "result_evidence result &descriptor", "present_command_cursor_step_finish_owner step", "present_command_cursor_owner_phase &owner", "let evidence %i32 add result_evidence", "phase_evidence phase", "present_command_cursor_owner_free owner", "Result::Ok _: evidence"], "F5nzc fixture must inspect the borrowed result before consuming step recovery and owner cleanup");
 for (const helper of ["gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_result_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_evidence", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_consume", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_1", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_2", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_3", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_4", "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_terminal_record_bridge_test_phase_5"]) {
-    assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest.includes(`\nfn ${helper}`), `F5nzc dedicated fixture helper must remain private: ${helper}`);
-    assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nzc dedicated fixture helper must not become public: ${helper}`);
+    assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest.includes(`\nfn ${helper}`), `F5nzc dedicated fixture helper must remain private: ${helper}`);
+    assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleTerminalRecordTest, new RegExp(`\\bpub fn ${helper}\\b`), `F5nzc dedicated fixture helper must not become public: ${helper}`);
 }
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "terminal step projects completed host result" 127 result'), "F5nzc doctest must require projection descriptor 63 plus Completed phase 64 evidence");
 assertOrderedFragments(spec, ["### F5nzb registered stroke compositor RLE terminal Completed bridge", "### F5nzc registered terminal F5mu projection owner", "F5mu", "F5nzd", "BeginFrame"], "F5nzc spec heading order");
@@ -5492,65 +5544,65 @@ assertOrderedFragments(detailedDesign, ["### F5nzb registered direct compositor 
 assertOrderedFragments(implementationPlan, ["## Phase F5nzb", "## Phase F5nzc", "F5mu", "F5nzd", "BeginFrame"], "F5nzc plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["Registered stroke compositor F5nzc terminal projection boundary", "F5mu", "第二十三層", "F5nzd", "BeginFrame"], "F5nzc standard-library spec order");
 
-const f5nzdBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_begin_frame_record_budget");
+const f5nzdBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_begin_frame_record_budget");
 const f5nzdErrorBranches = Array.from({ length: 19 }, (_, depth) => `Result::Err lower: ${"Result::Ok ".repeat(depth)}Result::Err lower`);
 assertOrderedFragments(f5nzdBridge, [...f5nzdErrorBranches, `${"Result::Ok ".repeat(19)}gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_from_step begin_frame_step`], "F5nzd must preserve all nineteen F5nyy Result layers and add one owner authority");
 assert((f5nzdBridge.match(/command_cursor_step_budget completed surface frame_config tile_config tile_index remaining_steps/g) || []).length === 1, "F5nzd must call F5nyy exactly once");
 assertNoMatch(withoutComments(f5nzdBridge), /HostCommandStepResult::|HostCommandRecord::|PresentCommand::|present_command_cursor_step_result|present_command_cursor_step_descriptor|host_execution|host_import|virtual_drain|schedule|dispatch|scheduler|transport|platform|backend|fallback/, "F5nzd production bridge must not inspect records or enter F5mv/host paths");
-const f5nzdOwnerFromStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_from_step");
-const f5nzdOwnerFree = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_free");
+const f5nzdOwnerFromStep = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_from_step");
+const f5nzdOwnerFree = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_free");
 assert((f5nzdOwnerFromStep.match(/gui_rgba8888_compositor_tile_rle_present_host_command_step_result &step/g) || []).length === 1, "F5nzd owner boundary must borrow the BeginFrame step into F5mu exactly once");
 assertOrderedFragments(f5nzdOwnerFromStep, ["present_host_command_step_result &step", "begin_frame_record_owner step record_result"], "F5nzd must project before moving step and result into one owner");
 assertOrderedFragments(f5nzdOwnerFree, ["begin_frame_record_owner_take_step owner", "present_command_cursor_step_free step"], "F5nzd free must recover and close the retained step");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordOwner/, "F5nzd owner must remain move-only");
-for (const api of ["begin_frame_record_owner_from_step", "begin_frame_record_owner_result", "begin_frame_record_owner_take_step", "begin_frame_record_owner_free"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_${api}`), `F5nzd owner must expose ${api}`);
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzd production extension must remain fixture-free");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordTest.includes("software_drain_compositor_tile_rle_begin_frame_record_bridge_test_success_contract"), "F5nzd dedicated fixture must expose reachable success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordOwner/, "F5nzd owner must remain move-only");
+for (const api of ["begin_frame_record_owner_from_step", "begin_frame_record_owner_result", "begin_frame_record_owner_take_step", "begin_frame_record_owner_free"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_${api}`), `F5nzd owner must expose ${api}`);
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecord, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nzd production extension must remain fixture-free");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecordTest.includes("software_drain_compositor_tile_rle_begin_frame_record_bridge_test_success_contract"), "F5nzd dedicated fixture must expose reachable success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_begin_frame_record_bridge_test_success_contract"), "F5nzd doctest must execute BeginFrame projection success");
 assertOrderedFragments(spec, ["### F5nzc registered terminal F5mu projection owner", "### F5nzd registered BeginFrame F5mu record owner", "F5mu", "F5mv"], "F5nzd spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzc registered terminal F5mu projection owner", "### F5nzd registered BeginFrame F5mu record owner", "F5mu", "F5mv"], "F5nzd design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nzc", "## Phase F5nzd", "F5mu", "F5mv"], "F5nzd plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["Registered stroke compositor F5nzc terminal projection boundary", "Registered stroke compositor F5nzd BeginFrame record boundary", "F5mu", "F5mv"], "F5nzd standard-library spec order");
-const f5nzeIntoVirtualDrain = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_into_virtual_drain");
+const f5nzeIntoVirtualDrain = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_record_owner_into_virtual_drain");
 assert((f5nzeIntoVirtualDrain.match(/begin_frame_record_owner_result &record_owner/g) || []).length === 1, "F5nze must read the actual F5nzd projection exactly once");
 assert((f5nzeIntoVirtualDrain.match(/present_virtual_drain_step empty_drain record/g) || []).length === 1, "F5nze must pass the actual typed BeginFrame record to F5mv exactly once");
 assertOrderedFragments(f5nzeIntoVirtualDrain, ["begin_frame_record_owner_result &record_owner", "HostCommandRecord::BeginFrame", "present_virtual_drain_empty", "present_virtual_drain_step empty_drain record", "Result::Ok drain", "begin_frame_virtual_drain_owner record_owner drain", "Result::Err lower", "VirtualDrainFailed", "record_owner", "some lower"], "F5nze must retain the F5nzd owner and typed F5mv success/failure authority");
 assertNoMatch(withoutComments(f5nzeIntoVirtualDrain), /virtual_drain_(?:schedule|scheduled|slice)|host_(?:execution|continuation|import)|\b(?:dispatch|scheduler|transport|platform|backend|presenter|fallback)\b/, "F5nze production bridge must stop before F5mw scheduling, host execution, and platform presentation");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain(?:Owner|Error)/, "F5nze success and error authorities must remain move-only");
-for (const api of ["owner_drain", "owner_take_record_owner", "owner_free", "error_kind", "error_drain_error_value", "error_take_record_owner", "error_free"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_virtual_drain_${api}`), `F5nze owner/error surface must expose ${api}`);
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nze production extension must remain fixture-free");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_begin_frame_virtual_drain_budget/, "F5nze must not publish an unprovable twentieth nested move-only Result wrapper");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.includes("software_drain_compositor_tile_rle_begin_frame_virtual_drain_bridge_test_success_contract"), "F5nze dedicated fixture must expose reachable success");
-assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.match(/completed_owner_into_compositor_tile_rle_begin_frame_record_budget completed surface frame_config tile_config 0 64/g) || []).length === 1, "F5nze fixture must obtain the established F5nzd authority exactly once");
-assert((allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.match(/begin_frame_record_owner_into_virtual_drain record_owner/g) || []).length === 1, "F5nze fixture must pass the recovered F5nzd authority to the production bridge exactly once");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.includes("begin_frame_virtual_drain_test_owner"), "F5nze fixture must expose the owner-producing test factory");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest, /begin_frame_schedule|present_schedule/, "F5nze fixture must not import or inspect F5nzf/F5mw scheduling");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain(?:Owner|Error)/, "F5nze success and error authorities must remain move-only");
+for (const api of ["owner_drain", "owner_take_record_owner", "owner_free", "error_kind", "error_drain_error_value", "error_take_record_owner", "error_free"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_virtual_drain_${api}`), `F5nze owner/error surface must expose ${api}`);
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /#test\b|stroke_compositor_tile_rle_count_fixture/, "F5nze production extension must remain fixture-free");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrain, /pub fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_completed_owner_into_compositor_tile_rle_begin_frame_virtual_drain_budget/, "F5nze must not publish an unprovable twentieth nested move-only Result wrapper");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.includes("software_drain_compositor_tile_rle_begin_frame_virtual_drain_bridge_test_success_contract"), "F5nze dedicated fixture must expose reachable success");
+assert((stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.match(/completed_owner_into_compositor_tile_rle_begin_frame_record_budget completed surface frame_config tile_config 0 64/g) || []).length === 1, "F5nze fixture must obtain the established F5nzd authority exactly once");
+assert((stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.match(/begin_frame_record_owner_into_virtual_drain record_owner/g) || []).length === 1, "F5nze fixture must pass the recovered F5nzd authority to the production bridge exactly once");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest.includes("begin_frame_virtual_drain_test_owner"), "F5nze fixture must expose the owner-producing test factory");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameVirtualDrainTest, /begin_frame_schedule|present_schedule/, "F5nze fixture must not import or inspect F5nzf/F5mw scheduling");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_begin_frame_virtual_drain_bridge_test_success_contract"), "F5nze doctest must execute BeginFrame virtual-drain success");
 assertOrderedFragments(spec, ["### F5nzd registered BeginFrame F5mu record owner", "### F5nze registered BeginFrame F5mv virtual drain owner", "F5mv", "F5mw"], "F5nze spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzd registered BeginFrame F5mu record owner", "### F5nze registered BeginFrame F5mv virtual drain owner", "F5mv", "F5mw"], "F5nze design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nzd", "## Phase F5nze", "F5mv", "F5mw"], "F5nze plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["Registered stroke compositor F5nzd BeginFrame record boundary", "Registered stroke compositor F5nze BeginFrame virtual drain boundary", "F5mv", "F5mw"], "F5nze standard-library spec order");
-const f5nzfScheduleBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_virtual_drain_owner_into_schedule");
+const f5nzfScheduleBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_virtual_drain_owner_into_schedule");
 assert((f5nzfScheduleBridge.match(/begin_frame_virtual_drain_owner_drain &virtual_drain_owner/g) || []).length === 1, "F5nzf must borrow the established F5nze drain exactly once");
 assert((f5nzfScheduleBridge.match(/present_schedule_adopt_begin_frame_drain policy drain/g) || []).length === 1, "F5nzf must adopt the validated BeginFrame drain into F5mw exactly once");
 assertNoMatch(withoutComments(f5nzfScheduleBridge), /schedule_step_record|present_virtual_drain_(?:empty|step)|host_(?:execution|continuation|import)|\b(?:dispatch|scheduler|transport|platform|backend|presenter|fallback)\b/, "F5nzf must not replay BeginFrame or proceed beyond deterministic scheduling");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule(?:Owner|Error)/, "F5nzf success and error authorities must remain move-only");
-for (const api of ["owner_step", "owner_take_virtual_drain_owner", "owner_free", "error_kind", "error_schedule_error_value", "error_take_virtual_drain_owner", "error_free"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_schedule_${api}`), `F5nzf owner/error surface must expose ${api}`);
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, /#test\b|count_fixture|schedule_step_record|present_virtual_drain_(?:empty|step)/, "F5nzf production extension must remain fixture-free and must not replay BeginFrame");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("software_drain_compositor_tile_rle_begin_frame_schedule_bridge_test_success_contract"), "F5nzf dedicated fixture must expose reachable success");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("present_schedule_adopt_begin_frame_drain &policy drain"), "F5nzf fixture must verify lower Continue adoption");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("begin_frame_virtual_drain_owner_into_schedule &policy virtual_owner"), "F5nzf fixture must pass the F5nze authority to the production bridge once");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule(?:Owner|Error)/, "F5nzf success and error authorities must remain move-only");
+for (const api of ["owner_step", "owner_take_virtual_drain_owner", "owner_free", "error_kind", "error_schedule_error_value", "error_take_virtual_drain_owner", "error_free"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule.includes(`pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_schedule_${api}`), `F5nzf owner/error surface must expose ${api}`);
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameSchedule, /#test\b|count_fixture|schedule_step_record|present_virtual_drain_(?:empty|step)/, "F5nzf production extension must remain fixture-free and must not replay BeginFrame");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("software_drain_compositor_tile_rle_begin_frame_schedule_bridge_test_success_contract"), "F5nzf dedicated fixture must expose reachable success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("present_schedule_adopt_begin_frame_drain &policy drain"), "F5nzf fixture must verify lower Continue adoption");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameScheduleTest.includes("begin_frame_virtual_drain_owner_into_schedule &policy virtual_owner"), "F5nzf fixture must pass the F5nze authority to the production bridge once");
 assertOrderedFragments(spec, ["### F5nze registered BeginFrame F5mv virtual drain owner", "### F5nzf registered BeginFrame F5mw deterministic schedule owner", "F5mw", "F5mx"], "F5nzf spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nze registered BeginFrame F5mv virtual drain owner", "### F5nzf registered BeginFrame F5mw deterministic schedule owner", "F5mw", "F5mx"], "F5nzf design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nze", "## Phase F5nzf", "F5mw", "F5mx"], "F5nzf plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["Registered stroke compositor F5nze BeginFrame virtual drain boundary", "Registered stroke compositor F5nzf BeginFrame schedule boundary", "F5mw", "F5mx"], "F5nzf standard-library spec order");
-const f5nzgHostRequestBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_schedule_owner_into_host_request");
+const f5nzgHostRequestBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_schedule_owner_into_host_request");
 assert((f5nzgHostRequestBridge.match(/begin_frame_schedule_owner_record_result &owner/g) || []).length === 1, "F5nzg must borrow the retained F5mu projection exactly once");
 assert((f5nzgHostRequestBridge.match(/present_host_import_request host record/g) || []).length === 1, "F5nzg must call F5mx exactly once");
 assertNoMatch(withoutComments(f5nzgHostRequestBridge), /schedule_step_record|present_virtual_drain_(?:empty|step)|present_dispatch|compositor_tile_present_dispatch|host_execution|platform|fallback/, "F5nzg must not replay scheduling, enter F5my dispatch, or execute the host request");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest(?:Owner|Error)/, "F5nzg authorities must remain move-only");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest.includes("begin_frame_host_request_test_success_contract"), "F5nzg fixture must expose supported success");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest.includes("begin_frame_host_request_test_unsupported_contract"), "F5nzg fixture must expose unsupported recovery");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequest(?:Owner|Error)/, "F5nzg authorities must remain move-only");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest.includes("begin_frame_host_request_test_success_contract"), "F5nzg fixture must expose supported success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostRequestTest.includes("begin_frame_host_request_test_unsupported_contract"), "F5nzg fixture must expose unsupported recovery");
 assertOrderedFragments(spec, ["### F5nzf registered BeginFrame F5mw deterministic schedule owner", "### F5nzg registered BeginFrame F5mx host continuation request owner", "F5mx", "F5my"], "F5nzg spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzf registered BeginFrame F5mw deterministic schedule owner", "### F5nzg registered BeginFrame host continuation request", "F5mx", "F5my"], "F5nzg design heading order");
 assertOrderedFragments(implementationPlan, ["## Phase F5nzf", "### F5nzg registered BeginFrame F5mx request", "F5mx", "host execution"], "F5nzg plan heading order");
@@ -5559,15 +5611,15 @@ const f5nzhStdAdopter = functionSlice(stdGuiCompositorTilePresentDispatch, "gui_
 assert((f5nzhStdAdopter.match(/present_schedule_step_phase &schedule_step/g) || []).length === 1, "F5nzh std adopter must read the successful schedule phase once");
 assert((f5nzhStdAdopter.match(/present_schedule_step_state &schedule_step/g) || []).length === 1, "F5nzh std adopter must read the successful schedule state once");
 assertNoMatch(withoutComments(f5nzhStdAdopter), /schedule_step_record|present_virtual_drain|present_host_import_request|dispatch_step_record|host_execution|dispatch_loop|platform|fallback/, "F5nzh std adopter must only package successful F5mw/F5mx values");
-const f5nzhRegisteredBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_request_owner_into_dispatch");
+const f5nzhRegisteredBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_request_owner_into_dispatch");
 assert((`${withoutComments(stdGuiCompositorTilePresentDispatch)}\n${withoutComments(f5nzhRegisteredBridge)}`.match(/gui_rgba8888_compositor_tile_rle_present_dispatch_adopt_scheduled_request/g) || []).length === 2, "F5nzh trusted adopter must be defined once and used only by the registered ownership bridge");
 assert((f5nzhRegisteredBridge.match(/begin_frame_host_request_owner_request &owner/g) || []).length === 1, "F5nzh must borrow the F5mx request once");
 assert((f5nzhRegisteredBridge.match(/begin_frame_host_request_owner_schedule_step &owner/g) || []).length === 1, "F5nzh must borrow the F5mw step once");
 assert((f5nzhRegisteredBridge.match(/present_dispatch_adopt_scheduled_request schedule_step request/g) || []).length === 1, "F5nzh must invoke the F5my adopter exactly once");
 assertNoMatch(withoutComments(f5nzhRegisteredBridge), /schedule_step_record|present_virtual_drain|present_host_import_request |dispatch_step_record|dispatch_loop|host_execution|platform|fallback/, "F5nzh must not replay lower boundaries or enter host execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchOwner/, "F5nzh owner must remain move-only");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_test_owner/, "F5nzh downstream owner factory must remain test-only");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest.includes("begin_frame_dispatch_test_success_contract"), "F5nzh fixture must expose reachable success");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatch, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchOwner/, "F5nzh owner must remain move-only");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_test_owner/, "F5nzh downstream owner factory must remain test-only");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchTest.includes("begin_frame_dispatch_test_success_contract"), "F5nzh fixture must expose reachable success");
 assertOrderedFragments(spec, ["### F5nzg registered BeginFrame F5mx host continuation request owner", "### F5nzh registered BeginFrame F5my scheduled dispatch owner", "F5my", "F5nc"], "F5nzh spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzg registered BeginFrame host continuation request", "### F5nzh registered BeginFrame scheduled dispatch", "F5my", "F5nc"], "F5nzh design heading order");
 assertOrderedFragments(implementationPlan, ["### F5nzg registered BeginFrame F5mx request", "### F5nzh registered BeginFrame F5my dispatch adoption", "F5my", "F5nc"], "F5nzh plan heading order");
@@ -5577,80 +5629,80 @@ assert((f5nziStdAdopter.match(/dispatch_loop_state_initial/g) || []).length === 
 assert((f5nziStdAdopter.match(/present_dispatch_step_state &dispatch_step/g) || []).length === 1, "F5nzi adopter must read the next state once");
 assert((f5nziStdAdopter.match(/present_dispatch_step_output &dispatch_step/g) || []).length === 1, "F5nzi adopter must read the request output once");
 assertNoMatch(withoutComments(f5nziStdAdopter), /dispatch_loop_step_record|dispatch_step_record|schedule_step|virtual_drain_(?:empty|step)|present_host_import_request |complete_request|host_action|host_execution|platform|fallback/, "F5nzi adopter must only package the successful F5my step");
-const f5nziRegisteredBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_owner_into_loop");
+const f5nziRegisteredBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_owner_into_loop");
 assert((withoutComments(readTreeWithExtension("stdlib", ".nepl")).match(/gui_rgba8888_compositor_tile_rle_present_dispatch_loop_adopt_initial_dispatch_pending/g) || []).length === 2, "F5nzi trusted adopter must be defined once and used only by the registered bridge across stdlib");
 assert((f5nziRegisteredBridge.match(/begin_frame_dispatch_owner_step &owner/g) || []).length === 1, "F5nzi must borrow the F5my step once");
 assert((f5nziRegisteredBridge.match(/dispatch_loop_adopt_initial_dispatch_pending dispatch_step/g) || []).length === 1, "F5nzi must invoke the F5nc adopter once");
 assertNoMatch(withoutComments(f5nziRegisteredBridge), /dispatch_loop_step_record|dispatch_step_record|schedule_step|virtual_drain|present_host_import_request |complete_request|host_action|host_execution|platform|fallback/, "F5nzi must not replay lower boundaries or complete the pending request");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopOwner/, "F5nzi owner must remain move-only");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop), /owner_take_pending/, "F5nzi must not split pending from the registered continuation authority");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest.includes("begin_frame_dispatch_loop_test_success_contract"), "F5nzi fixture must expose reachable success");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest), /complete_request/, "F5nzi fixture must stop before completing its recovered pending authority");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopOwner/, "F5nzi owner must remain move-only");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoop), /owner_take_pending/, "F5nzi must not split pending from the registered continuation authority");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest.includes("begin_frame_dispatch_loop_test_success_contract"), "F5nzi fixture must expose reachable success");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest), /complete_request/, "F5nzi fixture must stop before completing its recovered pending authority");
 assertOrderedFragments(spec, ["### F5nzh registered BeginFrame F5my scheduled dispatch owner", "### F5nzi registered BeginFrame F5nc one-shot loop owner", "F5nc", "F5mz"], "F5nzi spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzh registered BeginFrame scheduled dispatch", "### F5nzi registered BeginFrame one-shot dispatch loop", "F5nc", "F5mz"], "F5nzi design heading order");
 assertOrderedFragments(implementationPlan, ["### F5nzh registered BeginFrame F5my dispatch adoption", "### F5nzi registered BeginFrame F5nc loop adoption", "F5nc", "F5mz"], "F5nzi plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzh BeginFrame dispatch boundary", "### Registered stroke compositor F5nzi BeginFrame dispatch loop boundary", "F5nc", "F5mz"], "F5nzi standard-library spec order");
-const f5nzjRegisteredBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_loop_owner_into_host_execution_driver");
+const f5nzjRegisteredBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_loop_owner_into_host_execution_driver");
 assert((f5nzjRegisteredBridge.match(/field::get owner "dispatch_owner"/g) || []).length === 1, "F5nzj must move the F5nzh continuation once");
 assert((f5nzjRegisteredBridge.match(/field::get owner "pending"/g) || []).length === 1, "F5nzj must move the F5nc pending once");
 assert((f5nzjRegisteredBridge.match(/host_execution_driver_prepare pending/g) || []).length === 1, "F5nzj must invoke F5ne prepare once");
 assertNoMatch(withoutComments(f5nzjRegisteredBridge), /present_host_execution_action |complete_outcome|complete_request|host_action_sink|host_executor|platform|presenter|fallback/, "F5nzj must use F5ne prepare without direct action construction, completion, or execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverOwner|take_driver_pending|take_pending/, "F5nzj must keep continuation and driver pending co-located and move-only");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_loop_test_owner/, "F5nzi downstream owner factory must remain test-only");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest.includes("begin_frame_host_execution_driver_test_success_contract"), "F5nzj fixture must expose reachable success");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest), /complete_outcome|complete_request|host_action_sink|platform/, "F5nzj fixture must stop before completion and execution");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriver, /impl (?:Copy|Clone) GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverOwner|take_driver_pending|take_pending/, "F5nzj must keep continuation and driver pending co-located and move-only");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameDispatchLoopTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_dispatch_loop_test_owner/, "F5nzi downstream owner factory must remain test-only");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest.includes("begin_frame_host_execution_driver_test_success_contract"), "F5nzj fixture must expose reachable success");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest), /complete_outcome|complete_request|host_action_sink|platform/, "F5nzj fixture must stop before completion and execution");
 assertOrderedFragments(spec, ["### F5nzi registered BeginFrame F5nc one-shot loop owner", "### F5nzj registered BeginFrame F5ne host execution driver owner", "F5ne", "actual host execution"], "F5nzj spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzi registered BeginFrame one-shot dispatch loop", "### F5nzj registered BeginFrame host execution driver prepare", "F5ne", "actual execution"], "F5nzj design heading order");
 assertOrderedFragments(implementationPlan, ["### F5nzi registered BeginFrame F5nc loop adoption", "### F5nzj registered BeginFrame F5ne driver prepare", "F5ne", "actual host execution"], "F5nzj plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzi BeginFrame dispatch loop boundary", "### Registered stroke compositor F5nzj BeginFrame host execution driver boundary", "F5ne", "actual executor"], "F5nzj standard-library spec order");
-const f5nzkRegisteredBridge = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_execution_driver_owner_into_host_action_executor_session_request");
+const f5nzkRegisteredBridge = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_execution_driver_owner_into_host_action_executor_session_request");
 assert((f5nzkRegisteredBridge.match(/field::get owner "dispatch_owner"/g) || []).length === 1, "F5nzk must move the F5nzh continuation once");
 assert((f5nzkRegisteredBridge.match(/field::get owner "driver_pending"/g) || []).length === 1, "F5nzk must move the F5ne pending once");
 assert((f5nzkRegisteredBridge.match(/host_action_executor_session_start driver_pending/g) || []).length === 1, "F5nzk must start F5nh exactly once");
 assert((f5nzkRegisteredBridge.match(/host_action_executor_session_request state/g) || []).length === 1, "F5nzk must request F5nh exactly once");
 assertOrderedFragments(f5nzkRegisteredBridge, ["field::get owner \"dispatch_owner\"", "field::get owner \"driver_pending\"", "host_action_executor_session_start driver_pending", "host_action_executor_session_request state", "UnexpectedCompleted", "Action session_pending"], "F5nzk must move both authorities before the exact F5nh start/request transition");
 assertNoMatch(withoutComments(f5nzkRegisteredBridge), /session_complete|attempt_driver|host_action_sink|complete_outcome|Result::Ok unit|GuiError::|platform|presenter|fallback/, "F5nzk must stop before outcome synthesis, completion, sinks, attempts, and platform execution");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession, /impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession(?:Owner|UnexpectedCompleted|RequestResult)\b|take_session_pending|pending_driver/, "F5nzk must keep continuation and session pending co-located and move-only");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_execution_driver_test_owner/, "F5nzj downstream owner factory must remain test-only");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest.includes("begin_frame_host_action_executor_session_test_success_contract"), "F5nzk fixture must expose reachable Action pending");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest, ["Action owner", "OffscreenBegin descriptor", "add 1", "owner_free owner", "add 128 add action_evidence 64"], "F5nzk fixture must prove Action 128 plus action/descriptor 63 plus cleanup 64 evidence");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest), /session_complete|attempt_driver|host_action_sink|complete_outcome|Result::Ok unit|platform/, "F5nzk fixture must stop before outcome completion and execution");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession, /impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSession(?:Owner|UnexpectedCompleted|RequestResult)\b|take_session_pending|pending_driver/, "F5nzk must keep continuation and session pending co-located and move-only");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostExecutionDriverTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_execution_driver_test_owner/, "F5nzj downstream owner factory must remain test-only");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest.includes("begin_frame_host_action_executor_session_test_success_contract"), "F5nzk fixture must expose reachable Action pending");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest, ["Action owner", "OffscreenBegin descriptor", "add 1", "owner_free owner", "add 128 add action_evidence 64"], "F5nzk fixture must prove Action 128 plus action/descriptor 63 plus cleanup 64 evidence");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest), /session_complete|attempt_driver|host_action_sink|complete_outcome|Result::Ok unit|platform/, "F5nzk fixture must stop before outcome completion and execution");
 assertOrderedFragments(spec, ["### F5nzj registered BeginFrame F5ne host execution driver owner", "### F5nzk registered BeginFrame F5nh executor session request owner", "F5nh", "actual host execution"], "F5nzk spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzj registered BeginFrame host execution driver prepare", "### F5nzk registered BeginFrame host action executor session request", "F5nh", "actual executor"], "F5nzk design heading order");
 assertOrderedFragments(implementationPlan, ["### F5nzj registered BeginFrame F5ne driver prepare", "### F5nzk registered BeginFrame F5nh executor session request", "F5nh", "actual host execution"], "F5nzk plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzj BeginFrame host execution driver boundary", "### Registered stroke compositor F5nzk BeginFrame host action executor session boundary", "F5nh", "actual executor"], "F5nzk standard-library spec order");
-const f5nzlRegisteredCompletion = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_executor_session_complete");
+const f5nzlRegisteredCompletion = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_executor_session_complete");
 assert((f5nzlRegisteredCompletion.match(/field::get owner "dispatch_owner"/g) || []).length === 1, "F5nzl must move registered continuation once");
 assert((f5nzlRegisteredCompletion.match(/field::get owner "session_pending"/g) || []).length === 1, "F5nzl must move F5nh pending once");
 assert((f5nzlRegisteredCompletion.match(/host_action_executor_session_complete support session_pending outcome/g) || []).length === 1, "F5nzl must call F5nh complete exactly once with caller-supplied values");
 assertOrderedFragments(f5nzlRegisteredCompletion, ["field::get owner \"dispatch_owner\"", "field::get owner \"session_pending\"", "host_action_executor_session_complete support session_pending outcome", "Result::Ok completion", "Result::Err lower", "complete_error_category_value &lower", "HostActionCompletionError dispatch_owner category lower"], "F5nzl must preserve success and error authorities around one F5nh completion");
 assertNoMatch(withoutComments(f5nzlRegisteredCompletion), /Result::Ok unit|Result::Err GuiError|host_action_attempt_driver_step|host_action_sink_driver_step|host_execution_driver_complete|platform|presenter|next_command|fallback/, "F5nzl must not synthesize outcome, bypass F5nh, execute platform work, or auto-step the next command");
-assertNoMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion, /impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion(?:Owner|Error)\b|take_(?:session_pending|lower)/, "F5nzl success/error authorities must remain co-located and move-only");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_executor_session_test_owner/, "F5nzk downstream owner factory must remain test-only");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest, ["completion_test_owner", "HostExecutorSupport::Offscreen", "Result::Ok unit", "completion_test_success_contract", "DispatchLoopCompletion::Yield", "completion_owner_free completed", "completion_test_unsupported_contract", "HostExecutorSupport::Window", "completion_error_recover error", "FailureRecovery::RetryPending retry", "retry_pending_owner_into_parts retry", "field::get parts \"diagnostic\"", "FailureRecoveryDiagnostic::SinkRejected sink_error", "HostActionSinkErrorKind::UnsupportedAction", "HostExecutionAction::OffscreenBegin", "dispatch_owner_free dispatch_owner"], "F5nzl/F5nzw fixture must consume the unsupported rejection diagnostic and retry action together");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest), /platform|presenter|host import|Canvas|DOM|minifb|video_memory/, "F5nzl fixture must not perform actual platform execution");
+assertNoMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion, /impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletion(?:Owner|Error)\b|take_(?:session_pending|lower)/, "F5nzl success/error authorities must remain co-located and move-only");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionExecutorSessionTest, /#test\s+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_executor_session_test_owner/, "F5nzk downstream owner factory must remain test-only");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest, ["completion_test_owner", "HostExecutorSupport::Offscreen", "Result::Ok unit", "completion_test_success_contract", "DispatchLoopCompletion::Yield", "completion_owner_free completed", "completion_test_unsupported_contract", "HostExecutorSupport::Window", "completion_error_recover error", "FailureRecovery::RetryPending retry", "retry_pending_owner_into_parts retry", "field::get parts \"diagnostic\"", "FailureRecoveryDiagnostic::SinkRejected sink_error", "HostActionSinkErrorKind::UnsupportedAction", "HostExecutionAction::OffscreenBegin", "dispatch_owner_free dispatch_owner"], "F5nzl/F5nzw fixture must consume the unsupported rejection diagnostic and retry action together");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionCompletionTest), /platform|presenter|host import|Canvas|DOM|minifb|video_memory/, "F5nzl fixture must not perform actual platform execution");
 assertOrderedFragments(spec, ["### F5nzk registered BeginFrame F5nh executor session request owner", "### F5nzl registered BeginFrame F5nh outcome completion owner", "F5nh", "actual platform execution"], "F5nzl spec heading order");
 assertOrderedFragments(detailedDesign, ["### F5nzk registered BeginFrame host action executor session request", "### F5nzl registered BeginFrame host action completion", "F5nh", "actual executor"], "F5nzl design heading order");
 assertOrderedFragments(implementationPlan, ["### F5nzk registered BeginFrame F5nh executor session request", "### F5nzl registered BeginFrame F5nh outcome completion", "F5nh", "actual platform execution"], "F5nzl plan heading order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzk BeginFrame host action executor session boundary", "### Registered stroke compositor F5nzl BeginFrame host action completion boundary", "F5nh", "actual executor"], "F5nzl standard-library spec order");
-const f5nzwRecover = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_completion_error_recover");
+const f5nzwRecover = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_completion_error_recover");
 assertOrderedFragments(f5nzwRecover, ["completion_error_into_parts error", "field::get parts \"dispatch_owner\"", "field::get parts \"category\"", "complete_error_lower field::get parts \"lower\"", "AttemptActionMismatch mismatch", "attempt_mismatch_driver mismatch", "pending_recover_driver driver", "SinkDriverFailed sink_failure", "SinkRejected rejection", "rejected_driver rejection", "DriverCompletionFailed failure", "driver_error_state &driver_error", "FailureRecovery::RecoveredState"], "F5nzw must exhaustively retain continuation across retry and consumed-state recovery");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery, ["HostActionRetryPendingOwnerParts", "HostActionRecoveredStateOwnerParts", "retry_pending_owner_into_parts", "recovered_state_owner_into_parts"], "F5nzw must expose consuming handoffs for retry and recovered-state authority");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery, ["HostActionRetryPendingOwnerParts", "HostActionRecoveredStateOwnerParts", "retry_pending_owner_into_parts", "recovered_state_owner_into_parts"], "F5nzw must expose consuming handoffs for retry and recovered-state authority");
 assertOrderedFragments(f5nzwRecover, ["mismatch_expected &mismatch", "mismatch_attempted &mismatch", "mismatch_category_value &mismatch", "FailureRecoveryDiagnostic::AttemptActionMismatch", "rejected_sink_error &rejection", "FailureRecoveryDiagnostic::SinkRejected sink_error", "completion_failed_driver_error &failure", "FailureRecoveryDiagnostic::DriverCompletionFailed failure"], "F5nzw must preserve exact lower diagnostics before consuming recovery owners");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery), /executor_session_complete |Result::Ok unit|Result::Err GuiError|host_action_attempt |sink_driver_step |complete_outcome|next_command|scheduler|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzw must classify existing recovery without replaying outcome/completion or performing scheduler/platform work");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecovery), /executor_session_complete |Result::Ok unit|Result::Err GuiError|host_action_attempt |sink_driver_step |complete_outcome|next_command|scheduler|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzw must classify existing recovery without replaying outcome/completion or performing scheduler/platform work");
 assertOrderedFragments(stdGuiCompositorTilePresentHostActionExecutorSession, ["session_pending_recover_driver", "pending_action &driver", "pending_new driver expected_action"], "F5nh recovery helper must only rederive expected action from recovered driver");
-const f5nzxDecide = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decide");
-const f5nzxResume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_resume_slice");
+const f5nzxDecide = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_scheduler_decide");
+const f5nzxResume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_recovered_state_resume_slice");
 assertOrderedFragments(f5nzxDecide, ["recovered_state_owner_into_parts owner", "field::get parts \"dispatch_owner\"", "field::get parts \"category\"", "field::get parts \"diagnostic\"", "field::get parts \"state\"", "SchedulerDecision::ResumeSlice", "DecisionOwner::ResumePending", "SchedulerDecision::Abort", "DecisionOwner::AbortReady"], "F5nzx must classify one recovered authority without resuming during decision");
 assertNoMatch(withoutComments(f5nzxDecide), /state_resume_slice|RetryPending|session_pending|complete_request|executor_session_complete|outcome|host_request|host import|next_command|virtual_scheduler|scheduler_execute|platform|presenter|fallback/, "F5nzx decision must remain a value-only handoff");
 assertOrderedFragments(f5nzxResume, ["field::get owner \"dispatch_owner\"", "field::get owner \"category\"", "field::get owner \"diagnostic\"", "field::get owner \"state\"", "dispatch_loop_state_resume_slice state", "RecoveredStateResumedOwner"], "F5nzx ResumePending must preserve diagnostics around exactly one F5nc resume");
 assert((f5nzxResume.match(/dispatch_loop_state_resume_slice state/g) || []).length === 1, "F5nzx must resume recovered state exactly once");
-const f5nzyDecide = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_retry_pending_decide");
+const f5nzyDecide = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_retry_pending_decide");
 assertOrderedFragments(f5nzyDecide, ["retry_pending_owner_into_parts owner", "RetryPolicyDecision::Abort", "RetryBudget::Exhausted", "FailureRecoveryDiagnostic::SinkRejected", "UnsupportedAction", "host_executor_require_supported support expected", "DecisionOwner::RetryReady", "RetryAbortReason::CandidateUnsupported"], "F5nzy must consume one retry authority and allow only actual unsupported diagnostics with supported candidates");
 assertNoMatch(withoutComments(f5nzyDecide), /executor_session_complete|complete_request|Result::Err GuiError|dispatch_loop_state_resume|host_request|next_command|virtual_scheduler|scheduler_execute|platform|presenter|fallback/, "F5nzy policy must not execute retry, synthesize outcomes, resume state, or perform platform work");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, /RetryReadyOwnerParts[\s\S]*dispatch_owner[\s\S]*category[\s\S]*diagnostic[\s\S]*session_pending[\s\S]*support[\s\S]*spent_budget/, "F5nzy retry handoff must preserve registered continuation, original diagnostic, exact pending action, selected support, and exhausted budget authority");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, /RetryAbortReadyOwnerParts[\s\S]*dispatch_owner[\s\S]*category[\s\S]*diagnostic[\s\S]*session_pending[\s\S]*reason/, "F5nzy abort handoff must preserve all original authority separately from policy reason");
-assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicyTest, /completion_test_retry_pending_owner[\s\S]*RetryBudget::OneRemaining[\s\S]*HostExecutorSupport::Offscreen[\s\S]*HostExecutorSupport::Window[\s\S]*completion_test_mismatch_retry_pending_owner[\s\S]*RetryAbortReason::DiagnosticNotRetriable/, "F5nzy fixtures must derive retry and non-retriable policy evidence from actual lower recovery authority");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, /RetryReadyOwnerParts[\s\S]*dispatch_owner[\s\S]*category[\s\S]*diagnostic[\s\S]*session_pending[\s\S]*support[\s\S]*spent_budget/, "F5nzy retry handoff must preserve registered continuation, original diagnostic, exact pending action, selected support, and exhausted budget authority");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicy, /RetryAbortReadyOwnerParts[\s\S]*dispatch_owner[\s\S]*category[\s\S]*diagnostic[\s\S]*session_pending[\s\S]*reason/, "F5nzy abort handoff must preserve all original authority separately from policy reason");
+assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRetryPolicyTest, /completion_test_retry_pending_owner[\s\S]*RetryBudget::OneRemaining[\s\S]*HostExecutorSupport::Offscreen[\s\S]*HostExecutorSupport::Window[\s\S]*completion_test_mismatch_retry_pending_owner[\s\S]*RetryAbortReason::DiagnosticNotRetriable/, "F5nzy fixtures must derive retry and non-retriable policy evidence from actual lower recovery authority");
 const f5nzzExecute = functionSlice(platformWebFontRegisteredBeginFrameRetryExecutor, "gui_font_web_registered_begin_frame_retry_execute");
 assertOrderedFragments(f5nzzExecute, ["retry_ready_owner_into_parts ready", "platform_bridge_pending_action &pending", "gui_web_compositor_host_executor_execute_action action", "HostActionExecutorSessionOwner dispatch_owner pending", "host_action_executor_session_complete support session_owner outcome", "completion_error_recover completion_error", "retry_pending_decide retry_pending spent_budget", "RetryBudget::Exhausted", "RecoveredStateSchedulerDecision::Abort"], "F5nzz must execute exact Web action and rejoin registered completion once before typed abort recovery");
 assert((f5nzzExecute.match(/gui_web_compositor_host_executor_execute_action action/g) || []).length === 1, "F5nzz must call the existing Web executor exactly once");
@@ -5681,48 +5733,48 @@ assertMatch(platformWebFontRegisteredBeginFrameRetryYieldSchedulerTest, /slice_c
 assertMatch(platformWebFontRegisteredBeginFrameRetryYieldSchedulerTest, /YieldSchedulerDecision::Abort[\s\S]*abort_ready_owner_into_parts[\s\S]*yield_owner_free/, "F5oab fixture must retain and cleanup the unresumed Abort authority");
 assertMatch(platformWebFontRegisteredBeginFrameRetryYieldSchedulerRuntime, /runtimeImportsFactory[\s\S]*compositor_tile_present_begin[\s\S]*return 0/, "F5oab runtime gate must inject success at the actual Begin import seam");
 assertMatch(platformWebFontRegisteredBeginFrameRetryYieldSchedulerRuntime, /runCase\("resume"[\s\S]*runCase\("abort"[\s\S]*deepEqual\(calls, \{ begin: 2, run: 0, end: 0 \}\)[\s\S]*evidence: resume \+ abort/, "F5oab runtime gate must verify separate Resume and Abort executions with two Begin successes and no Run or End imports");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, ["RecoveredStateAbortReadyOwnerParts", "recovered_state_abort_ready_owner_into_parts", "field::get owner \"dispatch_owner\"", "field::get owner \"category\"", "field::get owner \"diagnostic\"", "field::get owner \"state\""], "F5nzx AbortReady must expose a consuming diagnostic/state handoff");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision), /impl (?:Copy|Clone)|RetryPending|executor_session_complete|Result::Ok unit|Result::Err GuiError|host_request|host import|next_command|platform|presenter|fallback/, "F5nzx authorities must stay move-only and must not execute retry or platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecisionTest, ["completion_test_recovered_state_owner", "SchedulerDecision::ResumeSlice", "ResumePending pending", "resume_pending_state &pending", "recovered_state_resume_slice pending", "DriverCompletionFailed failure", "completion_failed_sink_step &failure", "completion_failed_driver_error &failure", "sink_step_outcome &sink_step", "driver_error_category_value &driver_error", "eq before 0", "eq after 0", "dispatch_owner_free dispatch_owner", "SchedulerDecision::Abort", "AbortReady abort_ready", "abort_ready_owner_into_parts abort_ready", "field::get parts \"diagnostic\"", "dispatch_owner_free dispatch_owner"], "F5nzx actual fixture must prove exact failure diagnostics, canonical rollback state, and abort consuming handoff");
-const f5nzmClassify = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_completion_into_phase");
-const f5nzmResume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_yield_resume_slice");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision, ["RecoveredStateAbortReadyOwnerParts", "recovered_state_abort_ready_owner_into_parts", "field::get owner \"dispatch_owner\"", "field::get owner \"category\"", "field::get owner \"diagnostic\"", "field::get owner \"state\""], "F5nzx AbortReady must expose a consuming diagnostic/state handoff");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecision), /impl (?:Copy|Clone)|RetryPending|executor_session_complete|Result::Ok unit|Result::Err GuiError|host_request|host import|next_command|platform|presenter|fallback/, "F5nzx authorities must stay move-only and must not execute retry or platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameRecoveredStateSchedulerDecisionTest, ["completion_test_recovered_state_owner", "SchedulerDecision::ResumeSlice", "ResumePending pending", "resume_pending_state &pending", "recovered_state_resume_slice pending", "DriverCompletionFailed failure", "completion_failed_sink_step &failure", "completion_failed_driver_error &failure", "sink_step_outcome &sink_step", "driver_error_category_value &driver_error", "eq before 0", "eq after 0", "dispatch_owner_free dispatch_owner", "SchedulerDecision::Abort", "AbortReady abort_ready", "abort_ready_owner_into_parts abort_ready", "field::get parts \"diagnostic\"", "dispatch_owner_free dispatch_owner"], "F5nzx actual fixture must prove exact failure diagnostics, canonical rollback state, and abort consuming handoff");
+const f5nzmClassify = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_completion_into_phase");
+const f5nzmResume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_yield_resume_slice");
 assertOrderedFragments(f5nzmClassify, ["field::get owner \"dispatch_owner\"", "field::get owner \"completion\"", "completion_dispatch_loop_completion &completion", "DispatchLoopCompletion::Continue state", "PhaseOwner::Continue", "DispatchLoopCompletion::Yield state", "PhaseOwner::Yield", "DispatchLoopCompletion::Completed state", "PhaseOwner::Completed"], "F5nzm must exhaustively classify F5nh completion while retaining continuation");
 assert((f5nzmClassify.match(/completion_dispatch_loop_completion &completion/g) || []).length === 1, "F5nzm must read F5nh completion exactly once");
 assertOrderedFragments(f5nzmResume, ["field::get owner \"dispatch_owner\"", "field::get owner \"state\"", "dispatch_loop_state_resume_slice state", "ResumedOwner dispatch_owner resumed"], "F5nzm Yield-only resume order");
 assert((f5nzmResume.match(/dispatch_loop_state_resume_slice state/g) || []).length === 1, "F5nzm must resume F5nc exactly once");
 for (const ownerName of ["ContinueOwner", "YieldOwner", "CompletedOwner", "ResumedOwner"]) {
-    assertMatch(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, new RegExp(`pub struct GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostAction${ownerName}:[\\s\\S]*dispatch_owner %[\\s\\S]*state %GuiRgba8888CompositorTileRlePresentDispatchLoopState`), `F5nzm ${ownerName} must co-locate continuation and F5nc state`);
+    assertMatch(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, new RegExp(`pub struct GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostAction${ownerName}:[\\s\\S]*dispatch_owner %[\\s\\S]*state %GuiRgba8888CompositorTileRlePresentDispatchLoopState`), `F5nzm ${ownerName} must co-locate continuation and F5nc state`);
 }
 for (const freeName of ["continue_owner_free", "yield_owner_free", "completed_owner_free", "resumed_owner_free"]) {
-    const freeSlice = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, `gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_${freeName}`);
+    const freeSlice = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume, `gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_host_action_${freeName}`);
     assertOrderedFragments(freeSlice, ["dispatch_owner_free", "field::get owner \"dispatch_owner\""], `F5nzm ${freeName} must explicitly close the registered continuation`);
 }
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume), /schedule_state_resume_slice|dispatch_state_resume_slice|complete_request|host_action_executor_session_complete|next_command|platform|presenter|fallback|impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostAction/, "F5nzm must remain move-only and avoid lower/direct resume, replay, next command, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResumeTest, ["completion_test_owner", "PhaseOwner::Yield owner", "slice_command_count &before 1", "slice_pixel_count &before 0", "yield_resume_slice owner", "slice_command_count &after 0", "slice_pixel_count &after 0", "resumed_owner_free resumed", "add evidence5 32"], "F5nzm fixture must prove Yield pre/post resume counters and cleanup");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResume), /schedule_state_resume_slice|dispatch_state_resume_slice|complete_request|host_action_executor_session_complete|next_command|platform|presenter|fallback|impl (?:Copy|Clone) for GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostAction/, "F5nzm must remain move-only and avoid lower/direct resume, replay, next command, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionYieldResumeTest, ["completion_test_owner", "PhaseOwner::Yield owner", "slice_command_count &before 1", "slice_pixel_count &before 0", "yield_resume_slice owner", "slice_command_count &after 0", "slice_pixel_count &after 0", "resumed_owner_free resumed", "add evidence5 32"], "F5nzm fixture must prove Yield pre/post resume counters and cleanup");
 assertOrderedFragments(spec, ["### F5nzl registered BeginFrame F5nh outcome completion owner", "### F5nzm registered BeginFrame Yield scheduler resume owner", "state_resume_slice", "actual scheduler"], "F5nzm spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzl registered BeginFrame host action completion", "### F5nzm registered BeginFrame Yield scheduler resume", "state_resume_slice", "actual scheduler"], "F5nzm design order");
 assertOrderedFragments(implementationPlan, ["### F5nzl registered BeginFrame F5nh outcome completion", "### F5nzm registered BeginFrame Yield scheduler resume", "state_resume_slice", "actual scheduler"], "F5nzm plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzl BeginFrame host action completion boundary", "### Registered stroke compositor F5nzm BeginFrame Yield resume boundary", "F5nc", "actual scheduler"], "F5nzm stdlib spec order");
-const f5nznStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_owner_step_next_command");
+const f5nznStep = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_owner_step_next_command");
 assertOrderedFragments(f5nznStep, ["resumed_owner_into_parts owner", "dispatch_owner_take_host_request_owner dispatch_owner", "host_request_owner_take_schedule_owner host_request_owner", "schedule_owner_take_virtual_drain_owner schedule_owner", "virtual_drain_owner_take_record_owner virtual_owner", "record_owner_take_step record_owner", "command_cursor_step_finish_owner begin_step", "command_cursor_step cursor", "Result::Ok step", "Result::Err lower"], "F5nzn must recover and advance the registered cursor through the formal chain");
 assert((f5nznStep.match(/gui_rgba8888_compositor_tile_rle_present_command_cursor_step cursor/g) || []).length === 1, "F5nzn must advance exactly one command");
-assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_next_command_error_into_parts"), ["field::get error \"state\"", "field::get error \"lower\""], "F5nzn failure recovery must hand off state and lower authority together");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand), /host_import_request |virtual_drain_step|schedule_step_record|dispatch_adopt|complete_request|host_action_executor|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzn must remain move-only and avoid replay, redispatch, executor, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest, ["yield_resume_test_owner", "resumed_owner_step_next_command resumed", "PresentCommand::Run", "owner_free owner"], "F5nzn fixture must prove Run and cleanup");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest.includes("slice_command_count &schedule 0") && allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest.includes("slice_pixel_count &schedule 0"), "F5nzn fixture must prove reset slice counters");
+assertOrderedFragments(functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_next_command_error_into_parts"), ["field::get error \"state\"", "field::get error \"lower\""], "F5nzn failure recovery must hand off state and lower authority together");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommand), /host_import_request |virtual_drain_step|schedule_step_record|dispatch_adopt|complete_request|host_action_executor|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzn must remain move-only and avoid replay, redispatch, executor, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest, ["yield_resume_test_owner", "resumed_owner_step_next_command resumed", "PresentCommand::Run", "owner_free owner"], "F5nzn fixture must prove Run and cleanup");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest.includes("slice_command_count &schedule 0") && stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedNextCommandTest.includes("slice_pixel_count &schedule 0"), "F5nzn fixture must prove reset slice counters");
 assertOrderedFragments(spec, ["### F5nzm registered BeginFrame Yield scheduler resume owner", "### F5nzn registered resumed next command owner", "RunPending", "actual scheduler"], "F5nzn spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzm registered BeginFrame Yield scheduler resume", "### F5nzn registered resumed next command", "RunPending", "scheduler/platform"], "F5nzn design order");
 assertOrderedFragments(implementationPlan, ["### F5nzm registered BeginFrame Yield scheduler resume", "### F5nzn registered resumed next command step", "RunPending", "actual scheduler/platform"], "F5nzn plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzm BeginFrame Yield resume boundary", "### Registered stroke compositor F5nzn resumed next command boundary", "RunPending", "actual scheduler/platform"], "F5nzn stdlib spec order");
-const f5nzoProjection = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_next_command_owner_into_run_record");
-const f5nzoRecord = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_command_step_into_run_record");
+const f5nzoProjection = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_next_command_owner_into_run_record");
+const f5nzoRecord = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_command_step_into_run_record");
 assertOrderedFragments(f5nzoProjection, ["resumed_next_command_owner_into_parts owner", "field::get parts \"state\"", "field::get parts \"step\"", "command_step_into_run_record state step"], "F5nzo must pass the recovered state and the step to the record constructor");
 assertOrderedFragments(f5nzoRecord, ["present_host_command_step_result &step", "ResumedRunRecordOwner state step result"], "F5nzo must retain the state, step and projected result");
 assert((withoutComments(f5nzoProjection).match(/command_step_into_run_record state step/g) || []).length === 1, "F5nzo must construct one record");
 assert((withoutComments(f5nzoProjection + f5nzoRecord).match(/present_host_command_step_result &step/g) || []).length === 1, "F5nzo must invoke F5mu exactly once");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord), /command_cursor_step cursor|step_finish_owner|virtual_drain_(?:empty|step)|schedule_step_record|host_import_request|dispatch_adopt|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzo must remain move-only and stop before drain, scheduling, next command, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest, ["resumed_next_command_test_owner", "owner_into_run_record next_owner", "if step_is_run", "owner_free owner"], "F5nzo fixture must consume actual owner and prove Run step cleanup");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest, ["RunRecord run_record", "pixel_offset &run 0", "pixel_count &run 16"], "F5nzo fixture must prove RunRecord payload");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecord), /command_cursor_step cursor|step_finish_owner|virtual_drain_(?:empty|step)|schedule_step_record|host_import_request|dispatch_adopt|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzo must remain move-only and stop before drain, scheduling, next command, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest, ["resumed_next_command_test_owner", "owner_into_run_record next_owner", "if step_is_run", "owner_free owner"], "F5nzo fixture must consume actual owner and prove Run step cleanup");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunRecordTest, ["RunRecord run_record", "pixel_offset &run 0", "pixel_count &run 16"], "F5nzo fixture must prove RunRecord payload");
 assertOrderedFragments(spec, ["### F5nzn registered resumed next command owner", "### F5nzo registered resumed Run record owner", "F5mu", "既存InFrame"], "F5nzo spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzn registered resumed next command", "### F5nzo registered resumed Run record", "F5mu", "empty drain"], "F5nzo design order");
 assertOrderedFragments(implementationPlan, ["### F5nzn registered resumed next command step", "### F5nzo registered resumed Run F5mu record", "F5mu", "既存InFrame"], "F5nzo plan order");
@@ -5730,49 +5782,49 @@ assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke composito
 const f5nzpLoopSchedule = functionSlice(stdGuiCompositorTilePresentDispatchLoop, "gui_rgba8888_compositor_tile_rle_present_dispatch_loop_schedule_step_record");
 assertOrderedFragments(f5nzpLoopSchedule, ["present_dispatch_loop_state_dispatch &state", "present_dispatch_state_schedule &dispatch", "present_schedule_step_record policy schedule record", "Result::Err lower", "ScheduleOnlyError state lower", "Result::Ok step", "present_dispatch_state_adopt_schedule_step &step", "present_dispatch_loop_state_new next_dispatch", "present_schedule_step_phase &step", "ScheduleOnlyStep state next phase record"], "F5nzp F5nc schedule-only transition order");
 assert((f5nzpLoopSchedule.match(/present_schedule_step_record policy schedule record/g) || []).length === 1, "F5nzp must invoke F5mw exactly once");
-const f5nzpRegistered = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_record_owner_into_schedule");
+const f5nzpRegistered = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_record_owner_into_schedule");
 assertOrderedFragments(f5nzpRegistered, ["resumed_run_record_owner_into_parts owner", "field::get parts \"state\"", "field::get parts \"step\"", "field::get parts \"result\"", "HostCommandStepResult::Record record", "dispatch_loop_schedule_step_record policy state record", "Result::Ok scheduled", "Result::Err lower"], "F5nzp registered ownership transition");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule), /virtual_drain_empty|begin_frame_virtual_drain|host_import_request|dispatch_loop_step_record|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzp must avoid empty drain, BeginFrame replay, host request, next command, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16"], "F5nzp actual fixture state evidence");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest, ["schedule_policy 2 32", "resumed_run_record_test_owner", "owner_into_schedule &policy record_owner", "resumed_run_schedule_state_evidence", "SchedulePhase::Continue", "owner_free owner"], "F5nzp actual fixture ownership evidence");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunSchedule), /virtual_drain_empty|begin_frame_virtual_drain|host_import_request|dispatch_loop_step_record|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzp must avoid empty drain, BeginFrame replay, host request, next command, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16"], "F5nzp actual fixture state evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedRunScheduleTest, ["schedule_policy 2 32", "resumed_run_record_test_owner", "owner_into_schedule &policy record_owner", "resumed_run_schedule_state_evidence", "SchedulePhase::Continue", "owner_free owner"], "F5nzp actual fixture ownership evidence");
 assertOrderedFragments(spec, ["### F5nzo registered resumed Run record owner", "### F5nzp registered resumed Run schedule-only owner", "F5mw", "host request"], "F5nzp spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzo registered resumed Run record", "### F5nzp registered resumed Run schedule-only transition", "F5mw", "host/platform"], "F5nzp design order");
 assertOrderedFragments(implementationPlan, ["### F5nzo registered resumed Run F5mu record", "### F5nzp registered resumed Run schedule-only transition", "F5mw", "host request"], "F5nzp plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzo resumed Run record boundary", "### Registered stroke compositor F5nzp resumed Run schedule boundary", "F5mw", "host request"], "F5nzp stdlib spec order");
-const f5nzqStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_schedule_owner_step_end_frame");
-const f5nzqCompletionStep = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_completion_step_end_frame");
+const f5nzqStep = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_schedule_owner_step_end_frame");
+const f5nzqCompletionStep = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_completion_step_end_frame");
 assertOrderedFragments(f5nzqStep, ["resumed_run_schedule_owner_into_parts owner", "schedule_only_step_state &scheduled", "schedule_only_step_phase &scheduled", "match phase", "SchedulePhase::Continue", "resumed_run_completion_step_end_frame state run_step"], "F5nzq Continue-only EndFrame transition order");
 assertOrderedFragments(f5nzqCompletionStep, ["command_cursor_step_finish_owner run_step", "command_cursor_step cursor", "StepResult::Command command", "PresentCommand::EndFrame descriptor"], "F5nzq shared EndFrame transition order");
 assert((f5nzqCompletionStep.match(/command_cursor_step_finish_owner run_step/g) || []).length === 1, "F5nzq must recover cursor exactly once");
 assert((f5nzqCompletionStep.match(/command_cursor_step cursor/g) || []).length === 1, "F5nzq must advance F5mt exactly once");
 assertOrderedFragments(f5nzqStep, ["SchedulePhase::Yield", "ContinueExpected phase", "SchedulePhase::Completed", "ContinueExpected phase", "SchedulePhase::Continue"], "F5nzq must reject non-Continue before cursor advancement");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame), /present_host_command_step_result|schedule_step_record|virtual_drain_(?:empty|step)|host_import_request|dispatch_loop_step_record|complete_request|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzq must stop before EndFrame record, schedule, request, completion, and platform work");
-assertOrderedFragments(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_error_free"), ["Recovery::Step step", "command_cursor_step_free step", "Recovery::Lower lower", "command_cursor_step_error_free lower"], "F5nzq must close both recovery variants");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest, ["resumed_run_schedule_test_owner", "owner_step_end_frame scheduled_owner", "resumed_end_frame_state_evidence", "resumed_end_frame_command_evidence", "owner_free owner"], "F5nzq actual ownership fixture");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16"], "F5nzq actual state evidence");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame), /present_host_command_step_result|schedule_step_record|virtual_drain_(?:empty|step)|host_import_request|dispatch_loop_step_record|complete_request|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzq must stop before EndFrame record, schedule, request, completion, and platform work");
+assertOrderedFragments(functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrame, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_error_free"), ["Recovery::Step step", "command_cursor_step_free step", "Recovery::Lower lower", "command_cursor_step_error_free lower"], "F5nzq must close both recovery variants");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest, ["resumed_run_schedule_test_owner", "owner_step_end_frame scheduled_owner", "resumed_end_frame_state_evidence", "resumed_end_frame_command_evidence", "owner_free owner"], "F5nzq actual ownership fixture");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16"], "F5nzq actual state evidence");
 assertOrderedFragments(spec, ["### F5nzp registered resumed Run schedule-only owner", "### F5nzq registered resumed EndFrame command owner", "F5mt", "host request"], "F5nzq spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzp registered resumed Run schedule-only transition", "### F5nzq registered resumed EndFrame command transition", "F5mt", "host/platform"], "F5nzq design order");
 assertOrderedFragments(implementationPlan, ["### F5nzp registered resumed Run schedule-only transition", "### F5nzq registered resumed EndFrame command transition", "F5mt", "host request"], "F5nzq plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzp resumed Run schedule boundary", "### Registered stroke compositor F5nzq resumed EndFrame command boundary", "F5mt", "host request"], "F5nzq stdlib spec order");
-const f5nzrProjection = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_owner_into_record");
+const f5nzrProjection = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_owner_into_record");
 assertOrderedFragments(f5nzrProjection, ["resumed_end_frame_owner_into_parts owner", "field::get parts \"state\"", "field::get parts \"step\"", "present_host_command_step_result &step", "ResumedEndFrameRecordOwner state step result"], "F5nzr ownership projection order");
 assert((f5nzrProjection.match(/present_host_command_step_result &step/g) || []).length === 1, "F5nzr must invoke F5mu exactly once");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord), /schedule_step_record|dispatch_loop_step_record|host_import_request|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzr must remain move-only and stop before schedule, request, terminal step, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest, ["slice_command_count &schedule 1", "seen_pixel_count &drain 16", "HostCommandRecord::EndFrame descriptor", "surface_id_raw &surface 7", "metadata_row_count &metadata 1"], "F5nzr actual state and canonical EndFrame evidence");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest, ["resumed_end_frame_test_owner", "owner_into_record end_owner", "resumed_end_frame_record_state_evidence &state", "resumed_end_frame_record_evidence result", "record_owner_free owner"], "F5nzr actual ownership evidence");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecord), /schedule_step_record|dispatch_loop_step_record|host_import_request|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzr must remain move-only and stop before schedule, request, terminal step, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest, ["slice_command_count &schedule 1", "seen_pixel_count &drain 16", "HostCommandRecord::EndFrame descriptor", "surface_id_raw &surface 7", "metadata_row_count &metadata 1"], "F5nzr actual state and canonical EndFrame evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameRecordTest, ["resumed_end_frame_test_owner", "owner_into_record end_owner", "resumed_end_frame_record_state_evidence &state", "resumed_end_frame_record_evidence result", "record_owner_free owner"], "F5nzr actual ownership evidence");
 assertOrderedFragments(spec, ["### F5nzq registered resumed EndFrame command owner", "### F5nzr registered resumed EndFrame record owner", "F5mu", "schedule"], "F5nzr spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzq registered resumed EndFrame command transition", "### F5nzr registered resumed EndFrame record projection", "F5mu", "scheduling"], "F5nzr design order");
 assertOrderedFragments(implementationPlan, ["### F5nzq registered resumed EndFrame command transition", "### F5nzr registered resumed EndFrame F5mu record", "F5mu", "schedule"], "F5nzr plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzq resumed EndFrame command boundary", "### Registered stroke compositor F5nzr resumed EndFrame record boundary", "F5mu", "schedule"], "F5nzr stdlib spec order");
-const f5nzsSchedule = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record_owner_into_schedule");
+const f5nzsSchedule = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_record_owner_into_schedule");
 assertOrderedFragments(f5nzsSchedule, ["resumed_end_frame_record_owner_into_parts owner", "field::get parts \"state\"", "field::get parts \"step\"", "field::get parts \"result\"", "HostCommandStepResult::Completed", "RecordExpected", "HostCommandRecord::EndFrame descriptor", "dispatch_loop_schedule_step_record policy state", "Result::Ok scheduled", "Result::Err lower"], "F5nzs ownership and schedule transition order");
 assert((f5nzsSchedule.match(/dispatch_loop_schedule_step_record policy state/g) || []).length === 1, "F5nzs must invoke the schedule-only loop entry exactly once");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule), /present_schedule_step_record|present_virtual_drain_(?:begin|run|end)|present_dispatch_state_schedule|host_import_request|dispatch_loop_step_record|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzs must remain move-only, use only the schedule-only loop entry, and stop before request, terminal step, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["slice_command_count &schedule 2", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::Ended"], "F5nzs actual updated state evidence");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["schedule_policy 2 32", "resumed_end_frame_test_owner", "owner_into_record end_owner", "record_owner_into_schedule &policy record_owner", "SchedulePhase::Completed", "schedule_owner_free owner"], "F5nzs actual production-derived ownership evidence");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::InFrame"], "F5nzs forced failure rollback state evidence");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["schedule_policy 1 32", "resumed_end_frame_test_owner", "owner_into_record end_owner", "record_owner_into_schedule &policy record_owner", "schedule_error_state &error", "schedule_error_is_schedule_failed &error", "schedule_error_lower_kind_value &error", "Option::Some lower", "ScheduleStepErrorKind::CommandBudgetExceeded", "schedule_error_category_value &error", "GuiError::ResourceExhausted", "schedule_error_free error"], "F5nzs forced lower failure diagnostics and cleanup evidence");
-const f5nzsKindPredicate = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule_error_is_schedule_failed");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule), /present_schedule_step_record|present_virtual_drain_(?:begin|run|end)|present_dispatch_state_schedule|host_import_request|dispatch_loop_step_record|command_cursor_step cursor|step_finish_owner|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzs must remain move-only, use only the schedule-only loop entry, and stop before request, terminal step, and platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["slice_command_count &schedule 2", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::Ended"], "F5nzs actual updated state evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["schedule_policy 1 32", "resumed_end_frame_test_owner", "owner_into_record end_owner", "record_owner_into_schedule &policy record_owner", "SchedulePhase::Completed", "schedule_owner_free owner"], "F5nzs actual production-derived ownership evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["slice_command_count &schedule 1", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::InFrame"], "F5nzs forced failure rollback state evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleTest, ["PresentSchedulePolicy 0 32", "resumed_end_frame_test_owner", "owner_into_record end_owner", "record_owner_into_schedule &policy record_owner", "schedule_error_state &error", "schedule_error_is_schedule_failed &error", "schedule_error_lower_kind_value &error", "Option::Some lower", "ScheduleStepErrorKind::PolicyMaxCommandsInvalid", "schedule_error_category_value &error", "GuiError::InvalidCommand", "schedule_error_free error"], "F5nzs forced lower failure diagnostics and cleanup evidence");
+const f5nzsKindPredicate = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameSchedule, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule_error_is_schedule_failed");
 assertOrderedFragments(f5nzsKindPredicate, ["match field::get_ref error \"kind\"", "ScheduleFailed: true", "_: false"], "F5nzs borrowed outer-kind predicate");
 assertNoMatch(f5nzsKindPredicate, /\*field::get_ref|GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedEndFrameScheduleErrorKind \\error/, "F5nzs must not move an enum value from a shared borrow");
 assertOrderedFragments(spec, ["### F5nzr registered resumed EndFrame record owner", "### F5nzs registered resumed EndFrame schedule-only owner", "Completed", "terminal"], "F5nzs spec order");
@@ -5780,7 +5832,7 @@ assertOrderedFragments(detailedDesign, ["### F5nzr registered resumed EndFrame r
 assertOrderedFragments(implementationPlan, ["### F5nzr registered resumed EndFrame F5mu record", "### F5nzs registered resumed EndFrame schedule-only transition", "Completed", "terminal"], "F5nzs plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzr resumed EndFrame record boundary", "### Registered stroke compositor F5nzs resumed EndFrame schedule boundary", "Completed", "terminal"], "F5nzs stdlib spec order");
 
-const f5nztTerminal = allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommand;
+const f5nztTerminal = stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommand;
 assertOrderedFragments(f5nztTerminal, ["resumed_end_frame_step_into_terminal_command", "command_cursor_step_result &step", "PresentCommand::EndFrame", "step_finish_owner step", "command_cursor_step cursor", "Result::Err lower", "TerminalCommandStepError state lower", "Result::Ok terminal_step"], "F5nzt exact EndFrame terminal transition order");
 assertOrderedFragments(f5nztTerminal, ["schedule_owner_phase &owner", "schedule_owner_state &owner", "SchedulePhase::Completed", "schedule_owner_into_parts owner", "resumed_end_frame_step_into_terminal_command state field::get parts \"step\""], "F5nzt phase gate delegates to the shared terminal transition");
 assert((f5nztTerminal.match(/schedule_owner_into_parts owner/g) || []).length === 2, "F5nzt must consume the schedule owner once per disjoint phase branch");
@@ -5789,19 +5841,19 @@ assert((f5nztTerminal.match(/command_cursor_step cursor/g) || []).length === 1, 
 assertOrderedFragments(f5nztTerminal, ["error_is_phase_expected", "PhaseExpected _: true", "error_is_step_failed", "StepFailed _: true", "error_lower_kind_value", "step_error_kind field::get_ref step_error \"lower\"", "error_category_value", "step_error_category_value field::get_ref step_error \"lower\"", "error_into_recovery", "ErrorRecovery::PhaseExpected phase_error", "ErrorRecovery::StepFailed step_error"], "F5nzt public diagnostics and consuming recovery authority");
 assertOrderedFragments(f5nztTerminal, ["error_free", "error_into_recovery error", "ErrorRecovery::PhaseExpected phase_error", "command_cursor_step_free field::get phase_error \"step\"", "ErrorRecovery::StepFailed step_error", "command_cursor_step_error_free field::get step_error \"lower\""], "F5nzt cleanup must consume the same public recovery graph");
 assertNoMatch(withoutComments(f5nztTerminal), /step_descriptor|owner_phase &cursor|host_command_step|dispatch_loop_schedule_step_record|host_import_request|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzt production must validate EndFrame and stop before record, request, and platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["slice_command_count &schedule 2", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::Ended"], "F5nzt actual updated state evidence");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest.includes("stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule\" as *"), "F5nzt fixture must explicitly import the F5nzs owner accessors it invokes");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["schedule_test_owner _unit", "schedule_owner_into_terminal_command scheduled", "SchedulePhase::Completed", "CommandCursorStepResult::Completed", "resumed_terminal_command_descriptor_is_canonical", "terminal_record_result step"], "F5nzt/F5nzu actual terminal command evidence");
-const f5nzuProjection = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_terminal_record_result");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["slice_command_count &schedule 2", "slice_pixel_count &schedule 16", "seen_run_count &drain 1", "seen_pixel_count &drain 16", "VirtualDrainPhase::Ended"], "F5nzt actual updated state evidence");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest.includes("stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule\" as *"), "F5nzt fixture must explicitly import the F5nzs owner accessors it invokes");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["schedule_test_owner", "schedule_owner_into_terminal_command scheduled", "SchedulePhase::Completed", "CommandCursorStepResult::Completed", "resumed_terminal_command_descriptor_is_canonical", "terminal_record_result step"], "F5nzt/F5nzu actual terminal command evidence");
+const f5nzuProjection = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_terminal_record_result");
 assertOrderedFragments(f5nzuProjection, ["&GuiRgba8888CompositorTileRlePresentCommandCursorStep", "present_host_command_step_result step"], "F5nzu borrowed terminal step and F5mu projection order");
 assert((f5nzuProjection.match(/present_host_command_step_result step/g) || []).length === 1, "F5nzu must invoke F5mu exactly once per projection");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord), /owner_into_parts|terminal_record_owner_from_step|step_finish_owner|command_cursor_step cursor|virtual_drain|schedule_step_record|dispatch_loop_step_record|host_import_request|command_cursor_step_result|step_descriptor|owner_phase|platform|presenter|fallback|struct |enum |impl (?:Copy|Clone)/, "F5nzu production must not wrap, re-advance/re-gate, schedule, request, or perform platform work");
-const f5nzvComplete = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_terminal_parts_complete");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalRecord), /owner_into_parts|terminal_record_owner_from_step|step_finish_owner|command_cursor_step cursor|virtual_drain|schedule_step_record|dispatch_loop_step_record|host_import_request|command_cursor_step_result|step_descriptor|owner_phase|platform|presenter|fallback|struct |enum |impl (?:Copy|Clone)/, "F5nzu production must not wrap, re-advance/re-gate, schedule, request, or perform platform work");
+const f5nzvComplete = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion, "gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_terminal_parts_complete");
 assertOrderedFragments(f5nzvComplete, ["field::get parts \"state\"", "command_cursor_step_free field::get parts \"step\"", "Result::Err lower_kind", "CompletionError state lower_kind", "Result::Ok _", "DispatchLoopCompletion::Completed state"], "F5nzv cleanup-before-completion order");
 assert((f5nzvComplete.match(/command_cursor_step_free field::get parts "step"/g) || []).length === 1, "F5nzv must free the terminal step exactly once");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion, ["completion_error_state", "field::get_ref error \"state\"", "completion_error_lower_kind", "field::get_ref error \"lower_kind\"", "completion_error_into_parts"], "F5nzv typed cleanup failure recovery");
-assertNoMatch(withoutComments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion), /complete_request|host_import_request|Result::Ok unit|virtual_drain|schedule_step_record|dispatch_loop_step_record|host_action|executor|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzv must not manufacture request/outcome or perform lower/platform work");
-assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["owner_into_parts terminal", "field::get_ref &parts \"step\"", "terminal_record_result step", "terminal_parts_complete parts", "DispatchLoopCompletion::Completed completed_state", "resumed_terminal_command_state_evidence &completed_state 31"], "F5nzv actual terminal completion evidence");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion, ["completion_error_state", "field::get_ref error \"state\"", "completion_error_lower_kind", "field::get_ref error \"lower_kind\"", "completion_error_into_parts"], "F5nzv typed cleanup failure recovery");
+assertNoMatch(withoutComments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCompletion), /complete_request|host_import_request|Result::Ok unit|virtual_drain|schedule_step_record|dispatch_loop_step_record|host_action|executor|platform|presenter|fallback|impl (?:Copy|Clone)/, "F5nzv must not manufacture request/outcome or perform lower/platform work");
+assertOrderedFragments(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameResumedTerminalCommandTest, ["owner_into_parts terminal", "field::get_ref &parts \"step\"", "terminal_record_result step", "terminal_parts_complete parts", "DispatchLoopCompletion::Completed completed_state", "resumed_terminal_command_state_evidence &completed_state 31"], "F5nzv actual terminal completion evidence");
 assertOrderedFragments(spec, ["### F5nzt registered resumed terminal command owner", "### F5nzu registered resumed terminal F5mu borrowed projection boundary"], "F5nzu spec order");
 assertOrderedFragments(detailedDesign, ["### F5nzt registered resumed terminal command transition", "### F5nzu registered resumed terminal F5mu projection"], "F5nzu design order");
 assertOrderedFragments(implementationPlan, ["### F5nzt registered resumed terminal command transition", "### F5nzu registered resumed terminal F5mu projection"], "F5nzu plan order");
@@ -5814,12 +5866,12 @@ assertOrderedFragments(spec, ["### F5nzs registered resumed EndFrame schedule-on
 assertOrderedFragments(detailedDesign, ["### F5nzs registered resumed EndFrame schedule-only transition", "### F5nzt registered resumed terminal command transition"], "F5nzt design order");
 assertOrderedFragments(implementationPlan, ["### F5nzs registered resumed EndFrame schedule-only transition", "### F5nzt registered resumed terminal command transition"], "F5nzt plan order");
 assertOrderedFragments(guiStandardLibrarySpec, ["### Registered stroke compositor F5nzs resumed EndFrame schedule boundary", "### Registered stroke compositor F5nzt resumed terminal command boundary"], "F5nzt stdlib spec order");
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_start_bridge_test_success_contract"), "F5nyx adapter must include reachable command-cursor start success");
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("software_drain_compositor_tile_rle_command_cursor_start_bridge_test_success_contract"), "F5nyx adapter must include reachable command-cursor start success");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes("software_drain_compositor_tile_rle_command_cursor_start_bridge_test_success_contract"), "F5nyx doctest must execute command-cursor start success");
-const f5nyxCursorFixtureConsume = functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_start_bridge_test_consume");
+const f5nyxCursorFixtureConsume = functionSlice(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest, "gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_compositor_tile_rle_command_cursor_start_bridge_test_consume");
 assertOrderedFragments(f5nyxCursorFixtureConsume, ["present_command_cursor_start_error_free start_error", "present_command_cursor_owner_phase &cursor", "present_command_cursor_owner_descriptor &cursor", "present_frame_descriptor_metadata &descriptor", "metadata_frame_id &metadata 263", "metadata_width &metadata 16", "metadata_row_start &metadata 3", "metadata_row_count &metadata 1", "surface_id_raw &surface 7", "frame_id_raw &frame 263", "descriptor_expected_run_count &descriptor 1", "descriptor_expected_pixel_count &descriptor 16", "let evidence %i32", "present_command_cursor_owner_free cursor", "Result::Ok _: evidence"], "F5nyx fixture must validate and close BeginPending command-cursor authority");
-for (const fragment of ["present_frame_rewrap_error_free rewrap_error", "present_run_step_error_free first_step_error", "present_run_step_error_free second_step_error"]) assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyx fixture must preserve upstream cleanup: ${fragment}`);
-assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("GuiRgba8888CompositorTileRlePresentCommandCursorPhase::BeginPending: true"), "F5nyx fixture must require BeginPending phase");
+for (const fragment of ["present_frame_rewrap_error_free rewrap_error", "present_run_step_error_free first_step_error", "present_run_step_error_free second_step_error"]) assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes(fragment), `F5nyx fixture must preserve upstream cleanup: ${fragment}`);
+assert(stdFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleCountStepTest.includes("GuiRgba8888CompositorTileRlePresentCommandCursorPhase::BeginPending: true"), "F5nyx fixture must require BeginPending phase");
 assert(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests.includes('assert_eq "recovered frame starts command cursor" 63 result'), "F5nyx doctest must require evidence 63");
 for (const fragment of [
     "resource_software_drain_test_normal_contract",
@@ -5832,7 +5884,7 @@ for (const fragment of [
     assert(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour.includes(fragment), `F5nxw focused runtime contract must include ${fragment}`);
 }
 for (const entry of ["normal", "recovery"]) {
-    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_${entry}_contract unit`), `F5nxw focused doctest must isolate the ${entry} paired owner graph`);
+    assertMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainTests, new RegExp(`gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_${entry}_contract\\b(?!\\s+unit\\b)`), `F5nxw focused doctest must isolate the ${entry} paired owner graph`);
 }
 assertOrderedFragments(spec, ["F5nxw", "cell index 0", "pixel read/write", "F5nxx", "F5nxy"], "F5nxw spec must preserve start-only scope and the bounded-step/completion phases");
 assertOrderedFragments(detailedDesign, ["F5nxw", "cell index zero", "no pixel read or write", "F5nxx", "F5nxy"], "F5nxw design must preserve start-only scope and the bounded-step/completion phases");
@@ -5853,7 +5905,7 @@ assertOrderedFragments(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceCont
 assertNoMatch(functionSlice(allocFontRegisteredFaceSimpleGlyphIndexedStrokeSourceContour, "gui_font_registered_face_simple_glyph_indexed_stroke_metric_join_test_force_metric_index_mismatch"), /field::get|vec::|metric_checkpoint/, "F5nxl mismatch seam must not split, mutate, or reconstruct opaque join authority");
 assertNoMatch(guiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinTests, /neplg2:test\[skip\]/, "F5nxl registered Line/Quadratic metric join fixture must execute instead of remaining a source-policy-only skip");
 for (const fragment of [
-    "gui_font_registered_face_simple_glyph_indexed_stroke_metric_join_start completed (gui_point_new 3 sub 0 2) paint",
+    "gui_font_registered_face_simple_glyph_indexed_stroke_metric_join_start completed gui_point_new 3 sub 0 2 paint",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinStatusKind::StepBudgetExhausted",
     "GuiFontRegisteredFaceSimpleGlyphIndexedStrokeMetricJoinStepErrorKind::MetricIndexMismatch",
     "gui_font_registered_face_simple_glyph_indexed_stroke_metric_join_step_error_owner forced",
@@ -6329,7 +6381,7 @@ assertMatch(
 );
 assertMatch(
     allocFontSfntImpl,
-    /io_bytebuf_byte_at[\s\S]*GuiSfntParseErrorKind::UnexpectedEof/,
+    /\bmatch\s+byte_at\s+bytes\s+offset:[\s\S]*?Option::None:\s+Result::Err\s+gui_sfnt_parse_error\s+GuiSfntParseErrorKind::UnexpectedEof\s+offset\b/,
     "alloc/gui/font/sfnt must read explicit bytes and return typed eof errors",
 );
 assertMatch(
@@ -6836,11 +6888,24 @@ assertMatch(
     /gui_sfnt_simple_glyph_point_decode_coordinate_delta[\s\S]*short_mask[\s\S]*same_mask[\s\S]*sub\s+0\s+byte[\s\S]*gui_sfnt_simple_glyph_point_codec_read_i16_be/,
     "shared point codec must implement short/same signed coordinate delta semantics",
 );
-assertMatch(
-    allocFontSfntGlyfImpl,
-    /gui_sfnt_glyf_decode_flag_run_state[\s\S]*current_x[\s\S]*next_x\s+%i32\s+add\s+current_x[\s\S]*next_y\s+%i32\s+add\s+current_y[\s\S]*sub\s+remaining\s+1[\s\S]*gui_sfnt_glyf_decode_point_state_from_flag_run[\s\S]*target_count\s+%i32\s+add\s+sub\s+target_index\s+logical_index\s+1/,
-    "alloc/gui/font/sfnt/glyf point decode must accumulate coordinates through repeated flag runs up to the target point",
-);
+const fullPointRun = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_decode_flag_run_state");
+assertOrderedFragments(fullPointRun, [
+    "gui_sfnt_glyf_decode_x_delta bytes glyf stream flag x_cursor",
+    "gui_sfnt_glyf_decode_y_delta bytes glyf stream flag y_cursor",
+    "let next_x %i32 add current_x gui_sfnt_simple_glyph_coordinate_delta_value &x_delta",
+    "let next_y %i32 add current_y gui_sfnt_simple_glyph_coordinate_delta_value &y_delta",
+    "sub remaining 1 next_state",
+], "full point decode must accumulate each axis once per logical point");
+const fullPointStream = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_decode_point_state_from_stream");
+assertOrderedFragments(fullPointStream, [
+    "while and le logical_index target_index is_none failure:",
+    "match gui_sfnt_glyf_read_point_flag_run bytes glyf stream logical_index offset:",
+    "let target_count %i32 add sub target_index logical_index 1",
+    "let remaining %i32 min count target_count",
+    "match gui_sfnt_glyf_decode_flag_run_state bytes glyf stream flag remaining current:",
+    'set logical_index *field::get_ref &next "logical_index"',
+    'set offset *field::get_ref &run "next_offset"',
+], "full point decode must validate the entire run and read only the requested prefix");
 assertMatch(
     allocFontSfntGlyfImpl,
     /or\s+lt\s+point_index\s+0\s+ge\s+point_index\s+point_count[\s\S]*GuiSfntParseErrorKind::MissingGlyphOutline[\s\S]*gui_sfnt_glyf_point_is_contour_end[\s\S]*gui_sfnt_glyf_flag_has_bit\s+flag\s+1/,
@@ -9895,7 +9960,7 @@ assert(
 );
 const pointXReadTypes = allocFontSfntGlyfImpl.slice(
     allocFontSfntGlyfImpl.indexOf("pub struct GuiSfntSimpleGlyphPointXReadPush:"),
-    allocFontSfntGlyfImpl.indexOf("struct GuiSfntSimpleGlyphPointXDecodeState:"),
+    allocFontSfntGlyfImpl.indexOf("struct GuiSfntSimpleGlyphFlagRun:"),
 );
 for (const fragment of [
     "pub struct GuiSfntSimpleGlyphPointXReadPush:",
@@ -9954,7 +10019,7 @@ assert(
 );
 assertNoMatch(
     pointXReadPush,
-    /\b(?:vec::|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5h public bridge must not decode y/full points, read endpoints, render, rasterize, or call host/platform APIs",
 );
 assertNoMatch(
@@ -9963,15 +10028,13 @@ assertNoMatch(
     "alloc/gui/font/sfnt/glyf F5h public bridge body must preserve NEPL prefix style without parentheses",
 );
 const pointXReadHelpers = [
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_x_run_state"),
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_x_from_flag_run"),
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_x_from_stream_loop"),
+    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_run"),
+    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_axis_coordinate"),
     functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_x_from_stream"),
 ].join("\n");
 const allowedF5hGlyfCalls = new Set([
-    "gui_sfnt_glyf_read_point_x_run_state",
-    "gui_sfnt_glyf_read_point_x_from_flag_run",
-    "gui_sfnt_glyf_read_point_x_from_stream_loop",
+    "gui_sfnt_glyf_read_point_flag_run",
+    "gui_sfnt_glyf_read_axis_coordinate",
     "gui_sfnt_glyf_read_point_x_from_stream",
     "gui_sfnt_glyf_read_u8_in_stream_range",
     "gui_sfnt_glyf_decode_x_delta",
@@ -9988,14 +10051,21 @@ for (const fragment of [
     "let point_count %i32 gui_sfnt_simple_glyph_topology_point_count &topology",
     "or lt point_index 0 ge point_index point_count",
     "Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingGlyphOutline",
-    "gui_sfnt_glyf_decode_x_delta bytes glyf stream flag x_cursor",
+    "let start %i32 gui_sfnt_simple_glyph_point_stream_x_data_offset &stream",
+    "gui_sfnt_glyf_read_axis_coordinate bytes glyf stream point_index start gui_sfnt_glyf_decode_x_delta",
+    "match gui_sfnt_glyf_read_point_flag_run bytes glyf stream logical_index flag_cursor:",
+    "let end %i32 min add logical_index count add point_index 1",
+    "match decode bytes glyf stream flag axis_cursor:",
+    "set axis_cursor add axis_cursor gui_sfnt_simple_glyph_coordinate_delta_byte_length &delta",
+    "set coordinate add coordinate gui_sfnt_simple_glyph_coordinate_delta_value &delta",
+    "set logical_index add logical_index 1",
     "gui_sfnt_glyf_read_u8_in_stream_range bytes glyf flag_start flag_length flag_cursor",
 ]) {
     assert(pointXReadHelpers.includes(fragment), `alloc/gui/font/sfnt/glyf F5h x-only helpers must include ${fragment}`);
 }
 assertNoMatch(
     pointXReadHelpers,
-    /\b(?:vec::|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_simple_glyph_point_stream_y_data_offset|gui_sfnt_simple_glyph_point_stream_y_data_length|gui_sfnt_simple_glyph_point_decode_y_delta|gui_sfnt_simple_glyph_point_decode_coordinate_delta|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5h x-only helpers must not decode y/full points, read endpoints, render, rasterize, or call host/platform APIs",
 );
 assertNoMatch(
@@ -10218,7 +10288,7 @@ for (const fragment of [
 }
 const pointYReadTypes = allocFontSfntGlyfImpl.slice(
     allocFontSfntGlyfImpl.indexOf("pub struct GuiSfntSimpleGlyphPointYReadPush:"),
-    allocFontSfntGlyfImpl.indexOf("struct GuiSfntSimpleGlyphPointYDecodeState:"),
+    allocFontSfntGlyfImpl.indexOf("fn gui_sfnt_glyf_read_point_y_from_stream "),
 );
 for (const fragment of [
     "pub struct GuiSfntSimpleGlyphPointYReadPush:",
@@ -10272,7 +10342,7 @@ assert(
 );
 assertNoMatch(
     pointYReadPush,
-    /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5j public bridge must not decode x/full points, read endpoints, render, rasterize, or call host/platform APIs",
 );
 assertNoMatch(
@@ -10281,15 +10351,13 @@ assertNoMatch(
     "alloc/gui/font/sfnt/glyf F5j public bridge body must preserve NEPL prefix style without parentheses",
 );
 const pointYReadHelpers = [
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_y_run_state"),
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_y_from_flag_run"),
-    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_y_from_stream_loop"),
+    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_run"),
+    functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_axis_coordinate"),
     functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_y_from_stream"),
 ].join("\n");
 const allowedF5jGlyfCalls = new Set([
-    "gui_sfnt_glyf_read_point_y_run_state",
-    "gui_sfnt_glyf_read_point_y_from_flag_run",
-    "gui_sfnt_glyf_read_point_y_from_stream_loop",
+    "gui_sfnt_glyf_read_point_flag_run",
+    "gui_sfnt_glyf_read_axis_coordinate",
     "gui_sfnt_glyf_read_point_y_from_stream",
     "gui_sfnt_glyf_read_u8_in_stream_range",
     "gui_sfnt_glyf_decode_y_delta",
@@ -10306,14 +10374,21 @@ for (const fragment of [
     "let point_count %i32 gui_sfnt_simple_glyph_topology_point_count &topology",
     "or lt point_index 0 ge point_index point_count",
     "Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MissingGlyphOutline",
-    "gui_sfnt_glyf_decode_y_delta bytes glyf stream flag y_cursor",
+    "let start %i32 gui_sfnt_simple_glyph_point_stream_y_data_offset &stream",
+    "gui_sfnt_glyf_read_axis_coordinate bytes glyf stream point_index start gui_sfnt_glyf_decode_y_delta",
+    "match gui_sfnt_glyf_read_point_flag_run bytes glyf stream logical_index flag_cursor:",
+    "let end %i32 min add logical_index count add point_index 1",
+    "match decode bytes glyf stream flag axis_cursor:",
+    "set axis_cursor add axis_cursor gui_sfnt_simple_glyph_coordinate_delta_byte_length &delta",
+    "set coordinate add coordinate gui_sfnt_simple_glyph_coordinate_delta_value &delta",
+    "set logical_index add logical_index 1",
     "gui_sfnt_glyf_read_u8_in_stream_range bytes glyf flag_start flag_length flag_cursor",
 ]) {
     assert(pointYReadHelpers.includes(fragment), `alloc/gui/font/sfnt/glyf F5j y-only helpers must include ${fragment}`);
 }
 assertNoMatch(
     pointYReadHelpers,
-    /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_simple_glyph_point_stream_x_data_offset|gui_sfnt_simple_glyph_point_stream_x_data_length|gui_sfnt_simple_glyph_point_decode_x_delta|gui_sfnt_simple_glyph_point_decode_coordinate_delta|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_glyf_simple_contour_span_with_tables|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5j y-only helpers must not decode x/full points, read endpoints, render, rasterize, or call host/platform APIs",
 );
 assertNoMatch(
@@ -10685,46 +10760,37 @@ for (const fragment of [
 ]) {
     assert(pointFlagTypes.includes(fragment), `alloc/gui/font/sfnt/glyf F5m flag marker types must include ${fragment}`);
 }
-const pointFlagRun = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_run_or_continue");
-for (const fragment of [
-    "let run_end_next %i32 add logical_index run_count",
-    "if:",
-    "le run_count 0",
-    "GuiSfntParseErrorKind::MalformedGlyfRecord",
-    "gt run_end_next point_count",
-    "lt point_index run_end_next",
-    "let on_curve %bool gui_sfnt_glyf_flag_has_bit flag 1",
-    "gui_sfnt_simple_glyph_point_flag_marker glyph point_index flag on_curve",
-    "gui_sfnt_glyf_read_point_flag_from_stream_loop bytes glyf stream point_index run_end_next next_flag_cursor",
-]) {
-    assert(pointFlagRun.includes(fragment), `alloc/gui/font/sfnt/glyf F5m run helper must include ${fragment}`);
-}
-assertOrderedFragments(
-    pointFlagRun,
-    [
-        "let run_end_next %i32 add logical_index run_count",
-        "le run_count 0",
-        "gt run_end_next point_count",
-        "lt point_index run_end_next",
-        "Result::Ok marker",
-    ],
-    "alloc/gui/font/sfnt/glyf F5m run helper must reject repeat overrun before marker success",
-);
-const pointFlagLoop = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_from_stream_loop");
-for (const fragment of [
+const pointFlagRun = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_run");
+assertOrderedFragments(pointFlagRun, [
     "let flag_start %i32 gui_sfnt_simple_glyph_point_stream_flag_data_offset &stream",
     "let flag_length %i32 gui_sfnt_simple_glyph_point_stream_flag_data_length &stream",
-    "if:",
-    "ge logical_index point_count",
+    "or lt logical_index 0 ge logical_index point_count",
+    "GuiSfntParseErrorKind::MalformedGlyfRecord",
     "match gui_sfnt_glyf_read_u8_in_stream_range bytes glyf flag_start flag_length flag_cursor:",
     "gui_sfnt_glyf_flag_has_bit flag 8",
     "let repeat_count_offset %i32 add flag_cursor 1",
-    "match gui_sfnt_glyf_read_u8_in_stream_range bytes glyf flag_start flag_length repeat_count_offset:",
+    "gui_sfnt_glyf_read_u8_in_stream_range bytes glyf flag_start flag_length repeat_count_offset",
+    "Result::Ok 0",
     "let run_count %i32 add repeat_count 1",
-    "gui_sfnt_glyf_read_point_flag_run_or_continue bytes glyf stream point_index logical_index flag_cursor flag run_count",
-]) {
-    assert(pointFlagLoop.includes(fragment), `alloc/gui/font/sfnt/glyf F5m flag loop must include ${fragment}`);
-}
+    "if gt run_count sub point_count logical_index:",
+    "GuiSfntParseErrorKind::MalformedGlyfRecord add gui_sfnt_table_record_offset &glyf flag_cursor",
+    "if repeated add flag_cursor 2 add flag_cursor 1",
+    "Result::Ok GuiSfntSimpleGlyphFlagRun flag run_count next_offset",
+], "F5m must reject a repeated run beyond the remaining points before producing any value");
+const pointFlagLoop = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_from_stream_loop");
+assertOrderedFragments(pointFlagLoop, [
+    "while and le index point_index is_none failure:",
+    "match gui_sfnt_glyf_read_point_flag_run bytes glyf stream index offset:",
+    "set failure some error",
+    'set flag *field::get_ref &run "flag"',
+    'set index add index *field::get_ref &run "count"',
+    'set offset *field::get_ref &run "next_offset"',
+    "Option::Some error:",
+    "Result::Err error",
+    "Option::None:",
+    "let on_curve %bool gui_sfnt_glyf_flag_has_bit flag 1",
+    "gui_sfnt_simple_glyph_point_flag_marker glyph point_index flag on_curve",
+], "F5m must advance by whole flag runs and classify the requested point only after validation");
 const pointFlagRead = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_glyf_read_point_flag_from_stream");
 for (const fragment of [
     "let topology %GuiSfntSimpleGlyphTopology gui_sfnt_simple_glyph_point_stream_topology &stream",
@@ -10743,7 +10809,7 @@ for (const [slice, label] of [
 ]) {
     assertNoMatch(
         slice,
-        /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+        /\b(?:vec::|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|gui_sfnt_glyf_point_is_contour_end|gui_sfnt_glyf_read_contour_endpoint|gui_sfnt_glyf_contour_span_from_topology|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
         `alloc/gui/font/sfnt/glyf F5m ${label} must not use direct Vec, x/y/full point/endpoint/path/render/raster/platform/host APIs`,
     );
     assertNoMatch(
@@ -10878,7 +10944,7 @@ for (const [symbol, label] of [
 }
 assertNoMatch(
     pointRead,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_scalar_slot_get|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_scalar_slot_get|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5n point read must not use direct Vec, scalar getter, lower loops, x/y/full point decode, path/render/raster/platform/host APIs",
 );
 assertNoMatch(
@@ -11012,7 +11078,7 @@ assert(
 );
 assertNoMatch(
     pointStep,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5o point step must not use direct Vec, F5k/F5l/F5m, lower loops, x/y/full point decode, path/render/raster/platform/host APIs",
 );
 assertNoMatch(
@@ -11134,12 +11200,12 @@ assertOrderedFragments(
 );
 assertNoMatch(
     pointReadCursorValidation,
-    /\b(?:ByteBuf|vec::|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:ByteBuf|vec::|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf shared point cursor validation must not call byte readers, F5o, lower point readers, path/render/raster/platform/host APIs",
 );
 const pointDrainTypes = allocFontSfntGlyfImpl.slice(
     allocFontSfntGlyfImpl.indexOf("pub struct GuiSfntSimpleGlyphOutlinePointReadDrainSummary:"),
-    allocFontSfntGlyfImpl.indexOf("//: GuiSfntSimpleGlyphContourSpan:"),
+    allocFontSfntGlyfImpl.indexOf("pub enum GuiSfntSimpleGlyphOutlinePointStreamItemKind:"),
 );
 for (const fragment of [
     "pub struct GuiSfntSimpleGlyphOutlinePointReadDrainSummary:",
@@ -11160,26 +11226,22 @@ for (const fragment of [
     "pub struct GuiSfntSimpleGlyphOutlinePointReadDrainError:",
     "step_error %Option GuiSfntSimpleGlyphOutlinePointReadStepError",
     "step %Option GuiSfntSimpleGlyphOutlinePointReadStep",
-    "struct GuiSfntSimpleGlyphOutlinePointReadDrainValidation:",
-    "point_index %i32",
-    "shared_point_count %i32",
 ]) {
     assert(pointDrainTypes.includes(fragment), `alloc/gui/font/sfnt/glyf F5p point drain types must include ${fragment}`);
 }
 const pointDrainValidation = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_read_drain_validate");
 for (const fragment of [
-    "match gui_sfnt_simple_glyph_outline_point_read_cursor_validate storage stream cursor:",
-    "Result::Err reject:",
-    "gui_sfnt_simple_glyph_outline_point_read_drain_error_from_cursor_validation_reject reject",
-    "Result::Ok validation:",
-    "let capacity %GuiSfntSimpleGlyphOutlineStorageCapacity *field::get_ref &validation \"capacity\"",
-    "let topology %GuiSfntSimpleGlyphTopology *field::get_ref &validation \"topology\"",
-    "let point_index %i32 *field::get_ref &validation \"point_index\"",
-    "let shared_point_count %i32 *field::get_ref &validation \"shared_point_count\"",
-    "Result::Ok gui_sfnt_simple_glyph_outline_point_read_drain_validation capacity topology point_index shared_point_count",
+    "Result GuiSfntSimpleGlyphOutlinePointReadCursorValidation GuiSfntSimpleGlyphOutlinePointReadDrainError",
+    "gui_sfnt_simple_glyph_outline_point_read_cursor_validate storage stream cursor",
+    "|> map_err gui_sfnt_simple_glyph_outline_point_read_drain_error_from_cursor_validation_reject",
 ]) {
     assert(pointDrainValidation.includes(fragment), `alloc/gui/font/sfnt/glyf F5p point drain validation must include ${fragment}`);
 }
+assertNoMatch(
+    allocFontSfntGlyfImpl,
+    /\bGuiSfntSimpleGlyphOutlinePointReadDrainValidation\b/,
+    "point drain must reuse the validated cursor without copying its fields into another record",
+);
 const pointDrainValidationRejectConversion = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_read_drain_error_from_cursor_validation_reject");
 for (const fragment of [
     "GuiSfntSimpleGlyphOutlinePointReadCursorValidationRejectKind::StorageCapacityInvalid:",
@@ -11197,7 +11259,7 @@ for (const fragment of [
 }
 assertNoMatch(
     pointDrainValidation,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5p point drain validation must not call F5o, lower point readers, path/render/raster/platform/host APIs",
 );
 const pointDrainPublic = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_storage_read_point_drain_budget");
@@ -11259,7 +11321,7 @@ assert(
 );
 assertNoMatch(
     pointDrainPublic,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5p point drain public body must not use direct Vec, F5n/F5k/F5l/F5m, lower loops, x/y/full point decode, path/render/raster/platform/host APIs",
 );
 assertNoMatch(
@@ -11754,7 +11816,7 @@ assertNoMatch(
 );
 assertNoMatch(
     pointStreamItemDrainPublic,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_point_state_from_flag_run|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_x_delta|gui_sfnt_glyf_decode_y_delta|gui_sfnt_glyf_decode_point_from_stream|gui_sfnt_glyf_decode_point_state_from_stream|gui_sfnt_glyf_decode_flag_run_state|GuiSfntSimpleGlyphPointDecodeState|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5s point stream item drain public body must not use direct Vec, F5n/F5k/F5l/F5m, lower loops, x/y/full point decode, path/render/raster/platform/host APIs",
 );
 assertNoMatch(
@@ -12199,7 +12261,7 @@ assertNoMatch(
 );
 assertNoMatch(
     pointStreamItemCollectionDrainPublic,
-    /\b(?:vec::|gui_sfnt_simple_glyph_outline_point_stream_item_step_from_point_step|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point_drain_budget|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run_or_continue|gui_sfnt_glyf_decode_|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:vec::|gui_sfnt_simple_glyph_outline_point_stream_item_step_from_point_step|gui_sfnt_simple_glyph_outline_storage_read_point_step|gui_sfnt_simple_glyph_outline_storage_read_point_drain_budget|gui_sfnt_simple_glyph_outline_storage_read_point\b|gui_sfnt_simple_glyph_outline_storage_read_point_coordinate|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker|gui_sfnt_glyf_read_point_flag_from_stream|gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop|gui_sfnt_glyf_read_point_flag_from_stream_loop|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_decode_|GuiSfntSimpleGlyphPathCommand|GuiSfntSimpleGlyphPathSink|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_lookup_|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5u collection drain public body must not use direct Vec, F5r/F5o/F5p/F5n/lower loops, path/render/raster/platform/host APIs",
 );
 assertNoMatch(
@@ -16247,7 +16309,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     [pointXDrainPublic, pointXDrainTrusted, pointXDrainPushHelper].join("\n"),
-    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5ar PointX drain must not call byte-backed, traversal, PointY push, render, raster, host, platform, or fallback APIs",
 );
 for (const [slice, name] of [
@@ -16570,7 +16632,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     [pointYDrainPublic, pointYDrainTrusted, pointYDrainPushHelper].join("\n"),
-    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|gui_sfnt_simple_glyph_outline_point_stream_item_collection_contour_edge|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|gui_sfnt_simple_glyph_outline_point_stream_item_collection_contour_edge|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5as PointY drain must not call byte-backed, traversal, PointX push, edge value, render, raster, host, platform, or fallback APIs",
 );
 for (const [slice, name] of [
@@ -16927,7 +16989,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     [edgeStartOwnerStorageCapacity, edgeStartOwnerEndpointMarker, edgeDrainPublic, edgeDrainTrusted, edgeDrainPushHelper].join("\n"),
-    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5at Edge drain must not call byte-backed, traversal, curve segment, path command, render, raster, host, platform, or fallback APIs",
 );
 for (const [slice, name] of [
@@ -17311,7 +17373,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     [pathCommandTagStartOwnerStorageCapacity, pathCommandTagStartOwnerReadEdgeOwner, edgeOwnerStorageRead, pathCommandTagDrainPublic, pathCommandTagDrainTrusted, pathCommandTagDrainPushHelper].join("\n"),
-    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|gui_sfnt_simple_glyph_outline_point_stream_item_collection_contour_edge|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
+    /\b(?:gui_sfnt_glyf_read_push_point_x|gui_sfnt_glyf_read_point_x_from_stream|gui_sfnt_glyf_read_push_point_y|gui_sfnt_glyf_read_point_y_from_stream|gui_sfnt_glyf_read_axis_coordinate|gui_sfnt_glyf_read_point_flag_run|gui_sfnt_lookup_simple_glyph_path_sink_action|gui_sfnt_glyf_simple_curve_segment_with_tables|gui_sfnt_glyf_simple_contour_edge_with_tables|gui_sfnt_glyf_simple_contour_point_with_tables|gui_sfnt_glyf_simple_contour_span_with_tables|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_drain_budget|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_consume_summary_advance_once|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consumer_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_consume_once\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_apply_advance\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_consumer_item_next\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step_item\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_step\b|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_contour_step|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_at|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_kind_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_event_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_pair|gui_sfnt_simple_glyph_outline_point_stream_item_collection_curve_segment|gui_sfnt_simple_glyph_outline_point_stream_item_collection_contour_edge|GuiSfntSimpleGlyphPathSinkAction::|GuiSfntSimpleGlyphPathSinkPrimaryAction::|GuiSfntSimpleGlyphPathSinkTailAction::|gui_sfnt_simple_glyph_path_sink_action_step_action|gui_sfnt_simple_glyph_outline_storage_push_point_x|gui_sfnt_simple_glyph_outline_storage_push_point_y|RenderCommand|render_command_|RenderTarget|DrawTarget|render2d|backend|raster|Raster|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|gui_sfnt_parse_metadata|_with_tables)\b/,
     "alloc/gui/font/sfnt/glyf F5au PathCommandTag drain must not call byte-backed, old traversal, command stream, render, raster, host, platform, or fallback APIs",
 );
 for (const [slice, name] of [
@@ -17960,22 +18022,41 @@ assertMatch(
     /impl\s+Clone\s+for\s+GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal:[\s\S]*impl\s+Copy\s+for\s+GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal:/,
     "alloc/gui/font/sfnt/glyf F5ax PrepareDrainTerminal is value-only and must implement Clone/Copy",
 );
-const pathCommandStreamPrepareDrain = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_budget");
+const prepareDrainName = "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_budget";
+const prepareDrainOverloads = Array.from(
+    allocFontSfntGlyfImpl.matchAll(new RegExp(`^pub fn ${prepareDrainName} `, "gm")),
+    (m) => functionSlice(allocFontSfntGlyfImpl.slice(m.index), prepareDrainName),
+);
+const pathCommandStreamPrepareDrain = prepareDrainOverloads.find(
+    (body) => body.split("\n", 1)[0].includes("fn GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareSummary fn GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandStreamCursor fn i32"),
+);
+const pathCommandStreamPrepareResume = prepareDrainOverloads.find(
+    (body) => body.split("\n", 1)[0].includes("fn GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal fn i32"),
+);
+assert(pathCommandStreamPrepareDrain && pathCommandStreamPrepareResume, "F5ax needs start and resume calls distinguished by argument types");
+const pathCommandStreamPreparePending = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_pending");
 assertOrderedFragments(
     pathCommandStreamPrepareDrain,
-    [
-        "if le remaining_steps 0:",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload summary cursor 0",
-        "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted payload",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_step collection owner summary cursor",
-    ],
-    "alloc/gui/font/sfnt/glyf F5ax prepare drain must stop on budget before calling prepare step",
+    ["gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload summary cursor 0", "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_pending"],
+    "F5ax a new drain starts with no emissions",
 );
-assertNoMatch(
-    pathCommandStreamPrepareDrain,
-    /\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_stream_step\b|\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_path_command_value\b/,
-    "alloc/gui/font/sfnt/glyf F5ax prepare drain must call prepare step only and must not call F5aw step or F5av lookup directly",
+assertOrderedFragments(
+    pathCommandStreamPrepareResume,
+    ["GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::Completed", "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_emitted_count", "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareStepErrorKind::InvalidEmittedCount", "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_pending"],
+    "F5ax resume must retain the observed emission count and reject inconsistent input",
 );
+assertOrderedFragments(
+    pathCommandStreamPreparePending,
+    ["gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_emitted_count", "gt remaining 0",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_step collection owner summary cursor", "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareStep::Prepared", "set emitted add emitted 1",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload summary cursor emitted", "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted"],
+    "F5ax only prepared commands contribute to the observed count within a positive budget",
+);
+for (const body of [pathCommandStreamPrepareDrain, pathCommandStreamPrepareResume, pathCommandStreamPreparePending]) {
+    assertNoMatch(body, /\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_stream_step\b|\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_path_command_value\b/,
+        "F5ax prepare drain must use the prepare step instead of reading commands directly");
+}
 for (const [slice, name] of [
     [pathCommandValuePathCommandIndex, "PathCommandValue path_command_index accessor"],
     [pathCommandStreamPrepareInitial, "initial summary"],
@@ -17983,6 +18064,8 @@ for (const [slice, name] of [
     [pathCommandStreamPrepareIncrementFromValue, "increment from value"],
     [pathCommandStreamPrepareStep, "prepare step"],
     [pathCommandStreamPrepareDrain, "prepare drain"],
+    [pathCommandStreamPrepareResume, "prepare resume"],
+    [pathCommandStreamPreparePending, "bounded prepare loop"],
 ]) {
     assertNoMatch(
         slice,
@@ -17990,6 +18073,18 @@ for (const [slice, name] of [
         `alloc/gui/font/sfnt/glyf F5ax ${name} must not allocate, mutate storage, use old traversal, byte-backed lookup, render/raster/platform, or fallback APIs`,
     );
     assertNoMatch(slice, /[()]/, `alloc/gui/font/sfnt/glyf F5ax ${name} must preserve NEPL prefix style without parentheses`);
+}
+const prepareExamples = activeFontPrograms(guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamPrepareTests);
+for (const fragment of [
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_budget ",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_from_prepare_drain_terminal ",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareStepErrorKind::InvalidEmittedCount",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::EmittedCountMismatch",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_emitted_count ",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_emitted_count ",
+    "assert_eq",
+]) {
+    assert(prepareExamples.includes(fragment), `F5ax executable doctest must exercise ${fragment}`);
 }
 assert(
     guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamPrepareTests.includes("path_command_stream_prepare_types_ok") &&
@@ -18082,6 +18177,7 @@ assertOrderedFragments(
     pathCommandStreamSinkPlanErrorFromTerminal,
     [
         "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::Completed payload",
+        "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted payload",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_summary &payload",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_emitted_count &payload",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_total_count &summary",
@@ -18090,7 +18186,6 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_quadratic_to_count &summary",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_skip_no_segment_count &summary",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_last_path_command_index &summary",
-        "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted payload",
     ],
     "alloc/gui/font/sfnt/glyf F5ay error-from-terminal must preserve terminal authority and extracted count context",
 );
@@ -18142,18 +18237,14 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_terminal_payload_emitted_count &payload",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_total_count &summary",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_guard terminal total_count emitted_count move_to_count line_to_count quadratic_to_count skip_no_segment_count last_path_command_index",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add move_to_count line_to_count terminal",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add move_line_count quadratic_to_count terminal",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add line_to_count quadratic_to_count terminal",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add move_to_count draw_count terminal",
         "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add path_segment_capacity skip_no_segment_count terminal",
         "if not eq prepared_count total_count:",
         "PreparedCountMismatch",
         "if not eq emitted_count total_count:",
         "EmittedCountMismatch",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_count_checked_add line_to_count quadratic_to_count terminal",
-        "let raster_edge_capacity %i32 draw_count",
-        "if not eq draw_count raster_edge_capacity:",
-        "DrawCountMismatch",
-        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan total_count emitted_count draw_count move_to_count line_to_count quadratic_to_count skip_no_segment_count path_segment_capacity raster_edge_capacity last_path_command_index",
+        "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan total_count emitted_count draw_count move_to_count line_to_count quadratic_to_count skip_no_segment_count path_segment_capacity draw_count last_path_command_index",
     ],
     "alloc/gui/font/sfnt/glyf F5ay sink plan must reject partial terminal, derive guarded capacities, and check invariants before success",
 );
@@ -18175,17 +18266,27 @@ for (const [slice, name] of [
     );
     assertNoMatch(slice, /[()]/, `alloc/gui/font/sfnt/glyf F5ay ${name} must preserve NEPL prefix style without parentheses`);
 }
-assert(
-    guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_types_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_completed_terminal_authority_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_budget_exhausted_rejected_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_non_negative_count_guard_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_checked_add_guard_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_capacity_derivation_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_count_invariants_ok") &&
-        guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests.includes("path_command_stream_sink_plan_no_fallback_no_byte_backed_no_traversal_no_vec_no_raster"),
-    "F5ay path command stream sink plan focused doctest must cover types, completed authority, budget rejection, count guard, checked add, capacity derivation, invariants, and no fallback/no-byte-backed/no-traversal/no-Vec/no-raster policy",
-);
+const sinkPlanExamples = activeFontPrograms(guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkPlanTests);
+for (const fragment of [
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_from_prepare_drain_terminal",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::Completed",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamPrepareDrainTerminal::StepBudgetExhausted",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::PrepareNotCompleted",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::NoCommandsPrepared",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::NegativeLineToCount",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::PreparedCountMismatch",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::EmittedCountMismatch",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkPlanErrorKind::CountOverflow",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_path_segment_capacity",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_draw_count",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_raster_edge_capacity",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_capacity_from_plan",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkOwnerAllocErrorKind::DrawCountMismatch",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkOwnerAllocErrorKind::CountOverflow",
+    "assert_eq",
+]) {
+    assert(sinkPlanExamples.includes(fragment), `F5ay executable doctest must exercise ${fragment}`);
+}
 assert(spec.includes("### SFNT simple glyph outline point stream item collection path command stream sink owner"), "GUI font spec must document F5az path command stream sink owner boundary");
 assert(detailedDesign.includes("## SFNT simple glyph outline point stream item collection path command stream sink owner boundary"), "GUI font detailed design must document F5az path command stream sink owner boundary");
 assert(implementationPlan.includes("## Phase F5az: sfnt simple glyph outline point stream item collection path command stream sink owner"), "GUI font implementation plan must include F5az phase");
@@ -18677,6 +18778,19 @@ const pathCommandStreamSinkWriterPushValue = functionSlice(allocFontSfntGlyfImpl
 assertOrderedFragments(pathCommandStreamSinkWriterPushValue, ["WrittenMoveTo", "WrittenLineTo", "WrittenQuadraticTo", "SkippedNoSegment"], "alloc/gui/font/sfnt/glyf F5ba public push adapter must preserve every legacy step variant");
 const pathCommandStreamSinkWriterPushValueContinue = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue");
 assertNoMatch(pathCommandStreamSinkWriterPushValueContinue, /WrittenMoveTo|WrittenLineTo|WrittenQuadraticTo|SkippedNoSegment/, "alloc/gui/font/sfnt/glyf F5nxj continuation must return the writer owner without legacy step wrapping");
+assert(
+    (pathCommandStreamSinkWriterPushValue.match(/\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue\b/g) || []).length === 1,
+    "F5ba step result must use the same write operation as the continuation",
+);
+assertNoMatch(
+    pathCommandStreamSinkWriterPushValue,
+    /\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_(?:owner_validate_for_push|push_move_to|push_line_to|push_quadratic_to|push_skip_no_segment)\b/,
+    "F5ba step result must not repeat validation or append a second command",
+);
+assert(
+    (pathCommandStreamSinkWriterPushValueContinue.match(/\bgui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_validate_for_push\b/g) || []).length === 1,
+    "F5ba must validate a writer and command exactly once",
+);
 for (const [slice, name] of [
     [pathCommandStreamSinkWriterStart, "writer start"],
     [pathCommandStreamSinkWriterValidateForPush, "writer push validation"],
@@ -18685,7 +18799,8 @@ for (const [slice, name] of [
     [pathCommandStreamSinkWriterPushLineTo, "writer line"],
     [pathCommandStreamSinkWriterPushQuadraticTo, "writer quadratic"],
     [pathCommandStreamSinkWriterPushSkip, "writer skip"],
-    [functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value"), "writer push value"],
+    [pathCommandStreamSinkWriterPushValue, "writer push value"],
+    [pathCommandStreamSinkWriterPushValueContinue, "writer continuation"],
 ]) {
     assertNoMatch(
         slice,
@@ -18693,6 +18808,19 @@ for (const [slice, name] of [
         `alloc/gui/font/sfnt/glyf F5ba ${name} must not use byte-backed lookup, old traversal, render/platform APIs, or fallback`,
     );
     assertNoMatch(slice, /[()]/, `alloc/gui/font/sfnt/glyf F5ba ${name} must preserve NEPL prefix style without parentheses`);
+}
+const sinkWriterExamples = activeFontPrograms(guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkWriterTests);
+for (const fragment of [
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value ",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue ",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterStep::WrittenMoveTo",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterStep::WrittenLineTo",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterStep::WrittenQuadraticTo",
+    "GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterStep::SkippedNoSegment",
+    "gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_push_error_writer",
+    "assert_eq",
+]) {
+    assert(sinkWriterExamples.includes(fragment), `F5ba executable doctest must exercise ${fragment}`);
 }
 assert(
     guiFontSfntOutlinePointStreamItemCollectionPathCommandStreamSinkWriterTests.includes("path_command_stream_sink_writer_types_ok") &&
@@ -19538,7 +19666,8 @@ assertOrderedFragments(
     ],
     "alloc/gui/font/sfnt/glyf F5be edge read must use typed error branches and revalidate edge storage",
 );
-const rasterCoverageLineCrosses = functionSlice(allocFontSfntGlyfImpl, "gui_sfnt_simple_glyph_raster_coverage_scan_line_crosses_scaled");
+assertMatch(allocFontSfntGlyfImpl, /#import\s+"\.\/coverage"\s+as\s+\*/, "raster math must be shared with text rendering");
+const rasterCoverageLineCrosses = functionSlice(coverageMath, "gui_sfnt_simple_glyph_raster_coverage_scan_line_crosses_scaled");
 assertOrderedFragments(
     rasterCoverageLineCrosses,
     [
@@ -20842,7 +20971,7 @@ assertOrderedFragments(
     [
         "let sum %i64 add %i64 cast left %i64 cast right",
         "let narrowed %i32 cast sum",
-        "let round_trip %i64 %i64 cast narrowed",
+        "let round_trip %i64 cast narrowed",
         "if ne round_trip sum",
         "Result::Err overflow_kind",
         "Result::Ok narrowed",
@@ -20853,10 +20982,10 @@ const renderShadowSourceCoveragePlacement = functionSlice(allocFontSfntGlyfImpl,
 assertOrderedFragments(
     renderShadowSourceCoveragePlacement,
     [
-        "gui_point_x origin",
-        "gui_point_y origin",
-        "gui_point_x offset",
-        "gui_point_y offset",
+        "let origin_x %i32 x origin",
+        "let origin_y %i32 y origin",
+        "let offset_x %i32 x offset",
+        "let offset_y %i32 y offset",
         "ShadowOffsetXOverflow",
         "ShadowOffsetYOverflow",
         "Result::Ok gui_point_new x y",
@@ -21900,8 +22029,7 @@ assertOrderedFragments(
         "let spread %i32 *field::get_ref &context \"shadow_spread\"",
         "if gt delta_x spread:",
         "gui_sfnt_simple_glyph_render_shadow_source_blur_mask_read_source_cell_or_zero coverage_owner source_x source_y",
-        "if gt coverage_value current_max:",
-        "then coverage_value",
+        "let next_max %i32 max coverage_value current_max",
         "gui_sfnt_simple_glyph_render_shadow_source_blur_mask_spread_x_loop coverage_owner logical_x logical_y delta_y next_delta_x next_max",
     ],
     "alloc/gui/font/sfnt/glyf F5ln spread x loop must implement inclusive square max filter over source coverage",
@@ -23020,7 +23148,7 @@ assertOrderedFragments(
         "gui_sfnt_simple_glyph_render_shadow_source_sample_command_validate_blend sample",
         "gui_sfnt_simple_glyph_render_shadow_source_sample_shadow_paint sample",
         "gui_paint_color &shadow_paint",
-        "rgba8888_a &base_color",
+        "let paint_alpha %i32 cast a &base_color",
         "gui_sfnt_simple_glyph_render_shadow_source_sample_command_scale_alpha sample_alpha alpha_max paint_alpha",
         "cast scaled_alpha",
         "rgba8888_new",
@@ -24109,12 +24237,12 @@ assertNoMatch(
 assertOrderedFragments(
     renderShadowSourceSoftwareDrainValidateRectSurface,
     [
-        "gui_rect_x &rect",
-        "gui_rect_y &rect",
+        "let x %i32 x &rect",
+        "let y %i32 y &rect",
         "or lt x 0 lt y 0",
         "GuiSfntSimpleGlyphRenderShadowSourceSoftwareDrainErrorKind::RectInvalidOrigin",
-        "gui_rect_width &rect",
-        "gui_rect_height &rect",
+        "let width %i32 width &rect",
+        "let height %i32 height &rect",
         "or le width 0 le height 0",
         "GuiSfntSimpleGlyphRenderShadowSourceSoftwareDrainErrorKind::RectInvalidSize",
         "gui_sfnt_simple_glyph_render_shadow_source_resource_record_width_px record",
@@ -25180,7 +25308,7 @@ const renderStrokeSourceSegmentMetricI64Max = functionSlice(allocFontSfntGlyfImp
 assertOrderedFragments(
     renderStrokeSourceSegmentMetricI64Max,
     [
-        "let billion %i64 %i64 cast 1000000000",
+        "let billion %i64 cast 1000000000",
         "mul %i64 cast 922337203 billion",
         "add high_part %i64 cast 685477580",
         "add mul base %i64 cast 10 %i64 cast 7",
@@ -26174,15 +26302,34 @@ assertOrderedFragments(
     ],
     "alloc/gui/font/sfnt/glyf F5kx style guard must read GuiStroke via accessors, preserve cap/join policy, and accept only explicit solid dash",
 );
+for (const [operation, fragments] of [
+    ["offset_geometry_checked_offset_point", ["let coordinate_f %f32 cast coordinate", "let point %f32 add coordinate_f offset"]],
+    ["offset_geometry_checked_reverse_offset_point", ["let coordinate_f %f32 cast coordinate", "let point %f32 sub coordinate_f offset"]],
+    ["join_geometry_miter_threshold_from_width", ["let stroke_width_f %f32 cast stroke_width", "let threshold %f32 mul stroke_width_f miter_limit"]],
+    ["coverage_scan_sample_coordinate", [
+        "let base_f %f32 cast base_x2",
+        "let scale_f %f32 cast sample_scale",
+        "let base_scaled %f32 mul base_f scale_f",
+        "let sample_offset %f32 cast sample_offset_i32",
+        "add base_scaled sample_offset",
+    ]],
+    ["coverage_scan_scaled_edge_coordinate", ["let scale_f %f32 cast sample_scale", "mul coordinate_x2 scale_f"]],
+]) {
+    const name = `gui_sfnt_simple_glyph_render_stroke_${operation}`;
+    assertOrderedFragments(functionSlice(allocFontSfntGlyfImpl, name), fragments, `${name} must convert signed input directly to f32`);
+}
 assertOrderedFragments(
     renderStrokeOffsetGeometryNormalFromTangent,
     [
         "if le length_squared %i64 cast 0",
-        "%f32 cast length_squared",
+        "let length_squared_f %f32 cast length_squared",
         "sqrt length_squared_f",
         "gui_sfnt_simple_glyph_render_stroke_offset_geometry_f32_guard length",
+        "let dx_f %f32 cast dx",
+        "let dy_f %f32 cast dy",
         "div sub 0.0 dy_f checked_length",
         "div dx_f checked_length",
+        "let stroke_width_f %f32 cast stroke_width",
         "mul checked_unit_normal_x stroke_width_f",
         "mul checked_unit_normal_y stroke_width_f",
         "gui_sfnt_simple_glyph_render_stroke_offset_normal dx dy length_squared checked_length",
@@ -27012,11 +27159,13 @@ assertOrderedFragments(
         "let from_end_y2 %f32 *field::get_ref from_line \"end_y2\"",
         "let to_start_x2 %f32 *field::get_ref to_line \"start_x2\"",
         "let to_start_y2 %f32 *field::get_ref to_line \"start_y2\"",
-        "gui_sfnt_simple_glyph_render_stroke_join_geometry_i32_to_f32 from_center_x2",
+        "let center_x2 %f32 cast from_center_x2",
+        "let center_y2 %f32 cast from_center_y2",
         "gui_sfnt_simple_glyph_render_stroke_join_geometry_line_coords_valid from_end_x2 from_end_y2 to_start_x2 to_start_y2",
         "let from_radius %f32",
         "let to_radius %f32",
         "let mid_vec_len %f32",
+        "let stroke_width_f %f32 cast from_stroke_width",
         "let arc_mid_x2 %f32",
         "let arc_mid_y2 %f32",
         "gui_sfnt_simple_glyph_render_stroke_join_round_geometry_record join_index from_side_edge_index to_side_edge_index side from_stroke_width",
@@ -27480,7 +27629,11 @@ assertOrderedFragments(
 assertOrderedFragments(
     renderStrokeCoverageScanQuadraticSourcePoint,
     [
-        "gui_sfnt_simple_glyph_render_stroke_coverage_scan_i32_to_f32 p0_x2",
+        "let p0 %f32 cast p0_x2",
+        "let p1 %f32 cast p1_x2",
+        "let p2 %f32 cast p2_x2",
+        "let index_f %f32 cast segment_index",
+        "let count_f %f32 cast segment_count",
         "let t %f32 div index_f count_f",
         "let inv_t %f32 sub 1.0 t",
         "let term0 %f32 mul mul inv_t inv_t p0",
@@ -27493,6 +27646,8 @@ assertOrderedFragments(
 assertOrderedFragments(
     renderStrokeCoverageScanQuadraticLerp,
     [
+        "let index_f %f32 cast segment_index",
+        "let count_f %f32 cast segment_count",
         "let t %f32 div index_f count_f",
         "let inv_t %f32 sub 1.0 t",
         "add mul inv_t start_value mul t end_value",
@@ -29016,7 +29171,7 @@ assertOrderedFragments(
     [
         "gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_command_validate_blend sample",
         "gui_paint_color &fill_paint",
-        "rgba8888_a &base_color",
+        "let paint_alpha %i32 cast a &base_color",
         "gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_command_scale_alpha sample_alpha alpha_max paint_alpha",
         "cast scaled_alpha",
         "rgba8888_new",
@@ -29834,7 +29989,7 @@ assertOrderedFragments(
     functionSlice(allocRender2dSoftwareSurfaceImpl, "gui_rgba8888_software_surface_create"),
     [
         "gui_rgba8888_software_surface_shape width height",
-        "alloc_region_bytes<u8> byte_len",
+        "match %Result RegionToken u8 str alloc_region_bytes byte_len:",
         "GuiRgba8888SoftwareSurfaceErrorKind::OutOfMemory",
         "gui_rgba8888_software_surface_zero_region &storage byte_len",
         "GuiRgba8888SoftwareSurfaceOwner width height stride_bytes byte_len storage",
@@ -29900,7 +30055,7 @@ assertOrderedFragments(
     functionSlice(allocRender2dSoftwareSurfaceImpl, "gui_rgba8888_software_surface_free"),
     [
         "field::get surface \"storage\"",
-        "dealloc_region<u8> storage",
+        "match dealloc_region storage:",
         "GuiRgba8888SoftwareSurfaceErrorKind::FreeFailed",
     ],
     "alloc/gui/render2d/software_surface F5bo free must consume owner storage through safe core/mem facade",
@@ -30071,12 +30226,12 @@ assertNoMatch(
 assertOrderedFragments(
     renderFillAlphaMaskSoftwareDrainValidateRectSurface,
     [
-        "gui_rect_x &rect",
-        "gui_rect_y &rect",
+        "let x %i32 x &rect",
+        "let y %i32 y &rect",
         "or lt x 0 lt y 0",
         "GuiSfntSimpleGlyphRenderFillAlphaMaskSoftwareDrainErrorKind::RectInvalidOrigin",
-        "gui_rect_width &rect",
-        "gui_rect_height &rect",
+        "let width %i32 width &rect",
+        "let height %i32 height &rect",
         "or le width 0 le height 0",
         "GuiSfntSimpleGlyphRenderFillAlphaMaskSoftwareDrainErrorKind::RectInvalidSize",
         "gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_record_width_px record",
@@ -30145,7 +30300,7 @@ for (const [slice, name] of [
 ]) {
     assertNoMatch(
         slice,
-        /\b(?:gui_rgba8888_software_surface_write_pixel|gui_rgba8888_software_surface_read_pixel|store_u8|load_u8|region_ptr_at|alloc_region_bytes|dealloc_region|render_command_|RenderTarget|DrawTarget|backend|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|fallback|zero_fill|gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_cursor|gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_render_command|gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_lookup|tile|bitmap|transport|stroke|shadow|partial|vec::clone|vec::copy)\b/,
+        /\b(?:gui_rgba8888_software_surface_write_pixel|gui_rgba8888_software_surface_read_pixel|(?:load|store)(?:_u8)?|region_ptr_at|alloc_region_bytes|dealloc_region|render_command_|RenderTarget|DrawTarget|backend|platform|Canvas|DOM|FontFace|CoreText|DirectWrite|fontconfig|HostTextMeasurer|MockTextMeasurer|host_text_measurer|fallback|zero_fill|gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_cursor|gui_sfnt_simple_glyph_render_fill_alpha_mask_sample_render_command|gui_sfnt_simple_glyph_render_fill_alpha_mask_resource_table_lookup|tile|bitmap|transport|stroke|shadow|partial|vec::clone|vec::copy)\b/,
         `alloc/gui/font/sfnt/glyf F5bp ${name} must not write pixels, use targets/platforms/fallback, sample cursor, table lookup, or owner-bearing vec copy`,
     );
     assertNoMatch(slice, /\bgui_rect_right\b|\bgui_rect_bottom\b/, `alloc/gui/font/sfnt/glyf F5bp ${name} must not use unchecked rect extent helpers`);
@@ -30282,13 +30437,13 @@ assertOrderedFragments(
 assertOrderedFragments(
     functionSlice(allocRender2dCompositeImpl, "gui_rgba8888_source_over_alpha_mask"),
     [
-        "let source_alpha_raw %i32 cast rgba8888_a source",
+        "let source_alpha_raw %i32 cast a source",
         "gui_rgba8888_source_over_alpha_mask_scale_alpha mask_alpha mask_alpha_max source_alpha_raw",
         "let inverse_source_alpha %i32 sub 255 source_alpha",
-        "let dest_alpha %i32 cast rgba8888_a dest",
+        "let dest_alpha %i32 cast a dest",
         "let out_alpha_num %i32 add mul source_alpha 255 mul dest_alpha inverse_source_alpha",
         "let out_alpha %i32 div_s out_alpha_num 255",
-        "let source_r %i32 cast rgba8888_r source",
+        "let source_r %i32 cast r source",
         "gui_rgba8888_source_over_alpha_mask_channel",
         "gui_rgba8888_source_over_alpha_mask_build_color out_r out_g out_b out_alpha",
     ],
@@ -32042,7 +32197,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleEncodeCursorStart,
-    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer_plan|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer_plan|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_encode_cursor F5mj start helper must not directly cursor-start, rerun count step, drain, plan writer/storage/packet, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -32116,7 +32271,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     allocRender2dCompositorTileRleEncodeCursorImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer_plan|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer_plan|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_encode_cursor F5mj must not expose direct cursor start, count step, drain, writer/storage/encoded/packet, raw byte access, present, host, platform, or fallback APIs",
 );
 assert(
@@ -32209,7 +32364,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleWriterPlanPrepare,
-    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_writer_plan F5mk prepare helper must not directly cursor-start, count step, drain, allocate storage, packetize, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -32283,7 +32438,7 @@ for (const [helperName, message] of [
 }
 assertNoMatch(
     allocRender2dCompositorTileRleWriterPlanImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer\b|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_cursor_start|gui_rgba8888_row_tile_rle_count_step|gui_rgba8888_row_tile_rle_drain|gui_rgba8888_row_tile_rle_writer\b|gui_rgba8888_row_tile_rle_storage|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_writer_plan F5mk must not expose direct cursor start, count step, drain, storage/write/encoded/packet, raw byte access, present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -32376,7 +32531,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleStoragePrepare,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_storage F5ml prepare helper must not directly start write cursor, write runs, seal encoded owner, packetize, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -32466,7 +32621,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dCompositorTileRleStorageImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_storage F5ml must not expose write cursor/step, encoded seal, packet, raw byte access, present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -32558,7 +32713,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleWriteCursorStart,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_write_cursor F5mm start helper must not write runs, seal encoded owner, packetize, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -32646,7 +32801,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dCompositorTileRleWriteCursorImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_write_cursor F5mm must not expose write step, encoded seal, packet, raw byte access, present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -32736,7 +32891,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleWriteStepOne,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_finish_cursor|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_finish_cursor|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_write_step F5mn step helper must not start cursors, seal encoded owner, packetize, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -32814,7 +32969,7 @@ assert(
 );
 assertNoMatch(
     allocRender2dCompositorTileRleWriteStepImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_finish_cursor|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_finish_cursor|gui_rgba8888_row_tile_rle_encoded|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_write_step F5mn must not expose start, encoded seal, packet, raw byte access, present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -32907,7 +33062,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRleEncodedSeal,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_encoded F5mo seal helper must not start/step cursors, packetize, expose descriptor metadata, read raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -33018,7 +33173,7 @@ assert(
 );
 assertNoMatch(
     allocRender2dCompositorTileRleEncodedImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|load_u8|store_u8|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_write_cursor_start|gui_rgba8888_row_tile_rle_write_cursor_step|gui_rgba8888_row_tile_rle_write_step|gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet|gui_rgba8888_row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|alloc_region|dealloc_region|(?:load|store)(?:_u8)?|region_ptr_at|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_encoded F5mo must not expose start/step, packet, packet-only descriptor metadata, raw byte access, present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -33105,7 +33260,7 @@ assert(
 );
 assertNoMatch(
     compositorTileRlePacketPrepare,
-    /\b(?:gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport execution|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport execution|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_packet F5mp prepare helper must not bypass F5cm descriptor authority, read packet records/raw bytes, present, host/platform, or fallback",
 );
 const compositorTileRlePacketErrorFromLower = functionSlice(allocRender2dCompositorTileRlePacketImpl, "gui_rgba8888_compositor_tile_rle_packet_prepare_error_from_lower");
@@ -33222,7 +33377,7 @@ assert(
 );
 assertNoMatch(
     allocRender2dCompositorTileRlePacketImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport execution|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_encoded_tile_descriptor_checked|gui_rgba8888_row_tile_rle_encoded_tile_plan_metadata_checked|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_payload_byte_at|byte_at|row_byte_storage|gui_rgba8888_row_byte_storage_byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|std\/gui|host|platform|Canvas|DOM|minifb|present|publish|video_memory|transport execution|fallback|silent no-op)\b/,
     "alloc/gui/render2d/compositor_tile_rle_packet F5mp must not expose F5cm internals, packet records, raw byte access, std present, host, platform, or fallback APIs",
 );
 assertNoMatch(
@@ -33322,7 +33477,7 @@ assert(
 );
 assertNoMatch(
     compositorTilePresentPrepare,
-    /\b(?:tile_present_run_cursor|tile_present_command_cursor|tile_present_host_command|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:tile_present_run_cursor|tile_present_command_cursor|tile_present_host_command|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present F5mq prepare must not start cursors, read packet records/raw bytes, create old surface commands, call host/platform APIs, or fallback",
 );
 assertOrderedFragments(
@@ -33400,7 +33555,7 @@ assert(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentImpl,
-    /\b(?:tile_present_run_cursor|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:tile_present_run_cursor|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present F5mq must not expose cursor/record/raw/old command/host/platform/fallback APIs",
 );
 assertNoMatch(
@@ -33545,7 +33700,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentRunCursorImpl,
-    /\b(?:tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_present_run_cursor_step|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_present_run_cursor_step|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present_run_cursor F5mr must not expose command cursor, run step, record/raw/old command/host/platform/fallback APIs",
 );
 assertNoMatch(
@@ -33626,7 +33781,7 @@ assert(
 );
 assertNoMatch(
     compositorTilePresentRunStepOne,
-    /\b(?:gui_rgba8888_row_tile_rle_present_run_cursor_start|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_present_run_cursor_start|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present_run_step F5ms step helper must not restart cursors, commandize, read records/raw bytes, present, host/platform, or fallback",
 );
 assertNoMatch(
@@ -33704,7 +33859,7 @@ assert(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentRunStepImpl,
-    /\b(?:gui_rgba8888_row_tile_rle_present_run_cursor_start|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:gui_rgba8888_row_tile_rle_present_run_cursor_start|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present_run_step F5ms must not expose cursor restart, command cursor, record/raw/old command/host/platform/fallback APIs",
 );
 assertNoMatch(
@@ -33904,7 +34059,7 @@ assert(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentCommandCursorImpl,
-    /\b(?:std\/gui\/tile_present_command_cursor|std\/gui\/tile_present_host_command|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_present_command_cursor|gui_rgba8888_row_tile_rle_present_host_command|gui_rgba8888_row_tile_rle_present_run_cursor_[a-z0-9_]+|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|load_u8|store_u8|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
+    /\b(?:std\/gui\/tile_present_command_cursor|std\/gui\/tile_present_host_command|tile_present_command_cursor|tile_present_host|tile_present_schedule|tile_present_dispatch|tile_present_run_span|gui_rgba8888_row_tile_rle_present_command_cursor|gui_rgba8888_row_tile_rle_present_host_command|gui_rgba8888_row_tile_rle_present_run_cursor_[a-z0-9_]+|gui_rgba8888_row_tile_rle_packet_record|row_tile_rle_packet_record|gui_rgba8888_row_tile_rle_packet_record_at|gui_rgba8888_row_tile_payload_byte_at|row_byte_storage|byte_at|RegionToken|MemPtr|(?:load|store)(?:_u8)?|region_ptr_at|mem_ptr_addr|surface_id_raw|surface_id_result|frame_id_unchecked|GuiOpaqueIdProof|finish_encoded|finish_payload|finish_entry|GuiSurfacePresentCommand|PresentPixelFrame|GuiPixelBufferDescriptor|Vec|queue|host|platform|Canvas|DOM|minifb|video_memory|RenderTarget|DrawTarget|#extern|#intrinsic|fallback|silent no-op)\b/,
     "std/gui/compositor_tile_present_command_cursor F5mt must not expose lower command cursor, host-command, direct lower run cursor, record/raw/old command/host/platform/fallback APIs",
 );
 assertNoMatch(
@@ -33962,7 +34117,7 @@ assert(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostCommandImpl,
-    /#import "std\/gui\/tile_present_host_command" as \*|\bgui_rgba8888_row_tile_rle_present_host_command_[a-z0-9_]+\b|\bgui_rgba8888_compositor_tile_rle_present_run_cursor_[a-z0-9_]+\b|\bgui_rgba8888_compositor_tile_rle_present_run_step_[a-z0-9_]+\b|#import "std\/gui\/tile_present_command_cursor" as \*|\bgui_rgba8888_row_tile_rle_present_command_cursor_[a-z0-9_]+\b|\bgui_rgba8888_row_tile_rle_present_run_cursor_[a-z0-9_]+\b|\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|field::get_ref step "owner"|field::get step "owner"|field::get_ref step "result"|field::get step "result"/,
+    /#import "std\/gui\/tile_present_host_command" as \*|\bgui_rgba8888_row_tile_rle_present_host_command_[a-z0-9_]+\b|\bgui_rgba8888_compositor_tile_rle_present_run_cursor_[a-z0-9_]+\b|\bgui_rgba8888_compositor_tile_rle_present_run_step_[a-z0-9_]+\b|#import "std\/gui\/tile_present_command_cursor" as \*|\bgui_rgba8888_row_tile_rle_present_command_cursor_[a-z0-9_]+\b|\bgui_rgba8888_row_tile_rle_present_run_cursor_[a-z0-9_]+\b|\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|field::get_ref step "owner"|field::get step "owner"|field::get_ref step "result"|field::get step "result"/,
     "std/gui/compositor_tile_present_host_command F5mu must not bypass F5mt, lower to F5cq/F5cp/F5co, expose raw storage, call host/platform APIs, allocate Vec, or fallback",
 );
 assertMatch(
@@ -34072,7 +34227,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentVirtualDrainImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|#import "(?:stdlib\/)?platforms\/|GuiRgba8888RowTileRlePresent|gui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|gui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|#import "(?:stdlib\/)?platforms\/|GuiRgba8888RowTileRlePresent|gui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|gui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_virtual_drain F5mv must not reuse lower F5cq/F5cs, bypass F5mu, use cursor/run-span/scheduler/host/platform/raw APIs, allocate Vec, or fallback",
 );
 assert(
@@ -34247,7 +34402,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentScheduleImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|GuiRgba8888RowTileRlePresent|gui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|gui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\btile_present_host_import\b|\btile_present_dispatch\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|GuiRgba8888RowTileRlePresent|gui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|gui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\btile_present_host_import\b|\btile_present_dispatch\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_schedule F5mw must not reuse lower F5cq/F5cs/F5ct, bypass F5mv/F5mu, use cursor/run-step/scheduler/host/platform/raw APIs, allocate Vec, or fallback",
 );
 assert(
@@ -34403,7 +34558,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostImportImpl,
-    /#import "std\/gui\/compositor_tile_present_schedule" as \*|\bcompositor_tile_rle_present_schedule\b|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+\b|#import "std\/gui\/compositor_tile_present_virtual_drain" as \*|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+\b|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/compositor_tile_present_schedule" as \*|\bcompositor_tile_rle_present_schedule\b|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+\b|#import "std\/gui\/compositor_tile_present_virtual_drain" as \*|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+\b|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_import F5mx must not depend on F5mw/F5mv, reuse lower F5cr/F5cq, use cursor/raw/scheduler/host/platform APIs, allocate Vec, or fallback",
 );
 assertNoMatch(
@@ -34493,7 +34648,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentDispatchImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_virtual_drain" as \*|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bcompositor_tile_present_host_execution\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_virtual_drain" as \*|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bcompositor_tile_present_host_execution\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_dispatch F5my must not call F5mv directly, reuse lower row-tile dispatch/schedule/drain, execute host imports, use raw/platform APIs, allocate Vec, or fallback",
 );
 assert(
@@ -34624,7 +34779,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostExecutionImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bGuiRgba8888RowTileRlePresentHost(?:Command|Import|Execution)[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_command_(record_begin|record_run|record_end|run_record)\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\bResult::Ok unit\b|\bResult::Err GuiError\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bGuiRgba8888RowTileRlePresentHost(?:Command|Import|Execution)[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_command_(record_begin|record_run|record_end|run_record)\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\bResult::Ok unit\b|\bResult::Err GuiError\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_execution F5mz must not call F5my/F5mw/F5mv, construct F5mu records, reuse lower row-tile host execution/import/command, execute host imports, use raw/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -34720,7 +34875,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostExecutionReportImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bGuiRgba8888RowTileRlePresentHost[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(host_command|command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(host_command|command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bcompositor_tile_present_host_execution_driver\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution_report\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bGuiRgba8888RowTileRlePresentHost[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(host_command|command_cursor|run_cursor|run_step)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(host_command|command_cursor|run_cursor|run_step)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bcompositor_tile_present_host_execution_driver\b|\bcompositor_tile_present_host_action\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution_report\b|\btile_present_host_execution\b|\btile_present_host_action\b|\btile_present_virtual_executor\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_execution_report F5na must not call F5my/F5mw/F5mv, construct requests, reuse lower row-tile reports/actions, complete pending work, execute host imports, use raw/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -34852,7 +35007,7 @@ for (const [pattern, message] of [
 }
 assertNoMatch(
     stdGuiCompositorTilePresentHostExecutorImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\btile_present_host_|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiRgba8888RowTileRlePresentHost[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_host_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\btile_present_host_|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiRgba8888RowTileRlePresentHost[A-Za-z0-9_]*\b|\bgui_rgba8888_row_tile_rle_present_host_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_(dispatch|schedule|virtual_drain)_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import "std\/gui\/host" as \*|\bGuiHost\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bscheduler\b|\bplatform\b|\bplatforms\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_executor F5nb must not call F5my/F5mw/F5mv, construct requests, reuse lower host/dispatch paths, execute host imports, use raw/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -35048,7 +35203,7 @@ const stdGuiCompositorTilePresentDispatchLoopWithoutF5nzp = stdGuiCompositorTile
     );
 assertNoMatch(
     stdGuiCompositorTilePresentDispatchLoopWithoutF5nzp,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution\b|\bcompositor_tile_present_host_executor\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_dispatch_loop F5nc must not call F5mw/F5mx/F5mv directly, reuse lower row-tile paths, use raw/platform APIs, allocate Vec, queue, schedule timers, or fallback",
 );
 assertOrderedFragments(
@@ -35123,7 +35278,7 @@ for (const [pattern, message] of [
 }
 assertNoMatch(
     stdGuiCompositorTilePresentHostReportLoopBridgeImpl,
-    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_report_loop_bridge F5nd must not call F5my/F5mw/F5mx/F5mv directly, reuse lower row-tile paths, use raw/platform APIs, allocate Vec, queue, schedule timers, or fallback",
 );
 assertOrderedFragments(
@@ -35205,7 +35360,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostExecutionDriverImpl,
-    /\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\bcompositor_tile_present_virtual_executor\b|\btile_present_host_execution\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_execution_driver F5ne must not bypass F5nd/F5nc/F5nb, reuse lower row-tile paths, use raw/platform APIs, allocate Vec, queue, schedule timers, or fallback",
 );
 assertNoMatch(
@@ -35268,7 +35423,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostActionSinkImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver\b|\bGuiRgba8888CompositorTileRlePresentHostExecutionDriverPending\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver\b|\bGuiRgba8888CompositorTileRlePresentHostExecutionDriverPending\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_action_sink F5nf must not manufacture success, consume driver pending, or call completion/platform/raw APIs",
 );
 assertNoMatch(
@@ -35336,7 +35491,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostActionSinkDriverImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_action_same\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_action_same\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import "std\/gui\/tile_present(?:_[^"]*)?" as \*|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import "std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)" as \*|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_action_sink_driver F5nf must not manufacture executor outcome or call direct bridge/platform/raw APIs",
 );
 assertNoMatch(
@@ -35415,7 +35570,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostActionAttemptDriverImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_step\b|#import\s+"std\/gui\/compositor_tile_present_host_action_sink"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import\s+"std\/gui\/tile_present(?:_[^"]*)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_step\b|#import\s+"std\/gui\/compositor_tile_present_host_action_sink"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import\s+"std\/gui\/tile_present(?:_[^"]*)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_action_attempt_driver F5ng must not manufacture executor outcome or call direct sink/bridge/platform/raw APIs",
 );
 assertNoMatch(
@@ -35518,7 +35673,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostActionExecutorSessionImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|#import\s+"std\/gui\/compositor_tile_present_host_action_sink(?:_driver)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_action_same\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import\s+"std\/gui\/tile_present(?:_[^"]*)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|#import\s+"std\/gui\/compositor_tile_present_host_action_sink(?:_driver)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_action_same\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|\bcompositor_tile_present_host_execution_report\b|\bcompositor_tile_present_host_report_loop_bridge\b|#import\s+"std\/gui\/tile_present(?:_[^"]*)?"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bGuiRgba8888RowTileRlePresent\b|\bgui_rgba8888_row_tile_rle_present_[a-z0-9_]+|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_action_executor_session F5nh must not manufacture executor outcome or call direct sink/driver/bridge/platform/raw APIs",
 );
 assertNoMatch(
@@ -35642,7 +35797,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiCompositorTilePresentHostActionPlatformBridgeImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bgui_rgba8888_compositor_tile_rle_present_host_action_attempt_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bgui_rgba8888_compositor_tile_rle_present_host_action_attempt_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_action_sink_driver_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_host_execution_driver_complete_outcome\b|\bgui_rgba8888_compositor_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_compositor_tile_rle_present_host_report_loop_bridge_complete\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_compositor_tile_rle_present_host_executor_validate_report_for_action\b|\bgui_rgba8888_compositor_tile_rle_present_host_execution_report\b|\bgui_rgba8888_compositor_tile_rle_present_host_import_request\b|#import\s+"std\/gui\/compositor_tile_present_(dispatch|schedule|virtual_drain|host_import)"\s+as\s+(?:\*|[A-Za-z_][A-Za-z0-9_]*)|\bgui_rgba8888_compositor_tile_rle_present_dispatch_(?!loop_)[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_schedule_[a-z0-9_]+|\bgui_rgba8888_compositor_tile_rle_present_virtual_drain_[a-z0-9_]+|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/compositor_tile_present_host_action_platform_bridge F5ni must not manufacture platform outcome or call direct lower/platform/raw APIs",
 );
 assertNoMatch(
@@ -36005,10 +36160,10 @@ const bitmapFrameValidateDirtyRect = functionSlice(allocRender2dBitmapFrameImpl,
 assertOrderedFragments(
     bitmapFrameValidateDirtyRect,
     [
-        "let x %i32 gui_rect_x rect",
-        "let y %i32 gui_rect_y rect",
-        "let width %i32 gui_rect_width rect",
-        "let height %i32 gui_rect_height rect",
+        "let x %i32 x rect",
+        "let y %i32 y rect",
+        "let width %i32 width rect",
+        "let height %i32 height rect",
         "Result::Err GuiRgba8888BitmapFramePrepareErrorKind::DirtyRectInvalidOrigin",
         "Result::Err GuiRgba8888BitmapFramePrepareErrorKind::DirtyRectInvalidSize",
         "gui_rgba8888_bitmap_frame_checked_extent x width GuiRgba8888BitmapFramePrepareErrorKind::DirtyRectRightOverflow",
@@ -36162,10 +36317,10 @@ const rowBatchDirtyRectSpanChecked = functionSlice(allocRender2dRowBatchPlanImpl
 assertOrderedFragments(
     rowBatchDirtyRectSpanChecked,
     [
-        "let x %i32 gui_rect_x rect",
-        "let y %i32 gui_rect_y rect",
-        "let width %i32 gui_rect_width rect",
-        "let height %i32 gui_rect_height rect",
+        "let x %i32 x rect",
+        "let y %i32 y rect",
+        "let width %i32 width rect",
+        "let height %i32 height rect",
         "Result::Err GuiRgba8888RowBatchPlanPrepareErrorKind::DirtyRectInvalidOrigin",
         "Result::Err GuiRgba8888RowBatchPlanPrepareErrorKind::DirtyRectInvalidSize",
         "gui_rgba8888_row_batch_plan_checked_extent x width GuiRgba8888RowBatchPlanPrepareErrorKind::DirtyRectRightOverflow",
@@ -36205,8 +36360,8 @@ assertOrderedFragments(
         "DirtyRegionSetState::Two:",
         "gui_rgba8888_row_batch_plan_dirty_rect_span_checked &first frame_width frame_height",
         "gui_rgba8888_row_batch_plan_dirty_rect_span_checked &second frame_width frame_height",
-        "let row_start %i32 gui_rgba8888_row_batch_i32_min first_y second_y",
-        "let row_bottom %i32 gui_rgba8888_row_batch_i32_max first_bottom second_bottom",
+        "let row_start %i32 min first_y second_y",
+        "let row_bottom %i32 max first_bottom second_bottom",
         "gui_rgba8888_row_batch_span_from_bounds row_start row_bottom frame_height",
     ],
     "alloc/gui/render2d/row_batch_plan F5bv row span must compute explicit Empty/Full/One and Two contiguous row spans from checked rect bottoms",
@@ -36725,7 +36880,7 @@ assertOrderedFragments(
         "RangeAuthorityInvalid range_kind owner",
         "let range %GuiRgba8888RowBatchRange gui_rgba8888_row_batch_range_owner_range &owner",
         "let byte_count %i32 gui_rgba8888_row_batch_range_byte_count &range",
-        "match alloc_region_bytes<u8> byte_count:",
+        "match %Result RegionToken u8 str alloc_region_bytes byte_count:",
         "match gui_rgba8888_row_byte_storage_copy_range &owner &scratch start_byte_offset byte_count:",
         "gui_rgba8888_row_byte_storage_cleanup_scratch_after_copy_error scratch copy_kind",
         "let cursor %GuiRgba8888RowBatchCursorOwner gui_rgba8888_row_batch_range_owner_finish_cursor owner",
@@ -36754,7 +36909,7 @@ const rowByteStorageCleanup = functionSlice(allocRender2dRowByteStorageImpl, "gu
 assertOrderedFragments(
     rowByteStorageCleanup,
     [
-        "match dealloc_region<u8> scratch:",
+        "match dealloc_region scratch:",
         "GuiRgba8888RowByteStoragePrepareErrorKind::ScratchDeallocFailed copy_kind",
         "GuiRgba8888RowByteStoragePrepareErrorKind::CopyFailed copy_kind",
     ],
@@ -36794,7 +36949,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     rowByteStorageAuthority,
-    /\bgui_rgba8888_row_byte_storage_byte_at\b|\bfinish_cursor\b|\bfree\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b/,
+    /\bgui_rgba8888_row_byte_storage_byte_at\b|\bfinish_cursor\b|\bfree\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b/,
     "alloc/gui/render2d/row_byte_storage F5ca authority helper must be borrowed metadata-only with no byte reads or teardown",
 );
 for (const [name, doc] of [
@@ -36832,7 +36987,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTilePlanImpl,
-    /\bgui_rgba8888_row_byte_storage_byte_at\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bRLE\b|\brle\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_byte_storage_byte_at\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bRLE\b|\brle\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_plan F5ca must remain metadata-only without byte reads, raw storage, allocation, RLE, host/platform, or fallback",
 );
 const rowTilePlanPrepare = functionSlice(allocRender2dRowTilePlanImpl, "gui_rgba8888_row_tile_plan_prepare");
@@ -36873,7 +37028,7 @@ assertOrderedFragments(
         "TileIndexNegative",
         "TileIndexOutOfBounds",
         "gui_rgba8888_row_tile_plan_checked_mul_descriptor tile_index tile_rows GuiRgba8888RowTilePlanDescriptorErrorKind::TileRowOffsetOverflow",
-        "let descriptor_row_count %i32 if gt remaining_rows tile_rows tile_rows remaining_rows",
+        "let descriptor_row_count %i32 min remaining_rows tile_rows",
         "gui_rgba8888_row_tile_plan_checked_mul_descriptor local_row_start stride_bytes GuiRgba8888RowTilePlanDescriptorErrorKind::TileByteOffsetOverflow",
         "gui_rgba8888_row_tile_plan_checked_mul_descriptor descriptor_row_count stride_bytes GuiRgba8888RowTilePlanDescriptorErrorKind::TileByteCountOverflow",
         "GuiRgba8888RowTileDescriptor tile_index descriptor_row_start descriptor_row_count byte_offset byte_count",
@@ -36935,7 +37090,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTilePayloadImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bRLE\b|\brle\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bRLE\b|\brle\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_payload F5cb must remain a tile-scoped view over existing storage without raw storage, allocation, RLE, host/platform, or fallback",
 );
 const rowTilePlanStorageRef = functionSlice(allocRender2dRowTilePlanImpl, "gui_rgba8888_row_tile_plan_storage_ref");
@@ -36949,7 +37104,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     rowTilePlanStorageRef,
-    /\bRegionToken\b|\bMemPtr\b|\bgui_rgba8888_row_byte_storage_byte_at\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b/,
+    /\bRegionToken\b|\bMemPtr\b|\bgui_rgba8888_row_byte_storage_byte_at\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b/,
     "alloc/gui/render2d/row_tile_plan F5cb storage_ref must not expose raw storage or perform byte reads",
 );
 const rowTilePayloadPrepare = functionSlice(allocRender2dRowTilePayloadImpl, "gui_rgba8888_row_tile_payload_prepare");
@@ -37035,7 +37190,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle F5cc must remain streaming-only without raw storage, allocation, host/platform, or fallback",
 );
 const rowTileRleStart = functionSlice(allocRender2dRowTileRleImpl, "gui_rgba8888_row_tile_rle_cursor_start");
@@ -37148,7 +37303,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleDrainImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_drain F5cd must remain scheduler/progress-only without raw storage, allocation, host/platform, or fallback",
 );
 const rowTileRleDrainBudget = functionSlice(allocRender2dRowTileRleDrainImpl, "gui_rgba8888_row_tile_rle_drain_budget");
@@ -37239,7 +37394,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleCountImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_count F5ce must remain count-only without raw storage, allocation, host/platform, or fallback",
 );
 const rowTileRleCountStart = functionSlice(allocRender2dRowTileRleCountImpl, "gui_rgba8888_row_tile_rle_count_start");
@@ -37343,7 +37498,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleCountCompletedImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bencoded\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bencoded\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_count_completed F5cf must remain evidence-only without allocation, encoded storage, host/platform, or fallback",
 );
 const rowTileRleCountCompletedPrepare = functionSlice(allocRender2dRowTileRleCountCompletedImpl, "gui_rgba8888_row_tile_rle_count_completed_prepare");
@@ -37413,7 +37568,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleEncodeSeedImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_encode_seed F5cg must remain payload-seed-only without allocation, encoded storage, host/platform, or fallback",
 );
 const rowTileRleEncodeSeedPrepare = functionSlice(allocRender2dRowTileRleEncodeSeedImpl, "gui_rgba8888_row_tile_rle_encode_seed_prepare");
@@ -37485,7 +37640,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleEncodeCursorImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_encode_cursor F5ch must remain cursor-only without allocation, encoded storage, host/platform, or fallback",
 );
 const rowTileRleEncodeCursorStart = functionSlice(allocRender2dRowTileRleEncodeCursorImpl, "gui_rgba8888_row_tile_rle_encode_cursor_start");
@@ -37556,7 +37711,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleWriterPlanImpl,
-    /\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\balloc_region\b|\bVec\b|\bEncodedRleBuffer\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_writer_plan F5ci must remain capacity-only without allocation, encoded storage, host/platform, or fallback",
 );
 const rowTileRleWriterPlanPrepare = functionSlice(allocRender2dRowTileRleWriterPlanImpl, "gui_rgba8888_row_tile_rle_writer_plan_prepare");
@@ -37645,7 +37800,7 @@ assertNoMatch(
 );
 assertNoMatch(
     functionSlice(allocRender2dRowTileRleStorageImpl, "gui_rgba8888_row_tile_rle_storage_prepare"),
-    /\bgui_rgba8888_row_tile_rle_cursor_next_run\b|\bgui_rgba8888_row_tile_rle_drain_budget\b|\bgui_rgba8888_row_tile_rle_read_pixel\b|\bgui_rgba8888_row_tile_payload_byte_at\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b/,
+    /\bgui_rgba8888_row_tile_rle_cursor_next_run\b|\bgui_rgba8888_row_tile_rle_drain_budget\b|\bgui_rgba8888_row_tile_rle_read_pixel\b|\bgui_rgba8888_row_tile_payload_byte_at\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b/,
     "alloc/gui/render2d/row_tile_rle_storage F5cj prepare must not drain, rescan, read payload bytes, or read/write encoded storage bytes",
 );
 assertNoMatch(
@@ -37669,7 +37824,7 @@ assertOrderedFragments(
         "Result::Ok recomputed_byte_count:",
         "if ne recomputed_byte_count encoded_byte_count:",
         "GuiRgba8888RowTileRleStoragePrepareErrorKind::EncodedByteCountMismatch plan",
-        "match alloc_region_bytes<u8> encoded_byte_count:",
+        "match %Result RegionToken u8 str alloc_region_bytes encoded_byte_count:",
         "Result::Err _:",
         "GuiRgba8888RowTileRleStoragePrepareErrorKind::AllocationFailed plan",
         "Result::Ok storage:",
@@ -37683,7 +37838,7 @@ assertOrderedFragments(
     [
         "let cursor %GuiRgba8888RowTileRleCursorOwner field::get owner \"cursor\"",
         "let storage %RegionToken u8 field::get owner \"storage\"",
-        "match dealloc_region<u8> storage:",
+        "match dealloc_region storage:",
         "Result::Err _:",
         "GuiRgba8888RowTileRleStorageFinishErrorKind::StorageDeallocFailed cursor",
         "Result::Ok _:",
@@ -37733,7 +37888,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     allocRender2dRowTileRleStorageImpl,
-    /\bgui_rgba8888_row_tile_payload_byte_at\b|\bload_u8\b/,
+    /\bgui_rgba8888_row_tile_payload_byte_at\b|\bload(?:_u8)?\b/,
     "alloc/gui/render2d/row_tile_rle_storage F5ck writer must not directly use the payload byte reader or encoded byte reader",
 );
 const rowTileRleWriteStepOne = functionSlice(allocRender2dRowTileRleStorageImpl, "gui_rgba8888_row_tile_rle_write_cursor_step_one");
@@ -37756,7 +37911,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     rowTileRleWriteStepOne,
-    /\bstore_u8\b|\bregion_ptr_at\b|\bload_u8\b/,
+    /\bstore(?:_u8)?\b|\bregion_ptr_at\b|\bload(?:_u8)?\b/,
     "alloc/gui/render2d/row_tile_rle_storage F5ck step_one must not directly touch raw byte storage",
 );
 assertOrderedFragments(
@@ -37775,7 +37930,7 @@ assertOrderedFragments(
 );
 assertMatch(
     functionSlice(allocRender2dRowTileRleStorageImpl, "gui_rgba8888_row_tile_rle_write_project_byte"),
-    /region_ptr_at<u8,u8>/,
+    /\bmatch\s+%Result\s+MemPtr\s+u8\s+str\s+region_ptr_at\s+storage\s+index:/,
     "alloc/gui/render2d/row_tile_rle_storage F5ck must confine raw storage projection to the byte projection helper",
 );
 assertMatch(
@@ -37789,10 +37944,10 @@ assertOrderedFragments(
         "gui_rgba8888_row_tile_rle_write_i32_value_valid pixel_offset",
         "gui_rgba8888_row_tile_rle_write_i32_value_valid pixel_count",
         "gui_rgba8888_row_tile_rle_write_record_base_ptr storage encoded_byte_count base",
-        "let r8 %u8 rgba8888_r &color",
-        "let g8 %u8 rgba8888_g &color",
-        "let b8 %u8 rgba8888_b &color",
-        "let a8 %u8 rgba8888_a &color",
+        "let r8 %u8 r &color",
+        "let g8 %u8 g &color",
+        "let b8 %u8 b &color",
+        "let a8 %u8 a &color",
         "gui_rgba8888_row_tile_rle_write_record_bytes base_ptr pixel_offset pixel_count r g b a",
     ],
     "alloc/gui/render2d/row_tile_rle_storage F5ck must validate i32 fields, project one checked 12-byte record span, and preserve RGBA byte order",
@@ -37819,7 +37974,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     functionSlice(allocRender2dRowTileRleStorageImpl, "gui_rgba8888_row_tile_rle_write_record_bytes"),
-    /\bregion_ptr_at\b|\bgui_rgba8888_row_tile_rle_write_project_byte\b|\bgui_rgba8888_row_tile_rle_write_byte_index\b|\bwhile\b|\bstore_u8\b|\bstore_i32\b/,
+    /\bregion_ptr_at\b|\bgui_rgba8888_row_tile_rle_write_project_byte\b|\bgui_rgba8888_row_tile_rle_write_byte_index\b|\bwhile\b|\bstore(?:_u8|_i32)?\b/,
     "alloc/gui/render2d/row_tile_rle_storage F5ck byte writer must not re-project, re-check, loop, or directly raw-store after range validation",
 );
 assert(
@@ -37876,7 +38031,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRleEncodedImpl,
-    /\bVec\b|\bEncodedRleBuffer\b|\bregion_ptr_at\b|\bload_u8\b|\bstore_u8\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bVec\b|\bEncodedRleBuffer\b|\bregion_ptr_at\b|\b(?:load|store)(?:_u8)?\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_encoded F5cl must not expose byte readers, platform present, video memory, Vec, or fallback",
 );
 const rowTileRleEncodedValidateCounts = functionSlice(allocRender2dRowTileRleEncodedImpl, "gui_rgba8888_row_tile_rle_encoded_validate_counts");
@@ -38022,7 +38177,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRlePacketImpl,
-    /\bVec\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
+    /\bVec\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bpresent\b|\bvideo_memory\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_packet F5cm must not expose bytes, raw storage, platform present, video memory, Vec, or fallback",
 );
 assertOrderedFragments(
@@ -38157,7 +38312,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentImpl,
-    /\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present F5cn must not create surface commands, expose bytes/storage, call host/platform APIs, or fallback",
 );
 assertOrderedFragments(
@@ -38297,7 +38452,7 @@ assertNoMatch(
 );
 assertNoMatch(
     allocRender2dRowTileRlePacketRecordImpl,
-    /\bVec\b|\bstore_u8\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bGuiSurfacePresentCommand\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bVec\b|\bstore(?:_u8)?\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bGuiSurfacePresentCommand\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "alloc/gui/render2d/row_tile_rle_packet_record F5co must only read typed records, without host/platform, writes, Vec, render targets, or fallback",
 );
 assertOrderedFragments(
@@ -38320,9 +38475,9 @@ assertOrderedFragments(
 assertOrderedFragments(
     functionSlice(allocRender2dRowTileRlePacketRecordImpl, "gui_rgba8888_row_tile_rle_packet_record_load_byte"),
     [
-        "region_ptr_at<u8,u8> storage index",
+        "match %Result MemPtr u8 str region_ptr_at storage index:",
         "Result::Err GuiRgba8888RowTileRlePacketRecordReadErrorKind::PointerProjectionFailed",
-        "load_u8 ptr",
+        "match load ptr:",
         "Option::None:",
         "GuiRgba8888RowTileRlePacketRecordReadErrorKind::ByteLoadFailed",
         "if or lt value 0 gt value 255:",
@@ -38339,7 +38494,11 @@ assertOrderedFragments(
         "gui_rgba8888_row_tile_rle_packet_record_byte_at storage encoded_byte_count base 3",
         "if gt b3 127:",
         "GuiRgba8888RowTileRlePacketRecordReadErrorKind::DecodedI32Negative",
-        "Result::Ok add add add b0 part1 part2 part3",
+        "let first %u8 cast b0",
+        "let second %u8 cast b1",
+        "let third %u8 cast b2",
+        "let fourth %u8 cast b3",
+        "Result::Ok little::assemble first second third fourth",
     ],
     "alloc/gui/render2d/row_tile_rle_packet_record F5co must decode non-negative little-endian i32 values explicitly",
 );
@@ -38406,7 +38565,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentRunCursorImpl,
-    /\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_run_cursor F5co must not expose bytes/storage, call host/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -38505,7 +38664,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentCommandCursorImpl,
-    /\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_command_cursor F5cp must not bypass F5co, expose raw storage, call host/platform APIs, allocate Vec, or fallback",
 );
 assertMatch(
@@ -38597,7 +38756,7 @@ assert(
 );
 assertNoMatch(
     stdGuiTilePresentHostCommandImpl,
-    /\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|field::get_ref step "owner"|field::get step "owner"/,
+    /\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_packet_record_at\b|\brow_tile_rle_packet_record\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|field::get_ref step "owner"|field::get step "owner"/,
     "std/gui/tile_present_host_command F5cq must not bypass F5cp, expose raw storage, call host/platform APIs, allocate Vec, or fallback",
 );
 assertMatch(
@@ -38715,7 +38874,7 @@ assertOrderedFragments(
         "gui_rgba8888_row_tile_rle_packet_descriptor_row_start &packet",
         "let local_row %i32 div_s next_pixel_offset width",
         "let x %i32 rem_s next_pixel_offset width",
-        "let span_width %i32 if lt remaining_pixel_count row_remaining remaining_pixel_count row_remaining",
+        "let span_width %i32 min remaining_pixel_count row_remaining",
         "gui_rgba8888_row_tile_rle_present_run_span_checked_add_step row_start local_row",
         "gui_rgba8888_row_tile_rle_present_run_span_checked_add_step next_pixel_offset span_width",
         "gui_rgba8888_row_tile_rle_run_color &run",
@@ -38727,7 +38886,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentRunSpanImpl,
-    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_execution\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_host_execution\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_run_span F5df must not call action drivers, lower cursors, packet records/storage, host/platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -38777,7 +38936,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostImportImpl,
-    /#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_import F5cr must not bypass F5cq, use old pixel-frame present, call host/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -38948,7 +39107,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentVirtualDrainImpl,
-    /tile_present_host_import|#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_host_import|#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiPixelBufferDescriptor\b|\bGuiRuntimeCommand\b|\bVec\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_virtual_drain F5cs must not consume F5cr, bypass F5cq, use old present/raw/platform APIs, allocate Vec, or fallback",
 );
 assertOrderedFragments(
@@ -39052,7 +39211,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentScheduleImpl,
-    /tile_present_host_import|#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_host_import|#import "std\/gui\/tile_present_command_cursor"|\btile_present_command_cursor\b|#import "std\/gui\/tile_present_run_cursor"|\btile_present_run_cursor\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_schedule F5ct must not consume F5cr, bypass F5cs/F5cq, use queues/timers/raw/platform APIs, or fallback",
 );
 assertOrderedFragments(
@@ -39160,7 +39319,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentDispatchImpl,
-    /tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_dispatch F5cu must not call F5cs directly, use lower cursors/raw storage, execute host/platform APIs, or fallback",
 );
 assertOrderedFragments(
@@ -39250,7 +39409,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentDispatchLoopImpl,
-    /gui_rgba8888_row_tile_rle_present_schedule_step_record|gui_rgba8888_row_tile_rle_present_host_import_request|gui_rgba8888_row_tile_rle_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /gui_rgba8888_row_tile_rle_present_schedule_step_record|gui_rgba8888_row_tile_rle_present_host_import_request|gui_rgba8888_row_tile_rle_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_dispatch_loop F5cv must not bypass F5cu, call lower validators/import constructors, use raw/platform APIs, or fallback",
 );
 assertOrderedFragments(
@@ -39345,7 +39504,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostExecutionImpl,
-    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_execution F5cw must not call loops/schedulers/lower cursors/request constructors/raw/platform APIs or fallback",
 );
 assertOrderedFragments(
@@ -39493,7 +39652,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationImpl,
-    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation F5dg must not call action drivers, lower cursors, raw storage, host/platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -39622,7 +39781,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentScheduledSpanOperationImpl,
-    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_host_executor\b|\btile_present_host_execution_report\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_scheduled_span_operation F5dh must not call record scheduler, host drivers, raw storage, platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -39743,12 +39902,12 @@ assertMatch(
 );
 assertMatch(
     functionSlice(stdGuiTilePresentHostSpanOperationAttemptImpl, "gui_rgba8888_row_tile_rle_present_host_span_operation_attempt_color_same"),
-    /rgba8888_r[\s\S]*rgba8888_g[\s\S]*rgba8888_b[\s\S]*rgba8888_a/,
+    /\beq\s+r\s+left\s+r\s+right\b[\s\S]*\beq\s+g\s+left\s+g\s+right\b[\s\S]*\beq\s+b\s+left\s+b\s+right\b[\s\S]*\beq\s+a\s+left\s+a\s+right\b/,
     "std/gui/tile_present_host_span_operation_attempt F5di equality must compare RGBA channels",
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationAttemptImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_attempt F5di must not call action validation, host drivers, raw storage, platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -39835,7 +39994,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationCompletionImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\s|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\s|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_completion F5dj must not re-run attempt validation, schedule/resume, call action drivers, raw storage, platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -39911,7 +40070,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterStepImpl,
-    /\bCompleted\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bCompleted\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_step F5dk must not complete terminal state, rerun scheduling/span cursors, use host drivers, raw storage, platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -40019,7 +40178,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterLoopImpl,
-    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\s|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\s|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\s|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\s|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_loop F5dl must not resume slices, call F5di/F5dj directly, use lower cursors, host drivers, raw storage, platform APIs, queues, render targets, or fallback",
 );
 assertNoMatch(
@@ -40110,7 +40269,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterOutcomeImpl,
-    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|\bCompleted\b/,
+    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b|\bCompleted\b/,
     "std/gui/tile_present_host_span_operation_presenter_outcome F5dm must not validate directly, call lower schedulers/drivers, use raw/platform APIs, or create Completed",
 );
 assertNoMatch(
@@ -40232,7 +40391,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterDriverImpl,
-    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_driver F5dn must not call lower schedulers/drivers directly, use raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40352,7 +40511,7 @@ assertNoMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor F5do must not call lower loops directly, use old action mapping, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40476,7 +40635,7 @@ assertOrderedFragments(
 }
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorLoopImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_loop F5dp must not call lower loops directly, use old action drivers, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40570,7 +40729,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorAttemptDriverImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_attempt_driver F5dq must not call lower loops directly, use old action paths, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40700,7 +40859,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorSessionImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_session F5dr must not call lower presenter loops directly, use old action paths, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40830,7 +40989,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorSessionTurnImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_session_turn F5ds must not bypass F5dr, use old action paths, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -40956,7 +41115,7 @@ assert(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorSessionTurnStepImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_step F5dt must not bypass F5ds, use old action paths, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -41102,7 +41261,7 @@ assert(
 );
 assertNoMatch(
     stdGuiTilePresentHostSpanOperationPresenterExecutorSessionTurnDriverImpl,
-    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_session_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_attempt_driver_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_executor_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_driver_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_outcome_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_start\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_request\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_loop_complete\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_presenter_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_attempt_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_completion_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_scheduled_span_operation_state_resume_slice\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_step\b|\bgui_rgba8888_row_tile_rle_present_host_span_operation_start\b|\bgui_rgba8888_row_tile_rle_present_host_executor_require_supported\b|\bgui_rgba8888_row_tile_rle_present_host_executor_action_same\b|\bGuiRgba8888RowTileRlePresentHostExecutionAction::|\btile_present_host_span_operation_presenter_executor_loop\b|\btile_present_host_span_operation_presenter_executor_attempt_driver\b|\btile_present_host_action_attempt_driver\b|\btile_present_host_action_sink_driver\b|\btile_present_host_action_sink\b|\btile_present_host_execution_driver\b|\btile_present_host_report_loop_bridge\b|\btile_present_dispatch_loop\b|\btile_present_dispatch\b|\btile_present_schedule\b|\btile_present_virtual_drain\b|\btile_present_virtual_executor\b|\btile_present_command_cursor\b|\btile_present_run_cursor\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\bResult::Ok unit\b|\bResult::Err GuiError::|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_driver F5du must not bypass F5dt, use old action paths, raw/platform APIs, synthesize outcomes, or fallback",
 );
 assertNoMatch(
@@ -45840,8 +45999,8 @@ assertOrderedFragments(
         "gui_bare_display_memory_span_write_plan_byte_len &plan",
         "gui_bare_display_memory_span_write_plan_byte_end &plan",
         "gui_bare_display_memory_span_write_plan_surface_byte_count &plan",
-        "cast rgba8888_r &color",
-        "cast rgba8888_a &color",
+        "cast r &color",
+        "cast a &color",
         "gui_bare_display_driver_span_write_raw",
     ],
     "platforms/gui/bare/display_driver_host_import F5fp span write must pass F5fn byte/range/color evidence to the host import",
@@ -46005,19 +46164,19 @@ assertOrderedFragments(
     functionSlice(platformGuiBareDisplayDriverByteEchoImpl, "gui_bare_display_driver_byte_echo_channel_value"),
     [
         "GuiBareDisplayDriverByteChannel::Red",
-        "cast rgba8888_r &color",
+        "cast r &color",
         "GuiBareDisplayDriverByteChannel::Green",
-        "cast rgba8888_g &color",
+        "cast g &color",
         "GuiBareDisplayDriverByteChannel::Blue",
-        "cast rgba8888_b &color",
+        "cast b &color",
         "GuiBareDisplayDriverByteChannel::Alpha",
-        "cast rgba8888_a &color",
+        "cast a &color",
     ],
     "platforms/gui/bare/display_driver_byte_echo F5fq must map typed channel enum to RGBA8888 accessors",
 );
 assertNoMatch(
     platformGuiBareDisplayDriverByteEchoImpl,
-    /#extern|#intrinsic|\b(?:LoopAction::|YieldToClock|AwaitTimerAdvance|CompleteAck|ClockDelta|scheduler_clock|backend_clock|real_loop_driver|headless_app_loop_step|while|Vec|push|queue|setTimeout|setInterval|sleep|request_timer|display_driver_begin|display_driver_span_write|display_driver_frame_present|display_presenter_session|Canvas|DOM|minifb|video_memory|DrawTarget|RenderTarget|ByteBuf|MemPtr|RegionToken|store_u8|load_u8|region_ptr_at)\b/i,
+    /#extern|#intrinsic|\b(?:LoopAction::|YieldToClock|AwaitTimerAdvance|CompleteAck|ClockDelta|scheduler_clock|backend_clock|real_loop_driver|headless_app_loop_step|while|Vec|push|queue|setTimeout|setInterval|sleep|request_timer|display_driver_begin|display_driver_span_write|display_driver_frame_present|display_presenter_session|Canvas|DOM|minifb|video_memory|DrawTarget|RenderTarget|ByteBuf|MemPtr|RegionToken|(?:load|store)(?:_u8)?|region_ptr_at)\b/i,
     "platforms/gui/bare/display_driver_byte_echo F5fq must not implement host imports, raw memory ownership, loops, queues, renderers, or fallback transports",
 );
 assertNoMatch(
@@ -47328,7 +47487,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostExecutionReportImpl,
-    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_execution_report F5cx must not call loops/schedulers/lower cursors/request constructors/raw/platform APIs or fallback",
 );
 assertOrderedFragments(
@@ -47405,7 +47564,7 @@ assertMatch(
 );
 assertNoMatch(
     stdGuiTilePresentHostExecutorImpl,
-    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bgui_rgba8888_row_tile_rle_present_host_import_request_from\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_dispatch_loop|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bgui_rgba8888_row_tile_rle_present_host_import_request_from\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_executor F5cy must not call loops/schedulers/lower cursors/request constructors/raw/platform APIs or fallback",
 );
 assertOrderedFragments(
@@ -47502,7 +47661,7 @@ for (const [pattern, message] of [
 }
 assertNoMatch(
     stdGuiTilePresentHostReportLoopBridgeImpl,
-    /tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_report_loop_bridge F5cz must not call lower dispatch/schedule/cursor/request constructors/raw/platform APIs or fallback",
 );
 assertOrderedFragments(
@@ -47593,7 +47752,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostExecutionDriverImpl,
-    /\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_executor_validate_report_for_action\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_executor_validate_report_for_action\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_execution_driver F5da must not bypass F5cz/F5cv or call lower dispatch/request/platform APIs",
 );
 assertNoMatch(
@@ -47692,7 +47851,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentVirtualExecutorImpl,
-    /\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_run_cursor|tile_present_command_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_run_cursor|tile_present_command_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_virtual_executor F5db must not bypass F5da/F5cy or call lower request/platform/raw APIs",
 );
 assertNoMatch(
@@ -47753,7 +47912,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostActionSinkImpl,
-    /\bResult::Ok unit\b|\bgui_rgba8888_row_tile_rle_present_host_execution_driver\b|\bGuiRgba8888RowTileRlePresentHostExecutionDriverPending\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bgui_rgba8888_row_tile_rle_present_host_execution_driver\b|\bGuiRgba8888RowTileRlePresentHostExecutionDriverPending\b|\btile_present_host_execution_report\b|\btile_present_host_report_loop_bridge\b|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|tile_present_dispatch|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_action_sink F5dc must not manufacture success, consume driver pending, or call completion/platform/raw APIs",
 );
 assertNoMatch(
@@ -47821,7 +47980,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostActionSinkDriverImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|\btile_present_host_execution_report\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\btile_present_virtual_executor\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|\btile_present_host_execution_report\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\btile_present_virtual_executor\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_action_sink_driver F5dd must not manufacture executor outcome or call direct bridge/platform/raw APIs",
 );
 assertNoMatch(
@@ -47897,7 +48056,7 @@ assertOrderedFragments(
 );
 assertNoMatch(
     stdGuiTilePresentHostActionAttemptDriverImpl,
-    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_row_tile_rle_present_host_action_sink_step\b|\bstd\/gui\/tile_present_host_action_sink\b|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|\btile_present_host_execution_report\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\btile_present_virtual_executor\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\bload_u8\b|\bstore_u8\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
+    /\bResult::Ok unit\b|\bResult::Err GuiError::|\bgui_rgba8888_row_tile_rle_present_host_action_sink_step\b|\bstd\/gui\/tile_present_host_action_sink\b|\bgui_rgba8888_row_tile_rle_present_dispatch_loop_complete_request\b|\bgui_rgba8888_row_tile_rle_present_host_report_loop_bridge_complete\b|\btile_present_host_execution_report\b|\bgui_rgba8888_row_tile_rle_present_host_import_request\b|\bstd\/gui\/tile_present_host_import\b|\btile_present_virtual_executor\b|tile_present_dispatch(?!_loop)|tile_present_schedule|tile_present_virtual_drain|tile_present_command_cursor|tile_present_run_cursor|\bGuiHost\b|\bstd\/gui\/host\b|\brow_tile_rle_packet_record\b|\brow_tile_rle_storage\b|\bGuiRgba8888RowTileRlePacketOwner\b|\bGuiRgba8888RowTileRleEncodedOwner\b|\bRegionToken\b|\bMemPtr\b|\b(?:load|store)(?:_u8)?\b|\bregion_ptr_at\b|\bmem_ptr_addr\b|\bGuiSurfacePresentCommand\b|\bPresentPixelFrame\b|\bGuiRuntimeCommand\b|\bTimerRequest\b|\btimer_request\b|\bscheduler\b|\bVec\b|\bqueue\b|\bplatforms\/gui\b|\bplatform\b|\bCanvas\b|\bDOM\b|\bminifb\b|\bvideo_memory\b|\bRenderTarget\b|\bDrawTarget\b|\b#extern\b|\b#intrinsic\b|\bfallback\b|\bsilent no-op\b/,
     "std/gui/tile_present_host_action_attempt_driver F5de must not manufacture executor outcome or call direct sink/bridge/platform/raw APIs",
 );
 assertNoMatch(
@@ -48274,7 +48433,7 @@ assertMatch(
 );
 assertMatch(
     guiFontSfntCurveLookupTests,
-    /curve_lookup_fixture_byte[\s\S]*byte_builder_push_u8[\s\S]*curve_lookup_fixture_bytes[\s\S]*byte_builder_finish/,
+    /curve_lookup_fixture_byte[\s\S]*\bpush\s+builder\s+curve_lookup_fixture_byte\s+idx\b[\s\S]*\bfn\s+curve_lookup_fixture_bytes\s+%impure\s+fn\s+void\s+Result\s+ByteBuf\s+str\b[\s\S]*?Result::Ok\s+filled:\s+match\s+finish\s+filled:\s+Result::Err\s+error:\s+free\s+error\b/,
     "gui font sfnt curve lookup smoke must build binary bytes through ByteBuilder, not text conversion",
 );
 assertNoMatch(

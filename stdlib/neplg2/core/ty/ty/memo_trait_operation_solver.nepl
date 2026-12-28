@@ -239,8 +239,8 @@ fn selfhost_memo_trait_operation_solver_fold_fields_result %fn &SelfhostTypeAren
 //: - 公開入口は先に recursive aggregate gate を通すため、cycle / depth limit / unsupported field を operation proof record へ誤って畳みません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: layout validator が受理した field range を fold して operation proof status を作りました。
-//: - `Err(LayoutRejected(kind))`: target が aggregate ではない、layout が無い、field range が壊れているなどの理由で layout validator が拒否しました。
+//: - `Result::Ok record`: layout validator が受理した field range を fold して operation proof status を作りました。
+//: - `Result::Err SelfhostMemoTraitOperationSolverErrorKind::LayoutRejected kind`: target が aggregate ではない、layout が無い、field range が壊れているなどの理由で layout validator が拒否しました。
 fn selfhost_memo_trait_operation_solver_record_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitLayoutEvidenceTable fn SelfhostTypeId Result SelfhostMemoTraitOperationProofRecord SelfhostMemoTraitOperationSolverErrorKind \types\layout_table\type_id:
     match selfhost_memo_trait_layout_evidence_for_type_result layout_table types type_id:
         Result::Ok fields:

@@ -46,8 +46,8 @@
 //: - `node_id` は追加前の node table 長から作るため、この関数へ渡した state を caller が再利用してはいけません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReduceStep)`: node id、更新後 state、次 index を含みます。
-//: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: node table の拡張に失敗しました。
+//: - `Result::Ok step` の `step` は `SelfhostTypeReduceStep` 型であり、ノード ID、更新後の状態、次の添字を保持する。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: node table の拡張に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 追加は amortized `O(1)` です。失敗時 cleanup は保持中 vector owner の長さに比例します。
@@ -58,7 +58,7 @@ fn selfhost_type_reduce_build_state_push_node %impure fn SelfhostTypeReduceBuild
     let type_args %Vec SelfhostResolvedTypeNodeId field::get state "type_args"
     match v::push nodes node:
         Result::Ok next_nodes:
-            Result::Ok selfhost_type_reduce_step_new (selfhost_type_reduce_build_state_new next_nodes function_args type_args) node_id next_index
+            Result::Ok selfhost_type_reduce_step_new selfhost_type_reduce_build_state_new next_nodes function_args type_args node_id next_index
         Result::Err e:
             v::free v::into_owner e
             v::free function_args
@@ -75,8 +75,8 @@ fn selfhost_type_reduce_build_state_push_node %impure fn SelfhostTypeReduceBuild
 //: - `v::push` 失敗時は `v::into_owner` から回収した push error vector owner を閉じ、`StdErrorKind` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(params)`: `param` だけを含む vector です。
-//: - `Err(StdErrorKind::OutOfMemory)`: vector 確保または追加に失敗しました。
+//: - `Result::Ok params`: `param` だけを含む vector です。
+//: - `Result::Err StdErrorKind::OutOfMemory`: vector 確保または追加に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - `O(1)` です。
@@ -105,9 +105,9 @@ fn selfhost_type_reduce_single_param_vec %impure fn SelfhostResolvedTypeNodeId R
 //: - inner function の `SelfhostResolvedFunctionArgRange` が欠けている場合は validate/build invariant の破れなので、`params` を閉じて `StdErrorKind::IndexOutOfBounds` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(params)`: inner argument をすべて追加した vector です。
-//: - `Err(StdErrorKind::OutOfMemory)`: vector 追加に失敗しました。
-//: - `Err(StdErrorKind::IndexOutOfBounds)`: inner function argument range が壊れていました。
+//: - `Result::Ok params`: inner argument をすべて追加した vector です。
+//: - `Result::Err StdErrorKind::OutOfMemory`: vector 追加に失敗しました。
+//: - `Result::Err StdErrorKind::IndexOutOfBounds`: inner function argument range が壊れていました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 追加する inner argument 数を `n` として `O(n)` です。
@@ -179,8 +179,8 @@ fn append_arguments %impure fn Vec SelfhostResolvedTypeNodeId impure fn &Vec Sel
 //: - `arg_count == 0` は `SelfhostResolvedFunctionArgRange::Empty` として保存し、`fn void T` と `fn unit T` を区別します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReduceStep)`: function node を追加した step です。
-//: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: function argument table copy または node 追加に失敗しました。
+//: - `Result::Ok step` の `step` は関数ノードを追加した後の `SelfhostTypeReduceStep` 型の値である。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: function argument table copy または node 追加に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - argument 数を `a` として `O(a)` です。node 追加は amortized `O(1)` です。
@@ -196,7 +196,7 @@ fn selfhost_type_reduce_add_function_from_params %impure fn SelfhostTypeReduceBu
             let args %SelfhostResolvedFunctionArgRange:
                 if eq arg_count 0 selfhost_resolved_function_arg_range_empty selfhost_resolved_function_arg_range_new_unchecked first_arg arg_count
             let function %SelfhostResolvedFunctionType SelfhostResolvedFunctionType args result effect
-            selfhost_type_reduce_build_state_push_node (selfhost_type_reduce_build_state_new nodes next_args type_args) (SelfhostResolvedTypeNode::Function function) span next_index
+            selfhost_type_reduce_build_state_push_node selfhost_type_reduce_build_state_new nodes next_args type_args SelfhostResolvedTypeNode::Function function span next_index
         Result::Err kind:
             v::free nodes
             v::free type_args
@@ -213,8 +213,8 @@ fn selfhost_type_reduce_add_function_from_params %impure fn SelfhostTypeReduceBu
 //: - temporary parameter vector の確保に失敗した場合は `selfhost_type_reduce_fail` が `state` owner を閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReduceStep)`: 0 引数 function node を追加した step です。
-//: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: temporary vector 確保または node 追加に失敗しました。
+//: - `Result::Ok step` の `step` は引数を取らない関数のノードを追加した後の `SelfhostTypeReduceStep` 型の値である。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: temporary vector 確保または node 追加に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - empty vector と node 追加だけなので `O(1)` です。
@@ -235,10 +235,16 @@ fn same_function_effect %fn &SelfhostTypeReduceBuildState fn SelfhostResolvedTyp
                 SelfhostResolvedTypeNode::Function function: eq function.effect effect
                 _: false
 
+//: 関数型を一つの戻り値として保持する。仮引数の個数が確定した場合と、内外で effect が異なる場合に使用する。
+fn single_parameter %impure fn SelfhostEffectKind impure fn SelfhostTypeReduceBuildState impure fn SelfhostResolvedTypeNodeId impure fn SelfhostResolvedTypeNodeId impure fn SelfhostSourceSpan impure fn i32 Result SelfhostTypeReduceStep SelfhostTypeReduceError \effect\state\param\result\span\next_index:
+    match selfhost_type_reduce_single_param_vec param:
+        Result::Ok params: selfhost_type_reduce_add_function_from_params state params result span next_index effect
+        Result::Err _: selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::OutOfMemory span
+
 //: selfhost_type_reduce_add_function_nonempty_params: non-void function node を flatten 規則で[追加/ついか]する
 //:
 //: [目的/もくてき]:
-//: - `fn A fn B C` は内側と外側の effect が同じ場合に `[A, B] -> C` に平坦化する（flatten）。
+//: - 宣言の仮引数が続く場合、`fn A fn B C` は内側と外側の effect が同じ場合に `[A, B] -> C` に平坦化する（flatten）。
 //: - effect が異なる `fn A impure fn B C` は 1 引数の純粋関数と、それが返す 1 引数の impure 関数に分けて保持する。
 //:
 //: [契約/けいやく]:
@@ -247,9 +253,9 @@ fn same_function_effect %fn &SelfhostTypeReduceBuildState fn SelfhostResolvedTyp
 //: - inner function node から result または argument range を読めない場合は、`SelfhostTypeReduceErrorKind::InternalInvariant` として `state` owner を閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReduceStep)`: nonempty function node を追加した step です。
-//: - `Err(SelfhostTypeReduceErrorKind::OutOfMemory)`: temporary vector 確保または function argument table 追加に失敗しました。
-//: - `Err(SelfhostTypeReduceErrorKind::InternalInvariant)`: result node の function payload が壊れていました。
+//: - `Result::Ok step` の `step` は引数を一つ以上取る関数のノードを追加した後の `SelfhostTypeReduceStep` 型の値である。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: temporary vector 確保または function argument table 追加に失敗しました。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::InternalInvariant span`: result node の function payload が壊れていました。
 //:
 //: [計算量/けいさんりょう]:
 //: - flatten する inner argument 数を `a` として `O(a)` です。flatten しない場合は `O(1)` です。
@@ -257,7 +263,7 @@ pub fn selfhost_type_reduce_add_function_nonempty_params %impure fn SelfhostEffe
     match selfhost_type_reduce_build_state_function_arg_count &state result:
         Option::Some inner_count:
             if:
-                and (gt inner_count 0) (same_function_effect &state result effect)
+                and gt inner_count 0 same_function_effect &state result effect
                 then:
                     match selfhost_type_reduce_build_state_function_result &state result:
                         Option::Some inner_result:
@@ -272,25 +278,15 @@ pub fn selfhost_type_reduce_add_function_nonempty_params %impure fn SelfhostEffe
                                     selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::OutOfMemory span
                         Option::None:
                             selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::InternalInvariant span
-                else:
-                    match selfhost_type_reduce_single_param_vec param:
-                        Result::Ok params:
-                            selfhost_type_reduce_add_function_from_params state params result span next_index effect
-                        Result::Err _e:
-                            selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::OutOfMemory span
-        Option::None:
-            match selfhost_type_reduce_single_param_vec param:
-                Result::Ok params:
-                    selfhost_type_reduce_add_function_from_params state params result span next_index effect
-                Result::Err _e:
-                    selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::OutOfMemory span
+                else: single_parameter effect state param result span next_index
+        Option::None: single_parameter effect state param result span next_index
 
 //: [同/おな]じ[型/かた][式/しき]で[未/み][束縛/そくばく]の `.T` が[再度/さいど][出現/しゅつげん]した[場合/ばあい]、[先/さき]に[割/わ]り[当/あ]てた[番号/ばんごう]を[再利用/さいりよう]する。
 //: [匿名/とくめい]の `.` は[出現/しゅつげん]ごとに[独立/どくりつ]した[変数/へんすう]となる。[既存/きそん]のノードを[走査/そうさ]し、[文字列/もじれつ]の[複製/ふくせい]と[追加/ついか]の[領域/りょういき][確保/かくほ]を[省/はぶ]く。
 pub fn selfhost_type_reduce_inference_atom %fn &SelfhostTypeReduceBuildState fn str fn SelfhostSourceSpan SelfhostResolvedTypeNode \state\source\span:
     let nodes %&Vec SelfhostResolvedTypeNode field::get_ref state "nodes"
     let n v::len nodes
-    let named gt (sub span.end span.start) 1
+    let named gt sub span.end span.start 1
     let mut index 0
     let mut pos 0
     while lt pos n:
@@ -303,7 +299,7 @@ pub fn selfhost_type_reduce_inference_atom %fn &SelfhostTypeReduceBuildState fn 
                     match node:
                         SelfhostResolvedTypeNode::Inference label:
                             if:
-                                and named (source_span_text_eq label.source label.span source span)
+                                and named source_span_text_eq label.source label.span source span
                                 then:
                                     set index label.index
                                     set pos n
@@ -363,7 +359,7 @@ fn selfhost_type_reduce_generic_arg_build_fail %impure fn SelfhostTypeReduceBuil
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok`: 追加後の owner payload と `next_index` です。
-//: - `Err(OutOfMemory)`: vector 追加に失敗しました。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: vector 追加に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - `v::push` は amortized `O(1)` です。失敗時 cleanup は vector owner の解放に比例します。
@@ -387,9 +383,9 @@ fn selfhost_type_reduce_generic_arg_push %impure fn SelfhostTypeReduceBuildState
 //: - copy 失敗時は `nodes`、`function_args`、`params` を閉じ、`SelfhostTypeReduceErrorKind::OutOfMemory` に畳みます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(SelfhostTypeReduceStep)`: `SelfhostResolvedTypeNode::Applied` を追加した step です。
-//: - `Err(InternalInvariant)`: 空の type argument list が渡されました。
-//: - `Err(OutOfMemory)`: type argument table へのコピーまたは node 追加に失敗しました。
+//: - `Result::Ok step` の `step` は `SelfhostResolvedTypeNode::Applied` を追加した後の `SelfhostTypeReduceStep` 型の値である。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::InternalInvariant span`: 空の type argument list が渡されました。
+//: - `Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory span`: type argument table へのコピーまたは node 追加に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 型引数数を `a` として `O(a)` です。node 追加は amortized `O(1)` です。
@@ -411,7 +407,7 @@ fn selfhost_type_reduce_add_applied_named_from_params %impure fn SelfhostTypeRed
                     v::free params
                     let args %SelfhostResolvedAppliedTypeArgRange selfhost_resolved_applied_type_arg_range_new_unchecked first_arg arg_count
                     let applied %SelfhostResolvedAppliedType SelfhostResolvedAppliedType nominal_id span args
-                    selfhost_type_reduce_build_state_push_node (selfhost_type_reduce_build_state_new nodes function_args next_type_args) (SelfhostResolvedTypeNode::Applied applied) span next_index
+                    selfhost_type_reduce_build_state_push_node selfhost_type_reduce_build_state_new nodes function_args next_type_args SelfhostResolvedTypeNode::Applied applied span next_index
                 Result::Err kind:
                     v::free nodes
                     v::free function_args
@@ -441,7 +437,7 @@ fn build_generic_args_loop %impure fn &SelfhostTypeBoundPlan impure fn i32 impur
                 then:
                     selfhost_type_reduce_generic_arg_build_fail state params SelfhostTypeReduceErrorKind::GenericTypeArgumentMissing span
                 else:
-                    match build_at plan idx state:
+                    match build_at plan idx state 0:
                         Result::Ok arg_step:
                             let arg_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &arg_step
                             let next_idx %i32 selfhost_type_reduce_step_next_index &arg_step
@@ -517,22 +513,22 @@ fn build_named %impure fn &SelfhostTypeBoundPlan impure fn SelfhostTypeBoundName
 //:
 //: [計算量/けいさんりょう]:
 //: - 消費した項目数、引数の複製回数、推論変数の照合回数に依存する。
-pub fn build_at %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn SelfhostTypeReduceBuildState Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\idx\state:
+pub fn build_at %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn SelfhostTypeReduceBuildState impure fn i32 Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\idx\state\arity:
     match get plan idx:
         Option::None:
             selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::UnexpectedEnd end_span plan
         Option::Some item:
             match item.dispatch_kind:
                 SelfhostTypeReduceDispatchKind::Reference mutable:
-                    match build_at plan (add idx 1) state:
+                    match build_at plan add idx 1 state 0:
                         Result::Err e: Result::Err e
                         Result::Ok step:
                             let target selfhost_type_reduce_step_node_id &step
                             let next selfhost_type_reduce_step_next_index &step
                             let node SelfhostResolvedTypeNode::Reference SelfhostResolvedReferenceType target mutable
-                            selfhost_type_reduce_build_state_push_node (selfhost_type_reduce_step_into_build_state step) node item.span next
+                            selfhost_type_reduce_build_state_push_node selfhost_type_reduce_step_into_build_state step node item.span next
                 SelfhostTypeReduceDispatchKind::Function effect:
-                    build_function plan item.span idx state effect
+                    build_function plan item.span idx state effect arity
                 SelfhostTypeReduceDispatchKind::VoidMarker:
                     selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::VoidAsType item.span
                 SelfhostTypeReduceDispatchKind::PrimitiveType primitive:
@@ -556,18 +552,21 @@ pub fn build_at %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn Selfho
 //:
 //: [計算量/けいさんりょう]:
 //: - 引数、結果の構築と平坦化に要する時間に比例する。
-fn build_function_nonvoid_arg %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn SelfhostSourceSpan impure fn SelfhostTypeReduceBuildState impure fn SelfhostEffectKind Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\arg_idx\fn_span\state\effect:
-    match build_at plan arg_idx state:
+fn build_function_nonvoid_arg %impure fn &SelfhostTypeBoundPlan impure fn i32 impure fn SelfhostSourceSpan impure fn SelfhostTypeReduceBuildState impure fn SelfhostEffectKind impure fn i32 Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\arg_idx\fn_span\state\effect\arity:
+    match build_at plan arg_idx state 0:
         Result::Ok param_step:
             let param_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &param_step
             let result_idx %i32 selfhost_type_reduce_step_next_index &param_step
             let param_state %SelfhostTypeReduceBuildState selfhost_type_reduce_step_into_build_state param_step
-            match build_at plan result_idx param_state:
+            let remaining if gt arity 1 sub arity 1 0
+            match build_at plan result_idx param_state remaining:
                 Result::Ok result_step:
                     let result_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &result_step
                     let next_index %i32 selfhost_type_reduce_step_next_index &result_step
                     let result_state %SelfhostTypeReduceBuildState selfhost_type_reduce_step_into_build_state result_step
-                    selfhost_type_reduce_add_function_nonempty_params effect result_state param_id result_id fn_span next_index
+                    if eq arity 1:
+                        then: single_parameter effect result_state param_id result_id fn_span next_index
+                        else: selfhost_type_reduce_add_function_nonempty_params effect result_state param_id result_id fn_span next_index
                 Result::Err e:
                     Result::Err e
         Result::Err e:
@@ -586,14 +585,14 @@ fn build_function_nonvoid_arg %impure fn &SelfhostTypeBoundPlan impure fn i32 im
 //:
 //: [計算量/けいさんりょう]:
 //: - 子の型式の構築と引数の平坦化に要する時間に比例する。
-fn build_function %impure fn &SelfhostTypeBoundPlan impure fn SelfhostSourceSpan impure fn i32 impure fn SelfhostTypeReduceBuildState impure fn SelfhostEffectKind Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\fn_span\idx\state\effect:
+fn build_function %impure fn &SelfhostTypeBoundPlan impure fn SelfhostSourceSpan impure fn i32 impure fn SelfhostTypeReduceBuildState impure fn SelfhostEffectKind impure fn i32 Result SelfhostTypeReduceStep SelfhostTypeReduceError \plan\fn_span\idx\state\effect\arity:
     let arg_idx %i32 add idx 1
     match get plan arg_idx:
         Option::Some arg_item:
             match arg_item.dispatch_kind:
                 SelfhostTypeReduceDispatchKind::VoidMarker:
                     let result_idx %i32 add idx 2
-                    match build_at plan result_idx state:
+                    match build_at plan result_idx state 0:
                         Result::Ok result_step:
                             let result_id %SelfhostResolvedTypeNodeId selfhost_type_reduce_step_node_id &result_step
                             let next_index %i32 selfhost_type_reduce_step_next_index &result_step
@@ -602,6 +601,6 @@ fn build_function %impure fn &SelfhostTypeBoundPlan impure fn SelfhostSourceSpan
                         Result::Err e:
                             Result::Err e
                 _:
-                    build_function_nonvoid_arg plan arg_idx fn_span state effect
+                    build_function_nonvoid_arg plan arg_idx fn_span state effect arity
         Option::None:
             selfhost_type_reduce_fail state SelfhostTypeReduceErrorKind::FunctionMissingArgument fn_span

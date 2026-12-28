@@ -13,7 +13,7 @@
 //: fn main %fn void i32 \void:
 //:     let a %u32 cast -1
 //:     let b %u32 cast 1
-//:     cast (min a b)
+//:     if eq b min a b 1 0
 //: ```
 
 #indent 4
@@ -39,7 +39,7 @@
 //:     if lt b a 0 1
 //: ```
 pub fn lt %fn u32 fn u32 bool \a\b:
-    cmp32::lt_u (cast a) (cast b)
+    cmp32::lt_u cast a cast b
 
 //: `min a b` は 2 個の `u32` のうち小さい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
 //: 計算時間と追加領域は O(1) である。
@@ -55,7 +55,7 @@ pub fn lt %fn u32 fn u32 bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %u32 cast -1
 //:     let b %u32 cast 0
-//:     cast (min a b)
+//:     if eq b min a b 0 1
 //: ```
 pub fn min %fn u32 fn u32 u32 \a\b:
     if lt b a b a
@@ -74,7 +74,7 @@ pub fn min %fn u32 fn u32 u32 \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %u32 cast -1
 //:     let b %u32 cast 0
-//:     cast (max a b)
+//:     if eq a max a b -1 0
 //: ```
 pub fn max %fn u32 fn u32 u32 \a\b:
     if lt a b b a
@@ -90,12 +90,12 @@ pub fn max %fn u32 fn u32 u32 \a\b:
 //:| #import "core/math/unsigned" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let a %u64 cast (%i64 cast -1)
-//:     let b %u64 cast (%i64 cast 0)
+//:     let a %u64 cast %i64 cast -1
+//:     let b %u64 cast %i64 cast 0
 //:     if lt b a 0 1
 //: ```
 pub fn lt %fn u64 fn u64 bool \a\b:
-    cmp64::lt_u (cast a) (cast b)
+    cmp64::lt_u cast a cast b
 
 //: `min a b` は 2 個の `u64` のうち小さい方を返す。最上位ビットが 1 の値は、同じ桁が 0 の値より大きい。
 //: 計算時間と追加領域は O(1) である。
@@ -109,10 +109,9 @@ pub fn lt %fn u64 fn u64 bool \a\b:
 //:| #import "core/math/unsigned" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let a %u64 cast (%i64 cast -1)
-//:     let b %u64 cast (%i64 cast 0)
-//:     let bits %i64 cast (min a b)
-//:     cast bits
+//:     let a %u64 cast %i64 cast -1
+//:     let b %u64 cast %i64 cast 0
+//:     if eq b min a b 0 1
 //: ```
 pub fn min %fn u64 fn u64 u64 \a\b:
     if lt b a b a
@@ -129,10 +128,101 @@ pub fn min %fn u64 fn u64 u64 \a\b:
 //:| #import "core/math/unsigned" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let a %u64 cast (%i64 cast -1)
-//:     let b %u64 cast (%i64 cast 0)
-//:     let bits %i64 cast (max a b)
-//:     cast bits
+//:     let a %u64 cast %i64 cast -1
+//:     let b %u64 cast %i64 cast 0
+//:     if eq a max a b -1 0
 //: ```
 pub fn max %fn u64 fn u64 u64 \a\b:
     if lt a b b a
+
+//: `eq a b` は `u32` の全 32 ビットを比較し、値が等しい場合に真を返す。
+//: 同じ幅の比較命令を使い、符号の解釈に依存しない。
+//:
+//: 最上位ビットだけが異なる組と同じ値の組を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let high %u32 cast -2147483648
+//:     let low %u32 cast 0
+//:     if eq high high if eq high low 1 0 2
+//: ```
+pub fn eq %fn u32 fn u32 bool \a\b:
+    cmp32::eq cast a cast b
+
+//: `ne a b` は `u32` の全 32 ビットを比較し、値が異なる場合に真を返す。
+//: 同じ幅の比較命令を使い、符号の解釈に依存しない。
+//:
+//: 最上位ビットだけが異なる組と同じ値の組を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//: fn main %fn void i32 \void:
+//:     let high %u32 cast -2147483648
+//:     let low %u32 cast 0
+//:     if ne low high if ne low low 1 0 2
+//: ```
+pub fn ne %fn u32 fn u32 bool \a\b:
+    cmp32::ne cast a cast b
+
+//: `eq a b` は `u64` の全 64 ビットを比較し、値が等しい場合に真を返す。
+//: 同じ幅の比較命令を使い、符号の解釈に依存しない。
+//:
+//: 最上位ビットだけが異なる組と同じ値の組を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i64/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     let sign %i64 shl %i64 cast 1 %i64 cast 63
+//:     let high %u64 cast sign
+//:     let low %u64 cast %i64 cast 0
+//:     if eq high high if eq high low 1 0 2
+//: ```
+pub fn eq %fn u64 fn u64 bool \a\b:
+    cmp64::eq cast a cast b
+
+//: `ne a b` は `u64` の全 64 ビットを比較し、値が異なる場合に真を返す。
+//: 同じ幅の比較命令を使い、符号の解釈に依存しない。
+//:
+//: 最上位ビットだけが異なる組と同じ値の組を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/math/unsigned" as *
+//:| #import "core/cast" as *
+//:| #import "core/traits/copy/primitive" as *
+//:| #import "core/math/i64/bitwise/shift" as *
+//: fn main %fn void i32 \void:
+//:     let sign %i64 shl %i64 cast 1 %i64 cast 63
+//:     let high %u64 cast sign
+//:     let low %u64 cast %i64 cast 0
+//:     if ne low high if ne low low 1 0 2
+//: ```
+pub fn ne %fn u64 fn u64 bool \a\b:
+    cmp64::ne cast a cast b

@@ -7,6 +7,7 @@
 //: - `expected_type` は発行元の `SelfhostTypeArena` と組み合わせて[参照/さんしょう]する。[期待型/きたいがた]がない場合は `Option::None` を使用する。
 //: - `span` は[期待型/きたいがた]を要求した構文の[位置/いち]を示す。[引数/ひきすう]の[位置/いち]と[候補/こうほ]の[宣言/せんげん][位置/いち]は個別に保持する。
 
+#import "core/option" as { Option }
 #import "core/traits/copy" as *
 #import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
@@ -16,13 +17,14 @@
 //:
 //: [目的/もくてき]:
 //: - `%T expr`、block result、外側 call argument のような由来を enum として残します。
-//: - diagnostic はこの分類を表示へ投影し、checker 本体は表示文言を持ちません。
+//: - `CandidateArgument` は候補の照合中に仮引数が課す制約を表す。注釈付きの値を検査した後に、その候補が値を受け取れるか確認する。
 pub enum SelfhostTypeExpectationSource:
     ExplicitAscription
     BlockResult
     BlockSequenceDiscardedExpression
     OuterConsumerArgument
     MatchArmDerived
+    CandidateArgument
 
 impl Clone for SelfhostTypeExpectationSource:
     fn clone %fn &SelfhostTypeExpectationSource SelfhostTypeExpectationSource \self:
@@ -42,6 +44,22 @@ pub struct SelfhostTypeExpectation:
     source %SelfhostTypeExpectationSource
     span %SelfhostSourceSpan
 
+//: 同じ式に対する二つの期待型が矛盾したときの診断情報を保持する。
+//: 検査終了後も有効な入力範囲と制約の由来を保存し、アリーナ内の型 ID は保存しない。
+pub struct SelfhostAscriptionExpectedTypeConflict:
+    ascription_source %SelfhostTypeExpectationSource
+    ascription_span %SelfhostSourceSpan
+    outer_source %SelfhostTypeExpectationSource
+    outer_span %SelfhostSourceSpan
+
+impl Clone for SelfhostAscriptionExpectedTypeConflict:
+    fn clone %fn &SelfhostAscriptionExpectedTypeConflict SelfhostAscriptionExpectedTypeConflict \self:
+        *self
+
+impl Copy for SelfhostAscriptionExpectedTypeConflict:
+    fn copy_mark %fn SelfhostAscriptionExpectedTypeConflict SelfhostAscriptionExpectedTypeConflict \self:
+        self
+
 impl Clone for SelfhostTypeExpectation:
     fn clone %fn &SelfhostTypeExpectation SelfhostTypeExpectation \self:
         *self
@@ -53,6 +71,27 @@ impl Copy for SelfhostTypeExpectation:
 //: selfhost_type_expectation_new: expected type evidence を[作/つく]る
 pub fn selfhost_type_expectation_new %fn SelfhostTypeId fn SelfhostTypeExpectationSource fn SelfhostSourceSpan SelfhostTypeExpectation \expected_type\source\span:
     SelfhostTypeExpectation expected_type source span
+
+//: [式/しき]の結果が `never` であれば、後続の式には制御が移らない。
+//: [関数/かんすう]の値は呼び出すまで制御を返すため、関数型の内部は調べない。
+pub fn expression_diverges %fn &SelfhostTypeArena fn SelfhostTypeId bool \arena\actual:
+    match selfhost_type_arena_get_kind arena actual:
+        Option::None: false
+        Option::Some kind:
+            match kind:
+                SelfhostTypeKind::Never: true
+                _: false
+
+//: [式/しき]が外側の期待型を満たすかを判定する。`never` を返す式は
+//: どの期待型にも適合する。期待型が `never` の場合は制御を返す式を拒否する。
+//: 型引数と関数型の構造には通常の型の同一性を適用する。
+pub fn accepts_expression %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId bool \arena\actual\expected:
+    if selfhost_type_arena_types_equal arena actual expected:
+        then: true
+        else:
+            match selfhost_type_arena_get_kind arena expected:
+                Option::None: false
+                Option::Some _: expression_diverges arena actual
 
 //: [期待型/きたいがた]の由来を[比較/ひかく]する。要求された[型/かた]が同じ場合にも、注釈、外側の[呼/よ]び[出/だ]し、ブロック、`match` の各[位置/いち]を区別する。
 impl Eq for SelfhostTypeExpectationSource:
@@ -77,4 +116,8 @@ impl Eq for SelfhostTypeExpectationSource:
             SelfhostTypeExpectationSource::MatchArmDerived:
                 match b:
                     SelfhostTypeExpectationSource::MatchArmDerived: true
+                    _: false
+            SelfhostTypeExpectationSource::CandidateArgument:
+                match b:
+                    SelfhostTypeExpectationSource::CandidateArgument: true
                     _: false

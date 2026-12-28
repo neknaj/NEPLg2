@@ -1,37 +1,13 @@
-//: # std/stdio/debug/disabled
-//: release profile 用の debug output no-op helper
-//:
-//: ### 目的
-//: - release profile では debug output API を no-op として提供します。
-//: - debug profile の出力実装と分けることで、profile 条件の責務を明確にします。
+//: # デバッグ出力の抑制
+//: `release` profile ではデバッグ出力を抑制する。引数の式は通常の関数呼出しと同じく評価する。
+//: 文書例の出力抑制は `--profile release` で確認する。
 
 #indent 4
 
 #import "std/stdio/ansi" as *
 
 #if[profile=release]
-//: debug: デバッグ出力（release では無効）
-//:
-//: 目的:
-//: - release では出力しません。
-//:
-//: 実装(アルゴリズム):
-//: - 受け取った文字列は利用せず、出力処理は行いません。
-//:
-//: 注意(重要):
-//: - 文字列の内容は出力されません。
-//:
-//: 計算量:
-//: - O(1)
-//: debug: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `debug` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `debug` は文字列を出力せず、定数時間で `unit` を返す。
 //:
 //: neplg2:test
 //: stdout: ""
@@ -49,32 +25,11 @@
 //:     debug "sample";
 //:     0
 //: ```
-#if[profile=release]
 pub fn debug %impure fn str unit \_s:
     unit
 
-//: debug_color: 色付きデバッグ出力（release では無効）
-//:
-//: 目的:
-//: - release では出力しません。
-//:
-//: 実装(アルゴリズム):
-//: - 色指定と文字列は利用せず、出力処理は行いません。
-//:
-//: 注意(重要):
-//: - 文字列の内容は出力されません。
-//:
-//: 計算量:
-//: - O(1)
-//: debug_color: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `debug_color` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+#if[profile=release]
+//: `debug_color` は前景色を指定した文字列を出力せず、定数時間で `unit` を返す。
 //:
 //: neplg2:test
 //: stdout: ""
@@ -92,33 +47,11 @@ pub fn debug %impure fn str unit \_s:
 //:     debug_color AnsiColor::Red "sample";
 //:     0
 //: ```
-#if[profile=release]
 pub fn debug_color %impure fn AnsiColor impure fn str unit \_color\_s:
     unit
 
 #if[profile=release]
-//: debugln: デバッグ出力（release では無効）
-//:
-//: 目的:
-//: - release では出力しません。
-//:
-//: 実装(アルゴリズム):
-//: - 受け取った文字列は利用せず、改行出力は行いません。
-//:
-//: 注意(重要):
-//: - 文字列の内容は出力されません。
-//:
-//: 計算量:
-//: - O(1)
-//: debugln: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `debugln` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: `debugln` は文字列と改行を出力せず、定数時間で `unit` を返す。
 //:
 //: neplg2:test
 //: stdout: ""
@@ -136,32 +69,11 @@ pub fn debug_color %impure fn AnsiColor impure fn str unit \_color\_s:
 //:     debugln "sample";
 //:     0
 //: ```
-#if[profile=release]
 pub fn debugln %impure fn str unit \_s:
     unit
 
-//: debugln_color: 色付きデバッグ出力（release では無効）
-//:
-//: 目的:
-//: - release では出力しません。
-//:
-//: 実装(アルゴリズム):
-//: - 色指定と文字列は利用せず、出力処理は行いません。
-//:
-//: 注意(重要):
-//: - 文字列の内容は出力されません。
-//:
-//: 計算量:
-//: - O(1)
-//: debugln_color: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `debugln_color` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+#if[profile=release]
+//: `debugln_color` は前景色を指定した文字列と改行を出力せず、定数時間で `unit` を返す。
 //:
 //: neplg2:test
 //: stdout: ""
@@ -179,6 +91,5 @@ pub fn debugln %impure fn str unit \_s:
 //:     debugln_color AnsiColor::Red "sample";
 //:     0
 //: ```
-#if[profile=release]
 pub fn debugln_color %impure fn AnsiColor impure fn str unit \_color\_s:
     unit

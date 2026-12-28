@@ -1,10 +1,11 @@
 # GUI font registered simple glyph indexed stroke coverage cell
 
-このファイルは、test-only helperが返すinvariant-validなactual F5nxp completed ownerをproduction F5nxq writerへ渡し、回収可能な失敗とexact completionを検査する。
+テスト用の関数で接合部の形状を構築し、被覆率を書き込む際の要素数を検査する。書き込みに失敗した場合は、エラーから入力の所有権を回収できることを確認する。
 
 ## invariant-valid join geometry owner reaches exact coverage completion
 
 neplg2:test[stdio, normalize_newlines]
+case: stroke_coverage_write_and_recover
 stdout: "test_report name=\"gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"registered stroke coverage writer preserves owner recovery\" expected=\"true\" actual=\"true\" message=\"\"\n"
 exit_code: 0
 ```neplg2
@@ -12,7 +13,7 @@ exit_code: 0
 #indent 4
 #target std
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as *
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as * with tests
 #import "alloc/gui/font/sfnt/glyf" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -100,11 +101,64 @@ fn coverage_start %impure fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGe
             coverage_write writer start_ok
 
 fn main %impure fn void i32 \void:
-    let ok %bool match gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner unit:
+    let ok %bool match gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner:
         Option::None: false
         Option::Some completed: coverage_start completed
     let report %TestReport test_report_new "gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell"
     let checked %TestReport test_report_push report assert "registered stroke coverage writer preserves owner recovery" ok
     let shown test_report_print_stdout checked
     test_report_exit_code shown
+```
+
+## 被覆数の書き込みを中断し、エラーに移した所有者を解放する
+
+処理を継続しない場合は、エラーから所有者を取り出さずに解放する。幅が 0 の領域、負の被覆数、書き込み前の確定、およびアルファ値の上限 0 を順に検査する。各検査で独立した所有者を使用する。
+
+neplg2:test
+case: stroke_release_invalid_coverage_and_alpha
+ret: 0
+```neplg2
+#entry main
+#target std
+#no_prelude
+#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_source_contour" as * with tests
+#import "alloc/gui/font/sfnt/glyf" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+
+fn writer %impure fn void GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellWriterOwner \void:
+    let source unwrap gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner
+    let config gui_sfnt_simple_glyph_raster_coverage_config 0 0 1 1 2 1
+    unwrap_ok gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_start source config
+
+fn main %impure fn void i32 \void:
+    let source unwrap gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner
+    let empty gui_sfnt_simple_glyph_raster_coverage_config 0 0 0 1 2 1
+    let rejected unwrap_err gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_start source empty
+    match gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_start_error_kind &rejected:
+        GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellStartErrorKind::ShapeRejected cause:
+            match cause:
+                GuiSfntSimpleGlyphRasterCoverageStartErrorKind::InvalidWidth: unit
+                _: assert false
+        _: assert false
+    gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_start_error_free rejected
+    let negative unwrap_err gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_push writer -1
+    match gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_push_error_kind &negative:
+        GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellPushErrorKind::CoverageNegative: assert_eq -1 gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_push_error_value &negative
+        _: assert false
+    gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_push_error_free negative
+    let premature unwrap_err gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_complete writer
+    match gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_completion_error_kind &premature:
+        GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageCellCompletionErrorKind::MaskIncomplete: unit
+        _: assert false
+    gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_completion_error_free premature
+    let written unwrap_ok gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_push writer 4
+    let full unwrap_ok gui_font_registered_face_simple_glyph_indexed_stroke_coverage_cell_writer_complete written
+    let invalid unwrap_err gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_start full gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_config 0
+    match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_start_error_kind &invalid:
+        GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskStartErrorKind::InvalidAlphaMax: unit
+        _: assert false
+    gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_start_error_free invalid
+    0
 ```

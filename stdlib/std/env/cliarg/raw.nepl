@@ -66,7 +66,7 @@ fn cli_zero_u8_buffer_result %fn MemPtr u8 fn i32 Result unit i32 \buf\size:
             let mut err %i32 0
             while and eq err 0 lt i size:
                 do:
-                    match store_u8 mem_ptr_add buf i 0:
+                    match store mem_ptr_add buf i 0:
                         Result::Ok _:
                             unit
                         Result::Err _:
@@ -94,7 +94,7 @@ fn cli_zero_i32_slots_result %fn MemPtr u8 fn i32 Result unit i32 \base\byte_siz
             Result::Ok unit
 
 fn cli_load_u8_result %fn MemPtr u8 fn i32 Result i32 i32 \base\off:
-    match load_u8 mem_ptr_add base off:
+    match load mem_ptr_add base off:
         Option::Some b:
             Result::Ok b
         Option::None:
@@ -115,7 +115,7 @@ fn cli_load_u8_result %fn MemPtr u8 fn i32 Result i32 i32 \base\off:
 //: 計算量:
 //: - O(1)
 pub fn cliarg_count_result %impure fn void Result i32 i32 \void:
-    match alloc_region<u8> 8:
+    match %Result RegionToken u8 str alloc_region 8:
         Result::Err _:
             Result::Err 1
         Result::Ok meta_region:
@@ -126,7 +126,7 @@ pub fn cliarg_count_result %impure fn void Result i32 i32 \void:
                 Result::Ok sizes:
                     let argc %i32 get sizes "argc"
                     Result::Ok argc
-            match dealloc_region<u8> meta_region:
+            match dealloc_region meta_region:
                 Result::Ok _:
                     unit
                 Result::Err _:
@@ -140,7 +140,7 @@ pub fn cliarg_count_result %impure fn void Result i32 i32 \void:
 //: [取得/しゅとく]または[検査/けんさ]に[失敗/しっぱい]した[場合/ばあい]も[一時/いちじ][領域/りょういき]を[解放/かいほう]する。
 //: [引数/ひきすう][全体/ぜんたい]のバイト[数/すう]を n とすると、[時間/じかん]と[補助/ほじょ][領域/りょういき]は O(n) である。
 pub fn cliarg_get_checked %impure fn i32 Option str \idx:
-    match alloc_region<u8> 8:
+    match %Result RegionToken u8 str alloc_region 8:
         Result::Err _:
             none
         Result::Ok meta_region:
@@ -157,14 +157,14 @@ pub fn cliarg_get_checked %impure fn i32 Option str \idx:
                             none
                         else:
                             let argv_size %i32 mul argc 4
-                            match alloc_region<u8> argv_size:
+                            match %Result RegionToken u8 str alloc_region argv_size:
                                 Result::Err _:
                                     none
                                 Result::Ok argv_region:
                                     let argv %MemPtr u8 region_ptr &argv_region
-                                    match alloc_region<u8> buf_size:
+                                    match %Result RegionToken u8 str alloc_region buf_size:
                                         Result::Err _:
-                                            match dealloc_region<u8> argv_region:
+                                            match dealloc_region argv_region:
                                                 Result::Ok _:
                                                     unit
                                                 Result::Err _:
@@ -213,18 +213,18 @@ pub fn cliarg_get_checked %impure fn i32 Option str \idx:
                                                                                                     some arg
                                                                                                 Result::Err _:
                                                                                                     none
-                                            match dealloc_region<u8> argv_buf_region:
+                                            match dealloc_region argv_buf_region:
                                                 Result::Ok _:
                                                     unit
                                                 Result::Err _:
                                                     unit
-                                            match dealloc_region<u8> argv_region:
+                                            match dealloc_region argv_region:
                                                 Result::Ok _:
                                                     unit
                                                 Result::Err _:
                                                     unit
                                             inner
-            match dealloc_region<u8> meta_region:
+            match dealloc_region meta_region:
                 Result::Ok _:
                     unit
                 Result::Err _:
@@ -236,7 +236,7 @@ fn __cli_copy_to_cstr %impure fn str Result RegionToken u8 i32 \s:
     let byte_len %i32 len s;
     let src %i32 mem_ptr_addr string_data_ptr s;
     let size %i32 add byte_len 1;
-    match alloc_region<u8> size:
+    match %Result RegionToken u8 str alloc_region size:
         Result::Err e:
             Result::Err e
         Result::Ok dst_region:
@@ -244,13 +244,13 @@ fn __cli_copy_to_cstr %impure fn str Result RegionToken u8 i32 \s:
             let mut i %i32 0;
             while lt i byte_len:
                 do:
-                    match store_u8 mem_ptr_add dst i load_u8 add src i:
+                    match store mem_ptr_add dst i load_u8 add src i:
                         Result::Ok _:
                             unit
                         Result::Err _:
                             unit
                     set i add i 1;
-            match store_u8 mem_ptr_add dst byte_len 0:
+            match store mem_ptr_add dst byte_len 0:
                 Result::Ok _:
                     unit
                 Result::Err _:
@@ -266,7 +266,7 @@ fn __cli_open_cmdline %impure fn void i32 \void:
         Result::Ok cpath_region:
             let cpath %MemPtr u8 region_ptr &cpath_region
             let fd64 %i64 __cli_syscall %i64 cast 257 %i64 cast -100 %i64 cast mem_ptr_addr cpath %i64 cast 0 %i64 cast 0 %i64 cast 0 %i64 cast 0;
-            match dealloc_region<u8> cpath_region:
+            match dealloc_region cpath_region:
                 Result::Ok _:
                     unit
                 Result::Err _:
@@ -297,7 +297,7 @@ fn __cli_read_cmdline %impure fn MemPtr u8 impure fn i32 i32 \buf\cap:
 #if[target=llvm]
 fn args_sizes_get %impure fn i32 impure fn i32 i32 \argc_ptr\buf_ptr:
     let cap %i32 65536;
-    match alloc_region<u8> cap:
+    match %Result RegionToken u8 str alloc_region cap:
         Result::Err _:
             1
         Result::Ok tmp_region:
@@ -307,7 +307,7 @@ fn args_sizes_get %impure fn i32 impure fn i32 i32 \argc_ptr\buf_ptr:
                 cond:
                     lt n 0
                 then:
-                    match dealloc_region<u8> tmp_region:
+                    match dealloc_region tmp_region:
                         Result::Ok _:
                             unit
                         Result::Err _:
@@ -335,7 +335,7 @@ fn args_sizes_get %impure fn i32 impure fn i32 i32 \argc_ptr\buf_ptr:
                             store_i32 buf_ptr n;
                         else:
                             unit
-                    match dealloc_region<u8> tmp_region:
+                    match dealloc_region tmp_region:
                         Result::Ok _:
                             unit
                         Result::Err _:
@@ -345,7 +345,7 @@ fn args_sizes_get %impure fn i32 impure fn i32 i32 \argc_ptr\buf_ptr:
 #if[target=llvm]
 fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
     let cap %i32 65536;
-    match alloc_region<u8> cap:
+    match %Result RegionToken u8 str alloc_region cap:
         Result::Err _:
             1
         Result::Ok tmp_region:
@@ -357,7 +357,7 @@ fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
                 cond:
                     lt n 0
                 then:
-                    match dealloc_region<u8> tmp_region:
+                    match dealloc_region tmp_region:
                         Result::Ok _:
                             unit
                         Result::Err _:
@@ -370,7 +370,7 @@ fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
                         do:
                             match cli_load_u8_result tmp i:
                                 Result::Ok b:
-                                    match store_u8 mem_ptr_add argv_buf_ptr i b:
+                                    match store mem_ptr_add argv_buf_ptr i b:
                                         Result::Ok _:
                                             unit
                                         Result::Err _:
@@ -383,7 +383,7 @@ fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
                     if:
                         and eq err 0 lt 0 n
                         then:
-                            match store_i32 argv_ptr_i32 argv_buf:
+                            match store argv_ptr_i32 argv_buf:
                                 Result::Ok _:
                                     unit
                                 Result::Err _:
@@ -403,7 +403,7 @@ fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
                                                 cond:
                                                     lt add j 1 n
                                                 then:
-                                                    match store_i32 mem_ptr_add argv_ptr_i32 mul argi 4 add argv_buf add j 1:
+                                                    match store mem_ptr_add argv_ptr_i32 mul argi 4 add argv_buf add j 1:
                                                         Result::Ok _:
                                                             unit
                                                         Result::Err _:
@@ -413,7 +413,7 @@ fn args_get %impure fn i32 impure fn i32 i32 \argv_ptr\argv_buf:
                                 Result::Err e:
                                     set err e
                             set j add j 1;
-                    match dealloc_region<u8> tmp_region:
+                    match dealloc_region tmp_region:
                         Result::Ok _:
                             unit
                         Result::Err _:

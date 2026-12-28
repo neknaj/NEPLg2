@@ -3,6 +3,27 @@ use nepl_core::lexer;
 use nepl_core::span::FileId;
 
 #[test]
+fn a_quote_inside_a_character_does_not_hide_the_following_line_comment() {
+    for (literal, expected) in [
+        (r#"'"'"#, '"'),
+        (r#"'\"'"#, '"'),
+        (r"'\''", '\''),
+        ("'雪'", '雪'),
+        ("'/'", '/'),
+    ] {
+        let source = format!(r#"{literal} "字'//" // 末尾の注釈 (ignored)"#);
+        let lexed = lexer::lex(FileId(0), &source);
+        assert!(lexed.diagnostics.is_empty(), "{source}: {:?}", lexed.diagnostics);
+        assert_eq!(lexed.tokens[0].kind, lexer::TokenKind::CharLiteral(expected as u32));
+        assert_eq!(lexed.tokens[1].kind, lexer::TokenKind::StringLiteral("字'//".into()));
+        assert!(lexed.tokens.iter().skip(2).all(|token| matches!(
+            token.kind,
+            lexer::TokenKind::Newline | lexer::TokenKind::Eof
+        )), "{source}: {:?}", lexed.tokens);
+    }
+}
+
+#[test]
 fn lexer_reports_dedent_to_unknown_indent_without_panic() {
     let source = concat!(
         "#indent 4\n",

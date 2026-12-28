@@ -105,7 +105,7 @@ pub fn sort_shell <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
                                             let mut j %i32 i;
 
                                             let mut searching true
-                                            while and searching (le gap j):
+                                            while and searching le gap j:
                                                 do:
                                                     let src sub j gap
                                                     let x %.T load add mem_ptr_addr data mul src size_of %.T
@@ -123,8 +123,8 @@ pub fn sort_shell <.T: Ord&Copy> %impure fn &Vec .T Result unit StdErrorKind \v:
 //: `max(1, floor(10 * gap / 13))` を[返/かえ]す。`gap` は[正/せい]の i32 とする。
 //: [商/しょう]と[余/あま]りに[分/わ]けてから 10 [倍/ばい]し、[中間/ちゅうかん][値/ち]を i32 の[範囲/はんい]に[保/たも]つ。
 fn next_gap %fn i32 i32 \gap:
-    let whole mul (div_s gap 13) 10
-    let fraction div_s (mul (rem_s gap 13) 10) 13
+    let whole mul div_s gap 13 10
+    let fraction div_s mul rem_s gap 13 10 13
     let reduced add whole fraction
     max reduced 1
 

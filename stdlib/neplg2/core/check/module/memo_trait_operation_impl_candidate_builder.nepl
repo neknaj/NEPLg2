@@ -116,7 +116,7 @@
 //: - `type_id` と `operation` は output candidate lookup key です。
 //: - `impl_header` と `trait_application` は producer / classifier が再検査する typed input です。
 //: - `resolved_type_shape_hash` は現在の `SelfhostTypeId` に対応する target type shape evidence です。
-//: - `method_body_root` は Eq / Hash の場合だけ `some(root)` でなければなりません。Copy / Drop では `none` でなければなりません。Drop 自体は Phase 1 builder では後段 Resource proof が未接続なので、別途 typed error として拒否されます。
+//: - `method_body_root` は Eq / Hash の場合だけ `some root` でなければなりません。Copy / Drop では `none` でなければなりません。Drop 自体は Phase 1 builder では後段 Resource proof が未接続なので、別途 typed error として拒否されます。
 //: - `fuel` は HIR traversal の上限であり、builder は値を解釈せず method body fact builder へ渡します。
 pub struct SelfhostMemoTraitOperationImplCandidateBuilderInput:
     type_id %SelfhostTypeId

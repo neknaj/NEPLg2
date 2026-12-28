@@ -3,6 +3,7 @@
 //: # lexer/next
 //: 指定 offset から 1 token を[読/よ]む処理を[定義/ていぎ]します。
 
+#import "core/ascii" as { is_ascii_digit }
 #import "core/math" as *
 #import "core/result" as *
 #import "neplg2/core/syntax/escape" as *
@@ -126,7 +127,7 @@ fn lex_unquoted %fn str fn i32 fn i32 fn i32 fn i32 SelfhostToken \source\n\file
                     lex_ident_or_keyword_token source file_id start end
                 else:
                     if:
-                        lex_is_digit ch
+                        is_ascii_digit ch
                         then:
                             lex_number_token source n file_id start
                         else:

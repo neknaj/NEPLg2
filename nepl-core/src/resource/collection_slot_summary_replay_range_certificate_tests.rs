@@ -84,6 +84,58 @@ fn collection_slot_summary_forall_replay_drops_every_initialized_slot_in_range()
 }
 
 #[test]
+fn collection_slot_summary_forall_replay_requires_every_input_before_dropping_any() {
+    let (types, owned_ty) = types_with_sized_droppable_owned_for_summary();
+    let storage = Place::local("storage".to_string(), types.i32());
+    let first = slot_at(storage.clone(), 0, types.i32(), owned_ty);
+    let second = slot_at(storage.clone(), 4, types.i32(), owned_ty);
+    let live = CollectionSlotState::Initialized(owned_ty);
+    let aliases = RawCellAddressReturnSummaryIndex::new(&[]);
+    let scalars = I32ScalarReturnSummaryIndex::new(&[]);
+    let raw = RawCellInitializationFunctionSummaryIndex::new(&[]);
+    let summaries = CollectionSlotLifecycleFunctionSummaryIndex::new(&[]);
+    let certificate = CollectionSlotInitializedRangeDropTraversalCertificate {
+        element_stride: 4,
+        drop_proof: CollectionSlotInitializedRangeDropTraversalProof::LoadedValueDrop(
+            CollectionSlotDropObligation::DropLoadedValue {
+                operation: CollectionSlotLifecycleOp::DropInitialized,
+                value_ty: owned_ty,
+            },
+        ),
+    };
+    for (n, initial) in [
+        (1, vec![]),
+        (2, vec![(&first, live)]),
+        (2, vec![(&second, live)]),
+        (2, vec![(&first, live), (&second, CollectionSlotState::Moved(owned_ty))]),
+        (2, vec![(&first, live), (&second, CollectionSlotState::Dropped(owned_ty))]),
+        (2, vec![(&first, live), (&second, CollectionSlotState::MaybeInitialized(Some(owned_ty)))]),
+        (i32::MAX, vec![(&first, live)]),
+    ] {
+        let mut engine = summary_test_engine(&types, &aliases, &scalars, &raw, &summaries);
+        let mut slots = CollectionSlotStateTable::new();
+        for (slot, state) in initial {
+            slots.set_slot_state(slot, state);
+        }
+        let before = slots.clone();
+        let mut cells = CellTable::default();
+        engine.apply_certified_collection_slot_drop_traversal_range_with_aliases(
+            &mut cells,
+            &mut slots,
+            &RawCellAddressAliases::default(),
+            &storage,
+            &Place::i32_constant(n, types.i32()),
+            owned_ty,
+            certificate,
+            crate::span::Span::dummy(),
+        );
+        assert_eq!(engine.diagnostics.len(), 1, "count={n} input={before:?}");
+        assert_eq!(slots, before);
+        assert_eq!(cells, CellTable::default());
+    }
+}
+
+#[test]
 fn collection_slot_summary_transform_replay_moves_source_and_initializes_output_range() {
     let (types, owned_ty) = types_with_sized_droppable_owned_for_summary();
     let i32_ty = types.i32();

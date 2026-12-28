@@ -13,7 +13,7 @@
 //: - accepted function declaration evidence は `SelfhostMemoTraitPublicFunctionSignatureInput` の typed field と `SelfhostTypeArena` / `SelfhostMemoTraitStableNominalKeyTable` だけから作ります。
 //: - source text、span、lexeme、display name、diagnostic text、path suffix、HIR、Resource IR、backend artifact、proof store record は accepted hash material に入りません。
 //: - `visibility` は `Public` だけを受理します。private function は public surface input ではないため typed error にします。
-//: - `declaration_ordinal` と `stable_function_key_hash` は `some(nonzero)` でなければなりません。欠落と placeholder は別の enum error として返します。
+//: - `declaration_ordinal` と `stable_function_key_hash` は `some nonzero` でなければなりません。欠落と placeholder は別の enum error として返します。
 //: - `function_type` は type arena 内の function record でなければなりません。unit 型そのものを function signature として渡した場合は `FunctionSignatureTypeNotFunction` で拒否します。
 //: - generic parameter は binder depth と binder 内 index を hash material に入れます。この hash は caller が `stable_function_key_hash` で binder identity を固定していることを前提にします。
 //:
@@ -214,7 +214,7 @@ fn selfhost_memo_trait_public_function_signature_mix3 %fn i32 fn i32 fn i32 i32 
 
 //: selfhost_memo_trait_public_function_signature_mix4: signature hash 用の 4 field [混合/こんごう]
 fn selfhost_memo_trait_public_function_signature_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_public_function_signature_mix2 (selfhost_memo_trait_public_function_signature_mix2 a b) (selfhost_memo_trait_public_function_signature_mix2 c d)
+    selfhost_memo_trait_public_function_signature_mix2 selfhost_memo_trait_public_function_signature_mix2 a b selfhost_memo_trait_public_function_signature_mix2 c d
 
 //: selfhost_memo_trait_public_function_signature_payload_schema_code: public declaration payload schema の domain code
 //:
@@ -375,11 +375,11 @@ fn selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result %fn 
                         SelfhostTypeRecord::Applied applied:
                             selfhost_memo_trait_public_function_signature_applied_type_hash_result arena nominal_table applied sub fuel 1
                         SelfhostTypeRecord::Reference reference:
-                            match selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result arena nominal_table reference.target (sub fuel 1):
+                            match selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result arena nominal_table reference.target sub fuel 1:
                                 Result::Err e: Result::Err e
                                 Result::Ok target:
                                     selfhost_memo_trait_public_function_signature_nonzero_type_hash_result:
-                                        selfhost_memo_trait_public_function_signature_mix4 333007 selfhost_memo_trait_public_function_signature_schema_version (if reference.mutable 1 0) target
+                                        selfhost_memo_trait_public_function_signature_mix4 333007 selfhost_memo_trait_public_function_signature_schema_version if reference.mutable 1 0 target
                         SelfhostTypeRecord::Function _function:
                             selfhost_memo_trait_public_function_signature_function_type_hash_result arena nominal_table type_id sub fuel 1
                 Option::None:
@@ -425,7 +425,7 @@ fn selfhost_memo_trait_public_function_signature_function_type_hash_result %fn &
         Option::Some arg_count:
             match selfhost_type_arena_function_result arena function_type:
                 Option::Some result_type:
-                    match selfhost_memo_trait_public_function_signature_function_args_hash_result arena nominal_table function_type arg_count 0 (function_seed arena function_type arg_count) fuel:
+                    match selfhost_memo_trait_public_function_signature_function_args_hash_result arena nominal_table function_type arg_count 0 function_seed arena function_type arg_count fuel:
                         Result::Ok args_hash:
                             match selfhost_memo_trait_public_function_signature_type_hash_with_fuel_result arena nominal_table result_type sub fuel 1:
                                 Result::Ok result_hash:
@@ -505,8 +505,8 @@ fn selfhost_memo_trait_public_function_signature_traversal_fuel %fn &SelfhostTyp
 //: - public function signature の型と effect を、public surface payload の normalized declaration shape hash に使える stable hash へ変換します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(hash)`: root function type と effect から nonzero shape hash を作れました。
-//: - `Err(kind)`: root が function type ではない、arena record が欠けている、nominal key が無い、derived hash が placeholder などの拒否理由です。
+//: - `Result::Ok hash`: root function type と effect から nonzero shape hash を作れました。
+//: - `Result::Err kind`: root が function type ではない、arena record が欠けている、nominal key が無い、derived hash が placeholder などの拒否理由です。
 pub fn selfhost_memo_trait_public_function_signature_shape_hash_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitStableNominalKeyTable fn SelfhostTypeId fn SelfhostEffectKind Result SelfhostMemoTraitPublicFunctionSignatureShapeHash SelfhostMemoTraitPublicFunctionSignatureTypeHashErrorKind \arena\nominal_table\function_type\effect:
     let fuel %i32 selfhost_memo_trait_public_function_signature_traversal_fuel arena
     match selfhost_memo_trait_public_function_signature_function_type_hash_result arena nominal_table function_type fuel:
@@ -562,8 +562,8 @@ fn selfhost_memo_trait_public_function_signature_stable_key_result %fn Option i3
 //: - public function signature producer が normalizer の public declaration payload input 境界へ渡す typed payload を作ります。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(input)`: kind は Function、stable key と normalized shape hash は nonzero です。
-//: - `Err(kind)`: visibility、ordinal、stable key、type shape のいずれかが public payload の契約を満たしません。
+//: - `Result::Ok input`: kind は Function、stable key と normalized shape hash は nonzero です。
+//: - `Result::Err kind`: visibility、ordinal、stable key、type shape のいずれかが public payload の契約を満たしません。
 pub fn selfhost_memo_trait_public_function_signature_payload_input_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitStableNominalKeyTable fn SelfhostMemoTraitPublicFunctionSignatureInput Result SelfhostMemoTraitPublicSurfacePublicDeclarationPayloadInput SelfhostMemoTraitPublicFunctionSignatureErrorKind \arena\nominal_table\input:
     match selfhost_memo_trait_public_function_signature_visibility_result input.visibility:
         Result::Ok _visibility_ok:
@@ -586,8 +586,8 @@ pub fn selfhost_memo_trait_public_function_signature_payload_input_result %fn &S
 //: - 成功時は normalizer partial stream が受け取れる `SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(evidence)`: ordinal と payload hash は検査済みです。
-//: - `Err(kind)`: public function signature input、type shape hash、payload hash のどこかが fail-closed に拒否されました。
+//: - `Result::Ok evidence`: ordinal と payload hash は検査済みです。
+//: - `Result::Err kind`: public function signature input、type shape hash、payload hash のどこかが fail-closed に拒否されました。
 pub fn selfhost_memo_trait_public_function_signature_evidence_result %fn &SelfhostTypeArena fn &SelfhostMemoTraitStableNominalKeyTable fn SelfhostMemoTraitPublicFunctionSignatureInput Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind \arena\nominal_table\input:
     match selfhost_memo_trait_public_function_signature_ordinal_result input.declaration_ordinal:
         Result::Ok ordinal:
@@ -770,11 +770,11 @@ fn selfhost_memo_trait_public_function_signature_stage0_compare_payload %fn Resu
 
 //: selfhost_memo_trait_public_function_signature_stage0_from_arena: stage0 evidence を arena から[作/つく]る
 fn selfhost_memo_trait_public_function_signature_stage0_from_arena %impure fn SelfhostTypeArena impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostMemoTraitPublicFunctionSignatureStage0Summary StdErrorKind \arena\nominal_table\unit_id\zero_function_id\unit_function_id:
-    let zero_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public (some 1) (some 4101) zero_function_id SelfhostEffectKind::Pure
-    let unit_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public (some 2) (some 4101) unit_function_id SelfhostEffectKind::Pure
-    let private_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Private (some 3) (some 4102) zero_function_id SelfhostEffectKind::Pure
-    let missing_key_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public (some 4) none zero_function_id SelfhostEffectKind::Pure
-    let non_function_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public (some 5) (some 4103) unit_id SelfhostEffectKind::Pure
+    let zero_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public some 1 some 4101 zero_function_id SelfhostEffectKind::Pure
+    let unit_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public some 2 some 4101 unit_function_id SelfhostEffectKind::Pure
+    let private_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Private some 3 some 4102 zero_function_id SelfhostEffectKind::Pure
+    let missing_key_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public some 4 none zero_function_id SelfhostEffectKind::Pure
+    let non_function_input %SelfhostMemoTraitPublicFunctionSignatureInput selfhost_memo_trait_public_function_signature_input_new SelfhostModuleDeclarationVisibility::Public some 5 some 4103 unit_id SelfhostEffectKind::Pure
     let zero_result %Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind selfhost_memo_trait_public_function_signature_evidence_result &arena &nominal_table zero_input
     let unit_result %Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind selfhost_memo_trait_public_function_signature_evidence_result &arena &nominal_table unit_input
     let private_result %Result SelfhostMemoTraitPublicSurfacePublicDeclarationEvidence SelfhostMemoTraitPublicFunctionSignatureErrorKind selfhost_memo_trait_public_function_signature_evidence_result &arena &nominal_table private_input
@@ -789,8 +789,8 @@ fn selfhost_memo_trait_public_function_signature_stage0_from_arena %impure fn Se
 //: - 0 引数 function type と unit 引数 function type を実際の `SelfhostTypeArena` に作り、hash が異なることを確認します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: arena / nominal table の構築に成功し、代表 result が summary に入っています。
-//: - `Err(error)`: Vec / arena / nominal table の確保に失敗しました。
+//: - `Result::Ok summary`: arena / nominal table の構築に成功し、代表 result が summary に入っています。
+//: - `Result::Err error`: Vec / arena / nominal table の確保に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 固定個数の型だけを構築するため O(1) です。

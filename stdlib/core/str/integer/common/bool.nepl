@@ -1,9 +1,6 @@
 //: # core/str/integer/common/bool
-//: bool と string の表示・解析 helper
-//:
-//: [目的/もくてき]:
-//: - bool の表示用文字列化と、`"true"` / `"false"` の解析を integer common facade から[分離/ぶんり]します。
-//: - 数値 digit / 128-bit arithmetic helper と混ざらない小さな module にして、依存関係を読みやすくします。
+//: 真偽値を英小文字の[文字列/もじれつ]に変換し、同じ表記を真偽値として[解析/かいせき]する。
+//: いずれの操作も領域の確保やホストの関数を必要としない。
 //:
 //: neplg2:test
 //: ret: 1
@@ -14,7 +11,7 @@
 //:| #import "core/str/integer/common/bool" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     if unwrap_ok (to_bool (format true)) 1 0
+//:     if unwrap_ok parse format true 1 0
 //: ```
 
 #indent 4
@@ -22,20 +19,8 @@
 #import "core/result" as *
 #import "core/str" as *
 
-//: format: bool を表示用文字列へ変換する
-//:
-//: [目的/もくてき]:
-//: - `true` を `"true"`、`false` を `"false"` として返します。
-//: - 診断文やテスト失敗メッセージで論理値をそのまま表示したい時に使います。
-//:
-//: [実装/じっそう]:
-//: - 分岐だけで固定文字列 literal を選びます。
-//:
-//: [注意/ちゅうい]:
-//: - 返す文字列は表示用の表現です。数値変換や bool 解析ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: 真偽値に対応する文字列定数 `"true"` または `"false"` を返す。
+//: 計算時間と追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -62,22 +47,19 @@ pub fn format %fn bool str \b:
         else:
             "false"
 
-//: to_bool: 文字列を bool として解析する
-//:
-//: [目的/もくてき]:
-//: - `"true"` または `"false"` の文字列を `bool` として読み取ります。
-//: - 設定値や CLI 引数、テスト入力などで論理値を文字列から受け取る時に使います。
-//:
-//: [実装/じっそう]:
-//: - `eq` で `"true"`、続いて `"false"` と比較します。
-//:
-//: [注意/ちゅうい]:
-//: - 受理する表記は小文字の `"true"` / `"false"` のみです。
-//: - `"True"` や `"0"` / `"1"` は bool として扱いません。
-//: - 解析失敗は `Result::Err 1` で返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
+//: [入力/にゅうりょく]が空の場合と、文字列が真偽値の表記に一致しない場合を区別する。
+pub enum BoolParseError:
+    EmptyInput
+    InvalidLiteral
+
+impl Clone for BoolParseError:
+    fn clone %fn &BoolParseError BoolParseError \error: *error
+impl Copy for BoolParseError:
+    fn copy_mark %fn BoolParseError BoolParseError \error: error
+
+//: 文字列全体を `"true"` と `"false"` の順に比較し、一致する真偽値を返す。
+//: 空文字列は `EmptyInput`、大文字、前後の空白、数字などを含む表記は `InvalidLiteral` とする。
+//: 文字列の長さを先に照合し、内容の比較は最大 5 バイトで完了する。追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -90,7 +72,7 @@ pub fn format %fn bool str \b:
 //:| #import "core/str/integer/common/bool" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
-//: fn assert_bool_ok %fn str fn Result bool i32 fn bool TestAssertion \label\got\expected:
+//: fn assert_bool_ok %fn str fn Result bool BoolParseError fn bool TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             if:
@@ -102,31 +84,31 @@ pub fn format %fn bool str \b:
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::Bool label "true" "false" "bool parse failed unexpectedly"
 //:
-//: fn assert_bool_err %fn str fn Result bool i32 TestAssertion \label\got:
+//: fn assert_bool_err %fn str fn Result bool BoolParseError TestAssertion \label\got:
 //:     match got:
 //:         Result::Ok _:
 //:             test_assertion_failed AssertionKind::Bool label "true" "false" "invalid bool accepted unexpectedly"
-//:         Result::Err _:
-//:             assert label true
+//:         Result::Err error:
+//:             match error:
+//:                 BoolParseError::InvalidLiteral: assert label true
+//:                 BoolParseError::EmptyInput: assert label false
 //:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_to_bool_doc"
-//:         |> test_report_push assert_bool_ok "parse true" (to_bool "true") true
-//:         |> test_report_push assert_bool_ok "parse false" (to_bool "false") false
-//:         |> test_report_push assert_bool_err "reject invalid bool" (to_bool "yes")
+//:         |> test_report_push assert_bool_ok "parse true" parse "true" true
+//:         |> test_report_push assert_bool_ok "parse false" parse "false" false
+//:         |> test_report_push assert_bool_err "reject invalid bool" parse "yes"
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn to_bool %fn str Result bool i32 \s:
-    if:
-        eq s "true"
-        then:
-            Result::Ok true
+pub fn parse %fn str Result bool BoolParseError \s:
+    if eq s "true":
+        then: Result::Ok true
         else:
-            if:
-                eq s "false"
-                then:
-                    Result::Ok false
+            if eq s "false":
+                then: Result::Ok false
                 else:
-                    Result::Err 1
+                    if eq s "":
+                        then: Result::Err BoolParseError::EmptyInput
+                        else: Result::Err BoolParseError::InvalidLiteral

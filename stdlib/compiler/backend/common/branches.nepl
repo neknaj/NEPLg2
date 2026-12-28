@@ -1,0 +1,154 @@
+#indent 4
+//: # ネイティブコードの[分岐先/ぶんきさき]
+//:
+//: ### [契約/けいやく]
+//: 検証済みの IR は前方だけに分岐する。`If` の条件が偽なら `Else` の直後から実行する。
+//: 真なら `Else` で真の値を合流先に格納し、`End` の直後に移る。偽の値は `End` で格納する。
+//: 値を選択する `Select` では両方の値を計算する。`If` では選択した側だけを計算する。
+//:
+//: ### [現在/げんざい]の[実装/じっそう]
+//: 各 IR 命令に対応する機械語の末尾位置を記録し、現在の命令の末尾から分岐先までのバイト数を求める。
+//: 各生成器は自身の命令セットの PC の基準位置に合わせて変位を補正する。
+//: 命令数を n とすると、位置表の構築と走査にはそれぞれ O(n) 時間を要する。
+//: 分岐がある場合に限り表の格納に 4n バイトを確保し、成功時も失敗時も解放する。
+//:
+//: ### [使用例/しようれい]
+//: 引数が 0 のときは 42 を返し、他の場合は 84 を引数で割った商を返す。
+//: AMD64 System V での `JZ` の変位は 21 バイトで、分岐先は定数 84 を読み込む命令である。
+//:
+//: neplg2:test
+//: ret: 21
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/verify" as ir
+//:| #import "compiler/backend/x86" as x86
+//:| #import "compiler/backend/x86" as { X86Target }
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/math/i32" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let span IrSpan 1 0 0
+//:     let code %Vec IrInstruction unwrap_ok v::with_capacity 10
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const 0 span
+//:     let zero IrBinary IrBinaryOp::Eq IrValueId 0 IrValueId 1
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Binary zero span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::If IrBranch IrValueId 2 5 8 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const 42 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Else IrElse IrValueId 4 8 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const 84 span
+//:     let divide IrBinary IrBinaryOp::DivS IrValueId 6 IrValueId 0
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Binary divide span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::End IrValueId 7 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 8 span
+//:     let function unwrap_ok ir::verify code
+//:     let bytes unwrap_ok x86::emit &function X86Target::AMD64SysV
+//:     ir::free function
+//:     let delta unwrap little::read &bytes 43
+//:     let immediate unwrap little::read &bytes add 48 delta
+//:     free bytes
+//:     if eq immediate 84 delta -1
+//: ```
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/verify" as ir
+#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/backend/common/frame" as { Frame }
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, word, measured, finish }
+#import "alloc/io/bytebuf" as *
+#import "alloc/io/endian/little" as little
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 命令の符号化に必要なフレームと、対象ごとの ABI または命令セットを保持する。
+pub struct Context <.T>:
+    frame %Frame
+    target %.T
+
+//: 計数時の変位は 0 とする。変位の大小で分岐命令の長さが変わらない符号化を使用する。
+//: プロローグの長さは両方の位置に共通するため、最初の IR 命令の先頭を基点とする。
+fn positions <.C> %fn &IrFunction fn &.C fn fn Output fn &.C fn i32 fn IrOp fn i32 Output Result ByteBuf OutputError \function\context\encode:
+    let count ir::len function
+    if gt count 536870911:
+        then: Result::Err OutputError::TooLarge
+        else:
+            let size shl count 2
+            let mut table reserve size
+            let mut offset 0
+            let mut i 0
+            while and lt i count active &table:
+                do:
+                    match ir::get function i:
+                        Option::None: set table reject table i
+                        Option::Some item:
+                            match measured encode Output::Count offset context i item.op 0:
+                                Result::Err reason: set table reject table reason
+                                Result::Ok limit:
+                                    set offset limit
+                                    set table word table limit
+                    set i add i 1
+            finish table size
+
+//: 二つの IR 命令の末尾間の距離を返す。添字は 4 倍する前に検査する。
+//: 分岐先が現在の命令以前にある場合や、位置が逆転している場合は失敗する。
+fn distance %fn &ByteBuf fn i32 fn i32 Option i32 \table\index\target:
+    let count shr_u len table 2
+    if or lt index 0 or le target index ge target count:
+        then: none
+        else:
+            match little::read table shl index 2:
+                Option::None: none
+                Option::Some start:
+                    match little::read table shl target 2:
+                        Option::None: none
+                        Option::Some end:
+                            if or lt start 0 lt end start none some sub end start
+
+//: 変位を必要とする命令だけが位置表を参照する。総バイト数の計数時には空の表を渡す。
+fn displacement %fn &ByteBuf fn i32 fn IrOp Option i32 \table\index\op:
+    if eq len table 0:
+        then: some 0
+        else:
+            match op:
+                IrOp::If branch: distance table index branch.otherwise
+                IrOp::Else arm: distance table index arm.merge
+                _: some 0
+
+//: 実際の機械語を出力する段階だけ位置表を生成する。
+fn writing %fn &Output bool \out:
+    match out:
+        Output::Write _: true
+        _: false
+
+//: 命令列を先頭から順に符号化する。`encode` には出力先、生成器の設定、命令の添字、
+//: 操作、命令末尾からの変位を渡す。失敗時にも位置表と出力先の所有権を回収する。
+pub fn instructions <.C> %fn Output fn &IrFunction fn &.C fn bool fn fn Output fn &.C fn i32 fn IrOp fn i32 Output Output \out\function\context\has_branches\encode:
+    let plan if and has_branches writing &out:
+        then: positions function context encode
+        else: Result::Ok empty
+    match plan:
+        Result::Err reason: reject out reason
+        Result::Ok table:
+            let count ir::len function
+            let mut current out
+            let mut i 0
+            while and lt i count active &current:
+                do:
+                    match ir::get function i:
+                        Option::None: set current reject current i
+                        Option::Some item:
+                            match displacement &table i item.op:
+                                Option::None: set current reject current i
+                                Option::Some delta: set current encode current context i item.op delta
+                    set i add i 1
+            free table
+            current

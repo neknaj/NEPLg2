@@ -123,13 +123,13 @@ struct Priority:
 
 impl Ord for Priority:
     fn lt %fn Priority fn Priority bool \a\b:
-        gt (get a "rank") (get b "rank")
+        gt get a "rank" get b "rank"
     fn le %fn Priority fn Priority bool \a\b:
-        ge (get a "rank") (get b "rank")
+        ge get a "rank" get b "rank"
 
 impl Eq for Priority:
     fn eq %fn Priority fn Priority bool \a\b:
-        eq (get a "rank") (get b "rank")
+        eq get a "rank" get b "rank"
 
 fn before <.T: Ord> %fn .T fn .T bool \a\b:
     a |> lt b
@@ -140,16 +140,16 @@ fn different <.T: Eq> %fn .T fn .T bool \a\b:
 fn main %fn void i32 \void:
     assert lt 2 5
     assert before 2 5
-    assert before (Priority 5) (Priority 2)
-    assert lt (Priority 5) (Priority 2)
-    assert le (Priority 5) (Priority 5)
-    assert gt (Priority 2) (Priority 5)
-    assert ge (Priority 2) (Priority 2)
-    assert eq (Priority 3) (Priority 3)
-    assert ne (Priority 3) (Priority 4)
-    assert different (Priority 2) (Priority 5)
+    assert before Priority 5 Priority 2
+    assert lt Priority 5 Priority 2
+    assert le Priority 5 Priority 5
+    assert gt Priority 2 Priority 5
+    assert ge Priority 2 Priority 2
+    assert eq Priority 3 Priority 3
+    assert ne Priority 3 Priority 4
+    assert different Priority 2 Priority 5
     let earlier %fn Priority fn Priority bool @lt
-    if earlier (Priority 5) (Priority 2) 19 0
+    if earlier Priority 5 Priority 2 19 0
 ```
 
 ## Eq と Ord の型引数を基本型の一方だけに固定しない

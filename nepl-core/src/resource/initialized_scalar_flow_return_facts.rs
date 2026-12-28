@@ -3,6 +3,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 
 use super::i32_scalar_return_facts::{
+    push_unique_i32_scalar_return_relation,
     I32ScalarParameterCondition, I32ScalarReturnAlias, I32ScalarReturnCondition,
     I32ScalarReturnConstant, I32ScalarReturnFacts, I32ScalarReturnOffset, I32ScalarReturnRelation,
 };
@@ -109,12 +110,7 @@ where
                 .zip(projection_paths)
                 .all(|(path, projections)| {
                     path.iter().any(|path_fact| path_fact == fact)
-                        || projections.iter().any(|projection| {
-                            return_projections_target_sibling_variant(
-                                fact.return_projection(),
-                                projection,
-                            )
-                        })
+                        || path_excludes_return_projection(fact.return_projection(), projections)
                 })
         })
         .collect()
@@ -155,22 +151,8 @@ fn relation_projection_targets_sibling_variant(
     relation: &I32ScalarReturnRelation,
     projections: &[Vec<PlaceProjection>],
 ) -> bool {
-    projections.iter().any(|projection| {
-        return_projections_target_sibling_variant(&relation.left_return_projection, projection)
-            || return_projections_target_sibling_variant(
-                &relation.right_return_projection,
-                projection,
-            )
-    })
-}
-
-fn push_unique_i32_scalar_return_relation(
-    relations: &mut Vec<I32ScalarReturnRelation>,
-    relation: I32ScalarReturnRelation,
-) {
-    if !relations.iter().any(|existing| existing == &relation) {
-        relations.push(relation);
-    }
+    path_excludes_return_projection(&relation.left_return_projection, projections)
+        || path_excludes_return_projection(&relation.right_return_projection, projections)
 }
 
 fn push_unique_i32_scalar_return_fact<T>(facts: &mut Vec<T>, fact: T)
@@ -216,31 +198,29 @@ fn push_unique_i32_scalar_parameter_condition(
     }
 }
 
-fn return_projections_target_sibling_variant(
-    left_projection: &[PlaceProjection],
-    right_projection: &[PlaceProjection],
+/// 同じ列挙値の別のタグだけが可能な経路は、対象の射影を返さない。
+/// 関数呼び出しなどで複数のタグがあり得る場合は、対象のタグも必ず照合する。
+fn path_excludes_return_projection(
+    required: &[PlaceProjection],
+    projections: &[Vec<PlaceProjection>],
 ) -> bool {
-    left_projection
-        .iter()
-        .zip(right_projection)
-        .enumerate()
-        .any(|(index, (left, right))| {
-            matches!(
-                (left, right),
-                (
-                    PlaceProjection::EnumPayload { variant: left_variant },
-                    PlaceProjection::EnumPayload {
-                        variant: right_variant
-                    },
-                ) if left_variant != right_variant
-                    && place_projection_prefixes_match(
-                        &left_projection[..index],
-                        &right_projection[..index],
-                    )
-            )
-        })
-}
-
-fn place_projection_prefixes_match(left: &[PlaceProjection], right: &[PlaceProjection]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).all(|(left, right)| left == right)
+    required.iter().enumerate().any(|(index, step)| {
+        let PlaceProjection::EnumPayload { variant } = step else {
+            return false;
+        };
+        let mut sibling = false;
+        for projection in projections {
+            let Some(PlaceProjection::EnumPayload { variant: other }) = projection.get(index) else {
+                continue;
+            };
+            if !projection.starts_with(&required[..index]) {
+                continue;
+            }
+            if super::variant_name::variant_names_match(variant, other) {
+                return false;
+            }
+            sibling = true;
+        }
+        sibling
+    })
 }

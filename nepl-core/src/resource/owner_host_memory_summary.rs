@@ -2,7 +2,11 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
+#[cfg(test)]
+mod tests;
+
 use crate::span::Span;
+use crate::types::TypeCtx;
 
 use super::host_memory_contract::{
     HostMemoryDirectUnit, HostMemoryDirection, HostMemoryInitializedLength, HostMemoryLength,
@@ -15,11 +19,15 @@ use super::model::{
 };
 use super::owner_check::ResourceOwnerCheckEngine;
 use super::owner_raw_view::RawAddressViewTable;
-use super::owner_return_apply_place::owner_projection_source_place;
 use super::owner_state::OwnerTable;
-use super::place_utils::{place_suffix_after_prefix, push_unique_place};
+use super::place_utils::push_unique_place;
 use super::report::ResourceOwnerOperation;
-use super::summary::{OwnerMemoryArgSummary, OwnerMemorySpanRequirement, OwnerProjectionSource};
+use super::summary::{OwnerMemoryArgSummary, OwnerMemorySpanRequirement, OwnerReturnSummary};
+use super::summary_recursion::widen_recursive_access;
+use super::summary_projection::{
+    instantiate_summary_place_with_types_and_aliases,
+    summary_place_for_params_with_scalar_aliases_and_types, SummaryPlace,
+};
 
 impl ResourceOwnerCheckEngine<'_> {
     pub(super) fn try_record_deferred_memory_span_requirement(
@@ -29,9 +37,14 @@ impl ResourceOwnerCheckEngine<'_> {
         args: &[Place],
         operation: ResourceOwnerOperation,
     ) -> bool {
-        let Some(requirement) =
-            summarize_memory_span_requirement(raw_aliases, self.params, contract, args, operation)
-        else {
+        let Some(requirement) = summarize_memory_span_requirement(
+            self.types,
+            raw_aliases,
+            self.params,
+            contract,
+            args,
+            operation,
+        ) else {
             return false;
         };
         if !self
@@ -83,12 +96,15 @@ impl ResourceOwnerCheckEngine<'_> {
         raw_aliases: &mut RawCellAddressAliases,
         raw_views: &RawAddressViewTable,
         args: &[Place],
-        requirements: &[OwnerMemorySpanRequirement],
+        summary: &OwnerReturnSummary,
         span: Span,
     ) -> bool {
         let mut available = true;
-        for requirement in requirements {
-            let instantiated_args = instantiate_memory_requirement_args(args, requirement);
+        let recursive = self.summaries.is_recursive_target(&summary.function);
+        for requirement in &summary.memory_span_requirements {
+            let first = self.memory_span_requirements.len();
+            let instantiated_args =
+                instantiate_memory_requirement_args(self.types, raw_aliases, args, requirement);
             available &= self.ensure_memory_contract_owner_span_available(
                 owners,
                 raw_aliases,
@@ -98,12 +114,42 @@ impl ResourceOwnerCheckEngine<'_> {
                 requirement.operation,
                 span,
             );
+            if recursive {
+                widen_deferred_requirements(&mut self.memory_span_requirements, first, requirement);
+            }
         }
         available
     }
 }
 
+/// 再帰する辺で繰り返し加算される変位を未知の位置に集約する。
+/// 検証済みの範囲は追加されない。引数の順序だけが変わる場合は変位を保持する。
+fn widen_deferred_requirements(
+    requirements: &mut Vec<OwnerMemorySpanRequirement>,
+    first: usize,
+    source: &OwnerMemorySpanRequirement,
+) {
+    let mut index = first;
+    while index < requirements.len() {
+        let (prior, pending) = requirements.split_at_mut(index);
+        let next = &mut pending[0];
+        for (arg, original) in next.args.iter_mut().zip(&source.args) {
+            if let (OwnerMemoryArgSummary::Parameter(out), OwnerMemoryArgSummary::Parameter(input)) =
+                (arg, original)
+            {
+                widen_recursive_access(&input.suffix, &mut out.suffix);
+            }
+        }
+        if prior.contains(next) {
+            requirements.remove(index);
+        } else {
+            index += 1;
+        }
+    }
+}
+
 fn summarize_memory_span_requirement(
+    types: &TypeCtx,
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     contract: &HostMemorySpan,
@@ -117,7 +163,7 @@ fn summarize_memory_span_requirement(
         .collect::<Vec<_>>();
     for (index, role) in referenced {
         let arg = args.get(index)?;
-        summarized_args[index] = summarize_memory_arg(raw_aliases, params, arg, role)?;
+        summarized_args[index] = summarize_memory_arg(types, raw_aliases, params, arg, role)?;
     }
     Some(OwnerMemorySpanRequirement {
         span: *contract,
@@ -172,6 +218,7 @@ fn push_host_memory_length_arg(
 }
 
 fn summarize_memory_arg(
+    types: &TypeCtx,
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     arg: &Place,
@@ -182,10 +229,10 @@ fn summarize_memory_arg(
     }
     match role {
         HostMemoryArgRole::Address => {
-            parameter_address_source_for_host_memory_arg(raw_aliases, params, arg)
+            parameter_address_source_for_host_memory_arg(types, raw_aliases, params, arg)
         }
         HostMemoryArgRole::Scalar => {
-            parameter_scalar_source_for_host_memory_arg(raw_aliases, params, arg)
+            parameter_scalar_source_for_host_memory_arg(types, raw_aliases, params, arg)
         }
     }
     .map(OwnerMemoryArgSummary::Parameter)
@@ -245,10 +292,11 @@ fn i32_constant_value(raw_aliases: &RawCellAddressAliases, arg: &Place) -> Optio
 }
 
 fn parameter_address_source_for_host_memory_arg(
+    types: &TypeCtx,
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     arg: &Place,
-) -> Option<OwnerProjectionSource> {
+) -> Option<SummaryPlace> {
     let mut candidates = Vec::new();
     push_unique_place(&mut candidates, arg);
     push_unique_place(&mut candidates, &raw_aliases.canonicalize(arg));
@@ -261,26 +309,15 @@ fn parameter_address_source_for_host_memory_arg(
     for alias in raw_aliases.scalar_aliases_for_value(arg) {
         push_unique_place(&mut candidates, &alias);
     }
-    for candidate in candidates {
-        for (parameter_index, param) in params.iter().enumerate() {
-            let Some(suffix) = place_suffix_after_prefix(&candidate, &param.place) else {
-                continue;
-            };
-            return Some(OwnerProjectionSource {
-                parameter_index,
-                suffix,
-                ty: candidate.ty,
-            });
-        }
-    }
-    None
+    parameter_source_for_candidates(types, raw_aliases, params, candidates)
 }
 
 fn parameter_scalar_source_for_host_memory_arg(
+    types: &TypeCtx,
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     arg: &Place,
-) -> Option<OwnerProjectionSource> {
+) -> Option<SummaryPlace> {
     let mut candidates = Vec::new();
     push_scalar_candidate(&mut candidates, arg);
     push_scalar_candidate(&mut candidates, &raw_aliases.canonicalize_scalar(arg));
@@ -290,7 +327,7 @@ fn parameter_scalar_source_for_host_memory_arg(
     for alias in raw_aliases.aliases_for(arg) {
         push_scalar_candidate(&mut candidates, &alias);
     }
-    parameter_source_for_candidates(params, candidates)
+    parameter_source_for_candidates(types, raw_aliases, params, candidates)
 }
 
 fn push_scalar_candidate(candidates: &mut Vec<Place>, place: &Place) {
@@ -299,23 +336,22 @@ fn push_scalar_candidate(candidates: &mut Vec<Place>, place: &Place) {
     }
 }
 
+/// アドレスの基底とオフセットの両方を仮引数に対応付ける。
+/// 関数内にだけ存在する一時値の番号は呼び出し元では別の値を指す。
 fn parameter_source_for_candidates(
+    types: &TypeCtx,
+    raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     candidates: Vec<Place>,
-) -> Option<OwnerProjectionSource> {
-    for candidate in candidates {
-        for (parameter_index, param) in params.iter().enumerate() {
-            let Some(suffix) = place_suffix_after_prefix(&candidate, &param.place) else {
-                continue;
-            };
-            return Some(OwnerProjectionSource {
-                parameter_index,
-                suffix,
-                ty: candidate.ty,
-            });
-        }
-    }
-    None
+) -> Option<SummaryPlace> {
+    candidates.into_iter().find_map(|candidate| {
+        summary_place_for_params_with_scalar_aliases_and_types(
+            params,
+            types,
+            raw_aliases,
+            &candidate,
+        )
+    })
 }
 
 fn place_has_raw_address_projection(place: &Place) -> bool {
@@ -328,21 +364,29 @@ fn place_has_raw_address_projection(place: &Place) -> bool {
 }
 
 fn instantiate_memory_requirement_args(
+    types: &TypeCtx,
+    raw_aliases: &RawCellAddressAliases,
     args: &[Place],
     requirement: &OwnerMemorySpanRequirement,
 ) -> Vec<Place> {
     requirement
         .args
         .iter()
-        .map(|arg| instantiate_memory_requirement_arg(args, arg))
+        .map(|arg| instantiate_memory_requirement_arg(types, raw_aliases, args, arg))
         .collect()
 }
 
-fn instantiate_memory_requirement_arg(args: &[Place], arg: &OwnerMemoryArgSummary) -> Place {
+fn instantiate_memory_requirement_arg(
+    types: &TypeCtx,
+    raw_aliases: &RawCellAddressAliases,
+    args: &[Place],
+    arg: &OwnerMemoryArgSummary,
+) -> Place {
     match arg {
         OwnerMemoryArgSummary::Unknown { ty } => Place::unknown(*ty),
         OwnerMemoryArgSummary::Parameter(source) => {
-            owner_projection_source_place(args, source).unwrap_or_else(|| Place::unknown(source.ty))
+            instantiate_summary_place_with_types_and_aliases(types, args, Some(raw_aliases), source)
+                .unwrap_or_else(|| Place::unknown(source.ty))
         }
         OwnerMemoryArgSummary::I32Constant { value, ty } => Place::i32_constant(*value, *ty),
     }

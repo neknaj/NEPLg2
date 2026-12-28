@@ -326,12 +326,12 @@ pub fn gui_rgba8888_compositor_tile_rle_present_host_executor_require_supported 
 //: ```
 fn gui_rgba8888_compositor_tile_rle_present_host_executor_color_same %fn &Rgba8888 fn &Rgba8888 bool \left\right:
     and:
-        eq rgba8888_r left rgba8888_r right
+        eq r left r right
         and:
-            eq rgba8888_g left rgba8888_g right
+            eq g left g right
             and:
-                eq rgba8888_b left rgba8888_b right
-                eq rgba8888_a left rgba8888_a right
+                eq b left b right
+                eq a left a right
 
 //: gui_rgba8888_compositor_tile_rle_present_host_executor_run_same: RLE run payload を[比較/ひかく]する
 //:

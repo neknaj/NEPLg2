@@ -2,6 +2,7 @@ extern crate alloc;
 #[cfg(not(target_os = "none"))]
 extern crate std;
 
+use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
@@ -57,7 +58,7 @@ impl MonomorphizeResult {
 }
 
 pub fn monomorphize(ctx: &mut TypeCtx, module: HirModule) -> MonomorphizeResult {
-    monomorphize_internal(ctx, module, None)
+    monomorphize_internal(ctx, module, None, None)
 }
 
 /// Resource IR は終了時に自動挿入される破棄処理と、その依存先も検査する。
@@ -65,16 +66,18 @@ pub fn monomorphize(ctx: &mut TypeCtx, module: HirModule) -> MonomorphizeResult 
 pub(crate) fn monomorphize_for_resource(
     ctx: &mut TypeCtx,
     module: HirModule,
+    retention: Option<(usize, &mut Vec<HirFunction>)>,
 ) -> (MonomorphizeResult, DropCallees) {
     let mut drops = ImplicitDrops::new(&module);
-    let result = monomorphize_internal(ctx, module, drops.as_mut());
+    let result = monomorphize_internal(ctx, module, drops.as_mut(), retention);
     (result, drops.map(|drops| drops.calls).unwrap_or_default())
 }
 
 fn monomorphize_internal(
     ctx: &mut TypeCtx,
-    module: HirModule,
+    mut module: HirModule,
     mut drops: Option<&mut ImplicitDrops>,
+    retention: Option<(usize, &mut Vec<HirFunction>)>,
 ) -> MonomorphizeResult {
     let mut impl_map: BTreeMap<MonoTraitLookupKey, usize> = BTreeMap::new();
     let mut impl_method_index: BTreeMap<MonoTraitMethodKey, Vec<usize>> = BTreeMap::new();
@@ -116,14 +119,23 @@ fn monomorphize_internal(
     };
 
     let allocator = crate::runtime_helpers::allocator_symbol(mono.ctx, &module).map(String::from);
+    // セッションで保持する宣言は元の順序と本体を保つ。到達した定義だけを
+    // 実体化の時点で複製し、残る定義は次の編集でもそのまま参照する。
+    if let Some((count, saved)) = retention.filter(|(n, _)| *n <= module.functions.len()) {
+        let suffix = module.functions.split_off(count);
+        *saved = core::mem::replace(&mut module.functions, suffix);
+        for f in saved.iter() {
+            mono.funcs.insert(f.name.clone(), Cow::Borrowed(f));
+        }
+    }
     for f in module.functions {
-        mono.funcs.insert(f.name.clone(), f);
+        mono.funcs.insert(f.name.clone(), Cow::Owned(f));
     }
     for imp in &module.impls {
         for method in &imp.methods {
             mono.funcs
                 .entry(method.func.name.clone())
-                .or_insert_with(|| method.func.clone());
+                .or_insert_with(|| Cow::Owned(method.func.clone()));
         }
     }
 
@@ -207,7 +219,7 @@ fn monomorphize_internal(
 
 struct Monomorphizer<'a> {
     ctx: &'a mut TypeCtx,
-    funcs: BTreeMap<String, HirFunction>,
+    funcs: BTreeMap<String, Cow<'a, HirFunction>>,
     specialized: BTreeMap<String, HirFunction>,
     worklist: Vec<(String, Vec<TypeId>)>,
     queued: BTreeSet<String>,
@@ -218,54 +230,6 @@ struct Monomorphizer<'a> {
 }
 
 impl<'a> Monomorphizer<'a> {
-    fn type_has_unbound_var(&self, ty: TypeId) -> bool {
-        let resolved = self.ctx.resolve_id(ty);
-        match self.ctx.get(resolved) {
-            TypeKind::Var(tv) => match tv.binding {
-                Some(next) => self.type_has_unbound_var(next),
-                None => true,
-            },
-            TypeKind::Tuple { items } => items.iter().any(|item| self.type_has_unbound_var(*item)),
-            TypeKind::Struct {
-                type_params,
-                fields,
-                ..
-            } => {
-                type_params.iter().any(|tp| self.type_has_unbound_var(*tp))
-                    || fields.iter().any(|field| self.type_has_unbound_var(*field))
-            }
-            TypeKind::Enum {
-                type_params,
-                variants,
-                ..
-            } => {
-                type_params.iter().any(|tp| self.type_has_unbound_var(*tp))
-                    || variants
-                        .iter()
-                        .filter_map(|variant| variant.payload)
-                        .any(|payload| self.type_has_unbound_var(payload))
-            }
-            TypeKind::Function {
-                type_params,
-                params,
-                result,
-                ..
-            } => {
-                type_params.iter().any(|tp| self.type_has_unbound_var(*tp))
-                    || params.iter().any(|param| self.type_has_unbound_var(*param))
-                    || self.type_has_unbound_var(result)
-            }
-            TypeKind::Apply { base, args } => {
-                self.type_has_unbound_var(base)
-                    || args.iter().any(|arg| self.type_has_unbound_var(*arg))
-            }
-            TypeKind::Box(inner) | TypeKind::Reference(inner, _) => {
-                self.type_has_unbound_var(inner)
-            }
-            _ => false,
-        }
-    }
-
     /// 型検査で確定したシンボルを使う。外部関数と同じ名前の非公開関数も
     /// 候補に含み得るため、単相化で名前の前方一致による再選択を行わない。
     fn specialize_call(&mut self, name: &mut String, type_args: &mut Vec<TypeId>) {
@@ -626,7 +590,7 @@ impl<'a> Monomorphizer<'a> {
                 }
             }
             let concrete = self.ctx.resolve_id(found.unwrap_or(resolved_type_arg));
-            if self.type_has_unbound_var(concrete) {
+            if self.ctx.type_has_unbound_var(concrete) {
                 return None;
             }
             out.push(concrete);
@@ -858,10 +822,10 @@ impl<'a> Monomorphizer<'a> {
     ) -> Option<HirFunction> {
         if can_move_original {
             if let Some(func) = self.funcs.remove(orig_name) {
-                return Some(func);
+                return Some(func.into_owned());
             }
         }
-        self.funcs.get(orig_name).cloned()
+        self.funcs.get(orig_name).map(|function| function.as_ref().clone())
     }
 
     fn function_has_type_params(&self, name: &str) -> bool {
@@ -1132,7 +1096,9 @@ impl<'a> Monomorphizer<'a> {
 
         if let HirBody::Block(b) = &f.body {
             let block_ty = self.ctx.resolve_id(b.ty);
-            if self.type_has_unbound_var(f.result) && !self.type_has_unbound_var(block_ty) {
+            if self.ctx.type_has_unbound_var(f.result)
+                && !self.ctx.type_has_unbound_var(block_ty)
+            {
                 f.result = block_ty;
                 if let TypeKind::Function { effect, .. } = self.ctx.get(f.func_ty) {
                     let params = f.params.iter().map(|p| p.ty).collect::<Vec<_>>();

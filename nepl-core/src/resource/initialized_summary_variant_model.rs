@@ -17,9 +17,13 @@ pub(super) struct RawCellInitializationVariantParamCell {
     pub(super) holds_raw_address: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct RawCellInitializationVariantParamRequirement {
-    pub(super) variant: String,
+    /// 特定の列挙子を返す経路だけで読み出す場合に、その列挙子を保持する。
+    pub(super) variant: Option<String>,
+    pub(super) guards: Vec<super::initialized_summary_read_guard::ReadGuard>,
+    /// 単一セルなら None、上限のある可変位置なら基底から必要なバイト数。
+    pub(super) byte_count: Option<super::initialized_summary_read_range::ReadByteCount>,
     pub(super) param_index: usize,
     pub(super) suffix: Vec<SummaryProjection>,
     pub(super) ty: TypeId,

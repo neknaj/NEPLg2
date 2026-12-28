@@ -9,6 +9,7 @@ use super::collection_slot_summary_model::CollectionSlotLifecycleSummaryOp;
 use super::model::ResourceFunction;
 
 mod body_hash;
+mod bundled;
 mod candidate_key;
 mod context;
 mod dependency_hash;
@@ -27,6 +28,7 @@ mod summary_plan;
 mod type_boundary;
 
 pub use self::context::ResourceSummaryValueCacheContext;
+pub(in crate::resource) use self::pass_plan::OwnerFingerprintInput;
 pub(super) use self::dependency_hash::{
     i32_scalar_dependency_closure_hash, initialized_function_check_dependency_closure_hash,
     owner_obligation_check_dependency_closure_hash, raw_alias_dependency_closure_hash,
@@ -91,6 +93,8 @@ pub struct ResourceSummaryValueCacheStats {
     pub resource_collection_slot_summary_count: usize,
     pub resource_initialized_function_checks: usize,
     pub resource_initialized_function_check_ops: usize,
+    pub resource_initialized_bundled_functions: usize,
+    pub resource_initialized_bundled_ops: usize,
     pub resource_owner_obligation_function_checks: usize,
     pub resource_owner_obligation_function_check_ops: usize,
     pub resource_owner_return_summary_recomputations: usize,
@@ -295,6 +299,8 @@ pub(super) enum ResourceSummaryComputationStage {
 #[derive(Debug)]
 pub struct ResourceSummaryValueCache {
     stats: ResourceSummaryValueCacheStats,
+    bundled: bundled::BundledChecks,
+    pub(crate) generation: crate::compiler::resource_generation::GenerationCache,
     stable_entry_collection_enabled: bool,
     same_session_pass_snapshot_collection_enabled: bool,
     raw_alias_return_entry_collection_enabled: bool,
@@ -322,6 +328,8 @@ impl Default for ResourceSummaryValueCache {
     fn default() -> Self {
         Self {
             stats: ResourceSummaryValueCacheStats::default(),
+            bundled: Default::default(),
+            generation: Default::default(),
             stable_entry_collection_enabled: true,
             same_session_pass_snapshot_collection_enabled: true,
             raw_alias_return_entry_collection_enabled: true,
@@ -456,7 +464,7 @@ impl ResourceSummaryProofSnapshotPreseedStats {
 /// stable mirror entry の形や envelope に含める invalidation 入力が変わる場合は、この値を
 /// 上げる。古い artifact は読み込めても preseed 前の互換性検査で拒否し、通常の Resource
 /// check へ戻す。
-pub const RESOURCE_SUMMARY_PROOF_ARTIFACT_SCHEMA_VERSION: u32 = 3;
+pub const RESOURCE_SUMMARY_PROOF_ARTIFACT_SCHEMA_VERSION: u32 = 11;
 
 /// `.neplproof` artifact の invalidation envelope。
 ///
@@ -906,6 +914,7 @@ impl ResourceSummaryValueCache {
 
     pub fn clear(&mut self) {
         self.stats = ResourceSummaryValueCacheStats::default();
+        self.generation = Default::default();
         self.drop_traversal_forall_leaf_entries.clear();
         self.raw_alias_return_entries.clear();
         self.raw_alias_return_summary_snapshot = None;
@@ -938,7 +947,7 @@ impl ResourceSummaryValueCache {
         self.raw_init_complete_leaf_summary_snapshot = None;
     }
 
-    pub(in crate::resource) fn stable_entry_collection_enabled(&self) -> bool {
+    pub(crate) fn stable_entry_collection_enabled(&self) -> bool {
         self.stable_entry_collection_enabled
     }
 

@@ -215,7 +215,7 @@ pub enum Result<.T, .E>:
 //:     value %i32
 //:
 //: fn main %fn void i32 \void:
-//:     let r %Result LocalToken str Result::Ok (LocalToken 1)
+//:     let r %Result LocalToken str Result::Ok LocalToken 1
 //:     let a r
 //:     let token unwrap_ok a
 //:     token.value
@@ -234,7 +234,7 @@ pub enum Result<.T, .E>:
 //:     value %i32
 //:
 //: fn main %fn void i32 \void:
-//:     let r %Result LocalToken str Result::Ok (LocalToken 1)
+//:     let r %Result LocalToken str Result::Ok LocalToken 1
 //:     let a r
 //:     let b r
 //:     0
@@ -310,14 +310,18 @@ pub fn err <.T, .E> %fn .E Result .T .E \e:
 //: fn main %fn void i32 \void:
 //:     let failure %Result bool i32 err 0
 //:     let success %Result bool i32 ok false
-//:     if is_ok failure 1 (if is_ok success 0 2)
+//:     if is_ok failure 1 if is_ok success 0 2
 //: ```
 pub fn is_ok <.T, .E> %fn Result .T .E bool \r:
+    is_ok &r
+
+//: `Result` を借用して成否を調べる。成功値や失敗の原因を複製せず、成功時に真を返す。
+//: いずれの型にも `Copy` を要求しない。判定後も元の結果から値を取り出せる。
+//: neplg2:example tests/stdlib/outcome_overloads.n.md#outcome_result_transfer
+pub fn is_ok <.T, .E> %fn &Result .T .E bool \r:
     match r:
-        Result::Ok v:
-            true
-        Result::Err e:
-            false
+        Result::Ok _: true
+        Result::Err _: false
 
 //: `is_err` は失敗時に真を返す。引数を値で受け取るため、`Copy` を実装しない値は移動する。
 //:
@@ -331,14 +335,15 @@ pub fn is_ok <.T, .E> %fn Result .T .E bool \r:
 //: fn main %fn void i32 \void:
 //:     let failure %Result bool i32 err 0
 //:     let success %Result bool i32 ok false
-//:     if is_err success 1 (if is_err failure 0 2)
+//:     if is_err success 1 if is_err failure 0 2
 //: ```
 pub fn is_err <.T, .E> %fn Result .T .E bool \r:
-    match r:
-        Result::Ok v:
-            false
-        Result::Err e:
-            true
+    is_err &r
+
+//: `Result` を借用して失敗時に真を返す。判定後も呼び出し元が失敗の原因を所有する。
+//: neplg2:example tests/stdlib/outcome_overloads.n.md#outcome_result_transfer
+pub fn is_err <.T, .E> %fn &Result .T .E bool \r:
+    if is_ok r false true
 
 //: `unwrap_ok` は成功値を取り出す。`Err` ならトラップを生じる。失敗する可能性がある処理には `match` を使う。
 //:
@@ -358,7 +363,7 @@ pub fn unwrap_ok <.T, .E> %fn Result .T .E .T \r:
         Result::Ok v:
             v
         Result::Err e:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 //: `uwok` は `unwrap_ok` の短縮名である。`Err` ならトラップを生じる。
 //:
@@ -398,7 +403,7 @@ pub fn unwrap_err <.T, .E> %fn Result .T .E .E \r:
         Result::Err e:
             e
         Result::Ok v:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 //: `uwerr` は `unwrap_err` の短縮名である。`Ok` ならトラップを生じる。
 //:
@@ -446,7 +451,7 @@ pub fn unwrap_or <.T, .E> %fn Result .T .E fn .T .T \r\default:
 //:| #import "core/result" as *
 //:| #import "core/traits/eq" as *
 //: fn main %fn void i32 \void:
-//:     if eq (std_error_kind_str StdErrorKind::OutOfMemory) "OutOfMemory" 0 1
+//:     if eq std_error_kind_str StdErrorKind::OutOfMemory "OutOfMemory" 0 1
 //: ```
 pub fn std_error_kind_str %fn StdErrorKind str \kind:
     match kind:
@@ -493,7 +498,7 @@ pub fn std_error_kind_str %fn StdErrorKind str \kind:
 pub fn map <.T, .U, .E> %fn Result .T .E fn fn .T .U Result .U .E \r\f:
     match r:
         Result::Ok v:
-            ok (f v)
+            ok f v
         Result::Err e:
             err e
 
@@ -516,7 +521,7 @@ pub fn map_err <.T, .E, .F> %fn Result .T .E fn fn .E .F Result .T .F \r\f:
         Result::Ok v:
             ok v
         Result::Err e:
-            err (f e)
+            err f e
 
 //: `and_then` は `Ok` の値に `Result` を返す関数を適用する。`Err` では後続の処理を実行せず、失敗理由を保持する。
 //:
@@ -529,12 +534,56 @@ pub fn map_err <.T, .E, .F> %fn Result .T .E fn fn .E .F Result .T .F \r\f:
 //:| #import "core/result" as *
 //:| #import "core/math/i32/compare" as *
 //: fn positive %fn i32 Result i32 i32 \x:
-//:     if gt x 0 (ok x) (err 23)
+//:     if gt x 0 ok x err 23
 //: fn main %fn void i32 \void:
 //:     let input %Result i32 i32 ok 0
 //:     input |> and_then @positive |> unwrap_err
 //: ```
 pub fn and_then <.T, .U, .E> %fn Result .T .E fn fn .T Result .U .E Result .U .E \r\f:
+    match r:
+        Result::Ok v:
+            f v
+        Result::Err e:
+            err e
+
+//: `and_then` に `impure` 関数を渡すと、`Ok` のときだけその関数を一度呼び、戻り値をそのまま返す。
+//: `Err` では関数を呼ばず、元の失敗理由を返す。呼び出し元には `impure` が必要である。
+//: 下の例は入力が成功した場合だけ整数を出力し、書き込みの失敗も呼び出し元に伝える。
+//:
+//: neplg2:test[stdio]
+//: stdout: "42\n"
+//: exit_code: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "std/io/write" as { WriteError, write_decimal }
+//: fn show %impure fn i32 Result unit WriteError \x:
+//:     write_decimal 1 x true
+//: fn main %impure fn void i32 \void:
+//:     let input %Result i32 WriteError ok 42
+//:     match input |> and_then @show:
+//:         Result::Ok _: 0
+//:         Result::Err _: 1
+//: ```
+//:
+//: `Err` を渡す場合も、関数の effect は型検査で確認する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: effect.pure.calls_impure
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/result" as *
+//: fn observe %impure fn i32 Result i32 i32 \x:
+//:     ok x
+//: fn main %fn void i32 \void:
+//:     let failure %Result i32 i32 err 7
+//:     failure |> and_then @observe |> unwrap_err
+//: ```
+pub fn and_then <.T, .U, .E> %impure fn Result .T .E impure fn impure fn .T Result .U .E Result .U .E \r\f:
     match r:
         Result::Ok v:
             f v

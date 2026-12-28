@@ -372,12 +372,12 @@ fn selfhost_canonical_type_key_store_arg %impure fn SelfhostCanonicalTypeKeyAren
                     Result::Err error
         else:
             let table %&Vec SelfhostCanonicalTypeKeyId field::get_ref &arena "args"
-            v::replace table (add args.first_arg idx) arg
+            v::replace table add args.first_arg idx arg
             Result::Ok SelfhostCanonicalTypeKeyArgBuild arena args
 
 //: `read_arg` で[型/かた]適用の[型/かた][引数/ひきすう]または[関数/かんすう]の[引数/ひきすう][型/かた]を順に読み、子の[構造/こうぞう]を再帰的にキーへ[変換/へんかん]する。
 //: 直接の[引数/ひきすう]の ID だけを親の[区間/くかん]に[記録/きろく]する。読み出せない[引数/ひきすう]には、[呼/よ]び[出/だ]し側で[指定/してい]した[診断/しんだん]の種別を用いる。
-fn selfhost_canonical_type_key_project_args_loop %impure fn &SelfhostTypeArena impure fn SelfhostCanonicalTypeKeyArena impure fn SelfhostTypeId impure fn SelfhostCanonicalTypeKeyArgRange impure fn i32 impure fn (fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId) impure fn SelfhostCanonicalTypeKeyProjectErrorKind Result SelfhostCanonicalTypeKeyArgBuild SelfhostCanonicalTypeKeyProjectError \types\key_arena\type_id\args\idx\read_arg\missing:
+fn selfhost_canonical_type_key_project_args_loop %impure fn &SelfhostTypeArena impure fn SelfhostCanonicalTypeKeyArena impure fn SelfhostTypeId impure fn SelfhostCanonicalTypeKeyArgRange impure fn i32 impure fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId impure fn SelfhostCanonicalTypeKeyProjectErrorKind Result SelfhostCanonicalTypeKeyArgBuild SelfhostCanonicalTypeKeyProjectError \types\key_arena\type_id\args\idx\read_arg\missing:
     if:
         ge idx args.arg_count
         then:
@@ -393,7 +393,7 @@ fn selfhost_canonical_type_key_project_args_loop %impure fn &SelfhostTypeArena i
                                 Result::Ok build:
                                     let next_args %SelfhostCanonicalTypeKeyArgRange field::get build "args"
                                     let next %SelfhostCanonicalTypeKeyArena field::get build "arena"
-                                    selfhost_canonical_type_key_project_args_loop types next type_id next_args (add idx 1) @read_arg missing
+                                    selfhost_canonical_type_key_project_args_loop types next type_id next_args add idx 1 @read_arg missing
                                 Result::Err error:
                                     Result::Err selfhost_canonical_type_key_project_error_from_std error type_id
                         Result::Err error:
@@ -411,7 +411,7 @@ fn selfhost_canonical_type_key_project_applied %impure fn &SelfhostTypeArena imp
         else:
             let n %i32 selfhost_applied_type_arg_range_count source_args
             if:
-                gt n sub (selfhost_type_arena_type_arg_len types) (source_args.first_arg)
+                gt n sub selfhost_type_arena_type_arg_len types source_args.first_arg
                 then:
                     selfhost_canonical_type_key_project_fail key_arena SelfhostCanonicalTypeKeyProjectErrorKind::MissingTypeArgument type_id
                 else:
@@ -436,7 +436,7 @@ fn selfhost_canonical_type_key_project_function %impure fn &SelfhostTypeArena im
         else:
             let n %i32 selfhost_function_type_arg_range_count function.args
             if:
-                gt n sub (selfhost_type_arena_function_arg_len types) (selfhost_function_type_arg_range_first function.args)
+                gt n sub selfhost_type_arena_function_arg_len types selfhost_function_type_arg_range_first function.args
                 then:
                     selfhost_canonical_type_key_project_fail key_arena SelfhostCanonicalTypeKeyProjectErrorKind::MissingFunctionArgument type_id
                 else:
@@ -618,7 +618,7 @@ fn selfhost_canonical_type_key_copy_args_loop %impure fn &SelfhostCanonicalTypeK
                                 Result::Ok build:
                                     let next_args %SelfhostCanonicalTypeKeyArgRange field::get build "args"
                                     let next %SelfhostCanonicalTypeKeyArena field::get build "arena"
-                                    selfhost_canonical_type_key_copy_args_loop source_arena next source_args next_args (add idx 1) fuel
+                                    selfhost_canonical_type_key_copy_args_loop source_arena next source_args next_args add idx 1 fuel
                                 Result::Err error:
                                     Result::Err selfhost_canonical_type_key_copy_error_from_std error
                         Result::Err error:
@@ -632,7 +632,7 @@ fn selfhost_canonical_type_key_contains_args %fn &SelfhostCanonicalTypeKeyArena 
     if:
         selfhost_canonical_type_key_arg_range_is_valid args
         then:
-            le (add args.first_arg args.arg_count) selfhost_canonical_type_key_arena_arg_len arena
+            le add args.first_arg args.arg_count selfhost_canonical_type_key_arena_arg_len arena
         else:
             false
 
@@ -719,7 +719,7 @@ fn selfhost_canonical_type_key_copy_node_result %impure fn &SelfhostCanonicalTyp
                         SelfhostCanonicalTypeKeyNode::Applied applied:
                             selfhost_canonical_type_key_copy_applied_result source_arena target_arena applied sub fuel 1
                         SelfhostCanonicalTypeKeyNode::Reference reference:
-                            match selfhost_canonical_type_key_copy_node_result source_arena target_arena reference.target (sub fuel 1):
+                            match selfhost_canonical_type_key_copy_node_result source_arena target_arena reference.target sub fuel 1:
                                 Result::Err e: Result::Err e
                                 Result::Ok allocated:
                                     let target selfhost_canonical_type_key_arena_alloc_key_id &allocated
@@ -736,8 +736,8 @@ fn selfhost_canonical_type_key_copy_node_result %impure fn &SelfhostCanonicalTyp
 //: - session-local `SelfhostTypeId` を持たない serialized / decoded artifact 入力を、既存の canonical key arena owner に安全に取り込めるようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: target arena に source root から到達する canonical key subtree を追加しました。`alloc.key_id` がコピー後の root です。
-//: - `Err(kind)`: source arena が不正、または target arena への追加に失敗しました。target arena owner は閉じられており、呼び出し側は再利用してはいけません。
+//: - `Result::Ok alloc`: target arena に source root から到達する canonical key subtree を追加しました。`alloc.key_id` がコピー後の root です。
+//: - `Result::Err kind`: source arena が不正、または target arena への追加に失敗しました。target arena owner は閉じられており、呼び出し側は再利用してはいけません。
 //:
 //: [計算量/けいさんりょう]:
 //: - source root から到達する node / argument edge 数に比例します。共有 subtree は Phase 1 では参照先ごとに再コピーします。
@@ -748,7 +748,7 @@ pub fn selfhost_canonical_type_key_copy_from_arena %impure fn &SelfhostCanonical
 //: [引数/ひきすう][区間/くかん]の全体が表内にあり、`idx` がその[区間/くかん]における有効な[位置/いち]なら、対応するキーの ID を[返/かえ]す。それ以外では `None` を[返/かえ]す。
 pub fn selfhost_canonical_type_key_arena_arg %fn &SelfhostCanonicalTypeKeyArena fn SelfhostCanonicalTypeKeyArgRange fn i32 Option SelfhostCanonicalTypeKeyId \arena\args\idx:
     if:
-        or (or lt idx 0 ge idx args.arg_count) (not selfhost_canonical_type_key_contains_args arena args)
+        or or lt idx 0 ge idx args.arg_count not selfhost_canonical_type_key_contains_args arena args
         then:
             none
         else:
@@ -780,7 +780,7 @@ fn selfhost_canonical_type_key_arg_ranges_equal_raw %fn &SelfhostCanonicalTypeKe
 //: 両[区間/くかん]が[引数/ひきすう]表に含まれ、長さが一致することを[検査/けんさ]した後、対応する[引数/ひきすう]の[型/かた]を順に[比較/ひかく]する。
 fn selfhost_canonical_type_key_arg_ranges_equal %fn &SelfhostCanonicalTypeKeyArena fn SelfhostCanonicalTypeKeyArgRange fn SelfhostCanonicalTypeKeyArgRange bool \arena\a\b:
     if:
-        not and (selfhost_canonical_type_key_contains_args arena a) (selfhost_canonical_type_key_contains_args arena b)
+        not and selfhost_canonical_type_key_contains_args arena a selfhost_canonical_type_key_contains_args arena b
         then:
             false
         else:
@@ -825,7 +825,7 @@ fn selfhost_canonical_type_key_nodes_equal %fn &SelfhostCanonicalTypeKeyArena fn
         SelfhostCanonicalTypeKeyNode::Reference left:
             match b:
                 SelfhostCanonicalTypeKeyNode::Reference right:
-                    and (eq left.mutable right.mutable) (selfhost_canonical_type_key_equal arena left.target right.target)
+                    and eq left.mutable right.mutable selfhost_canonical_type_key_equal arena left.target right.target
                 _: false
         SelfhostCanonicalTypeKeyNode::Function a_function:
             match b:

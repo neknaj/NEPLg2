@@ -16,14 +16,14 @@
 //:     let source %Vec i32 unwrap_ok v::filled 3 7
 //:     let reserved %Vec i32 unwrap_ok v::with_capacity 12
 //:     let first unwrap_ok append_elements reserved &source
-//:     let reused and (eq (v::cap &first) 12) (eq (v::len &source) 3)
-//:     let copied unwrap_ok append_elements (v::vec_empty) &source
+//:     let reused and eq v::cap &first 12 eq v::len &source 3
+//:     let copied unwrap_ok append_elements v::empty &source
 //:     v::replace &source 1 9
-//:     let separate eq (unwrap v::get &copied 1) 7
-//:     let moved unwrap_ok append_elements (v::vec_empty) first
-//:     let retained and (eq (v::cap &moved) 12) (eq (v::len &moved) 3)
+//:     let separate eq unwrap v::get &copied 1 7
+//:     let moved unwrap_ok append_elements v::empty first
+//:     let retained and eq v::cap &moved 12 eq v::len &moved 3
 //:     let both unwrap_ok append_elements moved source
-//:     let appended and (eq (v::len &both) 6) (eq (unwrap v::get &both 4) 9)
+//:     let appended and eq v::len &both 6 eq unwrap v::get &both 4 9
 //:     v::free both
 //:     v::free copied
 //:     if and and reused separate and retained appended 0 1
@@ -51,7 +51,7 @@
 pub fn append_elements <.T: Copy> %impure fn Vec .T impure fn &Vec .T Result Vec .T StdErrorKind \out\source:
     let n v::len source
     if:
-        and (v::is_empty &out) (lt (v::cap &out) n)
+        and v::is_empty &out lt v::cap &out n
         then:
             v::free out
             v::try_clone source

@@ -76,7 +76,7 @@ async function main() {
         '#indent 4',
         '#target std',
         '',
-        'fn main <()*>i32> ():',
+        'fn main %impure fn void i32 \\void:',
         '    7',
         '```',
         '',

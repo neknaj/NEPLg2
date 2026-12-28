@@ -1,0 +1,79 @@
+//: # platforms/windows/io
+//: Windows x64 の標準ハンドルを使い、線形メモリと同期的にバイト列を受け渡す。
+//: ファイルとパイプへのリダイレクトでは改行や制御文字を変換しない。
+//: コンソールでは現在の入出力モードとコードページに従う。ハンドルの設定と所有権は変更しない。
+
+#indent 4
+
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "./error" as *
+
+#if[target=windows]
+#extern "kernel32" "GetLastError" fn last_error %impure fn void i32
+
+#if[target=windows]
+#llvmir:
+    declare ptr @GetStdHandle(i32)
+    declare i32 @ReadFile(ptr, ptr, i32, ptr, ptr)
+    declare i32 @WriteFile(ptr, ptr, i32, ptr, ptr)
+
+//: [GetStdHandle](https://learn.microsoft.com/windows/console/getstdhandle) が返すポインタと
+//: 検査済みの線形メモリを Win32 の同期入出力に渡す。転送量を受け取る DWORD はスタックに置く。
+//: 標準ハンドルの未設定は -2、システムエラーは -1 とする。
+//: メッセージ型のパイプで ReadFile が ERROR_MORE_DATA を通知した場合も受信済みの部分を返す。
+#if[target=windows]
+fn __windows_transfer %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\device\base\length:
+    #llvmir:
+        define i32 @__windows_transfer(i32 %operation, i32 %device, i32 %base, i32 %length) {
+        entry:
+            %count = alloca i32, align 4
+            %handle = call ptr @GetStdHandle(i32 %device)
+            %missing = icmp eq ptr %handle, null
+            %invalid = icmp eq ptr %handle, inttoptr (i64 -1 to ptr)
+            %unavailable = or i1 %missing, %invalid
+            br i1 %unavailable, label %absent, label %transfer
+        absent:
+            %status = select i1 %missing, i32 -2, i32 -1
+            ret i32 %status
+        transfer:
+            %offset = zext i32 %base to i64
+            %buffer = getelementptr [67108864 x i8], ptr @__nepl_mem, i64 0, i64 %offset
+            %reading = icmp eq i32 %operation, 0
+            br i1 %reading, label %read, label %write
+        read:
+            %r = call i32 @ReadFile(ptr %handle, ptr %buffer, i32 %length, ptr %count, ptr null)
+            br label %done
+        write:
+            %w = call i32 @WriteFile(ptr %handle, ptr %buffer, i32 %length, ptr %count, ptr null)
+            br label %done
+        done:
+            %ok = phi i32 [ %r, %read ], [ %w, %write ]
+            %bytes = load i32, ptr %count, align 4
+            %success = icmp ne i32 %ok, 0
+            %partial = icmp ne i32 %bytes, 0
+            %completed = or i1 %success, %partial
+            %size = select i1 %completed, i32 %bytes, i32 -1
+            ret i32 %size
+        }
+
+//: 操作番号 0 は標準入力、1 は標準出力と標準エラー出力に使う。
+//: 記述子 0、1、2 を順に STD_INPUT_HANDLE、STD_OUTPUT_HANDLE、STD_ERROR_HANDLE に変換する。
+//: 長さとアドレスを定数時間で検査し、転送量か負の WASI エラー番号を返す。
+//: [GetLastError](https://learn.microsoft.com/windows/win32/api/errhandlingapi/nf-errhandlingapi-getlasterror)
+//: は転送失敗の直後に呼ぶ。空の領域に対しては入力を待たない。
+#if[target=windows]
+pub fn transfer %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \operation\fd\base\length:
+    let reading eq operation 0
+    let valid if reading eq fd 0 and eq operation 1 or eq fd 1 eq fd 2
+    let invalid_span or lt base 0 gt length sub 67108864 base
+    let error if not valid 8 if lt length 0 28 if invalid_span 21 0
+    if or ne error 0 eq length 0:
+        then sub 0 error
+        else:
+            let size __windows_transfer operation sub -10 fd base length
+            match size:
+                -2: -8
+                -1: sub 0 wasi SystemError last_error reading
+                _: size

@@ -1,0 +1,696 @@
+#indent 4
+
+//: # NDF/1 のバイト列
+//:
+//: 一つの `Bytes` を CBOR の要素数 2 の配列で表す。先頭の要素は整数 6、次の要素は
+//: 長さが確定したバイト列である。整数と長さは最短の表現に限る。内容は任意のバイト列であり、
+//: UTF-8 の検査や文字列への変換を行わない。空の値の符号列は `82 06 40` である。
+//:
+//: `inspect` は入力を借用し、内容の位置だけを返す。`encode` と `decode` は入力を保持したまま
+//: 独立した `ByteBuf` を返す。成功時に取得したバッファは呼び出し元が `free` で解放する。
+//:
+//: 空の値を符号化した結果は 3 バイトであり、復号した内容は空である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %fn void i32 \void:
+//:     let source buf::empty
+//:     let wire unwrap_ok ndf::encode &source
+//:     buf::free source
+//:     assert_eq 3 buf::len &wire
+//:     assert_eq 0x82 buf::byte_at_or &wire 0 -1
+//:     assert_eq 6 buf::byte_at_or &wire 1 -1
+//:     assert_eq 0x40 buf::byte_at_or &wire 2 -1
+//:     let restored unwrap_ok ndf::decode &wire
+//:     buf::free wire
+//:     assert_eq 0 buf::len &restored
+//:     buf::free restored
+//:     0
+//: ```
+
+#target core
+#import "alloc/io/bytebuf" as { ByteBuf, len, byte_at_or }
+#import "alloc/io/bytebuilder" as { ByteBuilder, ByteBuilderError, byte_builder_with_capacity, finish, error_kind, free, push, push_slice }
+#import "core/math/i32" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 入力先頭を 0 とする内容の半開区間である。`start` を含み、`end` を含まない。
+//: 範囲は検査した入力に対して使用する。入力の所有権やアドレスは保持しない。
+//:
+//: 範囲は文字数に依存しない。入力を解放した後も開始位置と終了位置を参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %fn void i32 \void:
+//:     let raw unwrap_ok buf::from_str "A\x00あ"
+//:     let wire unwrap_ok ndf::encode &raw
+//:     buf::free raw
+//:     let range unwrap_ok ndf::inspect &wire
+//:     buf::free wire
+//:     assert_eq 3 range.start
+//:     assert_eq 8 range.end
+//:     0
+//: ```
+pub struct NdfBytesRange:
+    start %i32
+    end %i32
+
+impl Clone for NdfBytesRange:
+    fn clone %fn &NdfBytesRange NdfBytesRange \self: *self
+
+impl Copy for NdfBytesRange:
+    fn copy_mark %fn NdfBytesRange NdfBytesRange \self: self
+
+//: 形式の誤りには該当するヘッダの先頭位置を記録する。`UnexpectedEnd` は最初に不足した位置、
+//: `TrailingData` は余剰部分の先頭を示す。`TooLarge` は長さがこの実装の上限を超えた場合、
+//: `Storage` はバッファ操作が失敗した場合を表す。
+//:
+//: 要素数が誤っている場合、以降の要素が欠落していても配列長の位置を報告する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let array:
+//:         b::byte_builder_empty
+//:         |> b::push 0x81 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::decode &array:
+//:         NdfBytesError::InvalidLength offset: assert_eq 0 offset
+//:         _: assert false
+//:     buf::free array
+//:     0
+//: ```
+pub enum NdfBytesError:
+    UnexpectedEnd %i32
+    InvalidType %i32
+    InvalidLength %i32
+    InvalidTag %i32
+    NonCanonical %i32
+    TrailingData %i32
+    TooLarge %i32
+    Storage %StdErrorKind
+
+impl Clone for NdfBytesError:
+    fn clone %fn &NdfBytesError NdfBytesError \self: *self
+
+impl Copy for NdfBytesError:
+    fn copy_mark %fn NdfBytesError NdfBytesError \self: self
+
+//: CBOR の先頭バイトに続く符号なし整数の最短バイト数を返す。入力は非負の i32 である。
+//:
+//: 長さの桁数が変わる境界で、ヘッダを含めた全長を比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq 26 unwrap_ok ndf::encoded_len 23
+//:     assert_eq 28 unwrap_ok ndf::encoded_len 24
+//:     assert_eq 259 unwrap_ok ndf::encoded_len 255
+//:     assert_eq 261 unwrap_ok ndf::encoded_len 256
+//:     assert_eq 65540 unwrap_ok ndf::encoded_len 65535
+//:     assert_eq 65543 unwrap_ok ndf::encoded_len 65536
+//:     0
+//: ```
+fn width %fn i32 i32 \n:
+    if lt n 24:
+        then: 0
+        else if le n 255:
+            then: 1
+            else if le n 65535:
+                then: 2
+                else: 4
+
+//: 内容のバイト数から、配列、タグ、バイト列のヘッダを含む全長を定数時間で求める。
+//: 負の長さと全長が i32 を超える場合は、長さを記録する位置 2 を示す。
+//:
+//: 符号長の上限は領域を確保せずに検査できる。負の長さと上限超過を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     match unwrap_err ndf::encoded_len -1:
+//:         NdfBytesError::InvalidLength at: assert_eq 2 at
+//:         _: assert false
+//:     assert_eq 2147483647 unwrap_ok ndf::encoded_len 2147483640
+//:     match unwrap_err ndf::encoded_len 2147483641:
+//:         NdfBytesError::TooLarge at: assert_eq 2 at
+//:         _: assert false
+//:     0
+//: ```
+pub fn encoded_len %fn i32 Result i32 NdfBytesError \n:
+    if lt n 0:
+        then: Result::Err NdfBytesError::InvalidLength 2
+        else:
+            let prefix_size add 3 width n
+            if gt n sub 2147483647 prefix_size:
+                then: Result::Err NdfBytesError::TooLarge 2
+                else: Result::Ok add prefix_size n
+
+//: i32 を超える値が配列長やタグに現れた場合は、その要素の誤りとして報告する。
+//:
+//: 配列長とタグの上位ビットだけが異なる場合、下位の 2 と 6 を正当な値として採用しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let array:
+//:         b::byte_builder_empty
+//:         |> b::push 0x9a |> unwrap_ok
+//:         |> b::push 0x80 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x02 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x40 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &array:
+//:         NdfBytesError::InvalidLength offset: assert_eq 0 offset
+//:         _: assert false
+//:     buf::free array
+//:     let tag:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x1a |> unwrap_ok
+//:         |> b::push 0x80 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x40 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &tag:
+//:         NdfBytesError::InvalidTag offset: assert_eq 1 offset
+//:         _: assert false
+//:     buf::free tag
+//:     0
+//: ```
+fn excess %fn i32 fn i32 NdfBytesError \major\at:
+    match major:
+        4: NdfBytesError::InvalidLength at
+        0: NdfBytesError::InvalidTag at
+        _: NdfBytesError::TooLarge at
+
+//: 追加の整数をビッグエンディアンで読む。8 バイト表現は上位 4 バイトが 0 なら非最短である。
+//: 上位が非ゼロなら必ず i32 の範囲を超える。いずれも下位の値に切り詰めない。
+//:
+//: 8 バイトのタグは全桁の存在を検査し、上位 4 バイトから非最短の表現と範囲外の値を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let redundant:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x1b |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &redundant:
+//:         NdfBytesError::NonCanonical offset: assert_eq 1 offset
+//:         _: assert false
+//:     buf::free redundant
+//:     let large:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x1b |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x01 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &large:
+//:         NdfBytesError::InvalidTag offset: assert_eq 1 offset
+//:         _: assert false
+//:     buf::free large
+//:     let short:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x1b |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x01 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &short:
+//:         NdfBytesError::UnexpectedEnd offset: assert_eq 9 offset
+//:         _: assert false
+//:     buf::free short
+//:     0
+//: ```
+fn extended %fn &ByteBuf fn i32 fn i32 fn i32 Result i32 NdfBytesError \input\at\major\size:
+    let start add at 1
+    if lt sub len input start size:
+        then: Result::Err NdfBytesError::UnexpectedEnd len input
+        else:
+            let stop add start min size 4
+            let mut i start
+            let mut n 0
+            while lt i stop:
+                do:
+                    set n or shl n 8 byte_at_or input i -1
+                    set i add i 1
+            if eq size 8:
+                then:
+                    if eq n 0:
+                        then: Result::Err NdfBytesError::NonCanonical at
+                        else: Result::Err excess major at
+                else if lt n 0:
+                    then: Result::Err excess major at
+                    else if ne size width n:
+                        then: Result::Err NdfBytesError::NonCanonical at
+                        else: Result::Ok n
+
+//: CBOR の主型と追加情報を照合する。予約値と長さが未確定の表現を拒否する。
+//:
+//: 予約された追加情報と不定長バイト列をそれぞれ先頭の位置で拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let reserved:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x5d |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &reserved:
+//:         NdfBytesError::InvalidType offset: assert_eq 2 offset
+//:         _: assert false
+//:     buf::free reserved
+//:     let indefinite:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x5f |> unwrap_ok
+//:         |> b::push 0x40 |> unwrap_ok
+//:         |> b::push 0xff |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &indefinite:
+//:         NdfBytesError::InvalidType offset: assert_eq 2 offset
+//:         _: assert false
+//:     buf::free indefinite
+//:     0
+//: ```
+fn argument %fn &ByteBuf fn i32 fn i32 Result i32 NdfBytesError \input\at\major:
+    let first byte_at_or input at -1
+    if lt first 0:
+        then: Result::Err NdfBytesError::UnexpectedEnd at
+        else if ne shr_u first 5 major:
+            then: Result::Err NdfBytesError::InvalidType at
+            else:
+                let info and first 31
+                if lt info 24:
+                    then: Result::Ok info
+                    else if gt info 27:
+                        then: Result::Err NdfBytesError::InvalidType at
+                        else: extended input at major shl 1 sub info 24
+
+//: 内容の長さと入力の終端を照合する。一つの値の後にバイトが残る場合も拒否する。
+//:
+//: 内容に 1 バイト不足する場合と、内容の後に 1 バイト余る場合の位置を照合する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let short:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x42 |> unwrap_ok
+//:         |> b::push 0xff |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &short:
+//:         NdfBytesError::UnexpectedEnd offset: assert_eq 4 offset
+//:         _: assert false
+//:     buf::free short
+//:     let long:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x41 |> unwrap_ok
+//:         |> b::push 0xff |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &long:
+//:         NdfBytesError::TrailingData offset: assert_eq 4 offset
+//:         _: assert false
+//:     buf::free long
+//:     0
+//: ```
+fn payload %fn &ByteBuf Result NdfBytesRange NdfBytesError \input:
+    match argument input 2 2:
+        Result::Err e: Result::Err e
+        Result::Ok n:
+            match encoded_len n:
+                Result::Err e: Result::Err e
+                Result::Ok end:
+                    let size len input
+                    if lt size end:
+                        then: Result::Err NdfBytesError::UnexpectedEnd size
+                        else if gt size end:
+                            then: Result::Err NdfBytesError::TrailingData end
+                            else: Result::Ok NdfBytesRange sub end n end
+
+//: 単独の `Bytes` の形式を検査し、内容の範囲を返す。配列長 2 とタグ 6 の最短表現は各 1 バイトである。
+//: ヘッダだけを参照するため、処理時間と追加領域は一定である。内容を格納する領域を確保しない。
+//:
+//: 追加情報が 6 でも主型が負整数なら失敗する。検査後も入力の全バイトを保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/encoding/ndf/bytes" as { NdfBytesError }
+//: fn main %fn void i32 \void:
+//:     let wire:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x26 |> unwrap_ok
+//:         |> b::push 0x40 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     match unwrap_err ndf::inspect &wire:
+//:         NdfBytesError::InvalidType at: assert_eq 1 at
+//:         _: assert false
+//:     assert_eq 3 buf::len &wire
+//:     assert_eq 0x82 buf::byte_at_or &wire 0 -1
+//:     assert_eq 0x26 buf::byte_at_or &wire 1 -1
+//:     assert_eq 0x40 buf::byte_at_or &wire 2 -1
+//:     buf::free wire
+//:     0
+//: ```
+pub fn inspect %fn &ByteBuf Result NdfBytesRange NdfBytesError \input:
+    match argument input 0 4:
+        Result::Err e: Result::Err e
+        Result::Ok count:
+            if ne count 2:
+                then: Result::Err NdfBytesError::InvalidLength 0
+                else:
+                    match argument input 1 0:
+                        Result::Err e: Result::Err e
+                        Result::Ok tag:
+                            if ne tag 6:
+                                then: Result::Err NdfBytesError::InvalidTag 1
+                                else: payload input
+
+//: 失敗時にビルダーを一度だけ解放し、バッファ操作の失敗理由を返す。
+fn release %fn ByteBuilderError NdfBytesError \e:
+    let kind error_kind &e
+    free e
+    NdfBytesError::Storage kind
+
+//: 直前の書き込みで失敗した場合は、その原因と所有者を保持する。
+//:
+//: 256 バイトの入力では、長さの上位バイトと値が 0 の下位バイトを順に書く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/math/i32" as *
+//: fn main %fn void i32 \void:
+//:     let mut builder b::byte_builder_empty
+//:     let mut i 0
+//:     while lt i 16:
+//:         do:
+//:             set builder unwrap_ok b::push builder "0123456789abcdef"
+//:             set i add i 1
+//:     let source unwrap_ok b::finish builder
+//:     let wire unwrap_ok ndf::encode &source
+//:     buf::free source
+//:     assert_eq 261 buf::len &wire
+//:     assert_eq 0x59 buf::byte_at_or &wire 2 -1
+//:     assert_eq 1 buf::byte_at_or &wire 3 -1
+//:     assert_eq 0 buf::byte_at_or &wire 4 -1
+//:     assert_eq 0x30 buf::byte_at_or &wire 5 -1
+//:     assert_eq 0x66 buf::byte_at_or &wire 260 -1
+//:     buf::free wire
+//:     0
+//: ```
+fn append %fn Result ByteBuilder ByteBuilderError fn i32 Result ByteBuilder ByteBuilderError \state\byte:
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok buffer: push buffer byte
+
+//: 配列長、タグ、内容の長さを先に書く。長さが 24 以上なら上位バイトから順に追加する。
+//:
+//: 3 バイトの文字 8 個は長さ 24 のバイト列となり、長さの格納に追加の 1 バイトを要する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %fn void i32 \void:
+//:     let source unwrap_ok buf::from_str "あいうえおかきく"
+//:     let wire unwrap_ok ndf::encode &source
+//:     buf::free source
+//:     assert_eq 0x58 buf::byte_at_or &wire 2 -1
+//:     assert_eq 24 buf::byte_at_or &wire 3 -1
+//:     let range unwrap_ok ndf::inspect &wire
+//:     assert_eq 4 range.start
+//:     assert_eq 28 range.end
+//:     buf::free wire
+//:     0
+//: ```
+fn header %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \buffer\n:
+    let pair push buffer 0x82 |> append 6
+    let size width n
+    if eq size 0:
+        then: append pair add 0x40 n
+        else:
+            let code if eq size 1 0x58 if eq size 2 0x59 0x5a
+            let mut state append pair code
+            let mut shift mul size 8
+            while gt shift 0:
+                do:
+                    set shift sub shift 8
+                    set state append state and shr_u n shift 255
+            state
+
+//: 検査済みの範囲を一度だけ複製して出力を確定する。入力の所有権は呼び出し元に残る。
+//: 追記に成功した場合だけ出力を確定する。どちらの操作で失敗しても、エラーが保持するビルダーを解放する。
+//:
+//: 入力を解放しても復号した内容を保持する。NUL と UTF-8 の単独の継続バイトを含む。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %fn void i32 \void:
+//:     let wire:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x43 |> unwrap_ok
+//:         |> b::push 0x00 |> unwrap_ok
+//:         |> b::push 0x80 |> unwrap_ok
+//:         |> b::push 0xff |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     let data unwrap_ok ndf::decode &wire
+//:     buf::free wire
+//:     assert_eq 3 buf::len &data
+//:     assert_eq 0 buf::byte_at_or &data 0 -1
+//:     assert_eq 128 buf::byte_at_or &data 1 -1
+//:     assert_eq 255 buf::byte_at_or &data 2 -1
+//:     buf::free data
+//:     0
+//: ```
+fn copy_payload %fn ByteBuilder fn &ByteBuf fn i32 fn i32 Result ByteBuf NdfBytesError \buffer\input\start\end:
+    push_slice buffer input start end
+    |> and_then finish
+    |> map_err release
+
+//: 任意のバイト列を一つの NDF/1 の `Bytes` に符号化する。
+//: 全長を検査してから出力領域を一度確保する。処理時間は入力の長さに比例する。
+//:
+//: 内容自体が有効な符号列の場合も、その全体を一つのバイト列として格納する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %fn void i32 \void:
+//:     let inner:
+//:         b::byte_builder_empty
+//:         |> b::push 0x82 |> unwrap_ok
+//:         |> b::push 0x06 |> unwrap_ok
+//:         |> b::push 0x40 |> unwrap_ok
+//:         |> b::finish |> unwrap_ok
+//:     let outer unwrap_ok ndf::encode &inner
+//:     assert_eq 6 buf::len &outer
+//:     assert_eq 0x43 buf::byte_at_or &outer 2 -1
+//:     let restored unwrap_ok ndf::decode &outer
+//:     buf::free outer
+//:     assert buf::eq &inner &restored
+//:     buf::free inner
+//:     buf::free restored
+//:     0
+//: ```
+pub fn encode %fn &ByteBuf Result ByteBuf NdfBytesError \input:
+    let n len input
+    match encoded_len n:
+        Result::Err e: Result::Err e
+        Result::Ok total:
+            match byte_builder_with_capacity total:
+                Result::Err kind: Result::Err NdfBytesError::Storage kind
+                Result::Ok buffer:
+                    match header buffer n:
+                        Result::Err e: Result::Err release e
+                        Result::Ok out: copy_payload out input 0 n
+
+//: 入力が一つの NDF/1 の `Bytes` であることを検査し、内容を所有するバッファを返す。
+//: 空の内容には領域を確保しない。処理時間は内容の長さに比例する。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/encoding/ndf/bytes" as ndf
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let source unwrap_ok from_str "雪"
+//:     let wire unwrap_ok ndf::encode &source
+//:     free source
+//:     let data unwrap_ok ndf::decode &wire
+//:     free wire
+//:     let size len &data
+//:     free data
+//:     size
+//: ```
+pub fn decode %fn &ByteBuf Result ByteBuf NdfBytesError \input:
+    match inspect input:
+        Result::Err e: Result::Err e
+        Result::Ok range:
+            match byte_builder_with_capacity sub range.end range.start:
+                Result::Err kind: Result::Err NdfBytesError::Storage kind
+                Result::Ok buffer: copy_payload buffer input range.start range.end

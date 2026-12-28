@@ -3,15 +3,14 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use crate::ast::Effect;
-use crate::diagnostic_codes::{EffectDiagnosticCode, TypeDiagnosticCode};
+use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::function_identity::FunctionValueIdentity;
 use crate::hir::{FuncRef, HirExpr, HirExprKind};
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::constructor_apply::ConstructorApplyResult;
-use super::diagnostics::{effect_error, type_error};
+use super::diagnostics::type_error;
 use super::env::{
     resolved_function_value_identity, Binding, BindingKind, FunctionValueIdentityReject,
 };
@@ -172,6 +171,7 @@ impl<'a> BlockChecker<'a> {
             ));
             return None;
         }
+        self.check_call_effect(c_effect, span);
         let declared_result = declared_func_data
             .as_ref()
             .map(|(_, _, result, _)| *result)
@@ -195,21 +195,8 @@ impl<'a> BlockChecker<'a> {
             generic_constraints.push(constraint);
         }
         for (idx, (arg, param_ty)) in args.iter_mut().zip(user_params.iter()).enumerate() {
-            match self.char_literal_context_type(arg, *param_ty) {
-                Some(Ok(resolved)) => {
-                    arg.ty = resolved;
-                    arg.expr.ty = resolved;
-                    continue;
-                }
-                Some(Err(())) => {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::ArgumentMismatch,
-                        "argument type mismatch",
-                        arg.expr.span,
-                    ));
-                    continue;
-                }
-                None => {}
+            if self.apply_char_literal_context(arg, *param_ty) {
+                continue;
             }
             let declared_param_ty = declared_func_data
                 .as_ref()
@@ -227,15 +214,6 @@ impl<'a> BlockChecker<'a> {
             }
             generic_constraints.push(constraint);
         }
-        if matches!(self.current_effect, Effect::Pure) && matches!(c_effect, Effect::Impure) {
-            self.diagnostics.push(effect_error(
-                EffectDiagnosticCode::PureCallsImpure,
-                "pure context cannot call impure function",
-                span,
-            ));
-            return None;
-        }
-
         let mut resolved_result = self.ctx.resolve_id(c_result);
         if explicit_type_args.is_empty() {
             if let Some((type_params, _, _, _)) = declared_func_data.as_ref() {
@@ -350,8 +328,7 @@ impl<'a> BlockChecker<'a> {
                 | TraitMethodResolution::MissingSelfType
                 | TraitMethodResolution::UnsatisfiedBound { .. }
                 | TraitMethodResolution::ConstraintConflict { .. }
-                | TraitMethodResolution::SelfTypeAmbiguous { .. }
-                | TraitMethodResolution::PureCallsImpure => {
+                | TraitMethodResolution::SelfTypeAmbiguous { .. } => {
                     if let BindingKind::Func { inherited_type_args, .. } = &binding.kind {
                         resolved_args.extend_from_slice(inherited_type_args);
                     }

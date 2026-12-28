@@ -4,7 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::resource_primitives::type_is_raw_pointer;
-use crate::types::{TypeCtx, TypeId};
+use crate::types::TypeCtx;
 
 use super::function_alias::{construct_function_alias_fields, FunctionAliasTable};
 use super::i32_call_facts::record_direct_call_i32_facts;
@@ -17,12 +17,12 @@ use super::owner_check_utils::{direct_raw_memory_effect, raw_owner_alias_moves_i
 use super::owner_extent::PendingOwnerExtentRequirement;
 use super::owner_raw_view::RawAddressViewTable;
 use super::owner_state::OwnerTable;
-use super::owner_summary_i32_leaf::raw_i32_owner_leaf_places;
-use super::owner_summary_leaf::{owner_leaf_places, OwnerLeafProjection};
+use super::owner_summary_leaf::OwnerLeafProjectionCache;
 use super::owner_summary_parameters::seed_owner_check_parameters;
+use super::owner_summary_raw_i32_leaf::raw_i32_owner_leaf_projections;
 use super::owner_variant::PendingVariantOwnerEffects;
 use super::place_utils::{
-    call_uses_checked_mem_ptr_wrapper, reference_target_place,
+    call_uses_checked_mem_ptr_wrapper, place_with_suffix, reference_target_place,
     structural_i32_projection_preserves_raw_address, type_can_seed_raw_address_alias,
 };
 use super::raw_realloc::PendingRawReallocs;
@@ -39,7 +39,7 @@ pub(super) struct ResourceOwnerCheckEngine<'a> {
     pub(super) owner_extent_requirements: Vec<PendingOwnerExtentRequirement>,
     pub(super) memory_span_requirements: Vec<OwnerMemorySpanRequirement>,
     pub(super) params: &'a [ResourceLocal],
-    pub(super) owner_leaf_projection_cache: BTreeMap<TypeId, Vec<OwnerLeafProjection>>,
+    pub(super) owner_leaf_projection_cache: OwnerLeafProjectionCache,
 }
 
 impl ResourceOwnerCheckEngine<'_> {
@@ -57,6 +57,7 @@ impl ResourceOwnerCheckEngine<'_> {
             self.summaries,
             &mut owners,
             &mut raw_aliases,
+            &mut raw_views,
             &mut storage_origins,
         );
         for block in &function.blocks {
@@ -233,7 +234,7 @@ impl ResourceOwnerCheckEngine<'_> {
                         storage_origins.clear(place);
                     } else {
                         raw_aliases.copy_scalar_facts_if_tracked(initializer, place);
-                        self.copy_non_owning_raw_address_view_aliases(
+                        self.copy_raw_address_view_aliases(
                             raw_aliases,
                             raw_views,
                             storage_origins,
@@ -281,7 +282,7 @@ impl ResourceOwnerCheckEngine<'_> {
                 let source_copy_owner_payload = source_is_copy
                     && source_has_transferable_owner
                     && !type_can_seed_raw_address_alias(self.types, source.ty)
-                    && !owner_leaf_places(self.types, source).is_empty();
+                    && self.owner_leaf_projection_cache.has_owner(self.types, source.ty);
                 // `str` や `Option str` は型として Copy view を持てるが、同じ型の値が
                 // allocation-backed owner payload を運ぶ場合もある。一方で raw address
                 // carrier の `i32` metadata は ownership proof の補助情報であり、通常の
@@ -314,10 +315,18 @@ impl ResourceOwnerCheckEngine<'_> {
                         );
                     }
                 } else {
-                    if structural_i32_projection_preserves_raw_address(self.types, source, output) {
+                    // 整数フィールドには長さや添字も含まれる。領域の由来を確認できるときだけ
+                    // 読み出しを明示的なアドレスの別名として記録する。
+                    if structural_i32_projection_preserves_raw_address(self.types, source, output)
+                        && (source_has_transferable_owner
+                            || owners.has_tracked_state_under(source)
+                            || raw_views.contains(source)
+                            || raw_aliases.raw_address_view_source_is_known(source)
+                            || storage_origins.origin(source).is_some())
+                    {
                         raw_aliases.copy_explicit_raw_address_alias(source, output);
                     } else {
-                        self.copy_non_owning_raw_address_view_aliases(
+                        self.copy_raw_address_view_aliases(
                             raw_aliases,
                             raw_views,
                             storage_origins,
@@ -380,7 +389,7 @@ impl ResourceOwnerCheckEngine<'_> {
                     storage_origins.clear(target);
                 } else {
                     raw_aliases.copy_scalar_facts_if_tracked(value, target);
-                    self.copy_non_owning_raw_address_view_aliases(
+                    self.copy_raw_address_view_aliases(
                         raw_aliases,
                         raw_views,
                         storage_origins,
@@ -512,6 +521,7 @@ impl ResourceOwnerCheckEngine<'_> {
             ResourceOp::Match {
                 output,
                 scrutinee,
+                scrutinee_is_borrow_target,
                 arms,
                 span,
                 ..
@@ -526,6 +536,7 @@ impl ResourceOwnerCheckEngine<'_> {
                     variant_owner_effects,
                     output,
                     scrutinee,
+                    *scrutinee_is_borrow_target,
                     arms,
                     *span,
                 );
@@ -748,7 +759,6 @@ impl ResourceOwnerCheckEngine<'_> {
                 kind,
                 ..
             } => {
-                let target = reference_target_place(output, source.ty);
                 match kind {
                     BorrowKind::Shared => {
                         self.copy_shared_borrow_raw_address_provenance(
@@ -756,10 +766,11 @@ impl ResourceOwnerCheckEngine<'_> {
                             raw_views,
                             storage_origins,
                             source,
-                            &target,
+                            output,
                         );
                     }
                     BorrowKind::Unique => {
+                        let target = reference_target_place(output, source.ty);
                         raw_aliases.copy_alias_if_tracked(source, &target);
                         storage_origins.copy_origin(source, &target);
                         raw_views.copy(source, &target);
@@ -826,7 +837,7 @@ impl ResourceOwnerCheckEngine<'_> {
         }
     }
 
-    fn copy_non_owning_raw_address_view_aliases(
+    fn copy_raw_address_view_aliases(
         &self,
         raw_aliases: &mut RawCellAddressAliases,
         raw_views: &RawAddressViewTable,
@@ -839,7 +850,10 @@ impl ResourceOwnerCheckEngine<'_> {
         {
             return;
         }
-        if !raw_views.contains_non_owning_under(source) {
+        // MemPtr の変位を要約するときは、仮引数に対応する領域が所有者の候補になる。
+        // 局所変数に束縛した後も、呼び出し元で範囲を検査できるように変位を保つ。
+        let pointer_view = type_is_raw_pointer(self.types, source.ty) && raw_views.contains_under(source);
+        if !pointer_view && !raw_views.contains_non_owning_under(source) {
             return;
         }
         raw_aliases.copy_alias_if_tracked(source, target);
@@ -852,39 +866,36 @@ impl ResourceOwnerCheckEngine<'_> {
         raw_views: &mut RawAddressViewTable,
         storage_origins: &mut StorageOriginTable,
         source: &Place,
-        target: &Place,
+        reference: &Place,
     ) {
-        if !type_can_seed_raw_address_alias(self.types, source.ty)
-            && !type_can_seed_raw_address_alias(self.types, target.ty)
-        {
-            raw_aliases.clear(target);
-            storage_origins.clear(target);
-            raw_views.copy_non_owning(source, target);
+        // 参照先の型は借用元と同一であり、両者の相対経路と型の列は一致する。
+        let target = reference_target_place(reference, source.ty);
+        let leaves = if type_can_seed_raw_address_alias(self.types, source.ty) {
+            raw_i32_owner_leaf_projections(self.types, source.ty)
+        } else {
+            Vec::new()
+        };
+        raw_aliases.clear(&target);
+        storage_origins.clear(&target);
+        if leaves.is_empty() {
+            raw_views.copy_non_owning(source, &target);
             return;
         }
 
-        let source_leaves = raw_i32_owner_leaf_places(self.types, source);
-        if source_leaves.is_empty() {
-            raw_aliases.clear(target);
-            storage_origins.clear(target);
-            raw_views.copy_non_owning(source, target);
-            return;
-        }
-
-        let target_leaves = raw_i32_owner_leaf_places(self.types, target);
-        raw_aliases.clear(target);
-        storage_origins.clear(target);
-        raw_views.clear(target);
-        for source_leaf in source_leaves {
-            let Some(target_leaf) = target_leaves
-                .iter()
-                .find(|target_leaf| target_leaf.suffix == source_leaf.suffix)
-            else {
-                continue;
-            };
-            raw_aliases.copy_explicit_raw_address_alias(&source_leaf.place, &target_leaf.place);
-            storage_origins.copy_origin(&source_leaf.place, &target_leaf.place);
-            raw_views.mark_non_owning_projection(&target_leaf.place);
+        raw_views.clear(&target);
+        // 同じ経路が複数ある場合も、借用先にはその経路で最初に現れる型を用いる。
+        let mut first_types = BTreeMap::new();
+        for leaf in &leaves {
+            let target_ty = *first_types.entry(leaf.suffix.as_slice()).or_insert(leaf.ty);
+            let source_leaf = place_with_suffix(source, &leaf.suffix, leaf.ty);
+            let target_leaf = place_with_suffix(&target, &leaf.suffix, target_ty);
+            raw_aliases.copy_explicit_raw_address_alias(&source_leaf, &target_leaf);
+            storage_origins.copy_origin(&source_leaf, &target_leaf);
+            raw_views.mark_non_owning_projection(&target_leaf);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "owner_shared_borrow_tests.rs"]
+mod shared_borrow_tests;

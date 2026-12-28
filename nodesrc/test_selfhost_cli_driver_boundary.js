@@ -28,7 +28,7 @@ assert.match(
 
 assert.match(
     driverSrc,
-    /\bselfhost_cli_options_to_compile_options\b/,
+    /^\s+let\s+compile_options\s+convert\s+options\b/m,
     'driver must use the CLI-to-core option conversion boundary',
 );
 

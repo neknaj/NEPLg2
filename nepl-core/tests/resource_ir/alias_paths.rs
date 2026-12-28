@@ -94,3 +94,51 @@ fn forwarding_the_same_pointer_keeps_its_address_and_its_raw_field_together() {
         }
     }
 }
+
+#[test]
+fn unused_pointer_is_not_a_return_candidate_after_a_nested_selection() {
+    let source = r#"#entry main
+#target core
+#import "core/mem" as *
+#import "core/result" as *
+#import "core/option" as *
+
+enum Side:
+    Left
+    Right
+
+fn choose %fn bool fn MemPtr u8 fn MemPtr u8 fn MemPtr u8 MemPtr u8 \flag\first\unused\third:
+    let side if flag Side::Left Side::Right
+    match side:
+        Side::Left: if flag first third
+        Side::Right: third
+
+fn run %impure fn bool i32 \flag:
+    let region %RegionToken u8 unwrap_ok alloc_region 3
+    let first region_ptr &region
+    let second %MemPtr u8 unwrap_ok region_ptr_at &region 1
+    let third %MemPtr u8 unwrap_ok region_ptr_at &region 2
+    unwrap_ok store first 17
+    unwrap_ok store third 99
+    let result unwrap load choose flag first second third
+    unwrap_ok dealloc_region region
+    result
+
+fn main %impure fn void i32 \void:
+    run true
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the second byte is never selected");
+    for changed in [
+        source.replace("first third", "unused third"),
+        source.replace("Side::Right: third", "Side::Right: unused"),
+        source.replace("unwrap_ok store first 17", ""),
+        source.replace("unwrap_ok store third 99", ""),
+    ] {
+        assert_compile_resource_source_reports_code(
+            &changed,
+            CompileTarget::Wasm,
+            "resource.cell.uninit",
+        );
+    }
+}

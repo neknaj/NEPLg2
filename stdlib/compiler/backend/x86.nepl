@@ -39,8 +39,8 @@
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 

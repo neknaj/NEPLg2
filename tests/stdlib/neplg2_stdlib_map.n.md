@@ -44,10 +44,10 @@ fn main %impure fn void i32 \void:
     let map %SelfhostModulePathMap selfhost_module_path_map_new "user" "stdlib"
     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
     let checks0 checks_new
-    let checks1 check_path_result checks0 (selfhost_module_path_resolve_import &map "user/app/main.nepl" span "core/result") "stdlib/core/result.nepl" true
-    let checks2 check_path_result checks1 (selfhost_module_path_resolve_import &map "user/app/main.nepl" span "./util") "user/app/util.nepl" false
-    let checks3 check_path_result checks2 (selfhost_module_path_resolve_import &map "user/app/nested/main.nepl" span "../shared") "user/app/shared.nepl" false
-    let checks4 check_path_result checks3 (selfhost_module_path_resolve_import &map "user/app/main.nepl" span "/stdlib/core/result") "stdlib/core/result.nepl" true
+    let checks1 check_path_result checks0 selfhost_module_path_resolve_import &map "user/app/main.nepl" span "core/result" "stdlib/core/result.nepl" true
+    let checks2 check_path_result checks1 selfhost_module_path_resolve_import &map "user/app/main.nepl" span "./util" "user/app/util.nepl" false
+    let checks3 check_path_result checks2 selfhost_module_path_resolve_import &map "user/app/nested/main.nepl" span "../shared" "user/app/shared.nepl" false
+    let checks4 check_path_result checks3 selfhost_module_path_resolve_import &map "user/app/main.nepl" span "/stdlib/core/result" "stdlib/core/result.nepl" true
     let shown checks_print_report checks4
     checks_exit_code shown
 ```
@@ -195,7 +195,7 @@ neplg2:test
 fn main %impure fn void i32 \void:
     let map selfhost_module_path_map_new "user" "stdlib"
     let lexeme "#import \"../共通\" as 名前"
-    let span source_span_new_unchecked 2 7 (add 7 text::len lexeme)
+    let span source_span_new_unchecked 2 7 add 7 text::len lexeme
     let item selfhost_module_item_new SelfhostModuleItemKind::ImportDirective span lexeme
     let direct unwrap_ok selfhost_import_spec_parse span lexeme
     let from_ast unwrap_ok selfhost_import_spec_parse item 4
@@ -203,7 +203,7 @@ fn main %impure fn void i32 \void:
     let alias unwrap_ok selfhost_import_spec_alias lexeme from_ast
     let a unwrap_ok selfhost_module_path_resolve_import &map "user/app/main.nepl" span path
     let b unwrap_ok selfhost_module_path_resolve_import &map "user/app/main.nepl" lexeme from_ast
-    let same_path and (text::eq a.path "user/共通.nepl") (text::eq a.path b.path)
-    let same_input and (eq from_ast.item_index 4) (text::eq alias "名前")
+    let same_path and text::eq a.path "user/共通.nepl" text::eq a.path b.path
+    let same_input and eq from_ast.item_index 4 text::eq alias "名前"
     if and same_path same_input 0 1
 ```

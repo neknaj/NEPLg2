@@ -1,0 +1,104 @@
+#indent 4
+
+//: # 単一の関数とモジュールに共通する命令の評価
+//: 一つの値を一つの i32 に対応付け、関数ごとの先頭位置を基準に読み書きする。
+//: 真偽値の偽と真は 0 と 1、関数値はモジュール内の定義番号で表す。
+
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 関数が要求する引数の個数と、呼び出し側が渡した個数を示す。
+pub struct IrArgumentCount:
+    expected %i32
+    actual %i32
+
+impl Clone for IrArgumentCount:
+    fn clone %fn &IrArgumentCount IrArgumentCount \self: *self
+
+impl Copy for IrArgumentCount:
+    fn copy_mark %fn IrArgumentCount IrArgumentCount \self: self
+
+//: 実行に失敗した理由。`Storage` は作業領域を確保できなかったことを表す。
+pub enum IrRuntimeErrorKind:
+    DivisionByZero
+    Overflow
+    Storage
+    ArgumentCount %IrArgumentCount
+
+impl Clone for IrRuntimeErrorKind:
+    fn clone %fn &IrRuntimeErrorKind IrRuntimeErrorKind \self:
+        *self
+
+impl Copy for IrRuntimeErrorKind:
+    fn copy_mark %fn IrRuntimeErrorKind IrRuntimeErrorKind \self:
+        self
+
+//: 検証器が参照先を先行命令に限定するため、読み出す値はすでに計算済みである。
+pub fn read %fn &Vec i32 fn i32 fn IrValueId i32 \values\base\id:
+    unwrap v::get values add base id.index
+
+//: 整数演算の境界条件を明示する。最小値を -1 で割る場合、商は i32 の範囲外だが剰余は 0 である。
+pub fn binary %fn IrBinaryOp fn i32 fn i32 Result i32 IrRuntimeErrorKind \kind\a\b:
+    match kind:
+        IrBinaryOp::Add: Result::Ok add a b
+        IrBinaryOp::Sub: Result::Ok sub a b
+        IrBinaryOp::Mul: Result::Ok mul a b
+        IrBinaryOp::Eq: Result::Ok if eq a b 1 0
+        IrBinaryOp::LtS: Result::Ok if lt a b 1 0
+        IrBinaryOp::DivS:
+            if:
+                eq b 0
+                then:
+                    Result::Err IrRuntimeErrorKind::DivisionByZero
+                else:
+                    if:
+                        and eq a -2147483648 eq b -1
+                        then: Result::Err IrRuntimeErrorKind::Overflow
+                        else: Result::Ok div_s a b
+        IrBinaryOp::RemS:
+            if:
+                eq b 0
+                then: Result::Err IrRuntimeErrorKind::DivisionByZero
+                else: Result::Ok rem_s a b
+
+//: 命令の入力を読む。If では条件、Else と End では選択された側の値だけを参照する。
+//: Input は呼び出し側が Const に置換し、Call は関数ごとの制御処理で受け取る。
+pub fn value %fn &Vec i32 fn i32 fn IrOp Result i32 IrRuntimeErrorKind \values\base\op:
+    match op:
+        IrOp::Input _:
+            #intrinsic "unreachable"
+        IrOp::Call _:
+            #intrinsic "unreachable"
+        IrOp::Bool flag: Result::Ok if flag 1 0
+        IrOp::Function id: Result::Ok id.index
+        IrOp::Const value: Result::Ok value
+        IrOp::Binary pair:
+            binary pair.kind read values base pair.left read values base pair.right
+        IrOp::Select choice:
+            let id if ne read values base choice.condition 0 choice.when_true choice.when_false
+            Result::Ok read values base id
+        IrOp::If branch: Result::Ok read values base branch.condition
+        IrOp::Else arm: Result::Ok read values base arm.when_true
+        IrOp::End id: Result::Ok read values base id
+        IrOp::Return id: Result::Ok read values base id
+
+//: 分岐先を選び、次の命令番号を返す。Else では値を End に書いて偽の側を飛び越す。
+//: 呼び出し側は Return を処理してからこの関数を呼ぶ。すべての添字は現在の関数の内部を指す。
+pub fn advance %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn IrOp impure fn i32 i32 \values\base\index\op\result:
+    match op:
+        IrOp::If branch:
+            let target if eq result 0 branch.otherwise index
+            add target 1
+        IrOp::Else arm:
+            v::replace values add base arm.merge result
+            add arm.merge 1
+        _:
+            v::replace values add base index result
+            add index 1

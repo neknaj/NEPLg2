@@ -451,6 +451,19 @@ impl LexState {
         let span = Span::new(self.file_id, start as u32, end as u32);
         let body = text.trim_start_matches('#').trim_start();
         let body_offset = end - body.len();
+        // 通常の字句に分けずに保持する指令にも、同じ構文診断を適用する。
+        if !body.starts_with("intrinsic") && body.contains(['(', ')']) {
+            if let Some(index) = find_unquoted(body, |tail| matches!(tail[0], b'(' | b')')) {
+                let at = body_offset + index;
+                let kind = if body.as_bytes()[index] == b'(' {
+                    TokenKind::LParen
+                } else {
+                    TokenKind::RParen
+                };
+                self.push_token(kind, at, at + 1);
+                return;
+            }
+        }
         if public && !body.starts_with("import") && !body.starts_with("extern") {
             self.diagnostics.push(lexer_error(
                 LexerDiagnosticCode::PubPrefixInvalid,
@@ -1097,35 +1110,28 @@ fn doc_comment_prefix_len(text_after: &str) -> Option<usize> {
 }
 
 fn find_comment_start(line: &str) -> Option<usize> {
+    find_unquoted(line, |tail| tail.starts_with(b"//"))
+}
+
+/// 文字列と文字リテラルの外側で、条件を満たす最初のバイト位置を返す。
+/// 引用符を閉じるのは開始時と同じ記号だけである。
+fn find_unquoted(line: &str, matches: impl Fn(&[u8]) -> bool) -> Option<usize> {
     let bytes = line.as_bytes();
-    let mut i = 0usize;
-    let mut in_string = false;
+    let mut quote = None;
+    let mut i = 0;
     while i < bytes.len() {
-        if in_string {
-            match bytes[i] {
-                b'\\' if i + 1 < bytes.len() => {
-                    i += 2;
-                }
-                b'"' => {
-                    in_string = false;
-                    i += 1;
-                }
-                _ => {
-                    i += 1;
-                }
+        match (quote, bytes[i]) {
+            (Some(_), b'\\') if i + 1 < bytes.len() => {
+                i += 2;
+                continue;
             }
-            continue;
+            (Some(delimiter), byte) if byte == delimiter => quote = None,
+            (Some(_), _) => {}
+            (None, delimiter @ (b'"' | b'\'')) => quote = Some(delimiter),
+            (None, _) if matches(&bytes[i..]) => return Some(i),
+            _ => {}
         }
-        match bytes[i] {
-            b'"' => {
-                in_string = true;
-                i += 1;
-            }
-            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => return Some(i),
-            _ => {
-                i += 1;
-            }
-        }
+        i += 1;
     }
     None
 }

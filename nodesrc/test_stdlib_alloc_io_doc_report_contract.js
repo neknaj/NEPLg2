@@ -42,25 +42,27 @@ function assertReportDoc(code, declarationNeedle, reportName) {
 }
 
 const bytebuf = source("stdlib/alloc/io/bytebuf.nepl");
+const lenDeclaration = "pub fn len %fn &ByteBuf i32 \\buf:";
+assert.equal(bytebuf.split(lenDeclaration).length - 1, 1, "ByteBuf must expose a single borrowed length operation");
 const builderTypes = source("stdlib/alloc/io/bytebuilder/types.nepl");
 const traits = source("stdlib/alloc/io/traits.nepl");
 
 for (const [declaration, reportName] of [
-    ["pub fn io_bytebuf_empty %fn void ByteBuf \\void:", "io_bytebuf_empty_doc"],
-    ["pub fn io_bytebuf_len %fn &ByteBuf i32 \\buf:", "io_bytebuf_len_doc"],
-    ["pub fn io_bytebuf_len_ref %fn &ByteBuf i32 \\buf:", "io_bytebuf_len_ref_doc"],
-    ["pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \\buf:", "io_bytebuf_data_ptr_ref_doc"],
-    ["pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \\buf:", "io_bytebuf_ptr_ref_doc"],
+    ["pub fn empty %fn void ByteBuf \\void:", "io_bytebuf_empty_doc"],
+    [lenDeclaration, "io_bytebuf_len_doc"],
+    [lenDeclaration, "io_bytebuf_len_ref_doc"],
+    ["pub fn data_ptr %fn &ByteBuf MemPtr u8 \\buf:", "io_bytebuf_data_ptr_ref_doc"],
+    ["pub fn ptr %fn &ByteBuf Option MemPtr u8 \\buf:", "io_bytebuf_ptr_ref_doc"],
     ["pub fn io_bytebuf_storage_size %fn i32 i32 \\byte_len:", "io_bytebuf_storage_size_doc"],
-    ["pub fn io_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \\buf\\idx:", "io_bytebuf_byte_at_doc"],
-    ["pub fn io_bytebuf_free %fn ByteBuf unit \\buf:", "io_bytebuf_free_doc"],
+    ["pub fn byte_at %fn &ByteBuf fn i32 Option i32 \\buf\\idx:", "io_bytebuf_byte_at_doc"],
+    ["pub fn free %fn ByteBuf unit \\buf:", "io_bytebuf_free_doc"],
 ]) {
     assertReportDoc(bytebuf, declaration, reportName);
 }
 
 for (const [declaration, reportName] of [
-    ["pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \\builder:", "byte_builder_data_ptr_ref_doc"],
-    ["pub fn byte_builder_ptr_ref %fn &ByteBuilder Option MemPtr u8 \\builder:", "byte_builder_ptr_ref_doc"],
+    ["pub fn data_ptr %fn &ByteBuilder MemPtr u8 \\builder:", "byte_builder_data_ptr_ref_doc"],
+    ["pub fn ptr %fn &ByteBuilder Option MemPtr u8 \\builder:", "byte_builder_ptr_ref_doc"],
 ]) {
     assertReportDoc(builderTypes, declaration, reportName);
 }
@@ -84,21 +86,21 @@ for (const [declaration, reportName] of [
 
 for (const snippet of [
     "`ByteBufStorage::Empty`",
-    "`ByteBufStorage::Owned(region)`",
-    "`RegionToken` owner",
-    "返った `MemPtr` は所有権を[持/も]ちません",
+    "`ByteBufStorage::Owned region`",
+    "`RegionToken u8` が領域の所有権を表す",
+    "返された `MemPtr u8` は領域を所有しない",
     "`Option::None`",
     "`Option::Some ptr`",
     "`idx < 0` または `idx >= len`",
-    "`dealloc_region<u8>` に owner token",
+    "`dealloc_region` に所有権を移す",
 ]) {
     assertIncludes(bytebuf, snippet, `ByteBuf docs must pin owner and Option boundary: ${snippet}`);
 }
 
 for (const snippet of [
-    "`ByteBuilderStorage::Owned(region)`",
-    "返った `MemPtr` は所有権を[持/も]ちません",
-    "free obligation は builder owner に残ります",
+    "`ByteBuilderStorage::Owned region`",
+    "返された `MemPtr u8` は領域を所有しない",
+    "領域の所有権は `ByteBuilder` に残る",
     "`Option::None`",
     "`Option::Some ptr`",
 ]) {

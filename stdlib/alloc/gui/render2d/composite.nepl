@@ -107,21 +107,21 @@ fn gui_rgba8888_source_over_alpha_mask_build_color %fn i32 fn i32 fn i32 fn i32 
                                     Result::Ok rgba8888_new rr gg bb aa
 
 pub fn gui_rgba8888_source_over_alpha_mask %fn &Rgba8888 fn i32 fn i32 fn &Rgba8888 Result Rgba8888 GuiRgba8888SourceOverAlphaMaskErrorKind \source\mask_alpha\mask_alpha_max\dest:
-    let source_alpha_raw %i32 cast rgba8888_a source
+    let source_alpha_raw %i32 cast a source
     match gui_rgba8888_source_over_alpha_mask_scale_alpha mask_alpha mask_alpha_max source_alpha_raw:
         Result::Err kind:
             Result::Err kind
         Result::Ok source_alpha:
             let inverse_source_alpha %i32 sub 255 source_alpha
-            let dest_alpha %i32 cast rgba8888_a dest
+            let dest_alpha %i32 cast a dest
             let out_alpha_num %i32 add mul source_alpha 255 mul dest_alpha inverse_source_alpha
             let out_alpha %i32 div_s out_alpha_num 255
-            let source_r %i32 cast rgba8888_r source
-            let source_g %i32 cast rgba8888_g source
-            let source_b %i32 cast rgba8888_b source
-            let dest_r %i32 cast rgba8888_r dest
-            let dest_g %i32 cast rgba8888_g dest
-            let dest_b %i32 cast rgba8888_b dest
+            let source_r %i32 cast r source
+            let source_g %i32 cast g source
+            let source_b %i32 cast b source
+            let dest_r %i32 cast r dest
+            let dest_g %i32 cast g dest
+            let dest_b %i32 cast b dest
             match gui_rgba8888_source_over_alpha_mask_channel source_r source_alpha dest_r dest_alpha inverse_source_alpha out_alpha_num:
                 Result::Err kind:
                     Result::Err kind

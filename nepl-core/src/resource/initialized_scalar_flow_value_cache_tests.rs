@@ -100,6 +100,8 @@ fn i32_scalar_dependent_function(
                 output: output.clone(),
                 target: ResourceCallTarget::User {
                     name: String::from(dependency),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: Vec::new(),
                 },
                 args: vec![param],

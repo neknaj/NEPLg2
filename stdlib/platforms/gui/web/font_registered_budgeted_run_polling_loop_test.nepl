@@ -24,17 +24,20 @@ enum ExpectedPollingStep:
     EndFrame
 
 //: 終了時の所有者を解放する。解放に失敗した場合は検査の成功を報告しない。
+#test
 fn finish_polling_test %fn GuiFontWebRegisteredBudgetedRunPollingLoopOutcome fn i32 i32 \outcome\code:
     match gui_font_web_registered_budgeted_run_polling_loop_outcome_free outcome:
         Result::Err _: -1
         Result::Ok _: code
 
 //: ウィンドウ 3 のタイマー 7 を一度だけ要求する。再開時も同じ描画先と方針を使う。
+#test
 fn execute_polling_step %impure fn &GuiHost impure fn &GuiRgba8888CompositorTileRlePresentSchedulePolicy impure fn WindowId impure fn GuiFontWebRegisteredBudgetedRunLoopReady GuiFontWebRegisteredBudgetedRunPollingLoopOutcome \host\policy\window\ready:
-    gui_font_web_registered_budgeted_run_polling_loop_execute_ready host policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen ready window (timer_id 7) 1
+    gui_font_web_registered_budgeted_run_polling_loop_execute_ready host policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen ready window timer_id 7 1
 
 //: 応答と期待した段階を照合し、次の操作に所有者を渡す。想定外の応答は必ず解放して終了する。
 //: 最大 5 段階で終了し、別のウィンドウへの通知が来たときは待機中の描画を保持する。
+#test
 fn check_polling_step %impure fn &GuiHost impure fn &GuiRgba8888CompositorTileRlePresentSchedulePolicy impure fn WindowId impure fn ExpectedPollingStep impure fn GuiFontWebRegisteredBudgetedRunPollingLoopOutcome i32 \host\policy\window\expected\outcome:
     match outcome:
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready:
@@ -44,73 +47,73 @@ fn check_polling_step %impure fn &GuiHost impure fn &GuiRgba8888CompositorTileRl
                     check_polling_step host policy window ExpectedPollingStep::Schedule next
                 ExpectedPollingStep::MatchingTimer:
                     let budget field::get_ref &ready "budget"
-                    let total_ok eq (gui_font_web_registered_command_driver_budget_total_remaining budget) 2
-                    let slice_ok eq (gui_font_web_registered_command_driver_budget_slice_remaining budget) 1
+                    let total_ok eq gui_font_web_registered_command_driver_budget_total_remaining budget 2
+                    let slice_ok eq gui_font_web_registered_command_driver_budget_slice_remaining budget 1
                     if:
                         and total_ok slice_ok
                         then:
                             let next execute_polling_step host policy window ready
                             check_polling_step host policy window ExpectedPollingStep::EndFrame next
                         else:
-                            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready) 4
+                            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready 4
                 _:
-                    finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready) 5
+                    finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready 5
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Waiting pending:
             match expected:
                 ExpectedPollingStep::Schedule:
                     let next gui_font_web_registered_budgeted_run_polling_loop_poll_waiting pending
                     check_polling_step host policy window ExpectedPollingStep::ForeignTimer next
                 _:
-                    finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Waiting pending) 6
+                    finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Waiting pending 6
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Unmatched unmatched:
             match expected:
                 ExpectedPollingStep::ForeignTimer:
                     let event field::get_ref &unmatched "event"
                     let recipient gui_web_event_window_id event
                     if:
-                        eq (window_id_raw &recipient) 4
+                        eq window_id_raw &recipient 4
                         then:
                             let parts gui_font_web_registered_budgeted_run_polling_loop_unmatched_into_parts unmatched
                             let pending field::get parts "pending"
                             let next gui_font_web_registered_budgeted_run_polling_loop_poll_waiting pending
                             check_polling_step host policy window ExpectedPollingStep::MatchingTimer next
                         else:
-                            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Unmatched unmatched) 7
+                            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Unmatched unmatched 7
                 _:
-                    finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Unmatched unmatched) 8
+                    finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Unmatched unmatched 8
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ScheduleFailed error:
             let code match expected:
                 ExpectedPollingStep::Schedule: 13
                 _: 9
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ScheduleFailed error) code
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ScheduleFailed error code
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::PollFailed error:
             let code match expected:
                 ExpectedPollingStep::ForeignTimer: 14
                 _: 10
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::PollFailed error) code
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::PollFailed error code
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::EndFrame terminal:
             let code match expected:
                 ExpectedPollingStep::EndFrame: 12
                 _: 11
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::EndFrame terminal) code
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::EndFrame terminal code
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::TotalExhausted unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::TotalExhausted unexpected) 15
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::TotalExhausted unexpected 15
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::BeginFrame unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::BeginFrame unexpected) 16
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::BeginFrame unexpected 16
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::CursorCompleted unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::CursorCompleted unexpected) 17
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::CursorCompleted unexpected 17
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Completed unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Completed unexpected) 18
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Completed unexpected 18
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ExecutionFailed unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ExecutionFailed unexpected) 19
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::ExecutionFailed unexpected 19
         GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::NextCommandFailed unexpected:
-            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::NextCommandFailed unexpected) 20
+            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::NextCommandFailed unexpected 20
 
 //: 2 回分の描画を準備し、タイマー登録失敗なら 13、イベント取得失敗なら 14、再開後の描画完了なら 12 を返す。
 //: それ以外の値は初期化、応答の順序、資源の解放のいずれかが期待と異なることを示す。
 #test
 pub fn gui_font_web_registered_budgeted_run_polling_loop_test_contract %impure fn void i32 \void:
-    match fixture::gui_font_web_registered_two_run_supplied_owner_test_fresh_run_owner unit:
+    match fixture::gui_font_web_registered_two_run_supplied_owner_test_fresh_run_owner:
         Result::Err _: 0
         Result::Ok run_owner:
             match gui_font_web_registered_command_driver_budget_start 3 1:
@@ -122,12 +125,12 @@ pub fn gui_font_web_registered_budgeted_run_polling_loop_test_contract %impure f
                     let ready GuiFontWebRegisteredBudgetedRunLoopReady run_owner budget
                     match gui_rgba8888_compositor_tile_rle_present_schedule_policy 2 32:
                         Result::Err _:
-                            finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready) 2
+                            finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready 2
                         Result::Ok policy:
                             match window_id_result 3:
                                 Result::Err _:
-                                    finish_polling_test (GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready) 3
+                                    finish_polling_test GuiFontWebRegisteredBudgetedRunPollingLoopOutcome::Ready ready 3
                                 Result::Ok window:
-                                    let host gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                                    let host gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                                     let first execute_polling_step &host &policy window ready
                                     check_polling_step &host &policy window ExpectedPollingStep::FirstRun first

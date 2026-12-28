@@ -1,0 +1,170 @@
+//: # 本文とメッセージの失敗
+//: 操作対象の型を保ち、失敗原因を確認した後で所有者を一度だけ回収する。
+//: バイト列の追記と確定には独立した操作を使う。確定の失敗時に受理済みの断片を再送する必要はない。
+//: 送信準備の上限を超えた場合に、失敗した入力を取り出して再利用する。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "雪"
+//:     let stopped failure data MessageError::LimitExceeded
+//:     let reason error_kind &stopped
+//:     let source into_owner stopped
+//:     let size bytes::len &source
+//:     bytes::free source
+//:     match reason:
+//:         MessageError::LimitExceeded: size
+//:         _: 0
+//: ```
+
+#indent 4
+
+#import "core/field" as field
+#import "core/result" as { StdErrorKind }
+#import "core/traits/copy" as *
+
+//: `Incomplete` は本文の長さ不足または分割受信中の接続終了を表す。
+//: `Unread` は確定済みの結果が残る状態、`InvalidSequence` は断片の順序違反を表す。
+//: `Storage` にはバッファ操作の失敗原因を保持する。
+//: 領域の操作に起因する失敗では、元の `StdErrorKind` を参照できる。範囲外の読み取りと容量不足は区別する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok bytes::from_str "a"
+//:     let reason unwrap_err bytes::from_utf8 &source 0 2
+//:     let stopped failure source MessageError::Storage reason
+//:     let saved error_kind &stopped
+//:     bytes::free into_owner stopped
+//:     match saved:
+//:         MessageError::Storage detail:
+//:             match detail:
+//:                 StdErrorKind::IndexOutOfBounds: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub enum MessageError:
+    InvalidLimit
+    LimitExceeded
+    Incomplete
+    InvalidSequence
+    Unread
+    InvalidUtf8
+    Storage %StdErrorKind
+
+impl Clone for MessageError:
+    fn clone %fn &MessageError MessageError \reason: *reason
+
+impl Copy for MessageError:
+    fn copy_mark %fn MessageError MessageError \reason: reason
+
+//: 所有者を移動して保持する。失敗時にバッファを複製しない。
+//: 操作対象の型により回収できる所有者が決まる。未完のビルダーを回収し、後続の入力を追記する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuilder" as *
+//:| #import "alloc/io/bytebuf" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok push byte_builder_empty "A"
+//:     let stopped %MessageFailure ByteBuilder failure data MessageError::Incomplete
+//:     let full unwrap_ok push into_owner stopped "B"
+//:     let source unwrap_ok finish full
+//:     let correct eq &source "AB"
+//:     free source
+//:     if correct 1 0
+//: ```
+pub struct MessageFailure<.T>:
+    owner %.T
+    reason %MessageError
+
+//: 操作対象を原因とともに返す。保持する領域の大きさによらず一定時間で完了する。
+//: 順序違反を検出した呼び出し側は、受理済みの位置と原因を一つの値にまとめられる。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let prior 3
+//:     let stopped failure prior MessageError::InvalidSequence
+//:     let reason error_kind &stopped
+//:     let offset into_owner stopped
+//:     match reason:
+//:         MessageError::InvalidSequence: offset
+//:         _: 0
+//: ```
+pub fn failure <.T> %fn .T fn MessageError MessageFailure .T \owner\reason:
+    MessageFailure owner reason
+
+//: 所有者を借用したまま失敗原因を取得する。
+//: 原因の照合は所有者を消費しない。未読のバイナリを回収し、元の先頭バイトを確認する。
+//:
+//: neplg2:test
+//: ret: 65
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "A"
+//:     let blocked failure data MessageError::Unread
+//:     let reason error_kind &blocked
+//:     let kept into_owner blocked
+//:     let value bytes::byte_at_or &kept 0 -1
+//:     bytes::free kept
+//:     match reason:
+//:         MessageError::Unread: value
+//:         _: 0
+//: ```
+pub fn error_kind <.T> %fn &MessageFailure .T MessageError \problem:
+    *field::get_ref problem "reason"
+
+//: 失敗値を消費し、操作対象を複製せずに取り出す。
+//: 2 バイトのうち 1 バイトだけを受信して中断した例である。同じ失敗値から領域を二度回収する操作を型検査で拒否する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/message" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "x"
+//:     let stopped failure data MessageError::Incomplete
+//:     bytes::free into_owner stopped
+//:     bytes::free into_owner stopped
+//:     0
+//: ```
+pub fn into_owner <.T> %fn MessageFailure .T .T \problem:
+    field::get problem "owner"

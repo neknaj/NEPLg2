@@ -9,8 +9,8 @@ fn if_a_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let a <i32> if true 0 1;
+fn main %fn void i32 \void:
+    let a %i32 if true 0 1;
     a
 "#;
     let v = run_main_i32(src);
@@ -25,8 +25,8 @@ fn if_b_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let b <i32> if true then 0 else 1;
+fn main %fn void i32 \void:
+    let b %i32 if true then 0 else 1;
     b
 "#;
     let v = run_main_i32(src);
@@ -41,8 +41,8 @@ fn if_c_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let c <i32> if:
+fn main %fn void i32 \void:
+    let c %i32 if:
         true
         0
         1
@@ -60,8 +60,8 @@ fn if_d_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let d <i32> if:
+fn main %fn void i32 \void:
+    let d %i32 if:
         cond true
         then 0
         else 1
@@ -79,8 +79,8 @@ fn if_e_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let e <i32> if:
+fn main %fn void i32 \void:
+    let e %i32 if:
         true
         then:
             0
@@ -100,8 +100,8 @@ fn if_f_returns_expected() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let f <i32> if true 0 if true 1 2;
+fn main %fn void i32 \void:
+    let f %i32 if true 0 if true 1 2;
     f
 "#;
     let v = run_main_i32(src);
@@ -116,8 +116,8 @@ fn if_c_variant_lt_condition() {
 #target wasm
     #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         lt 1 2
         10
         20
@@ -135,8 +135,8 @@ fn if_c_variant_block_values() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         add 1 2
         add 3 4
@@ -154,8 +154,8 @@ fn if_c_variant_cond_keyword() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond lt 2 3
         7
         8
@@ -173,8 +173,8 @@ fn if_mixed_cond_then_block_else_block() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond true
         then:
             11
@@ -194,8 +194,8 @@ fn if_mixed_layout_then_inline_else() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         then:
             21
@@ -214,8 +214,8 @@ fn if_mixed_cond_inline_then_block_else_inline() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond lt 1 2
         then:
             31
@@ -234,8 +234,8 @@ fn if_inline_false_returns_expected() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let x <i32> if false 0 1;
+fn main %fn void i32 \void:
+    let x %i32 if false 0 1;
     x
 "#;
     let v = run_main_i32(src);
@@ -250,8 +250,8 @@ fn if_block_false_returns_expected() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let x <i32> if:
+fn main %fn void i32 \void:
+    let x %i32 if:
         false
         100
         200
@@ -269,8 +269,8 @@ fn if_mixed_cond_false_then_block_else_inline() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let x <i32> if:
+fn main %fn void i32 \void:
+    let x %i32 if:
         cond lt 2 1
         then:
             55
@@ -289,8 +289,8 @@ fn if_mixed_layout_then_inline_else_block_true() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         then 11
         else:
@@ -309,8 +309,8 @@ fn if_mixed_layout_then_inline_else_block_false() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         false
         then 11
         else:
@@ -329,8 +329,8 @@ fn if_mixed_cond_then_inline_else_block_true() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond lt 1 2
         then 21
         else:
@@ -349,8 +349,8 @@ fn if_mixed_cond_then_inline_else_block_false() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond lt 2 1
         then 21
         else:
@@ -369,9 +369,9 @@ fn if_mixed_then_inline_else_block_then_expr_is_var() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let a <i32> 77;
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let a %i32 77;
+    let v %i32 if:
         true
         then a
         else:
@@ -390,13 +390,13 @@ fn if_mixed_then_inline_else_block_else_block_multi_stmt() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let a <i32> 5;
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let a %i32 5;
+    let v %i32 if:
         false
         then 1
         else:
-            let b <i32> add a 10;
+            let b %i32 add a 10;
             add b 100
     v
 "#;
@@ -412,12 +412,12 @@ fn if_then_block_else_block_then_multi_stmt_last_expr_wins() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         then:
-            let x <i32> 10;
-            let y <i32> 20;
+            let x %i32 10;
+            let y %i32 20;
             add x y
         else:
             0
@@ -435,14 +435,14 @@ fn if_then_block_else_block_else_multi_stmt_last_expr_wins() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         false
         then:
             0
         else:
-            let x <i32> 3;
-            let y <i32> 4;
+            let x %i32 3;
+            let y %i32 4;
             mul x y
     v
 "#;
@@ -458,8 +458,8 @@ fn if_cond_keyword_with_then_else_inline_keywords() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond and lt 1 2 lt 3 4
         then 9
         else 10
@@ -477,8 +477,8 @@ fn if_inline_keywordless_with_complex_condition() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if and lt 1 2 lt 3 4 100 200;
+fn main %fn void i32 \void:
+    let v %i32 if and lt 1 2 lt 3 4 100 200;
     v
 "#;
     let v = run_main_i32(src);
@@ -493,8 +493,8 @@ fn if_inline_then_else_keywords_with_complex_condition_false() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if or lt 2 1 eq 1 2 then 7 else 8;
+fn main %fn void i32 \void:
+    let v %i32 if or lt 2 1 eq 1 2 then 7 else 8;
     v
 "#;
     let v = run_main_i32(src);
@@ -509,7 +509,7 @@ fn if_used_as_last_expression_inline() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true 123 456
 "#;
     let v = run_main_i32(src);
@@ -524,7 +524,7 @@ fn if_used_as_last_expression_block() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if:
         lt 1 2
         33
@@ -542,7 +542,7 @@ fn if_in_function_argument_position() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 100 if false 1 2
 "#;
     let v = run_main_i32(src);
@@ -557,8 +557,8 @@ fn if_nested_in_then_branch_mixed_layouts() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         then:
             if:
@@ -582,8 +582,8 @@ fn if_nested_in_else_branch_inline_then_else_blocks() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         false
         then:
             0
@@ -603,8 +603,8 @@ fn if_chain_right_associative_like_expression() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if false 0 if false 1 if true 2 3;
+fn main %fn void i32 \void:
+    let v %i32 if false 0 if false 1 if true 2 3;
     v
 "#;
     let v = run_main_i32(src);
@@ -619,8 +619,8 @@ fn if_block_three_line_variant_nested_expression_values() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         lt 10 20
         add 1 2
         mul 3 4
@@ -638,10 +638,10 @@ fn if_blocks_can_do_side_effect_and_return_value_true_branch() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let mut x <i32> 0;
+fn main %fn void i32 \void:
+    let mut x %i32 0;
 
-    let y <i32> if:
+    let y %i32 if:
         true
         then:
             set x 9;
@@ -664,10 +664,10 @@ fn if_blocks_can_do_side_effect_and_return_value_false_branch() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let mut x <i32> 0;
+fn main %fn void i32 \void:
+    let mut x %i32 0;
 
-    let y <i32> if:
+    let y %i32 if:
         false
         then:
             set x 9;
@@ -690,8 +690,8 @@ fn if_cond_keyword_then_block_else_inline_false() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond eq 1 2
         then:
             1
@@ -710,8 +710,8 @@ fn if_cond_keyword_then_inline_else_block_nested_if_inside_else() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond eq 1 2
         then 1
         else:
@@ -733,8 +733,8 @@ fn if_then_block_else_block_nested_ifs_each_branch() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         lt 1 2
         then:
             if true 1 2
@@ -757,8 +757,8 @@ fn if_then_inline_else_inline_inside_block_form_without_cond_keyword() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         lt 5 6
         then 70
         else 80
@@ -776,8 +776,8 @@ fn if_then_inline_else_inline_inside_block_form_with_cond_keyword() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         cond lt 6 5
         then 70
         else 80
@@ -795,8 +795,8 @@ fn if_then_block_else_block_condition_is_multiexpr() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         and lt 1 2 or eq 0 1 eq 2 2
         then:
             1
@@ -816,8 +816,8 @@ fn if_block_variant_values_can_be_if_expressions_too() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let v <i32> if:
+fn main %fn void i32 \void:
+    let v %i32 if:
         true
         if false 1 2
         if true 3 4

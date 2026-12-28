@@ -1,0 +1,790 @@
+//: # WebSocket のメッセージ
+//: `write` は送信対象を 1 件のメッセージに変換し、`read` は受信側から最大 1 件を取り出す。
+//: 通信層はデータフレームを復号し、`accept` に断片の順序と範囲を渡す。制御フレームは通信層が処理する。
+//: フレームの境界に UTF-8 の文字境界を要求しない。受信したテキストは全断片の結合後に検査する。
+//: テキストの送信準備と受信を同じバイト列で照合する。種別と内容を独立に検査する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 4
+//:     let data into_owner unwrap_ok write &tx "A雪"
+//:     let rx unwrap_ok receiver 4
+//:     let source unwrap_ok accept rx WebSocketInput::Text true &data 0 4
+//:     bytes::free data
+//:     match unwrap_ok read source:
+//:         WebSocketEvent::Message message:
+//:             let tag kind &message
+//:             let payload into_owner message
+//:             let same bytes::eq &payload "A雪"
+//:             bytes::free payload
+//:             match tag:
+//:                 MessageKind::Text: if same 1 0
+//:                 _: 0
+//:         WebSocketEvent::Waiting pending:
+//:             free pending
+//:             0
+//:         WebSocketEvent::Closed: 0
+//: ```
+
+#indent 4
+
+pub #import "./message" as *
+#import "./bytebuf" as bytes
+#import "./bytebuf" as { ByteBuf }
+#import "./bytebuilder" as builder
+#import "./bytebuilder" as { ByteBuilder, ByteBuilderError }
+#import "./partial" as { TransferState }
+#import "alloc/string/utf8" as utf8
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+
+//: 最初のデータフレームが決める種別である。長さ 0 の場合も種別を保持する。
+//: バイト列が UTF-8 として解釈できても、バイナリとして渡した場合の種別は保持される。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 3
+//:     let byteset unwrap_ok bytes::from_str "abc"
+//:     let sent unwrap_ok write &tx byteset
+//:     let tag kind &sent
+//:     free sent
+//:     match tag:
+//:         MessageKind::Binary: 1
+//:         _: 0
+//: ```
+pub enum MessageKind:
+    Text
+    Binary
+
+impl Clone for MessageKind:
+    fn clone %fn &MessageKind MessageKind \kind: *kind
+
+impl Copy for MessageKind:
+    fn copy_mark %fn MessageKind MessageKind \kind: kind
+
+//: 送信または受信が確定した 1 件のメッセージを保持する。テキストは UTF-8 である。
+//: 送信準備ごとに独立したメッセージを生成する。最初のメッセージを解放しても次の内容を保持する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 3
+//:     let first unwrap_ok write &tx "a"
+//:     let second unwrap_ok write &tx "bb"
+//:     free first
+//:     let data into_owner second
+//:     let n bytes::len &data
+//:     bytes::free data
+//:     n
+//: ```
+pub struct WebSocketMessage:
+    tag %MessageKind
+    data %ByteBuf
+
+//: 送信側に許す 1 件あたりのバイト数を保持する。0 は空メッセージだけを許す。
+//: 上限 0 の送信側は空メッセージを許し、1 バイトでもデータがあれば拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 0
+//:     let blank unwrap_ok write &tx ""
+//:     free blank
+//:     match unwrap_err write &tx "x":
+//:         MessageError::LimitExceeded: 1
+//:         _: 0
+//: ```
+pub struct WebSocketSender:
+    limit %i32
+
+//: 受信するデータフレームの真偽値は最終断片を表す。`Closed` は接続終了の通知であり、データを伴わない。
+//: 先頭のデータフレームを受理する前に継続断片を渡すと順序違反になる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data bytes::empty
+//:     let source unwrap_ok receiver 0
+//:     let bad unwrap_err accept source WebSocketInput::Continuation true &data 0 0
+//:     bytes::free data
+//:     let reason error_kind &bad
+//:     free into_owner bad
+//:     match reason:
+//:         MessageError::InvalidSequence: 1
+//:         _: 0
+//: ```
+pub enum WebSocketInput:
+    Text %bool
+    Binary %bool
+    Continuation %bool
+    Closed
+
+//: `Receiving` は未完のメッセージ、`Ready` は全断片を受理した未読のメッセージを表す。
+//: 空の先頭断片からも種別を引き継ぐ。最終断片までに別種の先頭断片を挿入できない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "alloc/io/partial" as { TransferState }
+//: fn main %impure fn void i32 \void:
+//:     let data bytes::empty
+//:     let rx unwrap_ok receiver 0
+//:     let partial unwrap_ok accept rx WebSocketInput::Binary false &data 0 0
+//:     let invalid unwrap_err accept partial WebSocketInput::Text true &data 0 0
+//:     let reason error_kind &invalid
+//:     let kept into_owner invalid
+//:     let complete unwrap_ok accept kept WebSocketInput::Continuation true &data 0 0
+//:     bytes::free data
+//:     let after state &complete
+//:     free complete
+//:     match reason:
+//:         MessageError::InvalidSequence:
+//:             match after:
+//:                 TransferState::Boundary: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+enum MessagePhase:
+    Idle
+    Receiving %MessageKind
+    Ready %MessageKind
+    Closed
+
+impl Clone for MessagePhase:
+    fn clone %fn &MessagePhase MessagePhase \phase: *phase
+
+impl Copy for MessagePhase:
+    fn copy_mark %fn MessagePhase MessagePhase \phase: phase
+
+//: 1 件分の断片と上限を保持する。最終断片の受理後は読み出すまで後続の入力を拒否する。
+//: 受信前の読み取りでは、別の入力を受け付ける同じ受信対象が返る。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let rx unwrap_ok receiver 4
+//:     match unwrap_ok read rx:
+//:         WebSocketEvent::Waiting pending:
+//:             let data unwrap_ok bytes::from_str "ab"
+//:             let next unwrap_ok accept pending WebSocketInput::Binary true &data 0 2
+//:             bytes::free data
+//:             let n progress &next
+//:             free next
+//:             n
+//:         WebSocketEvent::Message message:
+//:             free message
+//:             0
+//:         WebSocketEvent::Closed: 0
+//: ```
+pub struct WebSocketReceiver:
+    limit %i32
+    phase %MessagePhase
+    data %ByteBuilder
+
+//: 待機の場合だけ同じ受信対象を引き継ぐ。次のメッセージには新しい受信対象を用いる。
+//: 接続の終了を通知した場合、空の範囲からメッセージを生成しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data bytes::empty
+//:     let source unwrap_ok accept unwrap_ok receiver 0 WebSocketInput::Closed &data 0 0
+//:     bytes::free data
+//:     match unwrap_ok read source:
+//:         WebSocketEvent::Closed: 1
+//:         WebSocketEvent::Waiting pending:
+//:             free pending
+//:             0
+//:         WebSocketEvent::Message message:
+//:             free message
+//:             0
+//: ```
+pub enum WebSocketEvent:
+    Waiting %WebSocketReceiver
+    Message %WebSocketMessage
+    Closed
+
+//: メッセージを消費せずに種別を参照する。
+//: 空のテキストと空のバイナリを先頭のバイトを参照せずに判別する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 0
+//:     let text unwrap_ok write &tx ""
+//:     let binary unwrap_ok write &tx bytes::empty
+//:     let a kind &text
+//:     let b kind &binary
+//:     free text
+//:     free binary
+//:     match a:
+//:         MessageKind::Text:
+//:             match b:
+//:                 MessageKind::Binary: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub fn kind %fn &WebSocketMessage MessageKind \message:
+    *field::get_ref message "tag"
+
+//: 種別とメッセージ境界を取り除き、バイト列の所有権を移す。通信層は先に種別を確認する。
+//: メッセージの種別を確認した後でバイト列の全体を取り出す。NUL の位置も変わらない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 3
+//:     let message unwrap_ok write &tx "a\x00b"
+//:     let tag kind &message
+//:     let data into_owner message
+//:     let middle bytes::byte_at_or &data 1 -1
+//:     bytes::free data
+//:     match tag:
+//:         MessageKind::Text: middle
+//:         _: -1
+//: ```
+pub fn into_owner %fn WebSocketMessage ByteBuf \message:
+    message.data
+
+//: 送信を取り消す場合や受信した内容が不要な場合に 1 件を解放する。
+//: メッセージを破棄した後、同じ所有者からペイロードを取り出す操作を拒否する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 1
+//:     let message unwrap_ok write &tx "a"
+//:     free message
+//:     bytes::free into_owner message
+//:     0
+//: ```
+pub fn free %fn WebSocketMessage unit \message:
+    bytes::free message.data
+
+//: 送信上限とメッセージのバイト数を検査する。確保や所有権の移動に先立って判定する。
+//: 送信上限はバイト数である。2 バイトを上限にすると UTF-8 の 3 バイトの文字を拒否する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 2
+//:     match unwrap_err write &tx "雪":
+//:         MessageError::LimitExceeded: 1
+//:         _: 0
+//: ```
+fn check %fn &WebSocketSender fn i32 Result unit MessageError \target\count:
+    let maximum *field::get_ref target "limit"
+    if lt maximum 0:
+        then: Result::Err MessageError::InvalidLimit
+        else if gt count maximum:
+            then: Result::Err MessageError::LimitExceeded
+            else: Result::Ok unit
+
+//: 文字列の UTF-8 バイト列を 1 回複製してテキストメッセージを作成する。送信完了は通信層が通知する。
+//: 上限と同じバイト数の文字列を許す。マルチバイト文字を途中で切断しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let tx WebSocketSender 3
+//:     let message unwrap_ok write &tx "雪"
+//:     let data into_owner message
+//:     let same bytes::eq &data "雪"
+//:     bytes::free data
+//:     if same 1 0
+//: ```
+pub fn write %fn &WebSocketSender fn str Result WebSocketMessage MessageError \target\source:
+    match check target text::len source:
+        Result::Err reason: Result::Err reason
+        Result::Ok _:
+            match bytes::from_str source:
+                Result::Err reason: Result::Err MessageError::Storage reason
+                Result::Ok data: Result::Ok WebSocketMessage MessageKind::Text data
+
+//: バイト列の所有権を複製せずに移す。上限を超えた場合は入力全体を回収できる。
+//: バイナリの送信準備に失敗しても、元のバイト列を回収して別の送信先に渡せる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let small WebSocketSender 1
+//:     let large WebSocketSender 2
+//:     let data unwrap_ok bytes::from_str "AB"
+//:     let failed unwrap_err write &small data
+//:     let accepted unwrap_ok write &large into_owner failed
+//:     let payload into_owner accepted
+//:     let same bytes::eq &payload "AB"
+//:     bytes::free payload
+//:     if same 1 0
+//: ```
+pub fn write %fn &WebSocketSender fn ByteBuf Result WebSocketMessage MessageFailure ByteBuf \target\source:
+    match check target bytes::len &source:
+        Result::Err reason: Result::Err failure source reason
+        Result::Ok _: Result::Ok WebSocketMessage MessageKind::Binary source
+
+//: 結合後のバイト数の上限を指定する。初回の空でない断片を受理するまで領域を確保しない。
+//: 負の上限を受理しない。0 は有効な上限である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let invalid unwrap_err receiver -1
+//:     let empty unwrap_ok receiver 0
+//:     free empty
+//:     match invalid:
+//:         MessageError::InvalidLimit: 1
+//:         _: 0
+//: ```
+pub fn receiver %fn i32 Result WebSocketReceiver MessageError \maximum:
+    if lt maximum 0:
+        then: Result::Err MessageError::InvalidLimit
+        else: Result::Ok WebSocketReceiver maximum MessagePhase::Idle builder::byte_builder_empty
+
+//: 受理したバイト数を返す。空メッセージと受信待ちの区別には `state` または `read` を使う。
+//: 複数の断片の合計が上限に達したとき、後続の入力を一部だけ追加することはない。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "abc"
+//:     let rx unwrap_ok receiver 2
+//:     let first unwrap_ok accept rx WebSocketInput::Binary false &data 0 2
+//:     let failed unwrap_err accept first WebSocketInput::Continuation true &data 2 3
+//:     bytes::free data
+//:     let reason error_kind &failed
+//:     let saved into_owner failed
+//:     let n progress &saved
+//:     free saved
+//:     match reason:
+//:         MessageError::LimitExceeded: n
+//:         _: 0
+//: ```
+pub fn progress %fn &WebSocketReceiver i32 \source:
+    builder::len field::get_ref source "data"
+
+//: 部分転送と同じ状態で受信待ち、メッセージ境界、接続終了を区別する。
+//: 0 バイトの受信待ちと 0 バイトの確定済みメッセージは、状態で区別する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "alloc/io/partial" as { TransferState }
+//: fn main %impure fn void i32 \void:
+//:     let data bytes::empty
+//:     let first unwrap_ok receiver 0
+//:     let before state &first
+//:     let received unwrap_ok accept first WebSocketInput::Text true &data 0 0
+//:     let after state &received
+//:     bytes::free data
+//:     free received
+//:     match before:
+//:         TransferState::Waiting:
+//:             match after:
+//:                 TransferState::Boundary: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub fn state %fn &WebSocketReceiver TransferState \source:
+    let phase *field::get_ref source "phase"
+    match phase:
+        MessagePhase::Ready _: TransferState::Boundary
+        MessagePhase::Closed: TransferState::End
+        _: TransferState::Waiting
+
+//: 受信を取り消し、断片を保持する領域を解放する。接続を操作しない。
+//: 途中の受信を取り消した後、同じ受信対象を継続断片に再利用する操作を拒否する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "ab"
+//:     let rx unwrap_ok receiver 2
+//:     let first unwrap_ok accept rx WebSocketInput::Text false &data 0 1
+//:     free first
+//:     let next unwrap_ok accept first WebSocketInput::Continuation true &data 1 2
+//:     free next
+//:     bytes::free data
+//:     0
+//: ```
+pub fn free %fn WebSocketReceiver unit \source:
+    builder::free source.data
+
+//: 新しい断片を受理した後の状態を最終断片の印から決める。
+//: 最終断片にデータがなくても、先頭断片の内容を保って 1 件を確定する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "alloc/io/partial" as { TransferState }
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "a"
+//:     let rx unwrap_ok receiver 1
+//:     let first unwrap_ok accept rx WebSocketInput::Binary false &data 0 1
+//:     let last unwrap_ok accept first WebSocketInput::Continuation true &data 1 1
+//:     bytes::free data
+//:     let status state &last
+//:     let count progress &last
+//:     free last
+//:     match status:
+//:         TransferState::Boundary: count
+//:         _: 0
+//: ```
+fn next %fn MessageKind fn bool MessagePhase \tag\last:
+    if last MessagePhase::Ready tag MessagePhase::Receiving tag
+
+//: 先頭断片から種別を引き継ぐ。未読のメッセージと後続のメッセージを結合しない。
+//: 最終断片の到着から読み取りまでの間は後続のメッセージを受理しない。最初の内容は残る。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "ab"
+//:     let rx unwrap_ok receiver 2
+//:     let first unwrap_ok accept rx WebSocketInput::Text true &data 0 1
+//:     let denied unwrap_err accept first WebSocketInput::Text true &data 1 2
+//:     bytes::free data
+//:     let reason error_kind &denied
+//:     let saved into_owner denied
+//:     let size progress &saved
+//:     free saved
+//:     match reason:
+//:         MessageError::Unread: size
+//:         _: 0
+//: ```
+fn transition %fn MessagePhase fn WebSocketInput fn i32 Result MessagePhase MessageError \phase\input\count:
+    match phase:
+        MessagePhase::Idle:
+            match input:
+                WebSocketInput::Text last: Result::Ok next MessageKind::Text last
+                WebSocketInput::Binary last: Result::Ok next MessageKind::Binary last
+                WebSocketInput::Continuation _: Result::Err MessageError::InvalidSequence
+                WebSocketInput::Closed:
+                    if eq count 0:
+                        then: Result::Ok MessagePhase::Closed
+                        else: Result::Err MessageError::InvalidSequence
+        MessagePhase::Receiving tag:
+            match input:
+                WebSocketInput::Continuation last: Result::Ok next tag last
+                WebSocketInput::Closed:
+                    if eq count 0:
+                        then: Result::Err MessageError::Incomplete
+                        else: Result::Err MessageError::InvalidSequence
+                _: Result::Err MessageError::InvalidSequence
+        MessagePhase::Ready _: Result::Err MessageError::Unread
+        MessagePhase::Closed: Result::Err MessageError::InvalidSequence
+
+//: 領域の確保や縮小に失敗したときは操作前の状態と受理済みの全バイトを返す。
+//: 領域操作の失敗で返る `Storage` から、確定前の断片と受理済みの位置を回収する。ここでは参照範囲の誤りを検査する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "ab"
+//:     let rx unwrap_ok receiver 2
+//:     let first unwrap_ok accept rx WebSocketInput::Binary false &data 0 1
+//:     let bad unwrap_err accept first WebSocketInput::Continuation true &data 1 3
+//:     let reason error_kind &bad
+//:     let kept into_owner bad
+//:     let last unwrap_ok accept kept WebSocketInput::Continuation true &data 1 2
+//:     bytes::free data
+//:     let n progress &last
+//:     free last
+//:     match reason:
+//:         MessageError::Storage detail:
+//:             match detail:
+//:                 StdErrorKind::IndexOutOfBounds: n
+//:                 _: 0
+//:         _: 0
+//: ```
+fn recover %fn i32 fn MessagePhase fn ByteBuilderError MessageFailure WebSocketReceiver \maximum\phase\problem:
+    let reason builder::error_kind &problem
+    let data builder::byte_builder_error_builder problem
+    failure WebSocketReceiver maximum phase data MessageError::Storage reason
+
+//: 1 断片の範囲を `start` 以上 `end` 未満で指定する。入力の所有者は呼び出し側に残る。
+//: 順序と残量を検査してから追加する。分割受信中の接続終了は `Incomplete` とし、所有者を終端状態で返す。
+//: 失敗時は断片を受理しない。再確保を除く処理時間は断片の長さに比例する。
+//: 分割受信中の接続終了は失敗である。失敗から回収した対象は終端状態を保持する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "alloc/io/partial" as { TransferState }
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "a"
+//:     let rx unwrap_ok receiver 2
+//:     let first unwrap_ok accept rx WebSocketInput::Text false &data 0 1
+//:     let lost unwrap_err accept first WebSocketInput::Closed &data 0 0
+//:     bytes::free data
+//:     let reason error_kind &lost
+//:     let closed into_owner lost
+//:     let status state &closed
+//:     free closed
+//:     match reason:
+//:         MessageError::Incomplete:
+//:             match status:
+//:                 TransferState::End: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+pub fn accept %fn WebSocketReceiver fn WebSocketInput fn &ByteBuf fn i32 fn i32 Result WebSocketReceiver MessageFailure WebSocketReceiver \source\input\data\start\end:
+    if or lt start 0 or lt end start gt end bytes::len data:
+        then: Result::Err failure source MessageError::Storage StdErrorKind::IndexOutOfBounds
+        else:
+            let count sub end start
+            let phase source.phase
+            let maximum source.limit
+            match transition phase input count:
+                Result::Err reason:
+                    match reason:
+                        MessageError::Incomplete:
+                            let closed WebSocketReceiver maximum MessagePhase::Closed source.data
+                            Result::Err failure closed reason
+                        _: Result::Err failure source reason
+                Result::Ok after:
+                    if gt count sub maximum progress &source:
+                        then: Result::Err failure source MessageError::LimitExceeded
+                        else:
+                            match builder::push_slice source.data data start end:
+                                Result::Ok updated: Result::Ok WebSocketReceiver maximum after updated
+                                Result::Err problem: Result::Err recover maximum phase problem
+
+//: 文字の途中に境界を置いた断片も結合後に一度だけ検査する。空の入力では領域を参照しない。
+//: UTF-8 の先頭 1 バイトだけでテキストを確定しようとすると、読み取りで不完全な文字を検出する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "雪"
+//:     let rx unwrap_ok receiver 3
+//:     let truncated unwrap_ok accept rx WebSocketInput::Text true &data 0 1
+//:     bytes::free data
+//:     let problem unwrap_err read truncated
+//:     let reason error_kind &problem
+//:     free into_owner problem
+//:     match reason:
+//:         MessageError::InvalidUtf8: 1
+//:         _: 0
+//: ```
+fn validate %fn MessageKind fn &ByteBuilder Result unit MessageError \tag\data:
+    match tag:
+        MessageKind::Binary: Result::Ok unit
+        MessageKind::Text:
+            let count builder::len data
+            if eq count 0:
+                then: Result::Ok unit
+                else:
+                    match builder::ptr data:
+                        Option::None: Result::Err MessageError::Storage StdErrorKind::InvalidOperation
+                        Option::Some start:
+                            match utf8::string_utf8_validate_mem start count:
+                                Result::Ok _: Result::Ok unit
+                                Result::Err _: Result::Err MessageError::InvalidUtf8
+
+//: 全断片を受理したメッセージだけを取り出す。待機時は操作対象をそのまま返す。
+//: テキストは全バイトを検査する。確定時に領域の縮小が必要な場合はバイト列を再配置する。
+//: 日本語の文字を 2 断片に分ける。結合したバイト列が元のテキストに一致することを確認する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/websocket" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok bytes::from_str "雪"
+//:     let rx unwrap_ok receiver 3
+//:     let first unwrap_ok accept rx WebSocketInput::Text false &data 0 1
+//:     let last unwrap_ok accept first WebSocketInput::Continuation true &data 1 3
+//:     bytes::free data
+//:     match unwrap_ok read last:
+//:         WebSocketEvent::Message message:
+//:             let result into_owner message
+//:             let same bytes::eq &result "雪"
+//:             bytes::free result
+//:             if same 1 0
+//:         WebSocketEvent::Waiting pending:
+//:             free pending
+//:             0
+//:         WebSocketEvent::Closed: 0
+//: ```
+pub fn read %fn WebSocketReceiver Result WebSocketEvent MessageFailure WebSocketReceiver \source:
+    let phase source.phase
+    match phase:
+        MessagePhase::Ready tag:
+            match validate tag field::get_ref &source "data":
+                Result::Err reason: Result::Err failure source reason
+                Result::Ok _:
+                    let maximum source.limit
+                    match builder::finish source.data:
+                        Result::Err problem: Result::Err recover maximum phase problem
+                        Result::Ok data: Result::Ok WebSocketEvent::Message WebSocketMessage tag data
+        MessagePhase::Closed:
+            free source
+            Result::Ok WebSocketEvent::Closed
+        _: Result::Ok WebSocketEvent::Waiting source

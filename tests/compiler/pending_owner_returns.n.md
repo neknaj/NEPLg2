@@ -16,7 +16,7 @@ ret: 7
 #import "core/math/i32/arith" as *
 
 fn route %fn Vec i32 fn bool Result Vec i32 Vec i32 \p\failed:
-    if failed (Result::Err p) (Result::Ok p)
+    if failed Result::Err p Result::Ok p
 
 fn finish %impure fn Vec i32 impure fn bool Result unit Vec i32 \p\failed:
     match route p failed:
@@ -43,5 +43,5 @@ fn check %impure fn bool impure fn bool i32 \first\second:
             size
 
 fn main %impure fn void i32 \void:
-    add (check false false) add (check true false) (check false true)
+    add check false false add check true false check false true
 ```

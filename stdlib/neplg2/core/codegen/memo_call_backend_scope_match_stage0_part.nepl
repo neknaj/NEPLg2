@@ -36,7 +36,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_error_match
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchPayloadOrdinalMismatch ordinal: and eq mode 5 eq ordinal 24
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchOutputMissing ordinal: and eq mode 6 eq ordinal 23
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchScrutineeGraphMismatch ordinal: and eq mode 7 eq ordinal 23
-        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid ordinal: and (or eq mode 8 (and ge mode 25 le mode 28)) eq ordinal 23
+        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmRangeInvalid ordinal: and or eq mode 8 and ge mode 25 le mode 28 eq ordinal 23
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmIdentityMismatch ordinal: and eq mode 9 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmOrdinalMismatch ordinal: and eq mode 10 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::MatchArmPatternSymbolMissing ordinal: and eq mode 11 eq ordinal 0
@@ -62,7 +62,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_places %imp
     match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true root selfhost_type_id_new 1:
         Result::Err e: Result::Err e
         Result::Ok places:
-            let binding SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord key graph_id (selfhost_memo_call_backend_private_cache_resource_place_id_new 2) (SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 2) (selfhost_type_id_new 1) 0
+            let binding SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord key graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 2 SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 2 selfhost_type_id_new 1 0
             push places binding
 
 //: 正規化済みのシンボルを用いて、パターン、束縛、各節の[値/あたい]、スコープ[構造/こうぞう]を構成する。[検査/けんさ][結果/けっか]を試験番号と[照合/しょうごう]し、受け取ったシンボル表を[解放/かいほう]する。
@@ -89,7 +89,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol
                             selfhost_resource_ir_canonical_symbol_table_free symbols
                             false
                         Result::Ok topology:
-                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                 Result::Err _e:
                                     free topology
                                     free places
@@ -97,7 +97,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol
                                     selfhost_resource_ir_canonical_symbol_table_free symbols
                                     false
                                 Result::Ok payloads0:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free payloads0
                                             free topology
@@ -170,7 +170,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_case %impur
                 Result::Err _e: false
                 Result::Ok interned:
                     let canonical selfhost_resource_ir_interned_symbol &interned
-                    selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol mode (selfhost_resource_ir_interned_into_table interned) canonical
+                    selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_with_symbol mode selfhost_resource_ir_interned_into_table interned canonical
 
 //: `match` の試験を番号 0 から 37 まで順に実行し、最初に期待と異なる[結果/けっか]が得られた時点で偽を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_stage0_matrix %impure fn void bool \void:

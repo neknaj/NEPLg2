@@ -139,7 +139,7 @@ fn summary_filter_keeps_owner_token_payload_internal_provenance() {
 }
 
 #[test]
-fn summary_filter_hides_owner_token_inside_aggregate() {
+fn summary_filter_tracks_the_owner_token_and_hides_other_aggregate_fields() {
     let mut types = TypeCtx::new();
     let i32_ty = types.i32();
     let region_token_ty = types.register_named(
@@ -168,4 +168,28 @@ fn summary_filter_hides_owner_token_inside_aggregate() {
         &[],
         builder_ty,
     ));
+    let token = PlaceProjection::Field {
+        index: 0,
+        offset_bytes: 0,
+    };
+    assert!(raw_identity_return_projection_requires_summary(
+        Some(&types),
+        &returned_place(builder_ty),
+        &[token.clone()],
+        region_token_ty,
+    ));
+    for path in [
+        vec![token.clone(), token],
+        vec![PlaceProjection::Field {
+            index: 1,
+            offset_bytes: 8,
+        }],
+    ] {
+        assert!(!raw_identity_return_projection_requires_summary(
+            Some(&types),
+            &returned_place(builder_ty),
+            &path,
+            i32_ty,
+        ));
+    }
 }

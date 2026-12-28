@@ -1,0 +1,86 @@
+//: # 協調実行の対象選択
+//: `core/task/state` の各状態とタスク本体は利用側が保持する。実行可能な枠の集合は
+//: `i32` のビット列で表す。初期値は 0、直前に実行した枠番号の初期値は −1 である。
+//: 一つの集合には 0 から 31 までの異なる枠番号を割り当てる。
+//: 状態を変更するたびに `update` で集合を更新し、本体が制御を返した後で `next` を呼ぶ。
+//: これらの操作は純粋関数であり、実行時間と追加領域は一定である。
+//:
+//: neplg2:test
+//: ret: 31
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/executor" as executor
+//: fn main %fn void i32 \void:
+//:     let a task::spawn task::new 0
+//:     let b task::spawn task::new 31
+//:     let mask executor::update executor::update 0 a b
+//:     let first executor::next mask -1
+//:     executor::next mask first
+//: ```
+
+#indent 4
+
+#import "./state" as task
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+
+//: 枠番号に対応する一つのビットだけを現在の状態と一致させる。
+//: 同じ変更を複数回適用しても結果は変化しない。無効な枠は無視する。
+//: 実行を開始した枠だけが集合から外れる。同じ状態を再度反映しても、ほかの枠は保持する。
+//:
+//: neplg2:test
+//: ret: 5
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/executor" as executor
+//: fn main %fn void i32 \void:
+//:     let a task::spawn task::new 1
+//:     let b task::spawn task::new 5
+//:     let both executor::update executor::update 0 a b
+//:     let running task::begin a task::token a
+//:     let left executor::update both running
+//:     executor::next executor::update left running -1
+//: ```
+pub fn update %fn i32 fn i64 i32 \mask\state:
+    let index task::slot state
+    if lt index 0:
+        then: mask
+        else:
+            let bit shl 1 index
+            if task::ready state or mask bit and mask xor bit -1
+
+//: 直前の枠の次から循環順に選択する。集合が空、または直前の番号が範囲外なら −1 を返す。
+//: 右回転で探索の始点を最下位ビットに合わせ、末尾の 0 の個数から次の位置を求める。
+//: 各本体が有限時間で制御を返し、選択した番号を引き継ぐ限り、実行可能な状態が
+//: 続くタスクは最大 32 回の選択で実行される。待ち時間の上限は本体の処理時間に依存する。
+//: 枠 31 の直後から先頭へ循環する。集合が空のときは次の枠を選択しない。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/task/executor" as executor
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let a task::spawn task::new 2
+//:     let b task::spawn task::new 31
+//:     let both executor::update executor::update 0 a b
+//:     let last executor::next both 2
+//:     if eq executor::next 0 last -1 executor::next both last 0
+//: ```
+pub fn next %fn i32 fn i32 i32 \mask\previous:
+    if or eq mask 0 or lt previous -1 ge previous task::capacity:
+        then: -1
+        else:
+            let start and add previous 1 31
+            let distance ctz rotr mask start
+            and add start distance 31

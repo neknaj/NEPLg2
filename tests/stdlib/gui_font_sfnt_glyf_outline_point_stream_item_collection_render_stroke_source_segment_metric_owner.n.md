@@ -16,6 +16,8 @@ source policy coverage labels:
 ## point stream item collection render stroke source segment metric checkpoint runtime
 
 neplg2:test
+case: glyf_stroke_checkpoint_line_and_quadratic
+exit_code: 0
 ```neplg2
 #entry main
 #indent 4

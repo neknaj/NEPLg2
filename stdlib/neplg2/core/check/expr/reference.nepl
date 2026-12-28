@@ -88,19 +88,19 @@ pub fn reference_operand %fn &SelfhostExprPrefixList fn SelfhostExprPrefixItem f
         Option::None: none
         Option::Some operation:
             let index match operation:
-                ReferenceOperation::Borrow mutable: if mutable (add next 1) next
+                ReferenceOperation::Borrow mutable: if mutable add next 1 next
                 ReferenceOperation::Dereference: next
             match operand_name prefix index end:
                 Option::None: none
                 Option::Some name:
                     match source_span_join_result head.span name.span:
                         Result::Err _: none
-                        Result::Ok span: some ReferenceOperand operation name span start (add index 1)
+                        Result::Ok span: some ReferenceOperand operation name span start add index 1
 
 //: 変数の定義 ID と借用の種類を維持し、参照先と参照型のどちらを使用したかを記録する。
 pub fn checked_reference %fn ReferenceOperand fn SelfhostCheckedValueIdentity fn SelfhostTypeId SelfhostCheckedArgument \operand\identity\ty:
     let kind match operand.operation:
         ReferenceOperation::Borrow mutable:
-            if mutable (SelfhostCheckedArgumentKind::MutableBorrow identity) (SelfhostCheckedArgumentKind::Borrow identity)
+            if mutable SelfhostCheckedArgumentKind::MutableBorrow identity SelfhostCheckedArgumentKind::Borrow identity
         ReferenceOperation::Dereference: SelfhostCheckedArgumentKind::Dereference identity
     selfhost_checked_argument_new kind operand.start operand.next ty operand.span

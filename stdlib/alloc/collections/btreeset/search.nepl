@@ -95,7 +95,7 @@ pub #import "../btree/search" as *
 //:     test_report_exit_code shown
 //: ```
 pub fn lower_bound <.T: Ord&Copy> %fn &BTreeSetStorage .T fn .T fn i32 fn i32 i32 \storage\key\low\high:
-    lower_bound (key_slots storage) key low high
+    lower_bound key_slots storage key low high
 
 //: ## is_at
 //: `0 <= idx < len0` を満たす位置に同順位のキーが存在する場合は真を返す。
@@ -161,4 +161,4 @@ pub fn lower_bound <.T: Ord&Copy> %fn &BTreeSetStorage .T fn .T fn i32 fn i32 i3
 //:     test_report_exit_code shown
 //: ```
 pub fn is_at <.T: Ord&Copy> %fn &BTreeSetStorage .T fn i32 fn i32 fn .T bool \storage\len0\idx\key:
-    is_at (key_slots storage) len0 idx key
+    is_at key_slots storage len0 idx key

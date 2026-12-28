@@ -3,11 +3,11 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_yield_resume" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
 #import "core/field" as field
 #import "core/gui/error" as *
 #import "core/math" as *
@@ -21,11 +21,13 @@
 #import "std/gui/compositor_tile_present_dispatch_loop" as *
 #import "std/gui/compositor_tile_present_schedule" as *
 
+#test
 fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_slice_counts %fn &GuiRgba8888CompositorTileRlePresentDispatchLoopState fn i32 fn i32 bool \state\commands\pixels:
     let dispatch %GuiRgba8888CompositorTileRlePresentDispatchState gui_rgba8888_compositor_tile_rle_present_dispatch_loop_state_dispatch state
     let schedule %GuiRgba8888CompositorTileRlePresentScheduleState gui_rgba8888_compositor_tile_rle_present_dispatch_state_schedule &dispatch
     and eq gui_rgba8888_compositor_tile_rle_present_schedule_state_slice_command_count &schedule commands eq gui_rgba8888_compositor_tile_rle_present_schedule_state_slice_pixel_count &schedule pixels
 
+#test
 fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_provenance %fn Option GuiError fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget i32 \category\diagnostic\budget:
     let category_evidence %i32 match category:
         Option::Some value:
@@ -43,8 +45,8 @@ fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_provenance %fn
 
 //: status 0のactual F5nzz実行からconcrete Yieldだけを回収する
 #test
-pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner %impure fn unit Result GuiFontWebRegisteredBeginFrameRetrySuccessYieldOwner i32 \_unit:
-    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner _unit:
+pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner %impure fn void Result GuiFontWebRegisteredBeginFrameRetrySuccessYieldOwner i32 \void:
+    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner:
         Result::Err evidence: Result::Err evidence
         Result::Ok ready:
             match gui_font_web_registered_begin_frame_retry_execute ready:
@@ -78,8 +80,8 @@ pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner %imp
                             Result::Ok owner
 
 #test
-pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_resume_contract %impure fn unit i32 \_unit:
-    match gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_resume_contract %impure fn void i32 \void:
+    match gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: evidence
         Result::Ok owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::ResumeSlice:
@@ -113,8 +115,8 @@ pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_resume_con
                                 Result::Ok _: add 256 add add add provenance before_evidence after_evidence command_evidence
 
 #test
-pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_abort_contract %impure fn unit i32 \_unit:
-    match gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+pub fn gui_font_web_registered_begin_frame_retry_yield_scheduler_test_abort_contract %impure fn void i32 \void:
+    match gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: evidence
         Result::Ok owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::Abort:

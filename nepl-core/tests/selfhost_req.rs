@@ -15,7 +15,7 @@ fn test_req_file_io() {
 
 fn main %impure fn void i32 \void:
     let path "__definitely_missing_selfhost_req_file__.txt"
-    let res %Result str FsError path |> fs_read_to_string
+    let res %Result str FsError path |> fs_read
     match res:
         Result::Ok _:
             1
@@ -126,7 +126,7 @@ fn main %impure fn void i32 \void:
     let message:
         string_builder_new
         |> sb_append "Error: "
-        |> sb_append_i32 404
+        |> sb_append 404
         |> sb_append " Not Found"
         |> sb_build
     if eq message "Error: 404 Not Found" then len message else 0
@@ -176,10 +176,10 @@ impl Copy for Point:
 fn main %impure fn void i32 \void:
     let map %HashMap Point str DefaultHash32:
         DefaultHash32 |> new |> unwrap_ok
-        |> insert (Point 10 20) "Start" |> unwrap_ok
-        |> insert (Point 20 10) "Other" |> unwrap_ok
-    let first get &map (Point 10 20) |> unwrap_or ""
-    let second get &map (Point 20 10) |> unwrap_or ""
+        |> insert Point 10 20 "Start" |> unwrap_ok
+        |> insert Point 20 10 "Other" |> unwrap_ok
+    let first get &map Point 10 20 |> unwrap_or ""
+    let second get &map Point 20 10 |> unwrap_or ""
     free map
     if and eq first "Start" eq second "Other" then 0 else 1
 "#;

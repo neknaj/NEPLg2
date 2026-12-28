@@ -114,7 +114,7 @@ pub fn mix %fn i32 i32 \x:
 //:     test_report_exit_code shown
 //: ```
 pub fn hash32 %fn bool i32 \key:
-    hash32 (%i32 cast key)
+    hash32 %i32 cast key
 
 //: ## hash32
 //: `i32` に対する既定のハッシュ[値/あたい]を求める。
@@ -188,7 +188,7 @@ pub fn hash32 %fn i32 i32 \key:
 //:     test_report_exit_code shown
 //: ```
 pub fn hash32 %fn u8 i32 \key:
-    hash32 (%i32 cast key)
+    hash32 %i32 cast key
 
 //: ## hash32
 //: `i64` の上位と下位を組み合わせ、32 ビットのハッシュ[値/あたい]を求める。
@@ -228,8 +228,8 @@ pub fn hash32 %fn u8 i32 \key:
 //: ```
 pub fn hash32 %fn i64 i32 \key:
     let low %i32 cast key
-    let high %i32 cast (shr_u key (%i64 cast 32))
-    hash32 (xor low high)
+    let high %i32 cast shr_u key %i64 cast 32
+    hash32 xor low high
 
 //: ## hash32
 //: [文字列/もじれつ]を UTF-8 のバイト列として混合する。
@@ -265,6 +265,6 @@ pub fn hash32 %fn i64 i32 \key:
 //: ```
 pub fn hash32 %fn str i32 \s:
     fnv::new
-    |> fnv::update s 0 (text::len s)
+    |> fnv::update s 0 text::len s
     |> fnv::finalize
     |> mix

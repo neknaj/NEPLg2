@@ -14,9 +14,10 @@ use super::{
 };
 
 impl ResourceCheckEngine<'_> {
-    pub(super) fn apply_collection_storage_relocate(
+    fn apply_collection_storage_relocate(
         &mut self,
         collection_slots: &mut CollectionSlotStateTable,
+        raw_aliases: &mut RawCellAddressAliases,
         pending_reallocs: &mut PendingRawReallocs,
         old_storage: &Place,
         new_storage: &Place,
@@ -36,9 +37,16 @@ impl ResourceCheckEngine<'_> {
             self.report_collection_storage_relocate_refutation(refutation, span);
             return;
         }
-        let consumed =
+        // 再確保の成功経路では、移送先で読み取れる領域を実際の要求量で制限する。
+        let extent =
             pending_reallocs.consume_certified_storage_relocation(old_storage, new_storage);
-        debug_assert!(consumed);
+        debug_assert!(extent.is_some());
+        if let (Some(super::model::OwnerStorageExtent::PayloadBytes { bytes }), Some(size)) = (
+            extent,
+            super::compiler_memory_place::region_token_size_field_for_raw_owner(new_storage),
+        ) {
+            raw_aliases.copy_scalar_facts_if_tracked(&bytes, &size);
+        }
     }
 
     pub(super) fn apply_certified_collection_storage_relocate(
@@ -56,7 +64,7 @@ impl ResourceCheckEngine<'_> {
     pub(super) fn apply_collection_storage_relocate_with_aliases(
         &mut self,
         collection_slots: &mut CollectionSlotStateTable,
-        raw_aliases: &RawCellAddressAliases,
+        raw_aliases: &mut RawCellAddressAliases,
         pending_reallocs: &mut PendingRawReallocs,
         old_storage: &Place,
         new_storage: &Place,
@@ -66,6 +74,7 @@ impl ResourceCheckEngine<'_> {
         let new_storage = raw_aliases.canonicalize_owner_cell_address(new_storage);
         self.apply_collection_storage_relocate(
             collection_slots,
+            raw_aliases,
             pending_reallocs,
             &old_storage,
             &new_storage,

@@ -1,0 +1,85 @@
+//: # ホストが提供するメッセージ通信
+//: Wasm の実行ごとにホストが受信側と送信側を用意する。`nepl_task` の方向番号は受信が 0、送信が 1 である。
+//: 各操作はホストを 1 回だけ呼び出す。ホストはその時点で処理できる結果を返し、メッセージの到着や空きの発生を待たない。
+//: 受信した値と状態は異なるビットに格納するため、負数を含むすべての `i32` を送受信できる。
+//: ホストの障害や規約外の状態はトラップとする。未着、満杯、終端は通常の戻り値として扱う。
+
+#indent 4
+
+#import "core/math/convert/width" as { extend_u, wrap }
+#import "core/math/i64/bitwise/shift" as { shr_u }
+#import "core/option" as { Option }
+#import "core/task/channel" as { Read, Write, Transfer }
+#import "core/traits/copy/primitive" as *
+
+#extern "nepl_task" "open" fn port_open %impure fn i32 i32
+#extern "nepl_task" "receive" fn port_receive %impure fn void i64
+#extern "nepl_task" "send" fn port_send %impure fn i32 i32
+#extern "nepl_task" "close" fn port_close %impure fn i32 i32
+
+//: 取得した端点の方向を型に保持する。使用権を表す線型値はこのモジュール内で構築し、閉じるときに消費する。
+linear enum ReceiveGrant:
+    Acquired
+
+linear enum SendGrant:
+    Acquired
+
+//: 受信側の所有者である。読み出すたびに次の操作に必要な使用権を受け取る。
+pub struct Receiver:
+    grant %ReceiveGrant
+
+//: 送信側の所有者である。受理、満杯、終了のいずれの場合にも使用権を受け取る。
+pub struct Sender:
+    grant %SendGrant
+
+//: ホストが返した状態を規約に従って解釈できない場合は、誤った状態で処理を続けずに実行を打ち切る。
+fn invalid_status %fn void never \void:
+    #intrinsic "unreachable"
+
+//: 受信側を取得する。`Option::None` のときは端点を取得していないため、閉じる操作は不要である。
+pub fn open %impure fn void Option Receiver \void:
+    match port_open 0:
+        0: Option::None
+        1: Option::Some Receiver ReceiveGrant::Acquired
+        _: invalid_status
+
+//: 送信側を取得する。取得の可否は受信側とは独立してホストが判定する。
+pub fn open %impure fn void Option Sender \void:
+    match port_open 1:
+        0: Option::None
+        1: Option::Some Sender SendGrant::Acquired
+        _: invalid_status
+
+//: 受信結果の上位 32 ビットから状態を取り出す。受信できた場合だけ下位 32 ビットを符号付き整数として読み出す。
+//: 終端に達した後も、受信側を閉じるための所有権を返す。
+pub fn read %impure fn Receiver Read Receiver i32 \receiver:
+    let word port_receive
+    match wrap shr_u word extend_u 32:
+        0: Read::Ready Transfer receiver wrap word
+        1: Read::Empty receiver
+        2: Read::Closed receiver
+        _: invalid_status
+
+//: 1 件の送信を試みる。満杯または終了の場合、ホストは値を受理していないため、同じ値と送信側を返す。
+pub fn write %impure fn Sender impure fn i32 Write Sender i32 \sender\message:
+    match port_send message:
+        0: Write::Accepted sender
+        1: Write::Full Transfer sender message
+        2: Write::Closed Transfer sender message
+        _: invalid_status
+
+//: 指定した方向の端点を解放する。正常終了を表す 0 だけを受け付ける。
+fn release %impure fn i32 unit \direction:
+    match port_close direction:
+        0: unit
+        _: invalid_status
+
+//: 受信側の使用権を消費し、ホストに受信の終了を伝える。
+pub fn close %impure fn Receiver unit \receiver:
+    match receiver.grant:
+        ReceiveGrant::Acquired: release 0
+
+//: 送信側の使用権を消費し、ホストに送信の終了を伝える。
+pub fn close %impure fn Sender unit \sender:
+    match sender.grant:
+        SendGrant::Acquired: release 1

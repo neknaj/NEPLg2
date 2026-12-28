@@ -404,8 +404,8 @@ fn main %impure fn void i32 \void:
                                     let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree &root
                                     let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
                                     let checks1 checks_push checks0 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Applied
-                                    let checks2 checks_push checks1 check_named_id_option (selfhost_resolved_type_tree_applied_constructor_id tree root_id) result_id
-                                    let checks3 checks_push checks2 check_i32_option (selfhost_resolved_type_tree_applied_arg_count tree root_id) 2
+                                    let checks2 checks_push checks1 check_named_id_option selfhost_resolved_type_tree_applied_constructor_id tree root_id result_id
+                                    let checks3 checks_push checks2 check_i32_option selfhost_resolved_type_tree_applied_arg_count tree root_id 2
                                     let checks4 checks_push checks3 check_applied_arg_kind tree root_id 0 SelfhostResolvedTypeNodeKind::Primitive
                                     let checks5 checks_push checks4 check_applied_arg_kind tree root_id 1 SelfhostResolvedTypeNodeKind::Primitive
                                     selfhost_resolved_type_tree_root_free root
@@ -478,7 +478,7 @@ fn main %impure fn void i32 \void:
     let list selfhost_type_prefix_list_new unwrap_ok v::push values item
     let plan unwrap_ok prepare_plan &source Option::None Option::None &list
     let constructors unwrap_ok selfhost_type_constructor_table_new
-    let bound unwrap_ok prepare_plan &source (Option::Some &constructors) Option::None &list
+    let bound unwrap_ok prepare_plan &source Option::Some &constructors Option::None &list
     let expected source_span_empty_unchecked 7 7
     assert eq 1 len &list
     assert eq 1 len &plan
@@ -533,15 +533,15 @@ fn main %impure fn void i32 \void:
     let span source_span_new_unchecked 7 4 6
     let tail selfhost_type_prefix_item_new SelfhostTypePrefixItemKind::DotMarker 1 span
     let items %Vec SelfhostTypePrefixItem unwrap_ok v::new
-    let list selfhost_type_prefix_list_new unwrap_ok v::push (unwrap_ok v::push items first) tail
+    let list selfhost_type_prefix_list_new unwrap_ok v::push unwrap_ok v::push items first tail
     let constructors unwrap_ok selfhost_type_constructor_table_new
     let params unwrap_ok selfhost_type_parameter_env_new
     verify_prefix unwrap_ok reduce_prefix text &list
     verify_prefix unwrap_ok reduce_prefix text &constructors &list
     verify_prefix unwrap_ok reduce_prefix text &constructors &params &list
-    verify_trailing (unwrap_err reduce text &list) span
-    verify_trailing (unwrap_err reduce text &constructors &list) span
-    verify_trailing (unwrap_err reduce text &constructors &params &list) span
+    verify_trailing unwrap_err reduce text &list span
+    verify_trailing unwrap_err reduce text &constructors &list span
+    verify_trailing unwrap_err reduce text &constructors &params &list span
     selfhost_type_parameter_env_free params
     selfhost_type_constructor_table_free constructors
     free list

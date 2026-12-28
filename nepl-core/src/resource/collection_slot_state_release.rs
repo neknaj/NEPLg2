@@ -19,6 +19,7 @@ impl CollectionSlotStateTable {
         {
             return Ok(());
         }
+        self.storage_inputs.retain(|(place, _)| !place_covers_slot(place, storage));
         self.input_requirements
             .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.slots

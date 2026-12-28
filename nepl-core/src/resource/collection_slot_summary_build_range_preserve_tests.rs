@@ -67,6 +67,8 @@ fn body_preserve_rejects_opaque_pure_call_anchor_argument() {
         output,
         target: ResourceCallTarget::User {
             name: "opaque".to_string(),
+            scalar: None,
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         args: vec![protected.clone()],

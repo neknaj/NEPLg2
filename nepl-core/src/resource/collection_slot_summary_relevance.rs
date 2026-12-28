@@ -1,248 +1,138 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::types::TypeCtx;
+use crate::types::{TypeCtx, TypeId};
 
 use super::collection_slot_payload_tracking::{
     collection_slot_lifecycle_event_needs_tracking, collection_slot_payload_type_needs_tracking,
 };
 use super::collection_slot_storage_carrier::type_can_carry_collection_slot_storage;
-use super::model::{ResourceCallTarget, ResourceFunction, ResourceModule, ResourceOp};
+use super::model::{ResourceCallTarget, ResourceModule, ResourceOp};
+use super::summary_dependency::ResourceSummaryDependencyGraph;
 
-struct CollectionSlotSummaryCallEdge {
-    caller: usize,
-    callee: usize,
-    exchanges_collection_storage: bool,
-}
-
+/// 通常の呼び出しと関数値の参照には、初期化と所有権の検査で構築した同じ依存辺を使う。
+/// 呼び出し元には常に伝播し、呼び出し先には領域の移送が可能な場合に限り伝播する。
+/// 関連する関数を一度だけ処理するため、相互再帰があっても各辺の走査は各方向で高々一回である。
 pub(super) fn collection_slot_summary_relevant_functions(
     module: &ResourceModule,
     types: &TypeCtx,
+    graph: &ResourceSummaryDependencyGraph,
 ) -> Vec<bool> {
-    let function_indices = module
-        .functions
-        .iter()
-        .enumerate()
-        .map(|(index, function)| (function.name.as_str(), index))
-        .collect::<BTreeMap<_, _>>();
-    let signature_carries_collection_storage = module
-        .functions
-        .iter()
-        .map(|function| function_signature_carries_collection_slots(types, function))
-        .collect::<Vec<_>>();
-    let call_edges = collection_slot_summary_call_edges(module, types, &function_indices);
-    let mut relevant = module
-        .functions
-        .iter()
-        .map(|function| {
-            function.blocks.iter().any(|block| {
-                block
-                    .ops
-                    .iter()
-                    .any(|op| op_directly_affects_collection_slots(types, op))
-            })
+    let mut relevant = module.functions.iter().map(|function| {
+        function.blocks.iter().any(|block| {
+            block.ops.iter().any(|op| op_directly_affects_collection_slots(types, op))
         })
+    }).collect::<Vec<_>>();
+    let mut pending = relevant.iter().enumerate()
+        .filter_map(|(index, &needed)| needed.then_some(index))
         .collect::<Vec<_>>();
-
-    loop {
-        let mut changed = false;
-        for edge in &call_edges {
-            if relevant[edge.callee] && !relevant[edge.caller] {
-                relevant[edge.caller] = true;
-                changed = true;
-            }
-            if relevant[edge.caller]
-                && !relevant[edge.callee]
-                && (edge.exchanges_collection_storage
-                    || signature_carries_collection_storage[edge.callee])
-            {
-                relevant[edge.callee] = true;
-                changed = true;
+    let mut signatures = vec![None; module.functions.len()];
+    let mut storage = StorageQueries { types, results: BTreeMap::new(), queries: 0, calls: 0 };
+    let mut edges = 0usize;
+    while let Some(index) = pending.pop() {
+        let callers = &graph.dependents()[index];
+        let callees = &graph.dependencies()[index];
+        edges += callers.len() + callees.len();
+        for &caller in callers {
+            if !relevant[caller] {
+                relevant[caller] = true;
+                pending.push(caller);
             }
         }
-        if !changed {
-            return relevant;
+        let mut unresolved = BTreeMap::new();
+        for &callee in callees {
+            if relevant[callee] {
+                continue;
+            }
+            let function = &module.functions[callee];
+            let carries = *signatures[callee].get_or_insert_with(|| {
+                function.params.iter().any(|param| storage.carries(param.place.ty))
+                    || storage.carries(function.result)
+            });
+            if carries {
+                relevant[callee] = true;
+                pending.push(callee);
+            } else {
+                unresolved.insert(function.name.as_str(), callee);
+            }
+        }
+        if !unresolved.is_empty() {
+            for block in &module.functions[index].blocks {
+                storage.follow_calls(&block.ops, &mut unresolved, &mut relevant, &mut pending);
+            }
         }
     }
-}
-
-fn function_signature_carries_collection_slots(
-    types: &TypeCtx,
-    function: &ResourceFunction,
-) -> bool {
-    function
-        .params
-        .iter()
-        .any(|param| type_can_carry_collection_slot_storage(types, param.place.ty))
-        || type_can_carry_collection_slot_storage(types, function.result)
-}
-
-fn collection_slot_summary_call_edges(
-    module: &ResourceModule,
-    types: &TypeCtx,
-    function_indices: &BTreeMap<&str, usize>,
-) -> Vec<CollectionSlotSummaryCallEdge> {
-    let mut out = Vec::new();
-    for (caller, function) in module.functions.iter().enumerate() {
-        for block in &function.blocks {
-            collect_ops_collection_slot_summary_call_edges(
-                &mut out,
-                types,
-                function_indices,
-                caller,
-                &block.ops,
-            );
-        }
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    if super::timing::compile_stage_timing_enabled() {
+        std::eprintln!(
+            "[compile-stage] resource_collection_slot_relevant_functions={} edges_visited={} argument_lists={} storage_queries={} storage_walks={}",
+            relevant.iter().filter(|&&flag| flag).count(), edges, storage.calls, storage.queries, storage.results.len(),
+        );
     }
-    out
+    #[cfg(any(target_os = "none", target_arch = "wasm32"))]
+    let _ = edges;
+    relevant
 }
 
-fn collect_ops_collection_slot_summary_call_edges(
-    out: &mut Vec<CollectionSlotSummaryCallEdge>,
-    types: &TypeCtx,
-    function_indices: &BTreeMap<&str, usize>,
-    caller: usize,
-    ops: &[ResourceOp],
-) {
-    for op in ops {
-        collect_op_collection_slot_summary_call_edges(out, types, function_indices, caller, op);
+/// 再帰中の型は型引数の対応表に依存する。空の対応表から開始した同一 TypeCtx の結果だけを共有する。
+struct StorageQueries<'a> {
+    types: &'a TypeCtx,
+    results: BTreeMap<TypeId, bool>,
+    queries: usize,
+    calls: usize,
+}
+
+impl StorageQueries<'_> {
+    fn carries(&mut self, ty: TypeId) -> bool {
+        self.queries += 1;
+        *self.results.entry(ty)
+            .or_insert_with(|| type_can_carry_collection_slot_storage(self.types, ty))
     }
-}
 
-fn collect_op_collection_slot_summary_call_edges(
-    out: &mut Vec<CollectionSlotSummaryCallEdge>,
-    types: &TypeCtx,
-    function_indices: &BTreeMap<&str, usize>,
-    caller: usize,
-    op: &ResourceOp,
-) {
-    match op {
-        ResourceOp::Call {
-            target: ResourceCallTarget::User { name, .. },
-            output,
-            args,
-            ..
-        } => {
-            if let Some(callee) = function_indices.get(name.as_str()) {
-                push_unique_collection_slot_call_edge(
-                    out,
-                    CollectionSlotSummaryCallEdge {
-                        caller,
-                        callee: *callee,
-                        exchanges_collection_storage: place_list_carries_collection_storage(
-                            types, output, args,
-                        ),
-                    },
-                );
+    /// 呼び出し先の署名だけで決まらない場合には、各呼び出しの引数と結果を調べる。
+    /// 同じ相手を複数回呼ぶ場合も、領域を運ぶ例が見つかるまでは次の呼び出しを調べる。
+    fn follow_calls(
+        &mut self,
+        ops: &[ResourceOp],
+        unresolved: &mut BTreeMap<&str, usize>,
+        relevant: &mut [bool],
+        pending: &mut Vec<usize>,
+    ) {
+        for op in ops {
+            if unresolved.is_empty() {
+                return;
+            }
+            match op {
+                ResourceOp::Call {
+                    target: ResourceCallTarget::User { name, .. }, output, args, ..
+                } => {
+                    let Some(&callee) = unresolved.get(name.as_str()) else { continue };
+                    self.calls += 1;
+                    if self.carries(output.ty) || args.iter().any(|arg| self.carries(arg.ty)) {
+                        unresolved.remove(name.as_str());
+                        relevant[callee] = true;
+                        pending.push(callee);
+                    }
+                }
+                ResourceOp::Branch { then_ops, else_ops, .. } => {
+                    self.follow_calls(then_ops, unresolved, relevant, pending);
+                    self.follow_calls(else_ops, unresolved, relevant, pending);
+                }
+                ResourceOp::Loop { condition_ops, body_ops, .. } => {
+                    self.follow_calls(condition_ops, unresolved, relevant, pending);
+                    self.follow_calls(body_ops, unresolved, relevant, pending);
+                }
+                ResourceOp::Match { arms, .. } => {
+                    for arm in arms {
+                        self.follow_calls(&arm.ops, unresolved, relevant, pending);
+                    }
+                }
+                _ => {}
             }
         }
-        ResourceOp::FunctionValue { identity, .. } => {
-            if let Some(callee) = function_indices.get(identity.symbol()) {
-                push_unique_collection_slot_call_edge(
-                    out,
-                    CollectionSlotSummaryCallEdge {
-                        caller,
-                        callee: *callee,
-                        exchanges_collection_storage: false,
-                    },
-                );
-            }
-        }
-        ResourceOp::Branch {
-            then_ops, else_ops, ..
-        } => {
-            collect_ops_collection_slot_summary_call_edges(
-                out,
-                types,
-                function_indices,
-                caller,
-                then_ops,
-            );
-            collect_ops_collection_slot_summary_call_edges(
-                out,
-                types,
-                function_indices,
-                caller,
-                else_ops,
-            );
-        }
-        ResourceOp::Loop {
-            condition_ops,
-            body_ops,
-            ..
-        } => {
-            collect_ops_collection_slot_summary_call_edges(
-                out,
-                types,
-                function_indices,
-                caller,
-                condition_ops,
-            );
-            collect_ops_collection_slot_summary_call_edges(
-                out,
-                types,
-                function_indices,
-                caller,
-                body_ops,
-            );
-        }
-        ResourceOp::Match { arms, .. } => {
-            for arm in arms {
-                collect_ops_collection_slot_summary_call_edges(
-                    out,
-                    types,
-                    function_indices,
-                    caller,
-                    &arm.ops,
-                );
-            }
-        }
-        ResourceOp::Call { .. }
-        | ResourceOp::IndirectCall { .. }
-        | ResourceOp::Expr { .. }
-        | ResourceOp::DeclareLocal { .. }
-        | ResourceOp::Read { .. }
-        | ResourceOp::Assign { .. }
-        | ResourceOp::Borrow { .. }
-        | ResourceOp::Move { .. }
-        | ResourceOp::Drop { .. }
-        | ResourceOp::EndScope { .. }
-        | ResourceOp::CallEffect { .. }
-        | ResourceOp::RawMemory { .. }
-        | ResourceOp::RawAddressAlias { .. }
-        | ResourceOp::RawAddressView { .. }
-        | ResourceOp::StorageOrigin { .. }
-        | ResourceOp::CollectionSlotLifecycle { .. }
-        | ResourceOp::CollectionStorageRelocate { .. }
-        | ResourceOp::CollectionSlotDropTraversal { .. }
-        | ResourceOp::CollectionSlotTransformRange { .. }
-        | ResourceOp::Construct { .. } => {}
-    }
-}
-
-fn place_list_carries_collection_storage(
-    types: &TypeCtx,
-    output: &super::model::Place,
-    args: &[super::model::Place],
-) -> bool {
-    type_can_carry_collection_slot_storage(types, output.ty)
-        || args
-            .iter()
-            .any(|arg| type_can_carry_collection_slot_storage(types, arg.ty))
-}
-
-fn push_unique_collection_slot_call_edge(
-    out: &mut Vec<CollectionSlotSummaryCallEdge>,
-    edge: CollectionSlotSummaryCallEdge,
-) {
-    if !out.iter().any(|existing| {
-        existing.caller == edge.caller
-            && existing.callee == edge.callee
-            && existing.exchanges_collection_storage == edge.exchanges_collection_storage
-    }) {
-        out.push(edge);
     }
 }
 
@@ -256,10 +146,8 @@ fn op_directly_affects_collection_slots(types: &TypeCtx, op: &ResourceOp) -> boo
             collection_slot_payload_type_needs_tracking(types, *expected_ty)
         }
         ResourceOp::IndirectCall { .. } => true,
-        // StorageRelocate は raw storage の移動だけを表すため、それ単独では
-        // slot lifecycle summary の起点にしない。slot state を運ぶ必要が
-        // ある呼び出しは、caller/callee の storage-carrying edge から伝播する。
-        ResourceOp::CollectionStorageRelocate { .. } => false,
+        // Copy 要素の領域でも、初期化した位置を新しい所有者へ移す必要がある。
+        ResourceOp::CollectionStorageRelocate { .. } => true,
         ResourceOp::Branch {
             then_ops, else_ops, ..
         } => {

@@ -245,7 +245,7 @@ pub fn gui_rgba8888_row_tile_rle_encoded_seal_error_free %fn GuiRgba8888RowTileR
 pub fn gui_rgba8888_row_tile_rle_encoded_finish_cursor %fn GuiRgba8888RowTileRleEncodedOwner Result GuiRgba8888RowTileRleCursorOwner GuiRgba8888RowTileRleEncodedFinishError \owner:
     let cursor %GuiRgba8888RowTileRleCursorOwner field::get owner "cursor"
     let storage %RegionToken u8 field::get owner "storage"
-    match dealloc_region<u8> storage:
+    match dealloc_region storage:
         Result::Err _:
             Result::Err gui_rgba8888_row_tile_rle_encoded_finish_error GuiRgba8888RowTileRleEncodedFinishErrorKind::StorageDeallocFailed cursor
         Result::Ok _:

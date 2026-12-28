@@ -80,13 +80,13 @@ test("ByteBuf の境界、NUL、UTF-8 の継続バイトを照合する", () => 
 fn main %fn i32 i32 \index:
     let bytes unwrap_ok from_str "A\x00あ𠮷"
     let result if eq index -2:
-        then: fnv::finalize (fnv::update (fnv::update fnv::new 255) &bytes)
+        then: fnv::finalize fnv::update fnv::update fnv::new 255 &bytes
         else:
             let value byte_at_or &bytes index -17
-            match io_bytebuf_byte_at &bytes index:
-                Option::Some byte: if (eq byte value) byte -18
-                Option::None: if (eq -17 value) -17 -18
-    io_bytebuf_free bytes
+            match byte_at &bytes index:
+                Option::Some byte: if eq byte value byte -18
+                Option::None: if eq -17 value -17 -18
+    free bytes
     result
 `);
     assert.deepEqual(WebAssembly.Module.imports(module), []);
@@ -107,13 +107,13 @@ test("ByteBuf の全バイトを読み、ハッシュの途中状態をバイト
 #import "core/result" as *
 fn main %impure fn i32 i32 \size:
     let bytes if eq size 0:
-        then: io_bytebuf_empty
+        then: empty
         else:
             let region unwrap_ok io_bytebuf_alloc_region size
-            unwrap_ok fill_u8 (io_bytebuf_region_ptr &region) size 255
+            unwrap_ok fill io_bytebuf_region_ptr &region size 255
             io_bytebuf_finish_region region size
-    let hash fnv::finalize (fnv::update fnv::new &bytes)
-    io_bytebuf_free bytes
+    let hash fnv::finalize fnv::update fnv::new &bytes
+    free bytes
     hash
 `);
     assert.deepEqual(WebAssembly.Module.imports(module), []);

@@ -62,19 +62,19 @@ pub fn selfhost_inference_match_fixture %impure fn void bool \void:
     let expected_args0 %Vec SelfhostTypeId unwrap_ok v::new
     let expected_args1 %Vec SelfhostTypeId unwrap_ok v::push expected_args0 variable_type
     let expected_args %Vec SelfhostTypeId unwrap_ok v::push expected_args1 variable_type
-    let expected_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena3 (selfhost_named_type_id_new 17) expected_args
+    let expected_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena3 selfhost_named_type_id_new 17 expected_args
     let expected %SelfhostTypeId selfhost_type_arena_alloc_type_id &expected_alloc
     let arena4 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena expected_alloc
     let good_args0 %Vec SelfhostTypeId unwrap_ok v::new
     let good_args1 %Vec SelfhostTypeId unwrap_ok v::push good_args0 i32_type
     let good_args %Vec SelfhostTypeId unwrap_ok v::push good_args1 i32_type
-    let good_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena4 (selfhost_named_type_id_new 17) good_args
+    let good_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena4 selfhost_named_type_id_new 17 good_args
     let good %SelfhostTypeId selfhost_type_arena_alloc_type_id &good_alloc
     let arena5 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena good_alloc
     let bad_args0 %Vec SelfhostTypeId unwrap_ok v::new
     let bad_args1 %Vec SelfhostTypeId unwrap_ok v::push bad_args0 i32_type
     let bad_args %Vec SelfhostTypeId unwrap_ok v::push bad_args1 bool_type
-    let bad_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena5 (selfhost_named_type_id_new 17) bad_args
+    let bad_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena5 selfhost_named_type_id_new 17 bad_args
     let bad %SelfhostTypeId selfhost_type_arena_alloc_type_id &bad_alloc
     let arena6 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena bad_alloc
     let nested_variable_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_fresh_inference_variable arena6
@@ -82,7 +82,7 @@ pub fn selfhost_inference_match_fixture %impure fn void bool \void:
     let arena7 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena nested_variable_alloc
     let nested_args0 %Vec SelfhostTypeId unwrap_ok v::new
     let nested_args %Vec SelfhostTypeId unwrap_ok v::push nested_args0 nested_variable
-    let nested_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena7 (selfhost_named_type_id_new 23) nested_args
+    let nested_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named arena7 selfhost_named_type_id_new 23 nested_args
     let nested_actual %SelfhostTypeId selfhost_type_arena_alloc_type_id &nested_alloc
     let arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena nested_alloc
     let good_ok %bool match selfhost_inference_match_expected_result &arena expected good:

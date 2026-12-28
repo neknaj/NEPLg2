@@ -25,13 +25,13 @@ fn leaf_source %fn i32 str \mode:
         3: "pub fn pick %fn i32 i32 \\x: x\npub fn pick %fn i32 bool \\x: true\npub fn pick %impure fn i32 i32 \\x: x\n"
         4: "pub fn pick <.T: Copy> %fn .T .T \\x: x\npub fn pick <.U: Clone> %fn .U .U \\x: x\n"
         5: "pub fn pick <.S, .T> %fn .S .S \\x: x\npub fn pick <.T, .S> %fn .S .S \\x: x\n"
-        8: "pub fn pick %fn i32 (fn i32 i32) \\x: x\npub fn pick %fn i32 fn i32 i32 \\x\\y: x\n"
+        8: "fn identity %fn i32 i32 \\value: value\npub fn pick %fn i32 fn i32 i32 \\x: @identity\npub fn pick %fn i32 fn i32 i32 \\x\\y: x\n"
         9: "pub fn pick <.T: Eq&Copy> %fn .T .T \\x: x\npub fn pick <.U: Clone&Copy> %fn .U .U \\y: y\n"
         -1: "pub fn pick %fn i32 i32 \\x: x\npub fn pick %fn   i32  i32 \\different: 1\n"
         -2: "pub fn pick <.T: Copy> %fn &.T .T \\x: *x\npub fn pick <.U: Copy> %fn &.U .U \\y: *y\n"
         -6: "pub fn pick <.T: Clone&Copy> %fn .T .T \\x: x\npub fn pick <.U: Copy&Clone> %fn .U .U \\y: y\n"
-        -7: "pub fn pick %fn i32 i32 \\x: x\npub fn pick %fn (i32) i32 \\y: y\n"
-        -8: "pub fn pick %fn &i32 i32 \\x: *x\npub fn pick %fn &(i32) i32 \\y: *y\n"
+        -7: "pub fn pick %fn i32 i32 \\x: x\npub fn pick %fn i32 i32 \\_: 1\n"
+        -8: "pub fn pick %fn &i32 i32 \\x: *x\npub fn pick %fn & i32 i32 \\y: *y\n"
         -3: "pub fn pick %fn i32 i32 \\x: x\npub enum pick:\n    A\n"
         _: "pub fn pick %fn i32 i32 \\x: x\n"
 
@@ -54,27 +54,27 @@ fn candidates %fn &SelfhostPublicExportTable fn i32 i32 \table\root:
         do:
             match selfhost_public_export_table_next table root "pick" position:
                 Option::None:
-                    set valid and valid (is_none selfhost_public_export_table_next table root name position)
+                    set valid and valid is_none selfhost_public_export_table_next table root name position
                     set position n
                 Option::Some idx:
                     match selfhost_public_export_table_next table root name position:
                         Option::None: set valid false
-                        Option::Some same: set valid and valid (eq idx same)
+                        Option::Some same: set valid and valid eq idx same
                     let entry unwrap selfhost_public_export_table_get table idx
                     match previous:
                         Option::None: unit
                         Option::Some other:
-                            let different or (ne entry.origin_module_node_index other.origin_module_node_index) not eq entry.origin_def_id other.origin_def_id
+                            let different or ne entry.origin_module_node_index other.origin_module_node_index not eq entry.origin_def_id other.origin_def_id
                             set valid and valid different
                     set previous some entry
                     set count add count 1
                     set position add idx 1
     let unique is_some selfhost_public_export_table_lookup table root "pick"
     let unique_range is_some selfhost_public_export_table_lookup table root name
-    let split is_none selfhost_public_export_table_next table root (SelfhostExportName "名pick" 2 7) 0
-    let reversed is_none selfhost_public_export_table_next table root (SelfhostExportName "pick" 4 0) 0
-    let outside is_none selfhost_public_export_table_next table root (SelfhostExportName "pick" 0 5) 0
-    let stable and valid and (eq unique unique_range) (eq unique (eq count 1))
+    let split is_none selfhost_public_export_table_next table root SelfhostExportName "名pick" 2 7 0
+    let reversed is_none selfhost_public_export_table_next table root SelfhostExportName "pick" 4 0 0
+    let outside is_none selfhost_public_export_table_next table root SelfhostExportName "pick" 0 5 0
+    let stable and valid and eq unique unique_range eq unique eq count 1
     if and stable and split and reversed outside count -98
 
 fn main %impure fn i32 i32 \mode:

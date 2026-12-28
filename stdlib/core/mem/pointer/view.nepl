@@ -26,9 +26,31 @@
 //:             0
 //: ```
 //:
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "../types" as *
 #import "../internal" as *
+
+//: ## is_null
+//: `MemPtr` のアドレスが 0 なら `true` を返す。指しているメモリは読み取らない。
+//: 判定は定数時間で完了する。非ゼロのアドレスでも、読み書きには範囲と初期化状態の確認が必要である。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/mem" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let region %RegionToken i32 unwrap_ok alloc_region 1
+//:     let missing is_null region_ptr &region
+//:     unwrap_ok dealloc_region region
+//:     if missing 0 1
+//: ```
+pub fn is_null <.T> %fn MemPtr .T bool \p:
+    eq mem_ptr_addr p 0
 
 //: mem_ptr_add: MemPtr の byte offset view を作る
 //:
@@ -55,23 +77,23 @@
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match alloc_region<i32> 2:
+//:     match %Result RegionToken i32 str alloc_region 2:
 //:         Result::Ok region:
-//:             let second %MemPtr i32 mem_ptr_add<i32> region_ptr &region 4
-//:             match store_i32 second 9:
+//:             let second mem_ptr_add region_ptr &region 4
+//:             match store second 9:
 //:                 Result::Ok _:
-//:                     let ok %bool match load_i32 second:
+//:                     let ok %bool match load second:
 //:                         Option::Some v:
 //:                             eq v 9
 //:                         Option::None:
 //:                             false
-//:                     match dealloc_region<i32> region:
+//:                     match dealloc_region region:
 //:                         Result::Ok _:
 //:                             if ok 1 0
 //:                         Result::Err _:
 //:                             0
 //:                 Result::Err _:
-//:                     match dealloc_region<i32> region:
+//:                     match dealloc_region region:
 //:                         Result::Ok _:
 //:                             0
 //:                         Result::Err _:

@@ -13,7 +13,7 @@
 #import "std/gui" as *
 
 fn gui_headless_font_resource_discard_bytes %fn ByteBuf fn GuiFontResourceProviderErrorKind Result GuiFontResourceBytes GuiFontResourceProviderErrorKind \bytes\kind:
-    io_bytebuf_free bytes
+    free bytes
     Result::Err kind
 
 //: gui_headless_font_resource_request_bytes: explicit fixture bytes を font resource owner にする
@@ -30,7 +30,7 @@ pub fn gui_headless_font_resource_request_bytes %fn &GuiFontResourceRequest fn s
                 then:
                     gui_headless_font_resource_discard_bytes bytes GuiFontResourceProviderErrorKind::UnsupportedDecodePolicy
                 else:
-                    if le io_bytebuf_len &bytes 0:
+                    if le len &bytes 0:
                         then:
                             gui_headless_font_resource_discard_bytes bytes GuiFontResourceProviderErrorKind::PayloadNotBinary
                         else:

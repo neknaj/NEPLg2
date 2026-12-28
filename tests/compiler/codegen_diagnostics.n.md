@@ -12,7 +12,7 @@ diag_code: type.intrinsic.unknown
 #indent 4
 
 fn main %fn void i32 \void:
-    #intrinsic "rv_core_007_unknown" <> ()
+    #intrinsic "rv_core_007_unknown"
     0
 ```
 
@@ -31,7 +31,7 @@ struct Pair:
 
 fn main %fn void i32 \void:
     let p Pair 1 2;
-    #intrinsic "get_field" <> (p,"z")
+    #intrinsic "get_field" p "z"
 ```
 
 ## invalid_raw_wasm_is_compile_fail

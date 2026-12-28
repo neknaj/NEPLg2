@@ -77,7 +77,7 @@ pub fn string_builder_len_ref %fn &StringBuilder i32 \sb:
 //: - 呼び出し側は元の builder を解放または build するまで有効な一時 view としてだけ扱ってください。
 pub fn string_builder_data_ptr_ref %fn &StringBuilder MemPtr u8 \sb:
     let bytes_ref %&ByteBuilder get_ref sb "bytes"
-    byte_builder_data_ptr_ref bytes_ref
+    data_ptr bytes_ref
 
 //: string_builder_ptr_ref: 空でない builder の byte buffer pointer view を返す
 //:
@@ -116,7 +116,7 @@ pub fn string_builder_data_ptr_ref %fn &StringBuilder MemPtr u8 \sb:
 //: ```
 pub fn string_builder_ptr_ref %fn &StringBuilder Option MemPtr u8 \sb:
     let bytes_ref %&ByteBuilder get_ref sb "bytes"
-    byte_builder_ptr_ref bytes_ref
+    ptr bytes_ref
 
 //: string_builder_into_byte_builder: text builder から byte owner を取り出す
 //:
@@ -136,4 +136,4 @@ pub fn string_builder_into_byte_builder %fn StringBuilder ByteBuilder \sb:
 //: [計算量/けいさんりょう]:
 //: - allocator に依存します。
 pub fn string_builder_free %fn StringBuilder unit \sb:
-    byte_builder_free string_builder_into_byte_builder sb
+    free string_builder_into_byte_builder sb

@@ -44,9 +44,9 @@ struct ExpressionContext:
 //: [戻/もど]り[値/ち]　各表の[解放/かいほう]後に `unit` を[返/かえ]す。
 //: [計算量/けいさんりょう]　各表が所有する[領域/りょういき]の[解放/かいほう]に要する時間の合計である。
 fn free_context %impure fn ExpressionContext unit \context:
-    selfhost_name_scope_free context.scope
-    selfhost_value_type_evidence_table_free context.value_types
-    selfhost_callable_signature_table_free context.signatures
+    free context.scope
+    free context.value_types
+    free context.signatures
 
 //: [目的/もくてき]　変数や[関数/かんすう]を登録する前の環境を構築する。
 //: [契約/けいやく]　各表は順に[確保/かくほ]する。[確保/かくほ]に[失敗/しっぱい]した場合は構築済みの表を[解放/かいほう]する。
@@ -61,11 +61,11 @@ fn empty_context %impure fn void Result ExpressionContext StdErrorKind \void:
                         Result::Ok signatures:
                             Result::Ok ExpressionContext scope value_types signatures
                         Result::Err e:
-                            selfhost_value_type_evidence_table_free value_types
-                            selfhost_name_scope_free scope
+                            free value_types
+                            free scope
                             Result::Err e
                 Result::Err e:
-                    selfhost_name_scope_free scope
+                    free scope
                     Result::Err e
         Result::Err e:
             Result::Err e
@@ -91,8 +91,8 @@ fn bind_function %impure fn SelfhostNameScope impure fn SelfhostValueTypeEvidenc
     match selfhost_callable_signature_table_add signatures signature:
         Result::Ok table: Result::Ok ExpressionContext names values table
         Result::Err error:
-            selfhost_name_scope_free names
-            selfhost_value_type_evidence_table_free values
+            free names
+            free values
             Result::Err error
 
 //: [目的/もくてき]　[定義/ていぎ]を[追加/ついか]し、発行された[定義/ていぎ] ID と[関数/かんすう]の署名または変数の[型/かた]を対応付ける。
@@ -113,8 +113,8 @@ fn bind %impure fn Result ExpressionContext StdErrorKind impure fn str impure fn
             let signatures context.signatures
             match selfhost_name_scope_add_binding scope selfhost_name_binding_pending name kind span:
                 Result::Err error:
-                    selfhost_value_type_evidence_table_free values
-                    selfhost_callable_signature_table_free signatures
+                    free values
+                    free signatures
                     Result::Err error
                 Result::Ok added:
                     let id selfhost_name_scope_add_result_def_id &added
@@ -130,8 +130,8 @@ fn bind %impure fn Result ExpressionContext StdErrorKind impure fn str impure fn
                             match selfhost_value_type_evidence_table_add values selfhost_value_type_evidence_new id ty span:
                                 Result::Ok table: Result::Ok ExpressionContext names table signatures
                                 Result::Err error:
-                                    selfhost_name_scope_free names
-                                    selfhost_callable_signature_table_free signatures
+                                    free names
+                                    free signatures
                                     Result::Err error
                         ExpressionBinding::Untyped:
                             Result::Ok ExpressionContext names values signatures
@@ -149,7 +149,7 @@ fn overloads %impure fn Result ExpressionContext StdErrorKind impure fn str impu
 //: [戻/もど]り[値/ち]　[指定/してい]名の[候補/こうほ] 1 件を含む[配列/はいれつ]、または[確保/かくほ]エラーを[返/かえ]す。
 //: [計算量/けいさんりょう]　固定長の[名前/なまえ]を探す時間は[入力/にゅうりょく]長に比例する。[候補/こうほ]の[格納/かくのう]に必要な[領域/りょういき]は一定である。
 fn single_candidate %impure fn str impure fn str impure fn SelfhostTypeId Result Vec SelfhostCallableCandidate StdErrorKind \source\name\callable_type:
-    let candidate selfhost_callable_candidate_new name (SelfhostDefId 0) callable_type SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired name_span source name
+    let candidate selfhost_callable_candidate_new name SelfhostDefId 0 callable_type SelfhostEffectKind::Pure SelfhostGenericInferenceState::NoneRequired name_span source name
     v::filled 1 candidate
 
 //: [目的/もくてき]　同じ[型/かた]の[引数/ひきすう]を[指定/してい]個数受け取る[関数/かんすう]の[型/かた]を登録する。
@@ -170,6 +170,7 @@ fn add_function_type %impure fn SelfhostTypeArena impure fn i32 impure fn Selfho
 //: [計算量/けいさんりょう]　固定長の[整数/せいすう]を 1 回[比較/ひかく]する。
 fn has_arity %fn &SelfhostExpressionLineCheckSuccess fn i32 bool \success\count:
     match *selfhost_expression_line_check_success_result success:
+        SelfhostCallReduceResult::IndirectCall _: false
         SelfhostCallReduceResult::DirectCall call:
             eq call.argument_count count
 
@@ -353,7 +354,7 @@ fn definition_matches %fn &SelfhostNameScope fn str fn SelfhostDefKind fn Selfho
 //: [戻/もど]り[値/ち]　[名前/なまえ]、変数の種類、[定義/ていぎ] ID がすべて一致した場合に `true` を[返/かえ]す。
 //: [計算量/けいさんりょう]　第 1 [引数/ひきすう]を直接[取得/しゅとく]する。[定義/ていぎ]の[照合/しょうごう]時間はスコープの大きさに[依存/いぞん]する。
 fn named_argument_matches %fn &SelfhostExpressionLineCheckSuccess fn &SelfhostNameScope fn str bool \success\scope\name:
-    match v::get (selfhost_expression_line_check_success_checked_arguments success) 0:
+    match v::get selfhost_expression_line_check_success_checked_arguments success 0:
         Option::None: false
         Option::Some argument:
             match argument.kind:
@@ -373,12 +374,12 @@ fn function_argument_matches %fn &SelfhostExpressionLineCheckSuccess fn &Selfhos
         Option::Some argument:
             match argument.kind:
                 SelfhostCheckedArgumentKind::FunctionValue candidate:
-                    let named and eq (v::len arguments) 1 string::eq candidate.name "add"
+                    let named and eq v::len arguments 1 string::eq candidate.name "add"
                     match selfhost_name_scope_get scope expected:
                         Option::None: false
                         Option::Some binding:
-                            let valid and (eq binding.kind SelfhostDefKind::Function) (eq binding.name candidate.name)
-                            and named (and valid (eq candidate.def_id expected))
+                            let valid and eq binding.kind SelfhostDefKind::Function eq binding.name candidate.name
+                            and named and valid eq candidate.def_id expected
                 _: false
 
 //: スコープに登録する[関数/かんすう]と[値/あたい]を[指定/してい]する。`UnaryBinary` と `BinaryUnary` は[候補/こうほ]の登録順のみが異なる。
@@ -499,11 +500,11 @@ fn consumer_type %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn
                 Result::Err e: Result::Err e
                 Result::Ok variable:
                     let ty selfhost_type_arena_alloc_type_id &variable
-                    match add_function_type (selfhost_type_arena_alloc_into_arena variable) 1 ty ty:
+                    match add_function_type selfhost_type_arena_alloc_into_arena variable 1 ty ty:
                         Result::Err e: Result::Err e
                         Result::Ok callback:
                             let parameter selfhost_type_arena_alloc_type_id &callback
-                            add_function_type (selfhost_type_arena_alloc_into_arena callback) 1 parameter integer
+                            add_function_type selfhost_type_arena_alloc_into_arena callback 1 parameter integer
         else: add_function_type arena 1 unary integer
 
 //: [目的/もくてき]　[関数/かんすう]の[引数/ひきすう]の個数と[関数/かんすう][値/あたい]の[検査/けんさ]に共通の[型/かた]を設定する。
@@ -515,24 +516,24 @@ fn function_types %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure f
         Result::Err error: Result::Err error
         Result::Ok zero:
             let nullary selfhost_type_arena_alloc_type_id &zero
-            match add_function_type (selfhost_type_arena_alloc_into_arena zero) 1 integer integer:
+            match add_function_type selfhost_type_arena_alloc_into_arena zero 1 integer integer:
                 Result::Err error: Result::Err error
                 Result::Ok one:
                     let unary selfhost_type_arena_alloc_type_id &one
-                    match add_function_type (selfhost_type_arena_alloc_into_arena one) 2 integer integer:
+                    match add_function_type selfhost_type_arena_alloc_into_arena one 2 integer integer:
                         Result::Err error: Result::Err error
                         Result::Ok two:
                             let binary selfhost_type_arena_alloc_type_id &two
-                            match consumer_type (selfhost_type_arena_alloc_into_arena two) unary integer scope:
+                            match consumer_type selfhost_type_arena_alloc_into_arena two unary integer scope:
                                 Result::Err error: Result::Err error
                                 Result::Ok takes:
                                     let consumer selfhost_type_arena_alloc_type_id &takes
-                                    match add_function_type (selfhost_type_arena_alloc_into_arena takes) 2 boolean integer:
+                                    match add_function_type selfhost_type_arena_alloc_into_arena takes 2 boolean integer:
                                         Result::Err error: Result::Err error
                                         Result::Ok pair:
                                             let boolean_pair selfhost_type_arena_alloc_type_id &pair
                                             let types ExpressionTypes integer boolean nullary unary binary consumer boolean_pair
-                                            Result::Ok ExpressionSetup (selfhost_type_arena_alloc_into_arena pair) types
+                                            Result::Ok ExpressionSetup selfhost_type_arena_alloc_into_arena pair types
 
 //: [目的/もくてき]　各試験が独立に使用する基本[型/かた]と[関数/かんすう][型/かた]を登録する。
 //: [契約/けいやく]　`unit` はブロックの途中の式に、`bool` は[型/かた]注釈が要求と衝突する試験に使用する。
@@ -545,15 +546,15 @@ fn expression_setup %impure fn ExpressionScope Result ExpressionSetup StdErrorKi
             match selfhost_type_arena_add_primitive arena SelfhostPrimitiveTypeKind::Unit:
                 Result::Err error: Result::Err error
                 Result::Ok unit_alloc:
-                    match selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena unit_alloc) SelfhostPrimitiveTypeKind::I32:
+                    match selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena unit_alloc SelfhostPrimitiveTypeKind::I32:
                         Result::Err error: Result::Err error
                         Result::Ok int_alloc:
                             let integer selfhost_type_arena_alloc_type_id &int_alloc
-                            match selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena int_alloc) SelfhostPrimitiveTypeKind::Bool:
+                            match selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena int_alloc SelfhostPrimitiveTypeKind::Bool:
                                 Result::Err error: Result::Err error
                                 Result::Ok bool_alloc:
                                     let boolean selfhost_type_arena_alloc_type_id &bool_alloc
-                                    function_types (selfhost_type_arena_alloc_into_arena bool_alloc) integer boolean scope
+                                    function_types selfhost_type_arena_alloc_into_arena bool_alloc integer boolean scope
 
 //: [目的/もくてき]　[検査/けんさ]用の[定義/ていぎ]に対応する[名前/なまえ]の出現[位置/いち]を求める。
 //: [契約/けいやく]　[検査/けんさ]に用いる[識別子/しきべつし]には相互に部分[文字列/もじれつ]となる組を含めない。[位置/いち]の単位は UTF-8 のバイトである。
@@ -587,7 +588,7 @@ fn expression_context %impure fn str impure fn ExpressionScope impure fn &Expres
         ExpressionScope::UnaryNullary: overloads initial source unary nullary
         ExpressionScope::Duplicate: overloads initial source binary binary
         ExpressionScope::WithLocal:
-            bind (overloads initial source unary binary) source "x" ExpressionBinding::Local integer
+            bind overloads initial source unary binary source "x" ExpressionBinding::Local integer
         ExpressionScope::BooleanInteger:
             let local bind initial source "x" ExpressionBinding::Local integer
             overloads local source bool_pair binary
@@ -595,9 +596,9 @@ fn expression_context %impure fn str impure fn ExpressionScope impure fn &Expres
             let local bind initial source "x" ExpressionBinding::Local integer
             overloads local source binary bool_pair
         ExpressionScope::WithSum:
-            bind (overloads initial source unary binary) source "sum" ExpressionBinding::Function binary
+            bind overloads initial source unary binary source "sum" ExpressionBinding::Function binary
         ExpressionScope::WithUse:
-            bind (overloads initial source unary binary) source "use" ExpressionBinding::Function binary
+            bind overloads initial source unary binary source "use" ExpressionBinding::Function binary
         ExpressionScope::TypedLocal: bind initial source "x" ExpressionBinding::Local integer
         ExpressionScope::UntypedLocal: bind initial source "x" ExpressionBinding::Untyped
         ExpressionScope::Shadow:
@@ -607,22 +608,22 @@ fn expression_context %impure fn str impure fn ExpressionScope impure fn &Expres
         ExpressionScope::OuterDuplicate: overloads initial source binary binary
         ExpressionScope::Takes:
             let defined bind initial source "add" ExpressionBinding::Function unary
-            bind defined source "takes" ExpressionBinding::Function (*field::get_ref types "consumer")
+            bind defined source "takes" ExpressionBinding::Function *field::get_ref types "consumer"
         ExpressionScope::TakesUnaryFirst:
-            bind (overloads initial source unary binary) source "takes" ExpressionBinding::Function (*field::get_ref types "consumer")
+            bind overloads initial source unary binary source "takes" ExpressionBinding::Function *field::get_ref types "consumer"
         ExpressionScope::TakesUnaryLast:
-            bind (overloads initial source binary unary) source "takes" ExpressionBinding::Function (*field::get_ref types "consumer")
+            bind overloads initial source binary unary source "takes" ExpressionBinding::Function *field::get_ref types "consumer"
         ExpressionScope::TakesAmbiguous:
-            bind (overloads initial source unary unary) source "takes" ExpressionBinding::Function (*field::get_ref types "consumer")
+            bind overloads initial source unary unary source "takes" ExpressionBinding::Function *field::get_ref types "consumer"
         ExpressionScope::TakesMismatch:
-            bind (overloads initial source binary nullary) source "takes" ExpressionBinding::Function (*field::get_ref types "consumer")
+            bind overloads initial source binary nullary source "takes" ExpressionBinding::Function *field::get_ref types "consumer"
         ExpressionScope::GenericConsumer:
             let defined bind initial source "add" ExpressionBinding::Function unary
-            bind defined source "takes" ExpressionBinding::Generic (*field::get_ref types "consumer")
+            bind defined source "takes" ExpressionBinding::Generic *field::get_ref types "consumer"
         ExpressionScope::GenericAmbiguous:
-            bind (overloads initial source unary unary) source "takes" ExpressionBinding::Generic (*field::get_ref types "consumer")
+            bind overloads initial source unary unary source "takes" ExpressionBinding::Generic *field::get_ref types "consumer"
         ExpressionScope::GenericMismatch:
-            bind (overloads initial source binary nullary) source "takes" ExpressionBinding::Generic (*field::get_ref types "consumer")
+            bind overloads initial source binary nullary source "takes" ExpressionBinding::Generic *field::get_ref types "consumer"
         ExpressionScope::Ascribed: initial
 
 //: [目的/もくてき]　式の[先頭/せんとう]にある[関数/かんすう]の[候補/こうほ]を収集する。
@@ -667,6 +668,7 @@ fn selected_candidate_matches %fn &SelfhostExpressionLineCheckSuccess fn &Vec Se
     let tree selfhost_expression_line_check_success_checked_tree success
     let root selfhost_expression_line_check_success_root_expr success
     match *selfhost_expression_line_check_success_result success:
+        SelfhostCallReduceResult::IndirectCall _: false
         SelfhostCallReduceResult::DirectCall call:
             match v::get candidates call.candidate_index:
                 Option::Some selected:
@@ -758,6 +760,7 @@ fn pipe_selection_matches %fn &SelfhostExpressionLineCheckSuccess fn PipeSelecti
     let tree selfhost_expression_line_check_success_checked_tree success
     let root selfhost_expression_line_check_success_root_expr success
     match *selfhost_expression_line_check_success_result success:
+        SelfhostCallReduceResult::IndirectCall _: false
         SelfhostCallReduceResult::DirectCall call:
             let accepted and eq call.candidate_index expected.index eq call.argument_count expected.arity
             match selfhost_checked_expr_tree_get_node tree root:
@@ -815,6 +818,7 @@ fn source_free_matches %impure fn &Vec SelfhostToken impure fn SelfhostBodySegme
             match expected:
                 ExpressionCheck::SourceFreeCall:
                     match reduced:
+                        SelfhostCallReduceResult::IndirectCall _: false
                         SelfhostCallReduceResult::DirectCall call:
                             eq call.argument_count 2
                 _: false
@@ -843,7 +847,7 @@ fn check_segment %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostB
         else:
             let outer %Option SelfhostTypeExpectation match expected:
                 ExpressionCheck::OuterConflict:
-                    some selfhost_type_expectation_new boolean SelfhostTypeExpectationSource::OuterConsumerArgument (source_span_new_unchecked 0 0 string::len source)
+                    some selfhost_type_expectation_new boolean SelfhostTypeExpectationSource::OuterConsumerArgument source_span_new_unchecked 0 0 string::len source
                 _: none
             let scope %&SelfhostNameScope field::get_ref &context "scope"
             let values %&SelfhostValueTypeEvidenceTable field::get_ref &context "value_types"
@@ -910,13 +914,13 @@ fn check_expression %impure fn str impure fn ExpressionScope impure fn Expressio
                 Result::Ok list:
                     let only_one eq selfhost_body_segment_list_len &list 1
                     let first selfhost_body_segment_list_get &list 0
-                    selfhost_body_segment_list_free list
+                    free list
                     match first:
                         Option::None:
                             v::free tokens
                             1
                         Option::Some segment:
-                            let valid if only_one (check_input &tokens source segment scope expected) false
+                            let valid if only_one check_input &tokens source segment scope expected false
                             v::free tokens
                             if valid 0 1
 
@@ -927,14 +931,34 @@ fn check_expression %impure fn str impure fn ExpressionScope impure fn Expressio
 fn check_expression %impure fn str impure fn ExpressionScope impure fn SelfhostCallReduceErrorKind i32 \source\scope\expected:
     check_expression source scope ExpressionCheck::Reject expected
 
-//: [目的/もくてき]　式全体の注釈と外側の[期待型/きたいがた]を[照合/しょうごう]する。
-//: [契約/けいやく]　`%i32 add 1 2` を[検査/けんさ]する。外側から `bool` を要求した場合は、式全体の[型/かた]の不一致を報告する。
-//: [戻/もど]り[値/ち]　通常の[呼/よ]び[出/だ]しと[型/かた]の不一致を区別できた場合に `0` を[返/かえ]す。
-//: [計算量/けいさんりょう]　同一の式を異なる[期待型/きたいがた]で 2 回[検査/けんさ]する。
+//: [目的/もくてき]　式全体の型注釈と外側の期待型の照合を検査する。
+//: [契約/けいやく]　`%i32 %. add 1 2` と、`%. %i32` で始まるブロック開始行のどちらでも `i32` の制約を保持する。
+//: 末尾ブロックでは引数の値 `42` を確認する。外側が `bool` を要求する場合は `AscriptionExpectedTypeConflict` を確認する。
+//: [戻/もど]り[値/ち]　正常例 3 件と不一致の例 2 件がすべて期待を満たすと `0`、一つでも失敗すると `1` を返す。
+//: [計算量/けいさんりょう]　固定した 5 例について、字句解析、構文解析、式の検査に要する時間の和である。
+//:
+//: 式全体と引数の型注釈、入れ子の呼び出しを個別に検査する。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/test" as { assert_eq }
+//:| #import "neplg2/core/check/expr/stage1" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq 0 selfhost_check_expr_stage1_ascription_body_line
+//:     assert_eq 0 selfhost_check_expr_stage1_ascribed_argument_body_line
+//:     assert_eq 0 selfhost_check_expr_stage1_nested_call_argument_body_line
+//:     0
+//: ```
 pub fn selfhost_check_expr_stage1_ascription_body_line %impure fn void i32 \void:
     let accepted check_expression "%i32 add 1 2" ExpressionScope::Ascribed ExpressionCheck::Call
+    let repeated check_expression "%i32 %. add 1 2" ExpressionScope::Ascribed ExpressionCheck::Call
+    let trailing check_expression "%. %i32 add 1:\n    42" ExpressionScope::Ascribed ExpressionCheck::LiteralBlock
     let rejected check_expression "%i32 add 1 2" ExpressionScope::Ascribed ExpressionCheck::OuterConflict
-    or accepted rejected
+    let mismatch check_expression "%. %i32 add 1 2" ExpressionScope::Ascribed ExpressionCheck::OuterConflict
+    or accepted or repeated or trailing or rejected mismatch
 
 //: [目的/もくてき]　第 1 [引数/ひきすう]の明示的な[型/かた]と[仮引数/かりひきすう]の[型/かた]を[照合/しょうごう]する。
 //: [契約/けいやく]　`%i32` では二つの[引数/ひきすう]を受理し、`%bool` では[引数/ひきすう]の[型/かた]注釈の不一致を報告する。
@@ -969,15 +993,19 @@ pub fn selfhost_check_expr_stage1_nested_call_argument_body_line %impure fn void
 //: [目的/もくてき]　期待型に適合する関数値を選択し、定義 ID を検証する。
 //: [契約/けいやく]　候補の宣言順を変えても同じ型を選択する。適合する候補の欠落、競合、部分適用は個別の診断とする。
 //: [戻/もど]り[値/ち]　全例の定義 ID と診断が期待に一致すれば 0 を返す。
-//: [計算量/けいさんりょう]　候補が最大 2 件の式を 6 例検査する。
+//: [計算量/けいさんりょう]　候補が最大 2 件の式を 9 例検査する。
 pub fn selfhost_check_expr_stage1_function_value_argument_body_line %impure fn void i32 \void:
     let explicit check_expression "takes @add" ExpressionScope::Takes ExpressionCheck::FunctionValue SelfhostDefId 0
     let first check_expression "takes @add" ExpressionScope::TakesUnaryFirst ExpressionCheck::FunctionValue SelfhostDefId 0
     let last check_expression "takes @add" ExpressionScope::TakesUnaryLast ExpressionCheck::FunctionValue SelfhostDefId 1
     let ambiguous check_expression "takes @add" ExpressionScope::TakesAmbiguous SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous
     let mismatch check_expression "takes @add" ExpressionScope::TakesMismatch SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch
-    let implicit check_expression "takes add" ExpressionScope::Takes SelfhostCallReduceErrorKind::PartialApplicationRejected
-    or (or explicit implicit) (or (or first last) (or ambiguous mismatch))
+    let implicit check_expression "takes add" ExpressionScope::Takes ExpressionCheck::FunctionValue SelfhostDefId 0
+    let argument check_expression "takes %fn i32 . add" ExpressionScope::TakesUnaryFirst ExpressionCheck::FunctionValue SelfhostDefId 0
+    let result check_expression "takes %fn . i32 @add" ExpressionScope::TakesUnaryLast ExpressionCheck::FunctionValue SelfhostDefId 1
+    let incomplete check_expression "add 1" ExpressionScope::Binary SelfhostCallReduceErrorKind::PartialApplicationRejected
+    let references or or explicit implicit or argument result
+    or references or or first last or ambiguous or mismatch incomplete
 
 //: [目的/もくてき]　単一の式から得たブロックの[結果/けっか]を最後の[実引数/じつひきすう]に渡す。
 //: [契約/けいやく]　[呼/よ]び[出/だ]し、[整数/せいすう]、変数をそれぞれ受理し、未消費の[値/あたい]が残る `42 43` を拒否する。

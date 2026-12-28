@@ -86,9 +86,9 @@ pub fn get <.T: Copy> %fn &Vec Option .T fn i32 Option .T \items\idx:
 //:     if capacity_fits 268435455 8 0 1
 //: ```
 pub fn capacity_fits %fn i32 fn i32 bool \cap\stride:
-    if or (lt cap 0) (le stride 0):
+    if or lt cap 0 le stride 0:
         then false
-        else le cap (div_s max_alloc_payload_bytes stride)
+        else le cap div_s max_alloc_payload_bytes stride
 
 //: 容量 0 では最初の 1 要素を確保し、それ以降は容量を 2 倍にする。
 //: 負の容量と 2 倍した値が i32 の範囲を超える場合は、乗算前に拒否する。
@@ -111,7 +111,7 @@ pub fn capacity_fits %fn i32 fn i32 bool \cap\stride:
 //:         _: 0
 //: ```
 pub fn next_capacity %fn i32 Result i32 StdErrorKind \cap:
-    if or (lt cap 0) (gt cap 1073741823):
+    if or lt cap 0 gt cap 1073741823:
         then Result::Err StdErrorKind::CapacityExceeded
         else Result::Ok if eq cap 0 then 1 else mul cap 2
 
@@ -151,7 +151,7 @@ pub fn copy_live_slots <.T: Copy> %impure fn &Vec Option .T impure fn &Vec Optio
     while lt i len0:
         do:
             match get src i:
-                Option::Some value: vec::replace dst i (some value)
+                Option::Some value: vec::replace dst i some value
                 Option::None: unit
             set i add i 1
 
@@ -222,7 +222,7 @@ pub fn shift_right <.T: Copy> %impure fn &Vec Option .T impure fn i32 impure fn 
     while gt i idx:
         do:
             let previous sub i 1
-            vec::replace items i (get items previous)
+            vec::replace items i get items previous
             set i previous
 
 //: 削除位置より後の要素を前方へ一つずつ移動し、末尾を `None` に戻す。
@@ -258,6 +258,6 @@ pub fn shift_left_after_remove <.T: Copy> %impure fn &Vec Option .T impure fn i3
     while lt i last:
         do:
             let next add i 1
-            vec::replace items i (get items next)
+            vec::replace items i get items next
             set i next
     vec::replace items last none

@@ -1,7 +1,7 @@
 use crate::ast::{PrefixExpr, StructDef};
 use crate::effects::{
     raw_body_direct_callee_effects, raw_body_memory_operations, raw_memory_op_from_name,
-    RawBodyDirectCallee, RawBodyMemoryOp, RawMemoryOp,
+    MemoryOverload, RawBodyDirectCallee, RawBodyMemoryOp, RawMemoryOp,
 };
 use crate::hir::HirBody;
 use crate::source_capability::binding::SourceCapabilityBindingKind;
@@ -148,6 +148,9 @@ pub(in crate::source_capability) fn dispatch_source_capability_proof_event(
 pub(in crate::source_capability) fn raw_memory_boundary_contract_from_function_name(
     name: &str,
 ) -> RawOperationBoundaryContract {
+    if let Some(kind) = MemoryOverload::from_name(name) {
+        return RawOperationBoundaryContract::Overloaded(kind);
+    }
     raw_memory_op_from_name(name)
         .map(RawOperationBoundaryContract::RawMemoryOperation)
         .unwrap_or(RawOperationBoundaryContract::None)
@@ -159,7 +162,16 @@ fn collect_raw_symbol_evidence(
     span: Span,
     scope: &SourceCapabilityScope,
 ) {
-    if let Some(kind) = scope.shadow_kind_symbol_or_qualifier(symbol) {
+    let shadow = scope.shadow_kind_symbol_or_qualifier(symbol);
+    // 同名の候補はメモリ操作の根拠にせず、解決した直接呼び出しと照合するための位置だけを記録する。
+    if let Some(kind) = MemoryOverload::from_name(crate::qualified_name::member_tail(symbol)) {
+        if matches!(shadow, None | Some(SourceCapabilityBindingKind::TopLevelCallable)) {
+            sink.proof_mut()
+                .insert_fact(SourceCapabilityProofFact::MemoryCall(kind), span);
+        }
+        return;
+    }
+    if let Some(kind) = shadow {
         let current_function = sink.current_raw_operation_function_name();
         if !raw_symbol_shadow_allows_evidence(symbol, kind, current_function) {
             if matches!(kind, SourceCapabilityBindingKind::TopLevelCallable) {

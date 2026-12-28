@@ -1,0 +1,231 @@
+#indent 4
+
+//: # NIR 第 6 版と第 7 版拡張案のモジュールの保存
+//:
+//: 署名、宣言、本体の順で保存する。各命令を前置順の語と実引数の参照に分解し、
+//: 中間の語列を確保せずに出力する。命令番号は各定義の先頭で 0 に戻す。
+
+#import "./format" as wire
+#import "../order" as order
+#import "../types" as { ModuleOp, PrefixModuleError, scalar }
+#import "../../types" as { PrefixOp, PrefixIrError }
+#import "compiler/ir/model" as { IrFunctionId, IrRange, IrSpan, IrType }
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/binary/io" as io
+#import "compiler/ir/binary/io" as { Writer }
+#import "compiler/ir/binary/types" as { CacheError }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as { ByteBuilder, byte_builder_with_capacity }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 計数と同時に拡張の有無を求める。版を選択するために全命令を再走査する必要がない。
+struct Measurement:
+    size %i32
+    extended %bool
+
+//: 本体の各命令を let、演算、各入力の ref の順に数える。
+//: let と ref は各 5 バイトである。乗算と加算の前に残り容量を調べる。
+fn word_bytes %fn &IrModule fn IrFunctionId fn IrRange Result Measurement PrefixModuleError \program\id\code:
+    let mut size 0
+    let mut extended false
+    let mut i 0
+    let mut failure %Option PrefixModuleError none
+    while and lt i code.count is_none failure:
+        do:
+            let item unwrap ir::instruction program add code.start i
+            match order::form item id i:
+                Result::Err reason: set failure some reason
+                Result::Ok form:
+                    let binding if is_some form.binding 5 0
+                    let tag wire::tag form.op
+                    set extended or extended wire::extended tag
+                    let width add binding wire::width tag
+                    let room sub 2147483647 size
+                    if or gt width room gt form.arity div_s sub room width 5:
+                        then: set failure some PrefixModuleError::Prefix PrefixIrError::TooLarge
+                        else: set size add size add width mul form.arity 5
+            set i add i 1
+    match failure:
+        Option::Some reason: Result::Err reason
+        Option::None: Result::Ok Measurement size extended
+
+//: ヘッダと検査値は計 24 バイトである。署名ごとに固定部 6 バイトと仮引数型列、
+//: 関数型である仮引数と結果ごとに 4 バイトの署名番号、
+//: 定義ごとに宣言 16 バイト、本体の固定部 8 バイト、語列と命令位置表を加える。
+//: 同じ領域を参照する定義が複数ある場合も、それぞれの定義に必要な長さを加算する。
+fn measure %fn &IrModule Result Measurement PrefixModuleError \program:
+    let large PrefixModuleError::Prefix PrefixIrError::TooLarge
+    let mut size 24
+    let mut extended false
+    let mut i 0
+    let mut failure %Option PrefixModuleError none
+    while and lt i ir::signature_count program is_none failure:
+        do:
+            let signature unwrap ir::signature program i
+            let count signature.parameters.count
+            if gt count sub sub 2147483647 size 6:
+                then: set failure some large
+                else:
+                    set size add size add 6 count
+                    let mut j 0
+                    while and le j count is_none failure:
+                        do:
+                            let kind if eq j count:
+                                then: signature.result
+                                else: unwrap ir::parameter program add signature.parameters.start j
+                            if scalar kind:
+                                then: unit
+                                else:
+                                    set extended true
+                                    if gt size sub 2147483647 4:
+                                        then: set failure some large
+                                        else: set size add size 4
+                            set j add j 1
+            set i add i 1
+    set i 0
+    while and lt i ir::definition_count program is_none failure:
+        do:
+            let definition unwrap ir::definition program i
+            let code definition.code
+            let room sub 2147483647 size
+            if or lt room 24 gt code.count div_s sub room 24 12:
+                then: set failure some large
+                else:
+                    set size add size add 24 mul code.count 12
+                    match word_bytes program IrFunctionId i code:
+                        Result::Err reason: set failure some reason
+                        Result::Ok bytes:
+                            set extended or extended bytes.extended
+                            if gt bytes.size sub 2147483647 size:
+                                then: set failure some large
+                                else: set size add size bytes.size
+            set i add i 1
+    match failure:
+        Option::Some reason: Result::Err reason
+        Option::None: Result::Ok Measurement size extended
+
+//: 宣言位置と命令位置を同じ 12 バイトの形式で保存する。
+fn location %fn Result Writer CacheError fn IrSpan Result Writer CacheError \out\span:
+    io::word out span.file_id |> io::word span.start |> io::word span.end
+
+//: 関数型には参照する署名の番号を付ける。型の展開や重複排除を行わない。
+fn value_type %fn Result Writer CacheError fn IrType Result Writer CacheError \out\kind:
+    match kind:
+        IrType::Function id: io::byte out wire::function_type |> io::word id.index
+        _: io::byte out unwrap wire::type_tag kind
+
+//: 署名の番号は宣言順に保持する。
+fn declarations %fn Result Writer CacheError fn &IrModule Result Writer CacheError \out\program:
+    let mut writer out
+    let mut i 0
+    while and lt i ir::signature_count program io::active &writer:
+        do:
+            let signature unwrap ir::signature program i
+            let params signature.parameters
+            let flag if signature.pure 0 1
+            set writer io::byte writer flag |> io::word params.count
+            let mut j 0
+            while and lt j params.count io::active &writer:
+                do:
+                    let kind unwrap ir::parameter program add params.start j
+                    set writer value_type writer kind
+                    set j add j 1
+            set writer value_type writer signature.result
+            set i add i 1
+    set i 0
+    while and lt i ir::definition_count program io::active &writer:
+        do:
+            let item unwrap ir::definition program i
+            set writer io::word writer item.signature.index |> location item.span
+            set i add i 1
+    writer
+
+//: 間接呼び出しは署名番号と個数を先頭に置き、関数値と実引数を後続の式で表す。
+fn record %fn Result Writer CacheError fn ModuleOp Result Writer CacheError \out\op:
+    let tag wire::tag op
+    let next io::byte out tag
+    match op:
+        ModuleOp::Call call: io::word next call.target.index |> io::word call.count
+        ModuleOp::Function id: io::word next id.index
+        ModuleOp::Indirect call: io::word next call.signature.index |> io::word call.count
+        ModuleOp::Bool _: next
+        ModuleOp::Common item:
+            match item:
+                PrefixOp::Arg index: if eq tag 28 io::word next index next
+                PrefixOp::I32 value: io::word next value
+                PrefixOp::Bind index: io::word next index
+                PrefixOp::Use index: io::word next index
+                _: next
+
+//: 語列と位置表を別々に出力する。If、Else、End はそれぞれ if と二つの yield に対応する。
+//: 検査済みのモジュールを借用し、長さの計算と同じ分解を用いる。
+fn body %fn Result Writer CacheError fn &IrModule fn IrFunctionId fn IrRange Result Writer CacheError \out\program\id\code:
+    let measured unwrap_ok word_bytes program id code
+    let mut writer io::word out code.count |> io::word measured.size
+    let mut i 0
+    while and lt i code.count io::active &writer:
+        do:
+            let item unwrap ir::instruction program add code.start i
+            let form unwrap_ok order::form item id i
+            match form.binding:
+                Option::Some index:
+                    set writer record writer ModuleOp::Common PrefixOp::Bind index
+                Option::None: unit
+            set writer record writer form.op
+            let mut j 0
+            while and lt j form.arity io::active &writer:
+                do:
+                    let value unwrap order::operand program form j
+                    set writer record writer ModuleOp::Common PrefixOp::Use value.index
+                    set j add j 1
+            set i add i 1
+    set i 0
+    while and lt i code.count io::active &writer:
+        do:
+            let item unwrap ir::instruction program add code.start i
+            set writer location writer item.span
+            set i add i 1
+    writer
+
+//: 確保した出力領域を一度だけ消費する。失敗した書き込みは最初の原因を保持する。
+fn write %fn &IrModule fn Measurement fn ByteBuilder Result ByteBuf PrefixModuleError \program\measured\buffer:
+    let size measured.size
+    let marker if measured.extended wire::function_marker wire::marker
+    let entry ir::entry program
+    let mut writer:
+        io::begin buffer
+        |> io::word marker
+        |> io::word sub size 24
+        |> io::word entry.index
+        |> io::word ir::signature_count program
+        |> io::word ir::definition_count program
+        |> declarations program
+    let mut i 0
+    while and lt i ir::definition_count program io::active &writer:
+        do:
+            let definition unwrap ir::definition program i
+            set writer body writer program IrFunctionId i definition.code
+            set i add i 1
+    match io::finish writer size:
+        Result::Ok data: Result::Ok data
+        Result::Err error:
+            match error:
+                CacheError::Buffer kind: Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                CacheError::TooLarge: Result::Err PrefixModuleError::Prefix PrefixIrError::TooLarge
+                CacheError::LengthMismatch: Result::Err wire::malformed 4
+                _: Result::Err PrefixModuleError::Prefix PrefixIrError::Storage StdErrorKind::InvalidOperation
+
+//: 検査済みモジュールを表現できる最小の版を選ぶ。各値を一度だけ定義し、
+//: 入力は参照で表す。処理時間は出力長に比例し、出力以外の作業領域は一定である。
+//: 成功時は呼び出し元がバイト列を解放する。失敗後もモジュールを利用できる。
+pub fn encode %impure fn &IrModule Result ByteBuf PrefixModuleError \program:
+    match measure program:
+        Result::Err reason: Result::Err reason
+        Result::Ok measured:
+            match byte_builder_with_capacity measured.size:
+                Result::Err kind: Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                Result::Ok buffer: write program measured buffer

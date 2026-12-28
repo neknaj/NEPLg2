@@ -106,9 +106,9 @@ fn selfhost_check_expr_stage1_fixture_match_actual_source %impure fn str impure 
                         _: false
                 else: false
     v::free candidates
-    selfhost_value_type_evidence_table_free value_types
-    selfhost_callable_signature_table_free signatures
-    selfhost_name_scope_free scope
+    free value_types
+    free signatures
+    free scope
     selfhost_module_order_free order
     selfhost_module_graph_free graph
     selfhost_vfs_free vfs
@@ -223,9 +223,9 @@ fn selfhost_check_expr_stage1_fixture_match_actual_pipe_source %impure fn bool b
                         _: false
                 else: false
     v::free candidates
-    selfhost_value_type_evidence_table_free value_types
-    selfhost_callable_signature_table_free signatures
-    selfhost_name_scope_free scope
+    free value_types
+    free signatures
+    free scope
     selfhost_module_order_free order
     selfhost_module_graph_free graph
     selfhost_vfs_free vfs
@@ -415,9 +415,9 @@ pub fn selfhost_check_expr_stage1_fixture_match_actual_arm_retry_case %impure fn
             selfhost_match_checked_actual_member_context_free context
             and and or eq mode 0 bound_case and root_ok member_ok and bind_ok body_lookup_ok
     v::free candidates
-    selfhost_value_type_evidence_table_free value_types
-    selfhost_callable_signature_table_free signatures
-    selfhost_name_scope_free scope
+    free value_types
+    free signatures
+    free scope
     selfhost_module_order_free order
     selfhost_module_graph_free graph
     selfhost_vfs_free vfs

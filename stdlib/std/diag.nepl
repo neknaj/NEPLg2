@@ -12,7 +12,7 @@
 //: diag_print: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]する
 //:
 //: ### [契約/けいやく]
-//: - `diag_to_string` の[結果/けっか]を `print` に[渡/わた]します。
+//: - `format d` の結果を `print` に渡す。
 //: - stdio [副作用/ふくさよう]はこの helper に[閉/と]じ、診断 data の[構築/こうちく]や kind [判定/はんてい]とは[分離/ぶんり]します。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
@@ -39,14 +39,13 @@
 //:     test_report_exit_code shown
 //: ```
 pub fn diag_print %impure fn Diag unit \d:
-    let s %str diag_to_string d;
-    print s
+    print format d
 
 //: diag_println: `Diag` 1 [件/けん]を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
 //:
 //: ### [契約/けいやく]
-//: - `diag_to_string` の[結果/けっか]を `println` に[渡/わた]します。
-//: - `diag_to_string` 自体が末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は diagnostic の[後/あと]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
+//: - `format d` の結果を `println` に渡す。
+//: - 整形した診断は改行で終わるため、出力には診断の後に空行が 1 行入る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
 //: - by-value `Diag` を[文字列化/もじれつか]し、`std/stdio/print の println` を[呼/よ]びます。
@@ -72,22 +71,21 @@ pub fn diag_print %impure fn Diag unit \d:
 //:     test_report_exit_code shown
 //: ```
 pub fn diag_println %impure fn Diag unit \d:
-    let s %str diag_to_string d;
-    println s
+    println format d
 
 //: diags_print: `Diags` を stdout へ[表示/ひょうじ]して owner を[閉/と]じる
 //:
 //: ### [契約/けいやく]
-//: - by-value `diags_to_string` で[診断群/しんだんぐん]を[文字列化/もじれつか]し、その[結果/けっか]を `print` に[渡/わた]します。
-//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
+//: - 診断の列を追加順に整形し、結果を `print` に渡す。
+//: - `format ds` が文字列を生成してから `Diags` を解放する。
 //: - stdio [副作用/ふくさよう]は std target のこの helper に[閉/と]じます。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio/print の print` へ[渡/わた]します。
+//: - `print format ds` は整形結果の末尾に改行を追加しない。
 //:
 //: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(m)
-//: - [空間/くうかん]: O(m)
+//: - n 件、合計 m バイトの診断の整形に要する時間は O(n + m) である。
+//: - 標準出力への転送量は m バイトである。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -108,22 +106,21 @@ pub fn diag_println %impure fn Diag unit \d:
 //:     test_report_exit_code shown
 //: ```
 pub fn diags_print %impure fn Diags unit \ds:
-    let s %str diags_to_string ds;
-    print s
+    print format ds
 
 //: diags_println: `Diags` を stdout へ[表示/ひょうじ]して[改行/かいぎょう]を[追加/ついか]する
 //:
 //: ### [契約/けいやく]
-//: - by-value `diags_to_string` で[文字列化/もじれつか]し、`println` へ[渡/わた]します。
-//: - `Diags` owner は `diags_to_string` の by-value overload で[解放/かいほう]されます。
-//: - `diags_to_string` の[結果/けっか]は末尾[改行/かいぎょう]を[持/も]つため、現行 stdout は[最後/さいご]に[空行/くうぎょう]を 1 [行/ぎょう][含/ふく]みます。
+//: - 診断の列を追加順に整形し、結果を `println` に渡す。
+//: - `format ds` が文字列を生成してから `Diags` を解放する。
+//: - 診断が 1 件以上ある場合、整形結果は改行で終わるため、出力の末尾に空行が 1 行入る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `diags_to_string ds` の[戻/もど]り[値/ち]を `std/stdio/print の println` へ[渡/わた]します。
+//: - `println format ds` は整形結果の末尾に改行を 1 文字追加する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(m)
-//: - [空間/くうかん]: O(m)
+//: - n 件、合計 m バイトの診断の整形に要する時間は O(n + m) である。
+//: - 標準出力への転送量は改行を含めて m + 1 バイトである。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -144,5 +141,4 @@ pub fn diags_print %impure fn Diags unit \ds:
 //:     test_report_exit_code shown
 //: ```
 pub fn diags_println %impure fn Diags unit \ds:
-    let s %str diags_to_string ds;
-    println s
+    println format ds

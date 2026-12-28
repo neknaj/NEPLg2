@@ -43,7 +43,7 @@ exit_code: 0
 #target std
 #indent 4
 
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -78,7 +78,7 @@ fn keyboard_wrapper_ok %fn &GuiWebEvent bool \web:
 fn text_wrapper_ok %fn &GuiWebEvent bool \web:
     match gui_web_event_text_input web:
         Option::Some event:
-            eq 0x3042 char_to_i32 text_input_event_value &event
+            eq 0x3042 cast text_input_event_value &event
         Option::None:
             false
 
@@ -88,8 +88,8 @@ fn window_wrapper_ok %fn &GuiWebEvent bool \web:
             match window_event_kind &event:
                 WindowEventKind::Resized:
                     let got_size %GuiSize window_event_size &event
-                    let width_ok %bool eq 640 gui_size_width &got_size
-                    let height_ok %bool eq 480 gui_size_height &got_size
+                    let width_ok %bool eq 640 width &got_size
+                    let height_ok %bool eq 480 height &got_size
                     and width_ok height_ok
                 _:
                     false

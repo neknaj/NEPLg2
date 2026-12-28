@@ -485,7 +485,7 @@ fn main %impure fn void i32 \void:
     let number selfhost_type_arena_alloc_type_id &integers
     let empty %Vec SelfhostTypeId unwrap_ok v::new
     let args unwrap_ok v::push empty number
-    let applied unwrap_ok selfhost_type_arena_add_applied_named selfhost_type_arena_alloc_into_arena integers (selfhost_named_type_id_new 21) args
+    let applied unwrap_ok selfhost_type_arena_add_applied_named selfhost_type_arena_alloc_into_arena integers selfhost_named_type_id_new 21 args
     let boxed selfhost_type_arena_alloc_type_id &applied
     let types selfhost_type_arena_alloc_into_arena applied
     let projected unwrap_ok selfhost_canonical_type_key_project_from_arena &types boxed
@@ -559,17 +559,17 @@ fn main %impure fn void i32 \void:
     let arena unwrap_ok selfhost_type_arena_new
     let parameter unwrap_ok selfhost_type_arena_add_type_parameter arena binding
     let parameter_id selfhost_type_arena_alloc_type_id &parameter
-    let pattern unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena parameter) parameter_id true
+    let pattern unwrap_ok selfhost_type_arena_add_reference selfhost_type_arena_alloc_into_arena parameter parameter_id true
     let pattern_id selfhost_type_arena_alloc_type_id &pattern
-    let value unwrap_ok selfhost_type_arena_add_primitive (selfhost_type_arena_alloc_into_arena pattern) SelfhostPrimitiveTypeKind::I32
+    let value unwrap_ok selfhost_type_arena_add_primitive selfhost_type_arena_alloc_into_arena pattern SelfhostPrimitiveTypeKind::I32
     let value_id selfhost_type_arena_alloc_type_id &value
-    let shared unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena value) value_id false
+    let shared unwrap_ok selfhost_type_arena_add_reference selfhost_type_arena_alloc_into_arena value value_id false
     let shared_id selfhost_type_arena_alloc_type_id &shared
-    let exclusive unwrap_ok selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena shared) value_id true
+    let exclusive unwrap_ok selfhost_type_arena_add_reference selfhost_type_arena_alloc_into_arena shared value_id true
     let exclusive_id selfhost_type_arena_alloc_type_id &exclusive
     let empty unwrap_ok selfhost_type_substitution_binding_table_new
-    let bindings unwrap_ok selfhost_type_substitution_binding_table_push empty (SelfhostTypeSubstitutionBindingRecord binding value_id)
-    let result unwrap_ok selfhost_type_substitution_result (selfhost_type_arena_alloc_into_arena exclusive) &bindings pattern_id
+    let bindings unwrap_ok selfhost_type_substitution_binding_table_push empty SelfhostTypeSubstitutionBindingRecord binding value_id
+    let result unwrap_ok selfhost_type_substitution_result selfhost_type_arena_alloc_into_arena exclusive &bindings pattern_id
     selfhost_type_substitution_binding_table_free bindings
     let output selfhost_type_substitution_result_into_output result
     let applied output.output_type_id
@@ -593,5 +593,5 @@ fn main %impure fn void i32 \void:
     selfhost_canonical_type_key_arena_free copy_keys
     selfhost_canonical_type_key_arena_free a_keys
     selfhost_type_arena_free types
-    if (and (and same different) (and equal distinct)) 0 1
+    if and and same different and equal distinct 0 1
 ```

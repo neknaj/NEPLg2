@@ -21,8 +21,8 @@ fn main %fn void i32 \void:
     assert_eq 2147483647 larger -2147483648 2147483647
     assert_eq -5 min -5 -5
     assert_eq 7 max 7 7
-    let first %i64 shl (%i64 cast 1) (%i64 cast 63)
-    let last %i64 sub first (%i64 cast 1)
+    let first %i64 shl %i64 cast 1 %i64 cast 63
+    let last %i64 sub first %i64 cast 1
     assert_eq first min last first
     assert_eq last max last first
     assert_eq last max first last
@@ -36,7 +36,7 @@ fn main %fn void i32 \void:
 
 ## 最上位ビットと符号の解釈
 
-`u8`、`u32`、`u64` の最上位ビットが 1 の値を比較し、`Ord` の順序と照合する。結果を同じ幅の符号付き整数に変換して全ビットを確認する。
+`u8`、`u32`、`u64` の最上位ビットが 1 の値を比較し、`Ord` の順序と照合する。`min` と `max` の戻り値を、同じ型の入力と直接比較する。
 
 neplg2:test
 ret: 0
@@ -57,8 +57,10 @@ fn main %fn void i32 \void:
     assert ord::lt small large
     let a %u32 conv::cast 2147483647
     let b %u32 conv::cast -2147483648
-    assert_eq 2147483647 (%i32 conv::cast (m::min b a))
-    assert_eq -2147483648 (%i32 conv::cast (m::max b a))
+    assert_eq a m::min b a
+    assert_eq b m::max b a
+    assert m::ne a b
+    assert m::eq b b
     assert ord::lt a b
     assert ord::le b b
     assert m::not ord::le b a
@@ -66,8 +68,10 @@ fn main %fn void i32 \void:
     let zero %i64 conv::cast 0
     let high %u64 conv::cast minus_one
     let low %u64 conv::cast zero
-    assert_eq minus_one (%i64 conv::cast (m::max low high))
-    assert_eq zero (%i64 conv::cast (m::min high low))
+    assert_eq high m::max low high
+    assert_eq low m::min high low
+    assert m::ne low high
+    assert m::eq high high
     assert ord::lt low high
     assert ord::ge high low
     assert m::not ord::lt high high
@@ -137,8 +141,8 @@ fn main %fn void i32 \void:
     let b %f32 max 1.0 nan
     assert ne a a
     assert ne b b
-    assert_eq -1.0 copysign 1.0 (min 0.0 -0.0)
-    assert_eq 1.0 copysign 1.0 (max -0.0 0.0)
+    assert_eq -1.0 copysign 1.0 min 0.0 -0.0
+    assert_eq 1.0 copysign 1.0 max -0.0 0.0
     let zero %f64 cast 0.0
     let neg_zero %f64 cast -0.0
     let one %f64 cast 1.0
@@ -147,8 +151,8 @@ fn main %fn void i32 \void:
     let high max bad one
     assert ne low low
     assert ne high high
-    assert_eq (neg one) copysign one (min zero neg_zero)
-    assert_eq one copysign one (max neg_zero zero)
+    assert_eq neg one copysign one min zero neg_zero
+    assert_eq one copysign one max neg_zero zero
     0
 ```
 
@@ -167,4 +171,22 @@ diag_code: type.overload.no_match
 fn main %fn void i32 \void:
     let n %u32 cast 42
     min -1 n
+```
+
+## 幅の異なる等値比較
+
+`u32` と `u64` には各型の比較がある。比較の前に一方を暗黙に拡張する操作は許可しない。
+
+neplg2:test[compile_fail]
+diag_code: type.overload.no_match
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math" as *
+#import "core/cast" as *
+fn main %fn void i32 \void:
+    let a %u32 cast 42
+    let b %u64 cast %i64 cast 42
+    if eq a b 0 1
 ```

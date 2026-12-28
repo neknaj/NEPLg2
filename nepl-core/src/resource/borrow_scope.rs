@@ -40,6 +40,7 @@ pub(super) fn check_end_scope(
                 active,
                 BorrowState::Shared { .. } | BorrowState::Unique { .. }
             ) {
+                borrows.expire_binding(&binding);
                 if token_is_outer_local && !token_is_block_result {
                     diagnostics.push(ResourceBorrowDiagnostic::StoredReference {
                         function: String::from(function),
@@ -55,7 +56,7 @@ pub(super) fn check_end_scope(
                     place: binding.token,
                     active,
                     borrowed_at: binding.origin.into_iter().collect(),
-                    span,
+                    span: binding.origin.unwrap_or(span),
                 });
             }
         }

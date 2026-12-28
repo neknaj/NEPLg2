@@ -423,7 +423,7 @@ diag_code: effect.pure.calls_impure
 #target core
 
 fn read_raw %fn void i32 \void:
-    #intrinsic "load" <i32> (16)
+    #intrinsic "load" <i32> 16
 
 fn main %fn void i32 \void:
     read_raw
@@ -439,7 +439,7 @@ diag_code: effect.pure.calls_impure
 #target core
 
 fn write_raw %fn void i32 \void:
-    #intrinsic "store" <i32> (16, 1)
+    #intrinsic "store" <i32> 16 1
     0
 
 fn main %fn void i32 \void:
@@ -1897,7 +1897,7 @@ fn main %impure fn void i32 \void:
     0
 ```
 
-## MemPtr store_i32 は initialized non-Copy place を上書きできない
+## MemPtr 経由の store は初期化済みの非 Copy 値を上書きできない
 
 neplg2:test[compile_fail]
 diag_code: resource.cell.initialized_conflict
@@ -1920,11 +1920,11 @@ fn main %impure fn void i32 \void:
     let raw %i32 16
     let pi %MemPtr i32 mem_ptr_wrap<i32> raw
     store<LocalToken> raw LocalToken @token_id
-    store_i32 pi 0
+    store pi 0
     0
 ```
 
-## 関数内の MemPtr store_i32 は caller の initialized non-Copy place を上書きできない
+## 呼び出し先の store は呼び出し元の初期化済みの非 Copy 値を上書きできない
 
 neplg2:test[compile_fail]
 diag_code: resource.cell.initialized_conflict
@@ -1944,7 +1944,7 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_i32 %fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn main %impure fn void i32 \void:
@@ -1975,7 +1975,7 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_and_true %impure fn MemPtr i32 bool \p:
-    store_i32 p 0
+    store p 0
     true
 
 fn gated_clobber %impure fn MemPtr i32 unit \p:
@@ -2013,7 +2013,7 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_i32 %impure fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn apply_clobber %impure fn MemPtr i32 impure fn impure fn MemPtr i32 unit unit \p\f:
@@ -2047,7 +2047,7 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_i32 %impure fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn apply_clobber %impure fn MemPtr i32 impure fn impure fn MemPtr i32 unit unit \p\f:
@@ -2084,11 +2084,11 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_a %impure fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn clobber_b %impure fn MemPtr i32 unit \p:
-    store_i32 p 1
+    store p 1
     unit
 
 fn main %impure fn void i32 \void:
@@ -2129,7 +2129,7 @@ struct CallbackHolder:
     cb %impure fn MemPtr i32 unit
 
 fn clobber_i32 %impure fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn call_holder %impure fn MemPtr i32 impure fn CallbackHolder unit \p\holder:
@@ -2166,7 +2166,7 @@ fn token_id %fn i32 i32 \x:
     x
 
 fn clobber_i32 %impure fn MemPtr i32 unit \p:
-    store_i32 p 0
+    store p 0
     unit
 
 fn call_option %impure fn MemPtr i32 impure fn Option impure fn MemPtr i32 unit unit \p\opt:

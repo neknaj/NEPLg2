@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { legacyTypeSyntaxView, stripNeplComments } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const rootRelPath = 'stdlib/alloc/io.nepl';
@@ -21,11 +21,12 @@ const traitsRelPath = 'stdlib/alloc/io/traits.nepl';
 const traitsSrc = fs.readFileSync(path.join(repoRoot, traitsRelPath), 'utf8');
 const fsRelPath = 'stdlib/std/fs/read/fd.nepl';
 const fsSrc = fs.readFileSync(path.join(repoRoot, fsRelPath), 'utf8');
-const fsCode = legacyTypeSyntaxView(fsSrc);
+const fsCode = stripNeplComments(fsSrc);
 const bytebufResultRelPath = 'tests/stdlib/bytebuf_result.n.md';
 const bytebufResultSrc = fs.readFileSync(path.join(repoRoot, bytebufResultRelPath), 'utf8');
 
 const code = legacyTypeSyntaxView(src);
+const bytebuf = stripNeplComments(src);
 const rootCode = legacyTypeSyntaxView(rootSrc);
 const byteBuilderCode = legacyTypeSyntaxView(byteBuilderSources.join('\n'));
 const traitsCode = legacyTypeSyntaxView(traitsSrc);
@@ -72,7 +73,7 @@ assert.match(
 
 assert.doesNotMatch(
     traitsCode,
-    /\b(?:alloc_ptr|realloc_ptr|store_u8|load_u8|mem_copy)\b/,
+    /\b(?:alloc_ptr|realloc_ptr|(?:load|store)(?:_u8)?|mem_copy)\b/,
     'io/traits must remain a raw-memory-free stream abstraction module',
 );
 
@@ -101,8 +102,8 @@ assert.doesNotMatch(
 );
 
 assert.match(
-    code,
-    /\bpub\s+fn\s+io_bytebuf_empty\s+<\(\)->ByteBuf>\s+\(\):\s+ByteBuf\s+ByteBufStorage::Empty\s+0\b/,
+    bytebuf,
+    /\bpub\s+fn\s+empty\s+%fn\s+void\s+ByteBuf\s+\\void:\s+ByteBuf\s+ByteBufStorage::Empty\s+0\b/,
     'ByteBuf typed empty constructor must use the structural empty storage state',
 );
 
@@ -112,10 +113,10 @@ assert.doesNotMatch(
     'ByteBuf empty RegionToken sentinel helper must not be public API',
 );
 
-assert.match(
-    code,
-    /\bpub\s+fn\s+io_bytebuf_empty\s+<\(\)->ByteBuf>/,
-    'ByteBuf typed empty constructor must remain public',
+assert.equal(
+    bytebuf.match(/^pub\s+fn\s+empty\s+%fn\s+void\s+ByteBuf\b/gm)?.length,
+    1,
+    'ByteBuf must have one public typed empty constructor',
 );
 
 assert.doesNotMatch(
@@ -161,8 +162,8 @@ assert.doesNotMatch(
 );
 
 assert.match(
-    code,
-    /\bfn\s+io_bytebuf_data_ptr_ref\s+<\(&ByteBuf\)->MemPtr<u8>>[\s\S]*?\bmatch\s+storage_ref:[\s\S]*?\bByteBufStorage::Empty:[\s\S]*?\bmem_ptr_wrap\s+0[\s\S]*?\bByteBufStorage::Owned\s+region:[\s\S]*?\bregion_ptr\s+region\b/,
+    bytebuf,
+    /\bpub\s+fn\s+data_ptr\s+%fn\s+&ByteBuf\s+MemPtr\s+u8\s+\\buf:[\s\S]*?\bmatch\s+storage_ref:[\s\S]*?\bByteBufStorage::Empty:[\s\S]*?\bmem_ptr_wrap\s+0[\s\S]*?\bByteBufStorage::Owned\s+region:[\s\S]*?\bregion_ptr\s+region\b/,
     'ByteBuf public raw-byte access must match storage state and borrow owned RegionToken payload only in the Owned branch',
 );
 
@@ -227,23 +228,23 @@ assert.doesNotMatch(
 
 assert.doesNotMatch(
     rootCode,
-    /\b(?:mem_ptr_addr|load_u8|store_u8|mem_copy|alloc_raw|dealloc_raw)\b/,
+    /\b(?:mem_ptr_addr|(?:load|store)(?:_u8)?|mem_copy|alloc_raw|dealloc_raw)\b/,
     'alloc/io root facade must not carry direct raw memory evidence',
 );
 
 assert.match(
     code,
-    /\b(?:mem_ptr_addr|load_u8|store_u8|mem_copy|RegionToken)\b/,
+    /\b(?:mem_ptr_addr|(?:load|store)(?:_u8)?|mem_copy|RegionToken)\b/,
     'alloc/io/bytebuf must carry source-level raw memory boundary evidence',
 );
 
 assert.doesNotMatch(
     byteBuilderSources[0],
-    /\b(?:mem_ptr_addr|load_u8|store_u8|mem_copy|alloc_raw|dealloc_raw)\b/,
+    /\b(?:mem_ptr_addr|(?:load|store)(?:_u8)?|mem_copy|alloc_raw|dealloc_raw)\b/,
     'alloc/io/bytebuilder facade must not carry direct raw memory evidence',
 );
 
-assert.match(byteBuilderCode, /\b(?:mem_ptr_addr|load_u8|store_u8|mem_copy|RegionToken)\b/, 'ByteBuilder implementation modules must carry source-level raw memory evidence');
+assert.match(byteBuilderCode, /\b(?:mem_ptr_addr|load|store|mem_copy|RegionToken)\b/, 'ByteBuilder implementation modules must carry source-level raw memory evidence');
 
 const fsReadRawMatch = fsCode.match(/(?:pub\s+)?fn\s+fs_read_fd_bytes_raw_errno\b([\s\S]*?)\n(?:pub\s+)?fn\s+fs_read_fd_bytes\b/);
 assert.ok(fsReadRawMatch, 'fs_read_fd_bytes_raw_errno body must be found');
@@ -256,20 +257,20 @@ assert.ok(fsFinishMatch, 'fs_finish_read_buffer body must be found');
 const fsFinish = fsFinishMatch[1];
 
 assert.match(
-    fsReadRaw,
-    new RegExp(String.raw`\blet\s+mut\s+([A-Za-z_][A-Za-z0-9_]*)\s+<i32>\s+65536[\s\S]*\balloc_region<u8>\s+\1[\s\S]*\brealloc_region_bytes_keep<u8>\s+buf_region\s+new_cap[\s\S]*\bfs_finish_read_buffer\s+buf_region\s+read_len\b`),
-    'fs_read_fd_bytes_raw_errno must finish through the ByteBuf ownership-normalizing helper',
+    fsReadTyped,
+    new RegExp(String.raw`\blet\s+mut\s+([A-Za-z_][A-Za-z0-9_]*)\s+%i32\s+65536[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+\1[\s\S]*\bmatch\s+realloc_region_bytes_keep\s+buf_region\s+new_cap:[\s\S]*\bfs_finish_read_buffer\s+buf_region\s+read_len\b`),
+    'fs_read_fd_bytes must finish through the ByteBuf ownership-normalizing helper',
 );
 
 assert.match(
-    fsReadTyped,
-    /\bmatch\s+fs_read_fd_bytes_raw_errno\s+fd:[\s\S]*?\bResult::Err\s+fs_error_from_errno\s+FsOperation::ReadFd\s+e\b/,
-    'fs_read_fd_bytes must expose the typed FsError boundary while delegating raw ownership handling to fs_read_fd_bytes_raw_errno',
+    fsReadRaw,
+    /\bmap_err\s+fs_read_fd_bytes\s+fd\s+fs_error_to_errno\b/,
+    'fs_read_fd_bytes_raw_errno must project the typed cause after ownership handling',
 );
 
 assert.match(
     fsFinish,
-    /<\(RegionToken<u8>,i32\)\*>[\s\S]*\beq\s+data_len\s+0[\s\S]*?\bmatch\s+dealloc_region<u8>\s+region:[\s\S]*?\bResult::Ok\s+io_bytebuf_empty\b[\s\S]*\brealloc_region_bytes_keep<u8>\s+region\s+data_len[\s\S]*\bio_bytebuf_finish_region\b/,
+    /%impure\s+fn\s+RegionToken\s+u8\s+impure\s+fn\s+i32\s+Result\s+ByteBuf\s+FsError\b[\s\S]*\beq\s+data_len\s+0[\s\S]*?\bmatch\s+dealloc_region\s+region:[\s\S]*?\bResult::Ok\s+empty\b[\s\S]*\bmatch\s+realloc_region_bytes_keep\s+region\s+data_len:[\s\S]*\bio_bytebuf_finish_region\b/,
     'fs_finish_read_buffer must consume private scratch storage through RegionToken cleanup before returning an empty ByteBuf',
 );
 

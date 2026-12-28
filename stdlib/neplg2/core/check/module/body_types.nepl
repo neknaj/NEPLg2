@@ -46,8 +46,8 @@ fn project_body %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalTypeLab
 
 //: 本体を検査するアリーナに宣言された型パラメータと外側の型ラベルを投影する。
 //: 呼び出し側の型推論を必要とする型ラベルが残る場合は、アリーナを解放して保留を返す。
-pub fn body_signature %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalTypeLabel impure fn i32 impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result Option SelfhostTypeArenaAlloc StdErrorKind \parent\labels\inherited\source\tokens\constructors\annotation:
-    match resolve_signature source tokens constructors annotation:
+pub fn body_signature %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalTypeLabel impure fn i32 impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostModuleDeclarationHeader Result Option SelfhostTypeArenaAlloc StdErrorKind \parent\labels\inherited\source\tokens\constructors\header:
+    match resolve_signature source tokens constructors header.type_annotation header.lambda_header:
         Result::Err e:
             selfhost_type_arena_free parent
             Result::Err e
@@ -57,7 +57,7 @@ pub fn body_signature %impure fn SelfhostTypeArena impure fn &Vec SelfhostLocalT
                     selfhost_type_arena_free parent
                     Result::Ok none
                 Option::Some root:
-                    let count sub (v::len labels) inherited
+                    let count sub v::len labels inherited
                     let result match introduce_parameters parent count true:
                         Result::Err e: Result::Err e
                         Result::Ok arena: project_body arena labels source constructors &root

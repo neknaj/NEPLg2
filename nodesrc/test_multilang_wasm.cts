@@ -26,17 +26,17 @@ const imports = String.raw`#entry main
 `;
 
 function instructions(ops: string[]) {
-    const pushes = ops.map(op => `    let code unwrap_ok v::push code (IrInstruction (${op}) span)`);
+    const pushes = ops.map(op => `    let code unwrap_ok v::push code IrInstruction ${op} span`);
     return [`    let code %Vec IrInstruction unwrap_ok v::with_capacity ${ops.length}`, ...pushes].join("\n");
 }
 
-const parameter = "(IrOp::Input 0)";
+const parameter = "IrOp::Input 0";
 const constant = "IrOp::Const literal";
 const binary = (name: string, a: number, b: number) =>
-    `IrOp::Binary (IrBinary IrBinaryOp::${name} (IrValueId ${a}) (IrValueId ${b}))`;
+    `IrOp::Binary IrBinary IrBinaryOp::${name} IrValueId ${a} IrValueId ${b}`;
 const choose = (condition: number, yes: number, no: number) =>
-    `IrOp::Select (IrChoice (IrValueId ${condition}) (IrValueId ${yes}) (IrValueId ${no}))`;
-const returned = (index: number) => `IrOp::Return (IrValueId ${index})`;
+    `IrOp::Select IrChoice IrValueId ${condition} IrValueId ${yes} IrValueId ${no}`;
+const returned = (index: number) => `IrOp::Return IrValueId ${index}`;
 
 // 出力バッファを借用し、検査用の呼び出し元に各バイトを渡す。生成器にはホストの関数を渡さない。
 function generator(code: string) {
@@ -52,11 +52,11 @@ ${code}
     let function unwrap_ok ir::verify code
     let bytes unwrap_ok wasm::emit &function
     let mut index 0
-    while lt index (io_bytebuf_len &bytes):
+    while lt index len &bytes:
         do:
-            capture (unwrap io_bytebuf_byte_at &bytes index)
+            capture unwrap byte_at &bytes index
             set index add index 1
-    io_bytebuf_free bytes
+    free bytes
     let reference interpreter::evaluate &function input
     ir::free function
     match reference:
@@ -66,9 +66,9 @@ ${code}
                 IrRuntimeErrorKind::DivisionByZero: division_by_zero error.index
                 IrRuntimeErrorKind::Overflow: overflow error.index
                 IrRuntimeErrorKind::ArgumentCount _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 IrRuntimeErrorKind::Storage:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 `, sources);
 }
 
@@ -179,15 +179,87 @@ test("選ばれない値を定義した演算でも先にトラップする", ()
     check(module, 0, 41, "division_by_zero");
 });
 
+const branch = (condition: number, otherwise: number, merge: number) =>
+    `IrOp::If IrBranch IrValueId ${condition} ${otherwise} ${merge}`;
+const alternative = (value: number, merge: number) => `IrOp::Else IrElse IrValueId ${value} ${merge}`;
+const end = (value: number) => `IrOp::End IrValueId ${value}`;
+
+test("条件を先に評価し、選んだ側の除算と剰余だけが停止する", () => {
+    const cases = [
+        [parameter, "IrOp::Const 0", binary("Eq", 0, 1), branch(2, 5, 8),
+         "IrOp::Const 42", alternative(4, 8), "IrOp::Const 84", binary("DivS", 6, 0), end(7), returned(8)],
+        [parameter, "IrOp::Const 0", binary("LtS", 0, 1), branch(2, 7, 8),
+         "IrOp::Const -2147483648", constant, binary("DivS", 4, 5), alternative(6, 8), end(0), returned(8)],
+        [parameter, "IrOp::Const 0", binary("Eq", 0, 1), branch(2, 7, 8),
+         "IrOp::Const -2147483648", constant, binary("RemS", 4, 5), alternative(6, 8), end(0), returned(8)],
+        [parameter, "IrOp::Const 7", binary("DivS", 1, 0), binary("Eq", 2, 0), branch(3, 5, 6),
+         alternative(0, 6), end(1), returned(6)],
+    ];
+    const arms = cases.map((ops, i) => `        ${i}:\n${instructions(ops).replace(/^/gm, "        ")}\n            code`);
+    const module = generator(`    let code match count:\n${arms.join("\n")}\n        _:\n            #intrinsic "unreachable"`);
+    for (const [x, expected] of [[0, 42], [1, 84], [-2, -42], [-2147483648, 0]]) {
+        check(module, 0, x, expected, 0);
+    }
+    check(module, -1, 0, 0, 1);
+    check(module, 0, 11, 11, 1);
+    check(module, -1, -1, "overflow", 1, 6);
+    check(module, 0, -1, "division_by_zero", 1, 6);
+    check(module, 1, -1, -2147483648, 1);
+    check(module, 0, 1, 1, 2);
+    check(module, 0, 0, "division_by_zero", 2, 6);
+    check(module, -1, 0, 0, 2);
+    check(module, 0, 0, "division_by_zero", 3, 2);
+    check(module, 0, 2, 7, 3);
+});
+
+test("両側に入れ子の分岐を置き、外側の値と合流した値を同時に使う", () => {
+    const module = generator(instructions([
+        parameter, "IrOp::Const 0", binary("LtS", 0, 1), branch(2, 11, 19),
+        "IrOp::Const -1", binary("Eq", 0, 4), branch(5, 8, 10),
+        "IrOp::Const 7", alternative(7, 10), "IrOp::Const 9", end(9), alternative(10, 19),
+        binary("Eq", 0, 1), branch(12, 15, 18),
+        "IrOp::Const 42", alternative(14, 18), "IrOp::Const 84", binary("DivS", 16, 0), end(17), end(18),
+        binary("Add", 0, 19), returned(20),
+    ]));
+    for (const [x, expected] of [[-1, 6], [-2, 7], [0, 42], [2, 44], [2147483647, 2147483647]]) {
+        check(module, 0, x, expected);
+    }
+});
+
+test("合流先のローカル変数の添字が LEB128 の境界を越えても値を取り出せる", () => {
+    const module = generator(String.raw`    let mut code %Vec IrInstruction unwrap_ok v::with_capacity add count 7
+    let merge add count 5
+    set code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+    set code unwrap_ok v::push code IrInstruction IrOp::Const literal span
+    let pair IrBinary IrBinaryOp::LtS IrValueId 0 IrValueId 1
+    set code unwrap_ok v::push code IrInstruction IrOp::Binary pair span
+    set code unwrap_ok v::push code IrInstruction IrOp::If IrBranch IrValueId 2 4 merge span
+    set code unwrap_ok v::push code IrInstruction IrOp::Else IrElse IrValueId 0 merge span
+    let mut i 0
+    while lt i count:
+        do:
+            set code unwrap_ok v::push code IrInstruction IrOp::Const i span
+            set i add i 1
+    set code unwrap_ok v::push code IrInstruction IrOp::End IrValueId 1 span
+    set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId merge span`);
+    for (const count of [0, 1, 23, 24, 121, 122, 16377, 16378]) {
+        const bytes = check(module, 19, 23, 19, count);
+        check(module, 19, -4, -4, count);
+        const local = unsigned(count + 6);
+        const suffix = [0x20, 2, 0x0b, 0x21, ...local, 0x20, ...local, 0x0f, 0x0b];
+        assert.deepEqual(Array.from(bytes.slice(-suffix.length)), suffix);
+    }
+});
+
 test("本体長、コードセクション長、ローカル変数の個数と添字を独立に符号化する", () => {
-    const module = generator(String.raw`    let mut code %Vec IrInstruction unwrap_ok v::with_capacity (add count 1)
+    const module = generator(String.raw`    let mut code %Vec IrInstruction unwrap_ok v::with_capacity add count 1
     let mut i 0
     while lt i count:
         do:
             let value if eq i 0 literal 0
-            set code unwrap_ok v::push code (IrInstruction (IrOp::Const value) span)
+            set code unwrap_ok v::push code IrInstruction IrOp::Const value span
             set i add i 1
-    set code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId (sub count 1))) span)`);
+    set code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId sub count 1 span`);
     for (const [n, first] of [[29, 8192], [29, 1048576], [30, 0], [30, 64], [127, 0], [128, 0], [16383, 0], [16384, 0],
                               [3299, 1048576], [3299, 134217728], [3300, 64], [3300, 8192]]) {
         const bytes = check(module, first, 123, 0, n);
@@ -204,8 +276,8 @@ const twice = imports + String.raw`
 fn attempt %impure fn &IrFunction i32 \function:
     match wasm::emit function:
         Result::Ok bytes:
-            let size io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let size len &bytes
+            free bytes
             size
         Result::Err error:
             match error:
@@ -227,7 +299,7 @@ ${instructions([constant, returned(0)])}
     ir::free function
     if ne n 2:
         then: -6
-        else: if (eq second 45) first -7
+        else: if eq second 45 first -7
 `;
 
 test("外部関数なしで同じ関数を再利用し、確保失敗後も所有する領域をすべて解放する", () => {

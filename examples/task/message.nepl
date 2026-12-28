@@ -1,0 +1,49 @@
+//: # 2 件のメッセージの折り返し
+//: 1 件受信するごとに、同じ符号付き整数を直ちに送る。受信も送信も待機せず、処理を続けられない場合は取得済みの端点を閉じる。
+//: 戻り値 0 は成功、1 と 2 はそれぞれ受信側と送信側の取得失敗、3 は未着、4 は受信終端、5 は満杯、6 は送信先の終了を表す。
+
+#entry main
+#target std
+#no_prelude
+#indent 4
+
+#import "core/option" as { Option }
+#import "core/result" as { Result }
+#import "std/task/port" as *
+
+struct Ports:
+    input %Receiver
+    output %Sender
+
+//: 取得と逆の順序で両方の端点を閉じ、呼び出し側で判定した結果を返す。
+fn finish %impure fn Receiver impure fn Sender impure fn i32 i32 \input\output\code:
+    close output
+    close input
+    code
+
+//: 送信を受理した場合だけ次の処理に端点を渡す。受理されなかった値は再送せず、状態に応じたコードで終了する。
+fn forward %impure fn Receiver impure fn Sender Result Ports i32 \input\output:
+    match read input:
+        Read::Empty next: Result::Err finish next output 3
+        Read::Closed next: Result::Err finish next output 4
+        Read::Ready item:
+            match write output item.message:
+                Write::Full rejected: Result::Err finish item.channel rejected.channel 5
+                Write::Closed rejected: Result::Err finish item.channel rejected.channel 6
+                Write::Accepted next: Result::Ok Ports item.channel next
+
+fn main %impure fn void i32 \void:
+    match %Option Receiver open:
+        Option::None: 1
+        Option::Some input:
+            match %Option Sender open:
+                Option::None:
+                    close input
+                    2
+                Option::Some output:
+                    match forward input output:
+                        Result::Err code: code
+                        Result::Ok first:
+                            match forward first.input first.output:
+                                Result::Err code: code
+                                Result::Ok second: finish second.input second.output 0

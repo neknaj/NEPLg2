@@ -1,69 +1,40 @@
-//: # std/fs/read/path
-//: path-based file read helper
-//:
-//: ### 目的
-//: - path open/close と fd read helper の組み合わせを、fd read loop から分離します。
-//: - binary read と text read の UTF-8 boundary を同じ場所で確認できるようにします。
-//:
-//: ### 注意
-//: - text として読む場合は `fs_read_to_string_checked` を使うと UTF-8 検証境界が明示されます。
+//: # ファイルの読み込み
+//: `fs_read path` の[戻/もど]り[値/ち]に `Result ByteBuf FsError` または `Result str FsError` を指定する。
+//: `ByteBuf` は任意のバイト列を保持し、`str` は UTF-8 として妥当な場合だけ取得できる。
+//: `FsError` は失敗した操作と原因を記録する。エラー番号だけを取得する場合は `fs_read_errno` を使う。
 
 #indent 4
 
 #import "alloc/io" as *
-#import "alloc/string" as *
 #import "core/result" as *
 #import "std/fs/bytes" as *
 #import "std/fs/error" as *
 #import "std/fs/fd" as *
 #import "std/fs/read/fd" as *
 
-//: fs_read_to_bytes: ファイルを読み込んで `ByteBuf` を返す
-//:
-//: 目的:
-//: - path を開き、内容をバイト列として返します。
-//:
-//: 実装(アルゴリズム):
-//: - fs_open_read → fs_read_fd_bytes → fs_close_raw_errno の順に処理します。
-//:
-//: 注意(重要):
-//: - 失敗時は `Err(FsError)` を返します。
-//: - read 成功後の close 失敗は `FsOperation::CloseAfterRead` として扱い、返さない `ByteBuf` は解放します。
-//:
-//: 計算量:
-//: - O(n)
-//: fs_read_to_bytes: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `fs_read_to_bytes` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: ファイルの全バイトを読み、`ByteBuf` の所有権を呼び出し側に移す。処理時間と必要な領域はファイルの大きさに比例する。
+//: 読み込み後にファイルを閉じる。読み込みが失敗した場合はその原因を保持する。
+//: 読み込みが成功し終了処理だけが失敗した場合は、バッファを解放し `FsOperation::CloseAfterRead` を返す。
 //:
 //: neplg2:test
 //: ret: 0
 //: ```neplg2
 //:| #entry main
-//:| #indent 4
 //:| #target std
 //:| #import "std/fs/read" as *
-//:| #import "std/fs/bytes" as *
-//:| #import "alloc/string" as *
+//:| #import "alloc/io" as *
+//:| #import "core/str" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match fs_read_to_bytes "tests/fixtures/fs/read_sample.txt":
+//:     match %Result ByteBuf FsError fs_read "tests/fixtures/fs/read_sample.txt":
 //:         Result::Ok bytes:
-//:             let text %str fs_bytes_to_string bytes;
-//:             if:
-//:                 eq text "fs fixture text\n"
-//:                 then 0
-//:                 else if eq text "fs fixture text\r\n" 0 1
-//:         Result::Err _e:
-//:             2
+//:             match from_utf8 bytes:
+//:                 Result::Ok text:
+//:                     if eq text "fs fixture text\n" 0 if eq text "fs fixture text\r\n" 0 1
+//:                 Result::Err _: 2
+//:         Result::Err _: 3
 //: ```
-pub fn fs_read_to_bytes %impure fn str Result ByteBuf FsError \path:
+pub fn fs_read %impure fn str Result ByteBuf FsError \path:
     match fs_open_read path:
         Result::Ok fd:
             match fs_read_fd_bytes fd:
@@ -72,8 +43,8 @@ pub fn fs_read_to_bytes %impure fn str Result ByteBuf FsError \path:
                         Result::Ok _:
                             Result::Ok bytes
                         Result::Err close_errno:
-                            io_bytebuf_free bytes
-                            Result::Err fs_error_from_errno FsOperation::CloseAfterRead close_errno
+                            free bytes
+                            Result::Err fs_error_from_errno FsOperation::CloseAfterRead WasiErrno close_errno
                 Result::Err read_error:
                     match fs_close_raw_errno fd:
                         Result::Ok _:
@@ -84,121 +55,46 @@ pub fn fs_read_to_bytes %impure fn str Result ByteBuf FsError \path:
         Result::Err e:
             Result::Err e
 
-//: fs_read_to_bytes_errno: file read error を errno 互換値へ[写/うつ]す legacy wrapper
-//:
-//: [注意/ちゅうい]:
-//: - 新規実装は `fs_read_to_bytes` の `FsError` を match してください。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/fs/read" as *
-//: ```
-pub fn fs_read_to_bytes_errno %impure fn str Result ByteBuf i32 \path:
-    match fs_read_to_bytes path:
-        Result::Ok bytes:
-            Result::Ok bytes
-        Result::Err e:
-            Result::Err fs_error_to_errno e
-
-//: fs_read_to_string: ファイルを読み込んで str を返す
-//:
-//: 目的:
-//: - path を読み込み、文字列として返します。
-//:
-//: 実装(アルゴリズム):
-//: - fs_read_to_bytes で読み込み、fs_bytes_to_string_result で UTF-8 検証つき変換を行います。
-//:
-//: 注意(重要):
-//: - invalid UTF-8 は `FsErrorKind::InvalidUtf8` として返します。
-//: - 失敗時は `Err(FsError)` を返します。
-//:
-//: 計算量:
-//: - O(n)
-//: fs_read_to_string: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `fs_read_to_string` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: ファイルの全バイトを UTF-8 として検証し、`str` に変換する。変換後は成功時も失敗時もバッファを解放する。
+//: 変換の失敗は `FsOperation::BytesToString` に分類する。不正な UTF-8 の場合、原因は `FsErrorKind::InvalidUtf8` となる。
+//: 読み込みと変換に要する時間と領域はバイト数に比例する。
 //:
 //: neplg2:test
 //: ret: 0
 //: ```neplg2
 //:| #entry main
-//:| #indent 4
 //:| #target std
 //:| #import "std/fs/read" as *
-//:| #import "alloc/string" as *
+//:| #import "core/str" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match fs_read_to_string "tests/fixtures/fs/read_sample.txt":
+//:     match %Result str FsError fs_read "tests/fixtures/fs/read_sample.txt":
 //:         Result::Ok text:
-//:             if:
-//:                 eq text "fs fixture text\n"
-//:                 then 0
-//:                 else if eq text "fs fixture text\r\n" 0 1
-//:         Result::Err _e:
-//:             2
+//:             if eq text "fs fixture text\n" 0 if eq text "fs fixture text\r\n" 0 1
+//:         Result::Err _: 2
 //: ```
-pub fn fs_read_to_string %impure fn str Result str FsError \path:
-    match fs_read_to_bytes path:
+pub fn fs_read %impure fn str Result str FsError \path:
+    match %Result ByteBuf FsError fs_read path:
         Result::Ok bytes:
             fs_bytes_to_string_result bytes
         Result::Err e:
             Result::Err e
 
-//: fs_read_to_string_errno: text read error を errno 互換値へ[写/うつ]す legacy wrapper
-//:
-//: [注意/ちゅうい]:
-//: - 新規実装は `fs_read_to_string` の `FsError` を match してください。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/fs/read" as *
-//: ```
-pub fn fs_read_to_string_errno %impure fn str Result str i32 \path:
-    match fs_read_to_string path:
-        Result::Ok text:
-            Result::Ok text
-        Result::Err e:
-            Result::Err fs_error_to_errno e
-
-//: fs_read_to_string_checked: ファイルを UTF-8 [検証/けんしょう]して str として[読/よ]み[込/こ]む
-//:
-//: [目的/もくてき]:
-//: - compiler source や設定 file など、`str` として[扱/あつか]う[前提/ぜんてい]の file を invalid UTF-8 から[守/まも]ります。
-//:
-//: [実装/じっそう]:
-//: - `fs_read_to_bytes` で binary として[読/よ]み、`fs_bytes_to_utf8_string_result` で UTF-8 [検証/けんしょう]と `str` [変換/へんかん]を[行/おこな]います。
-//:
-//: [注意/ちゅうい]:
-//: - binary file を text として[読/よ]む API ではありません。binary artifact は `fs_read_to_bytes` を[使/つか]ってください。
-//: - invalid UTF-8 は `FsErrorKind::InvalidUtf8` として[返/かえ]します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-pub fn fs_read_to_string_checked %impure fn str Result str FsError \path:
-    match fs_read_to_bytes path:
+//: ソースファイルなどの UTF-8 検証を診断で区別するため、変換の失敗を `FsOperation::BytesToUtf8String` に分類する。
+//: 受理するバイト列と必要な計算量は、`str` を返す `fs_read` と同じである。
+pub fn fs_read_checked %impure fn str Result str FsError \path:
+    match %Result ByteBuf FsError fs_read path:
         Result::Ok bytes:
             fs_bytes_to_utf8_string_result bytes
         Result::Err e:
             Result::Err e
 
-//: fs_read_to_string_checked_errno: checked text read error を errno 互換値へ[写/うつ]す legacy wrapper
-//:
-//: [注意/ちゅうい]:
-//: - 新規実装は `fs_read_to_string_checked` の `FsError` を match してください。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/fs/read" as *
-//: ```
-pub fn fs_read_to_string_checked_errno %impure fn str Result str i32 \path:
-    match fs_read_to_string_checked path:
-        Result::Ok text:
-            Result::Ok text
-        Result::Err e:
-            Result::Err fs_error_to_errno e
+//: ファイルの全バイトを読み、失敗した場合だけ `FsError` を `errno` に変換する。
+//: 成功時はバッファを複製せずに返す。失敗した操作の名前はエラー番号に含まれない。
+pub fn fs_read_errno %impure fn str Result ByteBuf i32 \path:
+    map_err %Result ByteBuf FsError fs_read path fs_error_to_errno
+
+//: 検証済みの UTF-8 文字列を返す。不正な UTF-8 は `fs_errno_ilseq` に変換する。
+//: ホストが返したエラー番号はそのまま保持する。
+pub fn fs_read_errno %impure fn str Result str i32 \path:
+    map_err %Result str FsError fs_read path fs_error_to_errno

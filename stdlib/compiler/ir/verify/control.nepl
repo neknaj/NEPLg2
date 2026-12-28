@@ -1,0 +1,73 @@
+#indent 4
+
+//: # [分岐/ぶんき]の[対応/たいおう]と[値/あたい]の[参照範囲/さんしょうはんい]
+//:
+//: 選択する側にかかわらず、両側を定義順に検査する。分岐の内部で定義した値を
+//: 読める最後の位置は、その側の終端である。入れ子の各段の情報は合流点の位置に保持する。
+
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: Else には If と同じ合流点を要求し、その合流点が End を指すことも確かめる。
+fn paired %fn &Vec IrInstruction fn i32 fn IrBranch Option IrErrorKind \code\base\branch:
+    let alternative unwrap v::get code add base branch.otherwise
+    match alternative.op:
+        IrOp::Else arm:
+            let finish unwrap v::get code add base branch.merge
+            match finish.op:
+                IrOp::End _:
+                    if eq arm.merge branch.merge none some IrErrorKind::InvalidBranch branch.otherwise
+                _: some IrErrorKind::InvalidBranch branch.merge
+        _: some IrErrorKind::InvalidBranch branch.otherwise
+
+//: limit は外側の Else、End または関数末尾の位置である。
+//: i < otherwise < merge < limit の確認後にだけ、対応先の命令を取得する。
+fn opening %fn &Vec IrInstruction fn i32 fn i32 fn i32 fn IrBranch Option IrErrorKind \code\base\i\limit\branch:
+    if or le branch.otherwise i ge branch.otherwise limit:
+        then: some IrErrorKind::InvalidBranch branch.otherwise
+        else:
+            if or le branch.merge branch.otherwise ge branch.merge limit:
+                then: some IrErrorKind::InvalidBranch branch.merge
+                else: paired code base branch
+
+//: 開始時に対応先の命令を確認するので、終端では位置が一致すればよい。
+//: 関数直下には対応する終端がない。
+fn closing %fn i32 fn i32 fn i32 Option IrErrorKind \i\limit\last:
+    if eq limit last:
+        then: some IrErrorKind::UnexpectedMarker -1
+        else: if eq i limit none some IrErrorKind::UnexpectedMarker limit
+
+//: 命令を実行する前の範囲で構造を検査する。先行する命令を再走査しない。
+pub fn check %fn &Vec IrInstruction fn i32 fn i32 fn IrOp Option IrErrorKind \code\i\limit\op:
+    check code IrRange 0 v::len code i limit op
+
+//: 表の範囲を検査済みの本体に対し、関数内の命令番号で分岐と合流を照合する。
+pub fn check %fn &Vec IrInstruction fn IrRange fn i32 fn i32 fn IrOp Option IrErrorKind \code\body\i\limit\op:
+    match op:
+        IrOp::If branch: opening code body.start i limit branch
+        IrOp::Else _: closing i limit sub body.count 1
+        IrOp::End _: closing i limit sub body.count 1
+        _: none
+
+//: 検査に成功した命令について、次の命令で使う終端を返す。
+//: If に入る前の範囲を End の位置に記録する。この位置が合流する値の有効範囲も表すため、
+//: 入れ子専用のスタックや再帰呼び出しを使わずに、End で一段外の範囲へ戻れる。
+//: 関数直下の値には初期値を使い、命令列が直線の間は空の表に書き込まない。
+pub fn advance %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn IrOp i32 \limits\i\limit\op:
+    match op:
+        IrOp::If branch:
+            v::replace limits branch.merge limit
+            branch.otherwise
+        IrOp::Else arm: arm.merge
+        IrOp::End _: unwrap v::get limits i
+        _:
+            if lt limit sub v::len limits 1:
+                then: v::replace limits i limit
+                else: unit
+            limit

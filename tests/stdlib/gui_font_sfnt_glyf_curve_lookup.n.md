@@ -136,9 +136,9 @@ fn curve_lookup_push_fixture_bytes %impure fn ByteBuilder impure fn i32 Result B
         then:
             Result::Ok builder
         else:
-            match byte_builder_push_u8 builder curve_lookup_fixture_byte idx:
+            match push builder curve_lookup_fixture_byte idx:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "curve lookup fixture byte push failed"
                 Result::Ok next:
                     curve_lookup_push_fixture_bytes next add idx 1
@@ -152,9 +152,9 @@ fn curve_lookup_fixture_bytes %impure fn void Result ByteBuf str \void:
                 Result::Err message:
                     Result::Err message
                 Result::Ok filled:
-                    match byte_builder_finish filled:
+                    match finish filled:
                         Result::Err error:
-                            byte_builder_error_free error
+                            free error
                             Result::Err "curve lookup fixture finish failed"
                         Result::Ok bytes:
                             Result::Ok bytes
@@ -184,6 +184,6 @@ fn main %impure fn void i32 \void:
                     false
                 Result::Ok segment:
                     curve_lookup_segment_is_implied_quadratic segment
-            io_bytebuf_free bytes
+            free bytes
             test_assertion_exit_code assert "curve lookup implied odd midpoint through public lookup" ok
 ```

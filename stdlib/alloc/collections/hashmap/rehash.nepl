@@ -36,7 +36,7 @@ pub fn hashmap_rehash_to <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure
     let new_cap %i32 hashmap_normalize_capacity requested_cap
     match hashmap_alloc_storage new_cap:
         Result::Err d:
-            Result::Err HashMapUpdateError (HashMap count0 old_cap tombstones0 old_storage hasher) d
+            Result::Err HashMapUpdateError HashMap count0 old_cap tombstones0 old_storage hasher d
         Result::Ok new_storage:
             let states hashmap_storage_states &old_storage
             let keys hashmap_storage_keys &old_storage
@@ -69,7 +69,7 @@ pub fn hashmap_rehash_to <.K: HashKey&Copy,.V: Copy,.H: Hasher<.K>&Copy> %impure
                 failed
                 then:
                     hashmap_free_storage new_storage
-                    Result::Err HashMapUpdateError (HashMap count0 old_cap tombstones0 old_storage hasher) diag_capacity_exceeded
+                    Result::Err HashMapUpdateError HashMap count0 old_cap tombstones0 old_storage hasher diag_capacity_exceeded
                 else:
                     hashmap_free_storage old_storage
                     Result::Ok HashMap count0 new_cap 0 new_storage hasher

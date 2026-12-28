@@ -1,0 +1,157 @@
+#indent 4
+
+//: # 検証済みの整数演算と比較の簡約
+//:
+//: 同じ値の識別には定義位置、整数定数、仮引数の番号を使う。
+//: 呼び出し先や引数が一致しても、別々の呼び出しの結果は区別する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/interpreter/step" as step
+#import "core/traits/copy" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+pub enum Term:
+    Constant %i32
+    Parameter %i32
+    Definition %i32
+
+impl Clone for Term:
+    fn clone %fn &Term Term \self: *self
+
+impl Copy for Term:
+    fn copy_mark %fn Term Term \self: self
+
+pub struct Expression:
+    kind %IrBinaryOp
+    left %Term
+    right %Term
+
+impl Clone for Expression:
+    fn clone %fn &Expression Expression \self: *self
+
+impl Copy for Expression:
+    fn copy_mark %fn Expression Expression \self: self
+
+//: 同じ関数の中で同じ値を表す項を判定する。
+fn same %fn Term fn Term bool \a\b:
+    match a:
+        Term::Constant x:
+            match b:
+                Term::Constant y: eq x y
+                _: false
+        Term::Parameter x:
+            match b:
+                Term::Parameter y: eq x y
+                _: false
+        Term::Definition x:
+            match b:
+                Term::Definition y: eq x y
+                _: false
+
+//: 未知の値には符号付き整数の全域を対応させる。
+fn lower %fn Term i32 \term:
+    match term:
+        Term::Constant x: x
+        _: -2147483648
+
+fn upper %fn Term i32 \term:
+    match term:
+        Term::Constant x: x
+        _: 2147483647
+
+//: 条件に依存せず a ≤ b と判定できる場合に限り真を返す。
+fn ordered %fn Term fn Term bool \a\b:
+    or same a b le upper a lower b
+
+//: x ≤ a ≤ b ≤ y のうち、少なくとも一つの不等号が厳密なら x < y である。
+//: 端点に加減算を施さないため、最小値と最大値でも同じ規則を使える。
+fn separated %fn Term fn Term fn Term fn Term fn bool bool \x\a\b\y\strict:
+    let inside and ordered x a ordered b y
+    and inside or strict or lt upper x lower a lt upper b lower y
+
+//: 既知の a < b または a ≤ b を使って、両向きの比較を調べる。
+fn by_order %fn Expression fn Term fn Term fn bool Option bool \expr\a\b\strict:
+    let x expr.left
+    let y expr.right
+    let less separated x a b y strict
+    match expr.kind:
+        IrBinaryOp::LtS:
+            if less:
+                then: some true
+                else: if and ordered y a ordered b x some false none
+        IrBinaryOp::Eq:
+            if or less separated y a b x strict some false none
+        _: none
+
+//: 等号の真の側では両向きの非厳密な順序が成り立つ。
+//: 偽の側からは、同じ二項の不一致のみを利用する。
+fn by_equality %fn Expression fn Term fn Term fn bool Option bool \expr\a\b\truth:
+    let direct and same expr.left a same expr.right b
+    let reverse and same expr.left b same expr.right a
+    if or direct reverse:
+        then:
+            match expr.kind:
+                IrBinaryOp::Eq: some truth
+                IrBinaryOp::LtS: if truth some false none
+                _: none
+        else:
+            if truth:
+                then:
+                    match by_order expr a b false:
+                        Option::Some value: some value
+                        Option::None: by_order expr b a false
+                else: none
+
+//: 条件式が偽の側では a < b の否定から b ≤ a を得る。
+fn under %fn Expression fn Option Expression fn bool Option bool \expr\guard\truth:
+    match guard:
+        Option::None: none
+        Option::Some condition:
+            let a condition.left
+            let b condition.right
+            match condition.kind:
+                IrBinaryOp::LtS:
+                    if truth by_order expr a b true by_order expr b a false
+                IrBinaryOp::Eq: by_equality expr a b truth
+                _: none
+
+//: 比較は bool の即値に置換する。関数値や整数とは区別する。
+fn comparison %fn Expression fn Option Expression fn bool Option IrOp \expr\guard\truth:
+    match under expr guard truth:
+        Option::Some flag: some IrOp::Bool flag
+        Option::None: none
+
+//: 同じ値同士の比較と減算、および整数の端点で確定する比較を扱う。
+//: 異なる定義の和差や積については、オーバーフローしないという仮定を置かない。
+fn symbolic %fn Expression fn Option Expression fn bool Option IrOp \expr\guard\truth:
+    match expr.kind:
+        IrBinaryOp::Eq:
+            if same expr.left expr.right some IrOp::Bool true comparison expr guard truth
+        IrBinaryOp::LtS:
+            if ordered expr.right expr.left some IrOp::Bool false comparison expr guard truth
+        IrBinaryOp::Sub:
+            if same expr.left expr.right some IrOp::Const 0 none
+        _: none
+
+//: 定数の二項演算には参照実行器と同じ評価規則を使う。
+//: 例外を生じる除算や剰余の元の命令は残し、選択した実行経路でだけ評価する。
+fn constants %fn IrBinaryOp fn i32 fn i32 Option IrOp \kind\a\b:
+    match step::binary kind a b:
+        Result::Err _: none
+        Result::Ok value:
+            match kind:
+                IrBinaryOp::Eq: some IrOp::Bool ne value 0
+                IrBinaryOp::LtS: some IrOp::Bool ne value 0
+                _: some IrOp::Const value
+
+//: 置換可能な命令を返す。実行経路上で結果が確定しない場合は none を返す。
+pub fn fold %fn Expression fn Option Expression fn bool Option IrOp \expr\guard\truth:
+    match expr.left:
+        Term::Constant a:
+            match expr.right:
+                Term::Constant b: constants expr.kind a b
+                _: symbolic expr guard truth
+        _: symbolic expr guard truth

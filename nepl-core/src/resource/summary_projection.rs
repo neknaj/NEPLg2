@@ -12,14 +12,14 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::model::{Place, PlaceProjection, ResourceLocal, ResourceOffset};
 use super::place_utils::{place_suffix_after_prefix, projection_result_type};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct SummaryPlace {
     pub(super) parameter_index: usize,
     pub(super) suffix: Vec<SummaryProjection>,
     pub(super) ty: crate::types::TypeId,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum SummaryProjection {
     Field { index: usize, offset_bytes: usize },
     TupleField { index: usize, offset_bytes: usize },
@@ -28,7 +28,7 @@ pub(super) enum SummaryProjection {
     StorageOffset(SummaryOffset),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum SummaryOffset {
     Known(usize),
     Symbolic {
@@ -42,6 +42,7 @@ pub(super) enum SummaryOffset {
         place: Box<SummaryPlace>,
         offset: i64,
     },
+    /// `ResourceOffset::ScaledOffset` と同様に、`offset` は倍率を掛ける前の添字の差である。
     ScaledOffset {
         place: Box<SummaryPlace>,
         offset: i64,
@@ -77,7 +78,7 @@ pub(super) fn instantiate_summary_place_with_types(
     instantiate_summary_place_with_types_and_aliases(types, args, None, target)
 }
 
-fn instantiate_summary_place_with_types_and_aliases(
+pub(super) fn instantiate_summary_place_with_types_and_aliases(
     types: &crate::types::TypeCtx,
     args: &[Place],
     raw_aliases: Option<&RawCellAddressAliases>,
@@ -119,7 +120,7 @@ pub(super) fn instantiate_summary_suffix_on_base_with_types(
     fallback_ty: crate::types::TypeId,
 ) -> Option<Place> {
     let mut out = base.clone();
-    let concrete_suffix = instantiate_summary_suffix_with_types_and_aliases(
+    let concrete_suffix = instantiate_summary_suffix_with_types(
         types,
         args,
         raw_aliases,
@@ -136,23 +137,6 @@ pub(super) fn instantiate_summary_suffix_on_base_with_types(
 }
 
 pub(super) fn instantiate_summary_suffix_with_types(
-    types: &crate::types::TypeCtx,
-    args: &[Place],
-    base_ty: crate::types::TypeId,
-    suffix: &[SummaryProjection],
-    fallback_ty: crate::types::TypeId,
-) -> Option<Vec<PlaceProjection>> {
-    instantiate_summary_suffix_with_types_and_aliases(
-        types,
-        args,
-        None,
-        base_ty,
-        suffix,
-        fallback_ty,
-    )
-}
-
-fn instantiate_summary_suffix_with_types_and_aliases(
     types: &crate::types::TypeCtx,
     args: &[Place],
     raw_aliases: Option<&RawCellAddressAliases>,
@@ -439,7 +423,7 @@ pub(super) fn compose_translated_summary_suffix_for_params(
     Some(out)
 }
 
-fn summary_projection_for_params(
+pub(super) fn summary_projection_for_params(
     params: &[ResourceLocal],
     types: Option<&TypeCtx>,
     raw_aliases: Option<&RawCellAddressAliases>,
@@ -657,7 +641,7 @@ fn summary_offset_for_scaled_source_candidates(
 ) -> Option<SummaryOffset> {
     let mut out = None;
     for (source, source_scale) in raw_aliases.i32_scaled_source_candidates(place) {
-        let Some(scale) = scale.checked_mul(source_scale) else {
+        let Some((scale, offset)) = compose_index_scale(scale, offset, source_scale) else {
             continue;
         };
         let Some(summary) = summary_offset_for_scalar_with_shift_inner(
@@ -688,7 +672,9 @@ fn summary_offset_for_type_size_scaled_source_candidates(
     let types = types?;
     let mut out = None;
     for (source, element_ty) in raw_aliases.i32_type_size_scaled_source_candidates(place) {
-        let Some(scale) = scale.checked_mul(storage_size_bytes(types, element_ty)) else {
+        let Some((scale, offset)) =
+            compose_index_scale(scale, offset, storage_size_bytes(types, element_ty))
+        else {
             continue;
         };
         let Some(summary) = summary_offset_for_scalar_with_shift_inner(
@@ -837,10 +823,9 @@ fn instantiate_symbolic_summary_offset(
         {
             return Some(resolved);
         }
-    } else if offset != 0 {
-        return Some(resource_offset_from_symbolic_shift(actual, scale, offset));
     }
-    Some(resource_offset_from_symbolic(actual, scale))
+    // 定数化できない負の位置や積の桁あふれでも、元の変位を失わない。
+    Some(resource_offset_from_symbolic_shift(actual, scale, offset))
 }
 
 fn resource_offset_for_scalar_with_shift(
@@ -878,7 +863,7 @@ fn resource_offset_for_scalar_with_shift_inner(
             return resource_offset_from_shifted_scaled_i32(value, offset, scale);
         }
         if let Some((source, source_scale)) = raw_aliases.i32_scaled_source(place) {
-            let scale = scale.checked_mul(source_scale)?;
+            let (scale, offset) = compose_index_scale(scale, offset, source_scale)?;
             if let Some(resolved) = resource_offset_for_scalar_with_shift_inner(
                 types,
                 raw_aliases,
@@ -891,7 +876,8 @@ fn resource_offset_for_scalar_with_shift_inner(
             }
         }
         if let Some((source, element_ty)) = raw_aliases.i32_type_size_scaled_source(place) {
-            let scale = scale.checked_mul(storage_size_bytes(types, element_ty))?;
+            let (scale, offset) =
+                compose_index_scale(scale, offset, storage_size_bytes(types, element_ty))?;
             if let Some(resolved) = resource_offset_for_scalar_with_shift_inner(
                 types,
                 raw_aliases,
@@ -944,17 +930,18 @@ fn resource_offset_for_scalar_with_shift_inner(
     result
 }
 
-fn resource_offset_from_symbolic(place: Place, scale: usize) -> ResourceOffset {
-    if scale == 1 {
-        ResourceOffset::Symbolic {
-            place: Box::new(place),
-        }
-    } else {
-        ResourceOffset::ScaledSymbolic {
-            place: Box::new(place),
-            scale,
-        }
+/// 内側の乗算と外側の倍率を合成すると、添字の単位も変わる。
+/// `outer × (inner × index + shift)` の定数項を保つには、`shift / inner` が整数である必要がある。
+pub(super) fn compose_index_scale(outer: usize, shift: i64, inner: usize) -> Option<(usize, i64)> {
+    if inner == 0 {
+        return None;
     }
+    let scale = outer.checked_mul(inner)?;
+    if shift == 0 {
+        return Some((scale, 0));
+    }
+    let divisor = i64::try_from(inner).ok()?;
+    (shift % divisor == 0).then(|| (scale, shift / divisor))
 }
 
 pub(super) fn resource_offset_from_symbolic_shift(place: Place, scale: usize, offset: i64) -> ResourceOffset {

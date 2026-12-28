@@ -5,6 +5,7 @@
 ## point x reader bridge preserves owner on read failure
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_x_recover_read_failure
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -32,11 +33,11 @@ fn make_point_x_bad_stream %fn GuiSfntSimpleGlyphTopology GuiSfntSimpleGlyphPoin
     gui_sfnt_simple_glyph_point_stream topology 0 1 1 0 1000 1000 2000 0
 
 fn outline_endpoint_push_u8 %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn outline_endpoint_finish %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -44,9 +45,9 @@ fn outline_endpoint_finish %impure fn Result ByteBuilder str Result ByteBuf str 
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -137,7 +138,7 @@ fn point_x_read_failure_recovers_owner_ok %impure fn void bool \void:
                                                                 Result::Ok pushed:
                                                                     let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_x_read_push_storage pushed
                                                                     gui_sfnt_simple_glyph_outline_storage_free recovered
-                                                                    io_bytebuf_free bytes
+                                                                    free bytes
                                                                     false
                                                                 Result::Err error:
                                                                     let kind_ok %bool point_x_read_push_error_kind_is &error GuiSfntSimpleGlyphPointXReadPushErrorKind::ReadFailed
@@ -158,37 +159,37 @@ fn point_x_read_failure_recovers_owner_ok %impure fn void bool \void:
                                                                     let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_x_read_push_error_storage error
                                                                     let len_ok %bool eq 2 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &recovered
                                                                     gui_sfnt_simple_glyph_outline_storage_free recovered
-                                                                    io_bytebuf_free bytes
+                                                                    free bytes
                                                                     and kind_ok and parse_ok and point_none len_ok
                                                         Result::Err _x_cursor_error:
                                                             gui_sfnt_simple_glyph_outline_storage_free storage2
-                                                            io_bytebuf_free bytes
+                                                            free bytes
                                                             false
                                                 Result::Err endpoint_error2:
                                                     let recovered2 %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_contour_endpoint_push_error_storage endpoint_error2
                                                     gui_sfnt_simple_glyph_outline_storage_free recovered2
-                                                    io_bytebuf_free bytes
+                                                    free bytes
                                                     false
                                         Result::Err endpoint_error1:
                                             let recovered1 %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_contour_endpoint_push_error_storage endpoint_error1
                                             gui_sfnt_simple_glyph_outline_storage_free recovered1
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             false
                                 Result::Err _endpoint_cursor_error:
                                     gui_sfnt_simple_glyph_outline_storage_free storage0
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     false
                         Result::Err _error:
-                            io_bytebuf_free bytes
+                            free bytes
                             false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::InvalidTopology _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::CommandCountOverflow _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Rejected _rejected:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
 
 fn main %impure fn void i32 \void:

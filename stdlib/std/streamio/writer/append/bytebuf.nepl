@@ -1,5 +1,32 @@
 //: # streamio/writer/append/bytebuf
 //: `ByteBuf` が[所有/しょゆう]するバイト[列/れつ]を `StreamWriter` に[追記/ついき]する。
+//:
+//: 入力を消費した後、バッファを回収して NUL を含む内容を確認する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/writer/append/bytebuf" as ops
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let source unwrap_ok buf::from_str "A\x00B"
+//:     let pending unwrap_ok ops::append writer source
+//:     let bytes unwrap_ok b::finish into_buffer pending
+//:     assert buf::eq &bytes "A\x00B"
+//:     buf::free bytes
+//:     0
+//: ```
 
 #indent 4
 
@@ -10,7 +37,7 @@
 #import "core/field" as *
 
 //: ## append
-//: `byte_builder_push_bytebuf` に `bytes` の[所有権/しょゆうけん]を[移/うつ]し、バイト[列/れつ]を[追記/ついき]する。
+//: `push` に `bytes` の[所有権/しょゆうけん]を[移/うつ]し、バイト[列/れつ]を[追記/ついき]する。
 //: [失敗時/しっぱいじ]は[返却/へんきゃく]された `ByteBuf` を[解放/かいほう]し、`StreamWriterError` に[出力先/しゅつりょくさき]とバッファを[格納/かくのう]する。
 //:
 //: neplg2:test
@@ -32,7 +59,7 @@
 //:                 match open WriteStream::Stdio:
 //:                     Result::Ok w: close ops::append w bytes
 //:                     Result::Err e:
-//:                         io_bytebuf_free bytes
+//:                         free bytes
 //:                         Result::Err e
 //:             match sent:
 //:                 Result::Ok _: 0
@@ -43,12 +70,12 @@
 pub fn append %impure fn StreamWriter impure fn ByteBuf Result StreamWriter StreamWriterError \w\bytes:
     let destination target &w
     let builder into_buffer w
-    match byte_builder_push_bytebuf builder bytes:
+    match push builder bytes:
         Result::Ok next_builder:
             Result::Ok from_buffer next_builder destination
         Result::Err e:
             let returned %ByteBuilder get e "builder";
             let returned_bytes %ByteBuf get e "bytes";
-            io_bytebuf_free returned_bytes
+            free returned_bytes
             let failed %StreamWriter from_buffer returned destination
             Result::Err StreamWriterError::AppendFailed failed

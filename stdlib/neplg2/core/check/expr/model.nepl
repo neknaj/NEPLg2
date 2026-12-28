@@ -61,9 +61,18 @@ impl Copy for SelfhostReducedCall:
     fn copy_mark %fn SelfhostReducedCall SelfhostReducedCall \self:
         self
 
-//: SelfhostCallReduceResult: expression reduction の成功結果
+//: 関数呼び出しの縮約結果。`candidate_index` は先頭で選択した名前付き関数を指す。
+//: `IndirectCall` は返された関数値の適用を表し、`argument_count` と `result_type` は
+//: 最後の適用を記述する。関数値の評価順と各呼び出しの引数は検査済みの式木に記録する。
 pub enum SelfhostCallReduceResult:
     DirectCall %SelfhostReducedCall
+    IndirectCall %SelfhostReducedCall
+
+//: 呼び出しの結果型と範囲を含む要約を定数時間で参照する。
+pub fn reduced_call %fn SelfhostCallReduceResult SelfhostReducedCall \result:
+    match result:
+        SelfhostCallReduceResult::DirectCall call: call
+        SelfhostCallReduceResult::IndirectCall call: call
 
 impl Clone for SelfhostCallReduceResult:
     fn clone %fn &SelfhostCallReduceResult SelfhostCallReduceResult \self:
@@ -154,6 +163,7 @@ pub enum SelfhostCallReduceErrorKind:
     ArgumentFunctionValueGenericUnsupported
     ArgumentFunctionValueNeedsType
     TraitBoundUnsatisfied
+    OverloadTypeArgsMismatch
     ArgumentFunctionValueNotCallable
     ArgumentFunctionValueTypeMismatch
     ArgumentLiteralTokenOutOfBounds
@@ -214,6 +224,13 @@ pub enum SelfhostCallReduceErrorKind:
     CheckedTreeBuildInvalidOperation
     OutOfMemory
     InternalInvariant
+    IfConditionMismatch
+    IfBranchesMismatch
+    MutationImmutable
+    AssignmentMismatch
+    VariableTypeArgsNotAllowed
+    ArgumentLiteralCharOutOfRange
+    AscribedLiteralCharOutOfRange
 
 impl Clone for SelfhostCallReduceErrorKind:
     fn clone %fn &SelfhostCallReduceErrorKind SelfhostCallReduceErrorKind \self:
@@ -249,7 +266,7 @@ pub fn selfhost_call_reduce_owned_result_root_expr %fn &SelfhostCallReduceOwnedR
 //: - この互換 helper は checked argument list と checked tree を解放してから arena だけを返します。checked payload を後続へ渡す caller は `selfhost_call_reduce_owned_result_into_parts` を使ってください。
 pub fn selfhost_call_reduce_owned_result_into_arena %impure fn SelfhostCallReduceOwnedResult SelfhostTypeArena \owned:
     v::free field::get owned "checked_arguments"
-    selfhost_checked_expr_tree_free field::get owned "checked_tree"
+    free field::get owned "checked_tree"
     field::get owned "arena"
 
 //: selfhost_call_reduce_owned_result_into_parts: owner result を field owner 群へ[分解/ぶんかい]する
@@ -264,7 +281,7 @@ pub fn selfhost_call_reduce_owned_result_into_parts %impure fn SelfhostCallReduc
 //: selfhost_call_reduce_owned_result_parts_into_arena: parts から arena owner を[取/と]り[出/だ]す
 pub fn selfhost_call_reduce_owned_result_parts_into_arena %impure fn SelfhostCallReduceOwnedResultParts SelfhostTypeArena \parts:
     v::free field::get parts "checked_arguments"
-    selfhost_checked_expr_tree_free field::get parts "checked_tree"
+    free field::get parts "checked_tree"
     field::get parts "arena"
 
 //: SelfhostCallReduceError: call reduction 失敗の typed payload
@@ -425,6 +442,14 @@ impl Eq for SelfhostCallReduceErrorKind:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentFunctionValueGenericUnsupported: true
                     _: false
+            SelfhostCallReduceErrorKind::VariableTypeArgsNotAllowed:
+                match b:
+                    SelfhostCallReduceErrorKind::VariableTypeArgsNotAllowed: true
+                    _: false
+            SelfhostCallReduceErrorKind::OverloadTypeArgsMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::OverloadTypeArgsMismatch: true
+                    _: false
             SelfhostCallReduceErrorKind::TraitBoundUnsatisfied:
                 match b:
                     SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: true
@@ -496,6 +521,14 @@ impl Eq for SelfhostCallReduceErrorKind:
             SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars:
                 match b:
                     SelfhostCallReduceErrorKind::ArgumentLiteralCharMultipleScalars: true
+                    _: false
+            SelfhostCallReduceErrorKind::ArgumentLiteralCharOutOfRange:
+                match b:
+                    SelfhostCallReduceErrorKind::ArgumentLiteralCharOutOfRange: true
+                    _: false
+            SelfhostCallReduceErrorKind::AscribedLiteralCharOutOfRange:
+                match b:
+                    SelfhostCallReduceErrorKind::AscribedLiteralCharOutOfRange: true
                     _: false
             SelfhostCallReduceErrorKind::ArgumentNegativeLiteralMissingOperand:
                 match b:
@@ -660,6 +693,22 @@ impl Eq for SelfhostCallReduceErrorKind:
             SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
                 match b:
                     SelfhostCallReduceErrorKind::ExpectedTypeMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::IfConditionMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::IfConditionMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::IfBranchesMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::IfBranchesMismatch: true
+                    _: false
+            SelfhostCallReduceErrorKind::MutationImmutable:
+                match b:
+                    SelfhostCallReduceErrorKind::MutationImmutable: true
+                    _: false
+            SelfhostCallReduceErrorKind::AssignmentMismatch:
+                match b:
+                    SelfhostCallReduceErrorKind::AssignmentMismatch: true
                     _: false
             SelfhostCallReduceErrorKind::CheckedTreeBuildInvalidOperation:
                 match b:

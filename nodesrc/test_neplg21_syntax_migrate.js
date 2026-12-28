@@ -34,4 +34,17 @@ assert.equal(
   "void used as a result type is invalid source and must not be silently repaired",
 );
 
+for (const [legacy, migrated] of [
+  ["fn pick <(bool)->(i32)->i32> (on):", "fn pick %fn bool fn i32 i32 \\on:"],
+  ['#intrinsic "unreachable" <> ()', '#intrinsic "unreachable"'],
+  ['#intrinsic "load" <.T> (ptr)', '#intrinsic "load" <.T> ptr'],
+  ['#intrinsic "store" <.T> (ptr, value)', '#intrinsic "store" <.T> ptr value'],
+  ['#intrinsic "store" <i32> (ptr, (add 2 3))', '#intrinsic "store" <i32>:\n    ptr\n    add 2 3'],
+  ['#intrinsic "store" <i32> (ptr, ())', '#intrinsic "store" <i32> ptr unit'],
+  ['#intrinsic "load" <> ("()")', '#intrinsic "load" "()"'],
+]) {
+  assert.equal(migrateText(legacy), migrated);
+  assert.equal(migrateText(migrated), migrated);
+}
+
 console.log("NEPLg2.1 syntax migrator regression passed");

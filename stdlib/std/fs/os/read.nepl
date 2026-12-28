@@ -1,0 +1,430 @@
+#indent 4
+
+//: # 作業ディレクトリからの読み取りと問い合わせ
+//:
+//: すべての操作は読み取り用の値を借用する。更新権限も持つ所有者からは読み取り用の部分だけを借りる。
+//: 空ファイルの読み取りは長さ 0 の成功値を返す。問い合わせでは不存在と読み取り失敗を区別する。
+//:
+//: 読取り専用の値から UTF-8 の本文と元のバイト列を取得する。どちらもディレクトリの解放後に参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     let path "tests/fixtures/fs/read_sample.txt"
+//:     let data unwrap_ok %Result ByteBuf VfsError read &reader path
+//:     let text unwrap_ok %Result str VfsError read &reader path
+//:     free reader
+//:     assert buf::eq &data text
+//:     buf::free data
+//:     0
+//: ```
+
+#import "platforms/fs" as { OsFs, ReadOnlyDir, read_only }
+#import "alloc/fs/error" as *
+#import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/collections/vec" as { Vec }
+#import "std/fs/read" as files
+#import "std/fs/dir" as dirs
+#import "std/fs/stat" as stat
+#import "std/fs/constants" as { fs_filetype_directory, fs_filetype_regular_file }
+#import "std/fs/error" as { FsError }
+#import "./error" as adapter
+#import "core/math/i32/compare" as *
+#import "core/result" as *
+#import "core/str" as text
+
+//: 読み取り専用のディレクトリを基準に全バイトを取得する。結果のバッファは呼び出し側が解放する。
+//:
+//: 読取り専用の値を借りて、先頭の 2 バイトを符号化に依存せずに取得する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let bytes unwrap_ok %Result ByteBuf VfsError read read_only &source "tests/fixtures/fs/read_sample.txt"
+//:     assert_eq 102 buf::byte_at_or &bytes 0 -1
+//:     assert_eq 115 buf::byte_at_or &bytes 1 -1
+//:     buf::free bytes
+//:     free source
+//:     0
+//: ```
+pub fn read %impure fn &ReadOnlyDir impure fn str Result ByteBuf VfsError \_dir\path:
+    match adapter::resolve VfsOperation::Read path:
+        Result::Err cause: Result::Err cause
+        Result::Ok key:
+            if text::eq key ".":
+                then: Result::Err error VfsOperation::Read VfsErrorKind::IsDirectory
+                else: adapter::result VfsOperation::Read %Result ByteBuf FsError files::fs_read key
+
+//: 全バイトを読んで UTF-8 の妥当性を検査する。変換に失敗した場合も一時バッファを解放する。
+//:
+//: ディレクトリをファイルとして開く要求を拒否した後も読取りを継続できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     let denied unwrap_err %Result str VfsError read &reader "a/.."
+//:     match denied.kind:
+//:         VfsErrorKind::IsDirectory: unit
+//:         _: test_fail "ルートをファイルとして認めた"
+//:     let value unwrap_ok %Result str VfsError read &reader "tests/fixtures/fs/read_sample.txt"
+//:     assert text::starts_with value "fs fixture"
+//:     free reader
+//:     0
+//: ```
+pub fn read %impure fn &ReadOnlyDir impure fn str Result str VfsError \dir\path:
+    match %Result ByteBuf VfsError read dir path:
+        Result::Err cause: Result::Err cause
+        Result::Ok data:
+            match bytes::from_utf8 data:
+                Result::Ok value: Result::Ok value
+                Result::Err kind: Result::Err error VfsOperation::Read kind
+
+//: 読み取り結果の型が ByteBuf のとき、文字列に変換せずにバイト列を返す。
+//:
+//: 正規化した名前から取得したバイト列と元の内容を比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let bytes unwrap_ok %Result ByteBuf VfsError read &source "tests/fixtures/fs/dirlist/../read_sample.txt"
+//:     let text unwrap_ok %Result str VfsError read &source "tests/fixtures/fs/read_sample.txt"
+//:     assert buf::eq &bytes text
+//:     buf::free bytes
+//:     free source
+//:     0
+//: ```
+pub fn read %impure fn &OsFs impure fn str Result ByteBuf VfsError \fs\path:
+    read read_only fs path
+
+//: 読み取り結果の型が str のとき、UTF-8 の妥当性を検査する。
+//:
+//: ルートを越える読取りでは UTF-8 の変換に進まず、パスのエラーを返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let cause unwrap_err %Result str VfsError read &source "../read_sample.txt"
+//:     free source
+//:     match cause.kind:
+//:         VfsErrorKind::InvalidPath: assert is_none cause.errno
+//:         _: test_fail "不正なパスを受理した"
+//:     0
+//: ```
+pub fn read %impure fn &OsFs impure fn str Result str VfsError \fs\path:
+    read read_only fs path
+
+//: 属性の取得に失敗した場合は、存在しない項目だけを false とする。
+//: ルートについてもホストに問い合わせ、付与されていないアクセスを成功として扱わない。
+//:
+//: 問い合わせでは未登録名と不正な名前を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let missing unwrap_ok exists &source "tests/fixtures/fs/dirlist/no-such-file"
+//:     let error_value unwrap_err exists &source "../file"
+//:     free source
+//:     assert not missing
+//:     match error_value.kind:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "問い合わせの原因が異なる"
+//:     0
+//: ```
+fn query %impure fn &ReadOnlyDir impure fn str impure fn VfsOperation Result bool VfsError \_dir\path\operation:
+    match adapter::resolve operation path:
+        Result::Err cause: Result::Err cause
+        Result::Ok key:
+            match stat::fs_path_filetype key:
+                Result::Err reason:
+                    let cause adapter::host operation reason
+                    match cause.kind:
+                        VfsErrorKind::NotFound: Result::Ok false
+                        _: Result::Err cause
+                Result::Ok kind:
+                    match operation:
+                        VfsOperation::Exists: Result::Ok true
+                        VfsOperation::IsFile: Result::Ok eq kind fs_filetype_regular_file
+                        VfsOperation::IsDir: Result::Ok eq kind fs_filetype_directory
+                        _: Result::Err error operation VfsErrorKind::InvalidOperation
+
+//: 項目が存在すれば種別を問わず true を返す。
+//:
+//: 読取り専用の値からファイルとディレクトリの両方の存在を確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     assert unwrap_ok exists &reader "tests/fixtures/fs/dirlist"
+//:     assert unwrap_ok exists &reader "tests/fixtures/fs/dirlist/alpha.nepl"
+//:     free reader
+//:     0
+//: ```
+pub fn exists %impure fn &ReadOnlyDir impure fn str Result bool VfsError \dir\path:
+    query dir path VfsOperation::Exists
+
+//: 更新権限は使用せず、項目の有無を問い合わせる。
+//:
+//: 末尾の区切りと不要な成分を除いた後のパスで問い合わせる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     assert unwrap_ok exists &source "tests/fixtures/fs/unused/../dirlist/"
+//:     assert not unwrap_ok exists &source "tests/fixtures/fs/dirlist/not-present"
+//:     free source
+//:     0
+//: ```
+pub fn exists %impure fn &OsFs impure fn str Result bool VfsError \fs\path:
+    exists read_only fs path
+
+//: 通常ファイルの場合だけ true を返す。
+//:
+//: 読取り専用の参照を用いて通常ファイルだけを識別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     assert unwrap_ok is_file read_only &source "tests/fixtures/fs/read_sample.txt"
+//:     assert not unwrap_ok is_file read_only &source "tests/fixtures/fs"
+//:     free source
+//:     0
+//: ```
+pub fn is_file %impure fn &ReadOnlyDir impure fn str Result bool VfsError \dir\path:
+    query dir path VfsOperation::IsFile
+
+//: 読み取り用の値を借用し、通常ファイルであるかを調べる。
+//:
+//: 存在しないファイルは false になる。読取りの失敗とは区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let path "tests/fixtures/fs/dirlist/missing"
+//:     assert not unwrap_ok is_file &source path
+//:     let cause unwrap_err %Result str VfsError read &source path
+//:     match cause.kind:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "未登録のファイルを識別できなかった"
+//:     free source
+//:     0
+//: ```
+pub fn is_file %impure fn &OsFs impure fn str Result bool VfsError \fs\path:
+    is_file read_only fs path
+
+//: ディレクトリの場合だけ true を返す。
+//:
+//: 読取り専用の所有者で、ディレクトリとその直下のファイルを区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     assert unwrap_ok is_dir &reader "tests/fixtures/fs/dirlist/"
+//:     assert not unwrap_ok is_dir &reader "tests/fixtures/fs/dirlist/zeta.txt"
+//:     free reader
+//:     0
+//: ```
+pub fn is_dir %impure fn &ReadOnlyDir impure fn str Result bool VfsError \dir\path:
+    query dir path VfsOperation::IsDir
+
+//: 読み取り用の値を借用し、ディレクトリであるかを調べる。
+//:
+//: 親への移動を正規化してからディレクトリの属性を調べる。範囲外への移動は拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     assert unwrap_ok is_dir &source "tests/fixtures/fs/dirlist/.."
+//:     assert is_err is_dir &source "./../fixtures"
+//:     free source
+//:     0
+//: ```
+pub fn is_dir %impure fn &OsFs impure fn str Result bool VfsError \fs\path:
+    is_dir read_only fs path
+
+//: 直下の項目名を UTF-8 のバイト順で返す。列挙結果の配列は呼び出し側が解放する。
+//:
+//: 列挙結果の所有者は呼出し側であるため、読取り用の値を解放した後にも参照できる。
+//: WASI の `fd_readdir` に未対応のホストでは `ENOSYS` が返る。空の一覧と区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let reader into_read_only host::directory
+//:     let listing read_dir &reader "tests/fixtures/fs/dirlist"
+//:     free reader
+//:     match listing:
+//:         Result::Ok names:
+//:             assert_eq "beta.n.md" unwrap v::get &names 1
+//:             v::free names
+//:         Result::Err cause:
+//:             match cause.kind:
+//:                 VfsErrorKind::Unsupported: unit
+//:                 _: test_fail "列挙に未対応のホストと区別できない"
+//:             assert_eq 52 unwrap cause.errno
+//:     0
+//: ```
+pub fn read_dir %impure fn &ReadOnlyDir impure fn str Result Vec str VfsError \_dir\path:
+    match adapter::resolve VfsOperation::ReadDir path:
+        Result::Err cause: Result::Err cause
+        Result::Ok key: adapter::result VfsOperation::ReadDir dirs::fs_read_dir key
+
+//: 読み取り用の部分だけを使い、ディレクトリ直下の項目名を返す。
+//:
+//: 存在しないディレクトリには、空配列と区別できる診断を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source host::directory
+//:     let reason unwrap_err read_dir &source "tests/fixtures/fs/dirlist/missing"
+//:     free source
+//:     match reason.operation:
+//:         VfsOperation::ReadDir: unit
+//:         _: test_fail "列挙の操作名が失われた"
+//:     match reason.kind:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "未登録のディレクトリを識別できなかった"
+//:     0
+//: ```
+pub fn read_dir %impure fn &OsFs impure fn str Result Vec str VfsError \fs\path:
+    read_dir read_only fs path

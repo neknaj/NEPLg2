@@ -42,7 +42,7 @@
 //:                     Option::Some node:
 //:                         let placed %LayoutNode layout_tree_arena_node_layout &node
 //:                         let bounds %GuiRect layout_node_bounds &placed
-//:                         gui_rect_y &bounds
+//:                         y &bounds
 //:                     Option::None:
 //:                         99
 //:             layout_tree_arena_free layout
@@ -76,7 +76,7 @@
 fn layout_arena_hint_width %fn &LayoutConstraints fn &WidgetDescriptor i32 \constraints\descriptor:
     let hint %LayoutHint widget_descriptor_layout_hint descriptor
     let min_size %GuiSize layout_hint_min_size &hint
-    let width %i32 gui_size_width &min_size
+    let width %i32 width &min_size
     let min_width %i32 layout_constraints_min_width constraints
     let max_width %i32 layout_constraints_max_width constraints
     if lt width min_width:
@@ -89,7 +89,7 @@ fn layout_arena_hint_width %fn &LayoutConstraints fn &WidgetDescriptor i32 \cons
 fn layout_arena_hint_height %fn &LayoutConstraints fn &WidgetDescriptor i32 \constraints\descriptor:
     let hint %LayoutHint widget_descriptor_layout_hint descriptor
     let min_size %GuiSize layout_hint_min_size &hint
-    let height %i32 gui_size_height &min_size
+    let height %i32 height &min_size
     let min_height %i32 layout_constraints_min_height constraints
     let max_height %i32 layout_constraints_max_height constraints
     if lt height min_height:

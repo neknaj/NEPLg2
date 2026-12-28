@@ -5,14 +5,20 @@
 
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
-#import "compiler/ir/verify" as { IrFunction }
+#import "compiler/ir/verify" as { IrFunction, verify }
+#import "neplg2/core/resolve/name_resolver" as *
+#import "./registry" as registry
+#import "./registry" as { Registry }
+#import "./output" as { FunctionBody, into_instructions }
 #import "core/math" as *
+#import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as { selfhost_body_segment_new }
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
 #import "neplg2/core/check/expr/argument" as *
@@ -20,10 +26,16 @@
 #import "neplg2/core/check/expr/candidate_collection" as *
 #import "neplg2/core/check/expr/expectation" as *
 #import "neplg2/core/check/expr/model" as *
+#import "neplg2/core/check/module/expression" as { ExpressionTarget, expression_target, expression_conflict, into_arena, ResolvedCallHead, direct_value, resolve_call_head }
 #import "neplg2/core/check/module/function_bindings" as *
 #import "neplg2/core/check/module/signatures" as *
 #import "./bindings" as *
+#import "neplg2/core/check/module/conditional_operators" as control
+#import "neplg2/core/check/module/conditional_operators" as { Keywords }
+#import "./control" as math_types
+#import "./control" as { Allocation }
 #import "./entry" as *
+#import "./layout" as layout
 #import "./error" as *
 #import "./emit" as *
 #import "./parameters" as params
@@ -43,116 +55,163 @@ impl Copy for Body:
     fn copy_mark %fn Body Body \self:
         self
 
-//: 呼び出しの診断と元の関数名または実引数の範囲を保持する。
-fn diagnostic %fn SelfhostCallReduceError fn SelfhostSourceSpan NeplLowerError \error\fallback:
-    let span if (lt error.span.start error.span.end) error.span fallback
-    let kind match error.kind:
-        SelfhostCallReduceErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
-        SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory: NeplLowerErrorKind::OutOfMemory
-        SelfhostCallReduceErrorKind::PipeTargetOutOfMemory: NeplLowerErrorKind::OutOfMemory
-        _: NeplLowerErrorKind::Call error
-    failure kind span
-
 //: 呼び出しを含まない式も引数と同じ規則で照合し、符号付き整数の境界を検査する。
-fn check_value %impure fn Parameters impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn SelfhostExprPrefixItem Result IrFunction NeplLowerError \formals\body\tokens\prefix\arena\bindings\head:
+fn check_value %impure fn &Registry impure fn Parameters impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn SelfhostExprPrefixItem Result FunctionBody NeplLowerError \types\formals\body\tokens\prefix\arena\bindings\head:
     let count selfhost_expr_prefix_list_len prefix
-    match selfhost_expr_argument_match_at_with_source tokens body.source arena prefix (names bindings) (value_types bindings) (callables bindings) 0 count body.result:
-        Result::Err e: Result::Err diagnostic (selfhost_call_reduce_error_from_argument_match_owned e head) head.span
+    match selfhost_expr_argument_match_at_with_source tokens body.source arena prefix names bindings value_types bindings callables bindings 0 count body.result:
+        Result::Err e: Result::Err diagnostic selfhost_call_reduce_error_from_argument_match_owned e head head.span
         Result::Ok matched:
             let value selfhost_expr_argument_owned_match_checked_argument &matched
             selfhost_type_arena_free selfhost_expr_argument_owned_match_into_arena matched
             if eq value.next_index count:
-                then: emit formals value
-                else: Result::Err failure NeplLowerErrorKind::UnsupportedExpression body.entry.expression.span
+                then: emit types names bindings formals value
+                else: Result::Err failure NeplLowerErrorKind::UnsupportedExpression body.entry.span
 
 //: 前置式とパイプ式のどちらも同じ候補選択を用い、検査に成功した式木だけを変換する。
-fn check_call %impure fn Parameters impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings Result IrFunction NeplLowerError \formals\body\tokens\prefix\arena\bindings:
+fn check_call %impure fn &Registry impure fn Parameters impure fn Keywords impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArena impure fn &SelfhostFunctionBindings Result FunctionBody NeplLowerError \types\formals\keywords\body\tokens\prefix\arena\bindings:
     let scope names bindings
     let signatures callables bindings
-    let span body.entry.expression.span
-    match collect_candidates body.source tokens prefix scope signatures:
+    let span body.entry.span
+    let expected selfhost_type_expectation_new body.result SelfhostTypeExpectationSource::BlockResult span
+    match resolve_call_head tokens body.source &arena prefix scope signatures some expected:
         Result::Err e:
             selfhost_type_arena_free arena
-            Result::Err diagnostic (selfhost_call_reduce_error_from_candidate_collect e) span
-        Result::Ok candidates:
-            let expected selfhost_type_expectation_new body.result SelfhostTypeExpectationSource::BlockResult span
-            let checked selfhost_call_reduce_prefix_with_source tokens body.source arena prefix scope (value_types bindings) signatures &candidates (some expected)
-            v::free candidates
-            match checked:
-                Result::Err e: Result::Err diagnostic e span
-                Result::Ok owned:
-                    let tree selfhost_call_reduce_owned_result_checked_tree &owned
-                    let root selfhost_call_reduce_owned_result_root_expr &owned
-                    let result emit formals tree scope root span
-                    selfhost_type_arena_free selfhost_call_reduce_owned_result_into_arena owned
-                    result
+            Result::Err diagnostic e span
+        Result::Ok resolved:
+            match resolved:
+                ResolvedCallHead::Function argument:
+                    selfhost_type_arena_free arena
+                    emit types scope formals argument
+                ResolvedCallHead::Application candidates:
+                    let checked selfhost_call_reduce_prefix_with_source tokens body.source arena prefix scope value_types bindings signatures &candidates some expected
+                    v::free candidates
+                    match checked:
+                        Result::Err e: Result::Err diagnostic e span
+                        Result::Ok owned:
+                            let tree selfhost_call_reduce_owned_result_checked_tree &owned
+                            let root selfhost_call_reduce_owned_result_root_expr &owned
+                            let result match layout::validate body.entry.segment prefix tree keywords:
+                                Option::Some invalid: Result::Err failure NeplLowerErrorKind::UnsupportedExpression invalid
+                                Option::None: emit types Environment formals keywords tree scope root span
+                            selfhost_type_arena_free selfhost_call_reduce_owned_result_into_arena owned
+                            result
 
 //: 引数の型と import 先の署名を設定し、式の末尾まで消費する処理を選択する。
-fn check_bound %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeArenaAlloc impure fn SelfhostFunctionBindings Result IrFunction NeplLowerError \body\tokens\prefix\allocated\initial:
-    let binary selfhost_type_arena_alloc_type_id &allocated
-    let arena selfhost_type_arena_alloc_into_arena allocated
-    let span body.entry.expression.span
-    match bind_imports initial &arena body.source prefix body.entry.math binary span:
+fn check_bound %impure fn &Registry impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn SelfhostTypeId impure fn Allocation impure fn SelfhostFunctionBindings Result FunctionBody NeplLowerError \types\body\tokens\prefix\binary\allocated\initial:
+    let control_types allocated.control
+    let arena field::get allocated "arena"
+    let span body.entry.span
+    match bind_imports initial &arena body.source tokens prefix body.entry.math binary control_types span:
         Result::Err e:
             selfhost_type_arena_free arena
             Result::Err e
         Result::Ok bindings:
-            let formals_result params::identify tokens body.source (names &bindings) body.entry.header.lambda_header body.entry.signature
+            let formals_result params::identify tokens body.source names &bindings body.entry.header.lambda_header body.entry.signature
             let result match formals_result:
                 Option::None:
                     selfhost_type_arena_free arena
                     Result::Err failure NeplLowerErrorKind::InvalidSignature body.entry.header.header_span
                 Option::Some formals:
+                    let keywords match control_types:
+                        Option::None: Keywords none none none none
+                        Option::Some _: control::prepare prefix names &bindings body.source
                     let count selfhost_expr_prefix_list_len prefix
                     match selfhost_expr_prefix_list_get prefix 0:
                         Option::None:
                             selfhost_type_arena_free arena
                             Result::Err failure NeplLowerErrorKind::UnsupportedExpression span
                         Option::Some head:
-                            let negative match head.kind:
+                            let value match head.kind:
                                 SelfhostExprPrefixItemKind::MinusMarker: eq count 2
-                                _: false
-                            if or (eq count 1) negative:
-                                then: check_value formals body tokens prefix arena &bindings head
-                                else: check_call formals body tokens prefix arena &bindings
+                                SelfhostExprPrefixItemKind::NamedValue: is_some direct_value &arena &bindings body.source head count
+                                _: eq count 1
+                            if value:
+                                then: check_value types formals body tokens prefix arena &bindings head
+                                else: check_call types formals keywords body tokens prefix arena &bindings
             free bindings
             result
 
-//: モジュールで解決済みの型を複製し、本体で使う二項演算の署名を追加する。
-fn resolve %impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostModuleSignatures impure fn SelfhostCallableSignature Result IrFunction NeplLowerError \body\tokens\prefix\module\signature:
+//: 戻り値の制約と注釈を解決した型アリーナに、本体で使う演算の署名を追加する。
+fn resolve %impure fn &Registry impure fn Body impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn &SelfhostModuleSignatures impure fn SelfhostCallableSignature impure fn SelfhostTypeArena Result FunctionBody NeplLowerError \types\body\tokens\prefix\module\signature\local:
     let span body.entry.header.header_span
     let arena signature_arena module
-    match selfhost_type_arena_fork arena:
+    let allocated if body.entry.math:
+        then:
+            match selfhost_type_arena_find_kind &local SelfhostTypeKind::I32:
+                Option::Some ty: binary_signature local ty
+                Option::None:
+                    match selfhost_type_arena_add_primitive local SelfhostPrimitiveTypeKind::I32:
+                        Result::Err e: Result::Err e
+                        Result::Ok new_type:
+                            let ty selfhost_type_arena_alloc_type_id &new_type
+                            binary_signature selfhost_type_arena_alloc_into_arena new_type ty
+        else: Result::Ok selfhost_type_arena_alloc_new local body.result
+    match allocated:
         Result::Err e: Result::Err failure e span
-        Result::Ok local:
-            let allocated if:
-                body.entry.math
-                then: binary_signature local body.result
-                else: Result::Ok selfhost_type_arena_alloc_new local body.result
-            match allocated:
-                Result::Err e: Result::Err failure e span
-                Result::Ok added:
-                    match function_bindings (signature_names module) body.source tokens body.entry.header.lambda_header arena (signature_table module) signature:
+        Result::Ok added:
+            match function_bindings signature_names module body.source tokens body.entry.header.lambda_header arena signature_table module signature:
+                Result::Err e:
+                    selfhost_type_arena_free selfhost_type_arena_alloc_into_arena added
+                    Result::Err failure e span
+                Result::Ok initial:
+                    let binary selfhost_type_arena_alloc_type_id &added
+                    let previous selfhost_type_arena_alloc_into_arena added
+                    let integer if body.entry.math:
+                        then: unwrap selfhost_type_arena_function_result &previous binary
+                        else: body.result
+                    let needed needs_control body.source prefix body.entry.math &initial
+                    match math_types::allocate previous integer needed:
                         Result::Err e:
-                            selfhost_type_arena_free selfhost_type_arena_alloc_into_arena added
+                            free initial
                             Result::Err failure e span
-                        Result::Ok initial: check_bound body tokens prefix added initial
+                        Result::Ok prepared: check_bound types body tokens prefix binary prepared initial
 
-//: 本体の構文範囲を前置式の項目列に変換し、関数の戻り型を期待型として検査する。
+//: 戻り値型と先頭の型注釈を同じ式の制約として結合する。型を除いた位置から式と節を分割し、
+//: 値の先頭と末尾は元のトークン列の位置で保持する。
+fn check_target %impure fn &Registry impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn Entry impure fn SelfhostCallableSignature impure fn ExpressionTarget Result FunctionBody NeplLowerError \types\source\tokens\module\entry\signature\target:
+    let segment selfhost_body_segment_new entry.segment.kind target.tail entry.segment.body
+    let expected unwrap target.expected
+    let annotation target.annotation
+    let arena into_arena target
+    match layout::prefix tokens segment entry.span:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok prefix:
+            let result resolve types Body source entry expected.expected_type tokens &prefix module signature arena
+            selfhost_expr_prefix_list_free prefix
+            match result:
+                Result::Ok code: Result::Ok code
+                Result::Err e:
+                    match e.kind:
+                        NeplLowerErrorKind::Call error: Result::Err diagnostic expression_conflict error annotation entry.span
+                        _: Result::Err e
+
+//: 解決済みの署名を用い、本体の式を検査した順に命令を構築する。
+pub fn check_definition %impure fn &Registry impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn Entry impure fn SelfhostCallableSignature Result FunctionBody NeplLowerError \types\source\tokens\module\entry\signature:
+    let arena signature_arena module
+    match selfhost_type_arena_function_result arena signature.callable_type:
+        Option::None: Result::Err failure NeplLowerErrorKind::InvalidSignature signature.span
+        Option::Some ty:
+            match selfhost_type_arena_fork arena:
+                Result::Err e: Result::Err failure e entry.header.header_span
+                Result::Ok local:
+                    let expected selfhost_type_expectation_new ty SelfhostTypeExpectationSource::BlockResult entry.span
+                    match expression_target tokens source signature_constructors module local entry.segment.head some expected signature_table module:
+                        Result::Err e: Result::Err diagnostic e entry.span
+                        Result::Ok target: check_target types source tokens module entry signature target
+
+//: 単一関数の変換では別の関数への呼び出しを許可しない。従来の検証器で本体を検証する。
 pub fn check_entry %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn Entry Result IrFunction NeplLowerError \source\tokens\module\entry:
     match entry_signature module source entry:
         Result::Err e: Result::Err e
         Result::Ok signature:
-            match selfhost_type_arena_function_result (signature_arena module) signature.callable_type:
-                Option::None: Result::Err failure NeplLowerErrorKind::InvalidSignature signature.span
-                Option::Some ty:
-                    match selfhost_expr_prefix_list_from_syntax_range tokens (SelfhostSyntaxRange::Range entry.expression):
-                        Result::Err e:
-                            let kind match e.kind:
-                                SelfhostExprPrefixBuildErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
-                                _: NeplLowerErrorKind::UnsupportedExpression
-                            Result::Err failure kind e.span
-                        Result::Ok prefix:
-                            let result resolve (Body source entry ty) tokens &prefix module signature
-                            selfhost_expr_prefix_list_free prefix
-                            result
+            let types registry::empty
+            let result check_definition &types source tokens module entry signature
+            registry::free types
+            match result:
+                Result::Err e: Result::Err e
+                Result::Ok body:
+                    match verify entry.signature into_instructions body:
+                        Result::Ok function: Result::Ok function
+                        Result::Err e: Result::Err NeplLowerError NeplLowerErrorKind::Verification e e.span

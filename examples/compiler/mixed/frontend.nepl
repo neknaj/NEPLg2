@@ -7,6 +7,8 @@
 //:
 //: - 整数は十進表記とし、先頭に符号を一つ指定できる。入力引数 `x` は Wide で参照できる。
 //: - Wide では `add` は二項加算、`minus` は単項の符号反転である。結果の下位 32 ビットを使う。
+//: - Wide の div は符号付き整数除算である。除数が 0 の場合と結果が i32 の範囲を超える場合にトラップする。
+//: - Wide の ifzero は第 1 引数が 0 なら第 2 引数、それ以外なら第 3 引数だけを評価する。両方の枝を検査する。
 //: - Byte の `add` と `minus` は二項の加算と減算であり、256 を法とする。整数リテラルは 0〜255 に限る。
 //: - Wide の `色` は赤、緑、青の順に三つの Byte 式を受け取り、上位から 8 ビットずつ配置する。
 //: - Wide の `byte` は一つの Byte 式の値を i32 に拡張する。Byte の `low` は一つの Wide 式の下位 8 ビットを返す。
@@ -35,7 +37,7 @@
 #import "compiler/syntax/prefix" as p
 #import "compiler/syntax/prefix" as { PrefixState, PrefixExpression, PrefixError, PrefixErrorKind }
 #import "compiler/ir/compose" as join
-#import "compiler/ir/compose" as { IrContract, ComposeError }
+#import "compiler/ir/compose" as { IrContract, ComposeError, BranchTest }
 #import "compiler/ir/model" as { IrSpan, IrError }
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/verify" as { IrFunction }
@@ -52,6 +54,7 @@
 #import "core/str/number" as { NumberText }
 #import "core/str/integer/parse" as { parse, IntegerParseError }
 #import "./frontend/operations" as @merge
+#import "./frontend/branch" as @merge
 
 //: UnknownToken は語を解釈しようとした言語の番号を保持する。Wide は 0、Byte は 1 である。
 //: ByteOutOfRange は十進整数の解析に成功した値が 0〜255 を外れた場合に、その値を示す。
@@ -119,6 +122,7 @@ enum Token:
     Input
     Integer %i32
     Call %Operation
+    IfZero
 
 impl Clone for Token:
     fn clone %fn &Token Token \self: *self
@@ -130,6 +134,7 @@ impl Copy for Token:
 struct Reader:
     state %PrefixState
     tokens %Vec Token
+    branches %bool
 
 //: 整数中の不正な文字にはその文字だけを、桁あふれには符号を含む全体を対応付ける。
 fn digit_span %fn IntegerParseError fn IrSpan IrSpan \error\span:
@@ -167,15 +172,19 @@ fn resolve %fn i32 fn str fn IrSpan Result Token MixedError \domain\source\span:
         then:
             if text::range_eq source span.start span.end "x":
                 then: Result::Ok Token::Input
-                else if text::range_eq source span.start span.end "add":
-                    then: Result::Ok Token::Call Operation::Add
-                    else if text::range_eq source span.start span.end "minus":
-                        then: Result::Ok Token::Call Operation::Negate
-                        else if text::range_eq source span.start span.end "色":
-                            then: Result::Ok Token::Call Operation::Color
-                            else if text::range_eq source span.start span.end "byte":
-                                then: Result::Ok Token::Call Operation::Extend
-                                else: number domain source span
+                else if text::range_eq source span.start span.end "ifzero":
+                    then: Result::Ok Token::IfZero
+                    else if text::range_eq source span.start span.end "div":
+                        then: Result::Ok Token::Call Operation::Divide
+                        else if text::range_eq source span.start span.end "add":
+                            then: Result::Ok Token::Call Operation::Add
+                            else if text::range_eq source span.start span.end "minus":
+                                then: Result::Ok Token::Call Operation::Negate
+                                else if text::range_eq source span.start span.end "色":
+                                    then: Result::Ok Token::Call Operation::Color
+                                    else if text::range_eq source span.start span.end "byte":
+                                        then: Result::Ok Token::Call Operation::Extend
+                                        else: number domain source span
         else:
             if text::range_eq source span.start span.end "add":
                 then: Result::Ok Token::Call Operation::AddByte
@@ -187,8 +196,7 @@ fn resolve %fn i32 fn str fn IrSpan Result Token MixedError \domain\source\span:
 
 //: 演算の宣言から引数の言語を左から順に転記する。各演算の引数は最大三つである。
 //: push に渡す列の借用は呼び出しで終了する。成功時と失敗時に同じ箇所で列を解放する。
-fn open_call %impure fn PrefixState impure fn i32 impure fn Operation impure fn IrSpan Result PrefixState MixedError \state\id\op\span:
-    let signature declaration op
+fn open_call %impure fn PrefixState impure fn i32 impure fn IrContract impure fn IrSpan Result PrefixState MixedError \state\id\signature\span:
     match v::filled signature.arity signature.first:
         Result::Err cause:
             p::cancel state
@@ -209,10 +217,14 @@ fn syntax_error %fn PrefixError MixedError \error:
     MixedError MixedErrorKind::Prefix error error.span
 
 //: 語の添字を構文の節に関連付ける。入力引数とリテラルには子の列を確保しない。
-fn accept %impure fn PrefixState impure fn Vec Token impure fn Token impure fn IrSpan Result Reader MixedError \state\tokens\token\span:
+fn accept %impure fn PrefixState impure fn Vec Token impure fn Token impure fn IrSpan impure fn bool Result Reader MixedError \state\tokens\token\span\branches:
     let id v::len &tokens
+    let has_branch match token:
+        Token::IfZero: true
+        _: branches
     let advanced match token:
-        Token::Call op: open_call state id op span
+        Token::Call op: open_call state id declaration op span
+        Token::IfZero: open_call state id conditional span
         _: map_err p::leaf state id span @syntax_error
     match advanced:
         Result::Err error:
@@ -220,7 +232,7 @@ fn accept %impure fn PrefixState impure fn Vec Token impure fn Token impure fn I
             Result::Err error
         Result::Ok next:
             match v::push tokens token:
-                Result::Ok saved: Result::Ok Reader next saved
+                Result::Ok saved: Result::Ok Reader next saved has_branch
                 Result::Err failure:
                     let cause v::error_kind &failure
                     v::free v::into_owner failure
@@ -229,6 +241,7 @@ fn accept %impure fn PrefixState impure fn Vec Token impure fn Token impure fn I
 
 //: 先行する語から次の文脈を取得する。一式が完成した後の入力は先頭の余分な語で報告する。
 fn advance %impure fn Reader impure fn str impure fn IrSpan Result Reader MixedError \reader\source\span:
+    let branches reader.branches
     let state field::get reader "state"
     let tokens field::get reader "tokens"
     let resolved %Result Token MixedError match p::context &state:
@@ -240,7 +253,7 @@ fn advance %impure fn Reader impure fn str impure fn IrSpan Result Reader MixedE
             p::cancel state
             v::free tokens
             Result::Err error
-        Result::Ok token: accept state tokens token span
+        Result::Ok token: accept state tokens token span branches
 
 //: 最初の失敗で解析を終了する。所有する状態を検査中も呼び出し側で保持する。
 fn active %fn &Result Reader MixedError bool \result:
@@ -251,8 +264,8 @@ fn active %fn &Result Reader MixedError bool \result:
 //: ASCII の空白は UTF-8 の多バイト文字の途中に現れない。
 //: 入力をバイト単位で順に調べ、語の境界を元の文字列のまま保存する。
 fn scan %impure fn PrefixState impure fn i32 impure fn str Result Reader MixedError \state\file_id\source:
-    let tokens %Vec Token v::vec_empty
-    let mut result %Result Reader MixedError Result::Ok Reader state tokens
+    let tokens %Vec Token v::empty
+    let mut result %Result Reader MixedError Result::Ok Reader state tokens false
     let size text::len source
     let mut cursor 0
     while and lt cursor size active &result:
@@ -270,9 +283,10 @@ fn scan %impure fn PrefixState impure fn i32 impure fn str Result Reader MixedEr
 //: 構築を終えた式の末尾には必ず根がある。語の添字は accept で登録したものに限る。
 //: 引数と定数は直接追加し、演算は検証済みの関数を借用して一度ずつ適用する。
 //: 演算の構築に失敗したら合成中の命令列を破棄する。合成に失敗したら後続の構築を止め、最初の診断を返す。
-fn lower %impure fn &PrefixExpression impure fn &Vec Token Result IrFunction MixedError \tree\tokens:
+fn generate %impure fn &PrefixExpression impure fn &Vec Token impure fn &Vec i32 Result IrFunction MixedError \tree\tokens\steps:
     let count p::len tree
     let root unwrap p::get tree sub count 1
+    let branches not v::is_empty steps
     let mut code join::start IrContract 1 0 0 0 0 0 root.span
     let mut error %Option MixedError none
     let mut index 0
@@ -283,6 +297,7 @@ fn lower %impure fn &PrefixExpression impure fn &Vec Token Result IrFunction Mix
             set code match token:
                 Token::Input: join::input code 0 node.span
                 Token::Integer value: join::literal code node.context value node.span
+                Token::IfZero: join::end_branch code node.span
                 Token::Call op:
                     match implementation op node.span:
                         Result::Err failure:
@@ -292,6 +307,20 @@ fn lower %impure fn &PrefixExpression impure fn &Vec Token Result IrFunction Mix
                             let next join::apply code &f declaration op node.span
                             ir::free f
                             next
+            if and branches is_none error:
+                then:
+                    let action unwrap v::get steps index
+                    if ne action 0:
+                        then:
+                            let parent if lt action 0 sub 0 action action
+                            let head unwrap p::get tree parent
+                            set code if lt action 0:
+                                then: join::otherwise code head.span
+                                else:
+                                    join::literal code 0 0 head.span
+                                    |> join::branch BranchTest::Equal IrContract 2 0 0 0 0 0 head.span
+                        else: unit
+                else: unit
             set index add index 1
     match error:
         Option::Some failure:
@@ -302,13 +331,31 @@ fn lower %impure fn &PrefixExpression impure fn &Vec Token Result IrFunction Mix
                 Result::Err failure: Result::Err MixedError MixedErrorKind::Compose failure failure.span
                 Result::Ok function: Result::Ok function
 
+//: 分岐を含む式に限り、条件の評価と真の枝の終了位置を記録する。
+fn lower %impure fn &PrefixExpression impure fn &Vec Token impure fn bool Result IrFunction MixedError \tree\tokens\branches:
+    let table if branches:
+        then: v::filled p::len tree 0
+        else: Result::Ok v::empty
+    match table:
+        Result::Err cause:
+            let root unwrap p::get tree sub p::len tree 1
+            Result::Err MixedError MixedErrorKind::Storage cause root.span
+        Result::Ok steps:
+            if branches:
+                then: schedule tree tokens &steps
+                else: unit
+            let result generate tree tokens &steps
+            v::free steps
+            result
+
 //: 入力全体が一つの式をなすことを検査する。後置順の列と語の表は変換後に解放する。
 fn finish %impure fn Reader impure fn IrSpan Result IrFunction MixedError \reader\eof:
+    let branches reader.branches
     let tokens field::get reader "tokens"
     let result match p::finish field::get reader "state" eof:
         Result::Err error: Result::Err syntax_error error
         Result::Ok tree:
-            let compiled lower &tree &tokens
+            let compiled lower &tree &tokens branches
             p::free tree
             compiled
     v::free tokens

@@ -378,6 +378,91 @@ fn summary_certified_drop_proof_allows_caller_replay_without_local_drop_fact() {
     });
 }
 
+/// 構築した値の payload に含まれる variant は、次の構築で上書きされるまで保持する。
+#[test]
+fn construct_preserves_nested_variant_and_clears_the_previous_payload() {
+    use super::drop_point_path::ResourceDropPointPath;
+    use super::function_alias::FunctionAliasTable;
+    use super::initialized_variant::PendingVariantRawCellInitializations;
+    use super::model::{AggregateKind, ResourceBlockId, ResourceMatchPattern, ResourceOp};
+    use super::raw_realloc::PendingRawReallocs;
+    use crate::types::EnumVariantInfo;
+
+    let mut types = TypeCtx::new();
+    let mut register = |name: &str, variants: [&str; 2], payload: Option<TypeId>| {
+        types.register_named(
+            name.to_string(),
+            TypeKind::Enum {
+                name: name.to_string(),
+                type_params: Vec::new(),
+                is_linear: false,
+                variants: variants
+                    .iter()
+                    .map(|variant| EnumVariantInfo {
+                        name: variant.to_string(),
+                        payload,
+                    })
+                    .collect(),
+            },
+        )
+    };
+    let inner = register("Storage", ["Empty", "Filled"], None);
+    let outer = register("Envelope", ["Left", "Right"], Some(inner));
+    let result = Place::local("result".to_string(), outer);
+    let known = Place::local("known".to_string(), inner);
+    let unknown = Place::local("unknown".to_string(), inner);
+    let payload = |variant: &str| {
+        result.clone().with_projection(
+            PlaceProjection::EnumPayload { variant: variant.to_string() },
+            inner,
+        )
+    };
+    let mut cells = CellTable::default();
+    let mut slots = CollectionSlotStateTable::new();
+    let mut aliases = RawCellAddressAliases::default();
+    let mut functions = FunctionAliasTable::default();
+    let mut reallocs = PendingRawReallocs::default();
+    let mut variants = PendingVariantRawCellInitializations::default();
+    variants.record_concrete_variant(&known, "Storage::Empty");
+    let filled = ResourceMatchPattern::Variant("Storage::Filled".to_string());
+    let empty = ResourceMatchPattern::Variant("Storage::Empty".to_string());
+    with_engine(&types, |engine| {
+        for (variant, input, expected) in [
+            ("Left", known, Some("Empty")),
+            ("Right", unknown, None),
+        ] {
+            cells.mark_initialized(&input);
+            engine.check_op(
+                &mut cells,
+                &mut slots,
+                &mut aliases,
+                &mut functions,
+                &mut reallocs,
+                &mut variants,
+                &ResourceOp::Construct {
+                    output: result.clone(),
+                    kind: AggregateKind::Enum {
+                        name: "Envelope".to_string(),
+                        variant: variant.to_string(),
+                    },
+                    inputs: vec![input],
+                    span: Span::dummy(),
+                },
+                ResourceDropPointPath { block: ResourceBlockId(0), steps: Vec::new() },
+            );
+            assert!(engine.diagnostics.is_empty());
+            assert_eq!(variants.concrete_variant(&result), Some(variant));
+            assert_eq!(variants.concrete_variant(&payload(variant)), expected);
+            assert!(variants.match_arm_reachable(&payload(variant), &empty));
+            assert_eq!(
+                variants.match_arm_reachable(&payload(variant), &filled),
+                expected.is_none(),
+            );
+        }
+        assert_eq!(variants.concrete_variant(&payload("Left")), None);
+    });
+}
+
 fn with_engine(types: &TypeCtx, run: impl FnOnce(&mut ResourceCheckEngine<'_>)) {
     let raw_alias_summaries: Vec<RawCellAddressReturnSummary> = Vec::new();
     let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(&raw_alias_summaries);

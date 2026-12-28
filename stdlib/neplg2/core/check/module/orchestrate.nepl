@@ -84,8 +84,8 @@ fn selfhost_module_check_step_new %fn SelfhostModuleCheckSummary fn SelfhostRawB
 //: - `summary` はすべての proof が成功した後だけ更新します。途中の `Err` で count を進めてはいけません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(step)`: item を受理し、次の summary / raw state / directive state を返します。
-//: - `Err(diagnostic)`: span、header、raw backend、directive のいずれかの proof failure を typed diagnostic に変換した値です。
+//: - `Result::Ok step`: item を受理し、次の summary / raw state / directive state を返します。
+//: - `Result::Err diagnostic`: span、header、raw backend、directive のいずれかの proof failure を typed diagnostic に変換した値です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 各 proof transition と summary 更新は O(1) なので、1 item あたり O(1) です。
@@ -121,8 +121,8 @@ fn selfhost_module_check_item %fn SelfhostModuleCheckSummary fn SelfhostRawBacke
 //: - loop は item を飛ばさず、成功した step の state だけを次の index に渡します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: 全 item と stream-end raw proof が成功した summary。
-//: - `Err(diagnostic)`: item proof failure、stream-end raw failure、または internal index diagnostic。
+//: - `Result::Ok summary`: 全 item と stream-end raw proof が成功した summary。
+//: - `Result::Err diagnostic`: item proof failure、stream-end raw failure、または internal index diagnostic。
 //:
 //: [計算量/けいさんりょう]:
 //: - item 数を n、開始 index を i として O(n - i) です。各 item と stream end の proof は O(1) です。
@@ -152,8 +152,8 @@ fn selfhost_check_module_ast_loop %fn &SelfhostModuleAst fn i32 fn i32 fn Selfho
 //: - module-level proof boundary の入口として、raw backend、directive singleton、declaration header、span の検査を item stream 全体へ適用します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: すべての item が module checker の proof boundary を通過し、分類 count を持つ summary を返します。
-//: - `Err(diagnostic)`: raw text without block、empty raw block、duplicate directive、invalid span、declaration header 欠落などを typed diagnostic として返します。
+//: - `Result::Ok summary`: すべての item が module checker の proof boundary を通過し、分類 count を持つ summary を返します。
+//: - `Result::Err diagnostic`: raw text without block、empty raw block、duplicate directive、invalid span、declaration header 欠落などを typed diagnostic として返します。
 //:
 //: [計算量/けいさんりょう]:
 //: - module item 数を n として O(n) です。各 item の proof transition と summary 更新は O(1) です。

@@ -10,7 +10,7 @@
 //:| #import "core/math/convert/float/float_to_i32" as *
 //:| #import "core/math/convert/float/float_width" as *
 //: fn main %fn void i32 \void:
-//:     trunc_s (demote (promote (%f32 convert_s 7)))
+//:     trunc_s demote promote %f32 convert_s 7
 //: ```
 
 #indent 4
@@ -53,7 +53,7 @@ pub fn promote %fn f32 f64 \a:
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
 //:     let x %f64 convert_s 16777217
-//:     trunc_s (demote x)
+//:     trunc_s demote x
 //: ```
 pub fn demote %fn f64 f32 \a:
     #if[target=wasm]

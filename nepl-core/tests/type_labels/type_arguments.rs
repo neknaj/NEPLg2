@@ -2,9 +2,9 @@ use super::*;
 
 const LAYOUT: &str = r#"
 fn size_of <.T> %fn void i32 \void:
-    #intrinsic "size_of" <.T> ()
+    #intrinsic "size_of" <.T>
 fn align_of <.T> %fn void i32 \void:
-    #intrinsic "align_of" <.T> ()
+    #intrinsic "align_of" <.T>
 "#;
 
 fn unresolved(src: &str, at: &str) -> Diagnostic {
@@ -197,14 +197,14 @@ fn unresolved_named_types_do_not_acquire_a_default_layout() {
 fn layout_intrinsics_also_require_exactly_one_known_type_and_no_values() {
     for name in ["size_of", "align_of"] {
         for ty in [".", ".Unknown", "Missing"] {
-            let src = program("", &format!(r#"#intrinsic "{name}" <{ty}> ()"#));
+            let src = program("", &format!(r#"#intrinsic "{name}" <{ty}>"#));
             unresolved(&src, ty);
         }
         for types in ["", "i32, i64"] {
-            let src = program("", &format!(r#"#intrinsic "{name}" <{types}> ()"#));
+            let src = program("", &format!(r#"#intrinsic "{name}" <{types}>"#));
             assert_type_error(&src, TypeDiagnosticCode::IntrinsicTypeArgArityMismatch);
         }
-        let src = program("", &format!(r#"#intrinsic "{name}" <i32> (0)"#));
+        let src = program("", &format!(r#"#intrinsic "{name}" <i32> 0"#));
         assert_type_error(&src, TypeDiagnosticCode::IntrinsicArgArityMismatch);
     }
 }

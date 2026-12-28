@@ -3,10 +3,10 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_host_request" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic }
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget }
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_host_request" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic }
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget }
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_schedule" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/gui/error" as *
@@ -26,6 +26,7 @@
 #import "std/gui/compositor_tile_present_schedule" as *
 #import "std/gui/host" as *
 
+#test
 fn gui_font_web_registered_end_frame_executor_test_provenance %fn Option GuiError fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget i32 \category\diagnostic\budget:
     let category_evidence %i32 match category:
         Option::Some value:
@@ -41,8 +42,9 @@ fn gui_font_web_registered_end_frame_executor_test_provenance %fn Option GuiErro
         _: 0
     add add category_evidence diagnostic_evidence budget_evidence
 
-pub fn gui_font_web_registered_end_frame_executor_test_success %impure fn unit Result GuiFontWebRegisteredEndFrameExecutionSuccess i32 \_unit:
-    match fixture::gui_font_web_registered_end_frame_command_test_owner _unit:
+#test
+pub fn gui_font_web_registered_end_frame_executor_test_success %impure fn void Result GuiFontWebRegisteredEndFrameExecutionSuccess i32 \void:
+    match fixture::gui_font_web_registered_end_frame_command_test_owner:
         Result::Err evidence: Result::Err evidence
         Result::Ok owner:
             match gui_rgba8888_compositor_tile_rle_present_schedule_policy 4 64:
@@ -51,7 +53,7 @@ pub fn gui_font_web_registered_end_frame_executor_test_success %impure fn unit R
                         Result::Err _: Result::Err sub 0 1
                         Result::Ok _: Result::Err 0
                 Result::Ok policy:
-                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                     match gui_font_web_registered_end_frame_command_execute &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen owner:
                         Result::Err error:
                             match gui_font_web_registered_end_frame_execution_error_free error:
@@ -60,8 +62,8 @@ pub fn gui_font_web_registered_end_frame_executor_test_success %impure fn unit R
                         Result::Ok success: Result::Ok success
 
 #test
-pub fn gui_font_web_registered_end_frame_executor_test_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_end_frame_command_test_owner _unit:
+pub fn gui_font_web_registered_end_frame_executor_test_contract %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_end_frame_command_test_owner:
         Result::Err evidence: evidence
         Result::Ok owner:
             match gui_rgba8888_compositor_tile_rle_present_schedule_policy 4 64:
@@ -70,7 +72,7 @@ pub fn gui_font_web_registered_end_frame_executor_test_contract %impure fn unit 
                         Result::Err _: sub 0 1
                         Result::Ok _: 0
                 Result::Ok policy:
-                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                     match gui_font_web_registered_end_frame_command_execute &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen owner:
                         Result::Err error:
                             match gui_font_web_registered_end_frame_execution_error_free error:

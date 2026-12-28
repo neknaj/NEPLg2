@@ -1,8 +1,9 @@
 //: # platforms/wasi/fs
-//: WASI Preview 1 のファイル[操作/そうさ]を[宣言/せんげん]する。bare Wasm ではホストを[呼/よ]び[出/だ]さずエラーを[返/かえ]す。
+//: WASI Preview 1 のファイル[操作/そうさ]を[宣言/せんげん]する。bare Wasm ではホストを[呼/よ]び[出/だ]さず ENOSYS を[返/かえ]す。
 
 #indent 4
 #import "core/math" as *
+#import "core/result" as *
 #import "platforms/stdio" as platform
 
 #if[target=wasi]
@@ -28,37 +29,43 @@ pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i3
 pub #extern "wasi_snapshot_preview1" "fd_close" fn wasi_fd_close %impure fn i32 i32
 
 //: ## wasi_path_open
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_path_open %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 i32 \_dirfd\_dirflags\_path_ptr\_path_len\_oflags\_rights_base\_rights_inheriting\_fdflags\_fd_out:
-    1
+    52
+
+//: ホストから受け取った WASI Preview 1 の応答番号を保持する。
+//: パスの形式変換を要しないため、ローカルの失敗は生じない。
+#if[target=wasm]
+pub fn path_open_status %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i64 impure fn i32 impure fn i32 Result i32 StdErrorKind \dirfd\dirflags\path_ptr\path_len\oflags\rights_base\rights_inheriting\fdflags\fd_out:
+    Result::Ok wasi_path_open dirfd dirflags path_ptr path_len oflags rights_base rights_inheriting fdflags fd_out
 
 //: ## wasi_path_filestat_get
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_path_filestat_get %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_dirfd\_flags\_path_ptr\_path_len\_buf:
-    1
+    52
 
 //: ## wasi_fd_readdir
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_fd_readdir %impure fn i32 impure fn i32 impure fn i32 impure fn i64 impure fn i32 i32 \_fd\_buf\_buf_len\_cookie\_bufused:
-    1
+    52
 
 //: ## wasi_fd_read
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_iovs\_iovs_len\_nread_ptr:
-    1
+    52
 
 //: ## wasi_fd_write
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_fd_write %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \_fd\_iovs\_iovs_len\_nwritten_ptr:
-    1
+    52
 
 //: ## wasi_fd_close
-//: bare Wasm での[呼/よ]び[出/だ]しはエラーを[返/かえ]す。
+//: bare Wasm での[呼/よ]び[出/だ]しは ENOSYS を[返/かえ]す。
 #if[target=bare_wasm]
 pub fn wasi_fd_close %impure fn i32 i32 \_fd:
-    1
+    52

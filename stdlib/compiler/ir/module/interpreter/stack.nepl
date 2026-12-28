@@ -1,0 +1,109 @@
+#indent 4
+
+//: # 呼び出しの継続と値の保存
+//: 実行中の関数は一つのフレームを保持し、呼び出し側だけをスタックに退避する。
+//: 再帰を含む呼び出しでも、参照実行器自身の呼び出しスタックの深さは一定である。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/interpreter/step" as step
+#import "compiler/ir/interpreter/step" as { IrArgumentCount, IrRuntimeErrorKind }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: base は現在の関数の値を置く先頭位置、caller は実引数を読む呼び出し側の先頭位置である。
+//: entry の実引数は外部の列から読むため caller を -1 にする。
+pub struct Frame:
+    function %IrFunctionId
+    code %IrRange
+    base %i32
+    caller %i32
+    arguments %IrRange
+
+impl Clone for Frame:
+    fn clone %fn &Frame Frame \self: *self
+
+impl Copy for Frame:
+    fn copy_mark %fn Frame Frame \self: self
+
+//: 呼び出した時点のフレームと Call の番号を保存する。
+//: 返却値はこの番号に書き込み、その次の命令から再開する。
+pub struct Continuation:
+    frame %Frame
+    index %i32
+
+impl Clone for Continuation:
+    fn clone %fn &Continuation Continuation \self: *self
+
+impl Copy for Continuation:
+    fn copy_mark %fn Continuation Continuation \self: self
+
+//: 直接呼び出しは関数番号を、間接呼び出しは検証済みの関数値を使う。
+//: 呼び出し側の未実行の命令領域は、復帰まで呼び出された関数が再利用できる。
+pub fn enter %fn &IrModule fn &Vec i32 fn Continuation fn IrCall Frame \program\values\site\call:
+    let parent site.frame
+    let target match call.target:
+        IrCallee::Direct id: id
+        IrCallee::Indirect id: IrFunctionId step::read values parent.base id
+    let definition unwrap ir::definition program target.index
+    let base add parent.base add site.index 1
+    Frame target definition.code base parent.base call.arguments
+
+//: 引数は必要なときに呼び出し側の値を参照する。引数の順序と個数は関数ごとに異なってよい。
+//: 実引数に使う値は全て Call より前に定義済みであり、復帰するまで変更されない。
+pub fn resolve %fn &IrModule fn &Vec i32 fn &Vec i32 fn Frame fn IrOp IrOp \program\inputs\values\frame\op:
+    match op:
+        IrOp::Input index:
+            if lt frame.caller 0:
+                then: IrOp::Const unwrap v::get inputs index
+                else:
+                    let id unwrap ir::argument program add frame.arguments.start index
+                    IrOp::Const step::read values frame.caller id
+        _: op
+
+//: 深さごとに一つだけ継続を保存する。同じ深さの二回目以降は既存の領域を再利用する。
+//: 拡張できなかったときは、追加できなかった要素とともに戻る所有領域を解放する。
+pub fn save %impure fn Vec Continuation impure fn i32 impure fn Continuation Result Vec Continuation IrRuntimeErrorKind \frames\slot\site:
+    if lt slot v::len &frames:
+        then:
+            v::replace &frames slot site
+            Result::Ok frames
+        else:
+            match v::push frames site:
+                Result::Ok next: Result::Ok next
+                Result::Err error:
+                    v::free v::into_owner error
+                    Result::Err IrRuntimeErrorKind::Storage
+
+//: 新しいフレームの末尾が既存の最大値を超えた場合だけ、足りない要素を加える。
+//: 符号付きの加算を行う前に範囲を検査する。以前の実行の値は再定義されるまで読まれない。
+pub fn extend %impure fn Vec i32 impure fn Frame Result Vec i32 IrRuntimeErrorKind \values\child:
+    if gt child.code.count sub 2147483647 child.base:
+        then:
+            v::free values
+            Result::Err IrRuntimeErrorKind::Storage
+        else:
+            let end add child.base child.code.count
+            let mut length v::len &values
+            let mut state %Result Vec i32 IrRuntimeErrorKind Result::Ok values
+            while lt length end:
+                do:
+                    set state match state:
+                        Result::Err error:
+                            set length end
+                            Result::Err error
+                        Result::Ok items:
+                            set length add length 1
+                            match v::push items 0:
+                                Result::Ok next: Result::Ok next
+                                Result::Err error:
+                                    v::free v::into_owner error
+                                    Result::Err IrRuntimeErrorKind::Storage
+            state

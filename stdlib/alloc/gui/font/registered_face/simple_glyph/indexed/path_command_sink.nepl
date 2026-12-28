@@ -217,7 +217,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_sink_allocate 
     let plan *field::get_ref &owner "plan"
     match gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_alloc &plan:
         Result::Err lower: Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkAllocError owner lower
-        Result::Ok sink: Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkAllocatedOwner (field::get owner "source") sink
+        Result::Ok sink: Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkAllocatedOwner field::get owner "source" sink
 
 //: writer_start: empty legacy storageをregistered writing authorityへ変換します
 //:
@@ -257,7 +257,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_sink_writer_st
                             let push_error GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkWriterPushStepError source lower_kind next_index
                             Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkStepError::WriterPushFailed push_error
                         Result::Ok next_writer:
-                            let next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkWritingOwner source next_writer (add next_index 1) command_count
+                            let next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkWritingOwner source next_writer add next_index 1 command_count
                             Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkBudgetStep next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkBudgetStatus::Written
 
 //: writer_step_budget: terminal、budget 0、1 writeの順で処理します
@@ -300,7 +300,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_sink_writer_se
     let capacity_ok and eq path_segments gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_capacity_path_segment_capacity &storage_capacity eq raster_edges gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_capacity_raster_edge_capacity &storage_capacity
     let storage_ok and eq path_len scalar_count and eq path_cap scalar_capacity and eq raster_len 0 eq raster_cap gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_capacity_raster_mask_scalar_capacity &storage_capacity
     if and eq next_index command_count and eq written command_count and eq scalar_count scalar_capacity and counts_ok and capacity_ok storage_ok:
-        then Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkCompletedOwner (field::get owner "source") (field::get owner "writer")
+        then Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkCompletedOwner field::get owner "source" field::get owner "writer"
         else Result::Err owner
 
 //: budget_step_owner: budget結果から継続ownerを取り出します
@@ -411,7 +411,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_sink_step_erro
     match error:
         GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkStepError::SourceReadFailed read_error:
             let retained field::get read_error "retained"
-            some GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkWritingOwner (field::get retained "source") (field::get retained "writer") (field::get retained "next_index") (field::get retained "command_count")
+            some GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkWritingOwner field::get retained "source" field::get retained "writer" field::get retained "next_index" field::get retained "command_count"
         GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandSinkStepError::AlreadyCompleted retained:
             gui_font_registered_face_simple_glyph_indexed_path_command_stream_completed_owner_free field::get retained "source"
             gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_free field::get retained "writer"

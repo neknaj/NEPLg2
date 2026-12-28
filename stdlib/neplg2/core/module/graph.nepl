@@ -160,7 +160,7 @@ fn import_edge %fn &SelfhostModuleGraph fn str fn Option str fn SelfhostSourceSp
                     let target_matches %bool match to:
                         Option::None: true
                         Option::Some path: string::eq edge.to path
-                    let matches and (eq edge.span span) and (string::eq edge.from from) target_matches
+                    let matches and eq edge.span span and string::eq edge.from from target_matches
                     if:
                         matches
                         then:
@@ -191,7 +191,7 @@ pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str f
 //: [同一/どういつ]ファイルを[参照/さんしょう]する[別/べつ]の[指令/しれい]は、[異/こと]なる[辺/へん]として[扱/あつか]う。
 //: [辺/へん]の[数/かず]を E とし、パスの[比較/ひかく]を[除/のぞ]くと[時間/じかん] O(E)、[補助/ほじょ][領域/りょういき] O(1) である。
 pub fn selfhost_module_graph_import_edge_exact %fn &SelfhostModuleGraph fn str fn str fn SelfhostSourceSpan SelfhostModuleGraphImportEdgeLookup \graph\from\to\span:
-    import_edge graph from (some to) span
+    import_edge graph from some to span
 
 //: インポート[記録/きろく]から[指令/しれい]の[範囲/はんい]を[取得/しゅとく]し、[対応/たいおう]する[辺/へん]を[検索/けんさく]する。
 //: [別名/べつめい]の[綴/つづ]りは[呼/よ]び[出/だ]し[側/がわ]でソースと[照合/しょうごう]する。
@@ -203,7 +203,7 @@ pub fn selfhost_module_graph_find_node %fn &SelfhostModuleGraph fn str Option i3
     let n selfhost_module_graph_node_len graph
     let mut idx 0
     let mut found %Option i32 none
-    while and (is_none found) lt idx n:
+    while and is_none found lt idx n:
         do:
             match selfhost_module_graph_node_at graph idx:
                 Option::Some node:
@@ -466,7 +466,7 @@ pub fn selfhost_module_graph_stage0 %impure fn void i32 \void:
                                         Result::Ok records:
                                             match v::get &records 0:
                                                 Option::Some record:
-                                                    let wrong_span_record %SelfhostImportRecord selfhost_import_record_new (source_span_new_unchecked 0 1 27) "util.nepl" "util" (source_span_new_unchecked 0 23 27) false
+                                                    let wrong_span_record %SelfhostImportRecord selfhost_import_record_new source_span_new_unchecked 0 1 27 "util.nepl" "util" source_span_new_unchecked 0 23 27 false
                                                     let found %bool match selfhost_module_graph_import_edge_exact &graph "main.nepl" "util.nepl" &record:
                                                         SelfhostModuleGraphImportEdgeLookup::Found _edge: true
                                                         _: false

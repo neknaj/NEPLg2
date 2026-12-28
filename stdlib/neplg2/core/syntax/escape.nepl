@@ -7,6 +7,7 @@
 #import "core/math" as *
 #import "core/result" as *
 #import "core/str" as text
+#import "core/str/integer/common/radix" as { digit_or }
 #import "core/traits/copy" as *
 
 //: [文字/もじ]リテラルだけが `\b`、`\f`、`\'`、`\u{...}` を[受理/じゅり]する。
@@ -80,7 +81,7 @@ pub fn literal_byte %fn str fn i32 fn i32 i32 \source\pos\end:
                     -1
                 '\r':
                     let next add pos 1
-                    if or ge next end eq (text::byte_at_or source next -1) '\n' -1 ch
+                    if or ge next end eq text::byte_at_or source next -1 '\n' -1 ch
                 _:
                     ch
 
@@ -93,17 +94,7 @@ pub fn literal_byte %fn str fn i32 fn i32 i32 \source\pos\end:
 //: [計算量/けいさんりょう]
 //: - [比較/ひかく]と[減算/げんざん]による O(1) の[処理/しょり]である。
 fn hex_digit %fn i32 i32 \ch:
-    if:
-        and ge ch '0' le ch '9'
-        then:
-            sub ch '0'
-        else:
-            if:
-                and ge ch 'a' le ch 'f'
-                then:
-                    add 10 sub ch 'a'
-                else:
-                    if and ge ch 'A' le ch 'F' add 10 sub ch 'A' -1
+    digit_or ch -1
 
 //: サロゲートと `0x10FFFF` を[超/こ]える[値/あたい]を[拒否/きょひ]する。
 fn decoded_scalar %fn i32 fn i32 Result DecodedEscape EscapeError \value\next:
@@ -116,7 +107,7 @@ fn decoded_scalar %fn i32 fn i32 Result DecodedEscape EscapeError \value\next:
 //: `\xHH` の 2 [桁/けた]を[検査/けんさ]し、[最初/さいしょ]の[無効/むこう]な[文字/もじ]までを[診断/しんだん]に[含/ふく]める。
 fn hex_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source\pos\end:
     let first literal_byte source pos end
-    let second literal_byte source (add pos 1) end
+    let second literal_byte source add pos 1 end
     let hi hex_digit first
     let lo hex_digit second
     if:
@@ -130,13 +121,13 @@ fn hex_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source\pos
                     let invalid if lt hi 0 pos add pos 1
                     Result::Err EscapeError EscapeErrorKind::InvalidHex scalar_end source invalid end
                 else:
-                    decoded_scalar (or shl hi 4 lo) add pos 2
+                    decoded_scalar or shl hi 4 lo add pos 2
 
 //: `\u{...}` は 1 [桁/けた]から 6 [桁/けた]の 16 [進/しん][数字/すうじ]を[受理/じゅり]する。
 //: 7 [桁目/けため]で[停止/ていし]するため、[読/よ]み[取/と]るバイト[数/すう]と[補助領域/ほじょりょういき]は[一定/いってい]である。
 fn unicode_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source\pos\end:
     if:
-        ne (literal_byte source pos end) '{'
+        ne literal_byte source pos end '{'
         then:
             Result::Err EscapeError EscapeErrorKind::InvalidUnicode pos
         else:
@@ -144,9 +135,9 @@ fn unicode_escape %fn str fn i32 fn i32 Result DecodedEscape EscapeError \source
             let mut i start
             let mut value 0
             let mut digit hex_digit literal_byte source i end
-            while and ge digit 0 lt (sub i start) 6:
+            while and ge digit 0 lt sub i start 6:
                 do:
-                    set value add (shl value 4) digit
+                    set value add shl value 4 digit
                     set i add i 1
                     set digit hex_digit literal_byte source i end
             let ch literal_byte source i end

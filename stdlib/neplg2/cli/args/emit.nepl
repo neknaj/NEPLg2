@@ -1,20 +1,9 @@
 #indent 4
 
 //: # args/emit
-//: NEPLg2.0 self-host CLI の emit option と artifact set 操作を[集/あつ]める module です。
-//:
-//: [目的/もくてき]:
-//: - `--emit` の comma 区切り値を `SelfhostCliEmitSet` へ変換します。
-//: - parser state machine から artifact set の初期値、追加、判定を分離します。
-//: - `SelfhostCliEmit` の有限集合は `args/classify` が分類し、この module は set 化と合成だけを担当します。
-//:
-//: [注意/ちゅうい]:
-//: - `all` は parser 内部で全 artifact field を true に展開します。
-//: - 空文字列、空要素、未知要素は `InvalidEmit` として扱います。
-//:
-//: [計算量/けいさんりょう]:
-//: - [時間/じかん]: `selfhost_cli_parse_emit_set_value` は入力文字数に対して O(n)
-//: - [空間/くうかん]: O(1)
+//: `--emit` の[値/あたい]をコンマで分割し、[出力/しゅつりょく]形式の集合を[構築/こうちく]する。
+//: `all` は全形式を含む。空の[要素/ようそ]と未定義の形式は `InvalidEmit` とする。
+//: [入力/にゅうりょく]のバイト数に比例する時間で[解析/かいせき]する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -24,14 +13,15 @@
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     match selfhost_cli_parse_emit_set_value "wasm,llvm-min":
+//:     match parse "wasm,llvm-min":
 //:         Result::Ok emit:
 //:             if and selfhost_cli_emit_is_wasm emit selfhost_cli_emit_set_has_llvm_min emit 0 1
 //:         Result::Err _e:
 //:             2
 //: ```
 
-#import "alloc/string" as *
+#import "core/str" as *
+#import "alloc/string/slice/byte" as { str_slice_result }
 #import "alloc/string/byte_index" as *
 #import "core/field" as *
 #import "core/math" as *
@@ -50,7 +40,7 @@
 //: - 新しい artifact field を追加した場合は、この constructor と `SelfhostCliEmitSet` の定義、`selfhost_cli_emit_set_all` を同時に更新します。
 //:
 //: [計算量/けいさんりょう]:
-//: - record 構築だけなので O(1) です。
+//: - 固定長のレコードを定数時間で構築する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -81,7 +71,7 @@ pub fn selfhost_cli_emit_set_default %fn void SelfhostCliEmitSet \void:
 //: - すべての artifact flag は false です。既定値の wasm 出力とは異なり、parser 内部の accumulator 専用です。
 //:
 //: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
+//: - 定数時間で構築する。
 pub fn selfhost_cli_emit_set_empty %fn void SelfhostCliEmitSet \void:
     selfhost_cli_emit_set_new false false false false false
 
@@ -94,22 +84,19 @@ pub fn selfhost_cli_emit_set_empty %fn void SelfhostCliEmitSet \void:
 //: - wasm / wat / wat-min / llvm / llvm-min の全 field を true にします。新しい artifact を追加した場合は、この関数と `SelfhostCliEmit::All` の展開契約を同時に更新します。
 //:
 //: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
+//: - 定数時間で構築する。
 pub fn selfhost_cli_emit_set_all %fn void SelfhostCliEmitSet \void:
     selfhost_cli_emit_set_new true true true true true
 
-//: selfhost_cli_emit_set_add: emit set に 1 つの artifact 指定を[加/くわ]える
+//: [目的/もくてき]
+//: [出力/しゅつりょく]形式の集合に列挙[型/かた]の[値/あたい]を 1 件追加する。
 //:
-//: [目的/もくてき]:
-//: - comma 区切りで読んだ `SelfhostCliEmit` を、累積中の `SelfhostCliEmitSet` に反映します。
+//: [契約/けいやく]
+//: 既存の形式を保持し、同じ形式の重複を除く。`SelfhostCliEmit::All` は全形式を指定する。
 //:
-//: [契約/けいやく]:
-//: - 既存の true field は保持し、指定された artifact の field だけを true にします。
-//: - `SelfhostCliEmit::All` は `selfhost_cli_emit_set_all` と同じ展開を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - enum match と record 構築だけなので O(1) です。
-pub fn selfhost_cli_emit_set_add %fn SelfhostCliEmitSet fn SelfhostCliEmit SelfhostCliEmitSet \emit_set\emit:
+//: [計算量/けいさんりょう]
+//: 固定長のレコードを定数時間で更新する。
+pub fn insert %fn SelfhostCliEmitSet fn SelfhostCliEmit SelfhostCliEmitSet \emit_set\emit:
     match emit:
         SelfhostCliEmit::Wasm:
             selfhost_cli_emit_set_new true get emit_set "wat" get emit_set "wat_min" get emit_set "llvm" get emit_set "llvm_min"
@@ -124,26 +111,24 @@ pub fn selfhost_cli_emit_set_add %fn SelfhostCliEmitSet fn SelfhostCliEmit Selfh
         SelfhostCliEmit::All:
             selfhost_cli_emit_set_all
 
-//: selfhost_cli_parse_emit_part: 1 要素の emit を set に追加する
+//: [目的/もくてき]
+//: [文字列/もじれつ]で指定した[出力/しゅつりょく]形式を集合に 1 件追加する。
 //:
-//: [目的/もくてき]:
-//: - comma 区切り parser から呼び、`all` は全 artifact set へ展開します。
-pub fn selfhost_cli_parse_emit_part %fn SelfhostCliEmitSet fn str Result SelfhostCliEmitSet SelfhostCliErrorKind \emit_set\part:
-    match selfhost_cli_parse_emit_value part:
+//: [契約/けいやく]
+//: 空の文字列、未定義の形式、コンマを含む指定には `InvalidEmit` を返す。
+//: 複数の形式を指定する場合は `parse` を使用する。
+//:
+//: [計算量/けいさんりょう]
+//: 入力のバイト数に比例する時間で照合する。
+pub fn insert %fn SelfhostCliEmitSet fn str Result SelfhostCliEmitSet SelfhostCliErrorKind \emit_set\part:
+    match %Result SelfhostCliEmit SelfhostCliErrorKind parse part:
         Result::Err e:
             err e
         Result::Ok emit:
-            ok selfhost_cli_emit_set_add emit_set emit
+            ok insert emit_set emit
 
-//: selfhost_cli_parse_emit_set_value: `--emit` の comma 区切り値を artifact set へ変換する
-//:
-//: [目的/もくてき]:
-//: - `wasm,wat` のような複数 artifact 指定を `SelfhostCliEmitSet` に畳み込みます。
-//: - 重複指定は同じ field を true にするだけで無害に処理します。
-//:
-//: [注意/ちゅうい]:
-//: - 空文字列、空要素、未知要素は `InvalidEmit` です。
-pub fn selfhost_cli_parse_emit_set_value %fn str Result SelfhostCliEmitSet SelfhostCliErrorKind \value:
+//: `--emit` の[値/あたい]を[解析/かいせき]し、同じ形式の重複指定を 1 件にまとめる。
+pub fn parse %fn str Result SelfhostCliEmitSet SelfhostCliErrorKind \value:
     let n %i32 len value
     if:
         eq n 0
@@ -176,7 +161,7 @@ pub fn selfhost_cli_parse_emit_set_value %fn str Result SelfhostCliEmitSet Selfh
                                         Result::Err _e:
                                             set failed true
                                         Result::Ok part:
-                                            match selfhost_cli_parse_emit_part emit_set part:
+                                            match insert emit_set part:
                                                 Result::Err _e:
                                                     set failed true
                                                 Result::Ok next_emit_set:

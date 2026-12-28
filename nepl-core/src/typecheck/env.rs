@@ -3,7 +3,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::ast::{Effect, Visibility};
+use crate::ast::{Effect, Ident, Visibility};
 use crate::builtins::BuiltinKind;
 use crate::function_identity::FunctionValueIdentity;
 use crate::resolve::DefId;
@@ -16,7 +16,7 @@ use super::{BoundEnv, FieldAccessorKind};
 // Environment
 // ---------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Binding {
     pub(super) name: String,
     pub(super) ty: TypeId,
@@ -34,7 +34,7 @@ pub(super) enum ConstructorKind {
     EnumVariant,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum BindingKind {
     /// Shadowed variables need distinct names after nested functions are lifted.
     Var(Option<String>),
@@ -164,23 +164,38 @@ pub(super) fn resolved_function_value_identity(
     ))
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Scope {
     /// An initializer can read the preceding binding of its own name.
     pub(super) initializing: Option<Span>,
     pub(super) values: Vec<Binding>,
+    /// 解決エラーを既に報告した宣言。使用位置からの派生診断を防ぐ。
+    pub(super) unavailable: Vec<(Ident, Visibility)>,
     callables: Vec<Binding>,
     /// 同名の関数の宣言位置を登録順に保持する。可視性と型制約は検索時に判定する。
     callable_indices: BTreeMap<String, Vec<usize>>,
+    /// 元の名前が遮蔽されても、別名が参照する定義の本体は生成する。
+    /// 名前解決への再登録を避け、定義位置による検索だけに使用する。
+    alias_targets: BTreeMap<DefId, usize>,
 }
 
 impl Scope {
-    fn push_callable(&mut self, binding: Binding) {
+    fn index_callable(&mut self, index: usize) {
+        let binding = &self.callables[index];
         self.callable_indices
             .entry(binding.name.clone())
             .or_default()
-            .push(self.callables.len());
+            .push(index);
+        if let BindingKind::Func { def_id: Some(id), .. } = &binding.kind {
+            if binding.defined && Some(*id) != DefId::from_span(binding.span) {
+                self.alias_targets.insert(*id, index);
+            }
+        }
+    }
+
+    fn push_callable(&mut self, binding: Binding) {
         self.callables.push(binding);
+        self.index_callable(self.callables.len() - 1);
     }
 
     fn remove_callables(&mut self, name: &str, matches: impl Fn(&Binding) -> bool) {
@@ -190,11 +205,9 @@ impl Scope {
         self.callables.retain(|b| b.name != name || !matches(b));
         // 同名の定義を置換すると、後続の異なる名前の位置も変わる。
         self.callable_indices.clear();
-        for (i, binding) in self.callables.iter().enumerate() {
-            self.callable_indices
-                .entry(binding.name.clone())
-                .or_default()
-                .push(i);
+        self.alias_targets.clear();
+        for i in 0..self.callables.len() {
+            self.index_callable(i);
         }
     }
 
@@ -233,7 +246,7 @@ impl Scope {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Env {
     pub(super) scopes: Vec<Scope>,
 }
@@ -275,9 +288,10 @@ impl Env {
         span: Span,
         ctx: &TypeCtx,
     ) {
-        if let Some(scope) = self.scopes.first_mut() {
+        if let Some(scope) = self.scopes.last_mut() {
             scope.remove_callables(name, |b| {
-                b.span.file_id == span.file_id
+                // 一つの別名宣言に含まれる候補同士は互いを隠さない。
+                b.span != span && b.span.file_id == span.file_id
                     && b.kind.is_callable()
                     && same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
             });
@@ -331,18 +345,17 @@ impl Env {
             }
         }
         if let Some(scope) = self.scopes.last_mut() {
-            let has_value = scope.values.iter().any(|b| b.name == binding.name);
-            if binding.kind.is_var() {
-                if has_value && binding.defined {
-                    return Err(());
-                }
-                scope.values.push(binding);
+            // 不変な値の前方参照用の仮束縛と、同じスコープの関数は共存する。
+            // 仮束縛が初期化されるまでは可視な関数を参照できる。
+            let duplicate = if binding.kind.is_var() {
+                binding.defined && scope.values.iter().any(|v| v.name == binding.name)
             } else {
-                if has_value {
-                    return Err(());
-                }
-                scope.push_callable(binding);
+                scope.values.iter().any(|v| v.defined && v.name == binding.name)
+            };
+            if duplicate {
+                return Err(());
             }
+            Self::insert_into_scope(scope, binding);
         }
         Ok(())
     }
@@ -460,7 +473,11 @@ impl Env {
                 return Some(binding);
             }
         }
-        None
+        let definition = DefId::from_span(span)?;
+        self.scopes.iter().rev().find_map(|scope| {
+            let index = *scope.alias_targets.get(&definition)?;
+            scope.callables.get(index)
+        })
     }
 
     pub(super) fn local_name(&self, name: &str, span: Span) -> String {
@@ -521,6 +538,9 @@ pub(super) fn same_callable_signature_and_bounds(
         return false;
     };
 
+    if binding_bounds.is_empty() && type_param_bounds.is_empty() {
+        return true;
+    }
     let binding_type_params = match ctx.get(binding.ty) {
         TypeKind::Function { type_params, .. } => type_params,
         _ => Vec::new(),

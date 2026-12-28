@@ -28,23 +28,23 @@ pub fn zeros %fn Output fn i32 Output \out\count:
 pub fn string %fn Output fn str Output \out\value:
     match out:
         Output::Failed error: Output::Failed error
-        Output::Count size: advance size (text::len value)
-        Output::Write builder: written byte_builder_push_str builder value
+        Output::Count size: advance size text::len value
+        Output::Write builder: written push builder value
 
 //: [機械語/きかいご]をまとめて[追加/ついか]し、[失敗/しっぱい]の[位置/いち]にかかわらず[元/もと]の[命令列/めいれいれつ]を[解放/かいほう]する。
 pub fn payload %fn Output fn ByteBuf Output \out\code:
     match out:
         Output::Failed error:
-            io_bytebuf_free code
+            free code
             Output::Failed error
         Output::Count size:
-            let n io_bytebuf_len &code
-            io_bytebuf_free code
+            let n len &code
+            free code
             advance size n
         Output::Write builder:
-            match byte_builder_push_bytebuf builder code:
+            match push builder code:
                 Result::Ok next: Output::Write next
                 Result::Err error:
-                    let kind byte_builder_bytebuf_error_kind &error
-                    byte_builder_bytebuf_error_free error
+                    let kind error_kind &error
+                    free error
                     Output::Failed OutputError::Buffer kind

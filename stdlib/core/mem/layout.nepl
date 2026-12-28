@@ -16,7 +16,8 @@
 //:     if eq align8 9 16 1 0
 //: ```
 
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 
 //: align8: 8 バイト境界に切り上げる
@@ -124,7 +125,7 @@ pub fn alloc_payload_fits %fn i32 bool \bytes:
 //:     if eq size_of %i32 4 1 0
 //: ```
 pub fn size_of <.T> %fn void i32 \void:
-    #intrinsic "size_of" <.T> ()
+    #intrinsic "size_of" <.T>
 
 //: align_of: 型のアラインメントを取得する
 //:
@@ -151,4 +152,4 @@ pub fn size_of <.T> %fn void i32 \void:
 //:     if ge align_of %i32 1 1 0
 //: ```
 pub fn align_of <.T> %fn void i32 \void:
-    #intrinsic "align_of" <.T> ()
+    #intrinsic "align_of" <.T>

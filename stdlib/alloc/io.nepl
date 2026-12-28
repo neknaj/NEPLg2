@@ -25,13 +25,13 @@
 //:
 //: impl ByteWriter for CountSink:
 //:     fn write %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
-//:         let n %i32 io_bytebuf_len_ref &bytes;
-//:         io_bytebuf_free bytes;
+//:         let n %i32 len &bytes;
+//:         free bytes;
 //:         Result::Ok CountSink add get sink "total" n
 //:
 //: fn main %impure fn void i32 \void:
 //:     let bytes0 %ByteBuf unwrap_ok from_str "AB";
-//:     match write (CountSink 3) bytes0:
+//:     match write CountSink 3 bytes0:
 //:         Result::Ok sink1:
 //:             if eq get sink1 "total" 5 0 1
 //:         Result::Err _e:
@@ -45,3 +45,4 @@
 pub #import "./io/bytebuf" as *
 pub #import "./io/bytebuilder" as *
 pub #import "./io/traits" as *
+pub #import "./io/partial" as *

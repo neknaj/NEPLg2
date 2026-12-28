@@ -5,6 +5,7 @@
 ## point flag marker read validates repeat runs before success
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_flags_and_repeat_runs
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -31,11 +32,11 @@ fn make_stream %fn GuiSfntSimpleGlyphTopology fn i32 GuiSfntSimpleGlyphPointStre
     gui_sfnt_simple_glyph_point_stream topology 0 flag_length 1000 0 1000 0 1000 0
 
 fn push_u8_or_free %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -43,9 +44,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -139,7 +140,7 @@ fn point_flag_read_no_repeat_ok %impure fn void bool \void:
             let p0_ok %bool marker_matches &bytes glyf stream 0 1 true
             let p1_ok %bool marker_matches &bytes glyf stream 1 0 false
             let p2_ok %bool marker_matches &bytes glyf stream 2 1 true
-            io_bytebuf_free bytes
+            free bytes
             and p0_ok and p1_ok p2_ok
 
 fn point_flag_read_repeat_run_ok %impure fn void bool \void:
@@ -153,7 +154,7 @@ fn point_flag_read_repeat_run_ok %impure fn void bool \void:
         Result::Ok bytes:
             let repeated_ok %bool marker_matches &bytes glyf stream 2 9 true
             let final_ok %bool marker_matches &bytes glyf stream 3 0 false
-            io_bytebuf_free bytes
+            free bytes
             and repeated_ok final_ok
 
 fn point_flag_read_out_of_range_ok %impure fn void bool \void:
@@ -167,11 +168,11 @@ fn point_flag_read_out_of_range_ok %impure fn void bool \void:
         Result::Ok bytes:
             match gui_sfnt_glyf_read_point_flag_from_stream &bytes glyf stream 2:
                 Result::Ok _marker:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 Result::Err error:
                     let kind_ok %bool parse_error_kind_is &error GuiSfntParseErrorKind::MissingGlyphOutline
-                    io_bytebuf_free bytes
+                    free bytes
                     kind_ok
 
 fn point_flag_read_repeat_overrun_ok %impure fn void bool \void:
@@ -185,11 +186,11 @@ fn point_flag_read_repeat_overrun_ok %impure fn void bool \void:
         Result::Ok bytes:
             match gui_sfnt_glyf_read_point_flag_from_stream &bytes glyf stream 0:
                 Result::Ok _marker:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 Result::Err error:
                     let kind_ok %bool parse_error_kind_is &error GuiSfntParseErrorKind::MalformedGlyfRecord
-                    io_bytebuf_free bytes
+                    free bytes
                     kind_ok
 
 fn point_flag_read_missing_repeat_ok %impure fn void bool \void:
@@ -203,11 +204,11 @@ fn point_flag_read_missing_repeat_ok %impure fn void bool \void:
         Result::Ok bytes:
             match gui_sfnt_glyf_read_point_flag_from_stream &bytes glyf stream 0:
                 Result::Ok _marker:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 Result::Err error:
                     let kind_ok %bool parse_error_kind_is &error GuiSfntParseErrorKind::MalformedGlyfRecord
-                    io_bytebuf_free bytes
+                    free bytes
                     kind_ok
 
 fn main %impure fn void i32 \void:

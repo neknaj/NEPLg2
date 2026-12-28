@@ -290,7 +290,7 @@ pub fn ge_u %fn u8 fn u8 bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %u8 cast 255
 //:     let b %u8 cast 127
-//:     cast (min a b)
+//:     cast min a b
 //: ```
 pub fn min %fn u8 fn u8 u8 \a\b:
     if lt_u b a b a
@@ -309,7 +309,7 @@ pub fn min %fn u8 fn u8 u8 \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %u8 cast 255
 //:     let b %u8 cast 127
-//:     cast (max a b)
+//:     cast max a b
 //: ```
 pub fn max %fn u8 fn u8 u8 \a\b:
     if lt_u a b b a

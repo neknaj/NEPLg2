@@ -165,11 +165,11 @@ fn evaluate %impure fn &IrFunction impure fn i32 unit \f\row:
 
 fn send %impure fn ByteBuf unit \code:
     let mut i 0
-    while lt i io_bytebuf_len &code:
+    while lt i len &code:
         do:
-            record_byte unwrap io_bytebuf_byte_at &code i
+            record_byte unwrap byte_at &code i
             set i add i 1
-    io_bytebuf_free code
+    free code
 
 fn main %impure fn i32 impure fn i32 i32 \which\count:
     let f unwrap build which

@@ -4,7 +4,6 @@ use super::function_alias::FunctionAliasTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::model::{Place, ResourceCallTarget};
 use super::owner_check::ResourceOwnerCheckEngine;
-use super::owner_raw_address::{raw_address_return_ownership, RawAddressReturnOwnership};
 use super::owner_raw_view::RawAddressViewTable;
 use super::owner_state::OwnerTable;
 use super::owner_variant::PendingVariantOwnerEffects;
@@ -24,13 +23,9 @@ impl ResourceOwnerCheckEngine<'_> {
         apply_unconditional_summary: bool,
         span: Span,
     ) {
-        let ResourceCallTarget::User { name, type_args } = target else {
+        let ResourceCallTarget::User { name, type_args, non_owning_address_view, .. } = target else {
             return;
         };
-        match raw_address_return_ownership(name) {
-            Some(RawAddressReturnOwnership::NonOwningAddressView) => return,
-            None => {}
-        }
         let Some(summary) = self.summaries.get(name) else {
             return;
         };
@@ -44,7 +39,8 @@ impl ResourceOwnerCheckEngine<'_> {
             summary,
             span,
         );
-        if apply_unconditional_summary {
+        // 非所有の射影も、引数の範囲要件と列挙値の各分岐を検査する。
+        if apply_unconditional_summary && !*non_owning_address_view {
             self.apply_owner_return_summary(
                 owners,
                 raw_aliases,
@@ -62,7 +58,7 @@ impl ResourceOwnerCheckEngine<'_> {
             raw_aliases,
             raw_views,
             args,
-            &summary.memory_span_requirements,
+            summary,
             span,
         ) {
             return;

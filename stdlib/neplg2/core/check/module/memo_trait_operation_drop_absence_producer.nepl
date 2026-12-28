@@ -214,10 +214,10 @@ fn selfhost_memo_trait_operation_drop_absence_from_check_result %fn SelfhostMemo
 //: selfhost_memo_trait_operation_drop_absence_evidence_result: complete surface 由来の no-drop absence evidence を[作/つく]る
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(NoDropRequired)`: complete surface 全体で対象 type の Drop impl が 0 件であることを resolver が確認し、purity gate が Drop operation evidence として受理しました。
-//: - `Err(SurfaceMissing | SurfaceUnknown)`: surface が complete ではないため、Drop impl 欠落を proof にできません。
-//: - `Err(DropImplPresent)`: Drop impl が存在するため、no-drop absence proof では扱えません。
-//: - `Err(ResolverRejected(_))` / `Err(PurityGateRejected(_))`: lower boundary の構造的 failure です。
+//: - `Result::Ok SelfhostMemoTraitOperationDropEvidence::NoDropRequired`: complete surface 全体で対象 type の Drop impl が 0 件であることを resolver が確認し、purity gate が Drop operation evidence として受理しました。
+//: - `Result::Err reason` の `reason` が `SurfaceMissing` または `SurfaceUnknown` の場合、公開宣言の情報が不完全であり、Drop の実装が存在しないことを証明できない。
+//: - `Result::Err SelfhostMemoTraitOperationDropAbsenceProducerErrorKind::DropImplPresent`: Drop impl が存在するため、no-drop absence proof では扱えません。
+//: - 下位の検査が拒否すると `Result::Err reason` を返す。`reason` は `ResolverRejected` または `PurityGateRejected` であり、拒否の原因を保持する。
 pub fn selfhost_memo_trait_operation_drop_absence_evidence_result %fn SelfhostMemoTraitOperationDropImplSurfaceState fn &SelfhostMemoTraitOperationDropImplTable fn SelfhostTypeId Result SelfhostMemoTraitOperationDropEvidence SelfhostMemoTraitOperationDropAbsenceProducerErrorKind \surface\table\type_id:
     match selfhost_memo_trait_operation_drop_impl_resolve_result surface table type_id:
         Result::Ok check:

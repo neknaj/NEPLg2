@@ -1,12 +1,28 @@
 //: # string/builder/append
-//: StringBuilder の append 系 API
+//: `StringBuilder` に[文字列/もじれつ]、[文字/もじ]、[整数/せいすう]の[十進/じっしん][表記/ひょうき]を[追記/ついき]する。
+//: `sb_append` と `sb_append_result` は `str` と `i32` を[引数/ひきすう]の[型/かた]で[区別/くべつ]する。
+//: `sb_append_byte` は `i32` を 1 バイトとして[書/か]き[込/こ]み、`sb_append_ascii` は `char` の[範囲/はんい]を ASCII に[限定/げんてい]する。
+//: [失敗/しっぱい][時/じ]は `ByteBuilder` が[保持/ほじ]していた[領域/りょういき]を[解放/かいほう]する。
 //:
-//: [目的/もくてき]:
-//: - `str`、`char`、ASCII、byte を builder buffer へ追加する処理を所有します。
-//: - 実 storage 操作は `ByteBuilder` へ委譲し、StringBuilder は text API 境界だけを持ちます。
+//: 同じ整数でも、十進表記の追記と 1 バイトの追記では出力が異なる。
 //:
-//: [注意/ちゅうい]:
-//: - `_result` API は失敗時に入力 builder を閉じて error text を返します。内部 `ByteBuilderError` は明示的に cleanup します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let key unwrap_ok sb_append_result string_builder_empty "n"
+//:     let pair unwrap_ok sb_append_ascii_result key '='
+//:     let digits unwrap_ok sb_append_result pair 42
+//:     let marked unwrap_ok sb_append_byte_result digits 42
+//:     assert_eq "n=42*" unwrap_ok sb_build_result marked
+//:     0
+//: ```
 
 #indent 4
 
@@ -17,7 +33,8 @@
 #import "core/mem" as *
 #import "core/result" as *
 #import "core/math" as *
-#import "core/char" as *
+#import "core/ascii" as { is_ascii }
+#import "core/cast/char" as *
 #import "./types" as *
 #import "./reserve" as *
 
@@ -27,13 +44,13 @@ fn append_result %fn Result ByteBuilder ByteBuilderError Result StringBuilder St
         Result::Ok bytes:
             Result::Ok string_builder_from_byte_builder bytes
         Result::Err e:
-            let kind byte_builder_error_kind &e
-            byte_builder_error_free e
+            let kind error_kind &e
+            free e
             Result::Err kind
 
 //: [文字列/もじれつ]を[末尾/まつび]に[複製/ふくせい]する。[償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
 pub fn try_append %fn StringBuilder fn str Result StringBuilder StdErrorKind \sb\s:
-    byte_builder_push_str (string_builder_into_byte_builder sb) s |> append_result
+    push string_builder_into_byte_builder sb s |> append_result
 
 //: 1 [文字/もじ]を UTF-8 の 1〜4 バイトに[変換/へんかん]して[追記/ついき]する。[償却/しょうきゃく][時間/じかん]は O(1) である。
 //: [文字/もじ]リテラルには `%char` または `%i32` を[指定/してい]する。`%i32 'A'` と[指定/してい]すると[整数/せいすう]の[十進/じっしん][表記/ひょうき] `65` を[追記/ついき]する。
@@ -62,11 +79,11 @@ pub fn try_append %fn StringBuilder fn str Result StringBuilder StdErrorKind \sb
 //:     test_report_exit_code shown
 //: ```
 pub fn try_append %fn StringBuilder fn char Result StringBuilder StdErrorKind \sb\c:
-    byte_builder_push_char_utf8 (string_builder_into_byte_builder sb) c |> append_result
+    push string_builder_into_byte_builder sb c |> append_result
 
 //: [整数/せいすう]を 10 [進/しん][表記/ひょうき]で[直接/ちょくせつ][書/か]き[込/こ]む。[符号/ふごう]を[含/ふく]めて[最大/さいだい] 11 バイトで、[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
 pub fn try_append %fn StringBuilder fn i32 Result StringBuilder StdErrorKind \sb\value:
-    byte_builder_push_decimal (string_builder_into_byte_builder sb) value |> append_result
+    push_decimal string_builder_into_byte_builder sb value |> append_result
 
 //: [半開区間/はんかいくかん] `[start, end)` を UTF-8 の[文字/もじ][境界/きょうかい]で[切/き]り[出/だ]し、[部分/ぶぶん][文字列/もじれつ]を[作/つく]らずに[追記/ついき]する。
 //: [範囲外/はんいがい]は `IndexOutOfBounds`、[文字/もじ]の[途中/とちゅう]は `InvalidUtf8` を[返/かえ]す。[失敗/しっぱい][時/じ]は sb を[解放/かいほう]する。
@@ -80,31 +97,23 @@ pub fn try_append_slice %fn StringBuilder fn str fn i32 fn i32 Result StringBuil
             if:
                 and is_char_boundary s start is_char_boundary s end
                 then:
-                    byte_builder_push_str_slice (string_builder_into_byte_builder sb) s start end |> append_result
+                    push_slice string_builder_into_byte_builder sb s start end |> append_result
                 else:
                     string_builder_free sb
                     Result::Err StdErrorKind::InvalidUtf8
 
-//: sb_append_result: builder に文字列片を追加する
-//:
-//: [目的/もくてき]:
-//: - `s` の byte 列を builder の末尾へ copy し、更新後の builder を返します。
-//:
-//: [実装/じっそう]:
-//: - source `str` の長さと data pointer の対応は `byte_builder_push_str` に閉じ、StringBuilder 側は raw pointer/length pair を直接組み立てません。
-//:
-//: [注意/ちゅうい]:
-//: - `s` は source として参照されるだけで、builder は `str` owner を保持しません。
-//: - `sb_append` は失敗時に空 builder fallback を返す互換 API です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(len(s))。grow が発生した場合は既存 byte 数に応じた再確保 cost が加わります。
+//: ## sb_append_result
+//: `str` の UTF-8 バイト[列/れつ]を[末尾/まつび]に[複製/ふくせい]する。[償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。
+//: [入力/にゅうりょく]のビルダーを[消費/しょうひ]し、[失敗/しっぱい][時/じ]は[領域/りょういき]を[解放/かいほう]して[説明文/せつめいぶん]を[返/かえ]す。
 pub fn sb_append_result %fn StringBuilder fn str Result StringBuilder str \sb\s:
-    match try_append sb s:
-        Result::Ok next:
-            Result::Ok next
-        Result::Err kind:
-            Result::Err string_builder_error kind
+    map_err try_append sb s string_builder_error
+
+//: ## sb_append_result
+//: `i32` の[十進/じっしん][表記/ひょうき]を[一時/いちじ][文字列/もじれつ]を[作/つく]らずに[追記/ついき]する。[符号/ふごう]を[含/ふく]めて[最大/さいだい] 11 バイトである。
+//: [追記/ついき]するバイト[列/れつ]は `format_radix value 10` の[成功/せいこう][値/ち]と[一致/いっち]する。[再確保/さいかくほ]を[除/のぞ]く[時間/じかん]は[桁数/けたすう]に[比例/ひれい]する。
+//: `try_append` が[失敗/しっぱい]した[場合/ばあい]、[入力/にゅうりょく]の[領域/りょういき]は[解放/かいほう][済/ず]みであり、`Result::Err` に[説明文/せつめいぶん]を[格納/かくのう]する。
+pub fn sb_append_result %fn StringBuilder fn i32 Result StringBuilder str \sb\value:
+    map_err try_append sb value string_builder_error
 
 //: sb_append_ascii_result: builder に ASCII char を 1 byte として追加する
 //:
@@ -113,17 +122,31 @@ pub fn sb_append_result %fn StringBuilder fn str Result StringBuilder str \sb\s:
 //:
 //: [注意/ちゅうい]:
 //: - 非 ASCII char は `Err` です。入力 builder は失敗時に解放されます。
+//:
+//: ASCII の末尾を受理し、先頭の範囲外文字を受け取ると入力を解放してエラーを返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let last unwrap_ok sb_append_ascii_result string_builder_empty '\u{7f}'
+//:     assert_eq "\x7f" unwrap_ok sb_build_result last
+//:     let prefix unwrap_ok sb_append_ascii_result string_builder_empty 'A'
+//:     let error unwrap_err sb_append_ascii_result prefix '\u{80}'
+//:     assert_eq "string.builder non-ascii char" error
+//:     0
+//: ```
 pub fn sb_append_ascii_result %fn StringBuilder fn char Result StringBuilder str \sb\c:
-    if:
-        char_is_ascii c
+    let byte cast c
+    if is_ascii byte:
         then:
-            match byte_builder_push_ascii string_builder_into_byte_builder sb c:
-                Result::Ok bytes:
-                    Result::Ok string_builder_from_byte_builder bytes
-                Result::Err e:
-                    let kind %StdErrorKind byte_builder_error_kind &e
-                    byte_builder_error_free e
-                    Result::Err string_builder_error kind
+            map_err append_result push string_builder_into_byte_builder sb byte string_builder_error
         else:
             string_builder_free sb
             Result::Err "string.builder non-ascii char"
@@ -136,20 +159,41 @@ pub fn sb_append_ascii_result %fn StringBuilder fn char Result StringBuilder str
 //: [注意/ちゅうい]:
 //: - この関数は byte の UTF-8 妥当性を検証しません。呼び出し側は元の byte 列が UTF-8 として妥当であることを保証してください。
 //: - `byte` が 0..255 の範囲外なら入力 builder を解放して `Err` を返します。
+//:
+//: UTF-8 の 2 バイトを順に追記した後で文字列を構築する。下位 8 ビットだけを残す変換は行わない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/builder" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let lead unwrap_ok sb_append_byte_result string_builder_empty 194
+//:     let tail unwrap_ok sb_append_byte_result lead 162
+//:     assert_eq "¢" unwrap_ok sb_build_result tail
+//:     assert_eq "string.builder invalid byte" unwrap_err sb_append_byte_result string_builder_empty -1
+//:     assert_eq "string.builder invalid byte" unwrap_err sb_append_byte_result string_builder_empty 256
+//:     0
+//: ```
 pub fn sb_append_byte_result %fn StringBuilder fn i32 Result StringBuilder str \sb\byte:
-    if:
-        or lt byte 0 gt byte 255
+    if or lt byte 0 gt byte 255:
         then:
             string_builder_free sb
             Result::Err "string.builder invalid byte"
         else:
-            match byte_builder_push_u8 string_builder_into_byte_builder sb byte:
-                Result::Ok bytes:
-                    Result::Ok string_builder_from_byte_builder bytes
-                Result::Err e:
-                    let kind %StdErrorKind byte_builder_error_kind &e
-                    byte_builder_error_free e
-                    Result::Err string_builder_error kind
+            map_err append_result push string_builder_into_byte_builder sb byte string_builder_error
+
+//: [成功/せいこう][時/じ]は[返/かえ]されたビルダーを[引/ひ]き[継/つ]ぎ、[失敗/しっぱい][時/じ]は[領域/りょういき]を[持/も]たない[空/から]のビルダーを[返/かえ]す。
+fn append_or_empty %fn Result StringBuilder str StringBuilder \result:
+    match result:
+        Result::Ok next:
+            next
+        Result::Err _:
+            string_builder_empty
 
 //: sb_append_ascii: builder に ASCII char を 1 byte として追加する互換 API
 //:
@@ -192,11 +236,7 @@ pub fn sb_append_byte_result %fn StringBuilder fn i32 Result StringBuilder str \
 //:     test_report_exit_code shown
 //: ```
 pub fn sb_append_ascii %fn StringBuilder fn char StringBuilder \sb\c:
-    match sb_append_ascii_result sb c:
-        Result::Ok next:
-            next
-        Result::Err _e:
-            string_builder_empty
+    append_or_empty sb_append_ascii_result sb c
 
 //: sb_append_byte: builder に検証済み byte を追加する互換 API
 //:
@@ -241,26 +281,11 @@ pub fn sb_append_ascii %fn StringBuilder fn char StringBuilder \sb\c:
 //:     test_report_exit_code shown
 //: ```
 pub fn sb_append_byte %fn StringBuilder fn i32 StringBuilder \sb\byte:
-    match sb_append_byte_result sb byte:
-        Result::Ok next:
-            next
-        Result::Err _e:
-            string_builder_empty
+    append_or_empty sb_append_byte_result sb byte
 
-//: sb_append: builder に str を追加する互換 API
-//:
-//: ### [目的/もくてき]
-//: - allocation error を扱わない既存 call site 向けに、`str` 片を追加した builder を直接返します。
-//:
-//: ### [契約/けいやく]
-//: - `sb` owner を消費し、成功時は `s` の UTF-8 byte 列を末尾へ copy した builder owner を返します。
-//: - `s` owner は保持しません。失敗時は `sb_append_result` が入力 builder owner を閉じ、この helper は空 builder fallback を返します。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - `sb_append_result` の `Result` を `match` し、`Result::Err` を空 builder fallback に畳みます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(len(s))。grow が発生した場合は既存 byte 数に応じた再確保 cost が加わります。
+//: ## sb_append
+//: `str` の UTF-8 バイト[列/れつ]を[追記/ついき]する。[償却/しょうきゃく][時間/じかん]は[追記/ついき]するバイト[数/すう]に[比例/ひれい]する。
+//: [入力/にゅうりょく]のビルダーを[消費/しょうひ]し、[失敗/しっぱい][時/じ]は[空/から]のビルダーを[返/かえ]す。[理由/りゆう]が[必要/ひつよう]な[場合/ばあい]は `sb_append_result` を[使/つか]う。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -284,8 +309,32 @@ pub fn sb_append_byte %fn StringBuilder fn i32 StringBuilder \sb\byte:
 //:     test_report_exit_code shown
 //: ```
 pub fn sb_append %fn StringBuilder fn str StringBuilder \sb\s:
-    match sb_append_result sb s:
-        Result::Ok next:
-            next
-        Result::Err _e:
-            string_builder_empty
+    append_or_empty sb_append_result sb s
+
+//: ## sb_append
+//: `i32` の[十進/じっしん][表記/ひょうき]を[追記/ついき]する。`sb_append sb 65` は `65`、`sb_append_byte sb 65` は `A` を[追記/ついき]する。
+//: [失敗/しっぱい][時/じ]は[入力/にゅうりょく]の[領域/りょういき]を[解放/かいほう]し、[空/から]のビルダーを[返/かえ]す。[再確保/さいかくほ]が[必要/ひつよう]な[場合/ばあい]は[既存/きそん]のバイト[列/れつ]も[複製/ふくせい]する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"sb_append_i32_doc\" count=1 failed=0\nassertion index=0 status=ok kind=str_eq label=\"append i32\" expected=\"code=404\" actual=\"code=404\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "alloc/string/builder" as *
+//:| #import "std/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let text %str:
+//:         string_builder_new
+//:         |> sb_append "code="
+//:         |> sb_append 404
+//:         |> sb_build
+//:     let report:
+//:         test_report_new "sb_append_i32_doc"
+//:         |> test_report_push assert_eq "append i32" "code=404" text
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn sb_append %fn StringBuilder fn i32 StringBuilder \sb\value:
+    append_or_empty sb_append_result sb value

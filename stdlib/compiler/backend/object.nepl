@@ -27,6 +27,7 @@
 #import "./object/elf" as { Machine, X86Machine }
 #import "./object/coff" as coff
 #import "compiler/backend/common/output" as { OutputError }
+#import "core/ascii" as { is_ascii_alpha, is_ascii_digit }
 #import "core/str" as text
 #import "core/math/i32" as *
 #import "core/math/bool" as *
@@ -77,9 +78,7 @@ impl Copy for ObjectError:
 
 //: シンボルの[先頭/せんとう]では ASCII の[英字/えいじ]とアンダースコアを[許/ゆる]す。
 fn initial %fn i32 bool \value:
-    let lower and (ge value 97) (le value 122)
-    let upper and (ge value 65) (le value 90)
-    or (eq value 95) (or lower upper)
+    or eq value '_' is_ascii_alpha value
 
 //: 2 バイト[目/め]から[数字/すうじ]も[許/ゆる]す。NUL や[区切/くぎ]り[文字/もじ]は[格納前/かくのうまえ]に[拒否/きょひ]する。
 fn validate %fn str Option ObjectError \name:
@@ -89,11 +88,11 @@ fn validate %fn str Option ObjectError \name:
         then: set error some ObjectError::EmptyName
         else: unit
     let mut i 0
-    while and (lt i n) (is_none error):
+    while and lt i n is_none error:
         do:
             let value unwrap text::byte_at name i
-            let digit and (ge value 48) (le value 57)
-            if or (initial value) (and (gt i 0) digit):
+            let digit is_ascii_digit value
+            if or initial value and gt i 0 digit:
                 then: unit
                 else: set error some ObjectError::InvalidName i
             set i add i 1
@@ -115,7 +114,7 @@ fn result %fn Result ByteBuf OutputError Result ByteBuf ObjectError \value:
 //: ### [契約/けいやく]
 //: [名前/なまえ]の[先頭/せんとう]には ASCII の[英字/えいじ]または _ を、[続/つづ]く[位置/いち]には[数字/すうじ]も[使/つか]える。
 //: [空/から]なら EmptyName、[不正/ふせい]なら InvalidName に[最初/さいしょ]のバイト[位置/いち]を[入/い]れて[返/かえ]す。
-//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に io_bytebuf_free で[解放/かいほう]する。
+//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に free で[解放/かいほう]する。
 //: [機械語/きかいご]の[生成失敗/せいせいしっぱい]は Code、[全長/ぜんちょう]の[上限超過/じょうげんちょうか]は TooLarge、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は Buffer、
 //: [予定/よてい]した[長/なが]さとの[不一致/ふいっち]は LengthMismatch である。
 //:
@@ -139,16 +138,16 @@ fn result %fn Result ByteBuf OutputError Result ByteBuf ObjectError \value:
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function ObjectTarget::AMD64Elf "identity"
 //:     ir::free function
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn emit %fn &IrFunction fn ObjectTarget fn str Result ByteBuf ObjectError \function\target\name:
@@ -193,16 +192,16 @@ pub fn emit %fn &IrFunction fn ObjectTarget fn str Result ByteBuf ObjectError \f
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function ArmElf::CortexM33 "identity"
 //:     ir::free function
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn emit %fn &IrFunction fn ArmElf fn str Result ByteBuf ObjectError \function\target\name:
@@ -246,16 +245,16 @@ pub fn emit %fn &IrFunction fn ArmElf fn str Result ByteBuf ObjectError \functio
 //: fn main %impure fn void i32 \void:
 //:     let at IrSpan 0 0 1
 //:     let code %Vec IrInstruction unwrap_ok v::with_capacity 2
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) at)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 at
 //:     let function unwrap_ok ir::verify code
 //:     let result emit &function RiscvTarget::RV64IM "identity"
 //:     ir::free function
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn emit %fn &IrFunction fn RiscvTarget fn str Result ByteBuf ObjectError \function\target\name:
@@ -264,4 +263,4 @@ pub fn emit %fn &IrFunction fn RiscvTarget fn str Result ByteBuf ObjectError \fu
         Option::None:
             match rv::emit function target:
                 Result::Err error: Result::Err ObjectError::Riscv error
-                Result::Ok code: result elf::build code (Machine::Riscv target) name
+                Result::Ok code: result elf::build code Machine::Riscv target name

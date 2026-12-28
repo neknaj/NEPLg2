@@ -20,12 +20,12 @@ ret: 0
 
 fn invalid %impure fn IrOp impure fn IrSpan IrError \op\span:
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) (IrSpan 1 0 1))
-    let code unwrap_ok v::push code (IrInstruction op span)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 IrSpan 1 0 1
+    let code unwrap_ok v::push code IrInstruction op span
     unwrap_err ir::verify code
 
 fn reference %impure fn i32 unit \index:
-    let failure invalid (IrOp::Return (IrValueId index)) (IrSpan 2 3 4)
+    let failure invalid IrOp::Return IrValueId index IrSpan 2 3 4
     assert_eq 1 failure.index
     assert_eq 2 failure.span.file_id
     assert_eq 3 failure.span.start
@@ -35,7 +35,7 @@ fn reference %impure fn i32 unit \index:
         _: test_fail "reference"
 
 fn position %impure fn IrSpan unit \span:
-    let failure invalid (IrOp::Return (IrValueId 0)) span
+    let failure invalid IrOp::Return IrValueId 0 span
     match failure.kind:
         IrErrorKind::InvalidSpan: unit
         _: test_fail "position"
@@ -47,7 +47,7 @@ fn main %impure fn void i32 \void:
         IrErrorKind::MissingReturn: assert_eq 0 missing.index
         _: test_fail "empty"
     let span IrSpan 7 2 6
-    let end invalid (IrOp::Input 0) span
+    let end invalid IrOp::Input 0 span
     match end.kind:
         IrErrorKind::MissingReturn:
             assert_eq 2 end.index
@@ -58,9 +58,9 @@ fn main %impure fn void i32 \void:
     let zero IrValueId 0
     let ret IrOp::Return zero
     let code %Vec IrInstruction unwrap_ok v::new
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-    let code unwrap_ok v::push code (IrInstruction ret span)
-    let code unwrap_ok v::push code (IrInstruction ret span)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+    let code unwrap_ok v::push code IrInstruction ret span
+    let code unwrap_ok v::push code IrInstruction ret span
     let early unwrap_err ir::verify code
     match early.kind:
         IrErrorKind::EarlyReturn: assert_eq 1 early.index
@@ -71,15 +71,15 @@ fn main %impure fn void i32 \void:
     position IrSpan -1 0 0
     position IrSpan 0 -1 1
     position IrSpan 0 4 3
-    let condition invalid (IrOp::Select (IrChoice zero zero zero)) span
+    let condition invalid IrOp::Select IrChoice zero zero zero span
     match condition.kind:
         IrErrorKind::ExpectedBool id: assert_eq 0 id.index
         _: test_fail "condition"
-    let compare IrOp::Binary (IrBinary IrBinaryOp::Eq zero zero)
+    let compare IrOp::Binary IrBinary IrBinaryOp::Eq zero zero
     let values %Vec IrInstruction unwrap_ok v::new
-    let values unwrap_ok v::push values (IrInstruction (IrOp::Input 0) span)
-    let values unwrap_ok v::push values (IrInstruction compare span)
-    let values unwrap_ok v::push values (IrInstruction (IrOp::Return (IrValueId 1)) span)
+    let values unwrap_ok v::push values IrInstruction IrOp::Input 0 span
+    let values unwrap_ok v::push values IrInstruction compare span
+    let values unwrap_ok v::push values IrInstruction IrOp::Return IrValueId 1 span
     let result unwrap_err ir::verify values
     match result.kind:
         IrErrorKind::ExpectedI32 id: assert_eq 1 id.index

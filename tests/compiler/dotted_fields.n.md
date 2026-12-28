@@ -28,9 +28,9 @@ fn count <.T> %fn Wrapper .T i32 \wrapper:
     wrapper.frame.count
 
 fn main %fn void i32 \void:
-    let wide Wrapper (Frame (Wide 7 13) 21)
-    let small Wrapper (Frame 19 21)
-    add (count wide) (field::get small.frame "count")
+    let wide Wrapper Frame Wide 7 13 21
+    let small Wrapper Frame 19 21
+    add count wide field::get small.frame "count"
 ```
 
 ## Result の後ろにある Vec を先に解放する
@@ -56,7 +56,7 @@ fn take_first <.T, .E> %impure fn Pair .T .E Result .T .E \pair:
 fn main %impure fn void i32 \void:
     let a %Vec i32 unwrap_ok v::new
     let b %Vec i32 unwrap_ok v::new
-    let pair %Pair Vec i32 Vec i32 Pair (Result::Ok a) b
+    let pair %Pair Vec i32 Vec i32 Pair Result::Ok a b
     match take_first pair:
         Result::Ok x:
             v::free x
@@ -85,7 +85,7 @@ struct Pair:
 fn main %impure fn void i32 \void:
     let a %Vec i32 unwrap_ok v::new
     let b %Vec i32 unwrap_ok v::new
-    let pair Pair a (Result::Err b)
+    let pair Pair a Result::Err b
     let result pair.second
     v::free pair.first
     match result:

@@ -1,0 +1,126 @@
+#indent 4
+
+//: # 前置記法の読み取りに使う領域
+//:
+//: 仮引数型、署名、関数宣言、前置順の語をそれぞれ一つの列にまとめる。
+//: テキストとバイナリの読取器は初回走査で件数を求め、同じ手順で領域を確保する。
+
+#import "./types" as *
+#import "../types" as { PrefixIrError, PrefixOp }
+#import "compiler/ir/model" as { IrFunctionId, IrFunctionType, IrRange, IrSignatureId, IrSpan, IrType }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/mem/layout" as { size_of }
+#import "core/result" as *
+
+//: 初回走査の借用元を無確保で作る。書き込み可能な要素はなく、公開定義の番号は無効である。
+pub fn empty %fn void ModuleInput \void:
+    ModuleInput v::empty v::empty v::empty v::empty IrFunctionId -1 IrSpan 0 0 0
+
+//: 要素数をバイト数に換算する前に、すべての列について積が i32 の範囲に収まることを確認する。
+fn fits %fn i32 fn i32 bool \count\width:
+    and ge count 0 le count div_s 2147483647 width
+
+//: 全列の寸法に矛盾がない場合に限り、先頭から順に確保する。
+fn valid %fn ModuleCounts bool \sizes:
+    let params fits sizes.parameters size_of %IrType
+    let types fits sizes.signatures size_of %IrFunctionType
+    let bodies fits sizes.definitions size_of %PrefixBody
+    let terms fits sizes.words size_of %ModuleWord
+    and and params types and bodies terms
+
+//: 要素数を確認した各列を所定の長さに初期化する。失敗時はそれまでの領域を解放する。
+//: 各列の長さは読取器が実際に走査した要素の個数とする。時間と領域は要素数の合計に比例する。
+//: 成功時は呼び出し側が所有し、読み取りを中止する場合は free で解放する。
+//: 負の件数と要素のバイト数が i32 の上限を超える件数には TooLarge を返す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as { IrFunctionId, IrSpan }
+//:| #import "compiler/ir/prefix/types" as { PrefixIrError }
+//:| #import "compiler/ir/prefix/module/types" as { ModuleCounts, PrefixModuleError }
+//:| #import "compiler/ir/prefix/module/storage" as storage
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let sizes ModuleCounts 0 1 1 -1
+//:     match storage::allocate sizes IrFunctionId 0 IrSpan 3 0 1:
+//:         Result::Ok input:
+//:             storage::free input
+//:             0
+//:         Result::Err error:
+//:             match error:
+//:                 PrefixModuleError::Prefix reason:
+//:                     match reason:
+//:                         PrefixIrError::TooLarge: 1
+//:                         _: 0
+//:                 _: 0
+//: ```
+pub fn allocate %impure fn ModuleCounts impure fn IrFunctionId impure fn IrSpan Result ModuleInput PrefixModuleError \sizes\id\span:
+    if not valid sizes:
+        then: Result::Err PrefixModuleError::Prefix PrefixIrError::TooLarge
+        else:
+            let range IrRange 0 0
+            let signature IrFunctionType range IrType::I32 true
+            let body PrefixBody IrSignatureId -1 range span span
+            let word ModuleWord ModuleOp::Common PrefixOp::Return span span
+            match v::filled sizes.parameters IrType::I32:
+                Result::Err kind: Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                Result::Ok params:
+                    match v::filled sizes.signatures signature:
+                        Result::Err kind:
+                            v::free params
+                            Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                        Result::Ok types:
+                            match v::filled sizes.definitions body:
+                                Result::Err kind:
+                                    v::free types
+                                    v::free params
+                                    Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                                Result::Ok bodies:
+                                    match v::filled sizes.words word:
+                                        Result::Err kind:
+                                            v::free bodies
+                                            v::free types
+                                            v::free params
+                                            Result::Err PrefixModuleError::Prefix PrefixIrError::Storage kind
+                                        Result::Ok terms:
+                                            Result::Ok ModuleInput params types bodies terms id span
+
+//: 署名が参照する仮引数型の列を借用する。
+pub fn parameters %fn &ModuleInput &Vec IrType \input:
+    field::get_ref input "parameters"
+
+//: 宣言順の署名表を借用する。構造が等しい署名の番号も区別する。
+pub fn signatures %fn &ModuleInput &Vec IrFunctionType \input:
+    field::get_ref input "signatures"
+
+//: 全定義の宣言、語の区間、位置を借用する。
+pub fn definitions %fn &ModuleInput &Vec PrefixBody \input:
+    field::get_ref input "definitions"
+
+//: 定義の順に連結した本体の語列を借用する。
+pub fn words %fn &ModuleInput &Vec ModuleWord \input:
+    field::get_ref input "words"
+
+//: 公開する関数の定義番号を取得する。
+pub fn entry %fn &ModuleInput IrFunctionId \input:
+    *field::get_ref input "entry"
+
+//: 公開定義番号を指定した範囲を取得する。
+pub fn entry_span %fn &ModuleInput IrSpan \input:
+    *field::get_ref input "entry_span"
+
+//: 読み取りの途中で中止するときに、所有するすべての領域を一度ずつ解放する。
+pub fn free %impure fn ModuleInput unit \input:
+    v::free field::get input "words"
+    v::free field::get input "definitions"
+    v::free field::get input "signatures"
+    v::free field::get input "parameters"

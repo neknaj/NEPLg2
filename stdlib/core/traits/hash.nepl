@@ -49,7 +49,7 @@
 //:     fn hash32 %fn Entry i32 \item:
 //:         item.id
 //: fn main %fn void i32 \void:
-//:     hash32 (Entry 42)
+//:     hash32 Entry 42
 //: ```
 trait Hash:
     //: 値に対応する 32 ビットのハッシュ値を返す。
@@ -76,7 +76,7 @@ trait Hash:
 //:     fn hash32 %fn Offset fn i32 i32 \state\key:
 //:         add key state.amount
 //: fn main %fn void i32 \void:
-//:     hash_with (Offset 3) 7
+//:     hash_with Offset 3 7
 //: ```
 trait Hasher<.K: HashKey>:
     //: 指定された方式とキーの組からハッシュ値を求める。

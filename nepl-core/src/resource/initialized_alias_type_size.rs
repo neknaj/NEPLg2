@@ -135,31 +135,12 @@ impl I32TypeSizeFacts {
     }
 
     pub(super) fn merge_paths<'a>(
-        paths: impl IntoIterator<Item = &'a I32TypeSizeFacts>,
-    ) -> I32TypeSizeFacts {
-        let paths = paths.into_iter().collect::<Vec<_>>();
-        let mut out = I32TypeSizeFacts::default();
-        if let Some(first) = paths.first() {
-            for fact in &first.sizes {
-                if paths
-                    .iter()
-                    .skip(1)
-                    .all(|path| path.sizes.iter().any(|existing| existing == fact))
-                {
-                    out.push_size_fact(fact.clone());
-                }
-            }
-            for fact in &first.scales {
-                if paths
-                    .iter()
-                    .skip(1)
-                    .all(|path| path.scales.iter().any(|existing| existing == fact))
-                {
-                    out.push_scale_fact(fact.clone());
-                }
-            }
+        paths: impl Iterator<Item = &'a Self> + Clone,
+    ) -> Self {
+        Self {
+            sizes: super::initialized_alias::common_facts(paths.clone().map(|p| p.sizes.as_slice())),
+            scales: super::initialized_alias::common_facts(paths.map(|p| p.scales.as_slice())),
         }
-        out
     }
 
     fn push_size_fact(&mut self, fact: I32TypeSizeFact) {

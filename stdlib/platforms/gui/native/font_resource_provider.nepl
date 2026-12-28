@@ -53,7 +53,7 @@ fn gui_native_font_resource_status_error %fn i32 GuiFontResourceProviderErrorKin
                                                 else GuiFontResourceProviderErrorKind::BackendFailure
 
 fn gui_native_font_resource_discard_region %impure fn RegionToken u8 impure fn GuiFontResourceProviderErrorKind Result GuiFontResourceBytes GuiFontResourceProviderErrorKind \region\kind:
-    match dealloc_region<u8> region:
+    match dealloc_region region:
         Result::Ok _:
             unit
         Result::Err _:
@@ -125,7 +125,7 @@ pub fn gui_native_font_resource_request_bytes %impure fn &GuiFontResourceRequest
                                                     let bytes %ByteBuf io_bytebuf_finish_region region byte_len
                                                     match gui_font_resource_validate_request_bytes_hash request &bytes:
                                                         Result::Err kind:
-                                                            io_bytebuf_free bytes
+                                                            free bytes
                                                             Result::Err kind
                                                         Result::Ok _:
                                                             Result::Ok gui_font_resource_bytes_new request_value GuiFontResourceSource::FileSystem bytes

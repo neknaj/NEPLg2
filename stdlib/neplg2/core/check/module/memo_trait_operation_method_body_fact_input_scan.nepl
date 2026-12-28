@@ -12,7 +12,7 @@
 //: - caller は complete public impl surface から作った typed candidate table だけを渡します。この module は source text、span、lexeme、display name、diagnostic text、module path、method name string から operation や root を推測しません。
 //: - `SelfhostMemoTraitOperationMethodBodyFactInputScanRecord` は、public impl header / trait application classifier / method body lowering がすでに決定した session-local input です。この module は public impl header hash や trait application shape を再検査しません。
 //: - `Eq` / `Hash` は `method_body_root = some(root)` を要求し、対応する build input を output table へ追加します。
-//: - `Copy` / `Drop` は method body fact を必要としないため、`method_body_root = none` の場合は output table に何も追加しません。`some(root)` が渡された場合は `UnexpectedMethodBodyRoot` として拒否します。
+//: - `Copy` / `Drop` は method body fact を必要としないため、`method_body_root = none` の場合は output table に何も追加しません。`some root` が渡された場合は `UnexpectedMethodBodyRoot` として拒否します。
 //: - scan API は output `SelfhostMemoTraitOperationMethodBodyFactBuildInputTable` owner を内部で作ります。成功時だけ caller がその owner を受け取り、不要になったら既存の `selfhost_memo_trait_operation_method_body_fact_build_input_table_free` で閉じます。
 //: - output table allocation、output push、source read、operation matrix rejection はすべて typed enum で返します。失敗時に部分構築された output table owner はこの module が閉じるか、既存 push boundary が閉じます。
 //: - この module は HIR effect checker、fact producer、fact table builder、method body resolver lookup、Drop resolver、purity gate、operation impl candidate table、Resource IR proof、backend artifact、proof store、public surface hash を実行しません。
@@ -73,7 +73,7 @@
 //:
 //: [契約/けいやく]:
 //: - `type_id` と `operation` は、public impl classifier が typed evidence として決定済みの lookup key です。
-//: - `method_body_root` は、Eq / Hash method body が HIR lowering 済みの場合だけ `some(root)` になります。Copy / Drop では `none` でなければなりません。
+//: - `method_body_root` は、Eq / Hash method body が HIR lowering 済みの場合だけ `some root` になります。Copy / Drop では `none` でなければなりません。
 //: - `fuel` は HIR traversal の上限として後続 builder へ渡す値です。この module は HIR を読まないため fuel exhaustion の判定は effect checker に委ねます。
 pub struct SelfhostMemoTraitOperationMethodBodyFactInputScanRecord:
     type_id %SelfhostTypeId

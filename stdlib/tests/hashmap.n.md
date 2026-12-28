@@ -20,7 +20,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hm %HashMap i32 i32 DefaultHash32 must_hm new DefaultHash32;
@@ -51,7 +51,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i32 i32 DefaultHash32 HashMap i32 i32 DefaultHash32 \r:
     match r:
@@ -60,7 +60,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i3
         Result::Err e:
             let hm %HashMap i32 i32 DefaultHash32 hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hm0 %HashMap i32 i32 DefaultHash32 must_hm new DefaultHash32;
@@ -116,7 +116,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i32 i32 DefaultHash32 HashMap i32 i32 DefaultHash32 \r:
     match r:
@@ -125,7 +125,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i3
         Result::Err e:
             let hm %HashMap i32 i32 DefaultHash32 hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hm0 %HashMap i32 i32 DefaultHash32 must_hm new DefaultHash32;
@@ -168,7 +168,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i32 i32 DefaultHash32 HashMap i32 i32 DefaultHash32 \r:
     match r:
@@ -177,7 +177,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i3
         Result::Err e:
             let hm %HashMap i32 i32 DefaultHash32 hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hm0 %HashMap i32 i32 DefaultHash32 must_hm new DefaultHash32;

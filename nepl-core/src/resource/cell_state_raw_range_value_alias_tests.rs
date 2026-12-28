@@ -55,6 +55,33 @@ fn byte_range_accepts_guarded_symbolic_offset_after_count_is_loaded_to_local() {
 }
 
 #[test]
+fn range_count_follows_the_alias_of_the_moved_field_only() {
+    let types = TypeCtx::new();
+    let ty = types.u8();
+    let count = |n| Place::i32_constant(n, types.i32());
+    let source = local("source");
+    let target = Place::temporary(ResourceId(7), source.ty);
+    let field = |p: &Place, index| p.clone().with_projection(
+        PlaceProjection::Field { index, offset_bytes: index * 4 }, types.i32(),
+    );
+    let address = |offset| field(&source, 0).with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(offset)), ty,
+    );
+    let mut cells = CellTable::default();
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_alias_if_tracked(&source, &target);
+    cells.mark_initialized_raw_byte_range(
+        &field(&target, 0), &count(4), InitializedRawRangeUnit::Bytes, ty,
+    );
+    assert!(cells.raw_range_initialized_for_count(&address(0), &count(4), ty, &aliases));
+    assert!(!cells.raw_range_initialized_for_count(&address(1), &count(4), ty, &aliases));
+    assert!(!cells.raw_range_initialized_for_count(&field(&source, 1), &count(1), ty, &aliases));
+    assert!(!cells.raw_range_initialized_for_count(&address(0), &count(5), ty, &aliases));
+    aliases.clear(&source);
+    assert!(!cells.raw_range_initialized_for_count(&address(0), &count(1), ty, &aliases));
+}
+
+#[test]
 fn raw_range_count_copy_rejects_mismatched_value_type() {
     let types = TypeCtx::new();
     let ty = types.u8();

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use crate::types::{TypeCtx, TypeId};
 
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::Place;
+use super::model::{Place, PlaceProjection};
 use super::owner_extent::instantiate_owner_extent_summary;
 use super::owner_projection_source::{
     owner_projection_source_consumed_unconditionally, owner_projection_source_returned_by_variant,
@@ -23,7 +23,7 @@ use super::summary::{
     OwnerProjectionReturnOwner, OwnerProjectionSource, OwnerReturnSummary,
     OwnerVariantConsumedExtentRequirement,
 };
-use super::variant_name::normalize_variant_name;
+use super::variant_name::{normalize_variant_name, variant_names_match};
 
 impl PendingVariantOwnerEffects {
     pub(super) fn record_call(
@@ -110,6 +110,7 @@ impl PendingVariantOwnerEffects {
         }
         for entry in &summary.variant_projection_returns {
             let target = summary_projection_place(output, &entry.suffix, entry.ty);
+            let mut returns_payload = false;
             let source = match &entry.owner {
                 OwnerProjectionReturnOwner::Parameter {
                     source,
@@ -118,6 +119,14 @@ impl PendingVariantOwnerEffects {
                     let Some(arg) = args.get(source.parameter_index) else {
                         continue;
                     };
+                    if let [PlaceProjection::EnumPayload { variant }, rest @ ..] = source.suffix.as_slice() {
+                        returns_payload = rest == entry.suffix.as_slice()
+                            && summary.resolved_parameter_variants.iter().any(|resolved| {
+                                resolved.returns_payload
+                                    && resolved.parameter_index == source.parameter_index
+                                    && variant_names_match(variant, &resolved.variant)
+                            });
+                    }
                     PendingVariantOwnerReturnSource::Parameter {
                         arg: raw_aliases.canonicalize(arg),
                         source_suffix: source.suffix.clone(),
@@ -167,6 +176,7 @@ impl PendingVariantOwnerEffects {
             self.push_unique_return(PendingVariantOwnerReturn {
                 result: output.clone(),
                 variant: normalize_variant_name(&entry.variant),
+                returns_payload,
                 target_suffix: entry.suffix.clone(),
                 target_ty: target.ty,
                 source_condition: entry.source_condition.clone(),

@@ -53,8 +53,8 @@ struct A:
 enum B:
     A <A>
 
-fn main <()*>()>():
-    ()
+fn main %impure fn void unit \void:
+    unit
 "#;
     // this currently hangs if not fixed
     compile_recursive_test(source).expect("should succeed");

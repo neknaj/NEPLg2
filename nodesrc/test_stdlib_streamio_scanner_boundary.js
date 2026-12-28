@@ -55,8 +55,8 @@ assert.match(
 );
 assert.match(
     code,
-    /#import\s+"std\/streamio\/scanner\/number"\s+as\s+\*/,
-    'std/streamio/scanner.nepl must import the scanner number parser module',
+    /pub\s+#import\s+"std\/streamio\/scanner\/number"\s+as\s+@merge/,
+    'std/streamio/scanner.nepl must re-export the numeric read overloads',
 );
 
 for (const pattern of [
@@ -64,7 +64,7 @@ for (const pattern of [
     /\bfn\s+stream_scanner_load_pos_result\b/,
     /\bfn\s+stream_scanner_slice_to_str_result\b/,
     /\bfn\s+scanner_from_bytes\b/,
-    /\bfn\s+scan_token_impl\b/,
+    /\bfn\s+read(?:_result)?\s+%impure\s+fn\s+&StreamScanner\b/,
 ]) {
     assert.doesNotMatch(
         facadeCode,
@@ -111,48 +111,39 @@ for (const pattern of [
     );
 }
 
-for (const pattern of [
-    /\bfn\s+scan_i32_impl\b/,
-    /\bfn\s+scan_u32_impl\b/,
-    /\bfn\s+scan_u64_impl\b/,
-    /\bfn\s+scan_i64_impl\b/,
-]) {
-    assert.doesNotMatch(
-        code,
-        pattern,
-        'std/streamio/scanner.nepl must not keep scanner number parser implementation bodies',
-    );
-    assert.doesNotMatch(
-        numberCode,
-        pattern,
-        'std/streamio/scanner/number.nepl facade must not keep integer parser implementation bodies',
-    );
-    assert.match(
-        numberIntCode,
-        pattern,
-        'std/streamio/scanner/number/int.nepl must own integer parser implementation bodies',
-    );
+assert.doesNotMatch(
+    scannerImplementationCode,
+    /\bscan_(?:token|[iuf](?:32|64))_(?:impl|result)\b/,
+    'StreamScanner must define the public read operations without duplicate names',
+);
+
+const scannerSources = `${facadeCode}\n${scannerImplementationCode}`;
+function readOperation(owner, name, result) {
+    const signature = fnSignaturePattern(name, ['&StreamScanner'], result, { public: true, effect: 'impure' });
+    const declaration = new RegExp(`^${signature}\\b`);
+    const bodies = owner.split(/\n(?=\S)/).filter(body => declaration.test(body));
+    assert.equal(bodies.length, 1, `expected one borrowed ${name} returning ${result} in its module`);
+    assert.equal(scannerSources.match(new RegExp(`${signature}\\b`, 'g'))?.length, 1,
+        `duplicate StreamScanner ${name} returning ${result}`);
+    return bodies[0];
 }
 
-for (const pattern of [
-    /\bfn\s+scan_f64_impl\b/,
-    /\bfn\s+scan_f32_impl\b/,
+for (const [owner, types] of [
+    [code, ['str']],
+    [numberIntCode, ['i32', 'u32', 'i64', 'u64']],
+    [numberFloatCode, ['f32', 'f64']],
 ]) {
-    assert.doesNotMatch(
-        code,
-        pattern,
-        'std/streamio/scanner.nepl must not keep scanner number parser implementation bodies',
-    );
-    assert.doesNotMatch(
-        numberCode,
-        pattern,
-        'std/streamio/scanner/number.nepl facade must not keep float parser implementation bodies',
-    );
-    assert.match(
-        numberFloatCode,
-        pattern,
-        'std/streamio/scanner/number/float.nepl must own float parser implementation bodies',
-    );
+    for (const type of types) {
+        readOperation(owner, 'read', type);
+        const body = readOperation(owner, 'read_result', `Result ${type} StreamScannerError`);
+        if (type === 'f32') {
+            assert.match(body, /match\s+%Result\s+f64\s+StreamScannerError\s+read_result\s+sc:/);
+            assert.match(body, /Result::Ok\s+demote\s+value\b/);
+        } else {
+            assert.match(body, /\bstream_scanner_byte_at_result\b/,
+                `reading ${type} must use checked byte access`);
+        }
+    }
 }
 
 assert.match(
@@ -201,35 +192,11 @@ assert.doesNotMatch(
     'StreamScanner token slice construction must not use unchecked string construction for external bytes',
 );
 
-for (const [fnName, relPath, owner] of [
-    ['skip_ws', scannerRelPath, 'scanner root'],
-    ['skip_ws_result', scannerRelPath, 'scanner root'],
-    ['is_eof', scannerRelPath, 'scanner root'],
-    ['is_eof_result', scannerRelPath, 'scanner root'],
-    ['skip', scannerRelPath, 'scanner root'],
-    ['skip_result', scannerRelPath, 'scanner root'],
-    ['scan_token_result', scannerRelPath, 'scanner root'],
-    ['scan_token_impl', scannerRelPath, 'scanner root'],
-    ['read', scannerRelPath, 'scanner root'],
-    ['read_result', scannerRelPath, 'scanner root'],
-    ['scan_i32_result', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_i32_impl', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_u32_result', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_u32_impl', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_u64_result', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_u64_impl', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_i64_result', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_i64_impl', scannerNumberIntRelPath, 'scanner integer parser'],
-    ['scan_f64_result', scannerNumberFloatRelPath, 'scanner float parser'],
-    ['scan_f64_impl', scannerNumberFloatRelPath, 'scanner float parser'],
-    ['scan_f32_result', scannerNumberFloatRelPath, 'scanner float parser'],
-    ['scan_f32_impl', scannerNumberFloatRelPath, 'scanner float parser'],
-]) {
-    const fnCode = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+for (const fnName of ['skip_ws', 'skip_ws_result', 'is_eof', 'is_eof_result', 'skip', 'skip_result']) {
     assert.match(
-        fnCode,
+        code,
         new RegExp(`\\bfn\\s+${fnName}\\s+%impure\\s+fn\\s+&StreamScanner\\b`),
-        `StreamScanner ${fnName} in ${owner} must borrow the owning handle instead of copying it`,
+        `StreamScanner ${fnName} must borrow the owning handle`,
     );
 }
 
@@ -250,7 +217,7 @@ const scannerHeaderMatch = stateCode.match(
 assert.ok(scannerHeaderMatch, 'StreamScanner cursor helper section must be found');
 assert.doesNotMatch(
     scannerHeaderMatch[1],
-    /\b(?:load_i32|store_i32)\b/,
+    /\b(?:(?:load|store)(?:_i32)?)\b/,
     'StreamScanner cursor state must not use raw i32 memory load/store',
 );
 assert.match(
@@ -260,9 +227,9 @@ assert.match(
 );
 
 for (const pattern of [
-    /\bload_u8\s+add\s+buf\b/,
-    /\bload_u8\s+buf\b/,
-    /\bstore_u8\s+add\s+s\b/,
+    /\bload(?:_u8)?\s+add\s+buf\b/,
+    /\bload(?:_u8)?\s+buf\b/,
+    /\bstore(?:_u8)?\s+add\s+s\b/,
     /\bstring_from_addr_unchecked\s+s\b/,
 ]) {
     assert.doesNotMatch(
@@ -275,12 +242,6 @@ for (const pattern of [
 for (const fnName of [
     'stream_scanner_skip_ws_result',
     'skip_result',
-    'scan_token_result',
-    'scan_i32_result',
-    'scan_u32_result',
-    'scan_u64_result',
-    'scan_i64_result',
-    'scan_f64_result',
 ]) {
     const re = new RegExp(`(?:pub\\s+)?fn\\s+${fnName}\\b[\\s\\S]*?(?=\\n(?:pub\\s+)?fn\\s+|$)`);
     const match = scannerImplementationCode.match(re);
@@ -295,7 +256,7 @@ for (const fnName of [
 assert.match(
     code,
     /\bstream_scanner_slice_to_str_result\s+sc\s+start\s+tlen\b/,
-    'scan_token_result must delegate token string construction to the scanner state ByteBuf slice boundary',
+    'read_result for str must validate the scanner input through the ByteBuf slice boundary',
 );
 
 console.log('stdlib streamio scanner boundary regression passed');

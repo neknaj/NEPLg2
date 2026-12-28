@@ -38,7 +38,7 @@ pub enum GuiFontWebRegisteredBudgetedRunLoopWake:
 
 //: Ready outcomeをspent budgetごと即時queue itemへ移します。
 pub fn gui_font_web_registered_budgeted_run_loop_enqueue_ready %fn GuiFontWebRegisteredBudgetedRunDriverReadyOwner GuiFontWebRegisteredBudgetedRunLoopReady \owner:
-    GuiFontWebRegisteredBudgetedRunLoopReady (field::get owner "run_owner") (field::get owner "budget")
+    GuiFontWebRegisteredBudgetedRunLoopReady field::get owner "run_owner" field::get owner "budget"
 
 //: one-shot timerのhost受理後だけSuspended outcomeをpending ownerへ封印します。
 pub fn gui_font_web_registered_budgeted_run_loop_schedule_suspended %impure fn GuiFontWebRegisteredBudgetedRunDriverSuspendedOwner impure fn WindowId impure fn TimerId impure fn i32 Result GuiFontWebRegisteredBudgetedRunLoopTimerPending GuiFontWebRegisteredBudgetedRunLoopScheduleError \owner\window\timer\delay_ms:
@@ -49,14 +49,14 @@ pub fn gui_font_web_registered_budgeted_run_loop_schedule_suspended %impure fn G
             match gui_web_request_timer &request:
                 Result::Err lower: Result::Err GuiFontWebRegisteredBudgetedRunLoopScheduleError owner lower
                 Result::Ok _:
-                    Result::Ok GuiFontWebRegisteredBudgetedRunLoopTimerPending (field::get owner "run_owner") (field::get owner "budget") request
+                    Result::Ok GuiFontWebRegisteredBudgetedRunLoopTimerPending field::get owner "run_owner" field::get owner "budget" request
 
 pub fn gui_font_web_registered_budgeted_run_loop_timer_request %fn &GuiFontWebRegisteredBudgetedRunLoopTimerPending TimerRequest \pending:
     *field::get_ref pending "request"
 
 //: timer登録失敗からSuspended ownerとtyped lower errorを回収します。
 pub fn gui_font_web_registered_budgeted_run_loop_schedule_error_into_parts %fn GuiFontWebRegisteredBudgetedRunLoopScheduleError GuiFontWebRegisteredBudgetedRunLoopScheduleErrorParts \error:
-    GuiFontWebRegisteredBudgetedRunLoopScheduleErrorParts (field::get error "owner") (field::get error "lower")
+    GuiFontWebRegisteredBudgetedRunLoopScheduleErrorParts field::get error "owner" field::get error "lower"
 
 //: matching windowのvalid timer wakeだけが保持済みslice limitからbudgetを再開します。
 pub fn gui_font_web_registered_budgeted_run_loop_wake %fn GuiFontWebRegisteredBudgetedRunLoopTimerPending fn &GuiWebEvent GuiFontWebRegisteredBudgetedRunLoopWake \pending\event:
@@ -67,8 +67,8 @@ pub fn gui_font_web_registered_budgeted_run_loop_wake %fn GuiFontWebRegisteredBu
     match gui_web_event_timer event:
         Option::None: GuiFontWebRegisteredBudgetedRunLoopWake::Waiting pending
         Option::Some timer_event:
-            let ids_match %bool and (eq window_id_raw &expected_window window_id_raw &actual_window) (eq timer_id_raw &timer timer_event_timer_id &timer_event)
-            if and ids_match ge (timer_event_tick &timer_event) 0:
+            let ids_match %bool and eq window_id_raw &expected_window window_id_raw &actual_window eq timer_id_raw &timer timer_event_timer_id &timer_event
+            if and ids_match ge timer_event_tick &timer_event 0:
                 then:
                     let run_owner %GuiFontWebRegisteredRunNextCommandPhaseRunOwner field::get pending "run_owner"
                     let exhausted %GuiFontWebRegisteredCommandDriverSliceExhaustedOwner field::get pending "budget"

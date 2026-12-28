@@ -243,6 +243,7 @@ interface DoctestRow {
 }
 
 interface DoctestMeta {
+  caseId?: string;
   head: string;
   flags: string[];
   rows: DoctestRow[];
@@ -260,11 +261,14 @@ function parseDoctestMeta(rawText: string): DoctestMeta | null {
 
   const tail = firstNl >= 0 ? raw.slice(firstNl + 1) : "";
   const lines = tail.split("\n");
+  let caseId: string | undefined;
   const rows: DoctestRow[] = [];
   for (let i = 0; i < lines.length; i++) {
     let ln = String(lines[i] ?? "").trim();
     if (!ln) continue;
-    const m = ln.match(/^(stdin|stdout|ret)\s*:\s*([\s\S]*)$/);
+    const id = ln.match(/^case\s*:\s*([a-z][a-z0-9]*(?:_[a-z0-9]+)*)$/);
+    if (id) { caseId = id[1]; continue; }
+    const m = ln.match(/^(stdin|stdout|stderr|ret|exit_code|diag_code|diag_codes)\s*:\s*([\s\S]*)$/);
     if (!m) continue;
     const key = m[1];
     let valueRaw = m[2] ?? "";
@@ -294,7 +298,7 @@ function parseDoctestMeta(rawText: string): DoctestMeta | null {
     rows.push({ key, value: decodeDoctestValue(valueRaw) });
   }
 
-  return { head, flags, rows };
+  return { head, flags, rows, caseId };
 }
 
 interface CodeNodeForDoctest {
@@ -303,7 +307,8 @@ interface CodeNodeForDoctest {
 }
 
 function renderDoctestBlock(meta: DoctestMeta, codeNode: CodeNodeForDoctest | null): string {
-  let out = `<div class="nm-code-container">`;
+  const anchor = meta.caseId ? ' id="example-' + escapeHtmlAttr(meta.caseId) + '"' : "";
+  let out = '<div class="nm-code-container"' + anchor + '>';
 
   out += `<div class="nm-code-header">`;
   out += `<span class="nm-badge-main">TEST</span>`;

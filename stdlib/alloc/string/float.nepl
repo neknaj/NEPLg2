@@ -1,6 +1,16 @@
-//: # 浮動小数点数の[解析/かいせき]と書式化
-//: `f32`、`f64` の[解析/かいせき]は `core/str/float/parse`、書式化は `alloc/string/float/format` を用いる。
-//: 小数部は最大 6 桁で打ち切る。[解析/かいせき]は[指定/してい]した[型/かた]の精度で丸める。
+//: # 浮動小数点数の解析と書式化
+//: `parse` は `str` または `NumberText` で指定した十進表記を、結果の期待型に従って `f32` または `f64` に丸める。
+//: `format` は小数部を最大 6 桁で打ち切る。書式化してから解析しても元の値を常に復元できるとは限らない。
+//:
+//: | 値 | `format` の出力 | `parse` の結果 |
+//: |---|---|---|
+//: | ゼロ以外の有限値 | 十進表記 | 指定した精度で丸めた値 |
+//: | 正負のゼロ | `"0"` | 正のゼロ |
+//: | 正の無限大 | `"inf"` | `FloatParseError::UnsupportedSymbol` |
+//: | 負の無限大 | `"-inf"` | `FloatParseError::UnsupportedSymbol` |
+//: | NaN | `"nan"` | `FloatParseError::UnsupportedSymbol` |
+//:
+//: `"-0"` の解析では負のゼロを保持する。十進数の絶対値が大きく、丸めの結果が無限大となる場合も解析は成功する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -13,7 +23,7 @@
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
-//: fn assert_f64_ok %fn str fn Result f64 i32 fn f64 TestAssertion \label\got\expected:
+//: fn assert_f64_ok %fn str fn Result f64 FloatParseError fn f64 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             assert label eq actual expected
@@ -25,7 +35,7 @@
 //:     let report:
 //:         test_report_new "string_float_facade_doc"
 //:         |> test_report_push assert_eq "format f64" "1.25" format expected
-//:         |> test_report_push assert_f64_ok "parse f64" (to_f64 "1.25") expected
+//:         |> test_report_push assert_f64_ok "parse f64" parse "1.25" expected
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

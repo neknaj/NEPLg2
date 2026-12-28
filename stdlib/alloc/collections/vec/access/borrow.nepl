@@ -21,12 +21,12 @@
 //:     fn drop %impure fn &Item unit \_:
 //:         unit
 //: fn positive %fn &Item bool \it:
-//:     gt (*field::get_ref it "value") 0
+//:     gt *field::get_ref it "value" 0
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 0) |> unwrap_ok
-//:         |> push (Item 5) |> unwrap_ok
+//:         |> push Item 0 |> unwrap_ok
+//:         |> push Item 5 |> unwrap_ok
 //:     assert not borrow_at_predicate_or &v 0 @positive true
 //:     assert borrow_at_predicate_or &v 1 @positive false
 //:     assert borrow_at_predicate_or &v -1 @positive true
@@ -56,7 +56,7 @@
 //: - `slot_ref` は predicate へ[渡/わた]すだけで、この helper から直接[返/かえ]しません。
 fn vec_borrow_slot_predicate <.T> %fn &RegionToken .T fn i32 fn fn &.T bool bool \storage\byte_off\predicate:
     let slot_ref %&.T:
-        #intrinsic "collection_slot_borrow_ref" <.T> (storage, byte_off)
+        #intrinsic "collection_slot_borrow_ref" <.T> storage byte_off
     predicate slot_ref
 
 //: ## borrow_at_predicate_or

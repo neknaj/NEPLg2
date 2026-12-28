@@ -10,9 +10,9 @@ type Kind = "array" | "object";
 function program(kind: Kind, legacy: boolean) {
     const array = kind === "array";
     const push = legacy ? `json_${kind}_push b ${array ? "" : '"k" '}json_number 1`
-        : `push b ${array ? "(json_number 1)" : '(json_member "k" (json_number 1))'}`;
+        : `push b ${array ? "json 1" : 'json_member "k" json 1'}`;
     const finish = legacy ? `json_serialize json_${kind} b`
-        : `unwrap_ok serialize json_${kind} unwrap_ok finish b`;
+        : `unwrap_ok serialize json unwrap_ok finish b`;
     return String.raw`#entry main
 #target core
 #import "alloc/encoding/json" as *
@@ -37,6 +37,7 @@ function check(memory: WebAssembly.Memory, ptr: number, expected: Buffer) {
 
 async function compare(dist: string, legacy: boolean) {
     const { api } = await loadCompilerFromDist(path.resolve(dist));
+    const allocator = allocatorFiles(api.get_bundled_stdlib_vfs());
     const rows = [];
     for (const kind of ["array", "object"] as const) {
         const source = program(kind, legacy);
@@ -51,7 +52,7 @@ async function compare(dist: string, legacy: boolean) {
             }
         }
         const plain = build({});
-        const instrumented = build(allocatorFiles());
+        const instrumented = build(allocator);
         for (const n of [0, 1, 16, 128, 512, 1024]) {
             const expected = Buffer.from(kind === "array" ? "[" + Array(n).fill("1").join(",") + "]"
                 : "{" + Array(n).fill('"k":1').join(",") + "}");

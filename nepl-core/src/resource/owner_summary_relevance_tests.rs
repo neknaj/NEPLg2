@@ -102,6 +102,8 @@ fn owner_summary_relevance_reuses_nested_dependency_inventory() {
                     output: place("out", i32_ty),
                     target: ResourceCallTarget::User {
                         name: "callee".into(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: vec![],
                     },
                     args: vec![],
@@ -134,6 +136,8 @@ fn owner_summary_relevance_reuses_nested_dependency_inventory() {
                     output: place("out", i32_ty),
                     target: ResourceCallTarget::User {
                         name: "callee".into(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: vec![],
                     },
                     args: vec![],
@@ -167,7 +171,12 @@ fn owner_relevance_follows_scalar_calls_through_a_cycle() {
     let ptr = place("ptr", ty);
     let call = |name: &str| ResourceOp::Call {
         output: ptr.clone(),
-        target: ResourceCallTarget::User { name: name.into(), type_args: vec![] },
+        target: ResourceCallTarget::User {
+            name: name.into(),
+            scalar: None,
+            non_owning_address_view: false,
+            type_args: vec![],
+        },
         args: vec![],
         effect: EffectOp::UserCall { name: name.into(), effect: Effect::Pure },
         span: Span::dummy(),

@@ -272,7 +272,7 @@ fn add_op %fn i32 fn i32 i32 \a\b:
 fn sub_op %fn i32 fn i32 i32 \a\b:
     sub a b
 
-fn get_op %fn bool (fn i32 fn i32 i32) \cnd:
+fn get_op %fn bool fn i32 fn i32 i32 \cnd:
     if cnd:
         then:
             add_op
@@ -462,7 +462,7 @@ fn function_memo_call_rejects_passed_through_function_value() {
 fn inc %fn i32 i32 \x:
     add x 1
 
-fn id_func %fn (fn i32 i32) (fn i32 i32) \func:
+fn id_func %fn fn i32 i32 fn i32 i32 \func:
     func
 
 fn main %fn void i32 \void:
@@ -846,11 +846,11 @@ fn function_memo_call_rejects_phase1_function_value_key_value() {
 #target wasm
 #import "core/memo" as *
 
-fn same_function %fn (fn i32 i32) (fn i32 i32) \func:
+fn same_function %fn fn i32 i32 fn i32 i32 \func:
     func
 
 fn main %fn void i32 \void:
-    let f %fn (fn i32 i32) (fn i32 i32) memo_call @same_function
+    let f %fn fn i32 i32 fn i32 i32 memo_call @same_function
     0
 "#;
     compile_with_loader_err_has_type_code(src, TypeDiagnosticCode::MemoCallUnsupportedKey);
@@ -949,7 +949,7 @@ fn function_memo_call_local_function_with_same_name_is_not_compiler_known() {
 fn inc %fn i32 i32 \x:
     add x 1
 
-fn memo_call %fn (fn i32 i32) (fn i32 i32) \func:
+fn memo_call %fn fn i32 i32 fn i32 i32 \func:
     func
 
 fn main %fn void i32 \void:
@@ -1166,10 +1166,10 @@ fn function_basic_def_and_call() {
 #target wasm
 #import "core/math" as *
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \x:
     add x 1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     inc 41
 "#;
     let v = run_main_i32(src);
@@ -1184,8 +1184,8 @@ fn function_nested() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    fn double <(i32)->i32> (x):
+fn main %fn void i32 \void:
+    fn double %fn i32 i32 \x:
         mul x 2
 
     double 10
@@ -1202,13 +1202,13 @@ fn function_alias() {
 #target wasm
 #import "core/math" as *
 
-fn add_nums <(i32, i32)->i32> (a, b):
+fn add_nums %fn i32 fn i32 i32 \a\b:
     add a b
 
 fn plus add_nums;
 fn plus @add_nums;
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     plus 10 20
 "#;
     let v = run_main_i32(src);
@@ -1223,13 +1223,13 @@ fn function_first_class() {
 #target wasm
 #import "core/math" as *
 
-fn square <(i32)->i32> (x):
+fn square %fn i32 i32 \x:
     mul x x
 
-fn apply <(i32, (i32)->i32)->i32> (val, func):
+fn apply %fn i32 fn fn i32 i32 i32 \val\func:
     func val
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     apply 5 square
     apply 5 @square
 "#;
@@ -1245,13 +1245,13 @@ fn function_return() {
 #target wasm
 #import "core/math" as *
 
-fn add_op <(i32, i32)->i32> (a, b):
+fn add_op %fn i32 fn i32 i32 \a\b:
     add a b
 
-fn sub_op <(i32, i32)->i32> (a, b):
+fn sub_op %fn i32 fn i32 i32 \a\b:
     sub a b
 
-fn get_op <(bool)->(i32, i32)->i32> (cnd):
+fn get_op %fn bool fn i32 fn i32 i32 \cnd:
     if cnd:
         then:
             add_op
@@ -1260,7 +1260,7 @@ fn get_op <(bool)->(i32, i32)->i32> (cnd):
             sub_op
             @sub_op
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let f get_op true
     f 10 5
 "#;
@@ -1275,10 +1275,10 @@ fn function_signature_not_function_has_type_code() {
 #indent 4
 #target wasm
 
-fn bad <i32> ():
+fn bad %i32 \void:
     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_err_has_type_code(src, TypeDiagnosticCode::FunctionSignatureNotFunction);
@@ -1291,10 +1291,10 @@ fn function_parameter_count_mismatch_has_type_code() {
 #indent 4
 #target wasm
 
-fn bad <(i32)->i32> ():
+fn bad %fn i32 i32 \void:
     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_err_has_type_code(src, TypeDiagnosticCode::ArgumentArityMismatch);
@@ -1307,10 +1307,10 @@ fn function_return_type_mismatch_has_type_code() {
 #indent 4
 #target wasm
 
-fn bad <()->i32> ():
-    ()
+fn bad %fn void i32 \void:
+    unit
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     bad
 "#;
     compile_err_has_type_code(src, TypeDiagnosticCode::ReturnTypeMismatch);
@@ -1324,9 +1324,9 @@ fn function_value_capture_has_type_code() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let y <i32> 10;
-    fn add_y <(i32)->i32> (x):
+fn main %fn void i32 \void:
+    let y %i32 10;
+    fn add_y %fn i32 i32 \x:
         add x y
     let f @add_y;
     f 5
@@ -1341,8 +1341,8 @@ fn function_ref_requires_callable_has_type_code() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
-    let x <i32> 1;
+fn main %fn void i32 \void:
+    let x %i32 1;
     let f @x;
     0
 "#;
@@ -1356,8 +1356,8 @@ fn variable_type_args_not_allowed_has_type_code() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
-    let x <i32> 1;
+fn main %fn void i32 \void:
+    let x %i32 1;
     x<i32>
 "#;
     compile_err_has_type_code(src, TypeDiagnosticCode::VariableTypeArgsNotAllowed);
@@ -1371,8 +1371,8 @@ fn function_literal() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let f <(i32)->i32> (x):
+fn main %fn void i32 \void:
+    let f %fn i32 i32 \x:
         add x 1
 
     f 10
@@ -1388,8 +1388,8 @@ fn function_literal_no_args() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
-    let f <()->i32> ():
+fn main %fn void i32 \void:
+    let f %fn void i32 \void:
         123
 
     f
@@ -1406,13 +1406,13 @@ fn function_recursive_factorial() {
 #target wasm
 #import "core/math" as *
 
-fn fact <(i32)->i32> (n):
+fn fact %fn i32 i32 \n:
     if le n 1:
         1
     else:
         mul n fact sub n 1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     fact 5
 "#;
     // 5 * 4 * 3 * 2 * 1 = 120
@@ -1428,12 +1428,12 @@ fn function_first_class_literal() {
 #target wasm
 #import "core/math" as *
 
-fn apply <(i32, (i32)->i32)->i32> (val, func):
+fn apply %fn i32 fn fn i32 i32 i32 \val\func:
     func val
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     // 関数リテラルを直接引数として渡す
-    apply 10 (x):
+    apply 10 \x:
         mul x 3
 "#;
     let v = run_main_i32(src);
@@ -1448,11 +1448,11 @@ fn function_nested_capture_variable() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    let y <i32> 10;
+fn main %fn void i32 \void:
+    let y %i32 10;
 
     // ネストされた関数が外側のスコープの変数 'y' をキャプチャする
-    fn add_y <(i32)->i32> (x):
+    fn add_y %fn i32 i32 \x:
         add x y
 
     add_y 5
@@ -1471,15 +1471,15 @@ fn function_purity_check_pure_calls_impure() {
 #import "std/stdio" as *
 
 // 副作用を持つ非純粋関数
-fn impure_print <(i32)*>i32> (x):
+fn impure_print %impure fn i32 i32 \x:
     println x;
     x
 
 // 純粋関数から非純粋関数を呼び出す (エラーになるべき)
-fn pure_caller <(i32)->i32> (x):
+fn pure_caller %fn i32 i32 \x:
     impure_print x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     pure_caller 1
 "#;
     compile_err(src);
@@ -1495,16 +1495,16 @@ fn function_purity_check_impure_calls_pure() {
 #import "core/math" as *
 
 // 純粋関数
-fn pure_mul <(i32, i32)->i32> (a, b):
+fn pure_mul %fn i32 fn i32 i32 \a\b:
     mul a b
 
 // 非純粋関数から純粋関数を呼び出す (これはOK)
-fn impure_caller <(i32)*>i32> (x):
-    let res <i32> pure_mul x 10;
+fn impure_caller %impure fn i32 i32 \x:
+    let res %i32 pure_mul x 10;
     println res;
     res
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     impure_caller 5
 "#;
     // このテストはコンパイルと実行が通ることを確認します。
@@ -1521,10 +1521,10 @@ fn function_complex_call_precedence() {
 #target wasm
 #import "core/math" as *
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \x:
     add x 1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     // sub 100 (mul (inc 5) (add 2 3))
     // sub 100 (mul 6 5)
     // sub 100 30

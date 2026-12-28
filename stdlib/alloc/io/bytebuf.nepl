@@ -1,29 +1,8 @@
 //: # io/bytebuf
-//: target 非依存の所有 byte buffer
+//: `ByteBuf` はバイナリ入出力用のバイト列を所有する。内容は任意のバイト列であり、UTF-8 の妥当性は文字列への変換時に検査する。
+//: `len`、`byte_at`、`ptr`、`data_ptr` はバッファを借用する。使用後は `free` に所有権を移す。
+//: `from_utf8 bytes` は変換の成否にかかわらず `bytes` を消費する。
 //:
-//: [目的/もくてき]:
-//: - binary I/O の媒体になる `ByteBuf` と、その文字列変換境界をまとめます。
-//: - raw byte 領域の所有権は `RegionToken u8` に集約し、`MemPtr u8` は借用 view としてだけ取り出します。
-//:
-//: [注意/ちゅうい]:
-//: - `ByteBuf` は所有権を持つので `Copy` / `Clone` を実装しません。
-//: - raw memory capability はこの module の ByteBuf storage 境界だけに必要です。
-
-#indent 4
-
-#import "alloc/diag/error/types" as *
-#import "core/str" as *
-#import "alloc/string/storage" as *
-#import "alloc/string/utf8" as *
-#import "core/field" as *
-#import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/raw" as *
-#import "core/option" as *
-#import "core/result" as *
-#import "core/math/i32" as *
-#import "core/math/bool" as *
-
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "Checked [ok,ok,ok]\n[0] ok\n[1] ok\n[2] ok\n"
@@ -38,8 +17,8 @@
 //:     let checks0 checks_new
 //:     let checks match from_str "AB":
 //:         Result::Ok bytes:
-//:             let checks1 checks_push checks0 assert_eq 2 io_bytebuf_len_ref &bytes
-//:             let checks2 match io_bytebuf_byte_at &bytes 1:
+//:             let checks1 checks_push checks0 assert_eq 2 len &bytes
+//:             let checks2 match byte_at &bytes 1:
 //:                 Option::Some ch:
 //:                     checks_push checks1 assert_eq 66 ch
 //:                 Option::None:
@@ -55,46 +34,92 @@
 //:     checks_exit_code shown
 //: ```
 
+#indent 4
+
+#import "core/str" as *
+#import "alloc/string/storage" as *
+#import "alloc/string/utf8" as *
+#import "core/field" as *
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+
 //: ## ByteBufStorage
-//: `ByteBuf` の storage owner state
+//: `ByteBufStorage::Empty` は領域を持たない空の状態を表す。
+//: `ByteBufStorage::Owned region` では `RegionToken u8` が領域の所有権を表す。
 //:
-//: ### [目的/もくてき]
-//: - allocation を[持/も]たない空 buffer と、free obligation を[持/も]つ byte 領域を enum として[分/わ]けます。
-//: - 空状態を zero-size `RegionToken` sentinel で[表/あらわ]さず、`match` の[網羅性/もうらせい]で cleanup の有無を[決/き]めます。
-//: - `Owned` payload だけが storage owner token を[保持/ほじ]するため、空 buffer と owner token の不正な組み合わせを source type で[表現/ひょうげん]できません。
+//: 空の状態と、値が 0 の 1 バイトを格納した状態を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty buf::empty
+//:     let nul unwrap_ok buf::from_str "\x00"
+//:     assert is_none buf::ptr &empty
+//:     assert is_some buf::ptr &nul
+//:     assert_eq 0 buf::byte_at_or &nul 0 -1
+//:     buf::free empty
+//:     buf::free nul
+//:     0
+//: ```
 pub enum ByteBufStorage:
     Empty
     Owned %RegionToken u8
 
 //: ## ByteBuf
-//: [連続/れんぞく]した raw byte buffer を[所有/しょゆう]する handle
+//: `storage` は連続したバイト列の所有状態を、`len` はそのうち入出力に使用するバイト数を表す。
+//: 空のバッファの長さは 0 である。領域を所有する場合、有効な長さは 1 以上、確保したバイト数以下である。
+//: 同じ領域の二重解放を防ぐため、`ByteBuf` は `Copy` と `Clone` を実装しない。
 //:
-//: ### [目的/もくてき]
-//: - `Vec u8` の[内部表現/ないぶひょうげん]に[依存/いそん]せず、binary I/O の[媒体/ばいたい]を[明示的/めいじてき]に[表/あらわ]します。
+//: 1 文字の格納に 4 バイトを要する場合、添字は 0 から 3 までである。
 //:
-//: ### [注意/ちゅうい]
-//: - `storage` は `ByteBufStorage::Empty` または `ByteBufStorage::Owned(region)` です。
-//: - `len` が正のときだけ `Owned(region)` が `len` byte の[所有領域/しょゆうりょういき]を[指/さ]します。空 buffer は owner payload を[持/も]ちません。
-//: - [使/つか]い[終/お]わったら `io_bytebuf_free` で[解放/かいほう]してください。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let value unwrap_ok buf::from_str "𠮷"
+//:     assert_eq 4 buf::len &value
+//:     assert_eq 240 buf::byte_at_or &value 0 -1
+//:     assert_eq 183 buf::byte_at_or &value 3 -1
+//:     assert is_none buf::byte_at &value 4
+//:     buf::free value
+//:     0
+//: ```
 pub struct ByteBuf:
     storage %ByteBufStorage
     len %i32
 
-//: io_bytebuf_empty: owner payload を[持/も]たない空 `ByteBuf` を[作/つく]る
-//:
-//: ### [目的/もくてき]
-//: - byte 長が 0 の binary I/O buffer を、`RegionToken` sentinel ではなく `ByteBufStorage::Empty` として[表/あらわ]します。
+//: ## empty
+//: 長さ 0 の `ByteBuf` を生成する。
 //:
 //: ### [契約/けいやく]
-//: - 返り値の `len` は 0 です。
-//: - 返り値は解放対象の owner payload を[持/も]ちませんが、`io_bytebuf_free` に[渡/わた]しても安全です。
-//: - 空状態は enum variant で[表/あらわ]し、raw pointer や zero-size region の値に[依存/いそん]しません。
+//: 領域を確保しない。`ptr` は `Option::None` を返す。使用後は空のバッファも `free` に渡せる。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `ByteBuf ByteBufStorage::Empty 0` をそのまま[構築/こうちく]します。
+//: `ByteBuf ByteBufStorage::Empty 0` を構築する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -106,39 +131,35 @@ pub struct ByteBuf:
 //:| #import "core/option" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let bytes %ByteBuf io_bytebuf_empty
-//:     let ptr_is_none %i32 match io_bytebuf_ptr_ref &bytes:
+//:     let bytes %ByteBuf empty
+//:     let ptr_is_none %i32 match ptr &bytes:
 //:         Option::Some _ptr:
 //:             0
 //:         Option::None:
 //:             1
-//:     let empty_len %i32 io_bytebuf_len_ref &bytes
+//:     let empty_len %i32 len &bytes
 //:     let report:
 //:         test_report_new "io_bytebuf_empty_doc"
 //:         |> test_report_push assert_eq "empty len" 0 empty_len
 //:         |> test_report_push assert_eq "empty ptr is none" 1 ptr_is_none
-//:     io_bytebuf_free bytes
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_empty %fn void ByteBuf \void:
+pub fn empty %fn void ByteBuf \void:
     ByteBuf ByteBufStorage::Empty 0
 
-//: io_bytebuf_len: `ByteBuf` の byte 長を[借用/しゃくよう]して[読/よ]む
-//:
-//: ### [目的/もくてき]
-//: - owner を[移動/いどう]せず、binary payload の有効 byte 数を[返/かえ]します。
+//: ## len
+//: 借用した `ByteBuf` の有効なバイト数を返す。
 //:
 //: ### [契約/けいやく]
-//: - 戻り値は `ByteBuf.len` field の値です。
-//: - capacity や確保 size ではなく、I/O に[渡/わた]す有効 payload 長だけを[返/かえ]します。
-//: - 関数は `&ByteBuf` を受け取るため、caller は同じ buffer を後続で `io_bytebuf_free` できます。
+//: 空のバッファでは 0 を返す。未使用の領域は長さに含めない。所有権は呼び出し側に残る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `len` field を `get_ref` で[読/よ]みます。
+//: `get_ref` で `len` フィールドを参照し、その値を返す。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域はバッファの長さによらず一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -153,28 +174,13 @@ pub fn io_bytebuf_empty %fn void ByteBuf \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "AB"
 //:     let report:
 //:         test_report_new "io_bytebuf_len_doc"
-//:         |> test_report_push assert_eq "borrowed len" 2 io_bytebuf_len &bytes
-//:     io_bytebuf_free bytes
+//:         |> test_report_push assert_eq "borrowed len" 2 len &bytes
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_len %fn &ByteBuf i32 \buf:
-    *get_ref buf "len"
-
-//: io_bytebuf_len_ref: `ByteBuf` の byte 長を[借用/しゃくよう]して[読/よ]む互換名
 //:
-//: ### [目的/もくてき]
-//: - 既存の `*_ref` naming を使う call site からも、owner を[移動/いどう]せずに byte 長を[読/よ]めるようにします。
-//:
-//: ### [契約/けいやく]
-//: - `io_bytebuf_len` と同じ値を[返/かえ]します。
-//: - buffer owner は消費しません。
-//:
-//: ### [現在/げんざい]の[実装/じっそう]
-//: - `len` field を `get_ref` で[読/よ]みます。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(1)
+//: UTF-8 の「雪」は 1 文字で 3 バイトを占める。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -186,32 +192,29 @@ pub fn io_bytebuf_len %fn &ByteBuf i32 \buf:
 //:| #import "alloc/io/bytebuf" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let bytes %ByteBuf unwrap_ok from_str "ABC"
+//:     let bytes %ByteBuf unwrap_ok from_str "雪"
 //:     let report:
 //:         test_report_new "io_bytebuf_len_ref_doc"
-//:         |> test_report_push assert_eq "len_ref" 3 io_bytebuf_len_ref &bytes
-//:     io_bytebuf_free bytes
+//:         |> test_report_push assert_eq "len_ref" 3 len &bytes
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_len_ref %fn &ByteBuf i32 \buf:
+pub fn len %fn &ByteBuf i32 \buf:
     *get_ref buf "len"
 
-//: io_bytebuf_data_ptr_ref: `ByteBuf` payload の非所有 pointer view を[得/え]る
-//:
-//: ### [目的/もくてき]
-//: - `std/fs` や `std/stdio` の raw syscall 境界へ渡すため、`RegionToken` owner を[動/うご]かさずに `MemPtr u8` view だけを[借/か]ります。
+//: ## data_ptr
+//: 借用した `ByteBuf` の先頭を指す `MemPtr u8` を返す。
 //:
 //: ### [契約/けいやく]
-//: - `ByteBufStorage::Owned(region)` では `region_ptr region` を[返/かえ]します。
-//: - `ByteBufStorage::Empty` では sentinel view として `mem_ptr_wrap 0` を[返/かえ]します。
-//: - 返った `MemPtr` は所有権を[持/も]ちません。解放は必ず元の `ByteBuf` owner に対して `io_bytebuf_free` で行います。
+//: 返された `MemPtr u8` は領域を所有しない。バッファの借用中に限り、`len` が示す範囲内で使用する。
+//: 空のバッファではアドレス 0 を返す。`is_null` で判定できる。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `storage` を `match` し、`Owned` branch だけで `RegionToken` から pointer view を[射影/しゃえい]します。
+//: `storage` が `ByteBufStorage::Owned region` の場合は `region_ptr region` を返す。範囲の検査が必要な場合は `ptr` を使用する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域はバッファの長さによらず一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -220,18 +223,19 @@ pub fn io_bytebuf_len_ref %fn &ByteBuf i32 \buf:
 //:| #entry main
 //:| #target std
 //:| #import "alloc/io/bytebuf" as *
+//:| #import "core/mem" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let bytes %ByteBuf io_bytebuf_empty
-//:     let _ptr io_bytebuf_data_ptr_ref &bytes
+//:     let bytes %ByteBuf empty
+//:     let missing if is_null data_ptr &bytes 1 0
 //:     let report:
 //:         test_report_new "io_bytebuf_data_ptr_ref_doc"
-//:         |> test_report_push assert_eq "data ptr projected" 1 1
-//:     io_bytebuf_free bytes
+//:         |> test_report_push assert_eq "data ptr projected" 1 missing
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
+pub fn data_ptr %fn &ByteBuf MemPtr u8 \buf:
     let storage_ref %&ByteBufStorage get_ref buf "storage"
     match storage_ref:
         ByteBufStorage::Empty:
@@ -239,21 +243,18 @@ pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
         ByteBufStorage::Owned region:
             region_ptr region
 
-//: io_bytebuf_ptr_ref: 非空 payload だけを `Option MemPtr u8` として[借/か]りる
-//:
-//: ### [目的/もくてき]
-//: - 空 buffer と非空 buffer の pointer projection を `Option` で[分/わ]け、caller が null pointer 値を直接[判定/はんてい]しないようにします。
+//: ## ptr
+//: 借用した `ByteBuf` の長さを検査し、先頭を指すポインタを返す。
 //:
 //: ### [契約/けいやく]
-//: - `len <= 0` または `ByteBufStorage::Empty` なら `Option::None` を[返/かえ]します。
-//: - 非空の `Owned` storage なら `Option::Some ptr` を[返/かえ]します。
-//: - `Some` の中の pointer は非所有 view であり、解放責務は `ByteBuf` owner に残ります。
+//: 空のバッファでは `Option::None` を返す。
+//: 領域を所有する場合も、長さが 0 以下または確保したバイト数を超えるときは `Option::None` を返す。長さが有効な場合は `Option::Some ptr` を返す。ポインタはバッファの借用中に限り使用でき、領域の所有権はバッファに残る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `len` と `storage` enum を[確認/かくにん]し、`io_bytebuf_data_ptr_ref` へ委譲します。
+//: `storage` が `ByteBufStorage::Owned region` の場合、`len` を `region_size region` と比較してから `region_ptr region` を取得する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域はバッファの長さによらず一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -267,7 +268,7 @@ pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "A"
-//:     let is_some %i32 match io_bytebuf_ptr_ref &bytes:
+//:     let is_some %i32 match ptr &bytes:
 //:         Option::Some _ptr:
 //:             1
 //:         Option::None:
@@ -275,13 +276,12 @@ pub fn io_bytebuf_data_ptr_ref %fn &ByteBuf MemPtr u8 \buf:
 //:     let report:
 //:         test_report_new "io_bytebuf_ptr_ref_doc"
 //:         |> test_report_push assert_eq "nonempty ptr some" 1 is_some
-//:     io_bytebuf_free bytes
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-//: [長/なが]さが[所有領域/しょゆうりょういき]の[大/おお]きさを[超/こ]える[場合/ばあい]は None を[返/かえ]す。
-pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
-    let byte_len %i32 *get_ref buf "len"
+pub fn ptr %fn &ByteBuf Option MemPtr u8 \buf:
+    let byte_len %i32 len buf
     let storage_ref %&ByteBufStorage get_ref buf "storage"
     match storage_ref:
         ByteBufStorage::Empty:
@@ -292,7 +292,7 @@ pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
                 then:
                     none
                 else:
-                    some io_bytebuf_data_ptr_ref buf
+                    some region_ptr region
 
 //: `io_bytebuf_storage_size byte_len` は `ByteBuf` に必要なバイト数を返す。
 //:
@@ -303,7 +303,7 @@ pub fn io_bytebuf_ptr_ref %fn &ByteBuf Option MemPtr u8 \buf:
 //: `max byte_len 0` により計算する。
 //:
 //: ### [計算量/けいさんりょう]
-//: 時間と追加領域は O(1) である。
+//: 処理時間と追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -327,9 +327,9 @@ pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
     max byte_len 0
 
 //: ## byte_at_or
-//: [借用/しゃくよう]したバッファの index バイト[目/め]を 0〜255 の[整数/せいすう]で[返/かえ]す。
-//: [負/ふ]の[添字/そえじ]、[末尾/まつび][以降/いこう]、[記憶領域/きおくりょういき]の[外/そと]では fallback を[返/かえ]す。
-//: [領域/りょういき]を[借用/しゃくよう]したまま 1 バイトを[読/よ]む。[時間/じかん]と[追加領域/ついかりょういき]は O(1) である。
+//: 借用したバッファの先頭を 0 とし、`index` の位置の 1 バイトを 0 以上 255 以下の `i32` として返す。
+//: 空のバッファ、負の添字、末尾以降の添字、領域外のアドレスに対しては `fallback` を返す。
+//: 添字とアドレスの範囲を検査してから読み出す。処理時間と追加領域は一定である。
 //:
 //: neplg2:test
 //: ret: 1
@@ -342,15 +342,15 @@ pub fn io_bytebuf_storage_size %fn i32 i32 \byte_len:
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     let bytes unwrap_ok from_str "あ"
-//:     let first eq (byte_at_or &bytes 0 -1) 227
-//:     let last eq (byte_at_or &bytes 2 -1) 130
-//:     let before eq (byte_at_or &bytes -1 -17) -17
-//:     let after eq (byte_at_or &bytes 3 318) 318
-//:     io_bytebuf_free bytes
-//:     if and (and first last) (and before after) 1 0
+//:     let first eq byte_at_or &bytes 0 -1 227
+//:     let last eq byte_at_or &bytes 2 -1 130
+//:     let before eq byte_at_or &bytes -1 -17 -17
+//:     let after eq byte_at_or &bytes 3 318 318
+//:     free bytes
+//:     if and and first last and before after 1 0
 //: ```
 pub fn byte_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\index\fallback:
-    if or (lt index 0) (ge index (io_bytebuf_len buf)):
+    if or lt index 0 ge index len buf:
         then: fallback
         else:
             let storage %&ByteBufStorage get_ref buf "storage"
@@ -359,26 +359,22 @@ pub fn byte_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\index\fallback:
                 ByteBufStorage::Owned region:
                     let start region_token_raw_ref region
                     let bound sub 2147483647 index
-                    if or (ge index *region_token_size_ref region) (or (lt *start 1) (gt *start bound)):
+                    if or ge index *region_token_size_ref region or lt *start 1 gt *start bound:
                         then: fallback
                         else: load_u8 add *start index
 
-//: io_bytebuf_byte_at: byte index を bounds check して[読/よ]む
-//:
-//: ### [目的/もくてき]
-//: - raw pointer と index を caller に[組/く]み[立/た]てさせず、`ByteBuf` の長さに基づいて安全に 1 byte を[読/よ]みます。
+//: ## byte_at
+//: 借用したバッファの先頭を 0 とし、`idx` の位置の 1 バイトを読み出す。
 //:
 //: ### [契約/けいやく]
-//: - `idx < 0` または `idx >= len` なら `Option::None` を[返/かえ]します。
-//: - 範囲内なら `Option::Some byte` を[返/かえ]します。
-//: - 返す byte は 0 以上 255 以下の `i32` 値です。
-//: - buffer owner は消費しません。
+//: 空のバッファや範囲外の添字には `Option::None` を返す。範囲外の条件は `idx < 0` または `idx >= len` である。領域の検査に失敗した場合も `Option::None` を返す。
+//: 成功時は 0 以上 255 以下の `i32` を `Option::Some` に格納して返す。所有権は呼び出し側に残る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `byte_at_or` に[範囲外/はんいがい]の[値/あたい]として −1 を[渡/わた]し、[失敗時/しっぱいじ]に `Option::None` を[返/かえ]す。
+//: `byte_at_or buf idx -1` の結果が負の場合に `Option::None` を返す。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域はバッファの長さによらず一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -392,12 +388,12 @@ pub fn byte_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\index\fallback:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "AB"
-//:     let second %i32 match io_bytebuf_byte_at &bytes 1:
+//:     let second %i32 match byte_at &bytes 1:
 //:         Option::Some b:
 //:             b
 //:         Option::None:
 //:             0
-//:     let missing %i32 match io_bytebuf_byte_at &bytes 2:
+//:     let missing %i32 match byte_at &bytes 2:
 //:         Option::Some _b:
 //:             0
 //:         Option::None:
@@ -406,69 +402,141 @@ pub fn byte_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\index\fallback:
 //:         test_report_new "io_bytebuf_byte_at_doc"
 //:         |> test_report_push assert_eq "second byte" 66 second
 //:         |> test_report_push assert_eq "out of range none" 1 missing
-//:     io_bytebuf_free bytes
+//:     free bytes
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_byte_at %fn &ByteBuf fn i32 Option i32 \buf\idx:
+pub fn byte_at %fn &ByteBuf fn i32 Option i32 \buf\idx:
     let byte byte_at_or buf idx -1
     if lt byte 0:
         then: Option::None
         else: Option::Some byte
 
 //: ## eq
-//: [借用/しゃくよう]した 2 [個/こ]の `ByteBuf` をバイト[単位/たんい]で[比較/ひかく]する。
-//: [長/なが]さが[異/こと]なる[場合/ばあい]は O(1)、[一致/いっち]する[場合/ばあい]の[計算量/けいさんりょう]は O(n) である。
-//: UTF-8 の[妥当性/だとうせい]は[問/と]わない。[比較後/ひかくご]も[双方/そうほう]の[所有権/しょゆうけん]を[保持/ほじ]する。
+//: 借用した二つの `ByteBuf` をバイト単位で比較する。空のバッファ同士は等しい。UTF-8 の妥当性は問わない。
+//: 長さが異なる場合は直ちに `false` を返す。長さが等しい場合は最初の不一致または末尾まで比較する。
+//: 最悪時の処理時間はバイト数に比例し、追加領域は一定である。
+//:
+//: 同じ本文を別の領域に格納した場合は等しく、長さの異なる接頭辞は等しくない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok buf::from_str "abc"
+//:     let second unwrap_ok buf::from_str_range "xabc" 1 4
+//:     let prefix unwrap_ok buf::from_str "ab"
+//:     assert buf::eq &first &second
+//:     assert not buf::eq &first &prefix
+//:     buf::free first
+//:     buf::free second
+//:     buf::free prefix
+//:     0
+//: ```
 pub fn eq %fn &ByteBuf fn &ByteBuf bool \left\right:
-    equal_bytes left (io_bytebuf_data_ptr_ref right) (io_bytebuf_len right)
+    let n len right
+    if ne len left n:
+        then: false
+        else:
+            match ptr right:
+                Option::None: eq n 0
+                Option::Some b:
+                    match ptr left:
+                        Option::None: false
+                        Option::Some a: equal_bytes a b n
 
 //: ## eq
-//: `ByteBuf` と `str` の UTF-8 バイト[列/れつ]を[比較/ひかく]する。
-//: [文字列/もじれつ]への[変換/へんかん]や[正規化/せいきか]は[行/おこな]わない。
-//: [最悪/さいあく][計算量/けいさんりょう]は O(n)、[追加/ついか][領域/りょういき]は O(1) である。
+//: 借用した `ByteBuf` の内容を `str` の UTF-8 バイト列と比較する。空のバッファと空文字列は等しい。
+//: 文字列への変換や正規化を行わず、長さと各バイトの一致を検査する。
+//: 最悪時の処理時間はバイト数に比例し、追加領域は一定である。
+//:
+//: 空のバイト列を文字列と比較するときもバイト数を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let blank buf::empty
+//:     assert buf::eq &blank ""
+//:     assert not buf::eq &blank "\x00"
+//:     buf::free blank
+//:     0
+//: ```
 pub fn eq %fn &ByteBuf fn str bool \left\right:
-    equal_bytes left (string_data_ptr right) (len right)
+    let n len right
+    if ne len left n:
+        then: false
+        else:
+            match ptr left:
+                Option::None: eq n 0
+                Option::Some data: equal_bytes data string_data_ptr right n
 
 //: ## equal_bytes
-//: [呼/よ]び[出/だ]し[側/がわ]から[取得/しゅとく]した n バイトの[範囲/はんい]を[先頭/せんとう]から[比較/ひかく]する。
+//: [呼/よ]び[出/だ]し[側/がわ]で[両方/りょうほう]の[長/なが]さと[格納範囲/かくのうはんい]を[検査/けんさ]し、有効な n バイトを先頭から比較する。
 //: [最初/さいしょ]に[異/こと]なるバイトで[終了/しゅうりょう]し、[空/から]の[範囲/はんい]は[参照/さんしょう]しない。
-fn equal_bytes %fn &ByteBuf fn MemPtr u8 fn i32 bool \left\right\n:
-    if:
-        ne (io_bytebuf_len left) n
-        then:
-            false
-        else:
-            let data io_bytebuf_data_ptr_ref left
-            let mut i 0
-            let mut same true
-            while and same lt i n:
-                do:
-                    set same match load_u8 mem_ptr_add data i:
-                        Option::None: false
-                        Option::Some a:
-                            match load_u8 mem_ptr_add right i:
-                                Option::None: false
-                                Option::Some b: eq a b
-                    set i add i 1
-            same
-
-//: io_bytebuf_free: `ByteBuf` が[持/も]つ storage owner を[閉/と]じる
 //:
-//: ### [目的/もくてき]
-//: - `ByteBufStorage::Owned(region)` の free obligation を消費し、binary buffer の lifetime を[終了/しゅうりょう]します。
+//: 途中に NUL があっても、同じ長さのバイト列を最後まで比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_ok buf::from_str "A\x00B"
+//:     let b unwrap_ok buf::from_str "A\x00C"
+//:     assert buf::eq &a "A\x00B"
+//:     assert not buf::eq &a &b
+//:     assert not buf::eq &b "A\x00B"
+//:     buf::free a
+//:     buf::free b
+//:     0
+//: ```
+fn equal_bytes %fn MemPtr u8 fn MemPtr u8 fn i32 bool \left\right\n:
+    let mut i 0
+    let mut same true
+    while and same lt i n:
+        do:
+            set same match load mem_ptr_add left i:
+                Option::None: false
+                Option::Some a:
+                    match load mem_ptr_add right i:
+                        Option::None: false
+                        Option::Some b: eq a b
+            set i add i 1
+    same
+
+//: ## free
+//: `ByteBuf` を消費し、所有する領域を解放する。
 //:
 //: ### [契約/けいやく]
-//: - `ByteBufStorage::Empty` では何も解放しません。
-//: - `ByteBufStorage::Owned(region)` では `dealloc_region<u8>` に owner token を[渡/わた]します。
-//: - 解放器の失敗はここでは外へ出さず、cleanup boundary として `unit` を[返/かえ]します。
-//: - 呼び出し後に同じ `ByteBuf` owner を再利用してはいけません。
+//: 空のバッファも消費する。呼び出し後は元のバッファとそこから取得したポインタを使用できない。
+//: 解放の成否にかかわらず `unit` を返す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `storage` enum を `match` し、`Owned` branch だけで `dealloc_region` を呼びます。
+//: `ByteBufStorage::Owned region` の場合だけ `dealloc_region` に所有権を移す。
 //:
 //: ### [計算量/けいさんりょう]
-//: - allocator の free path に依存します。空 buffer は O(1) です。
+//: 空の場合は一定時間で終了する。領域を所有する場合の処理時間はアロケータに依存する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -481,109 +549,190 @@ fn equal_bytes %fn &ByteBuf fn MemPtr u8 fn i32 bool \left\right\n:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "AB"
-//:     io_bytebuf_free bytes
+//:     let other %ByteBuf unwrap_ok from_str "雪"
+//:     free bytes
+//:     let intact if eq &other "雪" 1 0
+//:     free other
 //:     let report:
 //:         test_report_new "io_bytebuf_free_doc"
-//:         |> test_report_push assert_eq "free completes" 1 1
+//:         |> test_report_push assert_eq "free completes" 1 intact
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn io_bytebuf_free %fn ByteBuf unit \buf:
+pub fn free %fn ByteBuf unit \buf:
     match get buf "storage":
         ByteBufStorage::Empty:
             unit
         ByteBufStorage::Owned region:
-            match dealloc_region<u8> region:
+            match dealloc_region region:
                 Result::Ok _:
                     unit
                 Result::Err _e:
                     unit
 
-//: io_bytebuf_alloc_region: `ByteBuf` 用の byte 領域を確保する
+//: ## io_bytebuf_alloc_region
+//: `ByteBuf` の内容を格納する領域を確保し、所有権を表す `RegionToken u8` を返す。
+//: 負の長さには `StdErrorKind::InvalidOperation`、確保に失敗した場合には `StdErrorKind::OutOfMemory` を返す。
+//: 空のバッファは `empty` で生成する。確保した領域は `io_bytebuf_finish_region` に渡すか、`dealloc_region` で解放する。
+//: 処理時間はアロケータに依存する。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuf` の本文になる領域を `RegionToken u8` として確保し、確定前の所有権を token に集約します。
+//: 負の長さを拒否する。正の長さでは確保した領域を呼び出し側が解放できる。
 //:
-//: [実装/じっそう]:
-//: - `alloc_region_bytes<u8>` に必要 byte 数を渡します。`ByteBuf` は header を持たないため、確保 size はそのまま byte 数です。
-//:
-//: [注意/ちゅうい]:
-//: - 空 buffer は `io_bytebuf_empty` を使うため、この helper は正の byte 数に使います。
-//: - 確定前に失敗した場合は `dealloc_region` で token を解放してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - 確保器に依存します。平均 O(1)、free list 探索時は最悪 O(n) です。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/mem" as *
+//: fn main %impure fn void i32 \void:
+//:     match unwrap_err buf::io_bytebuf_alloc_region -1:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "負の長さを受理した"
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 4
+//:     assert_eq 4 region_size &region
+//:     unwrap_ok dealloc_region region
+//:     0
+//: ```
 pub fn io_bytebuf_alloc_region %fn i32 Result RegionToken u8 StdErrorKind \byte_len:
     if:
         lt byte_len 0
         then:
             Result::Err StdErrorKind::InvalidOperation
         else:
-            match alloc_region_bytes<u8> byte_len:
+            match %Result RegionToken u8 str alloc_region_bytes byte_len:
                 Result::Ok region:
                     Result::Ok region
                 Result::Err _e:
                     Result::Err StdErrorKind::OutOfMemory
 
-//: io_bytebuf_region_ptr: 確定前 `ByteBuf` 領域の本文 pointer を参照から得る
+//: ## io_bytebuf_region_ptr
+//: バッファの構築中に `RegionToken u8` を借用し、`region_ptr` で書き込み先の先頭を取得する。
+//: ポインタの使用範囲は借用中の領域に限る。所有権は呼び出し側に残る。処理時間と追加領域は一定である。
 //:
-//: [目的/もくてき]:
-//: - `RegionToken` の所有権を動かさず、copy 先として使う `MemPtr u8` だけを得ます。
+//: 所有者を借用して先頭を初期化し、同じバイトを取得できることを確認する。
 //:
-//: [実装/じっそう]:
-//: - `RegionToken` から `region_ptr` で non-owning pointer view を借ります。
-//:
-//: [注意/ちゅうい]:
-//: - 返った pointer は領域を所有しません。確定または解放は元の token に対して一度だけ行ってください。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/mem" as *
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 1
+//:     unwrap_ok store buf::io_bytebuf_region_ptr &region 65
+//:     let bytes buf::io_bytebuf_finish_region region 1
+//:     assert buf::eq &bytes "A"
+//:     buf::free bytes
+//:     0
+//: ```
 pub fn io_bytebuf_region_ptr %fn &RegionToken u8 MemPtr u8 \region:
     region_ptr region
 
-//: io_bytebuf_finish_region: 確保済み領域を `ByteBuf` として確定する
+//: ## io_bytebuf_finish_region
+//: 確保した領域を消費し、有効なバイト数を `byte_len` とする `ByteBuf` を返す。
+//: 正の長さを指定する場合、呼び出し側はその長さが確保したバイト数以下であることを保証し、先頭から指定した長さまでの内容を初期化する。
+//: この場合は内容を複製せず、一定時間で領域の所有権をバッファに移す。
+//: 長さが 0 以下の場合は `dealloc_region` に領域を渡し、解放の成否にかかわらず `empty` を返す。
 //:
-//: [目的/もくてき]:
-//: - `RegionToken` が持つ領域所有権を、公開 I/O buffer 型の `ByteBuf` へ移します。
+//: 使用した範囲だけを移し、未使用の容量を有効長に含めない。
 //:
-//: [実装/じっそう]:
-//: - byte length が正なら token を `ByteBufStorage::Owned` payload として `ByteBuf` へ移します。
-//: - byte length が 0 以下なら受け取った token を解放し、owner payload を持たない `io_bytebuf_empty` に正規化します。
-//:
-//: [注意/ちゅうい]:
-//: - 呼び出し後は token を再利用しません。
-//: - `byte_len` は確保時の size と一致している必要があります。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/mem" as *
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 8
+//:     unwrap_ok store buf::io_bytebuf_region_ptr &region 90
+//:     let bytes buf::io_bytebuf_finish_region region 1
+//:     assert_eq 1 buf::len &bytes
+//:     assert_eq 90 buf::byte_at_or &bytes 0 -1
+//:     assert_eq -1 buf::byte_at_or &bytes 1 -1
+//:     buf::free bytes
+//:     0
+//: ```
 pub fn io_bytebuf_finish_region %fn RegionToken u8 fn i32 ByteBuf \region\byte_len:
     if:
         le byte_len 0
         then:
-            match dealloc_region<u8> region:
+            match dealloc_region region:
                 Result::Ok _:
-                    io_bytebuf_empty
+                    empty
                 Result::Err _e:
-                    io_bytebuf_empty
+                    empty
         else:
-            ByteBuf (ByteBufStorage::Owned region) byte_len
+            ByteBuf ByteBufStorage::Owned region byte_len
 
 //: ## from_str
+//: 文字列の UTF-8 バイト列を独立した `ByteBuf` に複製する。呼び出し側はこのバッファの所有権を取得する。
+//: 空文字列には `empty` を返す。領域の確保に失敗した場合は `StdErrorKind::OutOfMemory` を返す。
+//: 処理時間と出力領域は入力のバイト数に比例する。
 //:
-//: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[所有/しょゆう]する `ByteBuf` を[返/かえ]す。
-//: [計算量/けいさんりょう]は n バイトの[入力/にゅうりょく]に[対/たい]して O(n) である。
-//: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `StdErrorKind::OutOfMemory` を[返/かえ]す。
+//: ASCII と日本語を含む文字列を UTF-8 で保持し、入力の内容を変更しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "a雪b"
+//:     let bytes unwrap_ok buf::from_str source
+//:     assert_eq 5 buf::len &bytes
+//:     assert_eq 233 buf::byte_at_or &bytes 1 -1
+//:     assert_eq source unwrap_ok buf::from_utf8 bytes
+//:     0
+//: ```
 pub fn from_str %fn str Result ByteBuf StdErrorKind \text:
     from_str_range text 0 len text
 
 //: ## from_str_range
+//: 文字列の先頭を 0 とし、`start` 以上 `end` 未満のバイト列を独立した `ByteBuf` に複製する。
+//: `0 ≤ start ≤ end ≤ len text` を満たさない場合は `IndexOutOfBounds`、端点が UTF-8 の文字境界にない場合は `InvalidUtf8` を返す。
+//: 文字境界上の空区間では領域を確保しない。空区間以外では選択したバイト列を 1 回だけ複製する。
+//: 処理時間と出力領域は区間のバイト数に比例する。取得したバッファは呼び出し側が解放するか、所有権を移す。
 //:
-//: [文字列/もじれつ]のバイト[範囲/はんい] `[start, end)` を[独立/どくりつ]した `ByteBuf` に[複製/ふくせい]する。
-//: `0 ≤ start ≤ end ≤ len text` を[満/み]たさない[場合/ばあい]は `IndexOutOfBounds`、
-//: [端点/たんてん]が UTF-8 の[文字境界/もじきょうかい]にない[場合/ばあい]は `InvalidUtf8` を[返/かえ]す。
-//: [空/から]の[範囲/はんい]では[領域/りょういき]を[確保/かくほ]しない。[非空/ひくう]の[場合/ばあい]は
-//: m = end − start バイトを 1 [回/かい]だけ[複製/ふくせい]する。[計算量/けいさんりょう]は O(m) である。
-//: [呼/よ]び[出/だ]し[側/がわ]は[取得/しゅとく]した `ByteBuf` を[解放/かいほう]するか、[所有権/しょゆうけん]を[移動/いどう]する。
+//: 文字境界上の区間を取得する。文字の途中を始点とする空区間と範囲外の添字を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "AあZ"
+//:     let valid unwrap_ok buf::from_str_range source 1 4
+//:     assert buf::eq &valid "あ"
+//:     buf::free valid
+//:     match unwrap_err buf::from_str_range source 2 2:
+//:         StdErrorKind::InvalidUtf8: unit
+//:         _: test_fail "文字の途中から切り出した"
+//:     match unwrap_err buf::from_str_range source 0 6:
+//:         StdErrorKind::IndexOutOfBounds: unit
+//:         _: test_fail "文字列の終端を超えた"
+//:     0
+//: ```
 pub fn from_str_range %fn str fn i32 fn i32 Result ByteBuf StdErrorKind \text\start\end:
     if:
         or lt start 0 or lt end start gt end len text
@@ -596,7 +745,7 @@ pub fn from_str_range %fn str fn i32 fn i32 Result ByteBuf StdErrorKind \text\st
             else if:
                 eq start end
                 then:
-                    Result::Ok io_bytebuf_empty
+                    Result::Ok empty
                 else:
                     let byte_len sub end start
                     match io_bytebuf_alloc_region byte_len:
@@ -604,16 +753,38 @@ pub fn from_str_range %fn str fn i32 fn i32 Result ByteBuf StdErrorKind \text\st
                             Result::Err e
                         Result::Ok region:
                             let out_data %MemPtr u8 io_bytebuf_region_ptr &region
-                            mem_copy mem_ptr_addr out_data mem_ptr_addr mem_ptr_add (string_data_ptr text) start byte_len
+                            mem_copy mem_ptr_addr out_data mem_ptr_addr mem_ptr_add string_data_ptr text start byte_len
                             Result::Ok io_bytebuf_finish_region region byte_len
 
 //: ## from_utf8
-//: [借用/しゃくよう]した `ByteBuf` の[半開区間/はんかいくかん] `[start, end)` を UTF-8 として[検査/けんさ]し、[独立/どくりつ]した `str` に[複製/ふくせい]する。
-//: [位置/いち]はバイト[単位/たんい]で[指定/してい]する。[区間/くかん]が[範囲外/はんいがい]なら `IndexOutOfBounds`、[文字/もじ]の[途中/とちゅう]で[切/き]れた[場合/ばあい]は `InvalidUtf8` を[返/かえ]す。
-//: [長/なが]さ 0 の[区間/くかん]ではポインタを[参照/さんしょう]しない。[時間/じかん]と[出力/しゅつりょく][領域/りょういき]は[区間/くかん]のバイト[数/すう]に[比例/ひれい]する。
+//: 借用した `ByteBuf` の `start` 以上 `end` 未満のバイト列を UTF-8 として検査し、独立した `str` に複製する。
+//: 区間が範囲外なら `IndexOutOfBounds`、区間内の UTF-8 が不正な場合は `InvalidUtf8`、領域の確保に失敗した場合は `OutOfMemory` を返す。
+//: 範囲内の空区間ではポインタを参照せず空文字列を返す。処理時間と出力領域は区間のバイト数に比例する。
+//:
+//: 借用した区間で変換に失敗しても、文字全体を含む区間で変換を再試行できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "A雪Z"
+//:     match unwrap_err buf::from_utf8 &input 1 3:
+//:         StdErrorKind::InvalidUtf8: unit
+//:         _: test_fail "未完の文字を変換した"
+//:     assert_eq "雪" unwrap_ok buf::from_utf8 &input 1 4
+//:     assert_eq "" unwrap_ok buf::from_utf8 &input 5 5
+//:     buf::free input
+//:     0
+//: ```
 pub fn from_utf8 %fn &ByteBuf fn i32 fn i32 Result str StdErrorKind \buf\start\end:
     if:
-        or lt start 0 or lt end start gt end io_bytebuf_len buf
+        or lt start 0 or lt end start gt end len buf
         then:
             Result::Err StdErrorKind::IndexOutOfBounds
         else:
@@ -622,7 +793,7 @@ pub fn from_utf8 %fn &ByteBuf fn i32 fn i32 Result str StdErrorKind \buf\start\e
                 then:
                     Result::Ok ""
                 else:
-                    let base %MemPtr u8 io_bytebuf_data_ptr_ref buf
+                    let base %MemPtr u8 data_ptr buf
                     if:
                         le mem_ptr_addr base 0
                         then:
@@ -641,13 +812,32 @@ pub fn from_utf8 %fn &ByteBuf fn i32 fn i32 Result str StdErrorKind \buf\start\e
                                             Result::Ok text
 
 //: ## from_utf8
-//: `ByteBuf` を UTF-8 として[検証/けんしょう]し、`str` に[変換/へんかん]する。
+//: `ByteBuf` を消費し、全体を UTF-8 として検査してから `str` に複製する。空のバッファには空文字列を返す。
+//: UTF-8 が不正な場合は `InvalidUtf8`、領域の確保に失敗した場合は `OutOfMemory` を返す。
+//: 検査と複製には借用したポインタを使用し、結果にかかわらず入力バッファを解放する。
+//: 処理時間と出力領域は入力のバイト数に比例する。
 //:
-//: [空/から]の[入力/にゅうりょく]には[空文字列/からもじれつ]を[返/かえ]す。
-//: UTF-8 が[不正/ふせい]な[場合/ばあい]は `InvalidUtf8`、[領域/りょういき]の[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は `OutOfMemory` を[返/かえ]す。
-//: [検証/けんしょう]と[複製/ふくせい]には[借用/しゃくよう]したポインタを[用/もち]い、[結果/けっか]にかかわらず[入力/にゅうりょく]の[領域/りょういき]を[解放/かいほう]する。
-//: [入力/にゅうりょく]が n バイトのとき、[時間計算量/じかんけいさんりょう]は O(n) である。
+//: 単独の継続バイトは UTF-8 として拒否する。入力の所有権を変換に渡す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let out unwrap_ok b::push b::byte_builder_empty 128
+//:     let raw unwrap_ok b::finish out
+//:     match unwrap_err buf::from_utf8 raw:
+//:         StdErrorKind::InvalidUtf8: unit
+//:         _: test_fail "単独の継続バイトを受理した"
+//:     0
+//: ```
 pub fn from_utf8 %fn ByteBuf Result str StdErrorKind \buf:
-    let result from_utf8 &buf 0 io_bytebuf_len &buf
-    io_bytebuf_free buf
+    let result from_utf8 &buf 0 len &buf
+    free buf
     result

@@ -77,36 +77,36 @@ const harness = String.raw`#entry main
 #extern "test" "stopped" fn stopped %impure fn i32 impure fn i32 i32
 
 fn send %impure fn ByteBuf impure fn i32 unit \code\frame:
-    let n io_bytebuf_len &code
+    let n len &code
     begin n frame
     let mut i 0
     while lt i n:
         do:
-            capture unwrap io_bytebuf_byte_at &code i
+            capture unwrap byte_at &code i
             set i add i 1
-    io_bytebuf_free code
+    free code
 
 fn main %impure fn i32 impure fn i32 impure fn i32 i32 \which\count\base:
     let source match which:
 ${examples.map(([src], index) => `        ${index}: ${JSON.stringify(src)}`).join("\n")}
         _:
-            #intrinsic "unreachable" <> ()
-    let initial unwrap_ok rpn::compile (IrSignature count) 17 source
+            #intrinsic "unreachable"
+    let initial unwrap_ok rpn::compile IrSignature count 17 source
     let packed unwrap_ok cache::encode &initial
     ir::free initial
     let f unwrap_ok cache::decode &packed
-    io_bytebuf_free packed
+    free packed
     let mut args %Vec i32 unwrap_ok v::new
     let mut i 0
     while lt i count:
         do:
-            set args unwrap_ok v::push args (read i)
+            set args unwrap_ok v::push args read i
             set i add i 1
     let result interpreter::evaluate &f &args
     v::free args
-    send (unwrap_ok wasm::emit &f) (ir::arity &f)
+    send unwrap_ok wasm::emit &f ir::arity &f
 ${targets.map(([name, target, stack]) => {
-    const call = `send (unwrap_ok object::emit &f ${target} "nepl_transform") (unwrap_ok ${stack})`;
+    const call = `send unwrap_ok object::emit &f ${target} "nepl_transform" unwrap_ok ${stack}`;
     return name.endsWith("i") ? `    if eq base 1:\n        then: ${call}\n        else: unit` : "    " + call;
 }).join("\n")}
     ir::free f
@@ -117,7 +117,7 @@ ${targets.map(([name, target, stack]) => {
                 IrRuntimeErrorKind::DivisionByZero: stopped 1 error.index
                 IrRuntimeErrorKind::Overflow: stopped 2 error.index
                 _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
 `;
 
 type Block = { bytes: Buffer; frame: number };

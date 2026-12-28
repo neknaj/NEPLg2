@@ -46,13 +46,13 @@ fn main %impure fn void i32 \void:
     let accent_color %GuiColor theme_palette_color &palette ThemeColorRole::Accent
     let accent_check match theme_color_as_rgba8888 accent_color:
         Result::Ok rgba:
-            assert_eq 50 cast rgba8888_r &rgba
+            assert_eq 50 cast r &rgba
         Result::Err _error:
             assert false
     let text_color %GuiColor theme_palette_color &palette ThemeColorRole::Text
     let text_check match theme_color_as_rgba8888 text_color:
         Result::Ok rgba:
-            assert_eq 31 cast rgba8888_g &rgba
+            assert_eq 31 cast g &rgba
         Result::Err _error:
             assert false
     let checks1 test_report_push test_report_new "theme_palette_color_roles_are_typed" accent_check
@@ -165,9 +165,9 @@ fn main %impure fn void i32 \void:
         Result::Ok style:
             let foreground %Rgba8888 text_cell_style_foreground &style
             let background %Rgba8888 text_cell_style_background &style
-            let foreground_r %i32 cast rgba8888_r &foreground
+            let foreground_r %i32 cast r &foreground
             if eq foreground_r 60:
-                then assert_eq 10 cast rgba8888_r &background
+                then assert_eq 10 cast r &background
                 else assert false
         Result::Err _error:
             assert false

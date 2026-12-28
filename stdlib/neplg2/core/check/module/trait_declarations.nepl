@@ -29,13 +29,13 @@ fn resolve_target %fn str fn &SelfhostTypeConstructorTable fn SelfhostSourceSpan
 //: for の右側が単一の型名で終わる場合だけ対象型を確定する。
 fn implementation %fn str fn &Vec SelfhostToken fn &SelfhostTypeConstructorTable fn SelfhostSourceSpan TraitFact \source\tokens\constructors\name:
     let index lower_bound tokens name.start
-    let direct match v::get tokens (add index 1):
+    let direct match v::get tokens add index 1:
         Option::None: false
         Option::Some token:
             match token.kind:
                 TokenKind::KwFor: true
                 _: false
-    let end match v::get tokens (add index 3):
+    let end match v::get tokens add index 3:
         Option::None: false
         Option::Some token:
             match token.kind:
@@ -43,14 +43,14 @@ fn implementation %fn str fn &Vec SelfhostToken fn &SelfhostTypeConstructorTable
                 _: false
     let target if and direct end:
         then:
-            match v::get tokens (add index 2):
+            match v::get tokens add index 2:
                 Option::None: ImplTarget::Unresolved
                 Option::Some token:
                     match token.kind:
                         TokenKind::Ident: resolve_target source constructors token.span
                         _: ImplTarget::Unresolved
         else: ImplTarget::Unresolved
-    TraitFact::Implemented (Implementation name target)
+    TraitFact::Implemented Implementation name target
 
 //: 宣言の種別と先頭の名前から、制約の照合に必要な項目だけを取り出す。
 fn declaration %fn str fn &Vec SelfhostToken fn &SelfhostTypeConstructorTable fn SelfhostModuleDeclarationHeader Option TraitFact \source\tokens\constructors\header:
@@ -81,7 +81,7 @@ pub fn collect_traits %impure fn str impure fn &Vec SelfhostToken impure fn &Sel
     let mut open false
     let mut prelude true
     let mut conditional false
-    let mut result %Result Vec TraitFact StdErrorKind Result::Ok v::vec_empty
+    let mut result %Result Vec TraitFact StdErrorKind Result::Ok v::empty
     while lt index count:
         do:
             let current selfhost_module_ast_get ast index

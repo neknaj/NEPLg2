@@ -410,7 +410,7 @@ self.onmessage = async (e) => {
       'true', 'false', 'Ok', 'Err', 'Some', 'None'
     ]);
     const builtins = new Set([
-      'add', 'sub', 'mul', 'div', 'div_s', 'div_u', 'mod', 'mod_s', 'rem_s', 'rem_u',
+      'add', 'sub', 'mul', 'div', 'div_s', 'div_u', 'mod', 'rem_s', 'rem_u',
       'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'and', 'or', 'not', 'xor',
       'i32_add', 'i32_sub', 'i32_mul', 'i32_div_s', 'i32_div_u', 'i32_rem_s', 'i32_rem_u',
       'i32_and', 'i32_or', 'i32_xor', 'i32_shl', 'i32_shr_s', 'i32_shr_u',
@@ -428,14 +428,14 @@ self.onmessage = async (e) => {
       'load', 'store', 'load_i32', 'store_i32', 'load_u8', 'store_u8',
       'alloc', 'dealloc', 'realloc',
       'print', 'println', 'read_line', 'read_all',
-      'cast', 'bitcast', 'format', 'format_radix', 'try_format', 'to_i32',
+      'cast', 'bitcast', 'format', 'format_radix', 'try_format', 'parse',
       'assert', 'assert_eq', 'assert_ne', 'assert_ok', 'assert_err', 'test_fail',
       'check', 'check_eq', 'check_ne', 'check_ok', 'check_err',
       'vec_new', 'vec_push', 'vec_get', 'vec_len', 'vec_cap', 'vec_is_empty',
       'vec_set', 'vec_pop', 'vec_clear', 'vec_free',
       'len', 'byte_at', 'find', 'concat', 'concat3', 'str_slice', 'str_trim', 'str_split_next',
       'starts_with', 'starts_with_at', 'ends_with', 'range_eq', 'is_char_boundary', 'is_ascii_space', 'is_ascii_space_at', 'string_builder_new', 'sb_append', 'sb_append_slice_result',
-      'sb_append_i32', 'sb_build',
+      'sb_append_result', 'sb_build',
       'some', 'none', 'is_some', 'is_none', 'unwrap', 'unwrap_or', 'option_map',
       'ok', 'err', 'is_ok', 'is_err', 'unwrap_ok', 'unwrap_err', 'result_context',
       'hashmap_new', 'hashmap_insert', 'hashmap_get', 'hashmap_contains', 'hashmap_remove', 'hashmap_len', 'hashmap_free',

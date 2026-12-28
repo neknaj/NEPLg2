@@ -5,16 +5,52 @@
 //: ### [契約/けいやく]
 //: i32 の 32 ビットを[下位/かい]から 8 ビットずつ 4 バイトに[分/わ]ける。[符号/ふごう]ビットも[保存/ほぞん]する。
 //: [読/よ]み[出/だ]しの[位置/いち]は[先頭/せんとう]からのバイト[数/すう]であり、4 の[倍数/ばいすう]に[限/かぎ]らない。
+//: `write` は同じ位置の 4 バイトを更新し、`append` は末尾に追加する。
 //: [値/あたい]の[範囲/はんい]やファイルの[形式/けいしき]に[関/かん]する[制約/せいやく]は[利用側/りようがわ]が[検査/けんさ]する。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
 //: [論理/ろんり]シフトとビット[演算/えんざん]を[用/もち]いる。[実行環境/じっこうかんきょう]のメモリ[配置/はいち]やアラインメントに[依存/いぞん]しない。
+//:
+//: 同じ整数を 2 種類の格納先へ追加し、先頭の 1 バイトを除いた位置から読み出す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok b::push b::byte_builder_empty 9
+//:     let bytes unwrap_ok b::finish unwrap_ok little::append first -2
+//:     let empty %Vec u8 unwrap_ok v::new
+//:     let prefix unwrap_ok v::push empty %u8 cast 9
+//:     let numbers unwrap_ok little::append prefix -2
+//:     assert_eq -2 unwrap little::read &bytes 1
+//:     assert_eq -2 unwrap little::read &numbers 1
+//:     assert is_none little::read &bytes 2
+//:     assert is_none little::read &numbers 2
+//:     buf::free bytes
+//:     v::free numbers
+//:     0
+//: ```
 
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec, VecPushError }
 #import "alloc/io/bytebuf" as *
 #import "alloc/io/bytebuilder" as *
+#import "alloc/io/position" as { PositionWriteError, failure }
 #import "core/cast" as *
+#import "core/mem/pointer/view" as { mem_ptr_add }
+#import "core/mem/pointer/scalar" as scalar
 #import "core/math/bool" as *
 #import "core/math/i32" as *
 #import "core/option" as *
@@ -33,14 +69,37 @@
 //:| #import "alloc/io/endian/little" as little
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     little::assemble (%u8 cast 1) (%u8 cast 0) (%u8 cast 0) (%u8 cast 128)
+//:     little::assemble %u8 cast 1 %u8 cast 0 %u8 cast 0 %u8 cast 128
 //: ```
 pub fn assemble %fn u8 fn u8 fn u8 fn u8 i32 \a\b\c\d:
-    let lo or (%i32 cast a) (shl (%i32 cast b) 8)
-    let hi or (shl (%i32 cast c) 16) (shl (%i32 cast d) 24)
+    let lo or %i32 cast a shl %i32 cast b 8
+    let hi or shl %i32 cast c 16 shl %i32 cast d 24
     or lo hi
 
 //: [一/ひと]つでも[読/よ]み[出/だ]せないバイトがあれば[値/あたい]を[返/かえ]さない。
+//:
+//: 4 バイトの境界を両側から検査する。位置が i32 の最大値であっても加算前に拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "ABCD"
+//:     assert is_none little::read &bytes -1
+//:     assert_eq 1145258561 unwrap little::read &bytes 0
+//:     assert is_none little::read &bytes 1
+//:     assert is_none little::read &bytes 2147483647
+//:     buf::free bytes
+//:     0
+//: ```
 fn combine %fn Option u8 fn Option u8 fn Option u8 fn Option u8 Option i32 \a\b\c\d:
     match a:
         Option::None: none
@@ -56,10 +115,30 @@ fn combine %fn Option u8 fn Option u8 fn Option u8 fn Option u8 Option i32 \a\b\
                                 Option::Some last: some assemble first second third last
 
 //: [添字/そえじ]で[取得/しゅとく]した 0～255 の[整数/せいすう]を 1 バイトとして[扱/あつか]う。
+//:
+//: UTF-8 の文字境界に一致しない位置もバイト単位で指定する。先頭側のバイトを符号拡張しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "あ\x00\x00\x00"
+//:     assert_eq 130 unwrap little::read &bytes 2
+//:     buf::free bytes
+//:     0
+//: ```
 fn at %fn &ByteBuf fn i32 Option u8 \bytes\offset:
-    match io_bytebuf_byte_at bytes offset:
+    match byte_at bytes offset:
         Option::None: none
-        Option::Some value: some (%u8 cast value)
+        Option::Some value: some %u8 cast value
 
 //: ## read
 //: バッファを[借用/しゃくよう]し、offset から 4 バイトを[読/よ]んで[値/あたい]を[返/かえ]す。
@@ -79,14 +158,14 @@ fn at %fn &ByteBuf fn i32 Option u8 \bytes\offset:
 //: fn main %fn void i32 \void:
 //:     let bytes unwrap_ok from_str "X\x01\x02\x03\x04"
 //:     let value little::read &bytes 1
-//:     io_bytebuf_free bytes
+//:     free bytes
 //:     unwrap value
 //: ```
 pub fn read %fn &ByteBuf fn i32 Option i32 \bytes\offset:
-    if or (lt offset 0) (gt offset (sub (io_bytebuf_len bytes) 4)):
+    if or lt offset 0 gt offset sub len bytes 4:
         then: none
         else:
-            combine (at bytes offset) (at bytes (add offset 1)) (at bytes (add offset 2)) (at bytes (add offset 3))
+            combine at bytes offset at bytes add offset 1 at bytes add offset 2 at bytes add offset 3
 
 //: ## read
 //: [配列/はいれつ]の offset から 4 [要素/ようそ]を[借用/しゃくよう]して[読/よ]む。[負/ふ]の[位置/いち]または[要素/ようそ]が
@@ -105,19 +184,139 @@ pub fn read %fn &ByteBuf fn i32 Option i32 \bytes\offset:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes %Vec u8 unwrap_ok v::new
-//:     let missing is_none (little::read &bytes 2147483647)
+//:     let missing is_none little::read &bytes 2147483647
 //:     v::free bytes
 //:     if missing 1 0
 //: ```
 pub fn read %fn &Vec u8 fn i32 Option i32 \bytes\offset:
-    if or (lt offset 0) (gt offset (sub (v::len bytes) 4)):
+    if or lt offset 0 gt offset sub v::len bytes 4:
         then: none
         else:
-            combine (v::get bytes offset) (v::get bytes (add offset 1)) (v::get bytes (add offset 2)) (v::get bytes (add offset 3))
+            combine v::get bytes offset v::get bytes add offset 1 v::get bytes add offset 2 v::get bytes add offset 3
 
 //: 0、8、16、24 ビット[右/みぎ]に[移/うつ]した[後/あと]、[下位/かい] 8 ビットを[取/と]り[出/だ]す。
+//:
+//: i32 の最小値では最後の 1 バイトだけが 128 となる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let out unwrap_ok little::append b::byte_builder_empty -2147483648
+//:     let bytes unwrap_ok b::finish out
+//:     assert_eq 0 buf::byte_at_or &bytes 0 -1
+//:     assert_eq 0 buf::byte_at_or &bytes 1 -1
+//:     assert_eq 0 buf::byte_at_or &bytes 2 -1
+//:     assert_eq 128 buf::byte_at_or &bytes 3 -1
+//:     buf::free bytes
+//:     0
+//: ```
 fn part %fn i32 fn i32 i32 \value\shift:
-    and (shr_u value shift) 255
+    and shr_u value shift 255
+
+//: ## write
+//: 先頭から `offset` バイトの位置に i32 をリトルエンディアンで格納する。
+//: 位置は 4 の倍数に限らない。バッファの所有権を受け取り、長さと前後のバイトを維持する。
+//: 負の位置と末尾の不足を加算前に拒否する。領域の大きさを確認し、最後のバイトまで
+//: アドレスを表現できることを確かめてから 4 バイトを更新する。追加の領域は確保しない。
+//: 範囲外の要求では入力を変更せずに返す。次の例では回収した内容を同じ値で更新する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "L....R"
+//:     let failed unwrap_err write data 3 -2
+//:     let value rejected_value &failed
+//:     let kept into_owner failed
+//:     assert buf::eq &kept "L....R"
+//:     let next unwrap_ok write kept 1 value
+//:     assert_eq 76 unwrap buf::byte_at &next 0
+//:     assert_eq 254 unwrap buf::byte_at &next 1
+//:     assert_eq 255 unwrap buf::byte_at &next 4
+//:     assert_eq 82 unwrap buf::byte_at &next 5
+//:     assert_eq -2 unwrap read &next 1
+//:     buf::free next
+//:     0
+//: ```
+pub fn write %impure fn ByteBuf impure fn i32 impure fn i32 Result ByteBuf PositionWriteError ByteBuf \bytes\offset\value:
+    if or lt offset 0 gt offset sub len &bytes 4:
+        then: Result::Err failure bytes value StdErrorKind::IndexOutOfBounds
+        else:
+            match ptr &bytes:
+                Option::None: Result::Err failure bytes value StdErrorKind::InvalidOperation
+                Option::Some data:
+                    match byte_at &bytes add offset 3:
+                        Option::None: Result::Err failure bytes value StdErrorKind::InvalidOperation
+                        Option::Some _:
+                            unwrap_ok scalar::store mem_ptr_add data offset part value 0
+                            unwrap_ok scalar::store mem_ptr_add data add offset 1 part value 8
+                            unwrap_ok scalar::store mem_ptr_add data add offset 2 part value 16
+                            unwrap_ok scalar::store mem_ptr_add data add offset 3 part value 24
+                            Result::Ok bytes
+
+//: ## write
+//: `Vec u8` の初期化済み要素を 4 個だけ置換する。長さ、容量、前後の要素を維持する。
+//: 4 要素が収まる範囲を先に確認する。最初の置換で領域の整合性を検査し、
+//: 以降も同じ領域と長さで所有権を順次移す。失敗時は元の配列と要求した整数を返す。
+//: 末尾を 1 バイト越える要求を拒否した後、同じ配列の末尾に格納する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec u8 unwrap_ok v::new
+//:     let data unwrap_ok append empty 123
+//:     let failed unwrap_err write data 1 16909060
+//:     let value rejected_value &failed
+//:     let kept into_owner failed
+//:     assert_eq 123 unwrap read &kept 0
+//:     let next unwrap_ok write kept 0 value
+//:     assert_eq 4 v::len &next
+//:     assert_eq 16909060 unwrap read &next 0
+//:     v::free next
+//:     0
+//: ```
+pub fn write %impure fn Vec u8 impure fn i32 impure fn i32 Result Vec u8 PositionWriteError Vec u8 \bytes\offset\value:
+    if or lt offset 0 gt offset sub v::len &bytes 4:
+        then: Result::Err failure bytes value StdErrorKind::IndexOutOfBounds
+        else:
+            match v::replace bytes offset %u8 cast part value 0:
+                Result::Err rejected:
+                    Result::Err failure v::into_owner rejected value StdErrorKind::InvalidOperation
+                Result::Ok first:
+                    let second unwrap_ok v::replace first add offset 1 %u8 cast part value 8
+                    let third unwrap_ok v::replace second add offset 2 %u8 cast part value 16
+                    let last unwrap_ok v::replace third add offset 3 %u8 cast part value 24
+                    Result::Ok last
 
 //: ## append
 //: [末尾/まつび]に 4 バイトを[追加/ついか]する。[成功時/せいこうじ]は[更新後/こうしんご]のバッファを[返/かえ]す。
@@ -138,19 +337,19 @@ fn part %fn i32 fn i32 i32 \value\shift:
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
 //:     let out unwrap_ok little::append byte_builder_empty -32769
-//:     let bytes unwrap_ok byte_builder_finish out
+//:     let bytes unwrap_ok finish out
 //:     let value unwrap little::read &bytes 0
-//:     io_bytebuf_free bytes
+//:     free bytes
 //:     value
 //: ```
 pub fn append %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
-    let mut result byte_builder_reserve builder 4
+    let mut result reserve builder 4
     let mut shift 0
     while lt shift 32:
         do:
             match result:
                 Result::Ok bytes:
-                    set result byte_builder_push_u8 bytes (part value shift)
+                    set result push bytes part value shift
                     set shift add shift 8
                 Result::Err error:
                     set result Result::Err error
@@ -158,9 +357,35 @@ pub fn append %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builde
     result
 
 //: [先行/せんこう]する[追加/ついか]に[成功/せいこう]したときだけ[次/つぎ]のバイトを[追加/ついか]する。
+//:
+//: 既存の 4 バイトを保持したまま負数を追加し、境界にまたがる 4 バイトも確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/endian/little" as little
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec u8 unwrap_ok v::new
+//:     let first unwrap_ok little::append empty 0
+//:     let both unwrap_ok little::append first -1
+//:     assert_eq 0 unwrap little::read &both 0
+//:     assert_eq -65536 unwrap little::read &both 2
+//:     assert_eq -1 unwrap little::read &both 4
+//:     assert is_none little::read &both 5
+//:     v::free both
+//:     0
+//: ```
 fn push_part %impure fn Result Vec u8 VecPushError u8 impure fn i32 Result Vec u8 VecPushError u8 \result\value:
     match result:
-        Result::Ok out: v::push out (%u8 cast value)
+        Result::Ok out: v::push out %u8 cast value
         Result::Err error: Result::Err error
 
 //: ## append
@@ -192,7 +417,7 @@ fn push_part %impure fn Result Vec u8 VecPushError u8 impure fn i32 Result Vec u
 //:             0
 //: ```
 pub fn append %impure fn Vec u8 impure fn i32 Result Vec u8 VecPushError u8 \bytes\value:
-    let first v::push bytes (%u8 cast (part value 0))
-    let second push_part first (part value 8)
-    let third push_part second (part value 16)
-    push_part third (part value 24)
+    let first v::push bytes %u8 cast part value 0
+    let second push_part first part value 8
+    let third push_part second part value 16
+    push_part third part value 24

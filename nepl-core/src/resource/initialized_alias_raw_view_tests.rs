@@ -1,8 +1,98 @@
+use crate::types::TypeCtx;
+
+use super::cell_state::CellTable;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_test_support::local;
-use super::model::{Place, PlaceProjection, ResourceI32RelationOp, ResourceId, ResourceOffset};
+use super::model::{
+    CellState, Place, PlaceProjection, ResourceI32RelationOp, ResourceId, ResourceOffset,
+};
+use super::place_utils::raw_memory_cell_place;
+use super::raw_cell_lifecycle::RawCellLifecycleEvent;
 
 use ResourceI32RelationOp::Lt;
+
+fn unknown_offset(base: &Place) -> Place {
+    base.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Unknown),
+        base.ty,
+    )
+}
+
+#[test]
+fn unknown_displacements_remain_distinct_after_overwriting_the_base_and_a_result() {
+    let base = local("base");
+    let left = local("left");
+    let right = local("right");
+    let saved = local("saved");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.mark(&base);
+    aliases.set_i32_value(&left, 17);
+    aliases.attach_offset_view(&unknown_offset(&base), &left);
+    aliases.attach_offset_view(&unknown_offset(&base), &right);
+    aliases.copy_alias_if_tracked(&left, &saved);
+    assert_eq!(aliases.i32_value(&right), None);
+    assert!(aliases.aliases_for(&left).contains(&saved));
+    aliases.clear(&left);
+    aliases.clear(&base);
+    assert_eq!(aliases.i32_value(&saved), Some(17));
+    assert_eq!(aliases.i32_value(&right), None);
+    assert!(!aliases.aliases_for(&right).contains(&saved));
+    assert!(aliases.conditional_aliases_for(&right).contains(&saved));
+}
+
+#[test]
+fn merged_unknown_displacements_preserve_both_possible_bases() {
+    let target = local("result");
+    let left = local("left");
+    let right = local("right");
+    let path = |base: &Place| {
+        let mut aliases = RawCellAddressAliases::default();
+        aliases.mark(base);
+        aliases.attach_offset_view(&unknown_offset(base), &target);
+        aliases
+    };
+    let merged = RawCellAddressAliases::merge_initialized_paths(&[path(&left), path(&right)]);
+    let possible = merged.conditional_aliases_for(&target);
+    assert!(possible.contains(&unknown_offset(&left)));
+    assert!(possible.contains(&unknown_offset(&right)));
+    assert_eq!(merged.aliases_for(&target), alloc::vec![target]);
+}
+
+#[test]
+fn a_store_through_an_unknown_displacement_invalidates_only_possible_destinations() {
+    let mut types = TypeCtx::new();
+    let ty = types.i32();
+    types.set_copy_trait_enabled(true);
+    types.register_copy_impl_target(ty);
+    let base = Place::local("base".into(), ty);
+    let left = Place::local("left".into(), ty);
+    let right = Place::local("right".into(), ty);
+    let other = Place::local("other".into(), ty);
+    let cell = |address: &Place| raw_memory_cell_place(address, ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.mark(&base);
+    aliases.attach_offset_view(&unknown_offset(&base), &left);
+    aliases.attach_offset_view(&unknown_offset(&base), &right);
+    let mut cells = CellTable::default();
+    for address in [&base, &right, &other] {
+        cells.mark_initialized(&cell(address));
+    }
+    cells.apply_raw_cell_lifecycle_event(
+        RawCellLifecycleEvent::StoreValue {
+            address: &left,
+            value: &Place::i32_constant(7, ty),
+            stored_ty: ty,
+        },
+        &mut aliases,
+        &types,
+    );
+    for address in [&left, &other] {
+        assert_eq!(cells.availability_state(&cell(address)), CellState::Initialized(ty));
+    }
+    for address in [&base, &right] {
+        assert_eq!(cells.availability_state(&cell(address)), CellState::MaybeMoved);
+    }
+}
 
 #[test]
 fn raw_address_view_origin_does_not_replace_scalar_value_origin() {

@@ -1,0 +1,672 @@
+#indent 4
+
+//: # バイナリからの MemoryFs の復元
+//:
+//: 容量制限は復元先が指定する。入力の長さ、版、照合値を検査し、全項目の登録に
+//: 成功した場合だけ、新しいファイルシステムを返す。本文に UTF-8 の制約を課さない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/fs/snapshot" as snapshot
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty buf::empty
+//:     let result snapshot::decode &empty MemoryLimits 0 0 0
+//:     buf::free empty
+//:     match result:
+//:         Result::Ok unexpected:
+//:             fs::free unexpected
+//:             -1
+//:         Result::Err error:
+//:             match error:
+//:                 SnapshotError::UnexpectedEnd position: position
+//:                 _: -2
+//: ```
+
+#import "./format" as wire
+#import "./format" as { SnapshotError }
+#import "../memory" as fs
+#import "../memory" as { MemoryFs, MemoryLimits, UpdateError }
+#import "../path" as path
+#import "alloc/io/bytebuf" as buf
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+
+//: 末尾の照合値を除いた範囲を `stop` までとし、その位置のバイトは含まない。
+//:
+//: 本文総量の上限に達した保存データを受理し、1 バイト少ない上限ではヘッダの該当位置を示す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/fs/memory" as fs
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 3
+//:     let kind unwrap_ok little::append size 2
+//:     let length unwrap_ok little::append kind 1
+//:     let body unwrap_ok little::append length 3
+//:     let named unwrap_ok b::push body "a"
+//:     let out unwrap_ok b::push named "あ"
+//:     let check unwrap_ok wire::checksum &out
+//:     let input unwrap_ok b::finish unwrap_ok little::append out check
+//:     let rejected unwrap_err snap::decode &input MemoryLimits 1 1 2
+//:     match rejected:
+//:         SnapshotError::LimitExceeded at: assert_eq 12 at
+//:         _: test_fail "本文の上限を識別できなかった"
+//:     let restored unwrap_ok snap::decode &input MemoryLimits 1 1 3
+//:     assert_eq 3 fs::data_len &restored
+//:     fs::free restored
+//:     buf::free input
+//:     0
+//: ```
+struct Header:
+    count %i32
+    data %i32
+    stop %i32
+
+impl Clone for Header:
+    fn clone %fn &Header Header \self: *self
+
+impl Copy for Header:
+    fn copy_mark %fn Header Header \self: self
+
+//: 正規化済みのパスと、入力中の本文の半開区間を保持する。
+//:
+//: 複数バイトのパスの直後に本文を置く。保存データの解放後も末尾まで読める。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/fs/memory" as fs
+//:| #import "alloc/fs/error" as { VfsError }
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 2
+//:     let kind unwrap_ok little::append size 2
+//:     let length unwrap_ok little::append kind 3
+//:     let body unwrap_ok little::append length 2
+//:     let named unwrap_ok b::push body "文"
+//:     let out unwrap_ok b::push named "xy"
+//:     let check unwrap_ok wire::checksum &out
+//:     let input unwrap_ok b::finish unwrap_ok little::append out check
+//:     let restored unwrap_ok snap::decode &input MemoryLimits 1 3 2
+//:     buf::free input
+//:     assert_eq "xy" unwrap_ok %Result str VfsError fs::read &restored "文"
+//:     fs::free restored
+//:     0
+//: ```
+struct Entry:
+    name %str
+    directory %bool
+    start %i32
+    end %i32
+
+impl Clone for Entry:
+    fn clone %fn &Entry Entry \self: *self
+
+impl Copy for Entry:
+    fn copy_mark %fn Entry Entry \self: self
+
+//: 非負の整数を置く位置だけで使用する。読み出し失敗時の負値は各フィールドの検査で拒否する。
+//:
+//: 項目数の最上位ビットも検査し、負の件数を拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version -1
+//:     let size unwrap_ok little::append count 0
+//:     let check unwrap_ok wire::checksum &size
+//:     let input unwrap_ok b::finish unwrap_ok little::append size check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::InvalidCount offset: assert_eq 8 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn word %fn &ByteBuf fn i32 i32 \input\offset:
+    match little::read input offset:
+        Option::None: -1
+        Option::Some value: value
+
+//: 照合値は符号ビットも使用する。読み出し失敗を特定の値で代用しない。
+//:
+//: 識別子と版が一致しても、末尾に 0 を置いた空の保存データを拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 0
+//:     let size unwrap_ok little::append count 0
+//:     let input unwrap_ok b::finish unwrap_ok little::append size 0
+//:     let cause unwrap_err snap::decode &input MemoryLimits 0 0 0
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::ChecksumMismatch: unit
+//:         _: test_fail "照合値の不一致を検出できなかった"
+//:     0
+//: ```
+fn verify %fn &ByteBuf fn Header Result Header SnapshotError \input\header:
+    match little::read input header.stop:
+        Option::None: Result::Err SnapshotError::UnexpectedEnd buf::len input
+        Option::Some expected:
+            match wire::checksum input:
+                Result::Err e: Result::Err e
+                Result::Ok actual:
+                    if eq expected actual:
+                        then: Result::Ok header
+                        else: Result::Err SnapshotError::ChecksumMismatch
+
+//: 各項目は空でないパスと固定長フィールドを持つ。件数の上限を除算で確認してから
+//: 乗算する。全パスの合計が許容範囲を超える場合、本文やパスの走査前に終了する。
+//:
+//: 件数が許容範囲を超えた場合、項目の解析と照合値の計算に先立って拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 2147483647
+//:     let size unwrap_ok little::append count 0
+//:     let input unwrap_ok b::finish unwrap_ok little::append size 0
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::LimitExceeded offset: assert_eq 8 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn bounds %fn &ByteBuf fn MemoryLimits Result Header SnapshotError \input\limit:
+    let count word input 8
+    let data word input 12
+    let stop sub buf::len input wire::trailer_size
+    let available sub stop wire::header_size
+    let minimum add wire::entry_size 1
+    if lt count 0:
+        then: Result::Err SnapshotError::InvalidCount 8
+        else if gt count limit.entries:
+            then: Result::Err SnapshotError::LimitExceeded 8
+            else if gt count div_s available minimum:
+                then: Result::Err SnapshotError::InvalidCount 8
+                else if or lt data 0 gt data sub available mul count minimum:
+                    then: Result::Err SnapshotError::InvalidLength 12
+                    else if gt data limit.data_bytes:
+                        then: Result::Err SnapshotError::LimitExceeded 12
+                        else if eq count 0:
+                            then:
+                                if ne data 0:
+                                    then: Result::Err SnapshotError::InvalidLength 12
+                                    else if ne available 0:
+                                        then: Result::Err SnapshotError::TrailingData wire::header_size
+                                        else: verify input Header count data stop
+                            else:
+                                let paths sub sub available data mul count wire::entry_size
+                                if ge div_s sub paths 1 count limit.path_bytes:
+                                    then: Result::Err SnapshotError::LimitExceeded 8
+                                    else: verify input Header count data stop
+
+//: 固定長部分を読めることを確認した後、形式の識別子と版を照合する。
+//:
+//: 未対応の版を検出し、入力に記録された番号を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "NMFS\x02\x00\x00\x00............"
+//:     let cause unwrap_err snap::decode &input MemoryLimits 1 1 1
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::UnsupportedVersion version: assert_eq 2 version
+//:         _: test_fail "版の誤りを検出できなかった"
+//:     0
+//: ```
+fn inspect %fn &ByteBuf fn MemoryLimits Result Header SnapshotError \input\limit:
+    let size buf::len input
+    if lt size add wire::header_size wire::trailer_size:
+        then: Result::Err SnapshotError::UnexpectedEnd size
+        else if ne word input 0 wire::magic:
+            then: Result::Err SnapshotError::InvalidMagic
+            else:
+                let version word input 4
+                if ne version wire::version:
+                    then: Result::Err SnapshotError::UnsupportedVersion version
+                    else: bounds input limit
+
+//: 正規化によって別の項目と同名になる表現と、ルートを指す表現を拒否する。
+//:
+//: 正規化すれば有効な名前になる場合も、保存形式では正規形を要求する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 0
+//:     let kind unwrap_ok little::append size 2
+//:     let length unwrap_ok little::append kind 3
+//:     let body unwrap_ok little::append length 0
+//:     let named unwrap_ok b::push body "./x"
+//:     let check unwrap_ok wire::checksum &named
+//:     let input unwrap_ok b::finish unwrap_ok little::append named check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::InvalidPath offset: assert_eq 28 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn path_name %fn &ByteBuf fn i32 fn i32 Result str SnapshotError \input\start\end:
+    match buf::from_utf8 input start end:
+        Result::Err e:
+            match e:
+                StdErrorKind::InvalidUtf8: Result::Err SnapshotError::InvalidUtf8 start
+                _: Result::Err SnapshotError::Storage e
+        Result::Ok name:
+            if or text::eq name "." not path::is_normalized name:
+                then: Result::Err SnapshotError::InvalidPath start
+                else: Result::Ok name
+
+//: 項目の境界を残量から求める。終端までの距離を検査する前に長さを加算しない。
+//:
+//: ディレクトリには本文を付加できない。本文長の位置を報告する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 1
+//:     let kind unwrap_ok little::append size 1
+//:     let length unwrap_ok little::append kind 1
+//:     let body unwrap_ok little::append length 1
+//:     let named unwrap_ok b::push body "d"
+//:     let out unwrap_ok b::push named "x"
+//:     let check unwrap_ok wire::checksum &out
+//:     let input unwrap_ok b::finish unwrap_ok little::append out check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::InvalidLength offset: assert_eq 24 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn entry %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 Result Entry SnapshotError \input\at\stop\remaining\path_limit:
+    if lt sub stop at wire::entry_size:
+        then: Result::Err SnapshotError::UnexpectedEnd stop
+        else:
+            let kind word input at
+            let n word input add at 4
+            let size word input add at 8
+            let name_start add at wire::entry_size
+            if and ne kind 1 ne kind 2:
+                then: Result::Err SnapshotError::InvalidKind at
+                else if le n 0:
+                    then: Result::Err SnapshotError::InvalidLength add at 4
+                    else if gt n path_limit:
+                        then: Result::Err SnapshotError::LimitExceeded add at 4
+                        else if gt n sub stop name_start:
+                            then: Result::Err SnapshotError::UnexpectedEnd stop
+                            else if or lt size 0 or gt size remaining and eq kind 1 ne size 0:
+                                then: Result::Err SnapshotError::InvalidLength add at 8
+                                else:
+                                    let body add name_start n
+                                    if gt size sub stop body:
+                                        then: Result::Err SnapshotError::UnexpectedEnd stop
+                                        else:
+                                            match path_name input name_start body:
+                                                Result::Err e: Result::Err e
+                                                Result::Ok name:
+                                                    Result::Ok Entry name eq kind 1 body add body size
+
+//: 更新処理が返した所有者を回収する。失敗時は未完成のファイルシステムを解放する。
+//:
+//: 親の登録がない場合、挿入に失敗した原因を返す。借用元の保存データを引き続き参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//:| #import "alloc/fs/error" as { VfsErrorKind }
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 0
+//:     let kind unwrap_ok little::append size 2
+//:     let length unwrap_ok little::append kind 3
+//:     let body unwrap_ok little::append length 0
+//:     let named unwrap_ok b::push body "d/x"
+//:     let check unwrap_ok wire::checksum &named
+//:     let input unwrap_ok b::finish unwrap_ok little::append named check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 2 3 0
+//:     assert_eq 35 buf::len &input
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::FileSystem issue:
+//:             match issue.kind:
+//:                 VfsErrorKind::NotFound: unit
+//:                 _: test_fail "親の欠落と異なる原因を返した"
+//:         _: test_fail "登録時のエラーを取得できなかった"
+//:     0
+//: ```
+fn updated %impure fn Result MemoryFs UpdateError MemoryFs Result MemoryFs SnapshotError \outcome:
+    match outcome:
+        Result::Ok next: Result::Ok next
+        Result::Err failure:
+            let cause fs::error &failure
+            fs::free fs::into_owner failure
+            Result::Err SnapshotError::FileSystem cause
+
+//: 書き込みによる既存の内容の置換を防ぐ。親の存在と種別は MemoryFs の更新処理が検査する。
+//:
+//: 同名のファイルで先行するディレクトリを置換せず、2 件目のパスの位置を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 2
+//:     let size unwrap_ok little::append count 0
+//:     let directory unwrap_ok little::append size 1
+//:     let length unwrap_ok little::append directory 1
+//:     let blank unwrap_ok little::append length 0
+//:     let one unwrap_ok b::push blank "x"
+//:     let file unwrap_ok little::append one 2
+//:     let second unwrap_ok little::append file 1
+//:     let body unwrap_ok little::append second 0
+//:     let two unwrap_ok b::push body "x"
+//:     let check unwrap_ok wire::checksum &two
+//:     let input unwrap_ok b::finish unwrap_ok little::append two check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::DuplicatePath offset: assert_eq 41 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn register %impure fn MemoryFs impure fn &ByteBuf impure fn Entry impure fn i32 Result MemoryFs SnapshotError \owner\input\item\position:
+    match fs::exists &owner item.name:
+        Result::Err cause:
+            fs::free owner
+            Result::Err SnapshotError::FileSystem cause
+        Result::Ok present:
+            if present:
+                then:
+                    fs::free owner
+                    Result::Err SnapshotError::DuplicatePath position
+                else if item.directory:
+                    then: updated fs::create_dir owner item.name
+                    else: updated fs::write_slice owner item.name input item.start item.end
+
+//: 本文を入力の範囲から直接登録する。宣言どおりの件数で、位置と本文総量がともに
+//: 終端に達した場合に限り、ファイルシステムの所有権を返す。
+//:
+//: 全項目を登録した後に余分なバイトがあれば、先頭位置を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/snapshot/format" as wire
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/endian/little" as little
+//: fn main %impure fn void i32 \void:
+//:     let head unwrap_ok little::append b::byte_builder_empty wire::magic
+//:     let version unwrap_ok little::append head wire::version
+//:     let count unwrap_ok little::append version 1
+//:     let size unwrap_ok little::append count 0
+//:     let kind unwrap_ok little::append size 2
+//:     let length unwrap_ok little::append kind 1
+//:     let body unwrap_ok little::append length 0
+//:     let named unwrap_ok b::push body "x"
+//:     let trailing unwrap_ok b::push named "!"
+//:     let check unwrap_ok wire::checksum &trailing
+//:     let input unwrap_ok b::finish unwrap_ok little::append trailing check
+//:     let cause unwrap_err snap::decode &input MemoryLimits 3 12 12
+//:     buf::free input
+//:     match cause:
+//:         SnapshotError::TrailingData offset: assert_eq 29 offset
+//:         _: test_fail "エラーの種類と位置が一致しない"
+//:     0
+//: ```
+fn restore %impure fn MemoryFs impure fn &ByteBuf impure fn Header Result MemoryFs SnapshotError \initial\input\header:
+    let bound fs::limits &initial
+    let mut state %Result MemoryFs SnapshotError Result::Ok initial
+    let mut at wire::header_size
+    let mut remaining header.data
+    let mut i 0
+    while lt i header.count:
+        do:
+            match state:
+                Result::Err e:
+                    set state Result::Err e
+                    set i header.count
+                Result::Ok owner:
+                    match entry input at header.stop remaining bound.path_bytes:
+                        Result::Err e:
+                            fs::free owner
+                            set state Result::Err e
+                            set i header.count
+                        Result::Ok item:
+                            let end item.end
+                            let size sub end item.start
+                            set state register owner input item add at wire::entry_size
+                            set at end
+                            set remaining sub remaining size
+                            set i add i 1
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok complete:
+            if ne at header.stop:
+                then:
+                    fs::free complete
+                    Result::Err SnapshotError::TrailingData at
+                else if ne remaining 0:
+                    then:
+                        fs::free complete
+                        Result::Err SnapshotError::InvalidLength 12
+                    else: Result::Ok complete
+
+//: 入力を借用して検査し、独立した MemoryFs を返す。成功時も失敗時も入力の所有権を維持する。
+//: 上限は復元先の項目数、各パスのバイト数、本文総量に適用する。入力を順に読み、本文は
+//: ファイルごとに一度だけ追加する。登録済みパスの照合回数は項目数に対して最悪二次である。
+//: 正常に復元した値は、使用後に呼び出し側が `free` で解放する。
+//:
+//: 復元先の上限で拒否した後、同じ入力を借用して再試行する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/snapshot" as snap
+//:| #import "alloc/fs/snapshot" as { SnapshotError }
+//:| #import "alloc/fs/memory" as { MemoryLimits }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/fs/memory" as fs
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok fs::write unwrap_ok fs::new MemoryLimits 1 6 1 "目録" "a"
+//:     let input unwrap_ok snap::encode &source
+//:     fs::free source
+//:     let cause unwrap_err snap::decode &input MemoryLimits 1 5 1
+//:     match cause:
+//:         SnapshotError::LimitExceeded at: assert_eq 8 at
+//:         _: test_fail "パスの上限を適用しなかった"
+//:     let restored unwrap_ok snap::decode &input MemoryLimits 1 6 1
+//:     buf::free input
+//:     assert unwrap_ok fs::is_file &restored "目録"
+//:     fs::free restored
+//:     0
+//: ```
+pub fn decode %impure fn &ByteBuf impure fn MemoryLimits Result MemoryFs SnapshotError \input\limit:
+    match fs::new limit:
+        Result::Err cause: Result::Err SnapshotError::FileSystem cause
+        Result::Ok initial:
+            match inspect input limit:
+                Result::Err e:
+                    fs::free initial
+                    Result::Err e
+                Result::Ok header: restore initial input header

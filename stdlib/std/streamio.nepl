@@ -33,8 +33,8 @@
 //:| #import "std/iotarget" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes0 %ByteBuf unwrap_ok from_str "ab";
-//:     let _len %i32 io_bytebuf_len_ref &bytes0;
-//:     io_bytebuf_free bytes0;
+//:     let _len %i32 len &bytes0;
+//:     free bytes0;
 //:     let sc %StreamScanner unwrap_ok open ReadStream::Text "1 2";
 //:     let a %i32 read &sc;
 //:     let b %i32 read &sc;
@@ -56,6 +56,7 @@
 
 pub #import "./streamio/input" as *
 pub #import "./streamio/output" as *
+pub #import "./streamio/partial" as *
 pub #import "./streamio/writer" as *
 pub #import "alloc/io/bytebuf" as { from_utf8, from_str }
 pub #import "./streamio/scanner" as *

@@ -31,6 +31,7 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/ty/ty" as *
 #import "./constructor" as *
+#import "./label_scope" as { SelfhostLocalTypeLabel, label_type }
 #import "./resolved" as *
 #import "./typeparam" as *
 
@@ -225,7 +226,7 @@ fn selfhost_type_project_arg_build_free %impure fn SelfhostTypeProjectArgBuild u
 //: - 入力 `arena` はこの helper が必ず解放します。caller は `Result::Err` 受け取り後に同じ arena を使えません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Err (SelfhostTypeProjectError kind span)` を返します。`kind` は `SelfhostTypeProjectErrorKind` の具体 variant です。
+//: - `Result::Err SelfhostTypeProjectError kind span` を返します。`kind` は `SelfhostTypeProjectErrorKind` の具体 variant です。
 //:
 //: [計算量/けいさんりょう]:
 //: - arena 解放の計算量に従います。
@@ -242,7 +243,7 @@ fn selfhost_type_project_fail %impure fn SelfhostTypeArena impure fn SelfhostTyp
 //: - `arena` と `params` はこの helper が消費して解放します。`Result::Err` の payload は cleanup 済みの error だけを保持します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Err (SelfhostTypeProjectError kind span)` を返します。`kind` は `SelfhostTypeProjectErrorKind` の具体 variant です。
+//: - `Result::Err SelfhostTypeProjectError kind span` を返します。`kind` は `SelfhostTypeProjectErrorKind` の具体 variant です。
 //:
 //: [計算量/けいさんりょう]:
 //: - arena と vector 解放の計算量に従います。
@@ -291,7 +292,7 @@ fn selfhost_type_project_push_arg_id %impure fn SelfhostTypeArena impure fn Vec 
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
             selfhost_type_arena_free arena
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind error) span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind error span
 
 //: selfhost_type_project_alloc_function_type: function type record を arena へ[追加/ついか]する
 //:
@@ -312,7 +313,7 @@ fn selfhost_type_project_alloc_function_type %impure fn SelfhostTypeArena impure
         Result::Ok allocated:
             Result::Ok allocated
         Result::Err e:
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e span
 
 //: selfhost_type_project_parameter_binding_for_current_binder: resolved parameter を現在 binder の arena binding へ[写/うつ]す
 //:
@@ -351,7 +352,7 @@ fn selfhost_type_project_parameter %impure fn SelfhostTypeArena impure fn Selfho
         Result::Ok allocated:
             Result::Ok allocated
         Result::Err e:
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) parameter.span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e parameter.span
 
 //: selfhost_type_project_function_args_loop: constructor table なしで function 引数 node を順に[投影/とうえい]する
 //:
@@ -414,7 +415,7 @@ fn selfhost_type_project_function_args %impure fn SelfhostTypeArena impure fn i3
             selfhost_type_project_function_args_loop arena base tree fn_node_id 0 n params span
         Result::Err e:
             selfhost_type_arena_free arena
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e span
 
 //: selfhost_type_project_function: constructor table なしで function type node を arena record へ[投影/とうえい]する
 //:
@@ -447,9 +448,44 @@ fn selfhost_type_project_function %impure fn SelfhostTypeArena impure fn i32 imp
         Result::Err e:
             Result::Err e
 
+//: 既知の型を投影先の番号に登録する。型変数と型パラメータの識別子は元の値を保持する。
+fn bind_known %impure fn SelfhostTypeArena impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\ty:
+    match selfhost_type_arena_get_record &arena ty:
+        Option::Some record: selfhost_type_arena_push_record arena record
+        Option::None:
+            selfhost_type_arena_free arena
+            Result::Err StdErrorKind::InvalidOperation
+
+//: 宣言は型パラメータの対応表を用いる。式と明示型引数は最も内側の名前付き型を参照する。
+//: 単独の点と、まだ束縛されていないラベルだけに新しい推論変数を割り当てる。
+fn bind_occurrence %impure fn SelfhostTypeArena impure fn Option &Vec SelfhostTypeId impure fn Option &str impure fn Option &Vec SelfhostLocalTypeLabel impure fn i32 impure fn SelfhostSourceSpan Result SelfhostTypeArenaAlloc StdErrorKind \arena\bindings\source\labels\index\span:
+    match bindings:
+        Option::Some order:
+            match v::get order index:
+                Option::Some ty: bind_known arena ty
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Err StdErrorKind::InvalidOperation
+        Option::None:
+            let visible match labels:
+                Option::None: none
+                Option::Some table:
+                    match source:
+                        Option::None: none
+                        Option::Some text:
+                            if gt sub span.end span.start 1 label_type table *text span none
+            match visible:
+                Option::Some ty: bind_known arena ty
+                Option::None: selfhost_type_arena_add_fresh_inference_variable arena
+
+//: 型式の投影開始位置と推論変数の出現番号から型 ID を求める。
+//: 型ラベルを後で具体化する際にも、型式の投影時と同じ対応を参照する。
+pub fn projected_variable %fn i32 fn i32 SelfhostTypeId \base\index:
+    SelfhostTypeId add base index
+
 //: [型/かた][式/しき]の[推論/すいろん][変数/へんすう]を[出現/しゅつげん][順/じゅん]に TypeArena へ[登録/とうろく]する。
 //: [同/おな]じ[番号/ばんごう]の[再/さい][出現/しゅつげん]は[同/おな]じ[変数/へんすう]を[指/さ]す。[欠番/けつばん]と[負/ふ]の[番号/ばんごう]を[拒否/きょひ]し、[失敗/しっぱい][時/じ]は arena を[解放/かいほう]する。
-fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTypeTree impure fn Option &Vec SelfhostTypeId Result SelfhostTypeArena SelfhostTypeProjectError \arena\tree\bindings:
+fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTypeTree impure fn Option &Vec SelfhostTypeId impure fn Option &str impure fn Option &Vec SelfhostLocalTypeLabel Result SelfhostTypeArena SelfhostTypeProjectError \arena\tree\bindings\source\labels:
     let n selfhost_resolved_type_tree_node_len tree
     let mut pos 0
     let mut count 0
@@ -471,7 +507,7 @@ fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTyp
                             match node:
                                 SelfhostResolvedTypeNode::Inference label:
                                     if:
-                                        or (lt label.index 0) (gt label.index count)
+                                        or lt label.index 0 gt label.index count
                                         then:
                                             selfhost_type_arena_free out
                                             Result::Err SelfhostTypeProjectError SelfhostTypeProjectErrorKind::InternalInvariant label.span
@@ -479,20 +515,10 @@ fn prepare_inference %impure fn SelfhostTypeArena impure fn &SelfhostResolvedTyp
                                             eq label.index count
                                             then:
                                                 set count add count 1
-                                                let allocation match bindings:
-                                                    Option::None: selfhost_type_arena_add_fresh_inference_variable out
-                                                    Option::Some types:
-                                                        let resolved match v::get types label.index:
-                                                            Option::None: none
-                                                            Option::Some ty: selfhost_type_arena_get_record &out ty
-                                                        match resolved:
-                                                            Option::Some record: selfhost_type_arena_push_record out record
-                                                            Option::None:
-                                                                selfhost_type_arena_free out
-                                                                Result::Err StdErrorKind::InvalidOperation
+                                                let allocation bind_occurrence out bindings source labels label.index label.span
                                                 match allocation:
                                                     Result::Ok allocation: Result::Ok selfhost_type_arena_alloc_into_arena allocation
-                                                    Result::Err e: Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) label.span
+                                                    Result::Err e: Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e label.span
                                             else: Result::Ok out
                                 _: Result::Ok out
     current
@@ -503,9 +529,9 @@ fn project_reference %impure fn Result SelfhostTypeArenaAlloc SelfhostTypeProjec
         Result::Err error: Result::Err error
         Result::Ok allocated:
             let target selfhost_type_arena_alloc_type_id &allocated
-            match selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena allocated) target mutable:
+            match selfhost_type_arena_add_reference selfhost_type_arena_alloc_into_arena allocated target mutable:
                 Result::Ok next: Result::Ok next
-                Result::Err e: Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) selfhost_type_project_empty_span
+                Result::Err e: Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e selfhost_type_project_empty_span
 
 //: selfhost_type_project_node: constructor table なしで resolved type node を TypeArena へ[投影/とうえい]する
 //:
@@ -533,17 +559,17 @@ fn selfhost_type_project_node %impure fn SelfhostTypeArena impure fn i32 impure 
                         Result::Ok allocated:
                             Result::Ok allocated
                         Result::Err e:
-                            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) selfhost_type_project_empty_span
+                            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e selfhost_type_project_empty_span
                 SelfhostResolvedTypeNode::Named named:
                     selfhost_type_project_fail arena SelfhostTypeProjectErrorKind::UnsupportedNamedType named.span
                 SelfhostResolvedTypeNode::Parameter parameter:
                     selfhost_type_project_parameter arena parameter
                 SelfhostResolvedTypeNode::Inference label:
-                    Result::Ok selfhost_type_arena_alloc_new arena SelfhostTypeId add base label.index
+                    Result::Ok selfhost_type_arena_alloc_new arena projected_variable base label.index
                 SelfhostResolvedTypeNode::Applied applied:
                     selfhost_type_project_fail arena SelfhostTypeProjectErrorKind::UnsupportedNamedType applied.span
                 SelfhostResolvedTypeNode::Reference reference:
-                    project_reference (selfhost_type_project_node arena base tree reference.target) reference.mutable
+                    project_reference selfhost_type_project_node arena base tree reference.target reference.mutable
                 SelfhostResolvedTypeNode::Function function:
                     selfhost_type_project_function arena base tree node_id function selfhost_type_project_empty_span
         Option::None:
@@ -609,7 +635,7 @@ fn selfhost_type_project_applied_args_with_constructors %impure fn SelfhostTypeA
             selfhost_type_project_applied_args_loop_with_constructors arena source constructors base tree applied_node_id 0 n params span
         Result::Err e:
             selfhost_type_arena_free arena
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e span
 
 //: selfhost_type_project_applied_constructor_arg_count_is_valid: applied node が constructor kind と同じ型引数数を持つか[返/かえ]す
 //:
@@ -662,7 +688,7 @@ fn selfhost_type_project_applied_with_constructors %impure fn SelfhostTypeArena 
                                 Result::Ok allocated:
                                     Result::Ok allocated
                                 Result::Err e:
-                                    Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) applied.span
+                                    Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e applied.span
                         Result::Err e:
                             Result::Err e
                 else:
@@ -696,7 +722,7 @@ fn selfhost_type_project_named_with_constructors %impure fn SelfhostTypeArena im
                         Result::Ok allocated:
                             Result::Ok allocated
                         Result::Err e:
-                            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) named.span
+                            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e named.span
                 else:
                     selfhost_type_project_fail arena SelfhostTypeProjectErrorKind::GenericConstructorNeedsArguments named.span
         Option::None:
@@ -764,7 +790,7 @@ fn selfhost_type_project_function_args_with_constructors %impure fn SelfhostType
             selfhost_type_project_function_args_loop_with_constructors arena source constructors base tree fn_node_id 0 n params span
         Result::Err e:
             selfhost_type_arena_free arena
-            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) span
+            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e span
 
 //: selfhost_type_project_function_with_constructors: constructor-aware path で function type node を arena record へ[投影/とうえい]する
 //:
@@ -823,17 +849,17 @@ fn selfhost_type_project_node_with_constructors %impure fn SelfhostTypeArena imp
                         Result::Ok allocated:
                             Result::Ok allocated
                         Result::Err e:
-                            Result::Err SelfhostTypeProjectError (selfhost_type_project_std_error_kind e) selfhost_type_project_empty_span
+                            Result::Err SelfhostTypeProjectError selfhost_type_project_std_error_kind e selfhost_type_project_empty_span
                 SelfhostResolvedTypeNode::Named named:
                     selfhost_type_project_named_with_constructors arena source constructors named
                 SelfhostResolvedTypeNode::Parameter parameter:
                     selfhost_type_project_parameter arena parameter
                 SelfhostResolvedTypeNode::Inference label:
-                    Result::Ok selfhost_type_arena_alloc_new arena SelfhostTypeId add base label.index
+                    Result::Ok selfhost_type_arena_alloc_new arena projected_variable base label.index
                 SelfhostResolvedTypeNode::Applied applied:
                     selfhost_type_project_applied_with_constructors arena source constructors base tree node_id applied
                 SelfhostResolvedTypeNode::Reference reference:
-                    project_reference (selfhost_type_project_node_with_constructors arena source constructors base tree reference.target) reference.mutable
+                    project_reference selfhost_type_project_node_with_constructors arena source constructors base tree reference.target reference.mutable
                 SelfhostResolvedTypeNode::Function function:
                     selfhost_type_project_function_with_constructors arena source constructors base tree node_id function selfhost_type_project_empty_span
         Option::None:
@@ -864,7 +890,7 @@ pub fn selfhost_type_project_root_into_arena %impure fn SelfhostTypeArena impure
     let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree root
     let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id root
     let base selfhost_type_arena_len &arena
-    match prepare_inference arena tree none:
+    match prepare_inference arena tree none none none:
         Result::Err e: Result::Err e
         Result::Ok ready: selfhost_type_project_node ready base tree root_id
 
@@ -895,7 +921,7 @@ pub fn selfhost_type_project_root_with_constructors_into_arena %impure fn Selfho
     let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree root
     let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id root
     let base selfhost_type_arena_len &arena
-    match prepare_inference arena tree none:
+    match prepare_inference arena tree none none none:
         Result::Err e: Result::Err e
         Result::Ok ready: selfhost_type_project_node_with_constructors ready source constructors base tree root_id
 
@@ -905,6 +931,19 @@ pub fn project_with_labels %impure fn SelfhostTypeArena impure fn &str impure fn
     let tree selfhost_resolved_type_tree_root_tree root
     let root_id selfhost_resolved_type_tree_root_id root
     let base selfhost_type_arena_len &arena
-    match prepare_inference arena tree (some bindings):
+    match prepare_inference arena tree some bindings none none:
         Result::Err e: Result::Err e
         Result::Ok ready: selfhost_type_project_node_with_constructors ready source constructors base tree root_id
+
+//: 型注釈と明示型引数の型式を、使用位置で有効な型ラベルに従って投影する。
+//: 型構築子表を持たない式の検査でも、既知の型ラベルと無名の推論変数を区別する。
+pub fn project_expression_type %impure fn SelfhostTypeArena impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn &SelfhostResolvedTypeTreeRoot impure fn Option &Vec SelfhostLocalTypeLabel Result SelfhostTypeArenaAlloc SelfhostTypeProjectError \arena\source\constructors\root\labels:
+    let tree selfhost_resolved_type_tree_root_tree root
+    let root_id selfhost_resolved_type_tree_root_id root
+    let base selfhost_type_arena_len &arena
+    match prepare_inference arena tree none some &source labels:
+        Result::Err e: Result::Err e
+        Result::Ok ready:
+            match constructors:
+                Option::None: selfhost_type_project_node ready base tree root_id
+                Option::Some table: selfhost_type_project_node_with_constructors ready &source table base tree root_id

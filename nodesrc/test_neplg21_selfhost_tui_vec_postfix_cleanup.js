@@ -12,7 +12,7 @@ const checks = [
         relPath: "stdlib/platforms/wasix/tui/text/wrap.nepl",
         forbiddenPatterns: [
             ["old Vec str prose notation", /Vec<str>/],
-            ["old TUI Vec str helper postfix", /\bv::(?:vec_empty|push|into_owner|new)<str>/],
+            ["old TUI Vec str helper postfix", /\bv::(?:vec_empty|empty|push|into_owner|new)<str>/],
         ],
     },
     {

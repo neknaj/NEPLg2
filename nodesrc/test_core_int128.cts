@@ -18,7 +18,7 @@ fn main %fn i64 fn i64 fn i64 fn i64 fn i32 i64 \ah\al\bh\bl\part:
             let product mul_wide al bl
             if eq part 0 product.lo product.hi
         else:
-            let product mul (i128 ah al) (i128 bh bl)
+            let product mul i128 ah al i128 bh bl
             if eq part 2 product.lo product.hi
 `);
     assert.deepEqual(WebAssembly.Module.imports(module), []);

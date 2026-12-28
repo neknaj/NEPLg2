@@ -1,0 +1,179 @@
+#indent 4
+
+//: # 検査済みモジュールの前置順への変換
+//:
+//: 定義の本体を命令順に読み、値の定義を let、使用を ref として出力する。
+//: 呼び出しの結果が未使用の場合も、複数箇所で使用される場合も、呼び出しは一度だけ記録する。
+//: 処理時間は署名の仮引数、本体の命令、呼び出しの実引数の延べ数に比例する。
+
+#import "./types" as *
+#import "../types" as { PrefixIrError }
+#import "../order" as fixed
+#import "../order" as { Form }
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/module/declarations" as decl
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: 固定個数の入力は単一関数と同じ表現を使う。呼び出しは検査済みの実引数表の区間を指す。
+pub enum ModuleOperands:
+    Fixed %Form
+    Arguments %IrRange
+    Indirect %IrCall
+    Empty
+
+impl Clone for ModuleOperands:
+    fn clone %fn &ModuleOperands ModuleOperands \self: *self
+
+impl Copy for ModuleOperands:
+    fn copy_mark %fn ModuleOperands ModuleOperands \self: self
+
+//: binding が存在する場合に let とその番号を置き、次に op、続いて arity 個の ref を置く。
+//: if の binding は合流先の命令番号である。分岐の二つの枝は後続の命令が構成する。
+pub struct ModuleForm:
+    op %ModuleOp
+    binding %Option i32
+    arity %i32
+    operands %ModuleOperands
+
+impl Clone for ModuleForm:
+    fn clone %fn &ModuleForm ModuleForm \self: *self
+
+impl Copy for ModuleForm:
+    fn copy_mark %fn ModuleForm ModuleForm \self: self
+
+//: 第 6 版の範囲を明示した保存では全署名の型、続いて全本体を検査する。
+//: 定義から参照されない署名も対象に含める。仮引数列では各署名が指定した区間を調べる。
+pub fn supported %fn &IrModule Option PrefixModuleError \program:
+    let mut error %Option PrefixModuleError none
+    let mut i 0
+    while and is_none error lt i ir::signature_count program:
+        do:
+            let signature unwrap ir::signature program i
+            let params signature.parameters
+            let mut valid scalar signature.result
+            let mut j 0
+            while and valid lt j params.count:
+                do:
+                    set valid scalar unwrap ir::parameter program add params.start j
+                    set j add j 1
+            if not valid:
+                then: set error some PrefixModuleError::UnsupportedType IrSignatureId i
+                else: unit
+            set i add i 1
+    set i 0
+    while and is_none error lt i ir::definition_count program:
+        do:
+            let definition unwrap ir::definition program i
+            let range definition.code
+            let mut j 0
+            while and is_none error lt j range.count:
+                do:
+                    let item unwrap ir::instruction program add range.start j
+                    match describe item IrFunctionId i j:
+                        Result::Err reason: set error some reason
+                        Result::Ok _: unit
+                    set j add j 1
+            set i add i 1
+    error
+
+//: 命令を一つ受け取り、先頭語と各参照の取得方法を定数時間で決める。
+//: 直接呼び出しでは定義番号と実引数の個数を記録する。定義が持つ署名は宣言から復元する。
+//: 関数値の生成と間接呼び出しは第6版で表現できないため、定義と本体内の位置を示す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/model" as *
+//:| #import "compiler/ir/prefix/module/types" as { PrefixModuleError }
+//:| #import "compiler/ir/prefix/module/order" as order
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let target IrCallee::Indirect IrValueId 1
+//:     let call IrCall target IrSignatureId 0 IrRange 0 0
+//:     let item IrInstruction IrOp::Call call IrSpan 3 8 12
+//:     match order::describe item IrFunctionId 2 4:
+//:         Result::Err error:
+//:             match error:
+//:                 PrefixModuleError::UnsupportedInstruction point:
+//:                     let span point.span
+//:                     let id point.function
+//:                     let location and eq span.file_id 3 and eq span.start 8 eq span.end 12
+//:                     if and location and eq id.index 2 eq point.index 4 1 0
+//:                 _: 0
+//:         Result::Ok _: 0
+//: ```
+pub fn describe %fn IrInstruction fn IrFunctionId fn i32 Result ModuleForm PrefixModuleError \item\id\index:
+    match form item id index:
+        Result::Err reason: Result::Err reason
+        Result::Ok description:
+            let error PrefixModuleError::UnsupportedInstruction ModulePoint id index item.span
+            match description.op:
+                ModuleOp::Function _: Result::Err error
+                ModuleOp::Indirect _: Result::Err error
+                _: Result::Ok description
+
+//: 間接呼び出しでは最初の子が関数値、残りが実引数である。呼び出し先を複製せず元の命令から読む。
+pub fn form %fn IrInstruction fn IrFunctionId fn i32 Result ModuleForm PrefixModuleError \item\id\index:
+    let binding fixed::binding item.op index
+    let point ModulePoint id index item.span
+    match item.op:
+        IrOp::Bool value:
+            Result::Ok ModuleForm ModuleOp::Bool value binding 0 ModuleOperands::Empty
+        IrOp::Function target:
+            Result::Ok ModuleForm ModuleOp::Function target binding 0 ModuleOperands::Empty
+        IrOp::Call call:
+            match call.target:
+                IrCallee::Direct target:
+                    let args call.arguments
+                    let op ModuleOp::Call DirectCall target args.count
+                    Result::Ok ModuleForm op binding args.count ModuleOperands::Arguments args
+                IrCallee::Indirect _:
+                    let args call.arguments
+                    let op ModuleOp::Indirect IndirectCall call.signature args.count
+                    if eq args.count 2147483647:
+                        then: Result::Err PrefixModuleError::Prefix PrefixIrError::TooLarge
+                        else: Result::Ok ModuleForm op binding add args.count 1 ModuleOperands::Indirect call
+        _:
+            match fixed::form item.op:
+                Option::Some expr:
+                    Result::Ok ModuleForm ModuleOp::Common expr.op binding expr.arity ModuleOperands::Fixed expr
+                Option::None: Result::Err PrefixModuleError::UnsupportedInstruction point
+
+//: 実引数列のうち、この呼び出しに対応する区間だけを参照する。
+fn argument %fn &IrModule fn IrRange fn i32 Option IrValueId \program\args\index:
+    if and decl::within ir::argument_count program args decl::contains args.count index:
+        then: ir::argument program add args.start index
+        else: none
+
+//: 同じモジュールの form で得た入力を左から順に参照する。範囲外の添字には None を返す。
+//: 直接呼び出しでは実引数表の添字から本体内の値番号を取得する。どの入力も定数時間で取得できる。
+pub fn operand %fn &IrModule fn ModuleForm fn i32 Option IrValueId \program\expr\index:
+    if not decl::contains expr.arity index:
+        then: none
+        else:
+            match expr.operands:
+                ModuleOperands::Empty: none
+                ModuleOperands::Fixed form:
+                    if decl::contains form.arity index:
+                        then: some IrValueId fixed::operand form index
+                        else: none
+                ModuleOperands::Arguments args: argument program args index
+                ModuleOperands::Indirect call:
+                    match call.target:
+                        IrCallee::Direct _: none
+                        IrCallee::Indirect id:
+                            if eq index 0:
+                                then: some id
+                                else: argument program call.arguments sub index 1

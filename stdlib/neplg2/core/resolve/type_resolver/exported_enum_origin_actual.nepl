@@ -48,7 +48,7 @@
 //:|             Result::Ok allocated:
 //:|              let actual_type selfhost_type_arena_alloc_type_id &allocated
 //:|              let arena selfhost_type_arena_alloc_into_arena allocated
-//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors (some actual_type):
+//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors some actual_type:
 //:|               Result::Ok context:
 //:|                let witness selfhost_exported_enum_origin_context_witness &context
 //:|                let preserved and not mismatch and eq witness.scrutinee_type_id actual_type eq witness.nominal_id choice_id
@@ -148,7 +148,7 @@
 //:|             Result::Ok applied_alloc:
 //:|              let actual_type selfhost_type_arena_alloc_type_id &applied_alloc
 //:|              let arena selfhost_type_arena_alloc_into_arena applied_alloc
-//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors (some actual_type):
+//:|              match selfhost_exported_enum_origin_context_result graph vfs order root "Choice" arena constructors some actual_type:
 //:|               Result::Err _e: false
 //:|               Result::Ok context:
 //:|                let witness selfhost_exported_enum_origin_context_witness &context

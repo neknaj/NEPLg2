@@ -1,12 +1,13 @@
-//: # io/bytebuilder/append
-//: ByteBuilder の append 系 API
+//: # ByteBuilder への[追記/ついき]
 //:
-//: [目的/もくてき]:
-//: - バイト、ASCII、UTF-8 の文字、既存のバッファを末尾に追加する。整数の LEB128 符号化は `alloc/io/leb128` に定義する。
-//: - capacity grow は `storage`、owner state は `types` に委譲します。
+//: `push` は第 2 引数の型に応じて、整数の下位 8 ビット、文字の UTF-8 表現、
+//: 文字列の全バイト、または所有する `ByteBuf` の内容を末尾に追加する。
+//: 文字リテラルの型は `%char 'あ'` や `%i32 'A'` のように指定する。
 //:
-//: [注意/ちゅうい]:
-//: - 失敗時は `ByteBuilderError` に入力 builder owner を戻し、caller が cleanup や再試行を選べるようにします。
+//: 整数の十進表記には `push_decimal`、ASCII に限定する場合は `push_ascii`、
+//: 文字列のバイト範囲には `push_slice` を用いる。LEB128 の符号化は `alloc/io/leb128` が担う。
+//: 失敗時はエラーにビルダーを保持し、入力が `ByteBuf` の場合はその所有権も返す。
+//: 空入力でも `reserve` で長さと容量を検査し、不正な場合は `InvalidOperation` を返す。
 //:
 //: neplg2:test
 //: ret: 65
@@ -19,45 +20,65 @@
 //:| #import "core/option" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     match byte_builder_push_ascii byte_builder_empty 'A':
+//:     match push_ascii byte_builder_empty 'A':
 //:         Result::Err error:
-//:             byte_builder_error_free error
+//:             free error
 //:             -1
 //:         Result::Ok builder:
-//:             match byte_builder_finish builder:
+//:             match finish builder:
 //:                 Result::Err error:
-//:                     byte_builder_error_free error
+//:                     free error
 //:                     -1
 //:                 Result::Ok bytes:
-//:                     let first unwrap io_bytebuf_byte_at &bytes 0
-//:                     io_bytebuf_free bytes
+//:                     let first unwrap byte_at &bytes 0
+//:                     free bytes
 //:                     first
 //: ```
 
 #indent 4
 
-#import "alloc/diag/error/types" as *
 #import "alloc/io/bytebuf" as *
 #import "core/str" as *
 #import "alloc/string/storage" as *
+#import "core/ascii" as { is_ascii }
+#import "core/cast/char" as *
 #import "core/char" as *
 #import "core/field" as *
 #import "core/mem" as *
 #import "core/mem/raw" as *
 #import "core/option" as *
 #import "core/result" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/i32/decimal" as decimal
 #import "core/math/bool" as *
 #import "./types" as *
 #import "./storage" as *
 
-//: byte_builder_push_u8: 1 byte を[末尾/まつび]へ[追加/ついか]する
+//: ## push
+//: `i32` の下位 8 ビットを 1 バイトとして追加する。上位 24 ビットは破棄する。
+//: 末尾の空きを確保してから書き込む。再確保を除く処理時間は一定である。
 //:
-//: [目的/もくてき]:
-//: - capacity を確保してから `store_u8` で末尾へ 1 byte 書き込みます。
-pub fn byte_builder_push_u8 %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\byte:
-    match byte_builder_reserve builder 1:
+//: 下位 8 ビットが等しい正数と負数から同じバイトを取得する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok b::push b::byte_builder_empty 321
+//:     let next unwrap_ok b::push first -191
+//:     assert_eq "AA" unwrap_ok buf::from_utf8 unwrap_ok b::finish next
+//:     0
+//: ```
+pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\byte:
+    match reserve builder 1:
         Result::Err e:
             Result::Err e
         Result::Ok reserved:
@@ -74,19 +95,39 @@ pub fn byte_builder_push_u8 %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilde
                             Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
                         ByteBuilderStorage::Owned region:
                             let ptr %MemPtr u8 region_ptr region
-                            match store_u8 mem_ptr_add ptr len0 byte:
+                            match store mem_ptr_add ptr len0 byte:
                                 Result::Ok _:
                                     Result::Ok byte_builder_with_len reserved add len0 1
                                 Result::Err _e:
                                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
-//: ## byte_builder_push_decimal
+//: ## push_decimal
 //: [符号/ふごう]を[含/ふく]む[桁数/けたすう]だけ[領域/りょういき]を[確保/かくほ]し、[下位/かい]の[桁/けた]から[逆順/ぎゃくじゅん]に[書/か]く。
 //: [負/ふ]の[値/あたい]もそのまま 10 で[割/わ]るため、i32 の[最小値/さいしょうち]も[表記/ひょうき]できる。
 //: [途中/とちゅう]で[失敗/しっぱい]した[場合/ばあい]は[長/なが]さを[変/か]えずにビルダーを[返/かえ]す。[再確保/さいかくほ]を[除/のぞ]く[時間/じかん]は[桁数/けたすう]に[比例/ひれい]する。
-pub fn byte_builder_push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
+//:
+//: 1 バイトの追記と十進表記を区別し、最小値の負号も保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let code unwrap_ok b::push b::byte_builder_empty 65
+//:     let digits unwrap_ok b::push_decimal code 65
+//:     let signed unwrap_ok b::push_decimal digits -2147483648
+//:     assert_eq "A65-2147483648" unwrap_ok buf::from_utf8 unwrap_ok b::finish signed
+//:     0
+//: ```
+pub fn push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
     let count decimal::len value
-    match byte_builder_reserve builder count:
+    match reserve builder count:
         Result::Err e:
             Result::Err e
         Result::Ok reserved:
@@ -105,7 +146,7 @@ pub fn byte_builder_push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteB
                         do:
                             set pos sub pos 1
                             let byte if and eq pos start lt value 0 %i32 '-' decimal::last_digit rest
-                            match store_u8 mem_ptr_add ptr pos byte:
+                            match store mem_ptr_add ptr pos byte:
                                 Result::Ok _:
                                     set rest decimal::drop_last rest
                                 Result::Err _:
@@ -117,29 +158,45 @@ pub fn byte_builder_push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteB
                         else:
                             Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
-//: byte_builder_push_ascii: ASCII char を 1 byte として[追加/ついか]する
+//: ## push_ascii
+//: ASCII の文字を 1 バイトとして追加する。範囲外の文字を受け取ると、
+//: ビルダーの内容を維持し、`InvalidOperation` とともに返す。
 //:
-//: [目的/もくてき]:
-//: - text magic や delimiter など、意味が文字である byte を `char` として受け取ります。
+//: ASCII の範囲を超えたときは所有者を回収し、UTF-8 として追記し直す。
 //:
-//: [注意/ちゅうい]:
-//: - 非 ASCII char は `InvalidOperation` です。失敗時は `ByteBuilderError` に builder owner を戻します。
-pub fn byte_builder_push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \builder\c:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let prefix unwrap_ok b::push_ascii b::byte_builder_empty 'A'
+//:     let failed unwrap_err b::push_ascii prefix '雪'
+//:     match b::error_kind &failed:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "ASCII の範囲を超える文字を受理した"
+//:     let recovered unwrap_ok b::push b::byte_builder_error_builder failed %char '雪'
+//:     assert_eq "A雪" unwrap_ok buf::from_utf8 unwrap_ok b::finish recovered
+//:     0
+//: ```
+pub fn push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \builder\c:
     if:
-        char_is_ascii c
+        is_ascii c
         then:
-            byte_builder_push_u8 builder char_to_i32 c
+            push builder cast c
         else:
             Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
 
-//: byte_builder_push_char_utf8_byte_at: UTF-8 byte index を安全に追加する
-//:
-//: [目的/もくてき]:
-//: - `char_utf8_byte_at` の `Option` を `match` し、存在する byte だけを builder へ追加します。
-//: - 存在しない byte は `ByteBuilderError` として owner を caller へ返します。
-//:
-//: [注意/ちゅうい]:
-//: - `idx` は `char_utf8_len` から導出された内部 index だけを想定しますが、欠如は trap せず `Result::Err` で扱います。
+//: ## push
+//: `char` を UTF-8 に符号化し、1〜4 バイトを追記する。
+//: 1 文字分の領域を先に確保し、全バイトの書き込み後に論理長を一度だけ更新する。
+//: 確保や書き込みに失敗しても、元のバイト列と長さを保ったビルダーを返す。
+//: 再確保を除く処理時間は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -156,22 +213,22 @@ pub fn byte_builder_push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBu
 //:         Result::Err _e:
 //:             Result::Err "builder alloc"
 //:         Result::Ok b0:
-//:             match byte_builder_push_char_utf8 b0 '\u{1F4AF}':
+//:             match push b0 %char '\u{1F4AF}':
 //:                 Result::Err e:
-//:                     byte_builder_error_free e
+//:                     free e
 //:                     Result::Err "push char"
 //:                 Result::Ok b1:
-//:                     match byte_builder_finish b1:
+//:                     match finish b1:
 //:                         Result::Err e:
-//:                             byte_builder_error_free e
+//:                             free e
 //:                             Result::Err "builder finish"
 //:                         Result::Ok bytes:
-//:                             let result %Result i32 str match io_bytebuf_byte_at &bytes 3:
+//:                             let result %Result i32 str match byte_at &bytes 3:
 //:                                 Option::Some byte:
 //:                                     Result::Ok byte
 //:                                 Option::None:
 //:                                     Result::Err "missing fourth byte"
-//:                             io_bytebuf_free bytes
+//:                             free bytes
 //:                             result
 //:
 //: fn main %impure fn void i32 \void:
@@ -186,20 +243,6 @@ pub fn byte_builder_push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBu
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-fn byte_builder_push_char_utf8_byte_at %fn ByteBuilder fn char fn i32 Result ByteBuilder ByteBuilderError \builder\c\idx:
-    match char_utf8_byte_at c idx:
-        Option::Some byte:
-            byte_builder_push_u8 builder byte
-        Option::None:
-            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
-
-//: byte_builder_push_utf8_tail: UTF-8 の後続 byte を追加する
-//:
-//: [目的/もくてき]:
-//: - `byte_builder_push_char_utf8` が先頭 byte を書いたあと、文字長に応じて残りの byte を追加します。
-//:
-//: [注意/ちゅうい]:
-//: - `count` は `char_utf8_len` から来る内部値です。この helper は public API ではありません。
 //:
 //: neplg2:test
 //: exit_code: 0
@@ -215,17 +258,17 @@ fn byte_builder_push_char_utf8_byte_at %fn ByteBuilder fn char fn i32 Result Byt
 //:         Result::Err _e:
 //:             1
 //:         Result::Ok b0:
-//:             match byte_builder_push_char_utf8 b0 '\u{1F4AF}':
+//:             match push b0 %char '\u{1F4AF}':
 //:                 Result::Err e:
-//:                     byte_builder_error_free e
+//:                     free e
 //:                     1
 //:                 Result::Ok b1:
-//:                     match byte_builder_finish b1:
+//:                     match finish b1:
 //:                         Result::Err e:
-//:                             byte_builder_error_free e
+//:                             free e
 //:                             1
 //:                         Result::Ok bytes:
-//:                             let status %i32 match io_bytebuf_byte_at &bytes 3:
+//:                             let status %i32 match byte_at &bytes 3:
 //:                                 Option::Some byte:
 //:                                     if:
 //:                                         eq byte 175
@@ -235,57 +278,62 @@ fn byte_builder_push_char_utf8_byte_at %fn ByteBuilder fn char fn i32 Result Byt
 //:                                             1
 //:                                 Option::None:
 //:                                     1
-//:                             io_bytebuf_free bytes
+//:                             free bytes
 //:                             status
 //: ```
-fn byte_builder_push_utf8_tail %fn ByteBuilder fn char fn i32 Result ByteBuilder ByteBuilderError \builder\c\count:
-    if:
-        eq count 1
-        then:
-            Result::Ok builder
-        else:
-            match byte_builder_push_char_utf8_byte_at builder c 1:
-                Result::Err e:
-                    Result::Err e
-                Result::Ok b1:
-                    if:
-                        eq count 2
-                        then:
-                            Result::Ok b1
-                        else:
-                            match byte_builder_push_char_utf8_byte_at b1 c 2:
-                                Result::Err e:
-                                    Result::Err e
-                                Result::Ok b2:
-                                    if:
-                                        eq count 3
-                                        then:
-                                            Result::Ok b2
-                                        else:
-                                            byte_builder_push_char_utf8_byte_at b2 c 3
+pub fn push %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \builder\c:
+    let count char_utf8_len c
+    match reserve builder count:
+        Result::Err e: Result::Err e
+        Result::Ok reserved:
+            let start len &reserved
+            let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
+            match storage_ref:
+                ByteBuilderStorage::Empty:
+                    Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                ByteBuilderStorage::Owned region:
+                    let ptr %MemPtr u8 region_ptr region
+                    let mut idx 0
+                    let mut written true
+                    while and written lt idx count:
+                        do:
+                            match char_utf8_byte_at c idx:
+                                Option::None: set written false
+                                Option::Some byte:
+                                    match store mem_ptr_add ptr add start idx byte:
+                                        Result::Ok _: set idx add idx 1
+                                        Result::Err _: set written false
+                    if written:
+                        then: Result::Ok byte_builder_with_len reserved add start count
+                        else: Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
-//: byte_builder_push_char_utf8: char を UTF-8 bytes として[追加/ついか]する
+//: ## byte_builder_push_bytes_ref
+//: 入力を借用して `data_len` バイトを末尾に複製する。入力の所有権は呼び出し側に残る。
+//: 長さ 0 の場合は入力を参照せず、ビルダーの状態だけを検査する。
+//: 呼び出し側は入力が指定したバイト数を読み出せる領域を指し、ビルダーの拡張中も有効であることを保証する。
 //:
-//: [目的/もくてき]:
-//: - `StringBuilder` ではなく binary `ByteBuilder` に text character を追加したい場合の共通入口です。
+//: 再確保が必要な長さを追記する。複製元のバイト列は引き続き参照できる。
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)。capacity grow が発生した場合は allocator / realloc に依存します。
-pub fn byte_builder_push_char_utf8 %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \builder\c:
-    let utf8_len %i32 char_utf8_len c
-    match byte_builder_push_char_utf8_byte_at builder c 0:
-        Result::Err e:
-            Result::Err e
-        Result::Ok b0:
-            byte_builder_push_utf8_tail b0 c utf8_len
-
-//: byte_builder_push_bytes_ref: 参照 byte [列/れつ]を[末尾/まつび]へ[複製/ふくせい]する内部 helper
-//:
-//: [目的/もくてき]:
-//: - typed public helper が source object から導出した pointer と byte 数を builder に追加します。
-//:
-//: [注意/ちゅうい]:
-//: - source の[所有権/しょゆうけん]は[移動/いどう]しません。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let src unwrap_ok buf::from_str "abcde"
+//:     let target unwrap_ok b::byte_builder_with_capacity 1
+//:     let first unwrap_ok b::push target "x"
+//:     let result unwrap_ok b::push_slice first &src 1 5
+//:     assert buf::eq &src "abcde"
+//:     buf::free src
+//:     assert_eq "xbcde" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
 fn byte_builder_push_bytes_ref %fn ByteBuilder fn &MemPtr u8 fn i32 Result ByteBuilder ByteBuilderError \builder\src\data_len:
     if:
         lt data_len 0
@@ -295,16 +343,16 @@ fn byte_builder_push_bytes_ref %fn ByteBuilder fn &MemPtr u8 fn i32 Result ByteB
             if:
                 eq data_len 0
                 then:
-                    Result::Ok builder
+                    reserve builder 0
                 else:
-                    match byte_builder_reserve builder data_len:
+                    match reserve builder data_len:
                         Result::Err e:
                             Result::Err e
                         Result::Ok reserved:
                             let len0 %i32 len &reserved
                             let cap0 %i32 cap &reserved
                             if:
-                                le cap0 0
+                                or le cap0 0 or lt len0 0 gt data_len sub cap0 len0
                                 then:
                                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
                                 else:
@@ -315,40 +363,69 @@ fn byte_builder_push_bytes_ref %fn ByteBuilder fn &MemPtr u8 fn i32 Result ByteB
                                         ByteBuilderStorage::Owned region:
                                             let ptr %MemPtr u8 region_ptr region
                                             let dst %MemPtr u8 mem_ptr_add ptr len0
-                                            match mem_copy<u8> dst *src data_len:
+                                            match mem_copy dst *src data_len:
                                                 Result::Ok _:
                                                     Result::Ok byte_builder_with_len reserved add len0 data_len
                                                 Result::Err _e:
                                                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
-//: byte_builder_push_str: `str` 全体の byte 表現を[追加/ついか]する
+//: ## push
+//: `str` の長さから読み取り範囲を求め、全バイトを複製する。
+//: 入力の文字列は追記後も参照できる。再確保を除く処理時間はバイト数に比例する。
 //:
-//: [目的/もくてき]:
-//: - caller が raw pointer と length を直接組み合わせず、`str` の長さから読み取り範囲を導出して builder に複製します。
+//: 文字列内の NUL も含め、すべてのバイトを追記する。
 //:
-//: [注意/ちゅうい]:
-//: - `str` の所有権は移動しません。
-//: - 失敗時は `ByteBuilderError` に入力 builder owner を戻します。
-pub fn byte_builder_push_str %fn ByteBuilder fn str Result ByteBuilder ByteBuilderError \builder\s:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let prefix unwrap_ok b::push b::byte_builder_empty "a"
+//:     let result unwrap_ok b::push prefix "\x00雪"
+//:     assert_eq 5 b::len &result
+//:     assert_eq "a\x00雪" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
+pub fn push %fn ByteBuilder fn str Result ByteBuilder ByteBuilderError \builder\s:
     let s_len %i32 len s
     if:
         eq s_len 0
         then:
-            Result::Ok builder
+            reserve builder 0
         else:
             let src %MemPtr u8 string_data_ptr s
             byte_builder_push_bytes_ref builder &src s_len
 
-//: byte_builder_push_str_slice: `str` の byte 範囲を[追加/ついか]する
+//: ## push_slice
+//: `str` の `start` 以上 `end` 未満のバイトを複製する。再確保を除く処理時間は複製するバイト数に比例する。
+//: 範囲外または始点と終点が逆の場合はビルダーと `InvalidOperation` を返す。
+//: 文字境界を要求する呼び出し側は、事前に `is_char_boundary` で両端を検査する。
 //:
-//: [目的/もくてき]:
-//: - `str` の byte 範囲 `[start, end)` を builder に複製します。
-//: - `0 <= start <= end <= len(s)` を確認し、source pointer と copy length を同じ関数内で導出します。
+//: バイト位置で区切った区間を順次追記すると、分割した UTF-8 文字を復元できる。
 //:
-//: [注意/ちゅうい]:
-//: - この helper は byte 範囲が UTF-8 文字境界かどうかを検査しません。text API は呼び出し前に `is_char_boundary` で確認してください。
-//: - 範囲が不正な場合は `ByteBuilderError` に入力 builder owner を戻し、`InvalidOperation` を返します。
-pub fn byte_builder_push_str_slice %fn ByteBuilder fn str fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\s\start\end:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok b::push_slice b::byte_builder_empty "雪" 0 1
+//:     let whole unwrap_ok b::push_slice first "雪" 1 3
+//:     assert_eq "雪" unwrap_ok buf::from_utf8 unwrap_ok b::finish whole
+//:     0
+//: ```
+pub fn push_slice %fn ByteBuilder fn str fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\s\start\end:
     let n %i32 len s
     if:
         or lt start 0 or lt end start gt end n
@@ -359,29 +436,132 @@ pub fn byte_builder_push_str_slice %fn ByteBuilder fn str fn i32 fn i32 Result B
             if:
                 eq data_len 0
                 then:
-                    Result::Ok builder
+                    reserve builder 0
                 else:
                     let src %MemPtr u8 mem_ptr_add string_data_ptr s start
                     byte_builder_push_bytes_ref builder &src data_len
 
-//: byte_builder_push_bytebuf: `ByteBuf` の[内容/ないよう]を[追加/ついか]して入力 buffer を[解放/かいほう]する
+//: ## push_slice
+//: 借用した `ByteBuf` の `start` 以上 `end` 未満のバイトを複製する。文字コードに制約はない。
+//: 空の範囲ではメモリを確保しない。再確保を除く処理時間は複製するバイト数に比例する。
+//: 入力の範囲が不正な場合や入力の長さが領域を超える場合は元のビルダーと `InvalidOperation` を返す。
+//: 成功時も失敗時も入力は引き続き利用できる。
 //:
-//: [目的/もくてき]:
-//: - owned `ByteBuf` の payload を builder へコピーし、入力 buffer の解放責務も閉じます。
-pub fn byte_builder_push_bytebuf %fn ByteBuilder fn ByteBuf Result ByteBuilder ByteBuilderByteBufError \builder\bytes:
-    let data_len %i32 io_bytebuf_len_ref &bytes
+//: 入力範囲の誤りを修正して同じバイト列から再試行できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "ABC"
+//:     let initial unwrap_ok b::push b::byte_builder_empty "x"
+//:     let failure unwrap_err b::push_slice initial &data 1 4
+//:     match b::error_kind &failure:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "入力範囲の誤りを検出できなかった"
+//:     let restored b::byte_builder_error_builder failure
+//:     let result unwrap_ok b::push_slice restored &data 1 3
+//:     buf::free data
+//:     assert_eq "xBC" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
+pub fn push_slice %fn ByteBuilder fn &ByteBuf fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\bytes\start\end:
+    let n %i32 len bytes
     if:
-        le data_len 0
+        or lt start 0 or lt end start gt end n
         then:
-            io_bytebuf_free bytes
-            Result::Ok builder
-        else:
-            let src %MemPtr u8 io_bytebuf_data_ptr_ref &bytes
-            match byte_builder_push_bytes_ref builder &src data_len:
-                Result::Ok next:
-                    io_bytebuf_free bytes
-                    Result::Ok next
-                Result::Err e:
-                    let kind %StdErrorKind byte_builder_error_kind &e
-                    let returned %ByteBuilder byte_builder_error_builder e
-                    Result::Err ByteBuilderByteBufError returned bytes kind
+            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+        else if:
+            eq n 0
+            then:
+                reserve builder 0
+            else:
+                match ptr bytes:
+                    Option::None:
+                        Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+                    Option::Some data:
+                        let data_len %i32 sub end start
+                        if eq data_len 0:
+                            then: reserve builder 0
+                            else:
+                                let src %MemPtr u8 mem_ptr_add data start
+                                byte_builder_push_bytes_ref builder &src data_len
+
+//: ## push
+//: `ByteBuf` を所有権ごと受け取り、全バイトを複製した後で入力を解放する。
+//: 失敗時は `ByteBuilderByteBufError` にビルダーと入力の両方を保持する。
+//: 再確保を除く処理時間はバイト数に比例する。
+//:
+//: バイト列の所有権を渡し、ビルダーの先行する内容に続けて追記する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "後"
+//:     let prefix unwrap_ok b::push b::byte_builder_empty "前"
+//:     let result unwrap_ok b::push prefix bytes
+//:     assert_eq "前後" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
+pub fn push %fn ByteBuilder fn ByteBuf Result ByteBuilder ByteBuilderByteBufError \builder\bytes:
+    match push_slice builder &bytes 0 len &bytes:
+        Result::Ok next:
+            free bytes
+            Result::Ok next
+        Result::Err e:
+            let kind %StdErrorKind error_kind &e
+            let returned %ByteBuilder byte_builder_error_builder e
+            Result::Err ByteBuilderByteBufError returned bytes kind
+
+//: ## push_slice
+//: [別/べつ]の `ByteBuilder` から[半開区間/はんかいくかん] `start` [以上/いじょう] `end` [未満/みまん]を[追記/ついき]する。
+//: [入力/にゅうりょく]を[借用/しゃくよう]し、[一時的/いちじてき]な `ByteBuf` を[生成/せいせい]しない。
+//: [失敗時/しっぱいじ]には[出力先/しゅつりょくさき]をエラーから[回収/かいしゅう]できる。
+//: [再確保/さいかくほ]を[除/のぞ]く[時間/じかん]は[複製/ふくせい]するバイト[数/すう]に[比例/ひれい]する。
+//:
+//: 複製後に入力側の先頭を除去しても、出力側のバイト列は変化しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok b::push b::byte_builder_empty "ABCDE"
+//:     let result unwrap_ok b::push_slice b::byte_builder_empty &input 1 4
+//:     let rest unwrap_ok b::remove_prefix input 4
+//:     assert_eq "E" unwrap_ok buf::from_utf8 unwrap_ok b::finish rest
+//:     assert_eq "BCD" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
+pub fn push_slice %fn ByteBuilder fn &ByteBuilder fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\source\start\end:
+    if or not has_valid_storage source or lt start 0 or lt end start gt end len source:
+        then: Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+        else if eq start end:
+            then: reserve builder 0
+            else:
+                match ptr source:
+                    Option::None: Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+                    Option::Some data:
+                        let src mem_ptr_add data start
+                        byte_builder_push_bytes_ref builder &src sub end start

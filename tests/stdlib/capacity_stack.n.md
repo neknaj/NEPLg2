@@ -107,52 +107,52 @@ fn main %impure fn void i32 \void:
     let mut a %i32 -1;
     let mut b %i32 -1;
     let mut c %i32 -1;
-    match alloc_region<i32> n:
+    match %Result RegionToken i32 str alloc_region n:
         Result::Err _e:
             unit
         Result::Ok region:
             let mid_off %i32 mul 512 4
             let last_off %i32 mul 1023 4
-            match region_ptr_at<i32, i32> &region 0:
+            match %Result MemPtr i32 str region_ptr_at &region 0:
                 Result::Err _:
                     unit
                 Result::Ok first_ptr:
-                    match region_ptr_at<i32, i32> &region mid_off:
+                    match %Result MemPtr i32 str region_ptr_at &region mid_off:
                         Result::Err _:
                             unit
                         Result::Ok mid_ptr:
-                            match region_ptr_at<i32, i32> &region last_off:
+                            match %Result MemPtr i32 str region_ptr_at &region last_off:
                                 Result::Err _:
                                     unit
                                 Result::Ok last_ptr:
-                                    match store_i32 first_ptr 0:
+                                    match store first_ptr 0:
                                         Result::Err _:
                                             unit
                                         Result::Ok _:
-                                            match store_i32 mid_ptr 512:
+                                            match store mid_ptr 512:
                                                 Result::Err _:
                                                     unit
                                                 Result::Ok _:
-                                                    match store_i32 last_ptr 1023:
+                                                    match store last_ptr 1023:
                                                         Result::Err _:
                                                             unit
                                                         Result::Ok _:
-                                                            match load_i32 first_ptr:
+                                                            match load first_ptr:
                                                                 Option::Some value:
                                                                     set a value
                                                                 Option::None:
                                                                     unit
-                                                            match load_i32 mid_ptr:
+                                                            match load mid_ptr:
                                                                 Option::Some value:
                                                                     set b value
                                                                 Option::None:
                                                                     unit
-                                                            match load_i32 last_ptr:
+                                                            match load last_ptr:
                                                                 Option::Some value:
                                                                     set c value
                                                                 Option::None:
                                                                     unit
-            match dealloc_region<i32> region:
+            match dealloc_region region:
                 Result::Ok _:
                     unit
                 Result::Err _:

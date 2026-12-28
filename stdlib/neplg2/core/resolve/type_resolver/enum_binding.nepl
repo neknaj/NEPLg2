@@ -31,7 +31,7 @@
 //:                                 SelfhostResolvedEnumDefinitionBindingErrorKind::DefinitionMissing: eq mode 3
 //:                                 _: false
 //:                         Result::Ok _mapped: false
-//:                     selfhost_name_scope_free scope
+//:                     free scope
 //:                     rejected
 //:                 Result::Err _e: false
 //:         Result::Err _e: false
@@ -68,7 +68,7 @@
 //:                                             let wrong_origin %bool check_reject &session definition "Result" SelfhostDefKind::Enum wrong_span definition.nominal_id 1
 //:                                             let wrong_name %bool check_reject &session definition "Other" SelfhostDefKind::Enum definition.name_span definition.nominal_id 2
 //:                                             let wrong_nominal %bool check_reject &session definition "Result" SelfhostDefKind::Enum definition.name_span selfhost_named_type_id_new 99 3
-//:                                             selfhost_name_scope_free scope
+//:                                             free scope
 //:                                             selfhost_resolved_enum_session_free session
 //:                                             if and and and and and valid missing wrong_kind wrong_origin wrong_name wrong_nominal 0 1
 //:                                         Result::Err _e:

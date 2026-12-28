@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { legacyTypeSyntaxView, stripNeplComments } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const relPaths = [
@@ -57,9 +57,9 @@ const textFamilyCode = [textCode, textRepeatCode, textWidthCode, textLineCode, t
 const styleCode = codeByPath[styleRelPath];
 const boxCode = codeByPath[boxRelPath];
 const bufferCode = codeByPath[bufferRelPath];
-const bufferStorageCode = codeByPath[bufferStorageRelPath];
+const bufferStorageCode = stripNeplComments(sources[bufferStorageRelPath]);
 const bufferWrapCode = codeByPath[bufferWrapRelPath];
-const bufferPresentCode = codeByPath[bufferPresentRelPath];
+const bufferPresentCode = stripNeplComments(sources[bufferPresentRelPath]);
 
 const forbidden = [
     /\bunwrap\b/,
@@ -103,7 +103,7 @@ for (const submodule of ['storage', 'wrap', 'present']) {
 }
 assert.doesNotMatch(bufferCode, /\b(fn|struct|enum)\s+\w+/, 'wasix tui buffer facade must not regain implementation bodies');
 assert.match(ttyCode, /pub\s+struct\s+TtyState:[\s\S]*region\s+<RegionToken<u8>>/, 'TTY state must carry its free obligation as a RegionToken owner');
-assert.match(ttyCode, /fn\s+get_tty_state_result\s+<\(\)\*>Result<TtyState,i32>>\s+\(\):[\s\S]*alloc_region_bytes<u8>\s+24[\s\S]*Result::Ok\s+state[\s\S]*Result::Err\s+errno/, 'TTY state acquisition must return a typed owner instead of a raw pointer sentinel');
+assert.match(stripNeplComments(sources[ttyRelPath]), /fn\s+get_tty_state_result\s+%impure\s+fn\s+void\s+Result\s+TtyState\s+i32\s+\\void:[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region_bytes\s+24:[\s\S]*Result::Ok\s+state[\s\S]*Result::Err\s+errno/, 'TTY state acquisition must return a typed owner instead of a raw pointer sentinel');
 assert.match(ttyCode, /fn\s+tty_state_raw\s+<\(&TtyState\)->i32>\s+\(state\):\s+mem_ptr_addr\s+tty_state_ptr\s+state/, 'TTY raw address extraction must stay inside the TTY boundary helper');
 assert.match(ttyCode, /pub\s+fn\s+enter_raw_mode\s+<\(\)\*>Result<TtyState,i32>>\s+\(\):/, 'enter_raw_mode must return a typed TtyState owner on success');
 assert.match(ttyCode, /pub\s+fn\s+restore_mode\s+<\(TtyState\)\*>i32>\s+\(old_state\):/, 'restore_mode must consume the typed TtyState owner');
@@ -122,12 +122,16 @@ assert.match(textWidthCode, /fn\s+tui_text_byte_len\s+<\(TuiTextByteKind\)->i32>
 assert.match(textWidthCode, /fn\s+tui_text_byte_width\s+<\(TuiTextByteKind\)->i32>\s+\(kind\):[\s\S]*match\s+kind:/, 'TUI text byte width must branch through enum match');
 assert.match(textWidthCode, /fn\s+str_display_width\s+<\(str\)\*>i32>\s+\(s\):[\s\S]*tui_skip_escape_sequence[\s\S]*tui_text_byte_kind/, 'str_display_width must share escape skipping and byte classification helpers');
 assert.match(textLineCode, /fn\s+line_clip_to_cols\s+<\(str,i32\)\*>str>\s+\(s,\s*cols\):[\s\S]*tui_text_byte_kind[\s\S]*tui_text_byte_len[\s\S]*tui_text_byte_width/, 'line clipping must use shared TUI byte classification helpers');
-assert.match(bufferStorageCode, /fn\s+buffer_new\s+<\(i32,i32\)\*>i32>\s+\(cols,\s*rows\):[\s\S]*alloc_raw[\s\S]*store<str>/, 'TUI buffer storage module must own raw slot allocation');
-assert.match(bufferStorageCode, /fn\s+buffer_set_line\s+<\(i32,i32,str\)\*>unit>\s+\(b,\s*row,\s*line\):[\s\S]*store<str>/, 'TUI buffer storage module must own raw slot writes');
+assert.match(bufferStorageCode, /fn\s+buffer_new\s+%impure\s+fn\s+i32\s+impure\s+fn\s+i32\s+i32\s+\\cols\\rows:[\s\S]*alloc_raw[\s\S]*\bstore\s+add\s+curr\s+off\s+""[\s\S]*\bstore\s+add\s+prev\s+off\s+""/, 'TUI buffer storage module must own raw slot allocation');
+assert.match(bufferStorageCode, /fn\s+buffer_set_line\s+%impure\s+fn\s+i32\s+impure\s+fn\s+i32\s+impure\s+fn\s+str\s+unit\s+\\b\\row\\line:[\s\S]*\bstore\s+add\s+curr\s+off\s+line\b/, 'TUI buffer storage module must own raw slot writes');
 assert.match(bufferWrapCode, /fn\s+buffer_set_wrapped_text\s+<\(i32,i32,i32,i32,str\)\*>unit>\s+\(b,\s*start_row,\s*cols,\s*height,\s*text\):[\s\S]*tui_text_byte_kind[\s\S]*tui_text_byte_len[\s\S]*tui_text_byte_width/, 'TUI buffer wrapped text must use shared TUI byte classification helpers');
 assert.match(bufferWrapCode, /fn\s+buffer_set_wrapped_text[\s\S]*buffer_set_line/, 'TUI buffer wrap module must delegate raw slot updates to storage');
-assert.match(bufferPresentCode, /fn\s+buffer_present_diff\s+<\(i32\)\*>unit>\s+\(b\):[\s\S]*move_cursor[\s\S]*print/, 'TUI buffer present module must own cursor output policy');
-assert.match(textWrapCode, /fn\s+tui_empty_str_vec\s+<\(\)->Vec<str>>\s+\(\):\s+v::vec_empty\b/, 'text_wrap_lines allocation fallback must use typed empty Vec storage');
+assert.match(bufferPresentCode, /fn\s+buffer_present_diff\s+%impure\s+fn\s+i32\s+unit\s+\\b:[\s\S]*\blet\s+c\s+%str\s+load\s+add\s+curr\s+off\b[\s\S]*\blet\s+p\s+%str\s+load\s+add\s+prev\s+off\b[\s\S]*move_cursor[\s\S]*print[\s\S]*\bstore\s+add\s+prev\s+off\s+c\b/, 'TUI buffer present module must own cursor output policy');
+assert.match(
+    stripNeplComments(sources[textWrapRelPath]),
+    /pub fn text_wrap_lines %impure fn str impure fn i32 Vec str \\text\\cols:\s+let mut out %Vec str v::empty\b/,
+    'text_wrap_lines must start with a typed Vec str that requires no allocation',
+);
 assert.match(textWrapCode, /fn\s+tui_push_str\s+<\(Vec<str>,str\)\*>TuiStrPushRes>\s+\(items,\s*item\):[\s\S]*match\s+v::push\s+items\s+item:[\s\S]*Result::Err\s+e:[\s\S]*TuiStrPushRes\s+v::into_owner\s+e\s+false/, 'text_wrap_lines push must preserve the Vec owner and convert grow failure to ok=false');
 assert.match(textWrapCode, /fn\s+text_wrap_lines\s+<\(str,i32\)\*>Vec<str>>\s+\(text,\s*cols\):[\s\S]*let\s+initial\s+<Result<Vec<str>,StdErrorKind>>\s+v::new[\s\S]*match\s+initial:[\s\S]*Result::Err\s+_e:[\s\S]*set\s+failed\s+true/, 'text_wrap_lines must handle Vec allocation failure');
 assert.match(textWrapCode, /while\s+and\s+lt\s+i\s+n\s+not\s+failed:/, 'text_wrap_lines must stop scanning after line accumulation failure');

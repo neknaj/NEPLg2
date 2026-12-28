@@ -5,6 +5,7 @@
 ## point endpoint marker read validates full endpoint topology
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_endpoint_topology
 exit_code: 0
 stdout: ""
 ```neplg2

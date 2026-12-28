@@ -10,6 +10,7 @@ use crate::hir::{FuncRef, HirExpr, HirExprKind, HirModule};
 use crate::resource_primitives::type_is_raw_pointer;
 use crate::types::TypeCtx;
 
+use super::empty_transfer::empty_transfer_returns_without_access;
 use super::lower::LoweringEnvironment;
 use super::model::{Place, RawMemoryOp};
 
@@ -75,20 +76,19 @@ pub(super) fn preserve_checked_bulk_count(
     places: &mut [Place],
     env: &LoweringEnvironment,
 ) {
-    let (FuncRef::User(name, _, _), [dst, src, count], [_, _, count_place]) =
-        (callee, args, places)
-    else {
+    let ([dst, src, count], [_, _, count_place]) = (args, places) else {
         return;
     };
     let HirExprKind::LiteralI32(value) = count.kind else {
         return;
     };
-    if matches!(
-        env.function(name)
-            .and_then(|function| function.raw_memory_op),
-        Some(RawMemoryOp::BulkCopy | RawMemoryOp::BulkMove)
-    ) && type_is_raw_pointer(env.types, dst.ty)
+    let Some(function) = env.function(callee) else { return };
+    if matches!(function.raw_memory_op, Some(RawMemoryOp::BulkCopy | RawMemoryOp::BulkMove))
+        && type_is_raw_pointer(env.types, dst.ty)
         && type_is_raw_pointer(env.types, src.ty)
+        && env.types.same_type(dst.ty, src.ty)
+        && env.types.same_type(count.ty, env.types.i32())
+        && (value != 0 || empty_transfer_returns_without_access(function, env))
     {
         *count_place = Place::i32_constant(value, count.ty);
     }

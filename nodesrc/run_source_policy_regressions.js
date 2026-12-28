@@ -15,6 +15,8 @@ const checks = [
     "nodesrc/test_selfhost_enum_surface_contract.js",
     "nodesrc/test_selfhost_enum_member_checker_contract.js",
     "nodesrc/test_selfhost_enum_definition_binding_contract.js",
+    "nodesrc/test_selfhost_enum_payload_projection_contract.js",
+    "nodesrc/test_selfhost_resource_ir_place_projection_contract.js",
     "nodesrc/test_selfhost_qualified_enum_import_contract.js",
     "nodesrc/test_selfhost_public_import_visibility_contract.js",
     "nodesrc/test_selfhost_public_export_closure_contract.js",

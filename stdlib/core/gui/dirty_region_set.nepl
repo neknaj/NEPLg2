@@ -169,8 +169,8 @@ pub fn dirty_regions_is_full %fn DirtyRegionSet bool \regions:
 //: [目的/もくてき]:
 //: - x/y の[負/ふ]は[相対/そうたい][座標/ざひょう]として[許容/きょよう]し、width/height の[非負/ひふ]だけを[検査/けんさ]します。
 pub fn dirty_regions_rect_is_valid %fn &GuiRect bool \rect:
-    let width %i32 gui_rect_width rect
-    let height %i32 gui_rect_height rect
+    let width %i32 width rect
+    let height %i32 height rect
     and:
         ge width 0
         ge height 0

@@ -27,13 +27,13 @@
 //:     out |> byte 1 |> half 0x0302 |> word 0x07060504
 //:
 //: fn main %fn void i32 \void:
-//:     let size unwrap_ok measured body (Output::Count 0)
-//:     let bytes unwrap_ok finish (body (reserve size)) size
-//:     let a eq (byte_at_or &bytes 1 -1) 2
-//:     let b eq (byte_at_or &bytes 3 -1) 4
-//:     let c eq (byte_at_or &bytes 6 -1) 7
-//:     io_bytebuf_free bytes
-//:     if (and a (and b c)) size -1
+//:     let size unwrap_ok measured body Output::Count 0
+//:     let bytes unwrap_ok finish body reserve size size
+//:     let a eq byte_at_or &bytes 1 -1 2
+//:     let b eq byte_at_or &bytes 3 -1 4
+//:     let c eq byte_at_or &bytes 6 -1 7
+//:     free bytes
+//:     if and a and b c size -1
 //: ```
 
 #import "alloc/io/bytebuf" as *
@@ -58,8 +58,8 @@ pub enum Output:
 
 //: [失敗/しっぱい]した[出力/しゅつりょく]から[原因/げんいん]を[取/と]り[出/だ]し、[途中/とちゅう]まで[書/か]いた[領域/りょういき]を[解放/かいほう]する。
 fn release %fn ByteBuilderError StdErrorKind \error:
-    let kind byte_builder_error_kind &error
-    byte_builder_error_free error
+    let kind error_kind &error
+    free error
     kind
 
 //: [失敗/しっぱい]を[検出/けんしゅつ]したら[後続/こうぞく]の[命令/めいれい]を[読/よ]まずに[終了/しゅうりょう]できる。
@@ -81,7 +81,7 @@ pub fn active %fn &Output bool \out:
 //:| #import "alloc/io/bytebuf" as *
 //:
 //: fn main %fn void i32 \void:
-//:     let prefix byte (reserve 4) 42
+//:     let prefix byte reserve 4 42
 //:     let failed prefix |> reject 3 |> word 0 |> reject 7
 //:     let running active &failed
 //:     match finish failed 4:
@@ -90,16 +90,41 @@ pub fn active %fn &Output bool \out:
 //:                 OutputError::Rejected index: if running -1 index
 //:                 _: -2
 //:         Result::Ok bytes:
-//:             io_bytebuf_free bytes
+//:             free bytes
 //:             -3
 //: ```
 pub fn reject %fn Output fn i32 Output \out\index:
+    reject out OutputError::Rejected index
+
+//: 出力途中で失敗した場合はバッファを解放し、最初に生じたエラーを保持する。
+//:
+//: neplg2:test
+//: ret: 13
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/backend/common/output" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//: fn main %fn void i32 \void:
+//:     let out reserve 4 |> byte 42 |> reject 13 |> reject OutputError::TooLarge
+//:     match finish out 4:
+//:         Result::Err reason:
+//:             match reason:
+//:                 OutputError::Rejected index: index
+//:                 _: -1
+//:         Result::Ok bytes:
+//:             free bytes
+//:             -2
+//: ```
+pub fn reject %fn Output fn OutputError Output \out\reason:
     match out:
-        Output::Failed error: Output::Failed error
-        Output::Count _: Output::Failed OutputError::Rejected index
+        Output::Failed first: Output::Failed first
+        Output::Count _: Output::Failed reason
         Output::Write builder:
-            byte_builder_free builder
-            Output::Failed OutputError::Rejected index
+            free builder
+            Output::Failed reason
 
 //: [可変長/かへんちょう]の[符号化/ふごうか]でも[利用/りよう]できるように、[追加/ついか]するバイト[数/すう]を[引数/ひきすう]で[受/う]け[取/と]る。
 //:
@@ -121,10 +146,10 @@ pub fn reject %fn Output fn i32 Output \out\index:
 //:                 _: -2
 //: ```
 pub fn advance %fn i32 fn i32 Output \size\extra:
-    if or (lt size 0) (lt extra 0):
+    if or lt size 0 lt extra 0:
         then: Output::Failed OutputError::TooLarge
         else:
-            if gt size (sub 2147483647 extra):
+            if gt size sub 2147483647 extra:
                 then: Output::Failed OutputError::TooLarge
                 else: Output::Count add size extra
 
@@ -143,29 +168,29 @@ pub fn advance %fn i32 fn i32 Output \size\extra:
 //:| #import "alloc/io/leb128" as leb
 //:
 //: fn main %fn void i32 \void:
-//:     let size unwrap_ok measured advance 0 (leb::len 64)
+//:     let size unwrap_ok measured advance 0 leb::len 64
 //:     let buffer unwrap_ok byte_builder_with_capacity size
 //:     let out written leb::append buffer 64
 //:     let bytes unwrap_ok finish out size
-//:     let n io_bytebuf_len &bytes
-//:     io_bytebuf_free bytes
+//:     let n len &bytes
+//:     free bytes
 //:     n
 //: ```
 pub fn written %fn Result ByteBuilder ByteBuilderError Output \result:
     match result:
         Result::Ok next: Output::Write next
-        Result::Err error: Output::Failed OutputError::Buffer (release error)
+        Result::Err error: Output::Failed OutputError::Buffer release error
 
 //: 1 バイトを[数/かぞ]えるか[書/か]き[込/こ]む。[値/あたい]は 0 から 255 までとする。
 pub fn byte %fn Output fn i32 Output \out\value:
     match out:
         Output::Failed error: Output::Failed error
         Output::Count size: advance size 1
-        Output::Write builder: written byte_builder_push_u8 builder value
+        Output::Write builder: written push builder value
 
 //: 16 ビットの[命令/めいれい]を[下位/かい]バイトから[追加/ついか]する。[値/あたい]は 0 から 65535 までとする。
 pub fn half %fn Output fn i32 Output \out\value:
-    out |> byte (and value 255) |> byte (shr_u value 8)
+    out |> byte and value 255 |> byte shr_u value 8
 
 //: 32 ビットの[命令/めいれい]または[即値/そくち]をリトルエンディアンで[追加/ついか]する。
 pub fn word %fn Output fn i32 Output \out\value:
@@ -196,9 +221,9 @@ pub fn measured %fn Output Result i32 OutputError \out:
     match out:
         Output::Failed error: Result::Err error
         Output::Count size:
-            if lt size 0 (Result::Err OutputError::TooLarge) (Result::Ok size)
+            if lt size 0 Result::Err OutputError::TooLarge Result::Ok size
         Output::Write builder:
-            byte_builder_free builder
+            free builder
             Result::Err OutputError::LengthMismatch
 
 //: [計数/けいすう]したバイト[数/すう]に[合/あ]わせて[出力先/しゅつりょくさき]を[確保/かくほ]する。
@@ -223,9 +248,9 @@ pub fn reserve %fn i32 Output \size:
 //:| #import "alloc/io/bytebuf" as *
 //:
 //: fn main %fn void i32 \void:
-//:     match finish (byte (reserve 2) 1) 2:
+//:     match finish byte reserve 2 1 2:
 //:         Result::Ok bytes:
-//:             io_bytebuf_free bytes
+//:             free bytes
 //:             -1
 //:         Result::Err error:
 //:             match error:
@@ -237,11 +262,47 @@ pub fn finish %fn Output fn i32 Result ByteBuf OutputError \out\expected:
         Output::Failed error: Result::Err error
         Output::Count _: Result::Err OutputError::LengthMismatch
         Output::Write builder:
-            if ne (len &builder) expected:
+            if ne len &builder expected:
                 then:
-                    byte_builder_free builder
+                    free builder
                     Result::Err OutputError::LengthMismatch
                 else:
-                    match byte_builder_finish builder:
+                    match finish builder:
                         Result::Ok bytes: Result::Ok bytes
-                        Result::Err error: Result::Err OutputError::Buffer (release error)
+                        Result::Err error: Result::Err OutputError::Buffer release error
+
+//: [同一/どういつ]の[入力/にゅうりょく]と[配置/はいち]を[借用/しゃくよう]し、[符号化/ふごうか]したバイト[列/れつ]を[返/かえ]す。
+//: まず encoder に Count を[渡/わた]して[出力長/しゅつりょくちょう]を[計数/けいすう]し、その[長/なが]さでバッファを[確保/かくほ]する。
+//: [計数/けいすう]か[確保/かくほ]が[失敗/しっぱい]した[場合/ばあい]は[書/か]き[込/こ]みを[行/おこな]わず、[最初/さいしょ]のエラーを[返/かえ]す。
+//: encoder は Write でも[同/おな]じ[長/なが]さを[出力/しゅつりょく]する。[長/なが]さが[異/こと]なる[場合/ばあい]はバッファを[解放/かいほう]する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/backend/common/output" as *
+//:| #import "alloc/io/bytebuf" as *
+//:| #import "core/result" as *
+//:
+//: fn pair %fn Output fn &i32 fn &i32 Output \out\left\right:
+//:     out |> byte *left |> byte *right
+//:
+//: fn main %fn void i32 \void:
+//:     let left 40
+//:     let right 2
+//:     let bytes unwrap_ok encode &left &right @pair
+//:     let size len &bytes
+//:     free bytes
+//:     size
+//: ```
+pub fn encode <.Input, .Plan> %fn &.Input fn &.Plan fn fn Output fn &.Input fn &.Plan Output Result ByteBuf OutputError \input\plan\encoder:
+    match measured encoder Output::Count 0 input plan:
+        Result::Err error: Result::Err error
+        Result::Ok size:
+            match reserve size:
+                Output::Failed error: Result::Err error
+                Output::Count _: Result::Err OutputError::LengthMismatch
+                Output::Write builder:
+                    finish encoder Output::Write builder input plan size

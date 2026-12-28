@@ -19,6 +19,7 @@ use super::place_utils::place_suffix_after_prefix;
 use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::PrivateCacheRegionTaintTable;
 use super::raw_pointer_type::type_can_carry_raw_pointer_alias_summary;
+use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::SummaryNameIndex;
 use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
@@ -27,9 +28,11 @@ use crate::types::TypeCtx;
 pub(super) fn compute_raw_pointer_return_summaries(
     module: &ResourceModule,
     types: Option<&TypeCtx>,
+    graph: &ResourceSummaryDependencyGraph,
 ) -> Result<Vec<RawPointerReturnSummary>, ResourceSummaryLimit> {
     let relevant_functions = raw_pointer_return_summary_relevant_functions(module, types);
-    let mut worklist = SummaryWorklist::new_filtered(module, relevant_functions.clone());
+    let mut worklist =
+        SummaryWorklist::new_filtered_with_dependency_graph(module, relevant_functions, graph);
     let mut summaries = Vec::new();
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
     while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::PointerReturn)? {
@@ -54,10 +57,7 @@ pub(super) fn compute_raw_pointer_return_summaries(
         );
         std::eprintln!(
             "[compile-stage] resource_raw_pointer_summary_relevant_functions={}",
-            relevant_functions
-                .iter()
-                .filter(|is_relevant| **is_relevant)
-                .count()
+            worklist.relevant_count()
         );
     }
     Ok(summaries)
@@ -194,6 +194,7 @@ fn function_returned_pointer_alias_projections(
         types,
         track_alloc_identities: false,
         propagate_return_provenance: true,
+        region_inputs: None,
         private_cache_mask_proofs: &PrivateCacheMaskProofIndex::empty(),
         diagnostics: Vec::new(),
         counts: ResourceEffectCounts::default(),

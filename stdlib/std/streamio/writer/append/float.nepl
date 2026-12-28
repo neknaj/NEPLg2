@@ -1,6 +1,30 @@
 //: # streamio/writer/append/float
 //: [浮動小数点数/ふどうしょうすうてんすう]を[固定小数点/こていしょうすうてん]で[追記/ついき]する。
 //: [整数部/せいすうぶ]は[整数/せいすう]の[処理/しょり]を[共用/きょうよう]し、[指定/してい]した[桁数/けたすう]を[超/こ]えた[小数部/しょうすうぶ]を[切/き]り[捨/す]てる。
+//:
+//: 負の桁数を拒否して、失敗前の内容を保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "元"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/float" as decimal
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stdio "元"
+//:     let failed unwrap_err decimal::fixed pending %f64 cast 1.5 -1
+//:     let restored unwrap recover failed
+//:     unwrap_ok close restored
+//:     0
+//: ```
 
 #indent 4
 
@@ -13,6 +37,26 @@
 //: ## fraction
 //: [小数部/しょうすうぶ]を 10 [倍/ばい]し、[整数部/せいすうぶ]を 1 [桁/けた][書/か]いて[残/のこ]りの[小数部/しょうすうぶ]を[求/もと]める。
 //: [追記/ついき]に[失敗/しっぱい]したら[以後/いご]の[処理/しょり]を[中止/ちゅうし]する。p [桁/けた]で O(p) を[要/よう]する。
+//:
+//: 二進数で正確に表せる小数を指定した桁数で切り捨てる。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "0.187"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/float" as decimal
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close decimal::fixed writer %f64 cast 0.1875 3
+//:     0
+//: ```
 fn fraction %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWriter StreamWriterError \w\frac\precision:
     let ten %f64 cast 10
     let mut rest frac
@@ -28,7 +72,7 @@ fn fraction %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWri
                     let scaled mul rest ten
                     let digit %i32 cast scaled
                     set written push_byte current add '0' digit
-                    set rest sub scaled (%f64 cast digit)
+                    set rest sub scaled %f64 cast digit
                     set left sub left 1
     written
 
@@ -51,7 +95,7 @@ fn fraction %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWri
 //: fn main %impure fn void i32 \void:
 //:     let sent:
 //:         match open WriteStream::Stdio:
-//:             Result::Ok w: close digits::fixed w (%f64 cast -1.25) 2
+//:             Result::Ok w: close digits::fixed w %f64 cast -1.25 2
 //:             Result::Err e: Result::Err e
 //:     match sent:
 //:         Result::Ok _: 0
@@ -60,13 +104,13 @@ fn fraction %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWri
 //:             1
 //: ```
 pub fn fixed %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
-    let minimum %i64 shl (%i64 cast 1) (%i64 cast 63)
-    let limit %f64 neg (%f64 cast minimum)
+    let minimum %i64 shl %i64 cast 1 %i64 cast 63
+    let limit %f64 neg %f64 cast minimum
     let x abs v
     if and ge precision 0 lt x limit:
         then:
             let first %Result StreamWriter StreamWriterError:
-                if lt v (%f64 cast 0):
+                if lt v %f64 cast 0:
                     then: push_byte w 45
                     else: Result::Ok w
             match first:
@@ -85,21 +129,81 @@ pub fn fixed %impure fn StreamWriter impure fn f64 impure fn i32 Result StreamWr
                                         Result::Err e:
                                             Result::Err e
                                         Result::Ok dotted:
-                                            fraction dotted (sub x (%f64 cast whole)) precision
+                                            fraction dotted sub x %f64 cast whole precision
         else:
             Result::Err StreamWriterError::InvalidInput w
 
 //: ## fixed
 //: f32 を f64 に[拡張/かくちょう]し、[指定/してい]した[桁数/けたすう]で[追記/ついき]する。
+//:
+//: 精度が 0 のときは負号と整数部だけを出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "-2"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/float" as decimal
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close decimal::fixed writer -2.75 0
+//:     0
+//: ```
 pub fn fixed %impure fn StreamWriter impure fn f32 impure fn i32 Result StreamWriter StreamWriterError \w\v\precision:
-    fixed w (%f64 cast v) precision
+    fixed w %f64 cast v precision
 
 //: ## append
 //: f64 の[小数部/しょうすうぶ]を 6 [桁/けた]で[追記/ついき]する。
+//:
+//: 整数に相当する値でも、小数部を 6 桁付加する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "42.000000"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/float" as decimal
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close decimal::append writer %f64 cast 42
+//:     0
+//: ```
 pub fn append %impure fn StreamWriter impure fn f64 Result StreamWriter StreamWriterError \w\v:
     fixed w v 6
 
 //: ## append
 //: f32 の[小数部/しょうすうぶ]を 6 [桁/けた]で[追記/ついき]する。
+//:
+//: 負号と小数部の先頭の 0 を保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "-0.062500"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "std/streamio/writer/append/float" as decimal
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     unwrap_ok close decimal::append writer -0.0625
+//:     0
+//: ```
 pub fn append %impure fn StreamWriter impure fn f32 Result StreamWriter StreamWriterError \w\v:
     fixed w v 6

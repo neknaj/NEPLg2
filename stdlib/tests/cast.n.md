@@ -17,13 +17,8 @@ stdout: "test_report name=\"cast_main\" count=11 failed=0\nassertion index=0 sta
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let bti_true_i32 %i32 %i32 cast true;
-    let bti_false_i32 %i32 %i32 cast false;
     let inferred_true_i32 %i32 cast true;
     let inferred_false_i32 %i32 cast false;
-    let i1_as_bool %bool %bool cast 1;
-    let i42_as_bool %bool %bool cast 42;
-    let i0_as_bool %bool %bool cast 0;
     let cast_1_bool %bool cast 1;
     let cast_42_bool %bool cast 42;
     let cast_0_bool %bool cast 0;
@@ -31,13 +26,13 @@ fn main %impure fn void i32 \void:
     let b_i32 %i32 cast b;
     let report:
         test_report_new "cast_main"
-        |> test_report_push assert_eq "bool true to i32" 1 bti_true_i32
-        |> test_report_push assert_eq "bool false to i32" 0 bti_false_i32
+        |> test_report_push assert_eq "bool true to i32" 1 %i32 cast true
+        |> test_report_push assert_eq "bool false to i32" 0 %i32 cast false
         |> test_report_push assert_eq "inferred true to i32" 1 inferred_true_i32
         |> test_report_push assert_eq "inferred false to i32" 0 inferred_false_i32
-        |> test_report_push assert "i32 1 to bool" i1_as_bool
-        |> test_report_push assert "i32 42 to bool" i42_as_bool
-        |> test_report_push assert "i32 0 to bool false" not i0_as_bool
+        |> test_report_push assert "i32 1 to bool" %bool cast 1
+        |> test_report_push assert "i32 42 to bool" %bool cast 42
+        |> test_report_push assert "i32 0 to bool false" not %bool cast 0
         |> test_report_push assert "inferred 1 to bool" cast_1_bool
         |> test_report_push assert "inferred 42 to bool" cast_42_bool
         |> test_report_push assert "inferred 0 to bool false" not cast_0_bool

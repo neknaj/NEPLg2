@@ -9,11 +9,11 @@ use crate::hir::{HirBlock, HirExpr, HirExprKind, HirLine};
 use crate::resolve::DefId;
 use crate::types::{TypeId, TypeKind};
 
-use super::binding_rules::{check_shadow, detect_field_accessor_fn, Declaration};
+use super::binding_rules::{check_shadow, detect_field_accessor_fn, prepare_function, Declaration};
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
 use super::signature::{declare_signature, mangle_function_symbol_for_def};
-use super::syntax_helpers::gate_allows;
+use super::syntax_helpers::StatementGates;
 use super::{check_function, BlockChecker, StackEntry};
 
 fn block_check_dump_enabled() -> bool {
@@ -104,6 +104,18 @@ impl<'a> BlockChecker<'a> {
         new_scope: bool,
         expected_last_ty: Option<TypeId>,
     ) -> Option<(HirBlock, Option<TypeId>)> {
+        self.check_block_with_lambda(block, base_depth, new_scope, expected_last_ty, false)
+    }
+
+    pub(super) fn check_block_with_lambda(
+        &mut self,
+        block: &Block,
+        base_depth: usize,
+        new_scope: bool,
+        mut expected_last_ty: Option<TypeId>,
+        infer_lambda_effect: bool,
+    ) -> Option<(HirBlock, Option<TypeId>)> {
+        let mut pending_lambda = None;
         let old_effect = self.current_effect;
         // Match arms pre-open the value scope for their pattern variables.
         // Their type labels still belong to the arm's own block.
@@ -115,18 +127,29 @@ impl<'a> BlockChecker<'a> {
 
         // Use the same active declarations for hoisting and checking. A
         // disabled declaration cannot change lookup or the block result.
-        let mut active = Vec::new();
-        let mut pending_if = None;
-        for stmt in &block.items {
-            if let Stmt::Directive(d) = stmt {
-                if let Some(allowed) = gate_allows(d, self.target, self.profile, self.test_mode) {
-                    pending_if = Some(allowed);
-                    continue;
-                }
-            }
-            if pending_if.take().unwrap_or(true) {
-                active.push(stmt);
-            }
+        let gates = StatementGates {
+            target: self.target,
+            profile: self.profile,
+            test_mode: self.test_mode,
+        };
+        let mut has_alias = false;
+        let mut active = gates.active(block)
+            .inspect(|stmt| has_alias |= matches!(stmt, Stmt::FnAlias(_)))
+            .collect::<Vec<_>>();
+        let aliases = if has_alias {
+            super::function_alias::local::classify(
+                active.iter().copied(),
+                |id| self.lookup_unqualified_value_for_read(id, false).is_some(),
+                |id| self.lookup_unqualified_callable_any(id).is_some(),
+            )
+        } else {
+            Default::default()
+        };
+        let bindings = aliases.values.iter()
+            .map(|&(i, alias)| (i, super::function_alias::local::value_binding(alias)))
+            .collect::<Vec<_>>();
+        for (index, binding) in &bindings {
+            active[*index] = binding;
         }
         let last_expr_idx = active.iter().rposition(|s| matches!(s, Stmt::Expr(_) | Stmt::ExprSemi(_, _)));
         let mut nested_signatures = BTreeMap::new();
@@ -170,13 +193,14 @@ impl<'a> BlockChecker<'a> {
                                 ty
                             }
                         }
-                        Some(PrefixItem::Symbol(Symbol::Ident(id, args, true)))
-                            if items.len() == 2 && args.is_empty() =>
-                        {
-                            function_values.push((name, id));
+                        _ => {
+                            use super::function_alias::local::{initial, Initial};
+                            if let Some(Initial::Name { target, forced }) = initial(items) {
+                                let earlier = name.name != target.name && declarations.contains(&target.name);
+                                function_values.push((name, target, forced, earlier));
+                            }
                             self.ctx.fresh_var(None)
                         }
-                        _ => self.ctx.fresh_var(None),
                     };
                     let _ = self.env.insert_local(Binding {
                         name: name.name.clone(),
@@ -190,8 +214,6 @@ impl<'a> BlockChecker<'a> {
                     });
                     block_check_dump!("typecheck: hoisted binding {}", name.name);
                 }
-            } else if let Stmt::FnAlias(_) = stmt {
-                // function alias is handled at top-level
             } else if let Stmt::FnDef(f) = stmt {
                 let mut labels = self.labels.clone();
                 // 無名関数はブロックの値であり、仮引数を束縛する前に期待型を確定する。
@@ -210,18 +232,14 @@ impl<'a> BlockChecker<'a> {
                     )
                 };
                 if let TypeKind::Function { effect, .. } = self.ctx.get(ty) {
-                    if !check_shadow(
-                        &mut self.diagnostics,
-                        self.env,
-                        self.import_resolution,
-                        &f.name,
-                        Declaration::Function { ty, bounds: &bounds, types: self.ctx },
-                        f.no_shadow,
+                    if !prepare_function(
+                        &mut self.diagnostics, self.env, self.import_resolution, self.ctx,
+                        &f.name, f.no_shadow, f.params.len(), ty, &bounds,
                     ) {
                         continue;
                     }
                     let symbol = mangle_function_symbol_for_def(&f.name.name, ty, self.ctx, f.name.span);
-                    let _ = self.env.insert_local(Binding {
+                    let binding = Binding {
                         name: f.name.name.clone(),
                         ty,
                         visibility: Visibility::Private,
@@ -240,7 +258,19 @@ impl<'a> BlockChecker<'a> {
                             type_param_bounds: bounds.clone(),
                             inherited_type_args: self.ctx.rigid_parameters().to_vec(),
                         },
-                    });
+                    };
+                    // ブロック末尾で取得するのは宣言した関数の値である。
+                    // 引数がない場合も、通常の関数型への束縛と同様に自動適用を抑える。
+                    if f.is_lambda {
+                        expected_last_ty = Some(ty);
+                    }
+                    if f.is_lambda && infer_lambda_effect {
+                        // 無名関数を参照するのは同じブロックの末尾だけである。
+                        // 本体が要求する effect を確定してから関数値を登録する。
+                        pending_lambda = Some(binding);
+                    } else {
+                        let _ = self.env.insert_local(binding);
+                    }
                     nested_signatures.insert(idx, (ty, labels, bounds));
                 } else {
                     self.diagnostics.push(type_error(
@@ -252,24 +282,48 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        // All nested signatures are visible now. A reference to a single
-        // monomorphic function already has a complete type, even before
-        // its initializer is evaluated. Overloads and generics need context
-        // in the initializer itself.
-        for (name, id) in function_values {
-            let candidates = self.lookup_callable_apply_bindings(&id.name, false, id.span);
-            if let [binding] = candidates.bindings.as_slice() {
-                if matches!(self.ctx.get(binding.ty), TypeKind::Function { type_params, .. } if type_params.is_empty())
-                    && !super::hir_finalize::type_contains_unbound_var_outside(self.ctx, binding.ty, &[])
-                {
-                    if let Some(local) = self.env.lookup_mut(&name.name) {
-                        local.ty = binding.ty;
-                    }
+        if !aliases.functions.is_empty() {
+            super::function_alias::declare(
+                self.env, self.import_resolution, self.ctx, &mut self.diagnostics,
+                &aliases.functions, |_| false,
+            );
+        }
+
+        // 初期化式の位置で既に宣言された値を優先する。引数を要する関数の
+        // 単独の束縛は関数値を保持し、引数なしの関数は明示した参照だけを保持する。
+        for (name, id, forced, earlier) in function_values {
+            let ty = if let Some((_, candidates)) = self.lookup_qualified_bindings(id) {
+                let [binding] = candidates.as_slice() else { continue };
+                binding.ty
+            } else if earlier {
+                let Some(local) = self.env.lookup_current_value(&id.name) else { continue };
+                local.ty
+            } else if let Some(value) = self.lookup_unqualified_value_for_read(id, false) {
+                value.ty
+            } else {
+                let candidates = self.lookup_all_unqualified_callables(id);
+                let [binding] = candidates.as_slice() else { continue };
+                binding.ty
+            };
+            let TypeKind::Function { type_params, params, result, .. } =
+                self.ctx.get_ref(self.ctx.resolve_id(ty))
+            else { continue };
+            // オーバーロードや総称関数は初期化式で具体化する。
+            if !type_params.is_empty()
+                || super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[])
+            {
+                continue;
+            }
+            let value = if forced || !params.is_empty() { ty } else { *result };
+            if matches!(self.ctx.get_ref(self.ctx.resolve_id(value)), TypeKind::Function { .. }) {
+                if let Some(local) = self.env.lookup_mut(&name.name) {
+                    local.ty = value;
                 }
             }
         }
 
         let mut lines = Vec::new();
+        let mut diverges = false;
         let mut stack: Vec<StackEntry> = Vec::new();
         for _ in 0..base_depth {
             stack.push(StackEntry {
@@ -351,6 +405,9 @@ impl<'a> BlockChecker<'a> {
 
                             // Previously a fallback was here; lower-let is handled in `check_prefix`
 
+                            // 破棄できるのは式が返した値だけである。非復帰の式の後に
+                            // 到達可能な値はなく、末尾の `;` でも `unit` にはならない。
+                            diverges |= self.ctx.resolve_id(typed.ty) == self.ctx.never();
                             lines.push(HirLine {
                                 expr: typed,
                                 drop_result,
@@ -378,10 +435,10 @@ impl<'a> BlockChecker<'a> {
                     for (parameter, outer_bounds) in self.type_param_bounds.iter() {
                         bounds.insert(parameter, outer_bounds.to_vec());
                     }
-                    match check_function(
+                    let checked = check_function(
                         f,
                         ty,
-                        false,
+                        pending_lambda.as_mut(),
                         self.target,
                         self.profile,
                         self.test_mode,
@@ -398,7 +455,12 @@ impl<'a> BlockChecker<'a> {
                         self.generated_functions,
                         self.import_resolution,
                         self.source_map,
-                    ) {
+                    );
+                    if let Some(binding) = pending_lambda.take() {
+                        expected_last_ty = Some(binding.ty);
+                        let _ = self.env.insert_local(binding);
+                    }
+                    match checked {
                         Ok(checked) => {
                             self.diagnostics.extend(checked.diagnostics);
                             self.generated_functions.push(checked.function, self.env);
@@ -432,7 +494,10 @@ impl<'a> BlockChecker<'a> {
         // usable while preserving diagnostics for surprising code.
         let final_ty: TypeId;
         let value_ty: Option<TypeId>;
-        if stack.len() == base_depth {
+        if diverges && (stack.len() == base_depth || stack.len() == base_depth + 1) {
+            final_ty = self.ctx.never();
+            value_ty = Some(final_ty);
+        } else if stack.len() == base_depth {
             let u = self.ctx.unit();
             final_ty = u;
             value_ty = Some(u);

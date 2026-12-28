@@ -3,13 +3,13 @@
 
 #indent 4
 
-#if[target=llvm]
+#if[target=linux]
 #extern "c" "syscall" fn __nepl_syscall %impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 impure fn i64 i64
 
 //: ## __linux_syscall_rw
 //: [転送範囲/てんそうはんい]の[終端/しゅうたん]を 64 ビットで[計算/けいさん]し、[線形/せんけい]メモリの[範囲内/はんいない]であることを[確認/かくにん]する。
 //: read は[番号/ばんごう] 0、write は[番号/ばんごう] 1 を[使/つか]う。[失敗時/しっぱいじ]は[負/ふ]の[値/あたい]を[返/かえ]す。
-#if[target=llvm]
+#if[target=linux]
 pub fn __linux_syscall_rw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i64 \nr\fd\ptr\len:
     #llvmir:
         define i64 @__linux_syscall_rw(i32 %nr, i32 %fd, i32 %ptr, i32 %len) {

@@ -1,24 +1,13 @@
 #indent 4
 
 //: # driver
-//: NEPLg2.0 self-host CLI の compile driver 境界です。
-//:
-//: [目的/もくてき]:
-//: - parsed CLI options、core pipeline、diagnostic reporter の接続を 1 箇所に集約します。
-//: - filesystem から source を読む処理は `cli/file_io.nepl` に残し、この module は VFS を受け取って core pipeline を呼びます。
-//: - 成功 / 失敗を exit code と diagnostic collection にまとめ、`cli/reporter.nepl` へ渡せる結果型にします。
-//:
-//: [実装/じっそう]:
-//: - `SelfhostCliOptions.input` を root path とし、`selfhost_cli_options_to_compile_options` で core options へ変換します。
-//: - input が無い場合は CLI usage diagnostic、VFS に source が無い場合は loader diagnostic を返します。
-//: - root load が成功した時点で loaded AST を解放し、現段階では exit code 0 / empty diagnostics を返します。
-//:
-//: [注意/ちゅうい]:
-//: - artifact write、`--run`、`--lib`、複数 emit の具体的な file naming は後続の driver slice で追加します。
-//: - この module は `std/fs` / `std/stdio` を直接 import しません。I/O は file_io / reporter 境界に分けます。
-//:
-//: [計算量/けいさんりょう]:
-//: - driver 自体は O(1) で、支配的な計算量は VFS lookup と parser/pipeline の O(n) です。
+//: セルフホスト版 CLI の[引数/ひきすう]を受け取り、仮想ファイルシステムからルートモジュールを読み込む。
+//: `SelfhostCliOptions.input` をルートパスとし、`convert` でコンパイル設定を抽出する。
+//: [入力/にゅうりょく]パスの省略は CLI が、ソースの欠落はローダが[診断/しんだん]する。
+//: 読み込みに成功すると AST を解放し、終了コード 0 と空の診断一覧を返す。
+//: ファイルの読み込みは `cli/file_io`、診断の表示は `cli/reporter` が担当する。
+//: 成果物の出力、複数形式のファイル名の決定、`--run` と `--lib` の実行は未実装である。
+//: 設定の変換は定数時間で完了する。処理時間はファイルの探索とモジュールの解析に依存する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -122,7 +111,7 @@ pub fn selfhost_cli_driver_request_from_options %fn SelfhostCliOptions Result Se
     let input_ref %&Option str field::get_ref &options "input"
     match *input_ref:
         Option::Some input:
-            let compile_options %SelfhostCompileOptions selfhost_cli_options_to_compile_options options
+            let compile_options convert options
             Result::Ok selfhost_compile_request_new input compile_options
         Option::None:
             Result::Err selfhost_cli_driver_missing_input_diag

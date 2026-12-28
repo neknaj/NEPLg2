@@ -120,3 +120,29 @@ fn variant_aliases_do_not_hide_declared_items_or_lose_their_owner() {
         }
     }
 }
+
+#[test]
+fn a_referenced_definition_is_reachable_only_through_surviving_aliases() {
+    let mut types = TypeCtx::new();
+    let ty = types.function(vec![], vec![types.i32()], types.i32(), Effect::Pure);
+    let mut env = Env::new();
+    let original = function("step", ty, 1, 10);
+    let declaration = original.span;
+    env.insert_global(original);
+    for name in ["first", "second"] {
+        let mut alias = function(name, ty, 1, if name == "first" { 20 } else { 30 });
+        let BindingKind::Func { def_id, symbol, .. } = &mut alias.kind else { unreachable!() };
+        *def_id = DefId::from_span(declaration);
+        *symbol = String::from("step");
+        env.insert_global(alias);
+    }
+    let replacement = Span::new(FileId(1), 40, 41);
+    for (name, available) in [("step", true), ("second", true), ("first", false)] {
+        env.remove_duplicate_func_in_file(name, ty, &BoundEnv::new(), replacement, &types);
+        assert!(env.lookup_all_callables("step").is_empty());
+        assert_eq!(
+            env.lookup_callable_defined_at("step", declaration).is_some(),
+            available
+        );
+    }
+}

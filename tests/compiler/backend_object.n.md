@@ -29,8 +29,8 @@ fn main %impure fn void i32 \void:
     match result:
         Result::Err _: -1
         Result::Ok bytes:
-            let length io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let length len &bytes
+            free bytes
             length
 ```
 
@@ -60,13 +60,13 @@ fn main %impure fn void i32 \void:
     match result:
         Result::Err _: 0
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             1
 ```
 
 ## 出力の所有権
 
-出力を所有したまま長さだけを返すと未解放の診断を受ける。利用後は `io_bytebuf_free` で解放するか、所有権を呼び出し元へ移す必要がある。
+出力を所有したまま長さだけを返すと未解放の診断を受ける。利用後は `free` で解放するか、所有権を呼び出し元へ移す必要がある。
 
 neplg2:test[compile_fail]
 diag_code: resource.owner.maybe_leak
@@ -94,7 +94,7 @@ fn main %impure fn void i32 \void:
     ir::free function
     match result:
         Result::Err _: 0
-        Result::Ok bytes: io_bytebuf_len &bytes
+        Result::Ok bytes: len &bytes
 ```
 
 ## 生成と実行の検査方法

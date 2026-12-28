@@ -183,7 +183,7 @@ fn gui_rgba8888_row_byte_storage_authority_expected_range %fn &GuiRgba8888RowBat
                         then Result::Err GuiRgba8888RowByteStorageAuthorityErrorKind::BatchBoundsInvalid
                         else:
                             let remaining_rows %i32 sub plan_row_count batch_row_offset
-                            let batch_row_count %i32 if gt remaining_rows max_rows max_rows remaining_rows
+                            let batch_row_count %i32 min remaining_rows max_rows
                             if le batch_row_count 0:
                                 then Result::Err GuiRgba8888RowByteStorageAuthorityErrorKind::BatchBoundsInvalid
                                 else:
@@ -271,28 +271,28 @@ fn gui_rgba8888_row_byte_storage_load_source_byte_at %fn &GuiRgba8888RowBatchRan
             gui_rgba8888_row_byte_storage_load_source_byte ptr
 
 fn gui_rgba8888_row_byte_storage_project_source_byte %fn &RegionToken u8 fn i32 Result MemPtr u8 GuiRgba8888RowByteStorageCopyErrorKind \source\source_offset:
-    match region_ptr_at<u8,u8> source source_offset:
+    match %Result MemPtr u8 str region_ptr_at source source_offset:
         Result::Err _:
             Result::Err GuiRgba8888RowByteStorageCopyErrorKind::SourceProjectionFailed
         Result::Ok ptr:
             Result::Ok ptr
 
 fn gui_rgba8888_row_byte_storage_project_destination_byte %fn &RegionToken u8 fn i32 Result MemPtr u8 GuiRgba8888RowByteStorageCopyErrorKind \destination\destination_offset:
-    match region_ptr_at<u8,u8> destination destination_offset:
+    match %Result MemPtr u8 str region_ptr_at destination destination_offset:
         Result::Err _:
             Result::Err GuiRgba8888RowByteStorageCopyErrorKind::DestinationProjectionFailed
         Result::Ok ptr:
             Result::Ok ptr
 
 fn gui_rgba8888_row_byte_storage_load_source_byte %fn MemPtr u8 Result i32 GuiRgba8888RowByteStorageCopyErrorKind \ptr:
-    match load_u8 ptr:
+    match load ptr:
         Option::None:
             Result::Err GuiRgba8888RowByteStorageCopyErrorKind::SourceLoadFailed
         Option::Some value:
             Result::Ok value
 
 fn gui_rgba8888_row_byte_storage_store_destination_byte %fn MemPtr u8 fn i32 Result unit GuiRgba8888RowByteStorageCopyErrorKind \ptr\value:
-    match store_u8 ptr value:
+    match store ptr value:
         Result::Err _:
             Result::Err GuiRgba8888RowByteStorageCopyErrorKind::DestinationStoreFailed
         Result::Ok _:
@@ -336,7 +336,7 @@ fn gui_rgba8888_row_byte_storage_copy_range %fn &GuiRgba8888RowBatchRangeOwner f
     output
 
 fn gui_rgba8888_row_byte_storage_cleanup_scratch_after_copy_error %fn RegionToken u8 fn GuiRgba8888RowByteStorageCopyErrorKind GuiRgba8888RowByteStoragePrepareErrorKind \scratch\copy_kind:
-    match dealloc_region<u8> scratch:
+    match dealloc_region scratch:
         Result::Err _:
             GuiRgba8888RowByteStoragePrepareErrorKind::ScratchDeallocFailed copy_kind
         Result::Ok _:
@@ -356,7 +356,7 @@ pub fn gui_rgba8888_row_byte_storage_prepare %fn GuiRgba8888RowBatchRangeOwner R
             let range %GuiRgba8888RowBatchRange gui_rgba8888_row_batch_range_owner_range &owner
             let byte_count %i32 gui_rgba8888_row_batch_range_byte_count &range
             let start_byte_offset %i32 gui_rgba8888_row_batch_range_start_byte_offset &range
-            match alloc_region_bytes<u8> byte_count:
+            match %Result RegionToken u8 str alloc_region_bytes byte_count:
                 Result::Err _:
                     Result::Err gui_rgba8888_row_byte_storage_prepare_error GuiRgba8888RowByteStoragePrepareErrorKind::AllocationFailed owner
                 Result::Ok scratch:
@@ -407,11 +407,11 @@ pub fn gui_rgba8888_row_byte_storage_validate_authority %fn &GuiRgba8888RowByteS
                                         else Result::Err GuiRgba8888RowByteStorageAuthorityErrorKind::RangeMetadataMismatch
 
 fn gui_rgba8888_row_byte_storage_read_destination_byte %fn &RegionToken u8 fn i32 Result i32 GuiRgba8888RowByteStorageReadErrorKind \storage\index:
-    match region_ptr_at<u8,u8> storage index:
+    match %Result MemPtr u8 str region_ptr_at storage index:
         Result::Err _:
             Result::Err GuiRgba8888RowByteStorageReadErrorKind::PointerProjectionFailed
         Result::Ok ptr:
-            match load_u8 ptr:
+            match load ptr:
                 Option::None:
                     Result::Err GuiRgba8888RowByteStorageReadErrorKind::LoadFailed
                 Option::Some value:
@@ -452,7 +452,7 @@ pub fn gui_rgba8888_row_byte_storage_finish_error_cursor %fn GuiRgba8888RowByteS
 pub fn gui_rgba8888_row_byte_storage_finish_cursor %fn GuiRgba8888RowByteStorageOwner Result GuiRgba8888RowBatchCursorOwner GuiRgba8888RowByteStorageFinishError \owner:
     let cursor %GuiRgba8888RowBatchCursorOwner field::get owner "cursor"
     let storage %RegionToken u8 field::get owner "storage"
-    match dealloc_region<u8> storage:
+    match dealloc_region storage:
         Result::Err _:
             Result::Err gui_rgba8888_row_byte_storage_finish_error GuiRgba8888RowByteStorageFinishErrorKind::StorageDeallocFailed cursor
         Result::Ok _:

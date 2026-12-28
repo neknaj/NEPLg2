@@ -74,7 +74,7 @@ fn main %impure fn void i32 \void:
                     let checks10 checks_push checks9 check_binding &scope "Choice" SelfhostDefKind::Enum 2
                     let checks11 checks_push checks10 check_binding &scope "Show" SelfhostDefKind::Trait 3
                     let checks12 checks_push checks11 check eq SelfhostDefKind::Impl SelfhostDefKind::Impl
-                    selfhost_name_scope_free scope
+                    free scope
                     selfhost_module_ast_free ast
                     let shown checks_print_report checks12
                     checks_exit_code shown
@@ -110,26 +110,26 @@ ret: 0
 
 fn defined %fn Option SelfhostNameBinding fn i32 bool \binding\index:
     match binding:
-        Option::Some found: selfhost_name_binding_def_id_eq found (SelfhostDefId index)
+        Option::Some found: selfhost_name_binding_def_id_eq found SelfhostDefId index
         Option::None: false
 
 fn main %impure fn void i32 \void:
     let span source_span_new_unchecked 1 3 9
     let first selfhost_name_binding_pending "名前" SelfhostDefKind::Function span
     let second selfhost_name_binding_pending "名前" SelfhostDefKind::Local span
-    let initial selfhost_name_scope_add_result_into_scope unwrap_ok selfhost_name_scope_add_binding (unwrap_ok selfhost_name_scope_new) first
+    let initial selfhost_name_scope_add_result_into_scope unwrap_ok selfhost_name_scope_add_binding unwrap_ok selfhost_name_scope_new first
     let scope selfhost_name_scope_add_result_into_scope unwrap_ok selfhost_name_scope_add_binding initial second
     let text "前名前後"
-    let direct defined (selfhost_name_scope_find &scope "名前") 1
-    let ranged defined (selfhost_name_scope_find &scope span text) 1
-    let old defined (selfhost_name_scope_find_loop &scope "名前" 0) 0
-    let callable defined (selfhost_name_scope_find_kind &scope "名前" SelfhostDefKind::Function) 0
-    let invalid is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 9 3) text
-    let split is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 4 9) text
-    let outside is_none selfhost_name_scope_find &scope (source_span_new_unchecked 1 6 13) text
+    let direct defined selfhost_name_scope_find &scope "名前" 1
+    let ranged defined selfhost_name_scope_find &scope span text 1
+    let old defined selfhost_name_scope_find_loop &scope "名前" 0 0
+    let callable defined selfhost_name_scope_find_kind &scope "名前" SelfhostDefKind::Function 0
+    let invalid is_none selfhost_name_scope_find &scope source_span_new_unchecked 1 9 3 text
+    let split is_none selfhost_name_scope_find &scope source_span_new_unchecked 1 4 9 text
+    let outside is_none selfhost_name_scope_find &scope source_span_new_unchecked 1 6 13 text
     let missing is_none selfhost_name_scope_find &scope span "前名次後"
     let past is_none selfhost_name_scope_find_kind_loop &scope "名前" SelfhostDefKind::Function 2
-    selfhost_name_scope_free scope
+    free scope
     let found and direct and ranged and old callable
     let rejected and invalid and split and outside and missing past
     if and found rejected 0 1

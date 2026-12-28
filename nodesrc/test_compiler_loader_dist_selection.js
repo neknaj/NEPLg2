@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const { findCompilerDistDir } = require("./compiler_loader");
+const { candidateDistDirs } = require("./util_paths");
 
 function writeCompilerPair(dir, hash, date) {
     fs.mkdirSync(dir, { recursive: true });
@@ -31,6 +32,21 @@ try {
     assert.equal(selected.distDir, newDist);
     assert.equal(selected.pair.jsFile, "nepl-web-new.js");
     assert.equal(selected.pair.wasmFile, "nepl-web-new_bg.wasm");
+
+    const previous = process.env.NEPL_DIST;
+    try {
+        process.env.NEPL_DIST = oldDist;
+        assert.equal(findCompilerDistDir(candidateDistDirs(newDist)).distDir, oldDist);
+        process.env.NEPL_DIST = path.join(root, "missing");
+        assert.equal(findCompilerDistDir(candidateDistDirs(newDist)), null);
+        fs.renameSync(selected.pair.wasmPath, path.join(newDist, "nepl-web-other_bg.wasm"));
+        process.env.NEPL_DIST = newDist;
+        assert.equal(findCompilerDistDir(candidateDistDirs(oldDist)), null);
+        assert.equal(findCompilerDistDir([newDist, oldDist]).distDir, oldDist);
+    } finally {
+        if (previous === undefined) delete process.env.NEPL_DIST;
+        else process.env.NEPL_DIST = previous;
+    }
 } finally {
     fs.rmSync(root, { recursive: true, force: true });
 }

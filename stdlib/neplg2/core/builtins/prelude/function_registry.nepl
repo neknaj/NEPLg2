@@ -13,17 +13,17 @@
 pub fn selfhost_builtin_function_new %fn str fn SelfhostBuiltinKind fn SelfhostBuiltinSignature fn bool SelfhostBuiltinFunction \name\kind\signature\pure:
     SelfhostBuiltinFunction name kind signature pure
 
-//: selfhost_builtin_function_alloc: `alloc(size: i32) -> i32` の metadata を[返/かえ]す
+//: selfhost_builtin_function_alloc: `alloc` の型 `%fn i32 i32` の metadata を[返/かえ]す
 pub fn selfhost_builtin_function_alloc %fn void SelfhostBuiltinFunction \void:
     let signature %SelfhostBuiltinSignature selfhost_builtin_signature_unary SelfhostTypeKind::I32 SelfhostTypeKind::I32
     selfhost_builtin_function_new "alloc" SelfhostBuiltinKind::MemAlloc signature true
 
-//: selfhost_builtin_function_dealloc: `dealloc(ptr: i32, size: i32) -> unit` の metadata を[返/かえ]す
+//: selfhost_builtin_function_dealloc: `dealloc` の型 `%fn i32 fn i32 unit` の metadata を[返/かえ]す
 pub fn selfhost_builtin_function_dealloc %fn void SelfhostBuiltinFunction \void:
     let signature %SelfhostBuiltinSignature selfhost_builtin_signature_binary SelfhostTypeKind::I32 SelfhostTypeKind::I32 SelfhostTypeKind::Unit
     selfhost_builtin_function_new "dealloc" SelfhostBuiltinKind::MemDealloc signature true
 
-//: selfhost_builtin_function_realloc: `realloc(ptr: i32, old: i32, new: i32) -> i32` の metadata を[返/かえ]す
+//: selfhost_builtin_function_realloc: `realloc` の型 `%fn i32 fn i32 fn i32 i32` の metadata を[返/かえ]す
 pub fn selfhost_builtin_function_realloc %fn void SelfhostBuiltinFunction \void:
     let signature %SelfhostBuiltinSignature selfhost_builtin_signature_ternary SelfhostTypeKind::I32 SelfhostTypeKind::I32 SelfhostTypeKind::I32 SelfhostTypeKind::I32
     selfhost_builtin_function_new "realloc" SelfhostBuiltinKind::MemRealloc signature true

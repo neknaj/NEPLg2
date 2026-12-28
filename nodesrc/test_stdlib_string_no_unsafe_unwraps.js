@@ -161,8 +161,8 @@ assert.match(integerCode, /pub\s+#import\s+"\.\/integer\/format"\s+as\s+\*/, 'al
 assert.match(integerCode, /pub\s+#import\s+"core\/str\/integer\/parse"\s+as\s+\*/, 'alloc/string/integer facade must re-export integer parsing APIs');
 assert.doesNotMatch(integerCode, /\bfn\s+/, 'alloc/string/integer facade must not own implementation function bodies');
 assert.match(integerFormatCode, /fn\s+format_radix\s+%fn\s+i32\s+/, 'alloc/string/integer/format must own i32 formatting');
-assert.match(integerParseCode, /fn\s+to_i128_radix\s+/, 'core/str/integer/parse must own i128 parsing');
-assert.doesNotMatch(code, /fn\s+to_i128_radix\s+/, 'alloc/string root must not own integer parsing');
+assert.match(integerParseCode, /impl\s+ParseInteger\s+for\s+i128:/, 'core/str/integer/parse must own i128 parsing');
+assert.doesNotMatch(code, /impl\s+ParseInteger\s+for\s+i128:/, 'alloc/string root must not own integer parsing');
 assert.match(builderExtCode, /fn\s+sb_append_slice_result\s+/, 'StringBuilder must support appending source string ranges without allocating owned substrings');
 assert.match(accessCode, /fn\s+find\s+%fn\s+str\s+fn\s+str\s+Option\s+i32/, 'core/str must expose Option-returning byte search');
 assert.doesNotMatch(code, /\bfn\s+/, 'alloc/string root facade must not own implementation function bodies');

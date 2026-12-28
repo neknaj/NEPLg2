@@ -1,0 +1,161 @@
+//: # 固定長レコードの整数フィールド
+//:
+//: `RecordField` はレコードのバイト数と、レコード内の i32 の開始位置を指定する。
+//: 保存先とバイト順は呼び出し側が選択する。`read` は位置指定の読み取り、
+//: `write` は位置指定の更新だけを要求する。ファイルを開く操作や同期は行わない。
+//: レコードの間隔が 8 バイトの表で、識別子を保持したまま値だけを更新する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/record" as records
+//:| #import "alloc/io/record" as { RecordField }
+//:| #import "alloc/io/endian/little" as { read, write }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let id RecordField 8 0
+//:     let value RecordField 8 4
+//:     let bytes unwrap_ok buf::from_str "\x03\x00\x00\x00...."
+//:     let next unwrap_ok records::write bytes write &value 0 42
+//:     assert_eq 3 unwrap records::read &next read &id 0
+//:     assert_eq 42 unwrap records::read &next read &value 0
+//:     buf::free next
+//:     0
+//: ```
+
+#indent 4
+
+#import "alloc/io/position" as { PositionWriteError, failure }
+#import "core/field" as field
+#import "core/math/bool" as *
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: レコード 1 件の幅と、先頭から対象フィールドまでのバイト数をこの順で保持する。
+//: 幅と位置は利用時に検査する。4 バイトが次のレコードにまたがる指定は拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/record" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let last RecordField 9 5
+//:     let crossing RecordField 9 6
+//:     assert_eq 14 unwrap position &last 1
+//:     assert is_none position &crossing 0
+//:     0
+//: ```
+pub struct RecordField:
+    width %i32
+    offset %i32
+
+//: 0 起算のレコード番号からフィールドの絶対バイト位置を求める。
+//: 番号、幅、位置を検査し、末尾のバイト位置が i32 の上限以下となる番号を
+//: 除算で求めてから乗算する。保存先の長さの検査は位置指定の操作が担当する。
+//: 幅が 8 バイトの表では、番号 268435455 の末尾が i32 の上限に一致する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/record" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let value RecordField 8 4
+//:     assert_eq 2147483644 unwrap position &value 268435455
+//:     assert is_none position &value 268435456
+//:     assert is_none position &value -1
+//:     let short RecordField 3 0
+//:     assert is_none position &short 0
+//:     0
+//: ```
+pub fn position %fn &RecordField fn i32 Option i32 \layout\index:
+    let width *field::get_ref layout "width"
+    let offset *field::get_ref layout "offset"
+    if or lt width 4 or lt offset 0 lt index 0:
+        then: none
+        else:
+            if or gt offset sub width 4 gt index div_s sub 2147483644 offset width:
+                then: none
+                else: some add mul index width offset
+
+//: 保存先を借用し、指定した整数を返す。不正な位置では読み取り関数を呼ばない。
+//: 読み取り関数は対象の 4 バイトがそろった場合だけ値を返す。
+//: フィールド以外のバイトの有無は検査しない。処理時間は位置の計算と 1 回の読み取りに限られる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/record" as records
+//:| #import "alloc/io/record" as { RecordField }
+//:| #import "alloc/io/endian/little" as { read, write }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let column RecordField 5 1
+//:     let bytes unwrap_ok buf::from_str "a\x09\x00\x00\x00b\x08\x00\x00"
+//:     assert_eq 9 unwrap records::read &bytes read &column 0
+//:     assert is_none records::read &bytes read &column 1
+//:     buf::free bytes
+//:     0
+//: ```
+pub fn read <.S> %fn &.S fn fn &.S fn i32 Option i32 fn &RecordField fn i32 Option i32 \source\load\layout\index:
+    match position layout index:
+        Option::None: none
+        Option::Some offset: load source offset
+
+//: 保存先の所有権を受け取り、指定したフィールドの更新を 1 回だけ依頼する。
+//: 不正な位置は更新前に拒否し、元の保存先、要求した値、`IndexOutOfBounds` を返す。
+//: 更新関数が返したエラーはそのまま呼び出し側に渡す。同期や不可分な公開を保証しない。
+//: 負の番号を拒否した後に、回収した保存先と値を使って先頭を更新する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/record" as records
+//:| #import "alloc/io/record" as { RecordField }
+//:| #import "alloc/io/endian/little" as { read, write }
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/position" as *
+//: fn main %impure fn void i32 \void:
+//:     let column RecordField 4 0
+//:     let bytes unwrap_ok buf::from_str "abcd"
+//:     let rejected unwrap_err records::write bytes write &column -1 19
+//:     let value rejected_value &rejected
+//:     let original into_owner rejected
+//:     assert buf::eq &original "abcd"
+//:     let next unwrap_ok records::write original write &column 0 value
+//:     assert_eq 19 unwrap records::read &next read &column 0
+//:     buf::free next
+//:     0
+//: ```
+pub fn write <.S> %impure fn .S impure fn impure fn .S impure fn i32 impure fn i32 Result .S PositionWriteError .S impure fn &RecordField impure fn i32 impure fn i32 Result .S PositionWriteError .S \target\save\layout\index\value:
+    match position layout index:
+        Option::None: Result::Err failure target value StdErrorKind::IndexOutOfBounds
+        Option::Some offset: save target offset value

@@ -3,7 +3,7 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
 #import "core/field" as field
 #import "core/math" as *
 #import "core/result" as *
@@ -13,8 +13,9 @@
 #import "platforms/gui/web/font_registered_run_next_command" as *
 #import "std/gui/compositor_tile_present_command_cursor" as *
 
-fn gui_font_web_registered_fresh_run_owner_test_end_frame %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_fresh_run_owner _unit:
+#test
+fn gui_font_web_registered_fresh_run_owner_test_end_frame %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_fresh_run_owner:
         Result::Err _: 0
         Result::Ok run_owner:
             let parts %GuiFontWebRegisteredRunNextCommandPhaseRunOwnerParts gui_font_web_registered_run_next_command_phase_run_owner_into_parts run_owner
@@ -41,8 +42,9 @@ fn gui_font_web_registered_fresh_run_owner_test_end_frame %impure fn unit i32 \_
                                 Result::Err _: sub 0 1
                                 Result::Ok _: if result_ok then 3 else 1
 
-fn gui_font_web_registered_fresh_run_owner_test_completed %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_fresh_run_owner _unit:
+#test
+fn gui_font_web_registered_fresh_run_owner_test_completed %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_fresh_run_owner:
         Result::Err _: 0
         Result::Ok run_owner:
             let parts %GuiFontWebRegisteredRunNextCommandPhaseRunOwnerParts gui_font_web_registered_run_next_command_phase_run_owner_into_parts run_owner
@@ -73,5 +75,5 @@ fn gui_font_web_registered_fresh_run_owner_test_completed %impure fn unit i32 \_
                                         Result::Ok _: if result_ok then 5 else 1
 
 #test
-pub fn gui_font_web_registered_fresh_run_owner_test_contract %impure fn unit i32 \_unit:
-    add (gui_font_web_registered_fresh_run_owner_test_end_frame _unit) (gui_font_web_registered_fresh_run_owner_test_completed _unit)
+pub fn gui_font_web_registered_fresh_run_owner_test_contract %impure fn void i32 \void:
+    add gui_font_web_registered_fresh_run_owner_test_end_frame gui_font_web_registered_fresh_run_owner_test_completed

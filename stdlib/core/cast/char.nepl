@@ -1,0 +1,59 @@
+//: # Unicode スカラー値と整数の変換
+//: `cast` は `char` と `i32` の間で数値を維持したまま型を変換する。
+//: 整数から文字への変換は入力が Unicode スカラー値であることを前提とする。
+//: 任意の整数を検査して変換する場合は `core/char` の `char_from_i32_result` を使用する。
+//: 各変換の処理時間と追加領域は一定である。
+//:
+//: 補助平面の文字も 1 個の Unicode スカラー値として往復変換する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast/char" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let original %char '🙂'
+//:     let code %i32 cast original
+//:     assert_eq 128578 code
+//:     let restored %char cast code
+//:     assert_eq code cast restored
+//:     0
+//: ```
+
+#indent 4
+
+//: cast は char を i32 に[変換/へんかん]する。
+//: Unicode スカラー[値/ち]に[対応/たいおう]する[整数/せいすう]を[返/かえ]す。
+//:
+//: neplg2:test
+//: ret: 12354
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast/char" as *
+//: fn main %fn void i32 \void:
+//:     cast %char 'あ'
+//: ```
+pub fn cast %fn char i32 \v:
+    #intrinsic "char_to_i32" v
+
+//: cast は i32 を char に[変換/へんかん]する。
+//: [検証/けんしょう][済/ず]みの Unicode スカラー[値/ち]を[渡/わた]す。[入力/にゅうりょく]を[検査/けんさ]するには core/char の char_from_i32_result を[用/もち]いる。
+//:
+//: neplg2:test
+//: ret: 128512
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     let letter %char cast 128512
+//:     cast letter
+//: ```
+pub fn cast %fn i32 char \v:
+    #intrinsic "i32_to_char" v

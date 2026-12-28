@@ -70,7 +70,7 @@
 //:|                                     let ok and eq selfhost_match_variant_arm_list_len &arms 4 all_arm_shapes_ok &arms 0
 //:|                                     selfhost_match_variant_arm_list_free arms
 //:|                                     if ok 0 1
-//:|                     selfhost_body_segment_list_free outer
+//:|                     free outer
 //:|                     v::free tokens
 //:|                     result
 //: ```
@@ -112,7 +112,7 @@
 //:|                                     selfhost_match_variant_arm_list_free arms
 //:|                                     false
 //:|                                 Result::Err e: rejection_matches e.kind expected
-//:|                     selfhost_body_segment_list_free outer
+//:|                     free outer
 //:|                     v::free tokens
 //:|                     answer
 //:| fn main %impure fn void i32 \void:
@@ -142,7 +142,7 @@
 pub struct SelfhostMatchVariantArm:
     segment_start %i32
     segment_count %i32
-    bind %(Option SelfhostMatchPatternBind)
+    bind %Option SelfhostMatchPatternBind
     pattern_span %SelfhostSourceSpan
     colon_span %SelfhostSourceSpan
     head %SelfhostSyntaxRange
@@ -160,8 +160,8 @@ impl Copy for SelfhostMatchVariantArm:
 
 //: SelfhostMatchVariantArmList: arm metadataとordered path segmentを一括所有する
 pub struct SelfhostMatchVariantArmList:
-    items %(Vec SelfhostMatchVariantArm)
-    segments %(Vec SelfhostMatchPatternSegment)
+    items %Vec SelfhostMatchVariantArm
+    segments %Vec SelfhostMatchPatternSegment
 
 //: SelfhostMatchArmSegmentErrorKind: Match arm分解の失敗境界を分類する
 pub enum SelfhostMatchArmSegmentErrorKind:
@@ -498,22 +498,22 @@ pub fn selfhost_match_variant_arm_list_from_intro %impure fn &Vec SelfhostToken 
                                                                                             let items_result %Result Vec SelfhostMatchVariantArm StdErrorKind v::new
                                                                                             match items_result:
                                                                                                 Result::Err _e:
-                                                                                                    selfhost_body_segment_list_free segments
+                                                                                                    free segments
                                                                                                     Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::OutOfMemory body.span
                                                                                                 Result::Ok items:
                                                                                                     let shared_result %Result Vec SelfhostMatchPatternSegment StdErrorKind v::new
                                                                                                     match shared_result:
                                                                                                         Result::Err _e:
                                                                                                             v::free items
-                                                                                                            selfhost_body_segment_list_free segments
+                                                                                                            free segments
                                                                                                             Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::OutOfMemory body.span
                                                                                                         Result::Ok shared:
                                                                                                             match selfhost_match_arm_build_loop tokens source &segments 0 items shared:
                                                                                                                 Result::Err e:
-                                                                                                                    selfhost_body_segment_list_free segments
+                                                                                                                    free segments
                                                                                                                     Result::Err e
                                                                                                                 Result::Ok arms:
-                                                                                                                    selfhost_body_segment_list_free segments
+                                                                                                                    free segments
                                                                                                                     Result::Ok arms
                                                                         Option::None:
                                                                             Result::Err selfhost_match_arm_error SelfhostMatchArmSegmentErrorKind::InvalidOuterLayout body.span

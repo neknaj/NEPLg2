@@ -51,11 +51,11 @@ assert.match(code, /fn\s+ringbuffer_item_at\s+<\.T:\s*Copy>\s+<\(&Vec<Option<\.T
 assert.match(code, /fn\s+ringbuffer_store_slot\s+<\.T:\s*Copy>\s+<\(&Vec<Option<\.T>>,i32,Option<\.T>\)\*>(?:\(\)|unit)>[\s\S]*vec::replace\s+items\s+idx\s+item/, 'RingBuffer must update slot state through Vec<Option<T>> replacement');
 assert.match(code, /fn\s+ringbuffer_alloc_slots\s+<\.T:\s*Copy>[\s\S]*vec::filled\s+cap\s+none(?:<\.T>)?/, 'RingBuffer allocation must initialize every slot as None');
 assert.match(code, /fn\s+push\s+<\.T:\s*Copy>\s+<\(RingBuffer<\.T>,\.T\)\*>Result<RingBuffer<\.T>,\s*RingBufferPushError<\.T>>>/, 'RingBuffer push must expose owner-preserving Result<RingBuffer<T>, RingBufferPushError<T>>');
-assert.match(code, /fn\s+push\s+<\.T:\s*Copy>[\s\S]*Result::Err\s+d:[\s\S]*Result::Err\s+RingBufferPushError\s+\(RingBuffer\s+len0\s+cap0\s+head0\s+items\)\s+d/, 'RingBuffer push grow failure must return the consumed buffer owner in RingBufferPushError');
+assert.match(code, /fn\s+push\s+<\.T:\s*Copy>[\s\S]*Result::Err\s+d:[\s\S]*Result::Err\s+RingBufferPushError\s+RingBuffer\s+len0\s+cap0\s+head0\s+items\s+d/, 'RingBuffer push grow failure must return the consumed buffer owner in RingBufferPushError');
 assert.doesNotMatch(code, /Result::Err\s+d:[\s\S]{0,120}vec::free\s+items[\s\S]{0,120}(?:err|Result::Err)(?:<RingBuffer<\.T>,\s*Diag>)?\s+d/, 'RingBuffer push grow failure must not destroy the consumed owner and return Diag only');
 assert.match(code, /fn\s+pop_front\s+<\.T:\s*Copy>\s+<\(RingBuffer<\.T>\)\*>RingBufferPop<\.T>>[\s\S]*ringbuffer_store_slot\s+&items\s+head0\s+none[\s\S]*RingBufferPop\s+next_rb\s+item\b/, 'RingBuffer pop_front must clear the consumed slot and return the updated owner');
 assert.match(code, /fn\s+free\s+<\.T:\s*Copy>\s+<\(RingBuffer<\.T>\)\*>(?:\(\)|unit)>[\s\S]*vec::free\s+field::get\s+rb\s+"items"/, 'RingBuffer.free must close the Copy-only Vec<Option<T>> owner through an impure owner-consuming boundary');
-assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\bdealloc_raw\b|\bload_i32\b|\bstore_i32\b|\bmem_ptr_addr\b|dealloc_ptr/, 'RingBuffer must not reintroduce raw header or raw element storage');
+assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\bdealloc_raw\b|\b(?:load|store)(?:_i32)?\b|\bmem_ptr_addr\b|dealloc_ptr/, 'RingBuffer must not reintroduce raw header or raw element storage');
 
 for (const testPath of [
     'stdlib/tests/ringbuffer.n.md',

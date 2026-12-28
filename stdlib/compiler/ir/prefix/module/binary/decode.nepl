@@ -1,0 +1,136 @@
+#indent 4
+
+//: # NIR 第 6 版と第 7 版拡張案のモジュールの復元
+//:
+//: 語の位置はバイナリ上のバイト範囲と、元の命令が持つソース位置に分けて保持する。
+//: 構文の診断には前者、復元後の型と effect の検査には後者を使用する。
+
+#import "./format" as wire
+#import "./inspect" as check
+#import "../../binary/format" as base
+#import "../../types" as { PrefixIrError }
+#import "../types" as { ModuleInput, ModuleWord, PrefixBody, PrefixModuleError, TypeToken }
+#import "../storage" as storage
+#import "../assemble" as assemble
+#import "compiler/ir/model" as { IrFunctionId, IrSignatureId, IrFunctionType, IrRange, IrSpan, IrType }
+#import "compiler/ir/module" as { IrModule }
+#import "alloc/collections/vec" as v
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 初回走査で型タグと即値の範囲を確認した型を読み、直後の位置を返す。
+fn value_type %fn &ByteBuf fn i32 TypeToken \data\pos:
+    let tag byte_at_or data pos -1
+    if eq tag wire::function_type:
+        then:
+            let signature IrSignatureId unwrap little::read data add pos 1
+            TypeToken IrType::Function signature add pos 5
+        else: TypeToken unwrap wire::type_of tag add pos 1
+
+//: 仮引数型を署名順に連結する。型の列が等しい場合も別の署名番号を割り当てる。
+fn signatures %impure fn &ByteBuf impure fn &ModuleInput unit \data\input:
+    let mut pos 20
+    let mut next 0
+    let mut i 0
+    while lt i v::len storage::signatures input:
+        do:
+            let is_pure eq byte_at_or data pos -1 0
+            let count unwrap little::read data add pos 1
+            set pos add pos 5
+            let params IrRange next count
+            let mut j 0
+            while lt j count:
+                do:
+                    let parameter value_type data pos
+                    v::replace storage::parameters input next parameter.kind
+                    set pos parameter.end
+                    set next add next 1
+                    set j add j 1
+            let result value_type data pos
+            v::replace storage::signatures input i IrFunctionType params result.kind is_pure
+            set pos result.end
+            set i add i 1
+
+//: タグ、即値、位置表の範囲は初回走査で確認済みである。
+//: let と ref は命令を増やさないため、位置表の項目を消費しない。
+fn words %impure fn &ByteBuf impure fn &ModuleInput impure fn i32 impure fn i32 impure fn i32 i32 \data\input\start\table\first:
+    let mut pos start
+    let mut span_pos table
+    let mut next first
+    while lt pos table:
+        do:
+            let tag byte_at_or data pos -1
+            let width wire::width tag
+            let immediate if gt width 1:
+                then: unwrap little::read data add pos 1
+                else: 0
+            let arity if wire::call tag:
+                then: unwrap little::read data add pos 5
+                else: 0
+            let at IrSpan 0 pos add pos width
+            let span if base::located tag:
+                then:
+                    let original check::location data span_pos
+                    set span_pos add span_pos 12
+                    original
+                else: at
+            let op wire::operation tag immediate arity
+            v::replace storage::words input next ModuleWord op span at
+            set next add next 1
+            set pos add pos width
+    next
+
+//: 宣言と本体を定義番号で対応付ける。前方参照と再帰は全宣言の復元後に解決する。
+fn bodies %impure fn &ByteBuf impure fn &ModuleInput impure fn i32 impure fn i32 unit \data\input\declarations\start:
+    let mut decl declarations
+    let mut pos start
+    let mut first 0
+    let mut i 0
+    while lt i v::len storage::definitions input:
+        do:
+            let signature IrSignatureId unwrap little::read data decl
+            let span check::location data add decl 4
+            let count unwrap little::read data pos
+            let length unwrap little::read data add pos 4
+            let begin add pos 8
+            let table add begin length
+            let next words data input begin table first
+            let range IrRange first sub next first
+            let eof IrSpan 0 table table
+            v::replace storage::definitions input i PrefixBody signature range span eof
+            set first next
+            set decl add decl 16
+            set pos add table mul count 12
+            set i add i 1
+
+//: 組み立て時の構文エラーはバイナリ上の位置で報告する。検証器が返した診断は維持する。
+fn diagnostic %fn PrefixModuleError PrefixModuleError \reason:
+    match reason:
+        PrefixModuleError::Prefix error:
+            match error:
+                PrefixIrError::Unexpected at: wire::malformed at.start
+                PrefixIrError::Truncated at: wire::malformed at.start
+                PrefixIrError::InvalidBinding at: wire::malformed at.start
+                PrefixIrError::InvalidReference at: wire::malformed at.start
+                _: reason
+        _: reason
+
+//: 第 6 版または第 7 版のバイト列を借用し、未使用の定義も含めて検査したモジュールを返す。
+//: 入力の走査時間と語の格納領域は入力長に比例する。呼び出し元は入力と成功時の
+//: モジュールを独立に解放できる。確保後の所有権は組み立て処理に一度だけ移す。
+pub fn decode %impure fn &ByteBuf Result IrModule PrefixModuleError \data:
+    match check::inspect data:
+        Result::Err reason: Result::Err reason
+        Result::Ok layout:
+            let entry IrFunctionId unwrap little::read data 8
+            match storage::allocate layout.counts entry IrSpan 0 8 12:
+                Result::Err reason: Result::Err reason
+                Result::Ok input:
+                    signatures data &input
+                    bodies data &input layout.declarations layout.bodies
+                    match assemble::lower input:
+                        Result::Ok program: Result::Ok program
+                        Result::Err reason: Result::Err diagnostic reason

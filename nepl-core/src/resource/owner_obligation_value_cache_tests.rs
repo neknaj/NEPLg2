@@ -101,6 +101,68 @@ fn single_function_module(function: ResourceFunction) -> ResourceModule {
     }
 }
 
+#[test]
+fn shared_check_inputs_preserve_independent_passes_and_invalidation() {
+    use crate::resource::{check_resource_initialized_moves_with_summary_cache, ResourceCheckInputs};
+
+    let types = TypeCtx::new();
+    let original = single_function_module(raw_alias_function(&types, "raw_alias", false));
+    let edited = single_function_module(raw_alias_function(&types, "raw_alias", true));
+    for stable in [false, true] {
+        let mut independent = ResourceSummaryValueCache::new();
+        let mut paired = ResourceSummaryValueCache::new();
+        if !stable {
+            independent.disable_stable_entry_collection();
+            paired.disable_stable_entry_collection();
+        }
+        for (module, policy) in [
+            (&original, Some(11)),
+            (&original, Some(11)),
+            (&edited, Some(11)),
+            (&edited, Some(12)),
+            (&edited, None),
+        ] {
+            let context = || match policy {
+                Some(hash) => test_context(hash),
+                None => ResourceSummaryValueCacheContext::new(7),
+            };
+            let first = context();
+            let initialized = check_resource_initialized_moves_with_summary_cache(
+                module, &types, &mut independent, &first,
+            );
+            let owners = check_resource_owner_obligations_with_summary_cache(
+                module, &types, &mut independent, &first,
+            );
+            let second = context();
+            let mut inputs = ResourceCheckInputs::new(module, &types, Some(&second));
+            assert_eq!(initialized, inputs.initialized(Some(&mut paired)));
+            assert_eq!(owners, inputs.owners(Some(&mut paired)));
+            assert_eq!(independent.stats(), paired.stats());
+        }
+        assert!(paired.stats().resource_summary_value_owner_obligation_check_plan_skip_functions > 0);
+    }
+}
+
+#[test]
+fn shared_check_inputs_require_context_before_using_the_cache() {
+    use crate::resource::{check_resource_initialized_moves, ResourceCheckInputs};
+
+    let types = TypeCtx::new();
+    let module = single_function_module(raw_alias_function(&types, "raw_alias", false));
+    let mut cache = ResourceSummaryValueCache::new();
+    let before = cache.stats();
+    let mut inputs = ResourceCheckInputs::new(&module, &types, None);
+    assert_eq!(
+        check_resource_initialized_moves(&module, &types),
+        inputs.initialized(Some(&mut cache))
+    );
+    assert_eq!(
+        check_resource_owner_obligations(&module, &types),
+        inputs.owners(Some(&mut cache))
+    );
+    assert_eq!(before, cache.stats());
+}
+
 /// owner obligation cache は、診断なしの関数だけを pass entry として保存する。
 /// 二回目の同一 compile では owner checker 本体を起動せず、後続 gate が見る
 /// diagnostics-free surface と deferred counter だけを戻す。

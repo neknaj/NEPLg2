@@ -3304,7 +3304,7 @@ vec::
 gui_sfnt_simple_glyph_outline_storage_scalar_slot_get
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 gui_sfnt_glyf_decode_x_delta
 gui_sfnt_glyf_decode_y_delta
 edge / path helpers
@@ -3418,7 +3418,7 @@ gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker
 gui_sfnt_glyf_read_point_flag_from_stream
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 edge / path helpers
 render / raster / platform / host APIs
 ```
@@ -3543,7 +3543,7 @@ gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker
 gui_sfnt_glyf_read_point_flag_from_stream
 gui_sfnt_simple_glyph_outline_storage_read_point_endpoint_marker_loop
 gui_sfnt_glyf_read_point_flag_from_stream_loop
-gui_sfnt_glyf_read_point_flag_run_or_continue
+gui_sfnt_glyf_read_point_flag_run
 edge / path helpers
 render / raster / platform / host APIs
 ```
@@ -6022,7 +6022,11 @@ PathCommandStreamPrepareDrainTerminal:
     StepBudgetExhausted PathCommandStreamPrepareSummary PathCommandStreamCursor emitted_count
 ```
 
-When `remaining_steps <= 0`, prepare drain returns `StepBudgetExhausted summary cursor 0` and does not call the prepare step helper. With a positive budget, drain calls only the F5ax prepare step helper. It never calls F5aw step or F5av lookup directly. Recursive drain accumulates `emitted_count` and carries the updated summary through each prepared step.
+A new drain accepts a summary and a cursor. Its independent emission count starts at zero. With `remaining_steps <= 0` it returns `StepBudgetExhausted summary cursor 0` without reading a command.
+
+The overload taking the previous terminal resumes a suspended drain over the same collection and owner. It restores the summary, cursor and observed emission count. A completed terminal is returned unchanged. A suspended count outside the inclusive range from zero to the next command index produces `InvalidEmittedCount` with no lower step error. The summary alone provides no evidence of how many commands the drain has emitted.
+
+Both calls use a bounded loop with constant auxiliary space. A positive budget permits one call to the F5ax prepare step per iteration. A prepared command consumes one step, advances the cursor, and adds one to the independent count. F5aw guarantees that the previous cursor index was strictly below its end, so this increment fits in `i32`. Detecting the end also requires a step and leaves the counts unchanged. With two commands, budgets of 1, 1 and 1 therefore produce the same completed result as a single budget of 3.
 
 F5ax may call:
 
@@ -6096,11 +6100,9 @@ else:
 F5ay performs guarded addition in this order:
 
 ```text
-move_line_count = move_to_count + line_to_count
-path_segment_capacity = move_line_count + quadratic_to_count
-prepared_count = path_segment_capacity + skip_no_segment_count
 draw_count = line_to_count + quadratic_to_count
-raster_edge_capacity = draw_count
+path_segment_capacity = move_to_count + draw_count
+prepared_count = path_segment_capacity + skip_no_segment_count
 ```
 
 Then it checks:
@@ -6108,10 +6110,9 @@ Then it checks:
 ```text
 prepared_count == total_count
 emitted_count == total_count
-draw_count == raster_edge_capacity
 ```
 
-The `draw_count == raster_edge_capacity` check is redundant in the current implementation because both values are derived together, but it is an intentional source-policy anchor. Future changes must not let draw scheduling and raster edge capacity drift apart silently.
+Store `draw_count` in both the draw count and the raster edge capacity of the new plan. Each line and each quadratic contributes one edge. A move contributes a path segment only. The F5az allocation boundary also accepts independently constructed plans, so it recomputes the capacities from the command counts and rejects a draw count inconsistent with the edge capacity.
 
 The error is also value-only and carries the original terminal plus extracted count context:
 
@@ -6298,6 +6299,8 @@ The writer has two phases:
 SinkOwner -> WriterOwner
 WriterOwner + PathCommandValue -> WriterStep
 ```
+
+`sink_writer_owner_push_value_continue` performs validation and records one command. It returns the updated writer directly. `sink_writer_owner_push_value` uses this operation once, then selects the result variant from the validated stored tag. A failure from either entry point carries the same writer and diagnostic.
 
 The input `PathCommandValue` is not trusted. It is public and can be forged, so the writer must revalidate:
 

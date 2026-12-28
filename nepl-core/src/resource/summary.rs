@@ -120,7 +120,7 @@ pub(super) struct OwnerMemorySpanRequirement {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum OwnerMemoryArgSummary {
     Unknown { ty: TypeId },
-    Parameter(OwnerProjectionSource),
+    Parameter(super::summary_projection::SummaryPlace),
     I32Constant { value: i32, ty: TypeId },
 }
 
@@ -192,6 +192,7 @@ pub(super) enum OwnerProjectionReturnOwner {
 pub(super) struct OwnerResolvedParameterVariant {
     pub(super) parameter_index: usize,
     pub(super) variant: String,
+    pub(super) returns_payload: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

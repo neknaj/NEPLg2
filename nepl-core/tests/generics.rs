@@ -52,12 +52,12 @@ fn generics_fn_identity_multi_instantiation() {
 #target wasm
 #import "core/math" as *
 
-fn id <.T> <(.T)->.T> (x):
+fn id <.T> %fn .T .T \x:
     x
 
-fn main <()->i32> ():
-    let a <i32> id 7
-    let b <bool> id true
+fn main %fn void i32 \void:
+    let a %i32 id 7
+    let b %bool id true
     if b:
         add a 1
         else:
@@ -80,20 +80,20 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn is_some <.T> <(TestOption<.T>)->bool> (o):
+fn is_some <.T> %fn TestOption .T bool \o:
     match o:
         Some v:
             true
         None:
             false
 
-fn main <()->i32> ():
-    let a <TestOption<i32>> TestOption::Some 5
-    let b <TestOption<bool>> TestOption::None
-    let _nested <TestOption<TestOption<i32>>> TestOption::Some TestOption::Some 1
-    let x <bool> is_some a
-    let y <bool> is_some b
-    <i32> if:
+fn main %fn void i32 \void:
+    let a %TestOption i32 TestOption::Some 5
+    let b %TestOption bool TestOption::None
+    let _nested %TestOption TestOption i32 TestOption::Some TestOption::Some 1
+    let x %bool is_some a
+    let y %bool is_some b
+    %i32 if:
         cond:
             x
         then:
@@ -119,15 +119,15 @@ struct Pair<.A,.B>:
     first <.A>
     second <.B>
 
-fn take_ab <(Pair<i32,bool>)->i32> (p):
+fn take_ab %fn Pair i32 bool i32 \p:
     10
 
-fn take_ba <(Pair<bool,i32>)->i32> (p):
+fn take_ba %fn Pair bool i32 i32 \p:
     20
 
-fn main <()->i32> ():
-    let p1 <Pair<i32,bool>> Pair 1 true
-    let p2 <Pair<bool,i32>> Pair false 2
+fn main %fn void i32 \void:
+    let p1 %Pair i32 bool Pair 1 true
+    let p2 %Pair bool i32 Pair false 2
     add take_ab p1 take_ba p2
 "#;
 
@@ -142,10 +142,10 @@ fn generics_param_requires_dot() {
 #indent 4
 #target wasm
 
-fn id <T> <(T)->T> (x):
+fn id %T %fn T T \x:
     x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -163,7 +163,7 @@ enum TestOption<T>:
     None
     Some <T>
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -181,7 +181,7 @@ struct Pair<T,U>:
     a <T>
     b <U>
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
 
@@ -201,14 +201,14 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn bump <(TestOption<i32>)->i32> (o):
+fn bump %fn TestOption i32 i32 \o:
     match o:
         Some v:
             add v 1
         None:
             0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     bump TestOption::Some 9
 "#;
 
@@ -224,12 +224,12 @@ fn generics_multi_type_params_function() {
 #target wasm
 #import "core/math" as *
 
-fn first <.A,.B> <(.A,.B)->.A> (a,b):
+fn first <.A,.B> %fn .A fn .B .A \a\b:
     a
 
-fn main <()->i32> ():
-    let x <i32> first 3 true
-    let y <bool> first false 7
+fn main %fn void i32 \void:
+    let x %i32 first 3 true
+    let y %bool first false 7
     if y:
         add x 1
         else:
@@ -252,15 +252,15 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn is_none <(TestOption<i32>)->bool> (o):
+fn is_none %fn TestOption i32 bool \o:
     match o:
         None:
             true
         Some v:
             false
 
-fn main <()->i32> ():
-    let n <TestOption<i32>> TestOption::None
+fn main %fn void i32 \void:
+    let n %TestOption i32 TestOption::None
     if is_none n 1 0
 "#;
 
@@ -280,11 +280,11 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn make_none <.T> <()->TestOption<.T>> ():
+fn make_none <.T> %fn void TestOption .T \void:
     TestOption::None
 
-fn main <()->i32> ():
-    let x <TestOption<i32>> make_none
+fn main %fn void i32 \void:
+    let x %TestOption i32 make_none
     match x:
         None:
             1
@@ -303,11 +303,11 @@ fn generics_expected_result_context_checks_char_argument_before_inference() {
 #indent 4
 #target wasm
 
-fn id <.T> <(.T)->.T> (x):
+fn id <.T> %fn .T .T \x:
     x
 
-fn main <()->i32> ():
-    let _b <u8> id '\x02'
+fn main %fn void i32 \void:
+    let _b %u8 id '\x02'
     1
 "#;
 
@@ -322,14 +322,14 @@ fn generics_generic_calls_generic() {
 #indent 4
 #target wasm
 
-fn id <.T> <(.T)->.T> (x):
+fn id <.T> %fn .T .T \x:
     x
 
-fn wrap <.U> <(.U)->.U> (x):
+fn wrap <.U> %fn .U .U \x:
     id x
 
-fn main <()->i32> ():
-    let a <i32> wrap 9
+fn main %fn void i32 \void:
+    let a %i32 wrap 9
     a
 "#;
 
@@ -345,11 +345,11 @@ fn generics_pipe_into_generic() {
 #target wasm
 #import "core/math" as *
 
-fn id <.T> <(.T)->.T> (x):
+fn id <.T> %fn .T .T \x:
     x
 
-fn main <()->i32> ():
-    let a <i32> 5 |> id
+fn main %fn void i32 \void:
+    let a %i32 5 |> id
     add a 2
 "#;
 
@@ -369,14 +369,14 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn is_none_i32 <(TestOption<i32>)->bool> (o):
+fn is_none_i32 %fn TestOption i32 bool \o:
     match o:
         None:
             true
         Some v:
             false
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if is_none_i32 TestOption::None 1 0
 "#;
 
@@ -396,10 +396,10 @@ struct Pair<.A,.B>:
     first <.A>
     second <.B>
 
-fn take_ab <(Pair<i32,bool>)->i32> (p):
+fn take_ab %fn Pair i32 bool i32 \p:
     5
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     take_ab Pair 1 true
 "#;
 
@@ -420,16 +420,16 @@ struct Pair<.A,.B>:
     first <.A>
     second <.B>
 
-fn make_pair <.A,.B> <(.A,.B)->Pair<.A,.B>> (a,b):
+fn make_pair <.A,.B> %fn .A fn .B Pair .A .B \a\b:
     Pair a b
 
-fn take_ab <(Pair<i32,bool>)->i32> (p):
+fn take_ab %fn Pair i32 bool i32 \p:
     10
 
-fn take_ba <(Pair<bool,i32>)->i32> (p):
+fn take_ba %fn Pair bool i32 i32 \p:
     20
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add take_ab make_pair 1 true take_ba make_pair false 2
 "#;
 
@@ -450,18 +450,18 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn make_some <.T> <(.T)->TestOption<.T>> (v):
+fn make_some <.T> %fn .T TestOption .T \v:
     TestOption::Some v
 
-fn main <()->i32> ():
-    let a <TestOption<i32>> make_some 3
-    let b <TestOption<bool>> make_some true
-    let x <i32> match a:
+fn main %fn void i32 \void:
+    let a %TestOption i32 make_some 3
+    let b %TestOption bool make_some true
+    let x %i32 match a:
         Some v:
             v
         None:
             0
-    let y <i32> match b:
+    let y %i32 match b:
         Some flag:
             if flag 1 0
         None:
@@ -485,7 +485,7 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn unwrap_nested <.T> <(TestOption<TestOption<.T>>,.T)->.T> (oo, default):
+fn unwrap_nested <.T> %fn TestOption TestOption .T fn .T .T \oo\default:
     match oo:
         Some inner:
             match inner:
@@ -496,7 +496,7 @@ fn unwrap_nested <.T> <(TestOption<TestOption<.T>>,.T)->.T> (oo, default):
         None:
             default
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     unwrap_nested TestOption::Some TestOption::Some 9 0
 "#;
 
@@ -516,21 +516,21 @@ enum Either<.A,.B>:
     Left <.A>
     Right <.B>
 
-fn pick <.A,.B> <(.A,.B,bool)->Either<.A,.B>> (a,b,flag):
+fn pick <.A,.B> %fn .A fn .B fn bool Either .A .B \a\b\flag:
     if flag:
         Either::Left a
         else:
             Either::Right b
 
-fn to_i32 <(Either<i32,bool>)->i32> (e):
+fn to_i32 %fn Either i32 bool i32 \e:
     match e:
         Left v:
             v
         Right b:
             if b 1 0
 
-fn main <()->i32> ():
-    let e <Either<i32,bool>> pick 7 true true
+fn main %fn void i32 \void:
+    let e %Either i32 bool pick 7 true true
     to_i32 e
 "#;
 
@@ -553,7 +553,7 @@ enum TestOption<.T>:
 enum Wrap<.T>:
     Wrap <TestOption<.T>>
 
-fn unwrap <(Wrap<i32>)->i32> (w):
+fn unwrap %fn Wrap i32 i32 \w:
     match w:
         Wrap o:
             match o:
@@ -562,7 +562,7 @@ fn unwrap <(Wrap<i32>)->i32> (w):
                 None:
                     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     unwrap Wrap::Wrap TestOption::Some 12
 "#;
 
@@ -581,8 +581,8 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn main <()->i32> ():
-    let x <TestOption<i32>> TestOption::Some true
+fn main %fn void i32 \void:
+    let x %TestOption i32 TestOption::Some true
     0
 "#;
 
@@ -596,10 +596,10 @@ fn generics_same_type_param_mismatch_is_error() {
 #indent 4
 #target wasm
 
-fn same <.T> <(.T,.T)->i32> (a,b):
+fn same <.T> %fn .T fn .T i32 \a\b:
     0
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     same 1 true
 "#;
 
@@ -617,8 +617,8 @@ enum Either<.A,.B>:
     Left <.A>
     Right <.B>
 
-fn main <()->i32> ():
-    let e <Either<i32,bool>> Either::Left true
+fn main %fn void i32 \void:
+    let e %Either i32 bool Either::Left true
     0
 "#;
 
@@ -639,8 +639,8 @@ enum TestOption<.T>:
 enum Wrap<.T>:
     Wrap <TestOption<.T>>
 
-fn main <()->i32> ():
-    let w <Wrap<i32>> Wrap::Wrap TestOption::Some true
+fn main %fn void i32 \void:
+    let w %Wrap i32 Wrap::Wrap TestOption::Some true
     0
 "#;
 
@@ -658,12 +658,18 @@ enum TestOption<.T>:
     None
     Some <.T>
 
-fn main <()->i32> ():
-    let x <TestOption<i32,bool>> TestOption::None
+fn main %fn void i32 \void:
+    let x %TestOption
     0
 "#;
 
-    compile_err(src);
+    let parsed = nepl_core::parser::parse_tokens(FileId(0), nepl_core::lexer::lex(FileId(0), src));
+    let diagnostic = parsed.diagnostics.first().expect("missing type argument");
+    assert_eq!(
+        diagnostic.code,
+        DiagnosticCode::Parser(nepl_core::diagnostic_codes::ParserDiagnosticCode::TypeExprInvalid)
+    );
+    assert!(diagnostic.message.contains("`TestOption` needs 1 type argument, found 0"));
 }
 
 #[test]
@@ -688,7 +694,7 @@ fn count <.T> %fn Wrapper .T i32 \wrapper:
     wrapper.frame.count
 
 fn main %fn void i32 \void:
-    count Wrapper (Frame (Wide 7 13) 42)
+    count Wrapper Frame Wide 7 13 42
 "#;
     assert_eq!(run_main_i32(src), 42);
 }
@@ -729,7 +735,7 @@ fn take_first <.T, .E> %impure fn Pair .T .E Result .T .E \pair:
 fn main %impure fn void i32 \void:
     let a %Vec i32 unwrap_ok v::new
     let b %Vec i32 unwrap_ok v::new
-    let pair %Pair Vec i32 Vec i32 make (Result::Ok a) b
+    let pair %Pair Vec i32 Vec i32 make Result::Ok a b
     match take_first pair:
         Result::Ok x:
             v::free x

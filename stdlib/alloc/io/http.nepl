@@ -1,0 +1,425 @@
+//: # HTTP の本文
+//: 要求または応答の本文をバイト列として構築する。接続、ヘッダー、転送符号化は HTTP 層が管理する。
+//: `write` は本文を追記し、`finish` は 1 件の本文を確定する。空の追記は本文を終了しない。
+//: 確定した `HttpBody` は `alloc/io` の `read` でバイト列または UTF-8 として一度だけ取得できる。
+//: 分割した入力を一つの本文として確定し、期待型で文字列の読取処理を選ぶ。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//:| #import "core/str" as text
+//: fn main %impure fn void i32 \void:
+//:     let output unwrap_ok body BodyLength::Exact 4
+//:     let prefix unwrap_ok write output "A"
+//:     let complete unwrap_ok write prefix "雪"
+//:     let source unwrap_ok finish complete
+//:     let value unwrap_ok %Result str StdErrorKind read source
+//:     if text::eq value "A雪" 1 0
+//: ```
+
+#indent 4
+
+pub #import "./message" as *
+#import "./traits" as *
+#import "./bytebuf" as bytes
+#import "./bytebuf" as { ByteBuf }
+#import "./bytebuilder" as builder
+#import "./bytebuilder" as { ByteBuilder, ByteBuilderError }
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+
+//: `Exact` は HTTP 層が確定した本文長、`AtMost` は長さが未確定の本文に許す上限である。
+//: どちらも単位はバイトであり、0 は空の本文だけを許す。
+//: 同じ 2 バイトの上限でも、長さ 1 の本文を確定できるのは `AtMost` だけである。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let exact unwrap_ok body BodyLength::Exact 2
+//:     let short unwrap_err finish unwrap_ok write exact "A"
+//:     let reason error_kind &short
+//:     free into_owner short
+//:     let bounded unwrap_ok body BodyLength::AtMost 2
+//:     let input unwrap_ok finish unwrap_ok write bounded "A"
+//:     free input
+//:     match reason:
+//:         MessageError::Incomplete: 1
+//:         _: 0
+//: ```
+pub enum BodyLength:
+    Exact %i32
+    AtMost %i32
+
+impl Clone for BodyLength:
+    fn clone %fn &BodyLength BodyLength \bound: *bound
+
+impl Copy for BodyLength:
+    fn copy_mark %fn BodyLength BodyLength \bound: bound
+
+//: 本文を追記する権限と確定前のバイト列を保持する。
+//: 空の追記を挟んでも後続のデータを受理する。位置は追記済みのバイト数だけ進む。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let target unwrap_ok body BodyLength::AtMost 8
+//:     let first unwrap_ok write target "A"
+//:     let same unwrap_ok write first ""
+//:     let last unwrap_ok write same "BC"
+//:     let size progress &last
+//:     free last
+//:     size
+//: ```
+pub struct HttpBodyWriter:
+    bound %BodyLength
+    data %ByteBuilder
+
+//: 確定した 1 件の本文を所有する。接続や後続の本文を操作する権限は含まない。
+//: 空の本文も読み取り可能な 1 件である。確定後にバイト列の所有権を受け取る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let output unwrap_ok body BodyLength::Exact 0
+//:     let source unwrap_ok finish output
+//:     let data unwrap_ok %Result ByteBuf StdErrorKind read source
+//:     let size len &data
+//:     free data
+//:     size
+//: ```
+pub struct HttpBody:
+    data %ByteBuf
+
+//: 追記前の残量の計算に使用する上限を返す。
+//: 既知の長さと上限のいずれにも負数を許さない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_err body BodyLength::Exact -1
+//:     let b unwrap_err body BodyLength::AtMost -1
+//:     match a:
+//:         MessageError::InvalidLimit:
+//:             match b:
+//:                 MessageError::InvalidLimit: 1
+//:                 _: 0
+//:         _: 0
+//: ```
+fn limit %fn BodyLength i32 \bound:
+    match bound:
+        BodyLength::Exact n: n
+        BodyLength::AtMost n: n
+
+//: 長さを検査し、領域を確保せずに追記を開始する。
+//: 大きな上限を指定しても、生成時の本文長は 0 である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok body BodyLength::AtMost 2147483647
+//:     let size progress &initial
+//:     free initial
+//:     size
+//: ```
+pub fn body %fn BodyLength Result HttpBodyWriter MessageError \bound:
+    if lt limit bound 0:
+        then: Result::Err MessageError::InvalidLimit
+        else: Result::Ok HttpBodyWriter bound builder::byte_builder_empty
+
+//: 確定前の本文に記録したバイト数を一定時間で返す。
+//: 文字数と本文のバイト数を区別する。日本語 1 文字に続く NUL も 1 バイトとして数える。
+//:
+//: neplg2:test
+//: ret: 4
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok body BodyLength::AtMost 8
+//:     let full unwrap_ok write start "雪\x00"
+//:     let count progress &full
+//:     free full
+//:     count
+//: ```
+pub fn progress %fn &HttpBodyWriter i32 \target:
+    builder::len field::get_ref target "data"
+
+//: バイト数を加算する前に残量と比較し、上限を超える追記を全体として拒否する。
+//: 残量が 1 バイトのとき、複数バイトの文字を一部だけ追加することはない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok body BodyLength::AtMost 2
+//:     let first unwrap_ok write start "a"
+//:     let failed unwrap_err write first "雪"
+//:     let reason error_kind &failed
+//:     let unchanged into_owner failed
+//:     let size progress &unchanged
+//:     free unchanged
+//:     match reason:
+//:         MessageError::LimitExceeded: size
+//:         _: 0
+//: ```
+fn fits %fn &HttpBodyWriter fn i32 bool \target\count:
+    let maximum limit *field::get_ref target "bound"
+    and ge count 0 le count sub maximum progress target
+
+//: バッファ操作の失敗から本文の既存部分と長さの条件を復元する。
+//: 領域の操作に失敗した場合も長さを超過した場合も、回収後の追記手順は共通である。
+//: 例では長さを超過する入力を拒否し、回収した本文に残り 1 バイトを追記する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as bytes
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok body BodyLength::Exact 2
+//:     let partial unwrap_ok write start "a"
+//:     let input unwrap_ok bytes::from_str "bc"
+//:     let problem unwrap_err write partial &input
+//:     let reason error_kind &problem
+//:     let same bytes::eq &input "bc"
+//:     bytes::free input
+//:     let full unwrap_ok write into_owner problem "b"
+//:     free unwrap_ok finish full
+//:     match reason:
+//:         MessageError::LimitExceeded: if same 1 0
+//:         _: 0
+//: ```
+fn recover %fn BodyLength fn ByteBuilderError MessageFailure HttpBodyWriter \bound\problem:
+    let reason builder::error_kind &problem
+    let data builder::byte_builder_error_builder problem
+    failure HttpBodyWriter bound data MessageError::Storage reason
+
+//: バッファ操作の成否によらず、同じ長さの条件を保持する。
+//: 複数の追記に成功しても本文全体の長さの条件を維持する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok body BodyLength::Exact 2
+//:     let prefix unwrap_ok write start "A"
+//:     let full unwrap_ok write prefix "B"
+//:     let excess unwrap_err write full "C"
+//:     let reason error_kind &excess
+//:     free unwrap_ok finish into_owner excess
+//:     match reason:
+//:         MessageError::LimitExceeded: 1
+//:         _: 0
+//: ```
+fn appended %fn BodyLength fn Result ByteBuilder ByteBuilderError Result HttpBodyWriter MessageFailure HttpBodyWriter \bound\outcome:
+    match outcome:
+        Result::Ok next: Result::Ok HttpBodyWriter bound next
+        Result::Err problem: Result::Err recover bound problem
+
+//: 文字列を UTF-8 のまま追記する。再確保を除く処理時間は入力のバイト数に比例する。
+//: パイプで渡した書き込み先にも同じ上限を適用する。UTF-8 の 3 バイトが上限に一致する例を示す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let target unwrap_ok body BodyLength::Exact 3
+//:     let result target |> write "雪"
+//:     let input unwrap_ok finish unwrap_ok result
+//:     let data unwrap_ok %Result ByteBuf StdErrorKind read input
+//:     let same eq &data "雪"
+//:     free data
+//:     if same 1 0
+//: ```
+pub fn write %fn HttpBodyWriter fn str Result HttpBodyWriter MessageFailure HttpBodyWriter \target\source:
+    if fits &target text::len source:
+        then:
+            let bound target.bound
+            appended bound builder::push target.data source
+        else: Result::Err failure target MessageError::LimitExceeded
+
+//: バイト列全体を複製して追記する。入力の所有者は呼び出し側に残る。
+//: 入力のバイト列を借用するため、同じ領域から 2 回追記しても所有権を保持できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok from_str "xy"
+//:     let start unwrap_ok body BodyLength::Exact 4
+//:     let first unwrap_ok write start &source
+//:     let full unwrap_ok write first &source
+//:     free source
+//:     let input unwrap_ok finish full
+//:     let data unwrap_ok %Result ByteBuf StdErrorKind read input
+//:     let same eq &data "xyxy"
+//:     free data
+//:     if same 1 0
+//: ```
+pub fn write %fn HttpBodyWriter fn &ByteBuf Result HttpBodyWriter MessageFailure HttpBodyWriter \target\source:
+    let count bytes::len source
+    if fits &target count:
+        then:
+            let bound target.bound
+            appended bound builder::push_slice target.data source 0 count
+        else: Result::Err failure target MessageError::LimitExceeded
+
+//: HTTP 層が本文の境界を確認した時点で呼ぶ。長さ不足の場合は所有者を回収して追記できる。
+//: 未使用領域を縮小する場合は本文の再配置が生じる。
+//: 長さ不足で確定に失敗した場合は、既存部分を保持して不足分だけを追記する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let start unwrap_ok body BodyLength::Exact 3
+//:     let short unwrap_err finish unwrap_ok write start "ab"
+//:     let full unwrap_ok write into_owner short "c"
+//:     let input unwrap_ok finish full
+//:     let data unwrap_ok %Result ByteBuf StdErrorKind read input
+//:     let same eq &data "abc"
+//:     free data
+//:     if same 1 0
+//: ```
+pub fn finish %fn HttpBodyWriter Result HttpBody MessageFailure HttpBodyWriter \target:
+    let bound target.bound
+    let complete match bound:
+        BodyLength::Exact n: eq progress &target n
+        BodyLength::AtMost _: true
+    if complete:
+        then:
+            match builder::finish target.data:
+                Result::Ok data: Result::Ok HttpBody data
+                Result::Err problem: Result::Err recover bound problem
+        else: Result::Err failure target MessageError::Incomplete
+
+//: 構築を取り消し、確定前のバイト列を解放する。
+//: 取り消した本文の長さを参照する操作は、解放済みの所有者の再使用となる。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let target unwrap_ok body BodyLength::AtMost 6
+//:     let partial unwrap_ok write target "a"
+//:     free partial
+//:     progress &partial
+//: ```
+pub fn free %fn HttpBodyWriter unit \target:
+    builder::free target.data
+
+//: 未読の本文を解放する。接続の寿命には影響しない。
+//: 確定した本文を解放すると読み出しの権限も終了する。
+//:
+//: neplg2:test[compile_fail]
+//: diag_code: resource.cell.moved
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/http" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let output unwrap_ok body BodyLength::Exact 1
+//:     let input unwrap_ok finish unwrap_ok write output "z"
+//:     free input
+//:     let data unwrap_ok %Result ByteBuf StdErrorKind read input
+//:     free data
+//:     0
+//: ```
+pub fn free %fn HttpBody unit \source:
+    bytes::free source.data
+
+//: `read` の結果に `Result ByteBuf StdErrorKind` を指定すると所有権だけを移す。
+impl ByteReader for HttpBody:
+    fn read %impure fn HttpBody Result ByteBuf StdErrorKind \source:
+        Result::Ok source.data
+
+//: `Result str StdErrorKind` を指定すると本文全体を UTF-8 として検査して複製する。
+//: 成否にかかわらず本文を消費する。元のバイト列も必要な場合は `ByteReader` を選択する。
+impl TextReader for HttpBody:
+    fn read %impure fn HttpBody Result str StdErrorKind \source:
+        bytes::from_utf8 source.data

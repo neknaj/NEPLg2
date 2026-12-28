@@ -3,6 +3,9 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
+use super::initialized_alias_flow::{
+    expr_kind_preserves_raw_alias, expr_kind_preserves_read_scalar_facts,
+};
 use super::initialized_scalar_flow::{I32ScalarConcreteVariant, I32ScalarConcreteVariants};
 use super::initialized_scalar_flow_return_facts::push_unique_i32_scalar_return_projection;
 use super::model::{AggregateKind, Place, PlaceProjection, ResourceOp};
@@ -143,13 +146,15 @@ pub(super) fn propagate_i32_scalar_concrete_variant_op(
             inputs,
             ..
         } => {
-            variants.clear(output);
+            // 外側の値の旧タグとその配下を破棄してから、入力に由来する内側のタグを記録する。
+            if let AggregateKind::Enum { variant, .. } = kind {
+                variants.set(output, variant);
+            } else {
+                variants.clear(output);
+            }
             for (index, input) in inputs.iter().enumerate() {
                 let field = construct_aggregate_field_place(output, kind, index, input);
                 variants.copy(input, &field);
-            }
-            if let AggregateKind::Enum { variant, .. } = kind {
-                variants.set(output, variant);
             }
         }
         ResourceOp::Loop {
@@ -163,8 +168,13 @@ pub(super) fn propagate_i32_scalar_concrete_variant_op(
             propagate_i32_scalar_concrete_variant_ops(&mut body_variants, body_ops);
             *variants = merge_i32_scalar_concrete_variants(&[condition_variants, body_variants]);
         }
-        ResourceOp::Expr { output, .. }
-        | ResourceOp::Call { output, .. }
+        // 読み出しの式種別は同じ出力を指す。直前の演算で得た列挙子を保持する。
+        ResourceOp::Expr { kind, output, .. } => {
+            if !expr_kind_preserves_raw_alias(*kind) && !expr_kind_preserves_read_scalar_facts(*kind) {
+                variants.clear(output);
+            }
+        }
+        ResourceOp::Call { output, .. }
         | ResourceOp::IndirectCall { output, .. }
         | ResourceOp::FunctionValue { output, .. }
         | ResourceOp::RawMemory { output, .. }
@@ -323,6 +333,73 @@ mod tests {
             assert_eq!(filter(&path), by_place, "{path:?}");
             assert_eq!(filter(&path), possible, "{path:?}");
         }
+    }
+
+    #[test]
+    fn enum_construction_keeps_nested_tags_until_the_outer_value_is_replaced() {
+        let input = local("item");
+        let output = local("wrapper");
+        let kind = AggregateKind::Enum {
+            name: "Wrapper".into(),
+            variant: "Wrapper::Item".into(),
+        };
+        let inner = construct_aggregate_field_place(&output, &kind, 0, &input);
+        let mut variants = I32ScalarConcreteVariants::default();
+        variants.set(&input, "Status::Ready");
+        propagate_i32_scalar_concrete_variant_op(
+            &mut variants,
+            &ResourceOp::Construct {
+                output: output.clone(),
+                kind,
+                inputs: vec![input],
+                span: Span::dummy(),
+            },
+        );
+        assert_eq!(variants.variant_for(&output), Some("Item"));
+        assert_eq!(variants.variant_for(&inner), Some("Ready"));
+        propagate_i32_scalar_concrete_variant_op(
+            &mut variants,
+            &ResourceOp::Construct {
+                output: output.clone(),
+                kind: AggregateKind::Enum {
+                    name: "Wrapper".into(),
+                    variant: "Empty".into(),
+                },
+                inputs: vec![],
+                span: Span::dummy(),
+            },
+        );
+        assert_eq!(variants.variant_for(&output), Some("Empty"));
+        assert_eq!(variants.variant_for(&inner), None);
+    }
+
+    #[test]
+    fn recording_the_local_read_preserves_the_variant_of_its_output() {
+        use super::super::model::{ResourceExprKind, ResourceId};
+        let source = local("status");
+        let output = Place::temporary(ResourceId(2), source.ty);
+        let mut variants = I32ScalarConcreteVariants::default();
+        variants.set(&source, "Ready");
+        let expr = |kind| ResourceOp::Expr {
+            kind,
+            output: output.clone(),
+            ty: output.ty,
+            span: Span::dummy(),
+        };
+        propagate_i32_scalar_concrete_variant_ops(
+            &mut variants,
+            &[
+                ResourceOp::Read {
+                    source,
+                    output: output.clone(),
+                    span: Span::dummy(),
+                },
+                expr(ResourceExprKind::LocalRead),
+            ],
+        );
+        assert_eq!(variants.variant_for(&output), Some("Ready"));
+        propagate_i32_scalar_concrete_variant_op(&mut variants, &expr(ResourceExprKind::Literal));
+        assert_eq!(variants.variant_for(&output), None);
     }
 
     #[test]

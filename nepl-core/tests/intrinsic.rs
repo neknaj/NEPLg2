@@ -13,11 +13,11 @@ fn intrinsic_size_and_align_direct() {
 #import "core/mem/allocator" as *
 #import "core/mem/raw" as *
 
-fn main <()->i32> ():
-    let s_i64 <i32> size_of<i64>;
-    let a_i64 <i32> align_of<i64>;
-    let s_f64 <i32> size_of<f64>;
-    let a_f64 <i32> align_of<f64>;
+fn main %fn void i32 \void:
+    let s_i64 %i32 size_of<i64>;
+    let a_i64 %i32 align_of<i64>;
+    let s_f64 %i32 size_of<f64>;
+    let a_f64 %i32 align_of<f64>;
     if:
         and eq s_i64 8 and eq a_i64 8 and eq s_f64 8 eq a_f64 8
         then:
@@ -65,13 +65,13 @@ fn intrinsic_load_store_i64() {
 #import "core/mem/raw" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let p <i32> alloc_raw 8;
-    let a <i64> cast 12345;
-    let b <i64> cast 67890;
-    let v <i64> add a b;
+fn main %fn void i32 \void:
+    let p %i32 alloc_raw 8;
+    let a %i64 cast 12345;
+    let b %i64 cast 67890;
+    let v %i64 add a b;
     store<i64> p v;
-    let got <i64> load<i64> p;
+    let got %i64 load<i64> p;
     dealloc_raw p 8;
     if eq got v 0 1
 "#;
@@ -90,11 +90,11 @@ fn intrinsic_load_store_f64() {
 #import "core/mem/raw" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let p <i32> alloc_raw 8;
-    let v <f64> cast 42;
+fn main %fn void i32 \void:
+    let p %i32 alloc_raw 8;
+    let v %f64 cast 42;
     store<f64> p v;
-    let got <f64> load<f64> p;
+    let got %f64 load<f64> p;
     dealloc_raw p 8;
     if eq got v 0 1
 "#;
@@ -109,8 +109,8 @@ fn intrinsic_load_store_unit_no_stack_leak() {
 #indent 4
 #import "core/result" as *
 
-fn main <()->i32> ():
-    let r <Result<(), str>> Result<(), str>::Ok ();
+fn main %fn void i32 \void:
+    let r %Result unit str Result<unit, str>::Ok unit;
     match r:
         Result::Ok _u:
             0
@@ -129,7 +129,7 @@ fn intrinsic_unreachable_satisfies_a_non_unit_result() {
 #entry main
 #no_prelude
 fn main %fn void f64 \void:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 "#,
     );
     let engine = Engine::default();
@@ -148,6 +148,14 @@ fn main %fn void f64 \void:
 }
 
 fn check_never_paths(body: &str, expected: [(Option<i32>, &[i32]); 2]) {
+    check_never_paths_with_definitions("", body, expected);
+}
+
+fn check_never_paths_with_definitions(
+    definitions: &str,
+    body: &str,
+    expected: [(Option<i32>, &[i32]); 2],
+) {
     use wasmi::{core::TrapCode, Caller, Engine, Linker, Module, Store};
 
     let bytes = harness::compile_src(&format!(
@@ -158,6 +166,7 @@ fn check_never_paths(body: &str, expected: [(Option<i32>, &[i32]); 2]) {
 #extern "env" "visit" fn visit %impure fn i32 i32
 fn take %fn i32 fn i32 fn i32 i32 \a\b\c:
     a
+{definitions}
 fn main %impure fn bool i32 \flag:
 {body}"#
     ));
@@ -192,6 +201,64 @@ fn main %impure fn bool i32 \flag:
 }
 
 #[test]
+fn declared_never_calls_diverge_in_value_contexts() {
+    let definitions = r#"fn stop %fn i32 never \_:
+    #intrinsic "unreachable"
+fn invoke %fn fn i32 never fn i32 i32 \callback\n:
+    callback n
+fn forward %fn i32 never \n:
+    stop n;
+"#;
+    for expression in [
+        "stop 1",
+        "%i32 stop 2",
+        "stop if flag 3 4",
+        "invoke @stop 5",
+        "forward 6",
+    ] {
+        let body = format!(
+            "    if:\n        flag\n        then:\n            {expression}\n        else:\n            visit 9\n"
+        );
+        check_never_paths_with_definitions(
+            definitions,
+            &body,
+            [(Some(9), &[9]), (None, &[])],
+        );
+    }
+    check_never_paths_with_definitions(
+        definitions,
+        "    take visit 6 stop 2 visit 7\n",
+        [(None, &[6]), (None, &[6])],
+    );
+}
+
+#[test]
+fn never_entry_uses_an_empty_wasm_result_and_traps() {
+    use wasmi::{core::TrapCode, Engine, Linker, Module, Store};
+    let bytes = harness::compile_src(
+        r#"#target core
+#entry main
+#no_prelude
+fn main %fn void never \void:
+    #intrinsic "unreachable"
+"#,
+    );
+    let engine = Engine::default();
+    let mut store = Store::new(&engine, ());
+    let module = Module::new(&engine, &bytes[..]).unwrap();
+    let instance = Linker::new(&engine)
+        .instantiate(&mut store, &module)
+        .unwrap()
+        .start(&mut store)
+        .unwrap();
+    let main = instance.get_typed_func::<(), ()>(&store, "main").unwrap();
+    assert!(matches!(
+        main.call(&mut store, ()).unwrap_err().trap_code(),
+        Some(TrapCode::UnreachableCodeReached)
+    ));
+}
+
+#[test]
 fn nested_never_match_preserves_the_returning_path() {
     check_never_paths(
         r#"    if:
@@ -200,10 +267,10 @@ fn nested_never_match_preserves_the_returning_path() {
             match flag:
                 true:
                     visit 4;
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 _:
                     visit 5;
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         else:
             visit 3
 "#,
@@ -220,10 +287,10 @@ fn never_argument_evaluates_only_preceding_arguments_and_the_selected_arm() {
             flag
             then:
                 visit 2;
-                #intrinsic "unreachable" <> ()
+                #intrinsic "unreachable"
             else:
                 visit 3;
-                #intrinsic "unreachable" <> ()
+                #intrinsic "unreachable"
         visit 7
 "#,
         [(None, &[6, 3]), (None, &[6, 2])],
@@ -236,10 +303,10 @@ fn all_never_match_arms_do_not_read_a_result() {
         r#"    match flag:
         true:
             visit 4;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         _:
             visit 5;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 "#,
         [(None, &[5]), (None, &[4])],
     );

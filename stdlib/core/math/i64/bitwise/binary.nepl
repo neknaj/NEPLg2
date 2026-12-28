@@ -31,7 +31,7 @@
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (and (%i64 cast 0xF3) (%i64 cast 0x3F)) (%i64 cast 51) 0 1
+//:     if eq and %i64 cast 0xF3 %i64 cast 0x3F %i64 cast 51 0 1
 //: ```
 pub fn and %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]
@@ -59,7 +59,7 @@ pub fn and %fn i64 fn i64 i64 \a\b:
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (or (%i64 cast 0xF0) (%i64 cast 0x33)) (%i64 cast 243) 0 1
+//:     if eq or %i64 cast 0xF0 %i64 cast 0x33 %i64 cast 243 0 1
 //: ```
 pub fn or %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]
@@ -87,7 +87,7 @@ pub fn or %fn i64 fn i64 i64 \a\b:
 //:| #import "core/cast" as *
 //:| #import "core/math/i64/compare" as *
 //: fn main %fn void i32 \void:
-//:     if eq (xor (%i64 cast 0xF3) (%i64 cast 0x3F)) (%i64 cast 204) 0 1
+//:     if eq xor %i64 cast 0xF3 %i64 cast 0x3F %i64 cast 204 0 1
 //: ```
 pub fn xor %fn i64 fn i64 i64 \a\b:
     #if[target=wasm]

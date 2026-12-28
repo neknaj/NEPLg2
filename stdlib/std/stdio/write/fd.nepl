@@ -1,5 +1,25 @@
 //: # std/stdio/write/fd
 //: [出力先/しゅつりょくさき]とデータを std/io/write に[渡/わた]し、[失敗/しっぱい]の[原因/げんいん]を StdErrorKind に[変換/へんかん]する。
+//:
+//: 同じ文字列を標準出力へ文字列として、標準エラー出力へバイト列として渡す。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "本"
+//: stderr: "本"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/write/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     unwrap_ok write_fd 1 "本"
+//:     unwrap_ok write_fd 2 unwrap_ok buf::from_str "本"
+//:     0
+//: ```
 
 #indent 4
 
@@ -10,6 +30,26 @@
 
 //: ## status
 //: [標準入出力/ひょうじゅんにゅうしゅつりょく]の[利用者/りようしゃ]に[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]す。
+//:
+//: 無効な記述子を指定した場合、ホストの番号を標準ライブラリの入出力エラーに変換する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/write/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     match unwrap_err write_fd 9999 "x":
+//:         StdErrorKind::IoError: unit
+//:         _: test_fail "出力先の失敗の分類が異なる"
+//:     0
+//: ```
 fn status %fn Result unit WriteError Result unit StdErrorKind \result:
     match result:
         Result::Ok _:
@@ -17,7 +57,7 @@ fn status %fn Result unit WriteError Result unit StdErrorKind \result:
         Result::Err cause:
             Result::Err error_kind cause
 
-//: ## stdio_write_fd_str_result
+//: ## write_fd
 //: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[出力/しゅつりょく]する。
 //:
 //: neplg2:test
@@ -28,16 +68,16 @@ fn status %fn Result unit WriteError Result unit StdErrorKind \result:
 //:| #import "core/result" as *
 //:| #import "std/stdio/write/fd" as *
 //: fn main %impure fn void i32 \void:
-//:     match stdio_write_fd_str_result 1 "fd-str":
+//:     match write_fd 1 "fd-str":
 //:         Result::Ok wrote:
 //:             0
 //:         Result::Err error:
 //:             1
 //: ```
-pub fn stdio_write_fd_str_result %impure fn i32 impure fn str Result unit StdErrorKind \fd\s:
+pub fn write_fd %impure fn i32 impure fn str Result unit StdErrorKind \fd\s:
     write_all fd s |> status
 
-//: ## stdio_write_fd_bytebuf_result
+//: ## write_fd
 //: バイト[列/れつ]を[出力/しゅつりょく]し、[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
 //:
 //: neplg2:test
@@ -50,22 +90,48 @@ pub fn stdio_write_fd_str_result %impure fn i32 impure fn str Result unit StdErr
 //:| #import "std/stdio/write/fd" as *
 //: fn main %impure fn void i32 \void:
 //:     let bytes %ByteBuf unwrap_ok from_str "bytebuf"
-//:     match stdio_write_fd_bytebuf_result 1 bytes:
+//:     match write_fd 1 bytes:
 //:         Result::Ok wrote:
 //:             0
 //:         Result::Err error:
 //:             1
 //: ```
-pub fn stdio_write_fd_bytebuf_result %impure fn i32 impure fn ByteBuf Result unit StdErrorKind \fd\bytes:
+pub fn write_fd %impure fn i32 impure fn ByteBuf Result unit StdErrorKind \fd\bytes:
     write_all fd bytes |> status
 
-//: ## stdio_write_fd_bytebuilder_prefix_result
-//: バッファの[先頭/せんとう]から byte_len バイトを[出力/しゅつりょく]する。バッファの[内容/ないよう]を[保持/ほじ]する。
-pub fn stdio_write_fd_bytebuilder_prefix_result %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit StdErrorKind \fd\builder\byte_len:
+//: ## write_fd_prefix
+//: バッファの[先頭/せんとう]から `byte_len` バイトを[出力/しゅつりょく]し、バッファの[内容/ないよう]を[保持/ほじ]する。
+//: [負/ふ]の[長/なが]さと[有効範囲/ゆうこうはんい]を[超/こ]える[長/なが]さは `StdErrorKind::InvalidOperation` として[報告/ほうこく]する。
+//:
+//: 先頭の 3 バイトだけを出力する。長さが範囲外の場合も入力の所有権を保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "雪"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/write/fd" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "雪山"
+//:     unwrap_ok write_fd_prefix 1 &data 3
+//:     match unwrap_err write_fd_prefix 1 &data 7:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "有効長を超えて出力した"
+//:     assert_eq 6 b::len &data
+//:     b::free data
+//:     0
+//: ```
+pub fn write_fd_prefix %impure fn i32 impure fn &ByteBuilder impure fn i32 Result unit StdErrorKind \fd\builder\byte_len:
     write_prefix fd builder byte_len |> status
 
-//: ## stdio_write_fd_byte_result
-//: b の[下位/かい] 8 ビットを[出力/しゅつりょく]する。
+//: ## write_fd
+//: `i32` の[下位/かい] 8 ビットを 1 バイトとして[出力/しゅつりょく]する。[十進表記/じっしんひょうき]には `std/io/write` の `write_decimal` を[使/つか]う。
 //:
 //: neplg2:test
 //: ret: 0
@@ -75,11 +141,11 @@ pub fn stdio_write_fd_bytebuilder_prefix_result %impure fn i32 impure fn &ByteBu
 //:| #import "core/result" as *
 //:| #import "std/stdio/write/fd" as *
 //: fn main %impure fn void i32 \void:
-//:     match stdio_write_fd_byte_result 1 'Z':
+//:     match write_fd 1 'Z':
 //:         Result::Ok wrote:
 //:             0
 //:         Result::Err error:
 //:             1
 //: ```
-pub fn stdio_write_fd_byte_result %impure fn i32 impure fn i32 Result unit StdErrorKind \fd\b:
+pub fn write_fd %impure fn i32 impure fn i32 Result unit StdErrorKind \fd\b:
     write_all fd b |> status

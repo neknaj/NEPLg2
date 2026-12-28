@@ -1,0 +1,83 @@
+#indent 4
+
+//: # WebAssembly における型、関数、要素、コードの各セクションを構成する。
+//: 関数値は検証済みの関数表の添字で表す。表の並びは中間表現の定義順と一致する。
+
+#import "./instruction" as { unsigned }
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/backend/common/output" as { Output, active, byte, reject }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 整数、真偽値、関数表の添字はいずれも i32 である。引数の個数は未使用の仮引数を含む。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn signature %fn Output fn i32 Output \out\count:
+    let mut bytes out |> byte 0x60 |> unsigned count
+    let mut j 0
+    while and lt j count active &bytes:
+        do:
+            set bytes byte bytes 0x7F
+            set j add j 1
+    bytes |> byte 1 |> byte 0x7F
+
+//: 各署名の引数列と結果を、型セクションの参照番号順に記録する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn signatures %fn Output fn &IrModule Output \out\program:
+    let n ir::signature_count program
+    let mut bytes unsigned out n
+    let mut i 0
+    while and lt i n active &bytes:
+        do:
+            match ir::signature program i:
+                Option::None:
+                    set bytes reject bytes i
+                Option::Some item:
+                    set bytes signature bytes item.parameters.count
+            set i add i 1
+    bytes
+
+//: 関数セクションの各要素は型セクションの署名を参照する。
+pub fn functions %fn Output fn &IrModule Output \out\program:
+    let n ir::definition_count program
+    let mut bytes unsigned out n
+    let mut i 0
+    while and lt i n active &bytes:
+        do:
+            match ir::definition program i:
+                Option::None:
+                    set bytes reject bytes i
+                Option::Some item:
+                    set bytes unsigned bytes item.signature.index
+            set i add i 1
+    bytes
+
+//: 定義済み関数を全て保持する funcref 表を一つだけ確保する。外部には公開しない。
+pub fn table %fn Output fn &IrModule Output \out\program:
+    out |> byte 1 |> byte 0x70 |> byte 0 |> unsigned ir::definition_count program
+
+//: 指定した関数だけを main として公開する。関数番号は可変長の符号なし整数で記録する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn export_entry %fn Output fn i32 Output \out\index:
+    let name out |> byte 1 |> byte 4 |> byte 0x6D |> byte 0x61 |> byte 0x69 |> byte 0x6E
+    name |> byte 0 |> unsigned index
+
+//: モジュールでは宣言順に依存せず entry に指定された関数を公開する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn exports %fn Output fn &IrModule Output \out\program:
+    let entry ir::entry program
+    export_entry out entry.index
+
+//: 表の先頭から全関数を配置し、前方参照と相互再帰に同じ添字を使う。
+pub fn elements %fn Output fn &IrModule Output \out\program:
+    let n ir::definition_count program
+    let mut bytes out |> byte 1 |> byte 0 |> byte 0x41 |> byte 0 |> byte 0x0B |> unsigned n
+    let mut i 0
+    while and lt i n active &bytes:
+        do:
+            set bytes unsigned bytes i
+            set i add i 1
+    bytes

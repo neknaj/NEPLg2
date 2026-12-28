@@ -279,7 +279,7 @@ fn selfhost_memo_trait_public_impl_header_mix3 %fn i32 fn i32 fn i32 i32 \a\b\c:
 
 //: selfhost_memo_trait_public_impl_header_mix4: impl header hash 用の 4 field [混合/こんごう]
 fn selfhost_memo_trait_public_impl_header_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_public_impl_header_mix2 (selfhost_memo_trait_public_impl_header_mix2 a b) (selfhost_memo_trait_public_impl_header_mix2 c d)
+    selfhost_memo_trait_public_impl_header_mix2 selfhost_memo_trait_public_impl_header_mix2 a b selfhost_memo_trait_public_impl_header_mix2 c d
 
 //: selfhost_memo_trait_public_impl_header_payload_schema_code: public declaration payload schema の domain code
 //:
@@ -769,7 +769,7 @@ fn selfhost_memo_trait_public_impl_header_stage0_compare_payload %fn Result Self
 
 //: selfhost_memo_trait_public_impl_header_stage0_input: stage0 用 input を[作/つく]る
 fn selfhost_memo_trait_public_impl_header_stage0_input %fn i32 fn Option i32 fn SelfhostMemoTraitPublicImplHeaderKind fn Option i32 fn i32 SelfhostMemoTraitPublicImplHeaderInput \ordinal\target_hash\kind\trait_hash\module_hash:
-    selfhost_memo_trait_public_impl_header_input_new SelfhostModuleDeclarationVisibility::Public module_hash (some ordinal) kind target_hash trait_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence
+    selfhost_memo_trait_public_impl_header_input_new SelfhostModuleDeclarationVisibility::Public module_hash some ordinal kind target_hash trait_hash 0 0 selfhost_memo_trait_public_impl_header_monomorphic_binder_evidence
 
 //: selfhost_memo_trait_public_impl_header_stage0_generic_binder_input: detailed binder evidence 付き generic smoke input を[作/つく]る
 fn selfhost_memo_trait_public_impl_header_stage0_generic_binder_input %fn void SelfhostMemoTraitPublicImplHeaderInput \void:

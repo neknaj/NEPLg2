@@ -147,11 +147,11 @@ pub fn noshadow assert_eq %fn i32 fn i32 TestAssertion \expected\actual:
 pub fn noshadow assert_ne %fn str fn bool fn bool TestAssertion \label\a\b:
     let sa format a
     let sb format b
-    let actual concat (concat sa " vs ") sb
+    let actual concat concat sa " vs " sb
     if ne a b:
         then: test_assertion_passed AssertionKind::NeBool label "different" actual
         else:
-            let detail concat (concat (concat "assert_ne failed: a=" sa) " b=") sb
+            let detail concat concat concat "assert_ne failed: a=" sa " b=" sb
             test_assertion_failed AssertionKind::NeBool label "different" actual detail
 
 //: ## assert_ne
@@ -212,7 +212,7 @@ pub fn noshadow assert_eq %fn str fn str fn str TestAssertion \label\expected\ac
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     test_assertion_exit_code assert_ok "読込み" (Result::Err 3)
+//:     test_assertion_exit_code assert_ok "読込み" Result::Err 3
 //: ```
 pub fn noshadow assert_ok %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
@@ -237,7 +237,7 @@ pub fn noshadow assert_ok %fn str fn Result i32 i32 TestAssertion \label\r:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     test_assertion_exit_code assert_ok (Result::Ok 0)
+//:     test_assertion_exit_code assert_ok Result::Ok 0
 //: ```
 pub fn noshadow assert_ok %fn Result i32 i32 TestAssertion \r:
     assert_ok "assert_ok" r
@@ -256,7 +256,7 @@ pub fn noshadow assert_ok %fn Result i32 i32 TestAssertion \r:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     test_assertion_exit_code assert_err "不正な入力" (Result::Ok 5)
+//:     test_assertion_exit_code assert_err "不正な入力" Result::Ok 5
 //: ```
 pub fn noshadow assert_err %fn str fn Result i32 i32 TestAssertion \label\r:
     match r:
@@ -281,7 +281,7 @@ pub fn noshadow assert_err %fn str fn Result i32 i32 TestAssertion \label\r:
 //:| #import "std/test" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     test_assertion_exit_code assert_err (Result::Err 0)
+//:     test_assertion_exit_code assert_err Result::Err 0
 //: ```
 pub fn noshadow assert_err %fn Result i32 i32 TestAssertion \r:
     assert_err "assert_err" r
@@ -368,8 +368,8 @@ pub fn check_ne %fn bool fn bool Result unit str \a\b:
     if ne a b:
         then: Result::Ok unit
         else:
-            let left concat "check_ne failed: a=" (format a)
-            Result::Err concat (concat left " b=") (format b)
+            let left concat "check_ne failed: a=" format a
+            Result::Err concat concat left " b=" format b
 
 //: ## check_eq
 //: 2 個の[文字列/もじれつ]を UTF-8 のバイト列として[比較/ひかく]する。[一致/いっち]した場合は `Ok unit` を[返/かえ]す。
@@ -416,7 +416,7 @@ pub fn check_eq %fn str fn str Result unit str \expected\actual:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     match check_ok (Result::Err 7):
+//:     match check_ok Result::Err 7:
 //:         Result::Ok _: 0
 //:         Result::Err detail:
 //:             if eq detail "check_ok failed: Err=7" 1 0
@@ -442,7 +442,7 @@ pub fn check_ok %fn Result i32 i32 Result unit str \r:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     match check_err (Result::Ok 8):
+//:     match check_err Result::Ok 8:
 //:         Result::Ok _: 0
 //:         Result::Err detail:
 //:             if eq detail "check_err failed: Ok=8" 1 0

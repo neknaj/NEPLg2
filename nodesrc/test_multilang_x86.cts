@@ -13,7 +13,7 @@ const sources = compilerSources("alloc/io/endian/little");
 
 type Program = import("./ir_fixture.cts").Program;
 type Trap = import("./ir_fixture.cts").Trap;
-const { commonImports, support, makeRunner, sequence, vectors, pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
+const { commonImports, support, makeRunner, sequence, vectors, pack, branchCases, trapIndex, buildProgram }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
 const imports = commonImports + String.raw`#import "compiler/backend/x86" as x
 #import "compiler/backend/x86" as { X86Target, X86Error }
 `;
@@ -102,12 +102,13 @@ function forTarget(target: Target) {
         const frames = {
             identity: 0, constant: 0, add: 16, sub: 16, mul: 16, div: 16, rem: 16, eq: 16, min: 16,
             repeat: 16, eager: 16, transform: 16, chain: 16,
+            guarded: 32, nested: 32, trapped: 16, longArm: 16,
             slots: Math.ceil(count / 4) * 16, wide: Math.ceil((count + 1) / 4) * 16,
         };
         const frame = target === "WindowsX64" ? 0 : frames[name];
         assert.deepEqual(run.limits, []);
         assert.deepEqual(run.stacks, [frame]);
-        assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, 2]]);
+        assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, trapIndex(name, expected)]]);
         if (typeof expected === "number") assert.equal(run.result, expected);
         assert.equal(run.code.at(-1), 0xc3);
         return { ...run, frame, argument };
@@ -119,6 +120,16 @@ function hex(s: string) {
 }
 
 // 32 ビットと 64 ビットの各命令符号は独立したアセンブル結果から得る。
+test("条件分岐は選んだ側の値か実行時エラーを返す", () => {
+    const cases = branchCases(forTarget("AMD64SysV"));
+    const { code } = cases[0];
+    assert.deepEqual(code.subarray(39, 47), hex("85 c0 0f 84 15 00 00 00"));
+    assert.deepEqual(code.subarray(63, 68), hex("e9 1e 00 00 00"));
+    assert.deepEqual(code.subarray(47 + code.readInt32LE(43), 73), hex("b8 54 00 00 00"));
+    assert.equal(68 + code.readInt32LE(64), code.length - 8);
+    assert.equal(cases[8].code.readInt32LE(43), 0x8f0);
+});
+
 test("引数の位置、32 ビットの即値、EAX への返却と RET を調べる", () => {
     for (const [target, identity] of [
         ["I386SysV", "8b 44 24 04 c3"],
@@ -254,8 +265,8 @@ fn attempt %fn &IrFunction fn bool i32 \function\measure:
         else:
             match x::emit function X86Target::WindowsX64:
                 Result::Ok code:
-                    let length io_bytebuf_len &code
-                    io_bytebuf_free code
+                    let length len &code
+                    free code
                     length
                 Result::Err error: status error
 
@@ -337,12 +348,12 @@ test("3 通りの ABI で戻り値、例外の原因、復帰先、スタック�
 });
 
 // 出力の確保や更新が失敗した後も、同じ入力からもう一度生成できることを調べる。
-const twice = imports + String.raw`
+const attempt = imports + String.raw`
 fn attempt %fn &IrFunction i32 \function:
     match x::emit function X86Target::AMD64SysV:
         Result::Ok code:
-            let size io_bytebuf_len &code
-            io_bytebuf_free code
+            let size len &code
+            free code
             size
         Result::Err error:
             match error:
@@ -354,7 +365,9 @@ fn attempt %fn &IrFunction i32 \function:
                 X86Error::LengthMismatch: -4
                 _: -5
 
-fn main %impure fn i32 i32 \literal:
+`;
+
+const twice = attempt + String.raw`fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
@@ -388,6 +401,35 @@ test("外部関数なしでも生成でき、確保に失敗した後は同じ�
 
 test("全 38 バイトの各位置で追加失敗と長さの不一致を検出し、途中のバッファを解放する", () => {
     checkWriteFailures(twice, sources, 0x12345678, Array.from({ length: 38 }, (_, i) => i), {
+        invalidOperation: -2, lengthMismatch: -4,
+    });
+});
+
+const guardedTwice = attempt + buildProgram("guarded") + String.raw`
+fn main %impure fn i32 i32 \literal:
+    let function guarded literal
+    let first attempt &function
+    let second attempt &function
+    ir::free function
+    if eq second 106 first -6
+`;
+
+test("位置表と出力先の確保に失敗した場合も両方を解放し、同じ関数を再度生成できる", () => {
+    const module = compile(guardedTwice, { ...sources, ...allocatorFiles() });
+    const ok = observe(module, 0);
+    assert.equal(ok.result, 106);
+    assert.deepEqual(ok.requests.slice(-4), [106, 40, 106, 40]);
+    assert.equal(ok.live.size, 0);
+    for (const at of [ok.requests.length - 3, ok.requests.length - 2]) {
+        const failed = observe(module, 0, at);
+        assert.equal(failed.result, -1);
+        assert.deepEqual(failed.requests.slice(-2), [106, 40]);
+        assert.equal(failed.live.size, 0);
+    }
+});
+
+test("位置表の途中と末尾、命令列の末尾で書き込み失敗と長さの不一致を検出する", () => {
+    checkWriteFailures(guardedTwice, sources, 0, [0, 3, 4, 19, 39, 40, 63, 105], {
         invalidOperation: -2, lengthMismatch: -4,
     });
 });

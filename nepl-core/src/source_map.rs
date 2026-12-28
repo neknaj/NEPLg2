@@ -9,7 +9,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::effects::{PrivateCacheOp, PrivateEffectRegion, RawBodyMemoryOp, RawMemoryOp};
+use crate::effects::{MemoryOverload, PrivateCacheOp, PrivateEffectRegion, RawBodyMemoryOp, RawMemoryOp};
 pub use crate::resource_primitives::{
     CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive,
 };
@@ -98,6 +98,11 @@ pub enum SourceCapabilityUseSite {
         operation: RawMemoryOp,
         span: SourceCapabilitySpan,
     },
+    /// 定義と要素幅が確定するまで操作の許可を与えない。
+    MemoryCall {
+        kind: MemoryOverload,
+        span: SourceCapabilitySpan,
+    },
     RawBodyMemoryOperationBoundary {
         operation: RawBodyMemoryOp,
         span: SourceCapabilitySpan,
@@ -161,7 +166,7 @@ pub struct SourceCapabilities {
 }
 
 impl SourceCapabilities {
-    pub fn none() -> Self {
+    pub const fn none() -> Self {
         Self {
             use_sites: BTreeSet::new(),
         }
@@ -193,18 +198,24 @@ impl SourceCapabilities {
     /// function semantics を固定するため、source text 全体を policy に混ぜない。通常の
     /// source edit が raw memory / collection slot privilege を一切持たない関数まで
     /// invalidation しないよう、path と空 proof set だけを policy surface にする。
-    #[allow(dead_code)]
-    fn stable_policy_hash(&self, canonical_path: &str, source_hash: u64) -> u64 {
+    /// 本文のハッシュは証明が一つ以上ある場合にのみ計算する。
+    fn stable_policy_hash(&self, canonical_path: &str, source_hash: impl FnOnce() -> u64) -> u64 {
         let mut hash = 0xcbf29ce484222325;
         source_capability_policy_hash_str(&mut hash, "neplg2-source-capability-policy-v1");
         source_capability_policy_hash_str(&mut hash, canonical_path);
         if !self.use_sites.is_empty() {
-            source_capability_policy_hash_u64(&mut hash, source_hash);
+            source_capability_policy_hash_u64(&mut hash, source_hash());
         }
         for use_site in &self.use_sites {
             source_capability_use_site_hash(&mut hash, use_site);
         }
         hash
+    }
+
+    fn file_policy_hash(&self, path: &SourcePath, source: &str) -> u64 {
+        self.stable_policy_hash(path.as_str(), || {
+            source_capability_source_hash(source.as_bytes())
+        })
     }
 
     /// Resource summary cache key に含める、関数範囲へ閉じた source capability policy hash を作る。
@@ -397,17 +408,39 @@ struct SourceFile {
     path: SourcePath,
     src: String,
     capabilities: SourceCapabilities,
+    // パスと本文は登録後に変化しない。証明の集合を変更するときは同時に更新する。
+    policy_hash: u64,
     imports: BTreeMap<String, SourcePath>,
 }
 
-/// Holds all loaded sources and their assigned FileId.
 #[derive(Debug, Clone, Default)]
-pub struct SourceMap {
+struct SourceFiles {
     files: Vec<SourceFile>,
     file_ids_by_path: BTreeMap<SourcePath, Vec<FileId>>,
 }
 
+/// 読み込み結果と診断で本文、権限、解決済みの参照先を共有する。
+/// 登録や権限の更新時にはファイルと索引を一組で複製する。
+#[derive(Debug, Clone, Default)]
+pub struct SourceMap {
+    #[cfg(target_has_atomic = "ptr")]
+    data: alloc::sync::Arc<SourceFiles>,
+    #[cfg(not(target_has_atomic = "ptr"))]
+    data: SourceFiles,
+}
+
 impl SourceMap {
+    fn data_mut(&mut self) -> &mut SourceFiles {
+        #[cfg(target_has_atomic = "ptr")]
+        {
+            alloc::sync::Arc::make_mut(&mut self.data)
+        }
+        #[cfg(not(target_has_atomic = "ptr"))]
+        {
+            &mut self.data
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -415,39 +448,42 @@ impl SourceMap {
     /// 同じ相対パスでも、インポート元によって参照先は異なる。
     /// 参照先の登録はファイルの読み込みに先行するため、ここでは解決済みのパスを記録する。
     pub(crate) fn record_import(&mut self, source: FileId, spec: &str, path: String) {
-        self.files[source.0 as usize]
+        self.data_mut().files[source.0 as usize]
             .imports
             .insert(String::from(spec), SourcePath::new(path));
     }
 
     pub(crate) fn resolved_import(&self, source: FileId, spec: &str) -> Option<&[FileId]> {
-        let path = self.files.get(source.0 as usize)?.imports.get(spec)?;
-        Some(self.file_ids_by_path.get(path).map_or(&[], Vec::as_slice))
+        let path = self.data.files.get(source.0 as usize)?.imports.get(spec)?;
+        Some(self.data.file_ids_by_path.get(path).map_or(&[], Vec::as_slice))
     }
 
     pub fn path(&self, id: FileId) -> Option<&SourcePath> {
-        self.files.get(id.0 as usize).map(|file| &file.path)
+        self.data.files.get(id.0 as usize).map(|file| &file.path)
     }
 
     pub(crate) fn capabilities(&self, id: FileId) -> SourceCapabilities {
-        self.files
-            .get(id.0 as usize)
-            .map(|file| file.capabilities.clone())
-            .unwrap_or_default()
+        self.capabilities_ref(id).clone()
     }
 
-    /// Resource summary value cache key に含める source capability policy hash を返す。
-    ///
-    /// source text は `SourceMap` が保持しているため、caller に source hash を渡させない。
-    /// これにより別 source の hash や sentinel 値を誤って渡す経路を作らない。
-    /// capability proof がある file は path、source content、proof set が同じ場合だけ
-    /// 同じ policy とみなし、proof が空の file は path と空 proof set だけを policy とする。
-    pub(crate) fn source_capability_policy_hash_for_file(&self, id: FileId) -> Option<u64> {
-        self.files.get(id.0 as usize).map(|file| {
-            let source_hash = source_capability_source_hash(file.src.as_bytes());
-            file.capabilities
-                .stable_policy_hash(file.path.as_str(), source_hash)
+    fn capabilities_ref(&self, id: FileId) -> &SourceCapabilities {
+        static EMPTY: SourceCapabilities = SourceCapabilities::none();
+        self.data.files.get(id.0 as usize).map_or(&EMPTY, |file| &file.capabilities)
+    }
+
+    /// FileId の割り当て順に、実際に解決した依存先とその権限を照合する。
+    pub(crate) fn resource_files(
+        &self,
+    ) -> impl Iterator<Item = (&str, &str, &SourceCapabilities, &BTreeMap<String, SourcePath>)> {
+        self.data.files.iter().map(|file| {
+            (file.path.as_str(), file.src.as_str(), &file.capabilities, &file.imports)
         })
+    }
+
+    /// 依存先の照合と Resource IR の要約で、登録したファイルごとの権限ハッシュを共有する。
+    /// 同一パスでも本文や権限が異なる場合があるため、`FileId` ごとに値を保持する。
+    pub(crate) fn source_capability_policy_hash_for_file(&self, id: FileId) -> Option<u64> {
+        self.data.files.get(id.0 as usize).map(|file| file.policy_hash)
     }
 
     /// Resource summary value cache key に含める scoped source capability policy hash を返す。
@@ -463,7 +499,7 @@ impl SourceMap {
         scope_start: u32,
         scope_end: u32,
     ) -> Option<u64> {
-        self.files.get(id.0 as usize).and_then(|file| {
+        self.data.files.get(id.0 as usize).and_then(|file| {
             file.capabilities.stable_scoped_policy_hash(
                 file.path.as_str(),
                 file.src.as_str(),
@@ -474,28 +510,35 @@ impl SourceMap {
     }
 
     pub fn set_capabilities(&mut self, id: FileId, capabilities: SourceCapabilities) {
-        if let Some(file) = self.files.get_mut(id.0 as usize) {
-            file.capabilities = capabilities;
+        let index = id.0 as usize;
+        let Some(file) = self.data.files.get(index) else {
+            return;
+        };
+        if file.capabilities == capabilities {
+            return;
         }
+        let file = &mut self.data_mut().files[index];
+        file.policy_hash = capabilities.file_policy_hash(&file.path, &file.src);
+        file.capabilities = capabilities;
     }
 
     pub fn raw_memory_structural_boundary_allowed_at(&self, span: Span) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_raw_memory_structural_boundary_at(span)
     }
 
     pub fn raw_address_view_boundary_allowed_at(&self, span: Span) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_raw_address_view_boundary_at(span)
     }
 
     pub fn raw_address_alias_boundary_allowed_at(&self, span: Span) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_raw_address_alias_boundary_at(span)
     }
 
     pub fn owner_token_construct_boundary_allowed_at(&self, span: Span) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_owner_token_construct_boundary_at(span)
     }
 
@@ -504,8 +547,19 @@ impl SourceMap {
         span: Span,
         operation: RawMemoryOp,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_raw_memory_operation_boundary_at(operation, span)
+    }
+
+    pub(crate) fn is_memory_call_candidate(&self, span: Span, operation: RawMemoryOp) -> bool {
+        let Some(kind) = MemoryOverload::from_operation(operation) else {
+            return false;
+        };
+        self.capabilities_ref(span.file_id)
+            .allows_use_site(SourceCapabilityUseSite::MemoryCall {
+                kind,
+                span: SourceCapabilitySpan::from_span(span),
+            })
     }
 
     pub fn raw_body_memory_operation_boundary_allowed_at(
@@ -513,17 +567,17 @@ impl SourceMap {
         span: Span,
         operation: RawBodyMemoryOp,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_raw_body_memory_operation_boundary_at(operation, span)
     }
 
     pub fn owner_aggregate_constructor_boundary_allowed_at(&self, span: Span, name: &str) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_owner_aggregate_constructor_boundary_at(name, span)
     }
 
     pub fn owner_aggregate_field_boundary_allowed_at(&self, span: Span) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_owner_aggregate_field_boundary_at(span)
     }
 
@@ -532,7 +586,7 @@ impl SourceMap {
         field: CompilerMemoryField,
         span: Span,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_compiler_memory_field_boundary_at(field, span)
     }
 
@@ -541,7 +595,7 @@ impl SourceMap {
         span: Span,
         memory_type: CompilerMemoryType,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_compiler_memory_type_definition_at(memory_type, span)
     }
 
@@ -550,7 +604,7 @@ impl SourceMap {
         span: Span,
         primitive: CollectionSlotLifecyclePrimitive,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_collection_slot_lifecycle_boundary_at(primitive, span)
     }
 
@@ -559,7 +613,7 @@ impl SourceMap {
         span: Span,
         primitive: CollectionSlotBorrowPrimitive,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_collection_slot_borrow_boundary_at(primitive, span)
     }
 
@@ -569,13 +623,13 @@ impl SourceMap {
         operation: PrivateCacheOp,
         region: PrivateEffectRegion,
     ) -> bool {
-        self.capabilities(span.file_id)
+        self.capabilities_ref(span.file_id)
             .allows_private_cache_boundary_in_region_at(operation, region, span)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn iter_import_paths(&self) -> impl Iterator<Item = (&SourcePath, &str, &SourcePath)> {
-        self.files.iter().flat_map(|file| {
+        self.data.files.iter().flat_map(|file| {
             file.imports
                 .iter()
                 .map(move |(spec, target)| (&file.path, spec.as_str(), target))
@@ -583,7 +637,7 @@ impl SourceMap {
     }
 
     pub fn iter_paths(&self) -> impl Iterator<Item = (FileId, &SourcePath)> {
-        self.files
+        self.data.files
             .iter()
             .enumerate()
             .map(|(idx, file)| (FileId(idx as u32), &file.path))
@@ -620,7 +674,29 @@ impl SourceMap {
     }
 
     pub fn get(&self, id: FileId) -> Option<&str> {
-        self.files.get(id.0 as usize).map(|file| file.src.as_str())
+        self.data.files.get(id.0 as usize).map(|file| file.src.as_str())
+    }
+
+    /// 依存先が確定した編集中のファイルを更新する。読み込み結果を共有している
+    /// 診断や、記憶領域の操作に関する証明を持つソースは変更しない。
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn replace_unprivileged_source(&mut self, id: FileId, text: &str) -> bool {
+        #[cfg(target_has_atomic = "ptr")]
+        let Some(data) = alloc::sync::Arc::get_mut(&mut self.data) else {
+            return false;
+        };
+        #[cfg(not(target_has_atomic = "ptr"))]
+        let data = &mut self.data;
+        let Some(file) = data.files.get_mut(id.0 as usize) else {
+            return false;
+        };
+        if !file.capabilities.use_sites.is_empty() {
+            return false;
+        }
+        file.src.clear();
+        file.src.push_str(text);
+        file.policy_hash = file.capabilities.file_policy_hash(&file.path, &file.src);
+        true
     }
 
     pub fn add(&mut self, path: impl Into<SourcePath>, src: String) -> FileId {
@@ -633,13 +709,16 @@ impl SourceMap {
         src: String,
         capabilities: SourceCapabilities,
     ) -> FileId {
-        let id = FileId(self.files.len() as u32);
+        let data = self.data_mut();
+        let id = FileId(data.files.len() as u32);
         let path = path.into();
-        self.file_ids_by_path.entry(path.clone()).or_default().push(id);
-        self.files.push(SourceFile {
+        let policy_hash = capabilities.file_policy_hash(&path, &src);
+        data.file_ids_by_path.entry(path.clone()).or_default().push(id);
+        data.files.push(SourceFile {
             path,
             src,
             capabilities,
+            policy_hash,
             imports: BTreeMap::new(),
         });
         id
@@ -668,6 +747,11 @@ fn source_capability_use_site_hash(hash: &mut u64, use_site: &SourceCapabilityUs
         SourceCapabilityUseSite::RawMemoryOperationBoundary { operation, span } => {
             source_capability_policy_hash_str(hash, "raw-memory-operation");
             source_capability_policy_hash_str(hash, operation.as_str());
+            source_capability_span_hash(hash, *span);
+        }
+        SourceCapabilityUseSite::MemoryCall { kind, span } => {
+            source_capability_policy_hash_str(hash, "overloaded-memory-call");
+            source_capability_policy_hash_str(hash, kind.operations().1.as_str());
             source_capability_span_hash(hash, *span);
         }
         SourceCapabilityUseSite::RawBodyMemoryOperationBoundary { operation, span } => {
@@ -751,6 +835,11 @@ fn source_capability_scoped_use_site_hash(
             source_capability_policy_hash_str(hash, operation.as_str());
             source_capability_relative_span_hash(hash, *span, scope_start);
         }
+        SourceCapabilityUseSite::MemoryCall { kind, span } => {
+            source_capability_policy_hash_str(hash, "overloaded-memory-call");
+            source_capability_policy_hash_str(hash, kind.operations().1.as_str());
+            source_capability_relative_span_hash(hash, *span, scope_start);
+        }
         SourceCapabilityUseSite::RawBodyMemoryOperationBoundary { operation, span } => {
             source_capability_policy_hash_str(hash, "raw-body-memory-operation");
             source_capability_raw_body_memory_op_hash(hash, *operation);
@@ -820,6 +909,7 @@ fn source_capability_use_site_span(use_site: &SourceCapabilityUseSite) -> Source
         | SourceCapabilityUseSite::RawAddressAliasBoundary { span }
         | SourceCapabilityUseSite::OwnerTokenConstructBoundary { span }
         | SourceCapabilityUseSite::RawMemoryOperationBoundary { span, .. }
+        | SourceCapabilityUseSite::MemoryCall { span, .. }
         | SourceCapabilityUseSite::RawBodyMemoryOperationBoundary { span, .. }
         | SourceCapabilityUseSite::OwnerAggregateConstructorBoundary { span, .. }
         | SourceCapabilityUseSite::OwnerAggregateFieldBoundary { span }
@@ -1138,6 +1228,42 @@ mod tests {
     }
 
     #[test]
+    fn cloned_source_maps_isolate_capabilities_and_import_resolution() {
+        let mut original = SourceMap::new();
+        let root = original.add("main.nepl", String::from("main"));
+        let dep = original.add("dep.nepl", String::from("0123456789abcdef"));
+        original.record_import(root, "dep", String::from("dep.nepl"));
+        let proof = use_site_capabilities(raw_load_use_site(span(dep)));
+        original.set_capabilities(dep, proof.clone());
+        let original_hash = original.source_capability_policy_hash_for_file(dep);
+
+        let mut changed = original.clone();
+        let unknown = FileId(u32::MAX);
+        changed.set_capabilities(unknown, proof.clone());
+        changed.set_capabilities(dep, proof);
+        assert!(!changed.raw_memory_operation_boundary_allowed_at(span(unknown), RawMemoryOp::Load));
+        assert!(changed.raw_memory_operation_boundary_allowed_at(span(dep), RawMemoryOp::Load));
+        #[cfg(target_has_atomic = "ptr")]
+        assert!(core::ptr::eq(original.capabilities_ref(dep), changed.capabilities_ref(dep)));
+
+        changed.set_capabilities(dep, SourceCapabilities::none());
+        assert!(!changed.raw_memory_operation_boundary_allowed_at(span(dep), RawMemoryOp::Load));
+        assert!(original.raw_memory_operation_boundary_allowed_at(span(dep), RawMemoryOp::Load));
+        assert_ne!(changed.source_capability_policy_hash_for_file(dep), original_hash);
+        assert_eq!(original.source_capability_policy_hash_for_file(dep), original_hash);
+
+        let mut remapped = original.clone();
+        remapped.record_import(root, "dep", String::from("main.nepl"));
+        assert_eq!(remapped.resolved_import(root, "dep"), Some(&[root][..]));
+
+        let mut appended = original.clone();
+        let other = appended.add("dep.nepl", String::from("other"));
+        assert_eq!(appended.resolved_import(root, "dep"), Some(&[dep, other][..]));
+        assert_eq!(original.resolved_import(root, "dep"), Some(&[dep][..]));
+        assert!(original.get(other).is_none());
+    }
+
+    #[test]
     fn source_map_keeps_capabilities_per_file() {
         let mut source_map = SourceMap::new();
         let plain = source_map.add("plain.nepl", String::from(""));
@@ -1215,8 +1341,8 @@ mod tests {
         second.insert_use_site(raw_load_use_site(first_span));
 
         assert_eq!(
-            first.stable_policy_hash("core/mem.nepl", 7),
-            second.stable_policy_hash("core/mem.nepl", 7)
+            first.stable_policy_hash("core/mem.nepl", || 7),
+            second.stable_policy_hash("core/mem.nepl", || 7)
         );
     }
 
@@ -1252,28 +1378,28 @@ mod tests {
             });
 
         assert_ne!(
-            base.stable_policy_hash("core/mem.nepl", 7),
-            base.stable_policy_hash("core/other.nepl", 7)
+            base.stable_policy_hash("core/mem.nepl", || 7),
+            base.stable_policy_hash("core/other.nepl", || 7)
         );
         assert_ne!(
-            base.stable_policy_hash("core/mem.nepl", 7),
-            base.stable_policy_hash("core/mem.nepl", 8)
+            base.stable_policy_hash("core/mem.nepl", || 7),
+            base.stable_policy_hash("core/mem.nepl", || 8)
         );
         assert_ne!(
-            base.stable_policy_hash("core/mem.nepl", 7),
-            shifted_span.stable_policy_hash("core/mem.nepl", 7)
+            base.stable_policy_hash("core/mem.nepl", || 7),
+            shifted_span.stable_policy_hash("core/mem.nepl", || 7)
         );
         assert_ne!(
-            base.stable_policy_hash("core/mem.nepl", 7),
-            other_operation.stable_policy_hash("core/mem.nepl", 7)
+            base.stable_policy_hash("core/mem.nepl", || 7),
+            other_operation.stable_policy_hash("core/mem.nepl", || 7)
         );
         assert_ne!(
-            base.stable_policy_hash("core/mem.nepl", 7),
-            private_cache_operation.stable_policy_hash("core/mem.nepl", 7)
+            base.stable_policy_hash("core/mem.nepl", || 7),
+            private_cache_operation.stable_policy_hash("core/mem.nepl", || 7)
         );
         assert_ne!(
-            sealed_private_cache_1.stable_policy_hash("core/mem.nepl", 7),
-            sealed_private_cache_2.stable_policy_hash("core/mem.nepl", 7)
+            sealed_private_cache_1.stable_policy_hash("core/mem.nepl", || 7),
+            sealed_private_cache_2.stable_policy_hash("core/mem.nepl", || 7)
         );
     }
 
@@ -1282,12 +1408,18 @@ mod tests {
         let none = SourceCapabilities::none();
 
         assert_eq!(
-            none.stable_policy_hash("examples/rpn.nepl", 7),
-            none.stable_policy_hash("examples/rpn.nepl", 8)
+            none.stable_policy_hash("examples/rpn.nepl", || 7),
+            none.stable_policy_hash("examples/rpn.nepl", || 8)
+        );
+        assert_eq!(
+            none.stable_policy_hash("examples/rpn.nepl", || {
+                panic!("空の証明集合には本文の走査が不要である")
+            }),
+            none.stable_policy_hash("examples/rpn.nepl", || 7)
         );
         assert_ne!(
-            none.stable_policy_hash("examples/rpn.nepl", 7),
-            none.stable_policy_hash("examples/other.nepl", 7)
+            none.stable_policy_hash("examples/rpn.nepl", || 7),
+            none.stable_policy_hash("examples/other.nepl", || 7)
         );
     }
 
@@ -1297,6 +1429,50 @@ mod tests {
             super::source_capability_source_hash(b"fn load %i32 1"),
             0x2aa54b28b4377481
         );
+    }
+
+    #[test]
+    fn source_map_policy_hash_tracks_grants_changes_and_revocation() {
+        let mut map = SourceMap::new();
+        let path = "core/mem.nepl";
+        let text = "fn load %i32 1";
+        let file = map.add(path, String::from(text));
+        let other = map.add(path, String::from(text));
+        let proven = Span::new(file, 3, 7);
+        let load = use_site_capabilities(raw_load_use_site(proven));
+        let store = use_site_capabilities(SourceCapabilityUseSite::RawMemoryOperationBoundary {
+            operation: RawMemoryOp::Store,
+            span: SourceCapabilitySpan::from_span(proven),
+        });
+        // 同じ本文の既知の値を用い、SourceMap の更新経路を経由せず期待値を計算する。
+        let expected = |proof: &SourceCapabilities| {
+            Some(proof.stable_policy_hash(path, || 0x2aa5_4b28_b437_7481))
+        };
+        let empty = expected(&SourceCapabilities::none());
+        assert_eq!(map.source_capability_policy_hash_for_file(file), empty);
+
+        map.set_capabilities(file, load.clone());
+        let copy = map.clone();
+        assert_eq!(map.source_capability_policy_hash_for_file(file), expected(&load));
+        assert!(map.raw_memory_operation_boundary_allowed_at(proven, RawMemoryOp::Load));
+        assert_eq!(map.source_capability_policy_hash_for_file(other), empty);
+        assert!(map.source_capability_policy_hash_for_span_scope(file, 4, 7).is_none());
+
+        map.set_capabilities(file, store.clone());
+        assert_eq!(map.source_capability_policy_hash_for_file(file), expected(&store));
+        assert!(!map.raw_memory_operation_boundary_allowed_at(proven, RawMemoryOp::Load));
+        assert!(map.raw_memory_operation_boundary_allowed_at(proven, RawMemoryOp::Store));
+        assert_eq!(copy.source_capability_policy_hash_for_file(file), expected(&load));
+        assert!(copy.raw_memory_operation_boundary_allowed_at(proven, RawMemoryOp::Load));
+
+        map.set_capabilities(file, SourceCapabilities::none());
+        assert_eq!(map.source_capability_policy_hash_for_file(file), empty);
+        assert!(!map.raw_memory_operation_boundary_allowed_at(proven, RawMemoryOp::Store));
+        assert!(map.source_capability_policy_hash_for_span_scope(file, 4, 7).is_some());
+        let missing = FileId(u32::MAX);
+        map.set_capabilities(missing, load);
+        assert_eq!(map.source_capability_policy_hash_for_file(missing), None);
+        assert_eq!(map.source_capability_policy_hash_for_file(file), empty);
     }
 
     #[test]
@@ -1313,7 +1489,7 @@ mod tests {
             source_map.source_capability_policy_hash_for_file(file),
             Some(capabilities.stable_policy_hash(
                 "core/mem.nepl",
-                super::source_capability_source_hash(b"fn load %i32 1")
+                || super::source_capability_source_hash(b"fn load %i32 1")
             ))
         );
 

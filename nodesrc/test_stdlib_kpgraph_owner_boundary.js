@@ -29,10 +29,10 @@ for (const rawImport of [
 for (const rawHelper of [
     /\balloc_raw\b/,
     /\bdealloc_raw\b/,
-    /\bload_i32\b/,
-    /\bstore_i32\b/,
-    /\bload_u8\b/,
-    /\bstore_u8\b/,
+    /\bload(?:_i32)?\b/,
+    /\bstore(?:_i32)?\b/,
+    /\bload(?:_u8)?\b/,
+    /\bstore(?:_u8)?\b/,
     /\bmem_ptr_addr\b/,
     /\bdata_mem_ptr\b/,
 ]) {
@@ -45,7 +45,7 @@ for (const rawHelper of [
 
 assert.doesNotMatch(
     implementation,
-    /\bmat\s+<i32>/,
+    /\bmat\s+%i32\b/,
     "DenseGraph must not expose the dense matrix as a raw i32 address field",
 );
 assert.doesNotMatch(
@@ -55,22 +55,22 @@ assert.doesNotMatch(
 );
 assert.match(
     implementation,
-    /pub\s+struct\s+DenseGraph:\s*\n\s+matrix\s+<AdjacencyMatrix>/,
+    /pub\s+struct\s+DenseGraph:\s*\n\s+matrix\s+%AdjacencyMatrix\b/,
     "DenseGraph must wrap an AdjacencyMatrix owner",
 );
 assert.match(
     implementation,
-    /pub\s+fn\s+dense_graph_new\s+<\(i32\)\*>Result<DenseGraph,\s*Diag>>/,
+    /pub\s+fn\s+dense_graph_new\s+%impure\s+fn\s+i32\s+Result\s+DenseGraph\s+Diag\b/,
     "dense_graph_new must return Result<DenseGraph, Diag>",
 );
 assert.match(
     implementation,
-    /pub\s+fn\s+dense_graph_add_undirected\s+<\(DenseGraph,i32,i32\)\*>Result<DenseGraph,\s*DenseGraphUpdateError>>/,
+    /pub\s+fn\s+dense_graph_add_undirected\s+%impure\s+fn\s+DenseGraph\s+impure\s+fn\s+i32\s+impure\s+fn\s+i32\s+Result\s+DenseGraph\s+DenseGraphUpdateError\b/,
     "dense_graph_add_undirected must consume and return the graph owner",
 );
 assert.match(
     implementation,
-    /pub\s+fn\s+dense_graph_bfs_dist\s+<\(&DenseGraph,i32\)\*>Result<Vec<i32>,\s*Diag>>/,
+    /pub\s+fn\s+dense_graph_bfs_dist\s+%impure\s+fn\s+&DenseGraph\s+impure\s+fn\s+i32\s+Result\s+Vec\s+i32\s+Diag\b/,
     "dense_graph_bfs_dist must borrow DenseGraph and return a typed Vec owner result",
 );
 

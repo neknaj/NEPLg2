@@ -54,13 +54,13 @@ assert.doesNotMatch(
 
 assert.match(
     writeSrc,
-    /\bstdio_write_fd_bytebuilder_prefix_result\b/,
+    /\bwrite_fd_prefix\s+fd\s+&builder\s+bytes::len\s+&builder\b/,
     'diagnostics must write the borrowed byte range through the Result-returning stdio API',
 );
 
 assert.doesNotMatch(
     writeSrc,
-    /\b(?:sb_build|try_build|render_json|render_human|stdio_write_(?:stderr_)?str(?:_result)?)\b/,
+    /\b(?:sb_build|try_build|render_json|render_human|write_stdout|write_stderr|write_fd|stdio_write_(?:stderr_)?str(?:_result)?)\b/,
     'the stdio boundary must not materialize an immutable diagnostic string',
 );
 

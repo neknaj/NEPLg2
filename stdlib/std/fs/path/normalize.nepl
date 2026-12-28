@@ -1,167 +1,187 @@
-//: # std/fs/path/normalize
-//: relative path の検証と正規化
-//:
-//: ### 目的
-//: - `/` 区切りの WASI guest path を preopen root 内の正規形へ畳みます。
-//: - 走査制御、入力検証、range stack 操作、出力 builder 生成を submodule に分けます。
-//:
-//: ### 注意
-//: - absolute path、Windows host path 風の `\` / `:`、preopen root 外へ出る `..` は拒否します。
-
 #indent 4
 
-#import "alloc/collections/vec" as v
-#import "alloc/collections/vec" as { Vec }
-#import "alloc/string" as *
-#import "alloc/string/byte_index" as *
-#import "core/math" as *
+//: # OS に渡す相対パス
+//: ホストに依存しない `alloc/fs/path` で成分を検査し、OS 側の入口で errno と `FsError` に変換する。
+//: 先頭の `/`、NUL、逆斜線、コロン、ルートを越える `..` を拒否する。
+//: 空文字列と全成分を取り除いたパスは、事前に開いたルートを指す `.` に対応する。
+//:
+//: UTF-8 の相対パスを文字列と独立したバッファへ正規化し、両者の内容を比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/string/builder" as { try_build }
+//: fn main %impure fn void i32 \void:
+//:     let path "資料//./章/../表"
+//:     let normalized unwrap_ok fs_normalize_relative path
+//:     let buffer unwrap_ok fs_normalize_relative_builder path
+//:     assert_eq "資料/表" normalized
+//:     assert_eq normalized unwrap_ok try_build buffer
+//:     0
+//: ```
+
+#import "alloc/fs/path" as relative
+#import "alloc/fs/path" as { PathError }
+#import "alloc/string/builder" as { StringBuilder }
 #import "core/result" as *
+#import "core/option" as { some, none }
 #import "std/fs/constants" as *
 #import "std/fs/error" as *
-#import "std/fs/path/normalize/build" as normalize_build
-#import "std/fs/path/normalize/range_stack" as normalize_range_stack
-#import "std/fs/path/normalize/validate" as normalize_validate
-#import "core/field" as *
 
-//: fs_normalize_relative_builder_raw_errno: 正規 path を builder owner のまま返し、失敗を raw errno で返す
+//: 既存の errno 契約に従い、許可範囲外のパスは 76、領域の確保や出力の失敗は 12 とする。
 //:
-//: 目的:
-//: - syscall 境界で一時 path を `str` owner にせず、明示的に `StringBuilder` として解放できるようにします。
+//: 文字列とバッファのどちらを要求した場合も、ルートを超える移動は同じ番号で拒否する。
 //:
-//: 実装(アルゴリズム):
-//: - `/` で分割し、空 component と `.` を捨て、`..` は stack を 1 つ戻します。
-//: - stack が空の状態で `..` が来た場合は preopen root 外へ出るため拒否します。
-//: - host path byte 検証、range stack 操作、出力 builder 生成は責務別 submodule に委譲します。
-//:
-//: 注意(重要):
-//: - absolute path、Windows host path 風の `\` / `:` を含む path は `Err(76)` にします。
-//: - 空 path は preopen root 自体を表す `"."` に正規化します。
-//: - component 分割や stack 確保に失敗した場合は `Err(12)` を返します。
-//: - 正規化中の component range stack と output builder owner を扱うため、effect は `impure` です。
-//:
-//: 計算量:
-//: - path 長 n に対して O(n)
-pub fn fs_normalize_relative_builder_raw_errno %impure fn str Result StringBuilder i32 \path:
-    let path_len %i32 len path
-    if:
-        normalize_validate::fs_path_has_forbidden_host_byte path
-        then:
-            Result::Err fs_errno_notcapable
-        else:
-            if:
-                and gt path_len 0 string_byte_eq path 0 47
-                then:
-                    Result::Err fs_errno_notcapable
-                else:
-                    let stack_result %Result Vec i32 StdErrorKind v::with_capacity path_len
-                    match stack_result:
-                        Result::Err _e:
-                            Result::Err 12
-                        Result::Ok stack0:
-                            let mut stack %Vec i32 stack0
-                            let mut cursor %i32 0
-                            let mut done %i32 0
-                            let mut normalize_error %i32 0
-                            while and eq normalize_error 0 eq done 0:
-                                do:
-                                    let step %StrSplitStep str_split_next path "/" cursor
-                                    match get step "kind":
-                                        StrSplitStepKind::Done:
-                                            set done 1
-                                        StrSplitStepKind::Part:
-                                            let part_start %i32 get step "start"
-                                            let part_end %i32 get step "end"
-                                            if:
-                                                or eq part_start part_end range_eq path part_start part_end "."
-                                                then:
-                                                    unit
-                                                else:
-                                                    if:
-                                                        range_eq path part_start part_end ".."
-                                                        then:
-                                                            let stack_len %i32 v::len &stack
-                                                            if:
-                                                                eq stack_len 0
-                                                                then:
-                                                                    set normalize_error fs_errno_notcapable
-                                                                else:
-                                                                    set stack normalize_range_stack::fs_normalize_range_pop stack
-                                                        else:
-                                                            match normalize_range_stack::fs_normalize_range_push_raw_errno stack part_start part_end:
-                                                                Result::Ok next_stack:
-                                                                    set stack next_stack
-                                                                Result::Err e:
-                                                                    let empty_stack %Vec i32 v::vec_empty
-                                                                    set stack empty_stack
-                                                                    set normalize_error e
-                                            set cursor get step "next"
-                            let result %Result StringBuilder i32 if:
-                                eq normalize_error 0
-                                then:
-                                    normalize_build::fs_normalize_build_ranges_builder_raw_errno path &stack
-                                else:
-                                    Result::Err normalize_error
-                            v::free stack
-                            result
-
-//: fs_normalize_relative_builder: 正規 path を builder owner のまま返す
-//:
-//: [目的/もくてき]:
-//: - path 正規化 failure を `FsError` として[返/かえ]し、通常 public API から raw errno を[隠/かく]します。
-//: - 戻り値の `StringBuilder` owner は caller が使用後に閉じる必要があります。
-//: - 内部では component range stack と builder owner を扱うため、effect は `impure` です。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
 //:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq 76 unwrap_err fs_normalize_relative_raw_errno "x/../../y"
+//:     assert_eq 76 unwrap_err fs_normalize_relative_builder_raw_errno "../y"
+//:     0
+//: ```
+fn path_errno %fn PathError i32 \cause:
+    match cause:
+        PathError::InvalidPath: fs_errno_notcapable
+        PathError::Storage _: 12
+
+//: パスの検査で拒否した場合はホストへの問い合わせを行わない。標準ライブラリの原因を保持する。
+//:
+//: NUL を検出した場合は、ホストの番号を付与せずに標準ライブラリでの原因を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/error" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err fs_normalize_relative "x\x00y"
+//:     assert is_none fs_error_errno &cause
+//:     match unwrap fs_error_std_error &cause:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "無効なパスを識別できなかった"
+//:     match fs_error_kind &cause:
+//:         FsErrorKind::NotCapable: unit
+//:         _: test_fail "パスの分類が異なる"
+//:     0
+//: ```
+fn path_error %fn FsOperation fn PathError FsError \operation\cause:
+    match cause:
+        PathError::InvalidPath: FsError operation FsErrorKind::NotCapable none some StdErrorKind::InvalidOperation
+        PathError::Storage kind: fs_error_from_std_error operation kind
+
+//: OS の呼び出しに渡すバッファを取得する。正規形では成分の配列を確保しない。
+//: バッファは入力から独立しており、呼び出し側が使用後に解放する。
+//:
+//: 空の入力と、全成分を削除する入力は、どちらもルートを表すバッファを返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/string/builder" as { try_build }
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok fs_normalize_relative_builder_raw_errno ""
+//:     let second unwrap_ok fs_normalize_relative_builder_raw_errno "a/b/../.."
+//:     assert_eq "." unwrap_ok try_build first
+//:     assert_eq "." unwrap_ok try_build second
+//:     0
+//: ```
+pub fn fs_normalize_relative_builder_raw_errno %impure fn str Result StringBuilder i32 \path:
+    map_err relative::prepare path path_errno
+
+//: 失敗した操作と原因を保持する。返されたビルダーは呼び出し側が所有する。
+//:
+//: バッファの構築に失敗したときは、対応する操作名を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/error" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err fs_normalize_relative_builder "C:file"
+//:     match fs_error_operation &cause:
+//:         FsOperation::NormalizePathBuilder: unit
+//:         _: test_fail "バッファを構築した操作が異なる"
+//:     assert is_none fs_error_errno &cause
+//:     0
 //: ```
 pub fn fs_normalize_relative_builder %impure fn str Result StringBuilder FsError \path:
-    match fs_normalize_relative_builder_raw_errno path:
-        Result::Ok sb:
-            Result::Ok sb
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::NormalizePathBuilder e
+    match relative::prepare path:
+        Result::Ok sb: Result::Ok sb
+        Result::Err e: Result::Err path_error FsOperation::NormalizePathBuilder e
 
-//: fs_normalize_relative_raw_errno: `/` 区切りの相対 path を preopen root 内の正規形へ畳み、失敗を raw errno で返す
+//: 正規化したパスを文字列で返す。正規形では元の文字列を再利用する。
 //:
-//: 目的:
-//: - import 解決や directory traversal が、caller ごとの ad hoc な path 処理に依存しないようにします。
+//: 区切りの重複を除いた後も、先頭にピリオドを含む通常の名前を保持する。
 //:
-//: 実装(アルゴリズム):
-//: - 内部では `StringBuilder` owner として正規形を作り、public API の戻り値だけ `str` に確定します。
-//:
-//: 注意(重要):
-//: - absolute path、Windows host path 風の `\` / `:` を含む path は `Err(76)` にします。
-//: - 空 path は preopen root 自体を表す `"."` に正規化します。
-//: - component 分割や stack 確保に失敗した場合は `Err(12)` を返します。
-//: - 内部で builder owner を作成して `str` owner へ確定するため、effect は `impure` です。
-pub fn fs_normalize_relative_raw_errno %impure fn str Result str i32 \path:
-    match fs_normalize_relative_builder_raw_errno path:
-        Result::Err e:
-            Result::Err e
-        Result::Ok sb:
-            match sb_build_result sb:
-                Result::Err _e:
-                    Result::Err 12
-                Result::Ok normalized:
-                    Result::Ok normalized
-
-//: fs_normalize_relative: `/` 区切りの相対 path を preopen root 内の正規形へ畳む
-//:
-//: [目的/もくてき]:
-//: - import 解決や directory traversal が、caller ごとの ad hoc な path 処理に依存しないようにします。
-//:
-//: [注意/ちゅうい]:
-//: - 失敗時は `FsError` を返します。errno 互換が必要な境界では `fs_normalize_relative_raw_errno` を使います。
-//: - 内部で path owner を構築するため、effect は `impure` です。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
 //:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq ".config/..x" unwrap_ok fs_normalize_relative_raw_errno "./.config//..x/"
+//:     assert_eq 76 unwrap_err fs_normalize_relative_raw_errno "/.config"
+//:     0
+//: ```
+pub fn fs_normalize_relative_raw_errno %impure fn str Result str i32 \path:
+    map_err relative::normalize path path_errno
+
+//: 相対パスを正規化し、失敗時は操作と原因を `FsError` に記録する。
+//:
+//: ルートを越えずに親へ戻る場合は、直前の成分だけを取り除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert_eq "a/c" unwrap_ok fs_normalize_relative "a/b/../c"
+//:     assert_eq "." unwrap_ok fs_normalize_relative "a/.."
+//:     assert_eq "x" unwrap_ok fs_normalize_relative "././x"
+//:     0
 //: ```
 pub fn fs_normalize_relative %impure fn str Result str FsError \path:
-    match fs_normalize_relative_raw_errno path:
-        Result::Ok normalized:
-            Result::Ok normalized
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::NormalizePath e
+    match relative::normalize path:
+        Result::Ok normalized: Result::Ok normalized
+        Result::Err e: Result::Err path_error FsOperation::NormalizePath e

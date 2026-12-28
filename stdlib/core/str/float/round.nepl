@@ -13,7 +13,7 @@
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     let above unwrap_ok to_f32 "1.00000005960464477539062500000001"
+//:     let above unwrap_ok %Result f32 FloatParseError parse "1.00000005960464477539062500000001"
 //:     bitcast above
 //: ```
 
@@ -37,7 +37,7 @@
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "0.0123"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "0.0123"
 //: ```
 struct DecimalDigits:
     source %str
@@ -51,7 +51,7 @@ impl Clone for DecimalDigits:
 impl Copy for DecimalDigits:
     fn copy_mark %fn DecimalDigits DecimalDigits \x: x
 
-//: `5^(224 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 4 までである。
+//: `224 × n` を指数とする 5 のべきを十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 4 までである。
 //:
 //: neplg2:test
 //: ret: 1
@@ -64,7 +64,7 @@ impl Copy for DecimalDigits:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     wrap (bitcast (unwrap_ok (to_f64 "4.9406564584124654e-324")))
+//:     wrap bitcast unwrap_ok %Result f64 FloatParseError parse "4.9406564584124654e-324"
 //: ```
 fn power_5_224 %fn i32 str \n:
     match n:
@@ -74,7 +74,7 @@ fn power_5_224 %fn i32 str \n:
         4: "189288349786683953755640255602884245064349149424763548384506032263073252581267072194920632702505297487986568417368798520204553504509250400657480764871904971161474091257172399063850308505931586602650806746911913818604120310658162711611620381473664514645738536736001475008950252923424873496245086861343716544006328403453168563743333015883199415470701468310317481105458968061417503974595943492021963970291127224092957726114498628565565657243918219424897669676666547840283755879623956413783339017722469079935803884174229185800945662149221783616758202752135210544353426543186955161160306957725263377056990066193975508213043212890625"
         _: "1"
 
-//: `5^(16 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 13 までである。
+//: `16 × n` を指数とする 5 のべきを十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 13 までである。
 //:
 //: neplg2:test
 //: ret: 8388608
@@ -87,7 +87,7 @@ fn power_5_224 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "1.17549435e-38"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "1.17549435e-38"
 //: ```
 fn power_5_16 %fn i32 str \n:
     match n:
@@ -106,7 +106,7 @@ fn power_5_16 %fn i32 str \n:
         13: "24308653429145084793531500210078610314805672534067059113676236776522261070450716567124784465334818816238150740449697195799672044813632965087890625"
         _: "1"
 
-//: `2^(320 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 3 までである。
+//: `320 × n` を指数とする 2 のべきを十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 3 までである。
 //:
 //: neplg2:test
 //: ret: 2146435071
@@ -119,8 +119,8 @@ fn power_5_16 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits bitcast (unwrap_ok (to_f64 "1.7976931348623157e308"))
-//:     wrap (shr_u bits (%i64 cast 32))
+//:     let bits bitcast unwrap_ok %Result f64 FloatParseError parse "1.7976931348623157e308"
+//:     wrap shr_u bits %i64 cast 32
 //: ```
 fn power_2_320 %fn i32 str \n:
     match n:
@@ -129,7 +129,7 @@ fn power_2_320 %fn i32 str \n:
         3: "9745314011399999080353382387875188310876226857595007526867906457212948690766426102465615065882010259225304916231408668183459169865203094046577987296312653419531277699956473029870789655490053648352799593479218378873685597925394874945746363615468965612827738803104277547081828589991914110976"
         _: "1"
 
-//: `2^(32 × n)` を十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 9 までである。
+//: `32 × n` を指数とする 2 のべきを十進で[返/かえ]す。`n` の[範囲/はんい]は 0 から 9 までである。
 //:
 //: neplg2:test
 //: ret: 2139095039
@@ -142,7 +142,7 @@ fn power_2_320 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "3.4028234663852886e38"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "3.4028234663852886e38"
 //: ```
 fn power_2_32 %fn i32 str \n:
     match n:
@@ -170,16 +170,16 @@ fn power_2_32 %fn i32 str \n:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits bitcast (unwrap_ok (to_f64 "1.23456789012345678901234567890123456789e-201"))
-//:     wrap (shr_u bits (%i64 cast 32))
+//:     let bits bitcast unwrap_ok %Result f64 FloatParseError parse "1.23456789012345678901234567890123456789e-201"
+//:     wrap shr_u bits %i64 cast 32
 //: ```
 fn constant_block %fn str fn i32 i64 \source\index:
-    let end sub (len source) (mul index 8)
-    let mut i if lt end 8 0 (sub end 8)
+    let end sub len source mul index 8
+    let mut i if lt end 8 0 sub end 8
     let mut value 0
     while lt i end:
         do:
-            set value add (mul value 10) (sub (byte_at_or source i '0') '0')
+            set value add mul value 10 sub byte_at_or source i '0' '0'
             set i add i 1
     cast value
 
@@ -197,30 +197,30 @@ fn constant_block %fn str fn i32 i64 \source\index:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "0000.0000000000000000000000000000000000000001"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "0000.0000000000000000000000000000000000000001"
 //: ```
 fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
-    let mut offset sub (sub digits.order 8) position
+    let mut offset sub sub digits.order 8 position
     let mut value 0
     let mut count 0
     while lt count 8:
         do:
             set value mul value 10
-            if and ge offset 0 le offset (sub digits.last digits.first):
+            if and ge offset 0 le offset sub digits.last digits.first:
                 then:
                     let mut index add digits.first offset
                     if and ge digits.point digits.first ge index digits.point:
                         then: set index add index 1
                         else: unit
                     if le index digits.last:
-                        then: set value add value (sub (byte_at_or digits.source index '0') '0')
+                        then: set value add value sub byte_at_or digits.source index '0' '0'
                         else: unit
                 else: unit
             set count add count 1
             set offset add offset 1
     cast value
 
-//: [入力/にゅうりょく]と中点 `m × 2^k` の大小関係を -1、0、1 で[返/かえ]す。`k < 0` の場合、`m × 5^(-k) × 10^k` として[比較/ひかく]する。
+//: [入力/にゅうりょく]と中点 `m × 2^k` の大小関係を -1、0、1 で[返/かえ]す。`k < 0` の場合、`m` に 5 の `-k` 乗と 10 の `k` 乗を順に掛けて[比較/ひかく]する。
 //: 2 と 5 のべきは、二つの表の[値/あたい]と端数の積である。表の[値/あたい]の積は 10^8 を基数とする筆算で下位から 1 [区間/くかん]ずつ求める。
 //: 端数は最大 5^15、`m` は 2^54 未満である。`m` を 2 [区間/くかん]に分けると、繰り上がりを含む各積和は `i64` の[範囲/はんい]に収まる。
 //: [入力/にゅうりょく]で中点の最下位より小さい[位置/いち]に非ゼロの桁があれば、[初期値/しょきち]を 1 とする。上位で差があるたびに[比較/ひかく][結果/けっか]を[更新/こうしん]する。
@@ -236,15 +236,15 @@ fn source_block %fn DecimalDigits fn i32 i64 \digits\position:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "1.000000059604644775390625"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "1.000000059604644775390625"
 //: ```
 fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
     let negative lt k 0
-    let exponent if negative (sub 0 k) k
-    let a if negative (power_5_224 (div_s exponent 224)) (power_2_320 (div_s exponent 320))
-    let b if negative (power_5_16 (rem_s (div_s exponent 16) 14)) (power_2_32 (rem_s (div_s exponent 32) 10))
-    let count if negative (rem_s exponent 16) (rem_s exponent 32)
-    let factor %i64 cast (if negative 5 2)
+    let exponent if negative sub 0 k k
+    let a if negative power_5_224 div_s exponent 224 power_2_320 div_s exponent 320
+    let b if negative power_5_16 rem_s div_s exponent 16 14 power_2_32 rem_s div_s exponent 32 10
+    let count if negative rem_s exponent 16 rem_s exponent 32
+    let factor %i64 cast if negative 5 2
     let zero %i64 cast 0
     let mut scalar %i64 cast 1
     let mut i 0
@@ -252,35 +252,35 @@ fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
         do:
             set scalar mul scalar factor
             set i add i 1
-    let na div_s (add (len a) 7) 8
-    let nb div_s (add (len b) 7) 8
+    let na div_s add len a 7 8
+    let nb div_s add len b 7 8
     let radix %i64 cast 100000000
     let high div_s m radix
     let low rem_s m radix
     let dot and ge digits.point digits.first le digits.point digits.last
-    let span sub (sub digits.last digits.first) (if dot 1 0)
+    let span sub sub digits.last digits.first if dot 1 0
     let mut position if negative k 0
-    let mut relation if lt (sub digits.order (add position 1)) span 1 0
+    let mut relation if lt sub digits.order add position 1 span 1 0
     let mut carry zero
     let mut carry_scalar zero
     let mut carry_m zero
     let mut previous zero
     let mut column 0
-    while or lt column (add (add na nb) 5) lt position digits.order:
+    while or lt column add add na nb 5 lt position digits.order:
         do:
-            let mut j if ge column nb (add (sub column nb) 1) 0
+            let mut j if ge column nb add sub column nb 1 0
             let mut product carry
             while and lt j na le j column:
                 do:
                     let lhs constant_block a j
-                    let rhs constant_block b (sub column j)
-                    set product add product (mul lhs rhs)
+                    let rhs constant_block b sub column j
+                    set product add product mul lhs rhs
                     set j add j 1
             set carry div_s product radix
-            let scaled add (mul (rem_s product radix) scalar) carry_scalar
+            let scaled add mul rem_s product radix scalar carry_scalar
             set carry_scalar div_s scaled radix
             let current rem_s scaled radix
-            let full add (add (mul current low) (mul previous high)) carry_m
+            let full add add mul current low mul previous high carry_m
             set previous current
             set carry_m div_s full radix
             let expected rem_s full radix
@@ -294,7 +294,7 @@ fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
 
 //: 正の浮動小数点数のビット列 `lower` と、その直後のビット列が表す[値/あたい]の中点を求めて[入力/にゅうりょく]と[比較/ひかく]する。
 //: 正規化数の仮数には暗黙の 1 を加える。ゼロと非正規化数には最小正規化数と同じ指数を適用する。
-//: [区間/くかん]幅の半分を足した[値/あたい]は `(2 × 仮数 + 1) × 2^(指数 - 仮数部の幅 - 1)` である。
+//: 中点の仮数は下側の仮数の 2 倍に 1 を加えた値である。対応する指数は元の指数から仮数部の幅と 1 を引いて求める。
 //:
 //: neplg2:test
 //: ret: 1266679808
@@ -307,16 +307,16 @@ fn compare_midpoint %fn DecimalDigits fn i64 fn i32 i32 \digits\m\k:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "16777217"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "16777217"
 //: ```
 fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\width\bias:
     let one %i64 cast 1
-    let hidden shl one (%i64 cast width)
-    let exponent %i32 cast (div_s lower hidden)
+    let hidden shl one %i64 cast width
+    let exponent %i32 cast div_s lower hidden
     let fraction rem_s lower hidden
-    let significand if eq exponent 0 fraction (add hidden fraction)
-    let unbiased sub (if eq exponent 0 1 exponent) bias
-    compare_midpoint digits (add (add significand significand) one) (sub unbiased (add width 1))
+    let significand if eq exponent 0 fraction add hidden fraction
+    let unbiased sub if eq exponent 0 1 exponent bias
+    compare_midpoint digits add add significand significand one sub unbiased add width 1
 
 //: 近似[値/あたい]から隣接[区間/くかん]を調べ、[入力/にゅうりょく]に最も近い[値/あたい]のビット列を[返/かえ]す。中点では最下位ビットが 0 の側を[選択/せんたく]する。
 //: 0 の下側と無限大の上側は[検査/けんさ]を省略する。移動した方向の[境界/きょうかい]だけを再[検査/けんさ]し、既に[比較/ひかく]した中点の再計算を避ける。
@@ -332,24 +332,24 @@ fn compare_boundary %fn DecimalDigits fn i64 fn i32 fn i32 i32 \digits\lower\wid
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     bitcast (unwrap_ok (to_f32 "16777219"))
+//:     bitcast unwrap_ok %Result f32 FloatParseError parse "16777219"
 //: ```
 fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\width\bias:
     let zero %i64 cast 0
     let one %i64 cast 1
-    let infinity shl (%i64 cast (add (mul bias 2) 1)) (%i64 cast width)
+    let infinity shl %i64 cast add mul bias 2 1 %i64 cast width
     let mut bits estimate
     let mut direction 0
     let mut searching true
     while searching:
         do:
-            let odd eq (and bits one) one
+            let odd eq and bits one one
             set searching false
             if and le direction 0 gt bits zero:
                 then:
                     let lower sub bits one
                     let relation compare_boundary digits lower width bias
-                    if or lt relation 0 (and odd eq relation 0):
+                    if or lt relation 0 and odd eq relation 0:
                         then:
                             set bits lower
                             set direction -1
@@ -359,7 +359,7 @@ fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\widt
             if and ge direction 0 lt bits infinity:
                 then:
                     let relation compare_boundary digits bits width bias
-                    if or gt relation 0 (and odd eq relation 0):
+                    if or gt relation 0 and odd eq relation 0:
                         then:
                             set bits add bits one
                             set direction 1
@@ -383,14 +383,14 @@ fn rounded_bits %fn DecimalDigits fn i64 fn i32 fn i32 i64 \digits\estimate\widt
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits bitcast (unwrap_ok (to_f64 "12345678901234567e100"))
-//:     wrap (shr_u bits (%i64 cast 32))
+//:     let bits bitcast unwrap_ok %Result f64 FloatParseError parse "12345678901234567e100"
+//:     wrap shr_u bits %i64 cast 32
 //: ```
 fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
     let zero %i64 cast 0
     let shrink lt exponent zero
-    let magnitude if shrink (sub zero exponent) exponent
-    let mut remaining if gt magnitude (%i64 cast 343) 343 (%i32 cast magnitude)
+    let magnitude if shrink sub zero exponent exponent
+    let mut remaining if gt magnitude %i64 cast 343 343 %i32 cast magnitude
     let ten %f64 cast 10
     let mut value %f64 cast mantissa
     while gt remaining 0:
@@ -402,7 +402,7 @@ fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
                 do:
                     set scale mul scale ten
                     set j add j 1
-            set value if shrink (div value scale) (mul value scale)
+            set value if shrink div value scale mul value scale
             set remaining sub remaining count
     value
 
@@ -421,18 +421,18 @@ fn scale_decimal %fn i64 fn i64 f64 \mantissa\exponent:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let bits bitcast (unwrap_ok (to_f64 "9007199254740993"))
-//:     wrap (shr_u bits (%i64 cast 32))
+//:     let bits bitcast unwrap_ok %Result f64 FloatParseError parse "9007199254740993"
+//:     wrap shr_u bits %i64 cast 32
 //: ```
 fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\mantissa\power\exact\single:
     let zero %i64 cast 0
     let one %i64 cast 1
-    let limit %i64 cast (if single 10 22)
-    let precision %i64 cast (if single 24 53)
-    let magnitude if lt power zero (sub zero power) power
-    let direct and exact and lt mantissa (shl one precision) le magnitude limit
+    let limit %i64 cast if single 10 22
+    let precision %i64 cast if single 24 53
+    let magnitude if lt power zero sub zero power power
+    let direct and exact and lt mantissa shl one precision le magnitude limit
     let estimated scale_decimal mantissa power
-    if or eq mantissa zero gt magnitude (%i64 cast 343):
+    if or eq mantissa zero gt magnitude %i64 cast 343:
         then: estimated
         else:
             if single:
@@ -440,15 +440,15 @@ fn rounded_value %fn DecimalDigits fn i64 fn i64 fn bool fn bool f64 \digits\man
                     if direct:
                         then:
                             let v %f32 cast mantissa
-                            let scale %f32 cast (scale_decimal one magnitude)
-                            cast (if lt power zero (div v scale) (mul v scale))
+                            let scale %f32 cast scale_decimal one magnitude
+                            cast if lt power zero div v scale mul v scale
                         else:
-                            let bits %i64 cast (bitcast (%f32 cast estimated))
+                            let bits %i64 cast bitcast %f32 cast estimated
                             let rounded rounded_bits digits bits 23 127
-                            cast (bitcast (%i32 cast rounded))
+                            cast bitcast %i32 cast rounded
                 else:
                     if direct:
                         then: estimated
                         else:
                             let bits bitcast estimated
-                            bitcast (rounded_bits digits bits 52 1023)
+                            bitcast rounded_bits digits bits 52 1023

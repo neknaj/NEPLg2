@@ -1,17 +1,11 @@
 use alloc::string::String;
 
 use crate::hir::{HirExpr, HirExprKind, HirFunction};
-use crate::runtime_helpers::helper_base_name;
 
 use super::lower::LoweringEnvironment;
-use super::lower_call::func_ref_base_name;
-use super::lower_layout_intrinsic::{
-    layout_intrinsic_i64_value, layout_intrinsic_i64_value_from_callee,
-};
-use super::lower_raw_address::i32_const_from_actual_arg;
+use super::lower_raw_address::{i32_const_from_actual_arg, i32_const_from_expr};
 use super::lower_raw_address_offset::RawAddressOffset;
 use super::model::Place;
-use super::scalar_primitive::I32ArithmeticPrimitive;
 
 pub(super) fn raw_address_offset_from_return_expr(
     expr: &HirExpr,
@@ -21,7 +15,7 @@ pub(super) fn raw_address_offset_from_return_expr(
     env: &LoweringEnvironment,
 ) -> RawAddressOffset {
     if let Some(value) = i32_const_from_return_expr(expr, function, hir_args, env) {
-        return RawAddressOffset::Known(value);
+        return RawAddressOffset::Known(i64::from(value));
     }
     match &expr.kind {
         HirExprKind::Var(name) => {
@@ -58,58 +52,9 @@ pub(super) fn i32_const_from_return_expr(
     function: &HirFunction,
     hir_args: &[HirExpr],
     env: &LoweringEnvironment,
-) -> Option<i64> {
-    match &expr.kind {
-        HirExprKind::LiteralI32(value) => Some(i64::from(*value)),
-        HirExprKind::Var(name) => {
-            let index = function_param_index(function, name)?;
-            i32_const_from_actual_arg(hir_args.get(index)?, env)
-        }
-        HirExprKind::Call { callee, args } => i32_const_from_return_named_expr(
-            func_ref_base_name(callee)?,
-            args,
-            function,
-            hir_args,
-            env,
-        )
-        .or_else(|| layout_intrinsic_i64_value_from_callee(callee, env)),
-        HirExprKind::Intrinsic {
-            name,
-            type_args,
-            args,
-        } => layout_intrinsic_i64_value(name, type_args, env).or_else(|| {
-            i32_const_from_return_named_expr(helper_base_name(name), args, function, hir_args, env)
-        }),
-        _ => None,
-    }
-}
-
-fn i32_const_from_return_named_expr(
-    name: &str,
-    args: &[HirExpr],
-    function: &HirFunction,
-    hir_args: &[HirExpr],
-    env: &LoweringEnvironment,
-) -> Option<i64> {
-    if args.len() != 2 {
-        return None;
-    }
-    let op = I32ArithmeticPrimitive::from_symbol(name)?;
-    match op {
-        I32ArithmeticPrimitive::Mul => {
-            let left = i32_const_from_return_expr(&args[0], function, hir_args, env);
-            if matches!(left, Some(0)) {
-                return Some(0);
-            }
-            let right = i32_const_from_return_expr(&args[1], function, hir_args, env);
-            if matches!(right, Some(0)) {
-                return Some(0);
-            }
-            left?.checked_mul(right?)
-        }
-        I32ArithmeticPrimitive::Add | I32ArithmeticPrimitive::Sub => op.checked_i64(
-            i32_const_from_return_expr(&args[0], function, hir_args, env)?,
-            i32_const_from_return_expr(&args[1], function, hir_args, env)?,
-        ),
-    }
+) -> Option<i32> {
+    i32_const_from_expr(expr, env, &|name| {
+        let index = function_param_index(function, name)?;
+        i32_const_from_actual_arg(hir_args.get(index)?, env)
+    })
 }

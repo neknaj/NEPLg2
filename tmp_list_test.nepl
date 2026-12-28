@@ -1,16 +1,18 @@
 #entry main
-#indent 4
-#import "std/list"
-#use std::list::*
-#import "std/result"
-#use std::result::*
+#target core
+#no_prelude
+#import "alloc/collections/list" as *
+#import "core/result" as *
+#import "core/option" as *
 
-fn main <()* >i32> ():
-    let lst new;
-    push lst 1;
-    let r get lst 10;
-    match r:
-        Ok v:
-            v
-        Err e:
+fn main %impure fn void i32 \void:
+    let lst %List i32:
+        unwrap_ok new
+        |> push 1 |> unwrap_ok
+    let item get &lst 10
+    free lst
+    match item:
+        Option::Some value:
+            value
+        Option::None:
             0

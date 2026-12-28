@@ -11,7 +11,7 @@ fn import_cycle_is_error() {
     let b = dir.join("b.nepl");
     fs::write(
         &a,
-        "#import \"./b\"\n#entry main\nfn main <()->i32> (): 0\n",
+        "#import \"./b\"\n#entry main\nfn main %fn void i32 \\void: 0\n",
     )
     .unwrap();
     fs::write(&b, "#import \"./a\"\n").unwrap();

@@ -1,0 +1,98 @@
+//: 正方形を囲む線の左右の境界を生成し、隣接関係と結合部から画素の被覆数を求める。
+//: 4 本の線分から境界の辺を左右 4 本ずつ作るため、結合部は合計 8 個となる。
+
+#indent 4
+#import "./contour" as @merge with tests
+#import "core/gui/render_command" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+
+#test
+//: 4 本の線分に対応する法線と、左右に移動した両端を取得する。完了の確認に 1 回を要する。
+fn test_offsets %impure fn GuiSfntSimpleGlyphRenderStrokeOffsetGeometryDrainOwner impure fn i32 GuiSfntSimpleGlyphRenderStrokeOffsetGeometryOwner \state\remaining:
+    assert gt remaining 0
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_offset_geometry_drain_owner_step state:
+        GuiSfntSimpleGlyphRenderStrokeOffsetGeometryDrainTerminal::GeometryPushed next:
+            test_offsets next sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeOffsetGeometryDrainTerminal::Completed done: done
+
+#test
+//: 元の座標の 2 倍を単位とする領域で、線幅に対応する左右の境界を計算する。
+fn test_square_offsets %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeOffsetGeometryOwner \config:
+    let contour test_stroke_contour config
+    let initial unwrap_ok gui_sfnt_simple_glyph_render_stroke_offset_geometry_drain_owner_start contour
+    test_offsets initial 5
+
+#test
+//: 左右の境界を 1 辺ずつ処理する。8 本を超える場合は上限で検査を終了する。
+fn test_sides %impure fn GuiSfntSimpleGlyphRenderStrokeSideEdgeDrainOwner impure fn i32 GuiSfntSimpleGlyphRenderStrokeSideEdgeOwner \state\remaining:
+    assert gt remaining 0
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_side_edge_drain_owner_step state:
+        GuiSfntSimpleGlyphRenderStrokeSideEdgeDrainTerminal::EdgePushed next:
+            test_sides next sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeSideEdgeDrainTerminal::Completed done: done
+
+#test
+//: 最初の辺を左、次の辺を右とし、各線分から順方向と逆方向の辺を 1 本ずつ得る。
+fn test_square_sides %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeSideEdgeOwner \config:
+    let offsets test_square_offsets config
+    let initial unwrap_ok gui_sfnt_simple_glyph_render_stroke_side_edge_drain_owner_start offsets
+    test_sides initial 9
+
+#test
+//: 左右それぞれの境界に対して、同じ側の後続辺を対応させる。
+fn test_close_sides %impure fn GuiSfntSimpleGlyphRenderStrokeEdgeClosureDrainOwner impure fn i32 GuiSfntSimpleGlyphRenderStrokeEdgeClosureOwner \state\remaining:
+    assert gt remaining 0
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner_step state:
+        GuiSfntSimpleGlyphRenderStrokeEdgeClosureDrainTerminal::JoinPushed next:
+            test_close_sides next sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeEdgeClosureDrainTerminal::Completed done: done
+
+#test
+//: 閉じた輪郭では両側とも終端から先頭に戻り、端点処理は発生しない。
+fn test_square_closure %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeEdgeClosureOwner \config:
+    let edges test_square_sides config
+    let initial unwrap_ok gui_sfnt_simple_glyph_render_stroke_edge_closure_drain_owner_start edges
+    test_close_sides initial 9
+
+#test
+//: 結合方法は設定から取得し、左右各 4 個の結合部を生成する。
+fn test_square_joins %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeJoinGeometryOwner \config:
+    let closed test_square_closure config
+    let initial unwrap_ok gui_sfnt_simple_glyph_render_stroke_join_geometry_owner_start closed
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_join_geometry_drain_to_complete_budget initial 8:
+        GuiSfntSimpleGlyphRenderStrokeJoinGeometryDrainTerminal::Completed done: done
+        GuiSfntSimpleGlyphRenderStrokeJoinGeometryDrainTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_stroke_join_geometry_drain_owner_free partial
+            test_fail "expected eight joins"
+
+#test
+//: 左辺と正方形の内部を横断する 2 画素を取り出す。各画素の標本数は 4 である。
+fn test_square_writer %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeCoverageMaskWriterOwner \config:
+    let joins test_square_joins config
+    unwrap_ok gui_sfnt_simple_glyph_render_stroke_coverage_mask_writer_owner_start joins gui_sfnt_simple_glyph_raster_coverage_config 2 4 2 1 2 2
+
+#test
+//: 直線の境界と結合部の交差回数から画素の被覆数を計算する。
+fn test_square_coverage %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeCoverageMaskOwner \config:
+    let writer test_square_writer config
+    let scan unwrap_ok gui_sfnt_simple_glyph_render_stroke_coverage_scan_owner_start writer GuiSfntSimpleGlyphRenderStrokeCoverageScanConfig 1
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_coverage_scan_owner_drain_to_complete_budget scan 2:
+        GuiSfntSimpleGlyphRenderStrokeCoverageScanTerminal::CoverageScanCompleted done: done
+        GuiSfntSimpleGlyphRenderStrokeCoverageScanTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_stroke_coverage_scan_owner_free partial
+            test_fail "expected two coverage values"
+
+#test
+//: 塗りの有無を区別して、線を 2 画素のアルファマスクに変換する。
+fn test_square_mask %impure fn Option GuiPaint GuiSfntSimpleGlyphRenderStrokePackedMaskOwner \fill:
+    let config test_stroke_config GuiStrokeJoin::Bevel fill
+    let coverage test_square_coverage config
+    let pack unwrap_ok gui_sfnt_simple_glyph_render_stroke_packed_mask_pack_owner_start coverage GuiSfntSimpleGlyphRenderStrokePackedMaskConfig 255
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_packed_mask_pack_owner_drain_to_complete_budget pack 2:
+        GuiSfntSimpleGlyphRenderStrokePackedMaskPackTerminal::PackedMaskCompleted done: done
+        GuiSfntSimpleGlyphRenderStrokePackedMaskPackTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_stroke_packed_mask_pack_owner_free partial
+            test_fail "expected two alpha values"

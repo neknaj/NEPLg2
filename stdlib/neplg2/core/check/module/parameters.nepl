@@ -61,7 +61,7 @@ pub fn declare_labels %impure fn Vec SelfhostLocalTypeLabel impure fn &SelfhostT
                                     let span type_input::label_span tokens cursor end item.span
                                     let id SelfhostTypeId next
                                     set next add next 1
-                                    record_label table (some span) (some id)
+                                    record_label table some span some id
                                 _: Result::Ok table
     current
 
@@ -81,7 +81,7 @@ pub fn introduce_parameters %impure fn SelfhostTypeArena impure fn i32 impure fn
                     Result::Err e
                 Result::Ok arena:
                     let record if rigid:
-                        then: selfhost_type_arena_add_type_parameter arena (SelfhostTypeParameterBinding 0 ordinal)
+                        then: selfhost_type_arena_add_type_parameter arena SelfhostTypeParameterBinding 0 ordinal
                         else: selfhost_type_arena_add_fresh_inference_variable arena
                     match record:
                         Result::Err e: Result::Err e
@@ -119,10 +119,10 @@ pub fn resolve_labels %impure fn str impure fn &Vec SelfhostLocalTypeLabel impur
     let tree selfhost_resolved_type_tree_root_tree root
     let count selfhost_resolved_type_tree_node_len tree
     let mut index 0
-    let mut mapping %Result Option Vec SelfhostTypeId StdErrorKind Result::Ok some v::vec_empty
+    let mut mapping %Result Option Vec SelfhostTypeId StdErrorKind Result::Ok some v::empty
     while lt index count:
         do:
-            let node selfhost_resolved_type_tree_get_node tree (SelfhostResolvedTypeNodeId index)
+            let node selfhost_resolved_type_tree_get_node tree SelfhostResolvedTypeNodeId index
             set index add index 1
             set mapping match mapping:
                 Result::Err e:
@@ -141,7 +141,7 @@ pub fn resolve_labels %impure fn str impure fn &Vec SelfhostLocalTypeLabel impur
                                 Option::Some found:
                                     match found:
                                         SelfhostResolvedTypeNode::Inference label:
-                                            if eq label.index (v::len &out):
+                                            if eq label.index v::len &out:
                                                 then:
                                                     match resolve_label labels inherited source label.span:
                                                         Option::None:
@@ -156,3 +156,23 @@ pub fn resolve_labels %impure fn str impure fn &Vec SelfhostLocalTypeLabel impur
                                                 else: Result::Ok some out
                                         _: Result::Ok some out
     mapping
+
+//: 仮引数リスト内の識別子を数える。無名引数も一つと数え、引数がないことを示す `void` は除外する。
+//: 本体を持たない宣言では仮引数リストが存在しないため、個数の検査を保留する。
+pub fn parameter_count %fn &Vec SelfhostToken fn SelfhostSyntaxRange Option i32 \tokens\parameters:
+    match parameters:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range range:
+            let mut index range.first_token
+            let end add index range.token_count
+            let mut count 0
+            while lt index end:
+                do:
+                    match v::get tokens index:
+                        Option::None: set index end
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::Ident: set count add count 1
+                                _: unit
+                    set index add index 1
+            some count

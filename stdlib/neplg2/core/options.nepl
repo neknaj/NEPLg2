@@ -175,12 +175,12 @@ pub fn resolve_option %fn SelfhostCompileOptions fn SelfhostBuildProfile Selfhos
 //: 既定のコンパイル先、モジュールの[指定/してい]、明示的な[指定/してい]の優先順位を[検査/けんさ]する。ビルド設定の[既定値/きていち]と[指定/してい][値/あたい]も[照合/しょうごう]し、すべて成立すれば 0 を[返/かえ]す。
 pub fn selfhost_options_stage0 %fn void i32 \void:
     let defaults selfhost_compile_options_default
-    let target_default eq (resolve_option defaults none) SelfhostCompileTarget::Wasm
-    let module_target eq (resolve_option defaults some SelfhostCompileTarget::Wasi) SelfhostCompileTarget::Wasi
+    let target_default eq resolve_option defaults none SelfhostCompileTarget::Wasm
+    let module_target eq resolve_option defaults some SelfhostCompileTarget::Wasi SelfhostCompileTarget::Wasi
     let configured with_option defaults SelfhostCompileTarget::Wasix
-    let overridden eq (resolve_option configured some SelfhostCompileTarget::Llvm) SelfhostCompileTarget::Wasix
-    let profile_default eq (resolve_option defaults SelfhostBuildProfile::Debug) SelfhostBuildProfile::Debug
+    let overridden eq resolve_option configured some SelfhostCompileTarget::Llvm SelfhostCompileTarget::Wasix
+    let profile_default eq resolve_option defaults SelfhostBuildProfile::Debug SelfhostBuildProfile::Debug
     let release with_option configured SelfhostBuildProfile::Release
-    let profile_set eq (resolve_option release SelfhostBuildProfile::Debug) SelfhostBuildProfile::Release
-    let retained eq (resolve_option release none) SelfhostCompileTarget::Wasix
+    let profile_set eq resolve_option release SelfhostBuildProfile::Debug SelfhostBuildProfile::Release
+    let retained eq resolve_option release none SelfhostCompileTarget::Wasix
     if and and target_default module_target and and overridden retained and profile_default profile_set 0 1

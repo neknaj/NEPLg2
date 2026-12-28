@@ -88,8 +88,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'DisjointSet must not expose raw MemPtr 
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'DisjointSet must not use raw pointer sentinels');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'DisjointSet must not recover raw addresses for parent or size storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'DisjointSet must not allocate storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_i32\b/, 'DisjointSet must not read storage through raw i32 loads');
-assert.doesNotMatch(code, /\bstore_i32\b/, 'DisjointSet must not write storage through raw i32 stores');
+assert.doesNotMatch(code, /\bload(?:_i32)?\b/, 'DisjointSet must not read storage through raw i32 loads');
+assert.doesNotMatch(code, /\bstore(?:_i32)?\b/, 'DisjointSet must not write storage through raw i32 stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'DisjointSet must not deallocate storage through raw pointer APIs');
 assert.doesNotMatch(code, /dealloc_ptr/, 'DisjointSet must not use checked deallocation for owned internals');
 

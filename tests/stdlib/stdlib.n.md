@@ -100,12 +100,12 @@ ret: 10
 #import "core/math" as *
 
 fn main %impure fn void i32 \void:
-    let a %i32 match to_bool "true":
+    let a %i32 match %Result bool BoolParseError parse "true":
         Result::Ok v:
             if v 1 0
         Result::Err _:
             0
-    let b %i32 match to_bool "false":
+    let b %i32 match %Result bool BoolParseError parse "false":
         Result::Ok v:
             if v 1 0
         Result::Err _:
@@ -125,11 +125,12 @@ ret: 1
 #import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
-    match to_bool "1":
-        Result::Ok _:
-            0
-        Result::Err _:
-            1
+    match %Result bool BoolParseError parse "1":
+        Result::Ok _: 0
+        Result::Err error:
+            match error:
+                BoolParseError::InvalidLiteral: 1
+                BoolParseError::EmptyInput: 0
 ```
 
 ## string_from_i32_radix_formats_binary
@@ -164,7 +165,7 @@ ret: 2
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    let v %i64 %i64 cast 255;
+    let v %i64 cast 255;
     match format_radix v 16:
         Result::Ok s:
             len s
@@ -194,7 +195,7 @@ fn main %impure fn void i32 \void:
             0
 ```
 
-## string_to_i32_radix_reads_binary
+## string_parse_i32_radix_reads_binary
 
 neplg2:test
 ret: 10
@@ -206,14 +207,14 @@ ret: 10
 #import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
-    match to_i32_radix "1010" 2:
+    match %Result i32 IntegerParseError parse 2 "1010":
         Result::Ok v:
             v
         Result::Err _:
             0
 ```
 
-## string_to_i64_radix_reads_hex_mixed_case
+## string_parse_i64_radix_reads_hex_mixed_case
 
 neplg2:test
 ret: 255
@@ -226,14 +227,14 @@ ret: 255
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    match to_i64_radix "Ff" 16:
+    match %Result i64 IntegerParseError parse 16 "Ff":
         Result::Ok v:
             %i32 cast v
         Result::Err _:
             0
 ```
 
-## string_to_i64_radix_reads_negative_hex
+## string_parse_i64_radix_reads_negative_hex
 
 neplg2:test
 ret: -255
@@ -246,14 +247,14 @@ ret: -255
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    match to_i64_radix "-Ff" 16:
+    match %Result i64 IntegerParseError parse 16 "-Ff":
         Result::Ok v:
             %i32 cast v
         Result::Err _:
             0
 ```
 
-## string_to_i32_radix_rejects_out_of_radix_digit
+## string_parse_i32_radix_rejects_out_of_radix_digit
 
 neplg2:test
 ret: 1
@@ -265,7 +266,7 @@ ret: 1
 #import "core/result" as { Result }
 
 fn main %impure fn void i32 \void:
-    match to_i32_radix "2" 2:
+    match %Result i32 IntegerParseError parse 2 "2":
         Result::Ok _:
             0
         Result::Err _:
@@ -332,7 +333,7 @@ fn main %impure fn void i32 \void:
             0
 ```
 
-## string_to_i128_radix_reads_large_hex
+## string_parse_i128_radix_reads_large_hex
 
 neplg2:test
 ret: 11
@@ -347,7 +348,7 @@ ret: 11
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    match to_i128_radix "10000000000000000" 16:
+    match %Result i128 IntegerParseError parse 16 "10000000000000000":
         Result::Ok v:
             let hi %i64 get v "hi";
             let lo %i64 get v "lo";
@@ -361,7 +362,7 @@ fn main %impure fn void i32 \void:
             0
 ```
 
-## string_to_i128_radix_reads_negative_hex
+## string_parse_i128_radix_reads_negative_hex
 
 neplg2:test
 ret: -255
@@ -372,9 +373,10 @@ ret: -255
 #import "alloc/string" as *
 #import "core/result" as { Result }
 #import "core/cast" as *
+#import "core/math/int128/types" as { i128 }
 
 fn main %impure fn void i32 \void:
-    match to_i128_radix "-ff" 16:
+    match %Result i128 IntegerParseError parse 16 "-ff":
         Result::Ok v:
             let v64 %i64 cast v;
             %i32 cast v64
@@ -404,7 +406,7 @@ fn main %impure fn void i32 \void:
             0
 ```
 
-## string_to_u128_radix_reads_large_hex
+## string_parse_u128_radix_reads_large_hex
 
 neplg2:test
 ret: 7
@@ -419,7 +421,7 @@ ret: 7
 #import "core/cast" as *
 
 fn main %impure fn void i32 \void:
-    match to_u128_radix "10000000000000000" 16:
+    match %Result u128 IntegerParseError parse 16 "10000000000000000":
         Result::Ok v:
             if:
                 and eq get v "hi" %i64 cast 1 eq get v "lo" %i64 cast 0

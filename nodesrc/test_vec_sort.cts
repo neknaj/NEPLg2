@@ -32,16 +32,16 @@ impl Copy for Item:
     fn copy_mark %fn Item Item \x: x
 impl Ord for Item:
     fn lt %fn Item fn Item bool \a\b:
-        compare_tags (get a "tag") (get b "tag")
+        compare_tags get a "tag" get b "tag"
     fn le %fn Item fn Item bool \a\b:
-        not compare_tags (get b "tag") (get a "tag")
+        not compare_tags get b "tag" get a "tag"
 
 fn main %impure fn i32 i32 \n:
     let mut v %Vec Item unwrap_ok new
     let mut i 0
     while lt i n:
         do:
-            set v unwrap_ok push v (Item (add i 1))
+            set v unwrap_ok push v Item add i 1
             set i add i 1
     unwrap_ok ${algorithm} &v
     let mut out 1
@@ -49,7 +49,7 @@ fn main %impure fn i32 i32 \n:
     while lt i len &v:
         do:
             let item unwrap get &v i
-            set out add (mul out 8) (get item "tag")
+            set out add mul out 8 get item "tag"
             set i add i 1
     free v
     out
@@ -118,7 +118,7 @@ fn main %impure fn i32 impure fn i32 i32 \order\n:
     let mut i 0
     while lt i n:
         do:
-            let x if eq order 0 7 (if gt order 0 i (sub (sub n 1) i))
+            let x if eq order 0 7 if gt order 0 i sub sub n 1 i
             set v unwrap_ok push v x
             set i add i 1
     unwrap_ok sort &v
@@ -128,7 +128,7 @@ fn main %impure fn i32 impure fn i32 i32 \order\n:
         do:
             let expected if eq order 0 7 i
             let actual unwrap get &v i
-            set matches add matches (if eq expected actual 1 0)
+            set matches add matches if eq expected actual 1 0
             set i add i 1
     let valid eq n len &v
     free v

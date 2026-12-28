@@ -417,7 +417,7 @@ fn selfhost_proof_borrow_access_invalid_shared_count %fn SelfhostBorrowState fn 
 fn selfhost_proof_solve_borrow_access_unborrowed %fn SelfhostBorrowAccessFact SelfhostProofResult \fact:
     match fact.request:
         SelfhostBorrowRequestKind::StartShared:
-            selfhost_proof_borrow_access_proven (selfhost_borrow_state_shared 1)
+            selfhost_proof_borrow_access_proven selfhost_borrow_state_shared 1
         SelfhostBorrowRequestKind::StartMutable:
             selfhost_proof_borrow_access_proven selfhost_borrow_state_mutable
         SelfhostBorrowRequestKind::EndShared:
@@ -444,18 +444,18 @@ fn selfhost_proof_solve_borrow_access_unborrowed %fn SelfhostBorrowAccessFact Se
 fn selfhost_proof_solve_borrow_access_shared_valid %fn i32 fn SelfhostBorrowAccessFact SelfhostProofResult \shared_count\fact:
     match fact.request:
         SelfhostBorrowRequestKind::StartShared:
-            selfhost_proof_borrow_access_proven (selfhost_borrow_state_shared (add shared_count 1))
+            selfhost_proof_borrow_access_proven selfhost_borrow_state_shared add shared_count 1
         SelfhostBorrowRequestKind::StartMutable:
-            selfhost_proof_borrow_access_invalid (SelfhostBorrowState::Shared shared_count) fact SelfhostBorrowAccessError::MutableBorrowWhileShared
+            selfhost_proof_borrow_access_invalid SelfhostBorrowState::Shared shared_count fact SelfhostBorrowAccessError::MutableBorrowWhileShared
         SelfhostBorrowRequestKind::EndShared:
             if:
                 eq shared_count 1
                 then:
                     selfhost_proof_borrow_access_proven SelfhostBorrowState::Unborrowed
                 else:
-                    selfhost_proof_borrow_access_proven (selfhost_borrow_state_shared (sub shared_count 1))
+                    selfhost_proof_borrow_access_proven selfhost_borrow_state_shared sub shared_count 1
         SelfhostBorrowRequestKind::EndMutable:
-            selfhost_proof_borrow_access_invalid (SelfhostBorrowState::Shared shared_count) fact SelfhostBorrowAccessError::EndMutableWithoutMutableBorrow
+            selfhost_proof_borrow_access_invalid SelfhostBorrowState::Shared shared_count fact SelfhostBorrowAccessError::EndMutableWithoutMutableBorrow
 
 //: selfhost_proof_solve_borrow_access_shared: shared borrow 状態の count invariant を検査して request を[解/と]く
 //:

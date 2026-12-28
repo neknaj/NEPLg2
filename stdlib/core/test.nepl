@@ -22,6 +22,18 @@
 
 //: ## test_fail
 //: [引数/ひきすう]は[呼/よ]び[出/だ]し元で[失敗/しっぱい]の[原因/げんいん]を示す注記である。[文字列/もじれつ]を[表示/ひょうじ]せずに直ちにトラップを発生させる。
+//: 結果型 `never` は呼び出し元に制御を返さないことを示す。値を返す分岐と組み合わせて使える。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     if true 42 test_fail "値を取得できなかった"
+//: ```
 //: [関数/かんすう]の[実行/じっこう]時間は注記の[長さ/ながさ]に[依存/いぞん]しない。
 //:
 //: neplg2:test[should_panic]
@@ -32,10 +44,9 @@
 //:| #import "core/test" as *
 //: fn main %fn void i32 \void:
 //:     test_fail "値を取得できなかった"
-//:     0
 //: ```
-pub fn test_fail %fn str unit \_msg:
-    #intrinsic "unreachable" <> ()
+pub fn test_fail %fn str never \_msg:
+    #intrinsic "unreachable"
 
 //: ## assert
 //: [条件/じょうけん]が真なら `unit` を[返/かえ]し、偽なら `test_fail` を呼び出す。[検査/けんさ]に要する時間と[追加/ついか][領域/りょういき]は O(1) である。

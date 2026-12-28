@@ -15,10 +15,15 @@ const program = String.raw`#entry main
 #indent 4
 #target std
 #import "std/fs/fd" as *
+#import "std/fs/dir/open" as *
 #import "std/fs/constants" as *
+#import "std/fs/error" as *
+#import "core/option" as *
+#import "core/test" as *
+#import "platforms/stdio" as platform
 #import "std/fs/read/fd" as *
 #import "std/fs/write/fd" as *
-#import "std/stdio/write/fd" as *
+#import "std/stdio/write/fd" as console
 #import "core/result" as *
 #import "core/math" as *
 #import "alloc/io/bytebuf" as *
@@ -26,18 +31,35 @@ const program = String.raw`#entry main
 fn main %impure fn void i32 \void:
     let dir unwrap_ok fs_open_with_flags_raw_errno "." fs_oflags_directory fs_right_fd_readdir
     unwrap_ok fs_close_raw_errno dir
-    let _ unwrap_err fs_open_with_flags_raw_errno "input" fs_oflags_directory fs_right_fd_readdir
-    let _ unwrap_err fs_open_with_flags_raw_errno "absent" fs_oflags_directory fs_right_fd_readdir
+    let parent unwrap_ok fs_open_dir_raw_errno "未作成/../."
+    unwrap_ok fs_close_raw_errno parent
+    assert_eq 54 unwrap_err fs_open_with_flags_raw_errno "input" fs_oflags_directory fs_right_fd_readdir
+    assert_eq 44 unwrap_err fs_open_with_flags_raw_errno "absent" fs_oflags_directory fs_right_fd_readdir
+    let missing unwrap_err fs_open_read "absent"
+    assert_eq 44 unwrap fs_error_errno &missing
+    assert is_none fs_error_std_error &missing
+    let bad_read unwrap_err fs_read_fd_bytes -1
+    assert_eq 8 unwrap fs_error_errno &bad_read
+    let bad_write unwrap_err fs_write_fd_bytes -1 unwrap_ok from_str "X"
+    assert_eq 8 unwrap fs_error_errno &bad_write
+    assert_eq 8 unwrap_err fs_close_raw_errno -1
+    assert_eq 21 platform::fd_read -1 -1 1 -1
+    assert_eq 28 platform::fd_write -1 -1 -1 -1
     let wrong_rights unwrap_err fs_open_with_flags_raw_errno "input" fs_oflags_create_truncate fs_right_fd_read
     let nul unwrap_err fs_open_write_raw_errno "input\x00extra"
-    let source unwrap_ok fs_open_read_raw_errno "input"
+    let invalid_dir unwrap_err fs_open_dir_raw_errno "input\x00extra"
+    let outside unwrap_err fs_open_read_raw_errno "入力/../../input"
+    let invalid_write unwrap_err fs_open_write_raw_errno "input/"
+    let source unwrap_ok fs_open_read_raw_errno "未作成/.././input"
     let data unwrap_ok fs_read_fd_bytes_raw_errno source
     unwrap_ok fs_close_raw_errno source
-    unwrap_ok stdio_write_fd_bytebuf_result 1 data
-    let dest unwrap_ok fs_open_write_raw_errno "output"
+    unwrap_ok console::write_fd 1 data
+    let dest unwrap_ok fs_open_write_raw_errno "./未作成/../output"
     unwrap_ok fs_write_fd_bytes_raw_errno dest unwrap_ok from_str "短"
     unwrap_ok fs_close_raw_errno dest
-    if and eq wrong_rights 28 eq nul 28 0 1`;
+    let file_errors and eq wrong_rights 28 and eq nul 28 eq invalid_write 28
+    let path_errors and eq invalid_dir 76 eq outside 76
+    if and file_errors path_errors 0 1`;
 
 test("Linux open flags preserve file contents and handle explicit truncation", {
     skip: !linux && !wsl && "run on x86-64 Linux or set NEPL_WSL_DISTRO",

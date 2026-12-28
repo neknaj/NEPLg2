@@ -1,0 +1,52 @@
+//: # platforms/windows/error
+//: [Win32 のシステムエラー](https://learn.microsoft.com/windows/win32/debug/system-error-codes--0-499-)を
+//: [WASI Preview 1 のエラー番号](https://github.com/nodejs/node/blob/v24.14.1/deps/uvwasi/include/wasi_types.h#L32-L108)に対応付ける。
+//: 995 と 998 は [500 以上の番号の一覧](https://learn.microsoft.com/windows/win32/debug/system-error-codes--500-999-)に従う。
+
+#indent 4
+
+//: GetLastError が返す番号を保持する。C ランタイムの errno とは番号の体系が異なる。
+pub struct SystemError:
+    code %i32
+
+//: 標準入出力の失敗に対応する番号を定数時間で返す。未知の失敗は EIO とする。
+//: [ReadFile](https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-readfile) は
+//: 匿名パイプの書き手が閉じると ERROR_BROKEN_PIPE を返す。読み手には終端を表す 0、
+//: 書き手には EPIPE を返す。[非ブロッキングモード](https://learn.microsoft.com/windows/win32/ipc/named-pipe-type-read-and-wait-modes)での空読みは EAGAIN とする。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "platforms/windows/error" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq 8 wasi SystemError 6 true
+//:     assert_eq 0 wasi SystemError 38 true
+//:     assert_eq 29 wasi SystemError 38 false
+//:     assert_eq 0 wasi SystemError 109 true
+//:     assert_eq 64 wasi SystemError 109 false
+//:     assert_eq 6 wasi SystemError 232 true
+//:     assert_eq 64 wasi SystemError 232 false
+//:     assert_eq 29 wasi SystemError 0 true
+//:     assert_eq 29 wasi SystemError -1 false
+//:     0
+//: ```
+pub fn wasi %fn SystemError fn bool i32 \source\reading:
+    match source.code:
+        5: 2 // ERROR_ACCESS_DENIED
+        6: 8 // ERROR_INVALID_HANDLE
+        8: 48 // ERROR_NOT_ENOUGH_MEMORY
+        14: 48 // ERROR_OUTOFMEMORY
+        38: if reading 0 29 // ERROR_HANDLE_EOF
+        39: 51 // ERROR_HANDLE_DISK_FULL
+        87: 28 // ERROR_INVALID_PARAMETER
+        109: if reading 0 64 // ERROR_BROKEN_PIPE
+        112: 51 // ERROR_DISK_FULL
+        232: if reading 6 64 // ERROR_NO_DATA
+        233: if reading 0 64 // ERROR_PIPE_NOT_CONNECTED
+        995: 11 // ERROR_OPERATION_ABORTED
+        998: 21 // ERROR_NOACCESS
+        _: 29

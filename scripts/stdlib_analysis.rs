@@ -5,55 +5,68 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub fn sources(root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    collect_nepl_files(root, &mut files);
-    let tests = root.join("tests");
-    let backup = root.join("tests_backup");
-    files.retain(|p| !p.starts_with(&tests) && !p.starts_with(&backup));
-    files.sort();
-    files
-}
+#[path = "stdlib_sources.rs"]
+mod input;
+pub use input::*;
+#[path = "stdlib_checks.rs"]
+mod checks;
 
-pub fn collect_nepl_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            collect_nepl_files(&path, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("nepl") {
-            out.push(path);
-        }
-    }
-}
-
-pub fn emit(root: &Path, files: &[PathBuf], out_dir: &Path) {
+/// Web 版は配布済みのソースを照合に使う。CLI では検査に必要な本文だけを出力する。
+pub fn emit(root: &Path, files: &mut [PathBuf], out_dir: &Path, provider: Option<&Path>) -> String {
     println!("cargo:rerun-if-changed={}", root.display());
+    println!("cargo:rerun-if-changed=../scripts/stdlib_analysis.rs");
+    println!("cargo:rerun-if-changed=../scripts/stdlib_sources.rs");
+    println!("cargo:rerun-if-changed=../scripts/stdlib_checks.rs");
     println!("cargo:rerun-if-env-changed=NEPL_NO_BUNDLED_STDLIB_ANALYSIS");
-    let output = out_dir.join("stdlib.analysis");
-    if std::env::var_os("NEPL_NO_BUNDLED_STDLIB_ANALYSIS").is_some() {
-        fs::write(output, []).unwrap();
-        return;
-    }
-
-    let sources = files
-        .iter()
-        .map(|path| {
-            let name = path
-                .strip_prefix(root)
+    sort_paths(files);
+    let sources = read_sources(root, files);
+    let hash = hash_stdlib_files(root, files, &sources);
+    let (analysis, checked) = if std::env::var_os("NEPL_NO_BUNDLED_STDLIB_ANALYSIS").is_some() {
+        (Vec::new(), Vec::new())
+    } else {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, || {
+                    let analysis = BundledAnalysis::build(root, &sources).unwrap();
+                    let checked = checks::build(&sources, hash);
+                    (analysis, checked)
+                })
                 .unwrap()
-                .to_str()
+                .join()
                 .unwrap()
-                .replace('\\', "/");
-            (name, fs::read_to_string(path).unwrap())
         })
-        .collect::<BTreeMap<_, _>>();
-    let root = root.to_path_buf();
-    let bytes = std::thread::Builder::new()
-        .stack_size(32 * 1024 * 1024)
-        .spawn(move || BundledAnalysis::build(&root, &sources))
-        .unwrap()
-        .join()
-        .unwrap()
-        .unwrap();
-    fs::write(output, bytes).unwrap();
+    };
+    fs::write(out_dir.join("stdlib.analysis"), analysis).unwrap();
+    fs::write(out_dir.join("stdlib.checks"), &checked).unwrap();
+    if let Some(path) = provider {
+        checks::emit_provider(path, &checked, hash, &sources);
+    }
+    format!("fnv1a64:{hash:016x}")
+}
+
+pub fn sort_paths(paths: &mut [PathBuf]) {
+    paths.sort_by(|a, b| a.to_string_lossy().cmp(&b.to_string_lossy()));
+}
+
+fn hash_stdlib_files(root: &Path, files: &[PathBuf], sources: &BTreeMap<String, String>) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    for path in files {
+        let rel = path.strip_prefix(root).unwrap().to_str().unwrap().replace('\\', "/");
+        fnv1a_update(&mut hash, rel.as_bytes());
+        fnv1a_update(&mut hash, &[0]);
+        fnv1a_update(&mut hash, sources[&rel].as_bytes());
+        fnv1a_update(&mut hash, &[0xff]);
+    }
+    hash
+}
+
+const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+const FNV_PRIME: u64 = 0x100000001b3;
+
+fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash ^= u64::from(*byte);
+        *hash = hash.wrapping_mul(FNV_PRIME);
+    }
 }

@@ -2,6 +2,7 @@ mod harness;
 
 use harness::run_main_i32;
 use nepl_core::diagnostic::{Diagnostic, Severity};
+use nepl_core::diagnostic_codes::{DiagnosticCode, TypeDiagnosticCode};
 use nepl_core::lexer::lex;
 use nepl_core::parser::parse_tokens;
 use nepl_core::span::FileId;
@@ -20,8 +21,12 @@ fn with_copy(src: &str) -> String {
 }
 
 fn errors(body: &str) -> Vec<Diagnostic> {
+    source_errors(&program(body))
+}
+
+fn source_errors(src: &str) -> Vec<Diagnostic> {
     let file = FileId(1);
-    let parsed = parse_tokens(file, lex(file, &program(body)));
+    let parsed = parse_tokens(file, lex(file, src));
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let checked = typecheck(
         &parsed.module.unwrap(),
@@ -76,6 +81,60 @@ fn main %fn void i32 \void:
         );
         assert_eq!(run_main_i32(&with_copy(&src)), 8, "{declaration}");
     }
+}
+
+#[test]
+fn explicit_arguments_do_not_redirect_a_local_function_value() {
+    let generic = r"fn keep <.T> %fn .T .T \x: x";
+    let second = r"fn keep <.T> %fn bool bool \x: x";
+    for declarations in [
+        String::new(),
+        generic.to_string(),
+        format!("{generic}\n{second}"),
+        format!("{second}\n{generic}"),
+    ] {
+        let header = format!(
+            r"#entry main
+#target core
+#no_prelude
+{declarations}
+fn constant %fn i32 i32 \_: 19
+fn main %fn void i32 \void:
+    let keep %fn i32 i32 @constant
+    "
+        );
+        for body in ["keep 5", "5 |> keep", "let f @keep\n    f 5", "let f %fn i32 i32 keep\n    f 5"] {
+            let source = format!("{header}{body}\n");
+            assert_eq!(run_main_i32(&source), 19, "{source}");
+        }
+        for body in [
+            "keep<i32> 5",
+            "5 |> keep<i32>",
+            "let f @keep<i32>\n    f 5",
+            "let f %fn i32 i32 keep<i32>\n    f 5",
+        ] {
+            let source = format!("{header}{body}\n");
+            let ds = source_errors(&source);
+            assert_eq!(ds.len(), 1, "{source}\n{ds:#?}");
+            assert_eq!(ds[0].code, DiagnosticCode::Type(TypeDiagnosticCode::VariableTypeArgsNotAllowed));
+            let at = source.rfind("keep<i32>").unwrap();
+            let span = ds[0].primary.span;
+            assert_eq!((span.start as usize, span.end as usize), (at, at + 4), "{source}");
+        }
+    }
+}
+
+#[test]
+fn a_scalar_does_not_displace_a_generic_call() {
+    let src = r"#entry main
+#target core
+#no_prelude
+fn keep <.T> %fn .T .T \x: x
+fn main %fn void i32 \void:
+    let keep 19
+    keep<i32> 5
+";
+    assert_eq!(run_main_i32(src), 5);
 }
 
 #[test]
@@ -160,6 +219,33 @@ fn declarations_shadow_without_reusing_the_preceding_binding() {
 }
 
 #[test]
+fn immutable_assignment_identifies_the_target_and_its_declaration_once() {
+    for rhs in ["7", "if true:\n        then: 7\n        else: 0"] {
+        let body = format!("let slot 0\n    set slot {rhs}\n    slot");
+        let src = program(&body);
+        let diagnostics = errors(&body);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        let diagnostic = &diagnostics[0];
+        assert_eq!(diagnostic.code, DiagnosticCode::Type(TypeDiagnosticCode::MutationImmutable));
+        let target = diagnostic.primary.span;
+        assert_eq!(target.start as usize, src.find("set slot").unwrap() + 4);
+        assert_eq!(&src[target.start as usize..target.end as usize], "slot");
+        assert!(diagnostic.secondary.iter().any(|label|
+            label.span.start as usize == src.find("let slot").unwrap() + 4));
+        assert!(diagnostic.helps.iter().any(|help| help.contains("let mut")));
+    }
+}
+
+#[test]
+fn immutable_assignment_preserves_independent_type_errors() {
+    let diagnostics = errors("let slot 0\n    set slot false\n    slot");
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    for code in [TypeDiagnosticCode::MutationImmutable, TypeDiagnosticCode::AssignmentMismatch] {
+        assert!(diagnostics.iter().any(|d| d.code == DiagnosticCode::Type(code)));
+    }
+}
+
+#[test]
 fn recursive_initialization_is_a_source_error() {
     for body in [
         "let a %i32 b\n    let b %i32 a\n    a",
@@ -174,6 +260,35 @@ fn recursive_initialization_is_a_source_error() {
             "{body}: {ds:?}"
         );
     }
+}
+
+#[test]
+fn a_later_let_preserves_the_meaning_of_visible_names() {
+    let header = r"#entry main
+#target core
+#no_prelude
+fn produce %fn void i32 \void: 7
+fn read %fn i32 i32 \x: x
+";
+    for body in [
+        "let n produce\n    let produce false\n    if produce 0 n",
+        "let n %i32 produce\n    let produce false\n    if produce 0 n",
+        "let produce produce\n    produce",
+        "let n read produce\n    let produce false\n    if produce 0 n",
+        "let n produce |> read\n    let produce false\n    if produce 0 n",
+        "let f @read\n    let read false\n    if read 0 f 7",
+        "let f %fn i32 i32 read\n    let read false\n    if read 0 f 7",
+        "let n read 7\n    let read %fn bool bool @same\n    if read true n 0",
+    ] {
+        let source = format!("{header}fn same %fn bool bool \\b: b\nfn main %fn void i32 \\void:\n    {body}\n");
+        assert_eq!(run_main_i32(&source), 7, "{body}");
+    }
+}
+
+#[test]
+fn a_later_binding_in_a_nested_block_does_not_replace_an_outer_value() {
+    let source = program("let n 7\n    block:\n        let first n\n        let n false\n        if n 0 first");
+    assert_eq!(run_main_i32(&source), 7);
 }
 
 #[test]

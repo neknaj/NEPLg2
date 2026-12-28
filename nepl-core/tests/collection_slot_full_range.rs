@@ -244,7 +244,7 @@ fn source_loop_drop_traversal_rejects_after_witness_raw_load_as_full_range_proof
     let source = full_range_drop_traversal_source_with_after_drop(
         "0",
         "add i 1",
-        "            let again <LocalOwner> load<LocalOwner> raw\n",
+        "            let again %LocalOwner load<LocalOwner> raw\n",
     );
     let (module, types) = typecheck_stdlib_source(
         &source,
@@ -296,36 +296,38 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn cleanup_all <(&RegionToken<LocalOwner>,i32)*>i32> (storage, initialized_len):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let mut i <i32> {start_index}
+fn cleanup_all %impure fn &RegionToken LocalOwner impure fn i32 i32 \storage\initialized_len:
+    let data %MemPtr LocalOwner region_ptr storage
+    let mut i %i32 {start_index}
     while lt i initialized_len:
         do:
-            let byte_off <i32> mul i size_of<LocalOwner>
-            let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-            let raw <i32> mem_ptr_addr slot
-            let loaded <LocalOwner> load<LocalOwner> raw
+            let byte_off %i32 mul i size_of<LocalOwner>
+            let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+            let raw %i32 mem_ptr_addr slot
+            let loaded %LocalOwner load<LocalOwner> raw
             Drop::drop &loaded
 {after_drop}            set i {increment_expr}
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage initialized_len
     0
 
-fn caller <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)*>i32> (storage, first, second):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw0 <i32> mem_ptr_addr data
-    let slot1 <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data size_of<LocalOwner>
-    let raw1 <i32> mem_ptr_addr slot1
+fn caller %impure fn &RegionToken LocalOwner impure fn LocalOwner impure fn LocalOwner i32 \storage\first\second:
+    let data %MemPtr LocalOwner region_ptr storage
+    let raw0 %i32 mem_ptr_addr data
+    let slot1 %MemPtr LocalOwner mem_ptr_add<LocalOwner> data size_of<LocalOwner>
+    let raw1 %i32 mem_ptr_addr slot1
     store<LocalOwner> raw0 first
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
     store<LocalOwner> raw1 second
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, size_of<LocalOwner>)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner>:
+        storage
+        size_of<LocalOwner>
     cleanup_all storage 2
-    let total_size <i32> region_size storage
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> storage
     0
 "#
     )
@@ -344,32 +346,34 @@ fn copy_range_drop_traversal_source() -> &'static str {
 #import "core/mem/raw" as *
 #import "core/mem/types" as *
 
-fn cleanup_all <(&RegionToken<i32>,i32)*>i32> (storage, initialized_len):
-    let data <MemPtr<i32>> region_ptr storage
-    let mut i <i32> 0
+fn cleanup_all %impure fn &RegionToken i32 impure fn i32 i32 \storage\initialized_len:
+    let data %MemPtr i32 region_ptr storage
+    let mut i %i32 0
     while lt i initialized_len:
         do:
-            let byte_off <i32> mul i size_of<i32>
-            let slot <MemPtr<i32>> mem_ptr_add<i32> data byte_off
-            let raw <i32> mem_ptr_addr slot
-            let _loaded <i32> load<i32> raw
+            let byte_off %i32 mul i size_of<i32>
+            let slot %MemPtr i32 mem_ptr_add<i32> data byte_off
+            let raw %i32 mem_ptr_addr slot
+            let _loaded %i32 load<i32> raw
             set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <i32> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <i32> storage initialized_len
     0
 
-fn caller <(&RegionToken<i32>)*>i32> (storage):
-    let data <MemPtr<i32>> region_ptr storage
-    let raw0 <i32> mem_ptr_addr data
-    let slot1 <MemPtr<i32>> mem_ptr_add<i32> data size_of<i32>
-    let raw1 <i32> mem_ptr_addr slot1
+fn caller %impure fn &RegionToken i32 i32 \storage:
+    let data %MemPtr i32 region_ptr storage
+    let raw0 %i32 mem_ptr_addr data
+    let slot1 %MemPtr i32 mem_ptr_add<i32> data size_of<i32>
+    let raw1 %i32 mem_ptr_addr slot1
     store<i32> raw0 10
-    #intrinsic "collection_slot_initialize_empty" <i32> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <i32> storage 0
     store<i32> raw1 20
-    #intrinsic "collection_slot_initialize_empty" <i32> (storage, size_of<i32>)
+    #intrinsic "collection_slot_initialize_empty" <i32>:
+        storage
+        size_of<i32>
     cleanup_all storage 2
-    let total_size <i32> region_size storage
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <i32> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <i32> storage
     0
 "#
 }
@@ -392,35 +396,37 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
-fn cleanup_all <(&RegionToken<LocalOwner>,i32)*>i32> (storage, initialized_len):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let mut i <i32> 0
+fn cleanup_all %impure fn &RegionToken LocalOwner impure fn i32 i32 \storage\initialized_len:
+    let data %MemPtr LocalOwner region_ptr storage
+    let mut i %i32 0
     while lt i initialized_len:
         do:
-            let byte_off <i32> mul i size_of<LocalOwner>
-            let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-            let raw <i32> mem_ptr_addr slot
-            let _loaded <LocalOwner> load<LocalOwner> raw
+            let byte_off %i32 mul i size_of<LocalOwner>
+            let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+            let raw %i32 mem_ptr_addr slot
+            let _loaded %LocalOwner load<LocalOwner> raw
             set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage initialized_len
     0
 
-fn caller <(&RegionToken<LocalOwner>,LocalOwner,LocalOwner)*>i32> (storage, first, second):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw0 <i32> mem_ptr_addr data
-    let slot1 <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data size_of<LocalOwner>
-    let raw1 <i32> mem_ptr_addr slot1
+fn caller %impure fn &RegionToken LocalOwner impure fn LocalOwner impure fn LocalOwner i32 \storage\first\second:
+    let data %MemPtr LocalOwner region_ptr storage
+    let raw0 %i32 mem_ptr_addr data
+    let slot1 %MemPtr LocalOwner mem_ptr_add<LocalOwner> data size_of<LocalOwner>
+    let raw1 %i32 mem_ptr_addr slot1
     store<LocalOwner> raw0 first
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, 0)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage 0
     store<LocalOwner> raw1 second
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, size_of<LocalOwner>)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner>:
+        storage
+        size_of<LocalOwner>
     cleanup_all storage 2
-    let total_size <i32> region_size storage
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw0 total_size
-    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> storage
     0
 "#
 }
@@ -444,43 +450,43 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
 pub struct OwnerCollection:
     storage <RegionToken<LocalOwner>>
     initialized_len <i32>
 
-fn store_initialized <(&RegionToken<LocalOwner>,i32,LocalOwner)*>()> (storage, byte_off, item):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-    let raw <i32> mem_ptr_addr slot
+fn store_initialized %impure fn &RegionToken LocalOwner impure fn i32 impure fn LocalOwner unit \storage\byte_off\item:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+    let raw %i32 mem_ptr_addr slot
     store<LocalOwner> raw item
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, byte_off)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage byte_off
 
-fn release_storage <(&RegionToken<LocalOwner>)*>()> (storage):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    let total_size <i32> region_size storage
+fn release_storage %impure fn &RegionToken LocalOwner unit \storage:
+    let data %MemPtr LocalOwner region_ptr storage
+    let raw %i32 mem_ptr_addr data
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> storage
 
-fn cleanup_all <(&RegionToken<LocalOwner>,i32)*>i32> (storage, initialized_len):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let mut i <i32> 0
+fn cleanup_all %impure fn &RegionToken LocalOwner impure fn i32 i32 \storage\initialized_len:
+    let data %MemPtr LocalOwner region_ptr storage
+    let mut i %i32 0
     while lt i initialized_len:
         do:
-            let byte_off <i32> mul i size_of<LocalOwner>
-            let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-            let raw <i32> mem_ptr_addr slot
-            let loaded <LocalOwner> load<LocalOwner> raw
+            let byte_off %i32 mul i size_of<LocalOwner>
+            let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+            let raw %i32 mem_ptr_addr slot
+            let loaded %LocalOwner load<LocalOwner> raw
             Drop::drop &loaded
             set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage initialized_len
     0
 
-pub fn public_collection_cleanup <(&OwnerCollection,LocalOwner,LocalOwner)*>i32> (collection, first, second):
-    let storage <&RegionToken<LocalOwner>> field::get_ref collection "storage"
+pub fn public_collection_cleanup %impure fn &OwnerCollection impure fn LocalOwner impure fn LocalOwner i32 \collection\first\second:
+    let storage %&RegionToken LocalOwner field::get_ref collection "storage"
     store_initialized storage 0 first
     store_initialized storage size_of<LocalOwner> second
     cleanup_all storage 2
@@ -509,63 +515,63 @@ struct LocalOwner:
     value <i32>
 
 impl Drop for LocalOwner:
-    fn drop <(&LocalOwner)*>()> (_self):
-        ()
+    fn drop %impure fn &LocalOwner unit \_self:
+        unit
 
 pub struct OwnerCollection:
     storage <RegionToken<LocalOwner>>
     initialized_len <i32>
 
-fn store_initialized <(&RegionToken<LocalOwner>,i32,LocalOwner)*>()> (storage, byte_off, item):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-    let raw <i32> mem_ptr_addr slot
+fn store_initialized %impure fn &RegionToken LocalOwner impure fn i32 impure fn LocalOwner unit \storage\byte_off\item:
+    let data %MemPtr LocalOwner region_ptr storage
+    let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+    let raw %i32 mem_ptr_addr slot
     store<LocalOwner> raw item
-    #intrinsic "collection_slot_initialize_empty" <LocalOwner> (storage, byte_off)
+    #intrinsic "collection_slot_initialize_empty" <LocalOwner> storage byte_off
 
-fn initialize_collection <(&OwnerCollection,LocalOwner,LocalOwner)*>()> (collection, first, second):
-    let storage <&RegionToken<LocalOwner>> field::get_ref collection "storage"
+fn initialize_collection %impure fn &OwnerCollection impure fn LocalOwner impure fn LocalOwner unit \collection\first\second:
+    let storage %&RegionToken LocalOwner field::get_ref collection "storage"
     store_initialized storage 0 first
     store_initialized storage size_of<LocalOwner> second
 
-fn cleanup_all <(&RegionToken<LocalOwner>,i32)*>i32> (storage, initialized_len):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let mut i <i32> 0
+fn cleanup_all %impure fn &RegionToken LocalOwner impure fn i32 i32 \storage\initialized_len:
+    let data %MemPtr LocalOwner region_ptr storage
+    let mut i %i32 0
     while lt i initialized_len:
         do:
-            let byte_off <i32> mul i size_of<LocalOwner>
-            let slot <MemPtr<LocalOwner>> mem_ptr_add<LocalOwner> data byte_off
-            let raw <i32> mem_ptr_addr slot
-            let loaded <LocalOwner> load<LocalOwner> raw
+            let byte_off %i32 mul i size_of<LocalOwner>
+            let slot %MemPtr LocalOwner mem_ptr_add<LocalOwner> data byte_off
+            let raw %i32 mem_ptr_addr slot
+            let loaded %LocalOwner load<LocalOwner> raw
             Drop::drop &loaded
             set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <LocalOwner> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <LocalOwner> storage initialized_len
     0
 
-fn release_storage <(&RegionToken<LocalOwner>)*>()> (storage):
-    let data <MemPtr<LocalOwner>> region_ptr storage
-    let raw <i32> mem_ptr_addr data
-    let total_size <i32> region_size storage
+fn release_storage %impure fn &RegionToken LocalOwner unit \storage:
+    let data %MemPtr LocalOwner region_ptr storage
+    let raw %i32 mem_ptr_addr data
+    let total_size %i32 region_size storage
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> (storage)
+    #intrinsic "collection_slot_storage_dealloc" <LocalOwner> storage
 
-fn cleanup_collection <(OwnerCollection)*>i32> (collection):
-    let storage <&RegionToken<LocalOwner>> field::get_ref &collection "storage"
+fn cleanup_collection %impure fn OwnerCollection i32 \collection:
+    let storage %&RegionToken LocalOwner field::get_ref &collection "storage"
     cleanup_all storage 2
     release_storage storage
     0
 
-pub fn maybe_cleanup <(OwnerCollection,bool,LocalOwner,LocalOwner)*>Result<i32, OwnerCollection>> (collection, should_fail, first, second):
+pub fn maybe_cleanup %impure fn OwnerCollection impure fn bool impure fn LocalOwner impure fn LocalOwner Result i32 OwnerCollection \collection\should_fail\first\second:
     initialize_collection &collection first second
     if:
         should_fail
         then:
             Result::Err<i32, OwnerCollection> collection
         else:
-            let status <i32> cleanup_collection collection
+            let status %i32 cleanup_collection collection
             Result::Ok<i32, OwnerCollection> status
 
-fn caller_recovers_collection <(OwnerCollection,LocalOwner,LocalOwner)*>i32> (collection, first, second):
+fn caller_recovers_collection %impure fn OwnerCollection impure fn LocalOwner impure fn LocalOwner i32 \collection\first\second:
     match maybe_cleanup collection true first second:
         Result::Ok status:
             status

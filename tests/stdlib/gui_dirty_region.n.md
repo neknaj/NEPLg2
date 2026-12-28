@@ -29,10 +29,10 @@ fn run_case %fn void i32 \void:
     let merged %DirtyRegion dirty_region_merge empty region
     match merged:
         DirtyRegion::Rect out:
-            assert_eq 4 gui_rect_x &out
-            assert_eq 5 gui_rect_y &out
-            assert_eq 6 gui_rect_width &out
-            assert_eq 7 gui_rect_height &out
+            assert_eq 4 x &out
+            assert_eq 5 y &out
+            assert_eq 6 width &out
+            assert_eq 7 height &out
             let full %DirtyRegion dirty_region_full
             let full_merged %DirtyRegion dirty_region_merge merged full
             assert dirty_region_is_full full_merged
@@ -77,10 +77,10 @@ fn run_case %fn void i32 \void:
     let b %DirtyRegion dirty_region_rect_unchecked b_rect
     match dirty_region_merge a b:
         DirtyRegion::Rect out:
-            assert_eq negative_x gui_rect_x &out
-            assert_eq 18 gui_rect_y &out
-            assert_eq 17 gui_rect_width &out
-            assert_eq 10 gui_rect_height &out
+            assert_eq negative_x x &out
+            assert_eq 18 y &out
+            assert_eq 17 width &out
+            assert_eq 10 height &out
             0
         _:
             1

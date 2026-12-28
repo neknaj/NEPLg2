@@ -6,8 +6,13 @@ use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::super::collection_slot_lifecycle::CollectionSlotLifecycleEvent;
-use super::super::model::Place;
+use super::super::model::{EffectOp, Place, ResourceFunction, ResourceFunctionValueKind};
 use super::*;
+
+fn relevant(module: &ResourceModule, types: &TypeCtx) -> Vec<bool> {
+    let graph = ResourceSummaryDependencyGraph::build(module);
+    collection_slot_summary_relevant_functions(module, types, &graph)
+}
 
 fn empty_function(name: &str, params: Vec<(String, TypeId)>, result: TypeId) -> ResourceFunction {
     ResourceFunction {
@@ -58,6 +63,8 @@ fn collection_storage_marker_calling_function(
         output: Place::local("storage_out".to_string(), storage_ty),
         target: ResourceCallTarget::User {
             name: callee.to_string(),
+            scalar: None,
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         args: vec![storage],
@@ -122,7 +129,7 @@ fn owner_token_with_non_copy_payload_keeps_summary_for_slot_storage_transfer() {
     };
 
     assert_eq!(
-        collection_slot_summary_relevant_functions(&module, &types),
+        relevant(&module, &types),
         vec![true, true]
     );
 }
@@ -155,7 +162,7 @@ fn owner_token_with_copy_payload_does_not_force_collection_slot_callee() {
     };
 
     assert_eq!(
-        collection_slot_summary_relevant_functions(&module, &types),
+        relevant(&module, &types),
         vec![false, false]
     );
 }
@@ -177,7 +184,7 @@ fn copy_scalar_signature_does_not_force_collection_slot_summary() {
     };
 
     assert_eq!(
-        collection_slot_summary_relevant_functions(&module, &types),
+        relevant(&module, &types),
         vec![false]
     );
 }
@@ -207,7 +214,7 @@ fn direct_slot_payload_i32_does_not_make_i32_helper_relevant() {
     };
 
     assert_eq!(
-        collection_slot_summary_relevant_functions(&module, &types),
+        relevant(&module, &types),
         vec![false, false]
     );
 }
@@ -226,7 +233,105 @@ fn string_owner_signature_does_not_force_collection_slot_summary() {
     };
 
     assert_eq!(
-        collection_slot_summary_relevant_functions(&module, &types),
+        relevant(&module, &types),
         vec![false]
     );
+}
+
+fn call(name: &str, types: &TypeCtx, ty: TypeId) -> ResourceOp {
+    ResourceOp::Call {
+        output: Place::local("result".to_string(), types.i32()),
+        target: ResourceCallTarget::User {
+            name: name.to_string(),
+            scalar: None,
+            non_owning_address_view: false,
+            type_args: vec![],
+        },
+        args: vec![Place::local("input".to_string(), ty)],
+        effect: EffectOp::Pure,
+        span: Span::dummy(),
+    }
+}
+
+#[test]
+fn later_call_in_loop_can_exchange_storage_with_the_same_callee() {
+    let mut types = TypeCtx::new();
+    types.set_copy_trait_enabled(true);
+    types.register_copy_impl_target(types.i32());
+    let payload = register_empty_struct(&mut types, "Owned");
+    let token = register_region_token(&mut types);
+    let storage = types.apply(token, vec![payload]);
+    let mut origin = collection_storage_marker_calling_function("origin", "target", types.i32(), payload);
+    origin.blocks[0].ops.push(ResourceOp::Loop {
+        condition_ops: vec![call("target", &types, types.i32())],
+        condition: Place::local("more".to_string(), types.bool()),
+        condition_fact: None,
+        body_ops: vec![call("unrelated", &types, types.i32()), call("target", &types, storage)],
+        span: Span::dummy(),
+    });
+    let module = ResourceModule {
+        functions: vec![
+            origin,
+            empty_function("target", vec![], types.i32()),
+            empty_function("unrelated", vec![], types.i32()),
+            empty_function("not_referenced", vec![], storage),
+        ],
+        entry: None,
+        string_literals: vec![],
+    };
+    assert_eq!(relevant(&module, &types), vec![true, true, false, false]);
+}
+
+#[test]
+fn function_values_propagate_through_a_cycle_using_the_selected_symbol() {
+    let mut types = TypeCtx::new();
+    types.set_copy_trait_enabled(true);
+    let payload = register_empty_struct(&mut types, "Owned");
+    let token = register_region_token(&mut types);
+    let storage = types.apply(token, vec![payload]);
+    let function_value = |name: &str| ResourceOp::FunctionValue {
+        output: Place::local("callback".to_string(), types.i32()),
+        name: "unselected".to_string(),
+        identity: crate::function_identity::FunctionValueIdentity::new(
+            name.to_string(), None, types.i32(), crate::ast::Effect::Pure, vec![],
+        ),
+        value_kind: ResourceFunctionValueKind::Plain,
+        effect: EffectOp::Pure,
+        span: Span::dummy(),
+    };
+    let mut a = empty_function("a", vec![], types.i32());
+    let mut b = empty_function("b", vec![], types.i32());
+    a.blocks[0].ops.push(call("b", &types, types.i32()));
+    b.blocks[0].ops.push(call("a", &types, types.i32()));
+    b.blocks[0].ops.push(function_value("origin"));
+    a.blocks[0].ops.push(function_value("carrier"));
+    let module = ResourceModule {
+        functions: vec![
+            a, b,
+            collection_storage_marker_calling_function("origin", "missing", storage, payload),
+            empty_function("carrier", vec![], storage),
+            empty_function("unselected", vec![], storage),
+        ],
+        entry: None,
+        string_literals: vec![],
+    };
+    assert_eq!(relevant(&module, &types), vec![true, true, true, true, false]);
+}
+
+#[test]
+fn storage_queries_cache_only_complete_instantiations() {
+    let mut types = TypeCtx::new();
+    types.set_copy_trait_enabled(true);
+    types.register_copy_impl_target(types.u8());
+    let payload = register_empty_struct(&mut types, "Owned");
+    let token = register_region_token(&mut types);
+    let owned = types.apply(token, vec![payload]);
+    let copy = types.apply(token, vec![types.u8()]);
+    let mut queries = StorageQueries { types: &types, results: BTreeMap::new(), queries: 0, calls: 0 };
+    for _ in 0..128 {
+        assert!(queries.carries(owned));
+        assert!(!queries.carries(copy));
+    }
+    assert_eq!(queries.queries, 256);
+    assert_eq!(queries.results.len(), 2);
 }

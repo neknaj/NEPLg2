@@ -22,10 +22,10 @@ fn large_prefix_chain_typechecks_without_fixed_reduction_cap() {
 #indent 4
 #target core
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     {chain} 0
 "#
     );

@@ -4,11 +4,11 @@ use alloc::collections::BTreeSet;
 
 use crate::hir::{FuncRef, HirBody, HirExpr, HirExprKind, HirFunction};
 use crate::resource_primitives::{type_is_owner_token, type_is_raw_pointer, MemoryHelperPrimitive};
-use crate::runtime_helpers::helper_base_name;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::coverage_hir_projection::expr_requires_reference_deref_for_projection;
 use super::coverage_hir_scope::HirCoverageContext;
+use super::memory_definition::intrinsic_memory_helper;
 use super::scalar_primitive::I32ArithmeticPrimitive;
 
 const TRANSPARENT_RAW_ADDRESS_COVERAGE_DEPTH_LIMIT: usize = 8;
@@ -23,15 +23,12 @@ pub(super) fn transparent_raw_address_return_deref_projection_count(
     if !transparent_raw_address_output_can_carry_value(types, output_ty) {
         return 0;
     }
-    let FuncRef::User(name, _, _) = callee else {
-        return 0;
-    };
-    if MemoryHelperPrimitive::from_symbol(name)
+    if context.memory().operation(callee, args, output_ty, types)
         .is_some_and(MemoryHelperPrimitive::has_dedicated_raw_address_lowering)
     {
         return 0;
     }
-    let Some(function) = context.function(name) else {
+    let Some(function) = context.function(callee) else {
         return 0;
     };
     transparent_raw_address_reference_param_indices(function, context, types, 0)
@@ -87,12 +84,26 @@ fn transparent_raw_address_expr_reference_param_indices(
 ) -> BTreeSet<usize> {
     match &expr.kind {
         HirExprKind::Call { callee, args } => transparent_raw_address_call_reference_param_indices(
-            callee, args, function, context, types, depth,
+            callee,
+            context.memory().operation(callee, args, expr.ty, types),
+            context.scalars().arithmetic(callee, args, expr.ty, types),
+            args,
+            function,
+            context,
+            types,
+            depth,
         ),
         HirExprKind::Intrinsic { name, args, .. } => {
-            let callee = FuncRef::Builtin(helper_base_name(name).into());
+            let callee = FuncRef::Builtin(name.clone());
             transparent_raw_address_call_reference_param_indices(
-                &callee, args, function, context, types, depth,
+                &callee,
+                intrinsic_memory_helper(name),
+                I32ArithmeticPrimitive::from_codegen_intrinsic_name(name),
+                args,
+                function,
+                context,
+                types,
+                depth,
             )
         }
         HirExprKind::Deref(inner) | HirExprKind::AddrOf(inner) => {
@@ -114,21 +125,20 @@ fn transparent_raw_address_expr_reference_param_indices(
 
 fn transparent_raw_address_call_reference_param_indices(
     callee: &FuncRef,
+    memory: Option<MemoryHelperPrimitive>,
+    arithmetic: Option<I32ArithmeticPrimitive>,
     args: &[HirExpr],
     function: &HirFunction,
     context: &HirCoverageContext<'_>,
     types: &TypeCtx,
     depth: usize,
 ) -> BTreeSet<usize> {
-    let Some(name) = callee_base_name(callee) else {
-        return BTreeSet::new();
-    };
-    if let Some(memory) = MemoryHelperPrimitive::from_base_name(name) {
+    if let Some(memory) = memory {
         return transparent_memory_helper_reference_param_indices(
             memory, args, function, context, types, depth,
         );
     }
-    if I32ArithmeticPrimitive::from_base_name(name).is_some() {
+    if arithmetic.is_some() {
         return args
             .iter()
             .flat_map(|arg| {
@@ -138,10 +148,7 @@ fn transparent_raw_address_call_reference_param_indices(
             })
             .collect();
     }
-    let FuncRef::User(name, _, _) = callee else {
-        return BTreeSet::new();
-    };
-    let Some(callee_function) = context.function(name) else {
+    let Some(callee_function) = context.function(callee) else {
         return BTreeSet::new();
     };
     let projected =
@@ -210,11 +217,4 @@ fn type_is_reference(types: &TypeCtx, ty: TypeId) -> bool {
         types.get_ref(types.resolve_named_type_id(types.resolve_id(ty))),
         TypeKind::Reference(_, _)
     )
-}
-
-fn callee_base_name(callee: &FuncRef) -> Option<&str> {
-    match callee {
-        FuncRef::Builtin(name) | FuncRef::User(name, _, _) => Some(helper_base_name(name)),
-        FuncRef::Trait { .. } => None,
-    }
 }

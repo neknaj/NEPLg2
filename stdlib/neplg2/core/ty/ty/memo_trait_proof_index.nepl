@@ -19,11 +19,11 @@
 //: - proof store の stable sidecar index とは責務を混ぜません。この module は artifact record ordinal 候補を返すだけで、store-local canonical equality / policy / producer gate は proof store の責務です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `selfhost_memo_trait_neplproof_sorted_index_build_result` の `Ok(indexes)` は、input record 数と同じ件数を持ち、record ordinal coverage と sorted order の検査を通過した owner vector です。caller は使い終わったら `v::free` で閉じます。
-//: - lookup の `Ok(range)` は、sorted index table 内で同じ canonical fingerprint を持つ candidate group の開始 index と件数だけを表します。
-//: - `Err(CandidateMissing)` は、table は有効だが対象 fingerprint group が存在しないことを表します。
-//: - producer の `Err(RecordInvalid(_))`、`Err(IndexEntryBuildRejected(_))`、`Err(ProducedTableRejected(_))`、`Err(ProducedOrderRejected(_))` は、writer / preseed が artifact を fail-closed に拒否すべき理由です。
-//: - lookup の `Err(HeaderInvalid(_))`、`Err(TableValidationRejected(_))`、`Err(FingerprintOrderInvalid)`、`Err(RecordOrdinalOrderInvalid)`、`Err(IndexEntryMissing)` は artifact を fail-closed に拒否すべき破損を表します。
+//: - `selfhost_memo_trait_neplproof_sorted_index_build_result` の `Result::Ok indexes` は、input record 数と同じ件数を持ち、record ordinal coverage と sorted order の検査を通過した owner vector です。caller は使い終わったら `v::free` で閉じます。
+//: - lookup の `Result::Ok range` は、sorted index table 内で同じ canonical fingerprint を持つ candidate group の開始 index と件数だけを表します。
+//: - `Result::Err SelfhostMemoTraitNeplProofSortedIndexErrorKind::CandidateMissing` は、table は有効だが対象 fingerprint group が存在しないことを表します。
+//: - 生成時に `Result::Err reason` を受け取った場合、`RecordInvalid`、`IndexEntryBuildRejected`、`ProducedTableRejected`、`ProducedOrderRejected` はいずれも writer と preseed が成果物を拒否すべき理由である。
+//: - 検索時の `Result::Err reason` では、`HeaderInvalid`、`TableValidationRejected`、`FingerprintOrderInvalid`、`RecordOrdinalOrderInvalid`、`IndexEntryMissing` はいずれも成果物の破損を示す。破損した成果物は拒否する。
 //:
 //: [現状/げんじょう]:
 //: - Phase 1 は decoded `Vec` 上で sorted contract と range lookup を行います。binary reader、serializer、persistent map は後続 slice です。
@@ -63,19 +63,19 @@
 //:         Result::Ok summary:
 //:             let expected_range SelfhostMemoTraitNeplProofIndexCandidateRange 0 1
 //:             let expected_collision_range SelfhostMemoTraitNeplProofIndexCandidateRange 0 2
-//:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok summary.accepted_range) expected_range
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok summary.accepted_collision_range) expected_collision_range
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq (unwrap_err summary.missing_candidate) SelfhostMemoTraitNeplProofSortedIndexErrorKind::CandidateMissing
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq (unwrap_err summary.fingerprint_unsorted) SelfhostMemoTraitNeplProofSortedIndexErrorKind::FingerprintOrderInvalid
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq (unwrap_err summary.ordinal_unsorted) SelfhostMemoTraitNeplProofSortedIndexErrorKind::RecordOrdinalOrderInvalid
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq (unwrap_err summary.table_rejected) SelfhostMemoTraitNeplProofSortedIndexErrorKind::TableValidationRejected SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordMismatch
+//:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok summary.accepted_range expected_range
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok summary.accepted_collision_range expected_collision_range
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq unwrap_err summary.missing_candidate SelfhostMemoTraitNeplProofSortedIndexErrorKind::CandidateMissing
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq unwrap_err summary.fingerprint_unsorted SelfhostMemoTraitNeplProofSortedIndexErrorKind::FingerprintOrderInvalid
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq unwrap_err summary.ordinal_unsorted SelfhostMemoTraitNeplProofSortedIndexErrorKind::RecordOrdinalOrderInvalid
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_sorted_index_error_kind_eq unwrap_err summary.table_rejected SelfhostMemoTraitNeplProofSortedIndexErrorKind::TableValidationRejected SelfhostMemoTraitNeplProofIndexValidationErrorKind::IndexRecordMismatch
 //:             match selfhost_memo_trait_neplproof_sorted_index_producer_stage0:
 //:                 Result::Ok producer_summary:
 //:                     let expected_second_range SelfhostMemoTraitNeplProofIndexCandidateRange 1 1
-//:                     let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok producer_summary.built_first_range) expected_range
-//:                     let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok producer_summary.built_second_range) expected_second_range
-//:                     let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_index_candidate_range_eq (unwrap_ok producer_summary.built_collision_range) expected_collision_range
-//:                     let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_index_producer_error_kind_eq (unwrap_err producer_summary.invalid_record) SelfhostMemoTraitNeplProofIndexProducerErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
+//:                     let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok producer_summary.built_first_range expected_range
+//:                     let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok producer_summary.built_second_range expected_second_range
+//:                     let checks9 checks_push checks8 check selfhost_memo_trait_neplproof_index_candidate_range_eq unwrap_ok producer_summary.built_collision_range expected_collision_range
+//:                     let checks10 checks_push checks9 check selfhost_memo_trait_neplproof_index_producer_error_kind_eq unwrap_err producer_summary.invalid_record SelfhostMemoTraitNeplProofIndexProducerErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
 //:                     let shown checks_print_report checks10
 //:                     checks_exit_code shown
 //:                 Result::Err _producer_setup:
@@ -569,7 +569,7 @@ fn selfhost_memo_trait_neplproof_sorted_index_tail_loop %fn &Vec SelfhostMemoTra
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: index table は candidate lookup 用の sorted order を満たします。
-//: - `Err(kind)`: sorted order または defensive read が破損しています。
+//: - `Result::Err kind`: sorted order または defensive read が破損しています。
 pub fn selfhost_memo_trait_neplproof_sorted_index_order_result %fn &Vec SelfhostMemoTraitNeplProofIndexEntry Result unit SelfhostMemoTraitNeplProofSortedIndexErrorKind \indexes:
     let n %i32 v::len indexes
     if:
@@ -661,7 +661,7 @@ fn selfhost_memo_trait_neplproof_candidate_range_lookup_loop %fn &Vec SelfhostMe
 //:
 //: [契約/けいやく]:
 //: - header validation、decoded index table validation、sorted order check をすべて通した後でなければ candidate range を返しません。
-//: - `Ok(range)` は proof acceptance ではありません。caller は range 内の entry が指す record ごとに canonical payload decode、payload hash 再計算、policy、proof kind、proof store preseed / lookup を通します。
+//: - `Result::Ok range` は proof acceptance ではありません。caller は range 内の entry が指す record ごとに canonical payload decode、payload hash 再計算、policy、proof kind、proof store preseed / lookup を通します。
 //: - index hit、fingerprint hit、record payload hash match だけで proof を受理する経路はありません。
 pub fn selfhost_memo_trait_neplproof_sorted_index_lookup_result %fn SelfhostMemoTraitNeplProofHeader fn &Vec SelfhostMemoTraitNeplProofRecord fn &Vec SelfhostMemoTraitNeplProofIndexEntry fn SelfhostMemoTraitCanonicalTypeFingerprint Result SelfhostMemoTraitNeplProofIndexCandidateRange SelfhostMemoTraitNeplProofSortedIndexErrorKind \header\records\indexes\target:
     match selfhost_memo_trait_neplproof_header_result header.artifact_schema_version header.canonical_payload_schema_version header.policy_schema_version header.record_count header.index_count:
@@ -865,7 +865,7 @@ fn selfhost_memo_trait_neplproof_sorted_index_stage0_policy %fn i32 SelfhostMemo
 
 //: selfhost_memo_trait_neplproof_sorted_index_stage0_proof: focused smoke 用 proof を[作/つく]る
 fn selfhost_memo_trait_neplproof_sorted_index_stage0_proof %fn void SelfhostMemoTraitStoredAggregateProof \void:
-    selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+    selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
 
 //: selfhost_memo_trait_neplproof_sorted_index_record_push: stage0 record vector へ record を[追加/ついか]する
 fn selfhost_memo_trait_neplproof_sorted_index_record_push %impure fn Vec SelfhostMemoTraitNeplProofRecord impure fn SelfhostMemoTraitNeplProofRecord Result Vec SelfhostMemoTraitNeplProofRecord StdErrorKind \records\record:
@@ -954,7 +954,7 @@ fn selfhost_memo_trait_neplproof_sorted_index_stage0_run_producer_lookup %impure
 //: selfhost_memo_trait_neplproof_sorted_index_stage0_run_invalid_record: invalid record を producer error として[返/かえ]す
 //:
 //: [契約/けいやく]:
-//: - 成功値 `Ok unit` は「producer が予期せず invalid record を受理した」ことを表すため、doctest は `Err(RecordInvalid(_))` を期待します。
+//: - 不正なレコードの受理は `Result::Ok unit` で検出する。文書テストは `Result::Err SelfhostMemoTraitNeplProofIndexProducerErrorKind::RecordInvalid reason` を期待する。
 //: - `records` owner と、予期せず作られた index owner はこの helper が閉じます。
 fn selfhost_memo_trait_neplproof_sorted_index_stage0_run_invalid_record %impure fn SelfhostMemoTraitNeplProofRecord impure fn SelfhostMemoTraitNeplProofRecord Result unit SelfhostMemoTraitNeplProofIndexProducerErrorKind \invalid_record\second_record:
     match selfhost_memo_trait_neplproof_sorted_index_stage0_records_two invalid_record second_record:

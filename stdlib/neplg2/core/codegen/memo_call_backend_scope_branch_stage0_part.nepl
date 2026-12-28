@@ -87,11 +87,11 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_fact_kind 
 
 //: 各試験で[生成/せいせい]する節点数を[返/かえ]す。[条件/じょうけん]を[記録/きろく]しない場合、単一の[比較/ひかく]、複数の[操作/そうさ]、入れ子の[条件/じょうけん]木を区別する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_node_count %fn i32 i32 \mode:
-    if or eq mode 0 eq mode 60 0 if or (and ge mode 15 le mode 16) eq mode 51 5 if or or and ge mode 39 le mode 47 eq mode 18 or eq mode 58 eq mode 59 2 1
+    if or eq mode 0 eq mode 60 0 if or and ge mode 15 le mode 16 eq mode 51 5 if or or and ge mode 39 le mode 47 eq mode 18 or eq mode 58 eq mode 59 2 1
 
 //: 試験用の辺の件数を[返/かえ]す。欠落や重複を検出する試験では、節点に[記録/きろく]された子の数と異なる件数を使用する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_edge_count %fn i32 i32 \mode:
-    if or (and ge mode 15 le mode 16) eq mode 51 4 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq mode 45 0 if eq mode 46 2 1 if eq mode 48 1 0
+    if or and ge mode 15 le mode 16 eq mode 51 4 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq mode 45 0 if eq mode 46 2 1 if eq mode 48 1 0
 
 //: [条件/じょうけん]木の節点を `idx` から `count` 未満まで順に[追加/ついか]する。試験番号で[指定/してい]した識別情報、所属する[操作/そうさ]、子の[範囲/はんい]を変化させ、[更新/こうしん]した表または[追加/ついか]時の[診断/しんだん]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_nodes_fill_result %impure fn ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn i32 impure fn i32 impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \nodes\key\graph_id\place0\place1\mode\idx\count:
@@ -102,8 +102,8 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_nodes_fill
             let record_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if eq mode 35 selfhost_memo_call_backend_private_cache_resource_graph_id_new 1 graph_id
             let ordinal %i32 if eq mode 36 1 idx
             let owner %i32 if eq mode 37 20 if eq mode 57 0 if and eq mode 58 eq idx 1 22 if and eq mode 18 eq idx 1 45 if and eq mode 19 eq idx 1 22 21
-            let child_count %i32 if eq mode 61 sub 0 1 if or (and ge mode 15 le mode 16) eq mode 51 if eq idx 0 2 if eq idx 1 2 0 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq idx 0 if eq mode 45 0 if eq mode 46 2 1 0 0
-            let edge_start %i32 if eq mode 38 1 if and eq mode 46 eq idx 1 2 if or (and ge mode 15 le mode 16) eq mode 51 if eq idx 0 0 if eq idx 1 2 4 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq idx 0 0 1 0
+            let child_count %i32 if eq mode 61 sub 0 1 if or and ge mode 15 le mode 16 eq mode 51 if eq idx 0 2 if eq idx 1 2 0 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq idx 0 if eq mode 45 0 if eq mode 46 2 1 0 0
+            let edge_start %i32 if eq mode 38 1 if and eq mode 46 eq idx 1 2 if or and ge mode 15 le mode 16 eq mode 51 if eq idx 0 0 if eq idx 1 2 4 if or and ge mode 39 le mode 47 or eq mode 58 eq mode 59 if eq idx 0 0 1 0
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord record_key record_graph ordinal owner selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_fact_kind mode idx place0 place1 edge_start child_count
             match push nodes record:
                 Result::Err e: Result::Err e
@@ -116,8 +116,8 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_edges_fill
         else:
             let record_key %SelfhostMemoCallBackendPrivateCacheProofKey if eq mode 39 selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 78 key
             let ordinal %i32 if eq mode 40 1 idx
-            let parent %i32 if eq mode 41 1 if or (and ge mode 15 le mode 16) eq mode 51 if lt idx 2 0 1 0
-            let sibling %i32 if eq mode 43 1 if or (and ge mode 15 le mode 16) eq mode 51 if lt idx 2 idx sub idx 2 idx
+            let parent %i32 if eq mode 41 1 if or and ge mode 15 le mode 16 eq mode 51 if lt idx 2 0 1 0
+            let sibling %i32 if eq mode 43 1 if or and ge mode 15 le mode 16 eq mode 51 if lt idx 2 idx sub idx 2 idx
             let child %i32 if eq mode 42 99 if eq mode 47 0 if eq mode 46 1 if eq mode 51 if eq idx 0 2 if eq idx 1 1 add idx 1 if or eq mode 15 eq mode 16 if eq idx 0 1 if eq idx 1 4 if eq idx 2 2 3 1
             let record_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if eq mode 59 selfhost_memo_call_backend_private_cache_resource_graph_id_new 1 graph_id
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord record_key record_graph ordinal parent sibling child
@@ -166,7 +166,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_validate_o
         Result::Ok payloads:
             let node_count %i32 if eq mode 19 2 selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_node_count mode
             let fact0 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace if eq mode 49 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 99 place0
-            let fact1 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace if eq mode 50 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace (selfhost_memo_call_backend_private_cache_resource_graph_id_new 1) place1.place_id place1
+            let fact1 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace if eq mode 50 SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace selfhost_memo_call_backend_private_cache_resource_graph_id_new 1 place1.place_id place1
             match selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_nodes_fill_result nodes0 key graph_id fact0 fact1 mode 0 node_count:
                 Result::Err _e:
                     free bindings0
@@ -207,7 +207,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_validate_o
                                         else:
                                             match validation:
                                                 Result::Ok _unit: le mode 19
-                                                Result::Err e: and (gt mode 19) selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_error_matches mode e
+                                                Result::Err e: and gt mode 19 selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_error_matches mode e
                                     free bindings
                                     free edges
                                     free nodes
@@ -229,20 +229,20 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_case %impu
                 Result::Ok places:
                     let place0 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 0
                     let place1 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 1
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
                             false
                         Result::Ok payloads0:
-                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                 Result::Err _e:
                                     free payloads0
                                     free places
                                     free kinds
                                     false
                                 Result::Ok nodes0:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free nodes0
                                             free payloads0
@@ -250,7 +250,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_branch_stage0_case %impu
                                             free kinds
                                             false
                                         Result::Ok edges0:
-                                            let accepted %bool match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            let accepted %bool match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err _e:
                                                     free edges0
                                                     free nodes0

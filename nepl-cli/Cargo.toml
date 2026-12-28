@@ -13,6 +13,9 @@ wasmi.workspace = true
 wasmprinter.workspace = true
 libc = "0.2"
 
+[target.'cfg(any(unix, windows))'.dependencies]
+cap-std = { version = "4", default-features = false }
+
 [build-dependencies]
 nepl-core = { path = "../nepl-core" }
 

@@ -1,8 +1,26 @@
+//: # 純粋関数のメモ化
+//: `memo_call` は引数と結果の型を維持する。返された関数を複数回適用した結果は、
+//: 元の関数を同じ順に適用した結果と一致する。
+//:
+//: neplg2:test
+//: ret: 12
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/math" as *
+//:| #import "core/memo" as *
+//: fn twice %fn i32 i32 \x:
+//:     mul x 2
+//: fn main %fn void i32 \void:
+//:     let f %fn i32 i32 memo_call @twice
+//:     f f 3
+//: ```
+
 #indent 4
 
 #import "core/traits/memo" as *
 
-//: memo: 純粋関数のメモ化境界
+//: memo_call: 純粋関数のメモ化境界
 //:
 //: [目的/もくてき]:
 //: - `memo_call @func` の形で、compiler が[認識/にんしき]するメモ化 API の公開入口を提供します。
@@ -34,5 +52,5 @@
 //:|      f 41
 //: ```
 
-pub fn memo_call <.K: MemoKey&Copy, .V: MemoValue&Copy> %fn (fn .K .V) (fn .K .V) \func:
+pub fn memo_call <.K: MemoKey&Copy, .V: MemoValue&Copy> %fn fn .K .V fn .K .V \func:
     func

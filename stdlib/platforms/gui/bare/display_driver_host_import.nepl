@@ -146,10 +146,10 @@ fn gui_bare_display_driver_host_import_span_write %impure fn GuiBareDisplayMemor
     let byte_len %i32 gui_bare_display_memory_span_write_plan_byte_len &plan
     let byte_end %i32 gui_bare_display_memory_span_write_plan_byte_end &plan
     let surface_byte_count %i32 gui_bare_display_memory_span_write_plan_surface_byte_count &plan
-    let r %i32 cast rgba8888_r &color
-    let g %i32 cast rgba8888_g &color
-    let b %i32 cast rgba8888_b &color
-    let a %i32 cast rgba8888_a &color
+    let r %i32 cast r &color
+    let g %i32 cast g &color
+    let b %i32 cast b &color
+    let a %i32 cast a &color
     gui_bare_display_driver_span_write_raw target_kind window_raw x y width height run_index pixel_start pixel_end row_byte_start x_byte_offset byte_start byte_len byte_end surface_byte_count r g b a
 
 fn gui_bare_display_driver_host_import_frame_present %impure fn GuiBareDisplayMemoryFramePresentPlan i32 \plan:

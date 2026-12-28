@@ -99,7 +99,7 @@ pub enum IntegerFormatError:
 fn format_magnitude %fn u128 fn i32 fn bool Result str IntegerFormatError \magnitude\radix\negative:
     match validate_radix radix:
         Result::Err _:
-            Result::Err (IntegerFormatError::InvalidRadix radix)
+            Result::Err IntegerFormatError::InvalidRadix radix
         Result::Ok _:
             if u128_is_zero magnitude:
                 then: Result::Ok "0"
@@ -115,19 +115,19 @@ fn format_magnitude %fn u128 fn i32 fn bool Result str IntegerFormatError \magni
                         Result::Err _:
                             Result::Err IntegerFormatError::OutOfMemory
                         Result::Ok region:
-                            let base mem_ptr_addr (string_region_data_ptr &region)
+                            let base mem_ptr_addr string_region_data_ptr &region
                             let mut pos length
                             let mut write_n magnitude
                             while not u128_is_zero write_n:
                                 do:
                                     let qr u128_divrem_small write_n radix
                                     set pos sub pos 1
-                                    store_u8 (add base pos) (digit_to_char_lower qr.remainder)
+                                    store_u8 add base pos digit_to_char_lower qr.remainder
                                     set write_n qr.quotient
                             if negative:
                                 then: store_u8 base '-'
                                 else: unit
-                            Result::Ok (string_finish region length)
+                            Result::Ok string_finish region length
 
 //: ## format
 //: `i32` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
@@ -148,7 +148,7 @@ fn format_magnitude %fn u128 fn i32 fn bool Result str IntegerFormatError \magni
 //:     if ok 1 0
 //: ```
 pub fn format %fn i32 str \value:
-    unwrap_or (format_radix value 10) "0"
+    unwrap_or format_radix value 10 "0"
 
 //: ## format_radix
 //: `i32` を[指定/してい]した基数で表す。符号を保ったまま `i128` に拡張して基数を[指定/してい]する。
@@ -191,7 +191,7 @@ pub fn format %fn i32 str \value:
 //:     test_report_exit_code shown
 //: ```
 pub fn format_radix %fn i32 fn i32 Result str IntegerFormatError \value\radix:
-    format_radix (%i128 cast value) radix
+    format_radix %i128 cast value radix
 
 //: ## format
 //: `i64` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
@@ -208,10 +208,10 @@ pub fn format_radix %fn i32 fn i32 Result str IntegerFormatError \value\radix:
 //:| #import "core/str" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if eq (format (%i64 cast -23)) "-23" 1 0
+//:     if eq format %i64 cast -23 "-23" 1 0
 //: ```
 pub fn format %fn i64 str \value:
-    unwrap_or (format_radix value 10) "0"
+    unwrap_or format_radix value 10 "0"
 
 //: ## format_radix
 //: `i64` を[指定/してい]した基数で表す。`i64` の最小[値/あたい]も `i128` で扱うため、符号の反転で[値/あたい]が失われない。
@@ -256,7 +256,7 @@ pub fn format %fn i64 str \value:
 //:     test_report_exit_code shown
 //: ```
 pub fn format_radix %fn i64 fn i32 Result str IntegerFormatError \value\radix:
-    format_radix (%i128 cast value) radix
+    format_radix %i128 cast value radix
 
 //: ## format
 //: `u128` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
@@ -284,7 +284,7 @@ pub fn format_radix %fn i64 fn i32 Result str IntegerFormatError \value\radix:
 //:     test_report_exit_code shown
 //: ```
 pub fn format %fn u128 str \value:
-    unwrap_or (format_radix value 10) "0"
+    unwrap_or format_radix value 10 "0"
 
 //: ## format_radix
 //: `u128` を[指定/してい]した基数で表す。符号を付けず、上位 64 ビットを含むすべての桁を[変換/へんかん]する。
@@ -358,7 +358,7 @@ pub fn format_radix %fn u128 fn i32 Result str IntegerFormatError \value\radix:
 //:     test_report_exit_code shown
 //: ```
 pub fn format %fn i128 str \value:
-    unwrap_or (format_radix value 10) "0"
+    unwrap_or format_radix value 10 "0"
 
 //: ## format_radix
 //: `i128` を[指定/してい]した基数で表す。絶対[値/あたい]は `u128` に[格納/かくのう]する。最小[値/あたい]では 2^127 を大きさとして保持する。
@@ -404,7 +404,7 @@ pub fn format %fn i128 str \value:
 //:     test_report_exit_code shown
 //: ```
 pub fn format_radix %fn i128 fn i32 Result str IntegerFormatError \value\radix:
-    format_magnitude (i128_abs_u128 value) radix (i128_is_negative value)
+    format_magnitude i128_abs_u128 value radix i128_is_negative value
 
 //: ## format
 //: `u8` の[値/あたい]を基数 10 で[変換/へんかん]する。`format_radix` が[失敗/しっぱい]した場合は `"0"` を[返/かえ]す。
@@ -421,10 +421,10 @@ pub fn format_radix %fn i128 fn i32 Result str IntegerFormatError \value\radix:
 //:| #import "core/str" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if eq (format (%u8 cast 255)) "255" 1 0
+//:     if eq format %u8 cast 255 "255" 1 0
 //: ```
 pub fn format %fn u8 str \value:
-    unwrap_or (format_radix value 10) "0"
+    unwrap_or format_radix value 10 "0"
 
 //: ## format_radix
 //: `u8` を[指定/してい]した基数で表す。0 から 255 までの[値/あたい]を `i32` に拡張して処理する。
@@ -441,9 +441,9 @@ pub fn format %fn u8 str \value:
 //:| #import "core/str" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     match format_radix (%u8 cast 255) 16:
+//:     match format_radix %u8 cast 255 16:
 //:         Result::Ok value: if eq value "ff" 1 0
 //:         Result::Err _: 0
 //: ```
 pub fn format_radix %fn u8 fn i32 Result str IntegerFormatError \value\radix:
-    format_radix (%i32 cast value) radix
+    format_radix %i32 cast value radix

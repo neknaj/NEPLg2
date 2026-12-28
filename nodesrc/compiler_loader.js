@@ -58,13 +58,8 @@ function pickCompilerPair(distDir) {
         return pairs[0];
     }
 
-    // 見つからなければ先頭同士で妥協
-    return {
-        jsPath: path.join(distDir, jsCandidates[0]),
-        wasmPath: path.join(distDir, wasmCandidates[0]),
-        jsFile: jsCandidates[0],
-        wasmFile: wasmCandidates[0],
-    };
+    // 異なるビルドの JS と Wasm を組み合わせると API の対応が保証されない。
+    return null;
 }
 
 function findCompilerDistDir(candidateDirs) {
@@ -89,6 +84,37 @@ function compilerIsInvalid(api) {
 
 function invalidateCompiler(api) {
     trappedCompilers.add(api);
+}
+
+function isCompilerTrap(error) {
+    return error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
+}
+
+// トラップで中断した Wasm には、Rust 側の借用が残る場合がある。
+// 失敗したインスタンスへの再入を防ぎ、最初の例外をサブテストの外でも確認できるようにする。
+function compilerSessionScope(api) {
+    let failure;
+    function assertActive() {
+        if (failure) throw failure;
+        if (compilerIsInvalid(api)) throw new Error('コンパイラのインスタンスを再取得する必要がある。');
+    }
+    function invoke(operation) {
+        assertActive();
+        try {
+            return operation();
+        } catch (error) {
+            if (isCompilerTrap(error)) {
+                failure = error;
+                invalidateCompiler(api);
+            }
+            throw error;
+        }
+    }
+    const session = invoke(() => new api.CompilerSession());
+    function free() {
+        if (!compilerIsInvalid(api)) invoke(() => session.free());
+    }
+    return { session, invoke, assertActive, free };
 }
 
 async function loadCompilerFromDist(distDir) {
@@ -146,4 +172,6 @@ module.exports = {
     loadCompilerFromDist,
     invalidateCompiler,
     compilerIsInvalid,
+    isCompilerTrap,
+    compilerSessionScope,
 };

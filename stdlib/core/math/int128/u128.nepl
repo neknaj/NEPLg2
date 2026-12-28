@@ -43,7 +43,7 @@
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value %u128 new (extend_s 42) (extend_s 0)
+//:     let value %u128 new extend_s 42 extend_s 0
 //:     wrap value.hi
 //: ```
 pub fn new %fn i64 fn i64 u128 \hi\lo:
@@ -61,7 +61,7 @@ pub fn new %fn i64 fn i64 u128 \hi\lo:
 //:| #import "core/math/int128/u128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value extend_u (extend_s -1)
+//:     let value extend_u extend_s -1
 //:     wrap value.hi
 //: ```
 pub fn extend_u %fn i64 u128 \v:
@@ -82,7 +82,7 @@ pub fn extend_u %fn i64 u128 \v:
 //:     let zero extend_s 0
 //:     let one extend_s 1
 //:     let all extend_s -1
-//:     let sum add (u128 zero all) (u128 zero one)
+//:     let sum add u128 zero all u128 zero one
 //:     wrap sum.hi
 //: ```
 pub fn add %fn u128 fn u128 u128 \a\b:
@@ -112,7 +112,7 @@ pub fn add %fn u128 fn u128 u128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero extend_s 0
 //:     let one extend_s 1
-//:     let diff sub (u128 zero zero) (u128 zero one)
+//:     let diff sub u128 zero zero u128 zero one
 //:     wrap diff.hi
 //: ```
 pub fn sub %fn u128 fn u128 u128 \a\b:
@@ -142,7 +142,7 @@ pub fn sub %fn u128 fn u128 u128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero extend_s 0
 //:     let all extend_s -1
-//:     if lt (u128 all zero) (u128 zero zero) 1 0
+//:     if lt u128 all zero u128 zero zero 1 0
 //: ```
 pub fn lt %fn u128 fn u128 bool \a\b:
     let a_hi %i64 get a "hi";
@@ -229,7 +229,7 @@ pub fn mul_wide %fn i64 fn i64 u128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero %i64 cast 0
 //:     let ones %i64 cast -1
-//:     let result min (u128 ones zero) (u128 zero ones)
+//:     let result min u128 ones zero u128 zero ones
 //:     let high %i64 get result "hi"
 //:     cast high
 //: ```
@@ -251,7 +251,7 @@ pub fn min %fn u128 fn u128 u128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero %i64 cast 0
 //:     let ones %i64 cast -1
-//:     let result max (u128 ones zero) (u128 zero ones)
+//:     let result max u128 ones zero u128 zero ones
 //:     let high %i64 get result "hi"
 //:     cast high
 //: ```

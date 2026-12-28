@@ -13,6 +13,7 @@
 //:
 //: [計算量/けいさんりょう]:
 //: - expression record の構築と accessor は O(1) です。child traversal の計算量は child range を消費する後続 stage が持ちます。
+#import "core/cast/char" as { cast }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -565,8 +566,8 @@ pub fn selfhost_hir_value_identity_new %fn str fn SelfhostDefId fn SelfhostTypeI
 //: - generic function value の実体はまだ selfhost HIR artifact 境界に実装されていないため、この関数は数の健全性だけを検査し、generic lowering の可否は後段 checker が別途 fail-closed に判定します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Ok(identity)` は `type_arg_count` が負でないことを示します。
-//: - `Result::Err(NegativeTypeArgCount)` は不正な identity を HIR に保存してはいけないことを示します。
+//: - `Result::Ok identity` は `type_arg_count` が負でないことを示します。
+//: - `Result::Err SelfhostHirFunctionValueIdentityBuildError::NegativeTypeArgCount` は不正な identity を HIR に保存してはいけないことを示します。
 pub fn selfhost_hir_function_value_identity_new_result %fn str fn Option SelfhostDefId fn SelfhostTypeId fn SelfhostEffectKind fn i32 Result SelfhostHirFunctionValueIdentity SelfhostHirFunctionValueIdentityBuildError \symbol\def_id\function_ty\effect\type_arg_count:
     if lt type_arg_count 0:
         Result::Err SelfhostHirFunctionValueIdentityBuildError::NegativeTypeArgCount
@@ -611,31 +612,26 @@ pub fn selfhost_hir_expr_error %fn SelfhostTypeId fn SelfhostSourceSpan Selfhost
 pub fn selfhost_hir_expr_unit %fn SelfhostTypeId fn SelfhostSourceSpan SelfhostHirExpr \ty\span:
     selfhost_hir_expr_new ty span SelfhostHirExprPayload::Unit
 
-//: selfhost_hir_expr_bool_literal: bool literal expression record を[作/つく]る
-pub fn selfhost_hir_expr_bool_literal %fn SelfhostTypeId fn SelfhostSourceSpan fn bool SelfhostHirExpr \ty\span\value:
+//: [真偽値/しんぎち]と、型検査で確定した型 ID およびソース範囲を HIR に保存する。
+pub fn literal %fn SelfhostTypeId fn SelfhostSourceSpan fn bool SelfhostHirExpr \ty\span\value:
     selfhost_hir_expr_new ty span SelfhostHirExprPayload::BoolLiteral value
 
-//: selfhost_hir_expr_i32_literal: i32 literal expression record を[作/つく]る
-pub fn selfhost_hir_expr_i32_literal %fn SelfhostTypeId fn SelfhostSourceSpan fn i32 SelfhostHirExpr \ty\span\value:
+//: 型検査済みの[整数/せいすう]を `I32Literal` に格納する。
+pub fn literal %fn SelfhostTypeId fn SelfhostSourceSpan fn i32 SelfhostHirExpr \ty\span\value:
     selfhost_hir_expr_new ty span SelfhostHirExprPayload::I32Literal value
 
-//: selfhost_hir_expr_f32_literal: f32 literal expression record を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - checker が確定した `f32` literal payload を、typed HIR expression として保存します。
-//: - HIR 以降の phase が source token や float lexeme を再読せず、semantic `f32` 値だけを使えるようにします。
-//:
-//: [契約/けいやく]:
-//: - `ty` は `f32` 型を指す `SelfhostTypeId` です。payload variant だけから型を推測し直してはいけません。
-//: - `value` は source spelling ではなく、literal payload checker が一度だけ解析した `f32` 値です。
-//:
-//: [計算量/けいさんりょう]:
-//: - 構築は O(1) です。
-pub fn selfhost_hir_expr_f32_literal %fn SelfhostTypeId fn SelfhostSourceSpan fn f32 SelfhostHirExpr \ty\span\value:
+//: [文字/もじ]の Unicode スカラー値を `I32Literal` に格納する。
+//: 式の型 ID は `char` のまま保持する。整数との区別には式の型 ID を使用する。
+pub fn literal %fn SelfhostTypeId fn SelfhostSourceSpan fn char SelfhostHirExpr \ty\span\value:
+    literal ty span cast value
+
+//: 型検査で確定した `f32` の[値/あたい]を定数時間で格納する。
+//: `ty` は `f32` の型 ID である。ソースの再解析や丸め直しは行わない。
+pub fn literal %fn SelfhostTypeId fn SelfhostSourceSpan fn f32 SelfhostHirExpr \ty\span\value:
     selfhost_hir_expr_new ty span SelfhostHirExprPayload::F32Literal value
 
-//: selfhost_hir_expr_str_literal: str literal expression record を[作/つく]る
-pub fn selfhost_hir_expr_str_literal %fn SelfhostTypeId fn SelfhostSourceSpan fn str SelfhostHirExpr \ty\span\value:
+//: エスケープ処理を完了した[文字列/もじれつ]を `StrLiteral` に格納する。
+pub fn literal %fn SelfhostTypeId fn SelfhostSourceSpan fn str SelfhostHirExpr \ty\span\value:
     selfhost_hir_expr_new ty span SelfhostHirExprPayload::StrLiteral value
 
 //: selfhost_hir_expr_var: variable reference expression record を[作/つく]る

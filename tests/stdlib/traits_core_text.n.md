@@ -31,12 +31,12 @@ impl Serialize for Name:
         "固定"
 
 fn main %fn void i32 \void:
-    assert eq "true" (stringify true)
-    assert eq "false" (serialize false)
-    assert eq "true" (debug_string true)
-    assert eq "東" (stringify (Name "東"))
-    assert eq "Name" (debug_string (Name "東"))
-    assert eq "固定" (serialize (Name "東"))
+    assert eq "true" stringify true
+    assert eq "false" serialize false
+    assert eq "true" debug_string true
+    assert eq "東" stringify Name "東"
+    assert eq "Name" debug_string Name "東"
+    assert eq "固定" serialize Name "東"
     0
 ```
 
@@ -54,22 +54,35 @@ ret: 0
 #import "core/result" as *
 #import "core/traits/eq" as *
 #import "core/traits/deserialize" as *
+#import "core/math/int128/types" as { i128 }
+#import "core/math/i64/bitwise/shift" as { shl }
 
 fn main %fn void i32 \void:
+    let zero %Result u8 StdErrorKind deserialize "-0"
     let high %Result u8 StdErrorKind deserialize "255"
     let over %Result u8 StdErrorKind deserialize "256"
     let low %Result u8 StdErrorKind deserialize "-1"
     let sign %Result i32 StdErrorKind deserialize "-2147483648"
+    let signed %Result i64 StdErrorKind deserialize "-9223372036854775808"
+    let wide unwrap_ok %Result i128 StdErrorKind deserialize "9223372036854775808"
+    let signed_over %Result i64 StdErrorKind deserialize "9223372036854775808"
+    let wide_over %Result i128 StdErrorKind deserialize "-170141183460469231731687303715884105729"
     let upper %Result bool StdErrorKind deserialize "TRUE"
     let value %Result f64 StdErrorKind deserialize "-1.25e1"
     let suffix %Result f32 StdErrorKind deserialize "1.2字"
-    assert eq (%u8 cast 255) (unwrap_ok high)
-    assert eq StdErrorKind::ParseError (unwrap_err over)
-    assert eq StdErrorKind::ParseError (unwrap_err low)
-    assert eq -2147483648 (unwrap_ok sign)
-    assert eq StdErrorKind::ParseError (unwrap_err upper)
-    assert eq (%f64 cast -12.5) (unwrap_ok value)
-    assert eq StdErrorKind::ParseError (unwrap_err suffix)
+    assert eq %u8 cast 0 unwrap_ok zero
+    assert eq %u8 cast 255 unwrap_ok high
+    assert eq StdErrorKind::ParseError unwrap_err over
+    assert eq StdErrorKind::ParseError unwrap_err low
+    assert eq -2147483648 unwrap_ok sign
+    assert eq unwrap_ok signed shl %i64 cast 1 %i64 cast 63
+    assert eq unwrap_ok signed wide.lo
+    assert eq wide.hi %i64 cast 0
+    assert eq StdErrorKind::ParseError unwrap_err signed_over
+    assert eq StdErrorKind::ParseError unwrap_err wide_over
+    assert eq StdErrorKind::ParseError unwrap_err upper
+    assert eq %f64 cast -12.5 unwrap_ok value
+    assert eq StdErrorKind::ParseError unwrap_err suffix
     0
 ```
 
@@ -89,12 +102,12 @@ ret: 0
 #import "alloc/traits/stringify" as *
 
 fn main %fn void i32 \void:
-    assert eq "-2147483648" (stringify -2147483648)
-    assert eq "255" (serialize (%u8 cast 255))
-    assert eq "42" (debug_string (%i64 cast 42))
-    assert eq "\"東\"" (debug_string "東")
-    assert eq "東" (serialize "東")
-    assert eq "東" (stringify "東")
+    assert eq "-2147483648" stringify -2147483648
+    assert eq "255" serialize %u8 cast 255
+    assert eq "42" debug_string %i64 cast 42
+    assert eq "\"東\"" debug_string "東"
+    assert eq "東" serialize "東"
+    assert eq "東" stringify "東"
     0
 ```
 

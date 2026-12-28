@@ -1,13 +1,13 @@
 //: # core/str/integer/parse
 //: `u8`、`i32`、`i64`、`u128`、`i128` の[整数/せいすう]を十進、二進、八進、十六進の[文字列/もじれつ]から[解析/かいせき]する。
-//: `parse digits` は十進、`parse radix digits` は[指定/してい]した基数で `NumberText` の[区間/くかん]を[解析/かいせき]する。
-//: [戻/もど]り[値/ち]の[整数/せいすう][型/かた]から実装を[選択/せんたく]する。たとえば `Result i64 IntegerParseError` と[指定/してい]すると符号付き 64 ビット[整数/せいすう]を得る。
-//: 不正な桁の[位置/いち]は元の[文字列/もじれつ]の UTF-8 バイト[位置/いち]である。
-//: 従来の `to_i32`、`to_i64`、`to_i128`、`to_u128` と各基数[指定/してい]版は、互換性のため[失敗/しっぱい]を `Result::Err 1` に[変換/へんかん]する。
+//: `parse text` は十進、`parse radix text` は[指定/してい]した基数で[文字列/もじれつ]全体を[解析/かいせき]する。
+//: [戻/もど]り[値/ち]の[型/かた]から[整数/せいすう]の幅と符号の有無を決定する。`%Result i64 IntegerParseError parse text` は符号付き 64 ビット[整数/せいすう]を要求する。
+//: 文字列全体と区間のどちらも、[失敗/しっぱい]時は同じ `IntegerParseError` を返す。
+//: `NumberText` で数字の[区間/くかん]と負号を渡す。`IntegerParseError` は不正な桁の UTF-8 バイト[位置/いち]を元の[文字列/もじれつ]に対して記録する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
-//: stdout: "test_report name=\"string_integer_parse_module_doc\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"parse decimal i32\" expected=\"-17\" actual=\"-17\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"reject empty decimal i32\" expected=\"1\" actual=\"1\" message=\"\"\n"
+//: stdout: "test_report name=\"string_integer_parse_module_doc\" count=2 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"parse decimal i32\" expected=\"-17\" actual=\"-17\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"reject empty decimal i32\" expected=\"true\" actual=\"true\" message=\"\"\n"
 //: ```neplg2
 //:| #entry main
 //:| #target std
@@ -15,27 +15,28 @@
 //:| #import "core/result" as *
 //:| #import "core/str/integer/parse" as *
 //:| #import "alloc/string/integer/format" as *
-//: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
+//: fn assert_i32_ok %fn str fn Result i32 IntegerParseError fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             assert_eq label expected actual
 //:         Result::Err _:
 //:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "integer parse failed unexpectedly"
 //:
-//: fn assert_i32_err_i32 %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
+//: fn empty_error %fn Result i32 IntegerParseError bool \got:
 //:     match got:
-//:         Result::Ok actual:
-//:             test_assertion_failed AssertionKind::EqI32 label format expected format actual "integer parse succeeded unexpectedly"
 //:         Result::Err e:
-//:             assert_eq label expected e
+//:             match e:
+//:                 IntegerParseError::EmptyInput: true
+//:                 _: false
+//:         Result::Ok _: false
 //:
 //: fn main %impure fn void i32 \void:
-//:     let parsed_decimal to_i32 "-17"
-//:     let rejected_empty to_i32 ""
+//:     let parsed_decimal %Result i32 IntegerParseError parse "-17"
+//:     let rejected_empty %Result i32 IntegerParseError parse ""
 //:     let report:
 //:         test_report_new "string_integer_parse_module_doc"
 //:         |> test_report_push assert_i32_ok "parse decimal i32" parsed_decimal -17
-//:         |> test_report_push assert_i32_err_i32 "reject empty decimal i32" rejected_empty 1
+//:         |> test_report_push assert "reject empty decimal i32" empty_error rejected_empty
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -55,7 +56,7 @@
 #import "../number" as *
 
 //: [入力/にゅうりょく]のうち[指定/してい]した基数で使用できない 1 文字を示す。
-//: `[start, end)` は `NumberText.source` の[先頭/せんとう]を基準にした UTF-8 バイト[区間/くかん]である。
+//: `start` 以上 `end` 未満 は `NumberText.source` の[先頭/せんとう]を基準にした UTF-8 バイト[区間/くかん]である。
 //:
 //: neplg2:test
 //: ret: 3
@@ -68,7 +69,7 @@
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     let parsed %Result i32 IntegerParseError parse 10 (NumberText "前1雪" 3 7 false)
+//:     let parsed %Result i32 IntegerParseError parse 10 NumberText "前1雪" 3 7 false
 //:     let bad unwrap_err parsed
 //:     match bad:
 //:         IntegerParseError::InvalidDigit digit: sub digit.end digit.start
@@ -85,7 +86,8 @@ impl Copy for IntegerDigit:
     fn copy_mark %fn IntegerDigit IntegerDigit \digit: digit
 
 //: [整数/せいすう][解析/かいせき]で最初に検出したエラーを表す。`InvalidRange` は添字の[範囲/はんい]、[順序/じゅんじょ]、UTF-8 の文字[境界/きょうかい]の誤りを含む。
-//: `EmptyInput` と `SignWithoutDigits` は、空の本体に負号が付くかで区別する。[区間/くかん]に符号 1 文字だけを渡した場合も `SignWithoutDigits` とする。
+//: 空の[入力/にゅうりょく]は `EmptyInput`、符号 1 文字だけの[入力/にゅうりょく]は `SignWithoutDigits` とする。
+//: 符号付き整数では、負号を分離した後の本体に残る符号を `InvalidDigit` とし、その文字の[位置/いち]を返す。
 //: `NegativeUnsigned` は符号なし[整数/せいすう]に対して負号を[指定/してい]した場合を示す。`-0` の表記も拒否する。
 //: `UnexpectedPrefix` は、本体に残った基数の接頭辞のうち桁として解釈できない文字を指す。
 //: `InvalidDigit` はほかの不正な文字を指す。正と負の桁あふれは別の種類とする。
@@ -100,7 +102,7 @@ impl Copy for IntegerDigit:
 //:| #import "core/str/integer/parse" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     let parsed %Result i32 IntegerParseError parse 10 (NumberText "2147483648" 0 10 false)
+//:     let parsed %Result i32 IntegerParseError parse 10 NumberText "2147483648" 0 10 false
 //:     let bad unwrap_err parsed
 //:     match bad:
 //:         IntegerParseError::PositiveOverflow: 1
@@ -123,7 +125,7 @@ impl Copy for IntegerParseError:
     fn copy_mark %fn IntegerParseError IntegerParseError \error: error
 
 //: [先頭/せんとう]から `index` の直前までは ASCII の数字である。次の UTF-8 文字[境界/きょうかい]までを不正な 1 文字の[範囲/はんい]とする。
-//: `0b` の `b` が十六進の有効な桁となる場合など、[解析/かいせき]済みの桁を接頭辞と解釈しない。[計算量/けいさんりょう]は O(1) である。
+//: `0b` の `b` が十六進の有効な桁となる場合など、[解析/かいせき]済みの桁を接頭辞と解釈しない。必要な演算の回数は一定である。
 //:
 //: neplg2:test
 //: ret: 5
@@ -137,23 +139,23 @@ impl Copy for IntegerParseError:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value %Result i32 IntegerParseError parse 2 (NumberText "前10雪" 3 8 false)
+//:     let value %Result i32 IntegerParseError parse 2 NumberText "前10雪" 3 8 false
 //:     match unwrap_err value:
 //:         IntegerParseError::InvalidDigit digit: digit.start
 //:         _: 0
 //: ```
 fn invalid_integer_digit %fn i32 fn NumberText fn i32 IntegerParseError \radix\digits\index:
     let mut end add index 1
-    while and lt end digits.end (not is_char_boundary digits.source end):
+    while and lt end digits.end not is_char_boundary digits.source end:
         do: set end add end 1
     let digit IntegerDigit radix index end
     let byte byte_at_or digits.source index -1
     let sign or eq byte '-' eq byte '+'
-    if and sign eq (sub digits.end digits.start) 1:
+    if and not digits.negative and sign eq sub digits.end digits.start 1:
         then: IntegerParseError::SignWithoutDigits
         else:
-            let leading_zero and eq index (add digits.start 1) eq (byte_at_or digits.source digits.start -1) '0'
-            let prefix or (or eq byte 'x' eq byte 'X') or (or eq byte 'o' eq byte 'O') (or eq byte 'b' eq byte 'B')
+            let leading_zero and eq index add digits.start 1 eq byte_at_or digits.source digits.start -1 '0'
+            let prefix or or eq byte 'x' eq byte 'X' or or eq byte 'o' eq byte 'O' or eq byte 'b' eq byte 'B'
             if and leading_zero prefix:
                 then: IntegerParseError::UnexpectedPrefix digit
                 else: IntegerParseError::InvalidDigit digit
@@ -174,24 +176,24 @@ fn invalid_integer_digit %fn i32 fn NumberText fn i32 IntegerParseError \radix\d
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value %Result i32 IntegerParseError parse 16 (NumberText "80000000" 0 8 true)
+//:     let value %Result i32 IntegerParseError parse 16 NumberText "80000000" 0 8 true
 //:     unwrap_ok value
 //: ```
 fn parse_integer_digits %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
     let bound -2147483648
     let quotient div_s bound radix
-    let remainder sub 0 (rem_s bound radix)
+    let remainder sub 0 rem_s bound radix
     let mut i digits.start
     let mut value 0
     let mut invalid -1
     let mut overflow false
-    while and lt i digits.end and lt invalid 0 (not overflow):
+    while and lt i digits.end and lt invalid 0 not overflow:
         do:
-            let digit digit_or (byte_at_or digits.source i -1) -1
+            let digit digit_or byte_at_or digits.source i -1 -1
             if and ge digit 0 lt digit radix:
                 then:
                     if or gt value quotient and eq value quotient le digit remainder:
-                        then: set value sub (mul value radix) digit
+                        then: set value sub mul value radix digit
                         else: set overflow true
                 else: set invalid i
             set i add i 1
@@ -222,7 +224,7 @@ fn parse_integer_digits %fn i32 fn NumberText Result i32 IntegerParseError \radi
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let parsed %Result i32 IntegerParseError parse 10 (NumberText "前1" 1 4 false)
+//:     let parsed %Result i32 IntegerParseError parse 10 NumberText "前1" 1 4 false
 //:     match parsed:
 //:         Result::Err error:
 //:             match error:
@@ -234,7 +236,7 @@ fn validate_integer_input %fn i32 fn NumberText fn bool Result unit IntegerParse
     match validate_radix radix:
         Result::Err _: Result::Err IntegerParseError::InvalidRadix radix
         Result::Ok _:
-            let range and le digits.start digits.end and (is_char_boundary digits.source digits.start) (is_char_boundary digits.source digits.end)
+            let range and le digits.start digits.end and is_char_boundary digits.source digits.start is_char_boundary digits.source digits.end
             if not range:
                 then: Result::Err IntegerParseError::InvalidRange
                 else:
@@ -247,6 +249,13 @@ fn validate_integer_input %fn i32 fn NumberText fn bool Result unit IntegerParse
                             if and unsigned digits.negative:
                                 then: Result::Err IntegerParseError::NegativeUnsigned
                                 else: Result::Ok unit
+
+//: `ParseInteger` は基数と符号付きの数字列に対し、各[整数/せいすう][型/かた]の表現範囲を検査する。
+//: 各実装は不正な桁の位置と桁あふれの方向を保持する。符号なしの型は負のゼロも拒否する。
+trait ParseInteger:
+    //: 値を表現できる場合はその値を返し、失敗時は原因を返す。
+    fn parse %fn i32 fn NumberText Result Self IntegerParseError \radix\digits:
+        Result::Err IntegerParseError::InvalidRadix radix
 
 //: [指定/してい]した基数で[入力/にゅうりょく]の[区間/くかん]を[整数/せいすう]に[変換/へんかん]する。基数は 2、8、10、16 に限る。
 //: 符号は `digits.negative` で[指定/してい]し、[区間/くかん]から符号と基数の接頭辞を除く。基数、[区間/くかん]、各桁の順で[検査/けんさ]する。
@@ -263,15 +272,13 @@ fn validate_integer_input %fn i32 fn NumberText fn bool Result unit IntegerParse
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     let number %Result i32 IntegerParseError parse 16 (NumberText "-0x80000000" 3 11 true)
-//:     if eq (unwrap_ok number) -2147483648 1 0
+//:     let number %Result i32 IntegerParseError parse 16 NumberText "-0x80000000" 3 11 true
+//:     if eq unwrap_ok number -2147483648 1 0
 //: ```
-pub fn parse %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
-    match validate_integer_input radix digits false:
-        Result::Err error: Result::Err error
-        Result::Ok _: parse_integer_digits radix digits
+pub fn parse <.T: ParseInteger> %fn i32 fn NumberText Result .T IntegerParseError \radix\digits:
+    ParseInteger::parse radix digits
 
-//: [区間/くかん]で[指定/してい]した十進数を `i32` に[変換/へんかん]する。明示的に基数 10 を渡した場合と同じ `IntegerParseError` を[返/かえ]す。
+//: `NumberText` で[指定/してい]した[区間/くかん]を十進の[整数/せいすう]に[変換/へんかん]する。基数 10 を明示した場合と同じ値または `IntegerParseError` を返す。
 //:
 //: neplg2:test
 //: ret: 123
@@ -283,11 +290,38 @@ pub fn parse %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
 //:| #import "core/str/integer/parse" as *
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
-//:     let parsed %Result i32 IntegerParseError parse (NumberText "xy123" 2 5 false)
+//:     let parsed %Result i32 IntegerParseError parse NumberText "xy123" 2 5 false
 //:     unwrap_ok parsed
 //: ```
-pub fn parse %fn NumberText Result i32 IntegerParseError \digits:
+//:
+//: [入力/にゅうりょく]の `start` 以上 `end` 未満の[区間/くかん]を十進の[整数/せいすう]として[解析/かいせき]する。[先頭/せんとう]の負号を[区間/くかん]に含める。
+//: `number_text` は先頭の負号を分離し、元の文字列への参照を保持する。
+//: [範囲/はんい]外の添字と空[区間/くかん]を区別する。実行時間は[区間/くかん]のバイト数に比例する。
+//:
+//: neplg2:test
+//: ret: -17
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/parse" as *
+//:| #import "core/str/number" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     unwrap_ok parse number_text "前-17後" 3 6
+//: ```
+pub fn parse <.T: ParseInteger> %fn NumberText Result .T IntegerParseError \digits:
     parse 10 digits
+
+//: `i32` は負数のまま各桁を累積し、最小値の絶対値が正の表現範囲を超える場合にも対応する。
+impl ParseInteger for i32:
+    //: 各桁の乗算と減算を行う前に、最小値または最大値の負数表現を超えないことを確認する。
+    fn parse %fn i32 fn NumberText Result i32 IntegerParseError \radix\digits:
+        match validate_integer_input radix digits false:
+            Result::Err error: Result::Err error
+            Result::Ok _: parse_integer_digits radix digits
 
 //: [整数/せいすう]の絶対[値/あたい]を `u128` に蓄積する。`u128_max` を基数で割った商と余りを先に計算し、各桁の乗算と加算に先立って桁あふれを検出する。
 //: 符号の処理には `NumberText` の[区間/くかん]を使い、数字の部分[文字列/もじれつ]を[複製/ふくせい]しない。計算時間は[区間/くかん]のバイト数に比例する。
@@ -305,7 +339,7 @@ pub fn parse %fn NumberText Result i32 IntegerParseError \digits:
 //:| #import "alloc/string/integer/format" as *
 //:| #import "core/cast" as *
 //:
-//: fn assert_i128_ok_i32 %fn str fn Result i128 i32 fn i32 TestAssertion \label\got\expected:
+//: fn assert_i128_ok_i32 %fn str fn Result i128 IntegerParseError fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             assert_eq label expected %i32 cast actual
@@ -315,8 +349,8 @@ pub fn parse %fn NumberText Result i32 IntegerParseError \digits:
 //: fn main %impure fn void i32 \void:
 //:     let report:
 //:         test_report_new "string_integer_parse_digit_window_doc"
-//:         |> test_report_push assert_i128_ok_i32 "positive hex window" (to_i128_radix "ff" 16) 255
-//:         |> test_report_push assert_i128_ok_i32 "negative hex window" (to_i128_radix "-ff" 16) -255
+//:         |> test_report_push assert_i128_ok_i32 "positive hex window" parse 16 "ff" 255
+//:         |> test_report_push assert_i128_ok_i32 "negative hex window" parse 16 "-ff" -255
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
@@ -329,13 +363,13 @@ fn parse_magnitude %fn i32 fn NumberText fn bool Result u128 IntegerParseError \
             let mut value u128_zero
             let mut invalid -1
             let mut overflow false
-            while and lt i digits.end and lt invalid 0 (not overflow):
+            while and lt i digits.end and lt invalid 0 not overflow:
                 do:
-                    let digit digit_or (byte_at_or digits.source i -1) -1
+                    let digit digit_or byte_at_or digits.source i -1 -1
                     if and ge digit 0 lt digit radix:
                         then:
                             if u128_can_mul_add_small value digit limit.quotient limit.remainder:
-                                then: set value u128_add_small (u128_mul_small value radix) digit
+                                then: set value u128_add_small u128_mul_small value radix digit
                                 else: set overflow true
                         else: set invalid i
                     set i add i 1
@@ -365,19 +399,9 @@ fn parse_magnitude %fn i32 fn NumberText fn bool Result u128 IntegerParseError \
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前ff後" 3 5 false
 //:     let parsed %Result u8 IntegerParseError parse 16 digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn i32 fn NumberText Result u8 IntegerParseError \radix\digits:
-    match validate_integer_input radix digits true:
-        Result::Err error: Result::Err error
-        Result::Ok _:
-            match parse_integer_digits radix digits:
-                Result::Err error: Result::Err error
-                Result::Ok value:
-                    if gt value 255:
-                        then: Result::Err IntegerParseError::PositiveOverflow
-                        else: Result::Ok (%u8 cast value)
-
+//:
 //: [区間/くかん]を十進の符号なし 8 ビット[整数/せいすう]として[解析/かいせき]する。基数 10 を[指定/してい]した `parse` と同じ[値/あたい]または同じエラーを[返/かえ]す。
 //:
 //: neplg2:test
@@ -394,10 +418,20 @@ pub fn parse %fn i32 fn NumberText Result u8 IntegerParseError \radix\digits:
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前255後" 3 6 false
 //:     let parsed %Result u8 IntegerParseError parse digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn NumberText Result u8 IntegerParseError \digits:
-    parse 10 digits
+impl ParseInteger for u8:
+    //: 負号を拒否し、各桁を累積した値が 255 以下であることを確認してから縮小する。
+    fn parse %fn i32 fn NumberText Result u8 IntegerParseError \radix\digits:
+        match validate_integer_input radix digits true:
+            Result::Err error: Result::Err error
+            Result::Ok _:
+                match parse_integer_digits radix digits:
+                    Result::Err error: Result::Err error
+                    Result::Ok value:
+                        if gt value 255:
+                            then: Result::Err IntegerParseError::PositiveOverflow
+                            else: Result::Ok %u8 cast value
 
 //: [指定/してい]した基数で[区間/くかん]を符号付き 64 ビット[整数/せいすう]に[変換/へんかん]する。`i128` と同じ桁の[検査/けんさ]を行う。`i128_fits_i64` で上位 64 ビットが下位の符号拡張と一致することを確認してから縮小する。
 //:
@@ -415,20 +449,9 @@ pub fn parse %fn NumberText Result u8 IntegerParseError \digits:
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前2a後" 3 5 true
 //:     let parsed %Result i64 IntegerParseError parse 16 digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn i32 fn NumberText Result i64 IntegerParseError \radix\digits:
-    let wide %Result i128 IntegerParseError parse radix digits
-    match wide:
-        Result::Err error: Result::Err error
-        Result::Ok value:
-            if i128_fits_i64 value:
-                then: Result::Ok (%i64 cast value)
-                else:
-                    if digits.negative:
-                        then: Result::Err IntegerParseError::NegativeOverflow
-                        else: Result::Err IntegerParseError::PositiveOverflow
-
+//:
 //: [区間/くかん]を十進の符号付き 64 ビット[整数/せいすう]として[解析/かいせき]する。基数 10 を[指定/してい]した `parse` と同じ[値/あたい]または同じエラーを[返/かえ]す。
 //:
 //: neplg2:test
@@ -445,10 +468,21 @@ pub fn parse %fn i32 fn NumberText Result i64 IntegerParseError \radix\digits:
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前42後" 3 5 true
 //:     let parsed %Result i64 IntegerParseError parse digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn NumberText Result i64 IntegerParseError \digits:
-    parse 10 digits
+impl ParseInteger for i64:
+    //: 符号付き 128 ビット整数として解析した後、上位 64 ビットが下位の符号拡張に一致することを確認する。
+    fn parse %fn i32 fn NumberText Result i64 IntegerParseError \radix\digits:
+        let wide %Result i128 IntegerParseError parse radix digits
+        match wide:
+            Result::Err error: Result::Err error
+            Result::Ok value:
+                if i128_fits_i64 value:
+                    then: Result::Ok %i64 cast value
+                    else:
+                        if digits.negative:
+                            then: Result::Err IntegerParseError::NegativeOverflow
+                            else: Result::Err IntegerParseError::PositiveOverflow
 
 //: [指定/してい]した基数で[区間/くかん]を符号なし 128 ビット[整数/せいすう]に[変換/へんかん]する。0 から 2^128 - 1 までを受理する。負号が[指定/してい]された場合は `NegativeUnsigned` を[返/かえ]す。
 //:
@@ -469,9 +503,7 @@ pub fn parse %fn NumberText Result i64 IntegerParseError \digits:
 //:     let wide unwrap_ok parsed
 //:     wrap wide.hi
 //: ```
-pub fn parse %fn i32 fn NumberText Result u128 IntegerParseError \radix\digits:
-    parse_magnitude radix digits true
-
+//:
 //: [区間/くかん]を十進の符号なし 128 ビット[整数/せいすう]として[解析/かいせき]する。基数 10 を[指定/してい]した `parse` と同じ[値/あたい]または同じエラーを[返/かえ]す。
 //:
 //: neplg2:test
@@ -491,8 +523,10 @@ pub fn parse %fn i32 fn NumberText Result u128 IntegerParseError \radix\digits:
 //:     let wide unwrap_ok parsed
 //:     wrap wide.lo
 //: ```
-pub fn parse %fn NumberText Result u128 IntegerParseError \digits:
-    parse 10 digits
+impl ParseInteger for u128:
+    //: 負号を拒否し、最大値を基数で割った商と余りから次の桁を追加できるか判定する。
+    fn parse %fn i32 fn NumberText Result u128 IntegerParseError \radix\digits:
+        parse_magnitude radix digits true
 
 //: [指定/してい]した基数で[区間/くかん]を符号付き 128 ビット[整数/せいすう]に[変換/へんかん]する。絶対[値/あたい]を `u128` に蓄積する。2^127 は負号がある場合だけ受理し、符号を適用する前に表現[範囲/はんい]を[検査/けんさ]する。
 //:
@@ -510,21 +544,9 @@ pub fn parse %fn NumberText Result u128 IntegerParseError \digits:
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前7f後" 3 5 true
 //:     let parsed %Result i128 IntegerParseError parse 16 digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn i32 fn NumberText Result i128 IntegerParseError \radix\digits:
-    match parse_magnitude radix digits false:
-        Result::Err error: Result::Err error
-        Result::Ok magnitude:
-            if i128_magnitude_allowed magnitude digits.negative:
-                then:
-                    let value i128_from_u128_bits magnitude
-                    Result::Ok (if digits.negative (i128_neg value) value)
-                else:
-                    if digits.negative:
-                        then: Result::Err IntegerParseError::NegativeOverflow
-                        else: Result::Err IntegerParseError::PositiveOverflow
-
+//:
 //: [区間/くかん]を十進の符号付き 128 ビット[整数/せいすう]として[解析/かいせき]する。基数 10 を[指定/してい]した `parse` と同じ[値/あたい]または同じエラーを[返/かえ]す。
 //:
 //: neplg2:test
@@ -541,12 +563,92 @@ pub fn parse %fn i32 fn NumberText Result i128 IntegerParseError \radix\digits:
 //: fn main %fn void i32 \void:
 //:     let digits NumberText "前127後" 3 6 true
 //:     let parsed %Result i128 IntegerParseError parse digits
-//:     %i32 cast (unwrap_ok parsed)
+//:     %i32 cast unwrap_ok parsed
 //: ```
-pub fn parse %fn NumberText Result i128 IntegerParseError \digits:
-    parse 10 digits
+impl ParseInteger for i128:
+    //: 絶対値と符号の組により境界を検査し、最小値の絶対値は負号がある場合だけ許可する。
+    fn parse %fn i32 fn NumberText Result i128 IntegerParseError \radix\digits:
+        match parse_magnitude radix digits false:
+            Result::Err error: Result::Err error
+            Result::Ok magnitude:
+                if i128_magnitude_allowed magnitude digits.negative:
+                    then:
+                        let value cast magnitude
+                        Result::Ok if digits.negative i128_neg value value
+                    else:
+                        if digits.negative:
+                            then: Result::Err IntegerParseError::NegativeOverflow
+                            else: Result::Err IntegerParseError::PositiveOverflow
 
-//: 従来の[変換/へんかん][関数/かんすう]に限り、`IntegerParseError` を `Result::Err 1` に[変換/へんかん]する。エラーの種類と桁の[位置/いち]を[取得/しゅとく]する場合は `parse` を用いる。
+//: `str` の先頭にある負号を数字列から分離し、`NumberText` と同じ規則で基数 2、8、10、16 の[整数/せいすう]を[解析/かいせき]する。
+//: 基数の接頭辞、空白、正号を取り除く処理は行わない。各文字が指定した基数の桁であることを検査する。
+//: 不正な基数と桁、符号だけの入力、桁あふれを区別する。計算時間は入力のバイト数に比例し、追加領域は一定である。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"string_integer_parse_doc\" count=6 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"parse hex i32\" expected=\"42\" actual=\"42\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"parse negative hex i128\" expected=\"-42\" actual=\"-42\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"reject bare minus i128\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"reject invalid radix i128\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=eq_i32 label=\"parse i32 range\" expected=\"-42\" actual=\"-42\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"reject empty i32 range\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "core/str/number" as *
+//:| #import "alloc/string/integer/format" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn assert_i32_ok %fn str fn Result i32 IntegerParseError fn i32 TestAssertion \label\got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             assert_eq label expected actual
+//:         Result::Err _:
+//:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "integer parse failed unexpectedly"
+//:
+//: fn empty_error %fn Result i32 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Err e:
+//:             match e:
+//:                 IntegerParseError::EmptyInput: true
+//:                 _: false
+//:         Result::Ok _: false
+//:
+//: fn assert_i128_ok_i32 %fn str fn Result i128 IntegerParseError fn i32 TestAssertion \label\got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             assert_eq label expected %i32 cast actual
+//:         Result::Err _:
+//:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "i128 parse failed unexpectedly"
+//:
+//: fn bare_minus %fn Result i128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Err e:
+//:             match e:
+//:                 IntegerParseError::SignWithoutDigits: true
+//:                 _: false
+//:         Result::Ok _: false
+//:
+//: fn invalid_radix %fn Result i128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Err e:
+//:             match e:
+//:                 IntegerParseError::InvalidRadix radix: eq radix 3
+//:                 _: false
+//:         Result::Ok _: false
+//:
+//: fn main %impure fn void i32 \void:
+//:     let report:
+//:         test_report_new "string_integer_parse_doc"
+//:         |> test_report_push assert_i32_ok "parse hex i32" parse 16 "2a" 42
+//:         |> test_report_push assert_i128_ok_i32 "parse negative hex i128" parse 16 "-2a" -42
+//:         |> test_report_push assert "reject bare minus i128" bare_minus parse 10 "-"
+//:         |> test_report_push assert "reject invalid radix i128" invalid_radix parse 3 "10"
+//:         |> test_report_push assert_i32_ok "parse i32 range" parse number_text "xx-42 yy" 2 5 -42
+//:         |> test_report_push assert "reject empty i32 range" empty_error parse number_text "123" 1 1
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+//:
+//: 不正な桁の[位置/いち]は UTF-8 バイト単位の半開区間である。最初の桁が不正なら、その末尾を次の文字境界として記録する。
 //:
 //: neplg2:test
 //: ret: 1
@@ -560,172 +662,12 @@ pub fn parse %fn NumberText Result i128 IntegerParseError \digits:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     unwrap_err (to_i64_radix "xyz" 16)
+//:     match unwrap_err %Result i64 IntegerParseError parse 16 "xyz":
+//:         IntegerParseError::InvalidDigit digit: digit.end
+//:         _: 0
 //: ```
-fn legacy_integer <.T> %fn Result .T IntegerParseError Result .T i32 \result:
-    match result:
-        Result::Ok value: Result::Ok value
-        Result::Err _: Result::Err 1
-
-//: [文字列/もじれつ]またはその一部の[先頭/せんとう]に負号がある場合は、符号と数字の[区間/くかん]を分離する。[範囲/はんい]外の[入力/にゅうりょく]には空の[区間/くかん]を[指定/してい]して[解析/かいせき]時に拒否する。
 //:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_body_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean decimal accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing invalid byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/str/integer/parse" as *
-//:
-//: fn result_i32_eq %fn Result i32 i32 fn i32 bool \got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             eq actual expected
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_i32_err %fn Result i32 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let clean %Result i32 i32 to_i32 "12"
-//:     let trailing %Result i32 i32 to_i32 "12x"
-//:     let report:
-//:         test_report_new "alloc_string_integer_body_doc"
-//:         |> test_report_push assert "clean decimal accepted" result_i32_eq clean 12
-//:         |> test_report_push assert "trailing invalid byte rejected" result_i32_err trailing
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-fn integer_body %fn str fn i32 fn i32 NumberText \source\start\end:
-    if or lt start 0 or le end start gt end len source:
-        then: NumberText source 0 0 false
-        else:
-            let minus eq (byte_at_or source start -1) '-'
-            NumberText source (if minus (add start 1) start) end minus
-
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"string_integer_parse_doc\" count=6 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"parse hex i32\" expected=\"42\" actual=\"42\" message=\"\"\nassertion index=1 status=ok kind=eq_i32 label=\"parse negative hex i128\" expected=\"-42\" actual=\"-42\" message=\"\"\nassertion index=2 status=ok kind=eq_i32 label=\"reject bare minus i128\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=3 status=ok kind=eq_i32 label=\"reject invalid radix i128\" expected=\"1\" actual=\"1\" message=\"\"\nassertion index=4 status=ok kind=eq_i32 label=\"parse i32 range\" expected=\"-42\" actual=\"-42\" message=\"\"\nassertion index=5 status=ok kind=eq_i32 label=\"reject empty i32 range\" expected=\"1\" actual=\"1\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/str/integer/parse" as *
-//:| #import "alloc/string/integer/format" as *
-//:| #import "core/math" as *
-//:| #import "core/cast" as *
-//: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             assert_eq label expected actual
-//:         Result::Err _:
-//:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "integer parse failed unexpectedly"
-//:
-//: fn assert_i32_err_i32 %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             test_assertion_failed AssertionKind::EqI32 label format expected format actual "integer parse succeeded unexpectedly"
-//:         Result::Err e:
-//:             assert_eq label expected e
-//:
-//: fn assert_i128_ok_i32 %fn str fn Result i128 i32 fn i32 TestAssertion \label\got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             assert_eq label expected %i32 cast actual
-//:         Result::Err _:
-//:             test_assertion_failed AssertionKind::EqI32 label format expected "Err" "i128 parse failed unexpectedly"
-//:
-//: fn assert_i128_err_i32 %fn str fn Result i128 i32 fn i32 TestAssertion \label\got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             test_assertion_failed AssertionKind::EqI32 label format expected format actual "i128 parse succeeded unexpectedly"
-//:         Result::Err e:
-//:             assert_eq label expected e
-//:
-//: fn main %impure fn void i32 \void:
-//:     let report:
-//:         test_report_new "string_integer_parse_doc"
-//:         |> test_report_push assert_i32_ok "parse hex i32" (to_i32_radix "2a" 16) 42
-//:         |> test_report_push assert_i128_ok_i32 "parse negative hex i128" (to_i128_radix "-2a" 16) -42
-//:         |> test_report_push assert_i128_err_i32 "reject bare minus i128" (to_i128_radix "-" 10) 1
-//:         |> test_report_push assert_i128_err_i32 "reject invalid radix i128" (to_i128_radix "10" 3) 1
-//:         |> test_report_push assert_i32_ok "parse i32 range" (to_i32_range "xx-42 yy" 2 5) -42
-//:         |> test_report_push assert_i32_err_i32 "reject empty i32 range" (to_i32_range "123" 1 1) 1
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-
-//: 符号付きの十進[文字列/もじれつ]を `i32` に[変換/へんかん]する。[先頭/せんとう]の負号を除く各バイトを十進の桁として[検査/けんさ]する。
-//: 空[文字列/もじれつ]、無効な桁、表現[範囲/はんい]を超える[値/あたい]には `Result::Err 1` を[返/かえ]す。実行時間は[入力/にゅうりょく]長に比例する。
-//:
-//: neplg2:test
-//: ret: -42
-//: ```neplg2
-//:| #entry main
-//:| #target core
-//:| #indent 4
-//:| #import "core/str/integer/parse" as *
-//:| #import "core/str/number" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/cast" as *
-//: fn main %fn void i32 \void:
-//:     unwrap_ok (to_i32 "-42")
-//: ```
-pub fn to_i32 %fn str Result i32 i32 \s:
-    to_i32_radix s 10
-
-//: [入力/にゅうりょく]の半開[区間/くかん] `[start, end)` を十進の[整数/せいすう]として[解析/かいせき]する。[先頭/せんとう]の負号を[区間/くかん]に含める。
-//: エラーの[条件/じょうけん]は `to_i32` と同じであり、[範囲/はんい]外の添字と空[区間/くかん]も拒否する。実行時間は[区間/くかん]のバイト数に比例する。
-//:
-//: neplg2:test
-//: ret: -17
-//: ```neplg2
-//:| #entry main
-//:| #target core
-//:| #indent 4
-//:| #import "core/str/integer/parse" as *
-//:| #import "core/str/number" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/cast" as *
-//: fn main %fn void i32 \void:
-//:     unwrap_ok (to_i32_range "前-17後" 3 6)
-//: ```
-pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
-    let parsed %Result i32 IntegerParseError parse 10 (integer_body s start end)
-    legacy_integer parsed
-
-//: to_i32_radix: 指定基数の文字列を i32 として解析する
-//:
-//: [目的/もくてき]:
-//: - 2 / 8 / 10 / 16 進で書かれた文字列を `i32` として読み取ります。
-//: - 設定値、診断 test、リテラル風入力の読み戻しで、基数を明示した解析を行えるようにします。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 で、入力が `i32` 表現域に収まる場合は `Result::Ok` を返します。
-//: - 先頭の `-` は符号として扱い、すべての対応基数で受理します。
-//: - 基数の接頭辞は除去せず、各文字を桁として[検査/けんさ]する。十六進数の `0b` は 11 として受理する。
-//: - invalid radix、無効 digit、空入力、表現域外入力はいずれも `Result::Err 1` を返します。
-//:
-//: [実装/じっそう]:
-//: - [先頭/せんとう]の負号を分離し、[区間/くかん]を受け取る `parse` に渡す。各桁の[追加/ついか]前に表現可能な[範囲/はんい]を[検査/けんさ]する。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
+//: `i32` の負号はすべての対応基数で有効である。接頭辞を除去しないため、十六進の `0b` は 11 となる。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -739,14 +681,14 @@ pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
 //:| #import "core/math" as *
 //:| #import "core/str/integer/parse" as *
 //:
-//: fn result_i32_eq %fn Result i32 i32 fn i32 bool \got\expected:
+//: fn result_i32_eq %fn Result i32 IntegerParseError fn i32 bool \got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             eq actual expected
 //:         Result::Err _:
 //:             false
 //:
-//: fn result_i32_err %fn Result i32 i32 bool \got:
+//: fn result_i32_err %fn Result i32 IntegerParseError bool \got:
 //:     match got:
 //:         Result::Ok _:
 //:             false
@@ -754,11 +696,11 @@ pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
 //:             true
 //:
 //: fn main %impure fn void i32 \void:
-//:     let binary %Result i32 i32 to_i32_radix "1010" 2
-//:     let negative_hex %Result i32 i32 to_i32_radix "-ff" 16
-//:     let min_decimal %Result i32 i32 to_i32_radix "-2147483648" 10
-//:     let positive_overflow %Result i32 i32 to_i32_radix "2147483648" 10
-//:     let invalid_radix %Result i32 i32 to_i32_radix "10" 3
+//:     let binary %Result i32 IntegerParseError parse 2 "1010"
+//:     let negative_hex %Result i32 IntegerParseError parse 16 "-ff"
+//:     let min_decimal %Result i32 IntegerParseError parse 10 "-2147483648"
+//:     let positive_overflow %Result i32 IntegerParseError parse 10 "2147483648"
+//:     let invalid_radix %Result i32 IntegerParseError parse 3 "10"
 //:     let report:
 //:         test_report_new "alloc_string_integer_to_i32_radix_doc"
 //:         |> test_report_push assert "binary" result_i32_eq binary 10
@@ -769,24 +711,230 @@ pub fn to_i32_range %fn str fn i32 fn i32 Result i32 i32 \s\start\end:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn to_i32_radix %fn str fn i32 Result i32 i32 \s\radix:
-    let parsed %Result i32 IntegerParseError parse radix (integer_body s 0 (len s))
-    legacy_integer parsed
+//:
+//: `i64` では、`i128` として解析した値を `i128_fits_i64` で検査し、表現可能な場合に限り縮小する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_to_i64_radix_doc\" count=5 failed=0\nassertion index=0 status=ok kind=bool label=\"hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"negative hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"min decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"prefix rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/cast" as *
+//:| #import "core/math" as *
+//:| #import "core/str" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "alloc/string/integer/format" as *
+//:
+//: fn result_i64_str_eq %fn Result i64 IntegerParseError fn str bool \got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             eq expected format actual
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_i64_err %fn Result i64 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let hex_value %Result i64 IntegerParseError parse 16 "ff"
+//:     let negative_hex %Result i64 IntegerParseError parse 16 "-ff"
+//:     let min_decimal %Result i64 IntegerParseError parse 10 "-9223372036854775808"
+//:     let overflow %Result i64 IntegerParseError parse 10 "9223372036854775808"
+//:     let prefix %Result i64 IntegerParseError parse 16 "0x10"
+//:     let report:
+//:         test_report_new "alloc_string_integer_to_i64_radix_doc"
+//:         |> test_report_push assert "hex" result_i64_str_eq hex_value "255"
+//:         |> test_report_push assert "negative hex" result_i64_str_eq negative_hex "-255"
+//:         |> test_report_push assert "min decimal" result_i64_str_eq min_decimal "-9223372036854775808"
+//:         |> test_report_push assert "overflow rejected" result_i64_err overflow
+//:         |> test_report_push assert "prefix rejected" result_i64_err prefix
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+//:
+//: `u128` では各桁を加える前に、乗算と加算の結果が最大値を超えないことを確認する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_to_u128_radix_doc\" count=5 failed=0\nassertion index=0 status=ok kind=bool label=\"max hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"hex overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"invalid digit rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"invalid radix rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"negative rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//:| #import "core/field" as *
+//:| #import "core/str/integer/parse" as *
+//:
+//: fn result_u128_words_eq %fn Result u128 IntegerParseError fn i64 fn i64 bool \got\expected_hi\expected_lo:
+//:     match got:
+//:         Result::Ok actual:
+//:             and eq get actual "hi" expected_hi eq get actual "lo" expected_lo
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_u128_err %fn Result u128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let max_hex "ffffffffffffffffffffffffffffffff"
+//:     let max_hex_value %Result u128 IntegerParseError parse 16 max_hex
+//:     let hex_overflow %Result u128 IntegerParseError parse 16 "100000000000000000000000000000000"
+//:     let invalid_digit %Result u128 IntegerParseError parse 2 "2"
+//:     let invalid_radix %Result u128 IntegerParseError parse 3 "10"
+//:     let negative_value %Result u128 IntegerParseError parse 10 "-1"
+//:     let report:
+//:         test_report_new "alloc_string_integer_to_u128_radix_doc"
+//:         |> test_report_push assert "max hex" result_u128_words_eq max_hex_value %i64 cast -1 %i64 cast -1
+//:         |> test_report_push assert "hex overflow rejected" result_u128_err hex_overflow
+//:         |> test_report_push assert "invalid digit rejected" result_u128_err invalid_digit
+//:         |> test_report_push assert "invalid radix rejected" result_u128_err invalid_radix
+//:         |> test_report_push assert "negative rejected" result_u128_err negative_value
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+//:
+//: `i128` は絶対値を `u128` で累積し、符号ごとの範囲を確認してから負号を適用する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_to_i128_radix_doc\" count=6 failed=0\nassertion index=0 status=ok kind=bool label=\"max hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"min negative hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"positive two to 127 rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"negative overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"prefix rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"invalid radix rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/str" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "alloc/string/integer/format" as *
+//:
+//: fn result_i128_str_eq %fn Result i128 IntegerParseError fn str bool \got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             eq expected format actual
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_i128_err %fn Result i128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let max_decimal "170141183460469231731687303715884105727"
+//:     let min_decimal "-170141183460469231731687303715884105728"
+//:     let max_hex %Result i128 IntegerParseError parse 16 "7fffffffffffffffffffffffffffffff"
+//:     let min_negative_hex %Result i128 IntegerParseError parse 16 "-80000000000000000000000000000000"
+//:     let positive_two_to_127 %Result i128 IntegerParseError parse 16 "80000000000000000000000000000000"
+//:     let negative_overflow %Result i128 IntegerParseError parse 16 "-80000000000000000000000000000001"
+//:     let prefix %Result i128 IntegerParseError parse 16 "0x10"
+//:     let invalid_radix %Result i128 IntegerParseError parse 3 "10"
+//:     let report:
+//:         test_report_new "alloc_string_integer_to_i128_radix_doc"
+//:         |> test_report_push assert "max hex" result_i128_str_eq max_hex max_decimal
+//:         |> test_report_push assert "min negative hex" result_i128_str_eq min_negative_hex min_decimal
+//:         |> test_report_push assert "positive two to 127 rejected" result_i128_err positive_two_to_127
+//:         |> test_report_push assert "negative overflow rejected" result_i128_err negative_overflow
+//:         |> test_report_push assert "prefix rejected" result_i128_err prefix
+//:         |> test_report_push assert "invalid radix rejected" result_i128_err invalid_radix
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn parse <.T: ParseInteger> %fn i32 fn str Result .T IntegerParseError \radix\s:
+    parse radix number_text s 0 len s
 
-//: to_i64: 10 進文字列を i64 として解析する
+//: `str` 全体を十進の[整数/せいすう]として[解析/かいせき]する。戻り値の型により同じ数字列が表現範囲に含まれるかを判定する。
+//: [失敗/しっぱい]の原因は基数 10 を明示した場合と一致する。
 //:
-//: [目的/もくてき]:
-//: - 符号付き 10 進文字列を `i64` として読み取ります。
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #import "core/str/integer/parse" as *
+//:| #import "core/result" as *
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     let text "2147483648"
+//:     if and is_err %Result i32 IntegerParseError parse text is_ok %Result i64 IntegerParseError parse text 1 0
+//: ```
 //:
-//: [実装/じっそう]:
-//: - `to_i64_radix s 10` に委譲し、基数付き解析へ統一します。
+//: `str` の全体を[解析/かいせき]する。不正な桁が[末尾/まつび]にある場合も[失敗/しっぱい]とする。
 //:
-//: [注意/ちゅうい]:
-//: - 接頭辞は読まず、文字列本体だけを解析します。
-//: - 表現域外入力は `Result::Err 1` を返します。
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_body_doc\" count=2 failed=0\nassertion index=0 status=ok kind=bool label=\"clean decimal accepted\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"trailing invalid byte rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/str/integer/parse" as *
 //:
-//: [計算量/けいさんりょう]:
-//: - O(n)
+//: fn result_i32_eq %fn Result i32 IntegerParseError fn i32 bool \got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             eq actual expected
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_i32_err %fn Result i32 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let clean %Result i32 IntegerParseError parse "12"
+//:     let trailing %Result i32 IntegerParseError parse "12x"
+//:     let report:
+//:         test_report_new "alloc_string_integer_body_doc"
+//:         |> test_report_push assert "clean decimal accepted" result_i32_eq clean 12
+//:         |> test_report_push assert "trailing invalid byte rejected" result_i32_err trailing
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+//:
+//: 符号付き十進数を `i32` に変換する例である。`main` の戻り値の型から `parse` の結果型が決まる。
+//: 空[文字列/もじれつ]、無効な桁、表現[範囲/はんい]を超える[値/あたい]を拒否する。
+//:
+//: neplg2:test
+//: ret: -42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #indent 4
+//:| #import "core/str/integer/parse" as *
+//:| #import "core/str/number" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/cast" as *
+//: fn main %fn void i32 \void:
+//:     unwrap_ok parse "-42"
+//: ```
+//:
+//: `i64` では先頭の負号を受理し、正号や空白を拒否する。
 //:
 //: neplg2:test
 //: ret: 1
@@ -800,30 +948,106 @@ pub fn to_i32_radix %fn str fn i32 Result i32 i32 \s\radix:
 //:| #import "core/math" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     let value unwrap_ok (to_i64 "-9223372036854775808")
-//:     if lt value (%i64 cast 0) 1 0
+//:     let value %i64 unwrap_ok parse "-9223372036854775808"
+//:     if lt value %i64 cast 0 1 0
 //: ```
-pub fn to_i64 %fn str Result i64 i32 \s:
-    to_i64_radix s 10
+//:
+//: `u128` への変換では、負号を含む入力は `-0` も拒否する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_to_u128_doc\" count=3 failed=0\nassertion index=0 status=ok kind=bool label=\"max decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"negative rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"max plus one rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/str" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "alloc/string/integer/format" as *
+//:
+//: fn result_u128_str_eq %fn Result u128 IntegerParseError fn str bool \got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             eq expected format actual
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_u128_err %fn Result u128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let max_text "340282366920938463463374607431768211455"
+//:     let max_plus_one "340282366920938463463374607431768211456"
+//:     let max_value %Result u128 IntegerParseError parse max_text
+//:     let negative_value %Result u128 IntegerParseError parse "-1"
+//:     let overflow_value %Result u128 IntegerParseError parse max_plus_one
+//:     let report:
+//:         test_report_new "alloc_string_integer_to_u128_doc"
+//:         |> test_report_push assert "max decimal" result_u128_str_eq max_value max_text
+//:         |> test_report_push assert "negative rejected" result_u128_err negative_value
+//:         |> test_report_push assert "max plus one rejected" result_u128_err overflow_value
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+//:
+//: `i128` では負号がある場合は最小値 `-170141183460469231731687303715884105728` まで受理する。
+//:
+//: neplg2:test[stdio, normalize_newlines]
+//: exit_code: 0
+//: stdout: "test_report name=\"alloc_string_integer_to_i128_doc\" count=4 failed=0\nassertion index=0 status=ok kind=bool label=\"max decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"min decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"max plus one rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"bare minus rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
+//: ```neplg2
+//:| #entry main
+//:| #indent 4
+//:| #target std
+//:| #import "std/test" as *
+//:| #import "core/result" as *
+//:| #import "core/math" as *
+//:| #import "core/str" as *
+//:| #import "core/str/integer/parse" as *
+//:| #import "alloc/string/integer/format" as *
+//:
+//: fn result_i128_str_eq %fn Result i128 IntegerParseError fn str bool \got\expected:
+//:     match got:
+//:         Result::Ok actual:
+//:             eq expected format actual
+//:         Result::Err _:
+//:             false
+//:
+//: fn result_i128_err %fn Result i128 IntegerParseError bool \got:
+//:     match got:
+//:         Result::Ok _:
+//:             false
+//:         Result::Err _:
+//:             true
+//:
+//: fn main %impure fn void i32 \void:
+//:     let max_text "170141183460469231731687303715884105727"
+//:     let min_text "-170141183460469231731687303715884105728"
+//:     let max_plus_one "170141183460469231731687303715884105728"
+//:     let max_value %Result i128 IntegerParseError parse max_text
+//:     let min_value %Result i128 IntegerParseError parse min_text
+//:     let overflow_value %Result i128 IntegerParseError parse max_plus_one
+//:     let bare_minus %Result i128 IntegerParseError parse "-"
+//:     let report:
+//:         test_report_new "alloc_string_integer_to_i128_doc"
+//:         |> test_report_push assert "max decimal" result_i128_str_eq max_value max_text
+//:         |> test_report_push assert "min decimal" result_i128_str_eq min_value min_text
+//:         |> test_report_push assert "max plus one rejected" result_i128_err overflow_value
+//:         |> test_report_push assert "bare minus rejected" result_i128_err bare_minus
+//:     let shown test_report_print_stdout report
+//:     test_report_exit_code shown
+//: ```
+pub fn parse <.T: ParseInteger> %fn str Result .T IntegerParseError \s:
+    parse 10 s
 
-//: i128_fits_i64: i128 が i64 の表現域に収まるかを判定する
-//:
-//: [目的/もくてき]:
-//: - `to_i64_radix` が範囲外の `i128` を `i64` に切り詰めて受理しないようにします。
-//:
-//: [契約/けいやく]:
-//: - `v` が `-9223372036854775808..9223372036854775807` に収まる場合は `true` を返します。
-//: - それ以外の `i128` bit pattern は `false` を返します。
-//:
-//: [実装/じっそう]:
-//: - 非負 `i64` は high word が 0 かつ low word の符号 bit が 0 の時だけ許可します。
-//: - 負 `i64` は high word が -1 かつ low word の符号 bit が 1 の時だけ許可します。
-//:
-//: [注意/ちゅうい]:
-//: - これは bit pattern の符号拡張検査であり、`i64` へ cast する前に必ず実行します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: `i128` の上位 64 ビットが下位 64 ビットの符号拡張に一致するかを検査する。一致するときに限り、`i64` に縮小しても値は変化しない。判定に必要な演算の回数は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -838,8 +1062,8 @@ pub fn to_i64 %fn str Result i64 i32 \s:
 //:| #import "core/str/integer/parse" as *
 //:
 //: fn main %impure fn void i32 \void:
-//:     let zero %i128 %i128 cast 0
-//:     let neg_one %i128 %i128 cast -1
+//:     let zero %i128 cast 0
+//:     let neg_one %i128 cast -1
 //:     let positive_wide %i128 i128 %i64 cast 1 %i64 cast 0
 //:     let negative_wide %i128 i128 %i64 cast -2 %i64 cast 0
 //:     let report:
@@ -866,226 +1090,7 @@ pub fn i128_fits_i64 %fn i128 bool \v:
                 else:
                     false
 
-//: to_i64_radix: 指定基数の文字列を i64 として解析する
-//:
-//: [目的/もくてき]:
-//: - 2 / 8 / 10 / 16 進文字列を `i64` として読み取ります。
-//: - 大きめの整数入力を、`i128` parser と同じ digit / overflow 経路で検証してから縮小します。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 で、入力が `i64` 表現域に収まる場合は `Result::Ok` を返します。
-//: - 先頭の `-` は符号として扱い、すべての対応基数で受理します。
-//: - 接頭辞 `0b` / `0o` / `0x` は解釈しません。
-//: - invalid radix、無効 digit、空入力、表現域外入力はいずれも `Result::Err 1` を返します。
-//:
-//: [実装/じっそう]:
-//: - `parse` で `i128` に変換し、`i128_fits_i64` で符号拡張を確認してから `i64` に縮小する。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_to_i64_radix_doc\" count=5 failed=0\nassertion index=0 status=ok kind=bool label=\"hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"negative hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"min decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"prefix rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/cast" as *
-//:| #import "core/math" as *
-//:| #import "core/str" as *
-//:| #import "core/str/integer/parse" as *
-//:| #import "alloc/string/integer/format" as *
-//:
-//: fn result_i64_str_eq %fn Result i64 i32 fn str bool \got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             eq expected format actual
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_i64_err %fn Result i64 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let hex_value %Result i64 i32 to_i64_radix "ff" 16
-//:     let negative_hex %Result i64 i32 to_i64_radix "-ff" 16
-//:     let min_decimal %Result i64 i32 to_i64_radix "-9223372036854775808" 10
-//:     let overflow %Result i64 i32 to_i64_radix "9223372036854775808" 10
-//:     let prefix %Result i64 i32 to_i64_radix "0x10" 16
-//:     let report:
-//:         test_report_new "alloc_string_integer_to_i64_radix_doc"
-//:         |> test_report_push assert "hex" result_i64_str_eq hex_value "255"
-//:         |> test_report_push assert "negative hex" result_i64_str_eq negative_hex "-255"
-//:         |> test_report_push assert "min decimal" result_i64_str_eq min_decimal "-9223372036854775808"
-//:         |> test_report_push assert "overflow rejected" result_i64_err overflow
-//:         |> test_report_push assert "prefix rejected" result_i64_err prefix
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn to_i64_radix %fn str fn i32 Result i64 i32 \s\radix:
-    let parsed %Result i64 IntegerParseError parse radix (integer_body s 0 (len s))
-    legacy_integer parsed
-
-//: to_u128: 10 進文字列を u128 として解析する
-//:
-//: [目的/もくてき]:
-//: - 大きな非負整数文字列を `u128` として読み取ります。
-//:
-//: [契約/けいやく]:
-//: - 10 進 digit だけで構成され、`0..u128_max` に収まる入力は `Result::Ok` を返します。
-//: - 負号、空入力、無効 digit、表現域外入力はいずれも `Result::Err 1` を返します。
-//:
-//: [実装/じっそう]:
-//: - `to_u128_radix s 10` に委譲し、基数付き parser の overflow 検査へ統一します。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_to_u128_doc\" count=3 failed=0\nassertion index=0 status=ok kind=bool label=\"max decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"negative rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"max plus one rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/str" as *
-//:| #import "core/str/integer/parse" as *
-//:| #import "alloc/string/integer/format" as *
-//:
-//: fn result_u128_str_eq %fn Result u128 i32 fn str bool \got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             eq expected format actual
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_u128_err %fn Result u128 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let max_text "340282366920938463463374607431768211455"
-//:     let max_plus_one "340282366920938463463374607431768211456"
-//:     let max_value %Result u128 i32 to_u128 max_text
-//:     let negative_value %Result u128 i32 to_u128 "-1"
-//:     let overflow_value %Result u128 i32 to_u128 max_plus_one
-//:     let report:
-//:         test_report_new "alloc_string_integer_to_u128_doc"
-//:         |> test_report_push assert "max decimal" result_u128_str_eq max_value max_text
-//:         |> test_report_push assert "negative rejected" result_u128_err negative_value
-//:         |> test_report_push assert "max plus one rejected" result_u128_err overflow_value
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn to_u128 %fn str Result u128 i32 \s:
-    to_u128_radix s 10
-
-//: to_u128_radix: 指定基数の文字列を u128 として解析する
-//:
-//: [目的/もくてき]:
-//: - 非負の 2 / 8 / 10 / 16 進文字列を `u128` に変換します。
-//: - `i128` parser が符号を取り除いた magnitude を読むための共通 digit loop もここから使います。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 で、入力が `0..u128_max` に収まる場合は `Result::Ok` を返します。
-//: - 負号、invalid radix、無効 digit、空入力、表現域外入力はいずれも `Result::Err 1` を返します。
-//: - 接頭辞 `0b` / `0o` / `0x` は解釈しません。
-//:
-//: [実装/じっそう]:
-//: - 各 byte を `digit_or` で数値化し、`res = res * radix + digit` を `u128_mul_small` と `u128_add_small` で構築します。
-//: - 更新前に `u128_max / radix` の商と余りで範囲を確認し、ラップする入力を拒否します。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_to_u128_radix_doc\" count=5 failed=0\nassertion index=0 status=ok kind=bool label=\"max hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"hex overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"invalid digit rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"invalid radix rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"negative rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/cast" as *
-//:| #import "core/field" as *
-//:| #import "core/str/integer/parse" as *
-//:
-//: fn result_u128_words_eq %fn Result u128 i32 fn i64 fn i64 bool \got\expected_hi\expected_lo:
-//:     match got:
-//:         Result::Ok actual:
-//:             and eq get actual "hi" expected_hi eq get actual "lo" expected_lo
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_u128_err %fn Result u128 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let max_hex "ffffffffffffffffffffffffffffffff"
-//:     let max_hex_value %Result u128 i32 to_u128_radix max_hex 16
-//:     let hex_overflow %Result u128 i32 to_u128_radix "100000000000000000000000000000000" 16
-//:     let invalid_digit %Result u128 i32 to_u128_radix "2" 2
-//:     let invalid_radix %Result u128 i32 to_u128_radix "10" 3
-//:     let negative_value %Result u128 i32 to_u128_radix "-1" 10
-//:     let report:
-//:         test_report_new "alloc_string_integer_to_u128_radix_doc"
-//:         |> test_report_push assert "max hex" result_u128_words_eq max_hex_value %i64 cast -1 %i64 cast -1
-//:         |> test_report_push assert "hex overflow rejected" result_u128_err hex_overflow
-//:         |> test_report_push assert "invalid digit rejected" result_u128_err invalid_digit
-//:         |> test_report_push assert "invalid radix rejected" result_u128_err invalid_radix
-//:         |> test_report_push assert "negative rejected" result_u128_err negative_value
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn to_u128_radix %fn str fn i32 Result u128 i32 \s\radix:
-    let parsed %Result u128 IntegerParseError parse radix (integer_body s 0 (len s))
-    legacy_integer parsed
-
-//: i128_positive_magnitude_allowed: 非負 i128 として許される magnitude か判定する
-//:
-//: [目的/もくてき]:
-//: - `to_i128_radix` が正の範囲外入力を 2 の補数負値として受理しないようにします。
-//:
-//: [契約/けいやく]:
-//: - `mag <= 2^127 - 1` なら `true` を返します。
-//: - `mag >= 2^127` なら `false` を返します。
-//:
-//: [実装/じっそう]:
-//: - `u128` の high word を符号付き `i64` として見た時に負でなければ、上位 bit が 0 なので正の `i128` 範囲内です。
-//:
-//: [注意/ちゅうい]:
-//: - ここでは magnitude を `u128` として受け取り、符号付き値への bitcast 前に検査します。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: 絶対値が `i128` の非負の表現範囲に収まるかを判定する。上位 64 ビットの符号ビットが 0 のときに限り真を返す。演算の回数は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -1115,24 +1120,7 @@ pub fn to_u128_radix %fn str fn i32 Result u128 i32 \s\radix:
 pub fn i128_positive_magnitude_allowed %fn u128 bool \mag:
     not lt get mag "hi" %i64 cast 0
 
-//: i128_negative_magnitude_allowed: 負 i128 として許される magnitude か判定する
-//:
-//: [目的/もくてき]:
-//: - `i128` 最小値だけは magnitude が `2^127` でも受理し、それより大きい負入力を拒否します。
-//:
-//: [契約/けいやく]:
-//: - `mag <= 2^127` なら `true` を返します。
-//: - `mag > 2^127` なら `false` を返します。
-//:
-//: [実装/じっそう]:
-//: - 上位 bit が 0 なら通常の負値として安全です。
-//: - 上位 bit が 1 の場合は、正確に `0x8000...0000` の時だけ最小値として許可します。
-//:
-//: [注意/ちゅうい]:
-//: - `-170141183460469231731687303715884105728` は許可し、`-170141183460469231731687303715884105729` は拒否する境界です。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: 負号を付けた場合に `i128` で表現できるかを判定する。絶対値が 2 の 127 乗に等しいときは最小値となるため、その値を含める。演算の回数は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -1168,23 +1156,7 @@ pub fn i128_negative_magnitude_allowed %fn u128 bool \mag:
             let min_hi %i64 shl %i64 cast 1 %i64 cast 63;
             and eq get mag "hi" min_hi eq get mag "lo" %i64 cast 0
 
-//: i128_magnitude_allowed: 符号に応じて i128 の magnitude 範囲を判定する
-//:
-//: [目的/もくてき]:
-//: - `to_i128_radix` の符号別境界判定を 1 箇所に集約します。
-//:
-//: [契約/けいやく]:
-//: - `neg` が `false` なら `i128_positive_magnitude_allowed` と同じ条件で判定します。
-//: - `neg` が `true` なら `i128_negative_magnitude_allowed` と同じ条件で判定します。
-//:
-//: [実装/じっそう]:
-//: - `if` 式で符号を選び、正負それぞれの helper へ委譲します。
-//:
-//: [注意/ちゅうい]:
-//: - この判定が `true` の時だけ `i128_from_u128_bits` へ進めます。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(1)
+//: 符号に対応した `i128` の絶対値の上限を検査する。`neg` が真のときだけ、正の最大値より 1 大きい絶対値を許す。演算の回数は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -1219,147 +1191,3 @@ pub fn i128_magnitude_allowed %fn u128 fn bool bool \mag\neg:
             i128_negative_magnitude_allowed mag
         else:
             i128_positive_magnitude_allowed mag
-
-//: to_i128: 10 進文字列を i128 として解析する
-//:
-//: [目的/もくてき]:
-//: - 大きな符号付き整数文字列を `i128` として読み取ります。
-//:
-//: [契約/けいやく]:
-//: - 10 進 digit だけで構成され、`i128` 表現域に収まる入力は `Result::Ok` を返します。
-//: - 先頭の `-` は負号として扱い、`-170141183460469231731687303715884105728` まで受理します。
-//: - 空入力、`-` だけの入力、無効 digit、表現域外入力はいずれも `Result::Err 1` を返します。
-//: - 接頭辞 `0x` / `0b` / `0o` は解釈しません。
-//:
-//: [実装/じっそう]:
-//: - `to_i128_radix s 10` に委譲します。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_to_i128_doc\" count=4 failed=0\nassertion index=0 status=ok kind=bool label=\"max decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"min decimal\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"max plus one rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"bare minus rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/str" as *
-//:| #import "core/str/integer/parse" as *
-//:| #import "alloc/string/integer/format" as *
-//:
-//: fn result_i128_str_eq %fn Result i128 i32 fn str bool \got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             eq expected format actual
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_i128_err %fn Result i128 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let max_text "170141183460469231731687303715884105727"
-//:     let min_text "-170141183460469231731687303715884105728"
-//:     let max_plus_one "170141183460469231731687303715884105728"
-//:     let max_value %Result i128 i32 to_i128 max_text
-//:     let min_value %Result i128 i32 to_i128 min_text
-//:     let overflow_value %Result i128 i32 to_i128 max_plus_one
-//:     let bare_minus %Result i128 i32 to_i128 "-"
-//:     let report:
-//:         test_report_new "alloc_string_integer_to_i128_doc"
-//:         |> test_report_push assert "max decimal" result_i128_str_eq max_value max_text
-//:         |> test_report_push assert "min decimal" result_i128_str_eq min_value min_text
-//:         |> test_report_push assert "max plus one rejected" result_i128_err overflow_value
-//:         |> test_report_push assert "bare minus rejected" result_i128_err bare_minus
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn to_i128 %fn str Result i128 i32 \s:
-    to_i128_radix s 10
-
-//: to_i128_radix: 指定基数の文字列を i128 として解析する
-//:
-//: [目的/もくてき]:
-//: - 2 / 8 / 10 / 16 進の符号付き文字列を `i128` に変換します。
-//:
-//: [契約/けいやく]:
-//: - `radix` が 2 / 8 / 10 / 16 で、入力が `i128` 表現域に収まる場合は `Result::Ok` を返します。
-//: - 先頭の `-` は負号として扱い、すべての対応基数で受理します。
-//: - `2^127 - 1` は正数として受理し、`2^127` は正数として拒否します。
-//: - `-2^127` は負数として受理し、`-(2^127 + 1)` は拒否します。
-//: - invalid radix、無効 digit、空入力、`-` だけの入力、表現域外入力はいずれも `Result::Err 1` を返します。
-//: - 接頭辞 `0b` / `0o` / `0x` は解釈しません。
-//:
-//: [実装/じっそう]:
-//: - 負号を分離し、数字の区間を `parse` に渡す。
-//: - `i128_magnitude_allowed` で符号に応じた表現域を確認し、範囲内の magnitude だけを `i128_from_u128_bits` へ進めます。
-//: - 符号が負なら `i128_neg` で符号反転します。
-//:
-//: [現状/げんじょう]:
-//: - `IntegerParseError` を必要とする場合は `parse` を用いる。
-//:
-//: [計算量/けいさんりょう]:
-//: - O(n)
-//:
-//: neplg2:test[stdio, normalize_newlines]
-//: exit_code: 0
-//: stdout: "test_report name=\"alloc_string_integer_to_i128_radix_doc\" count=6 failed=0\nassertion index=0 status=ok kind=bool label=\"max hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=1 status=ok kind=bool label=\"min negative hex\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=2 status=ok kind=bool label=\"positive two to 127 rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=3 status=ok kind=bool label=\"negative overflow rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=4 status=ok kind=bool label=\"prefix rejected\" expected=\"true\" actual=\"true\" message=\"\"\nassertion index=5 status=ok kind=bool label=\"invalid radix rejected\" expected=\"true\" actual=\"true\" message=\"\"\n"
-//: ```neplg2
-//:| #entry main
-//:| #indent 4
-//:| #target std
-//:| #import "std/test" as *
-//:| #import "core/result" as *
-//:| #import "core/math" as *
-//:| #import "core/str" as *
-//:| #import "core/str/integer/parse" as *
-//:| #import "alloc/string/integer/format" as *
-//:
-//: fn result_i128_str_eq %fn Result i128 i32 fn str bool \got\expected:
-//:     match got:
-//:         Result::Ok actual:
-//:             eq expected format actual
-//:         Result::Err _:
-//:             false
-//:
-//: fn result_i128_err %fn Result i128 i32 bool \got:
-//:     match got:
-//:         Result::Ok _:
-//:             false
-//:         Result::Err _:
-//:             true
-//:
-//: fn main %impure fn void i32 \void:
-//:     let max_decimal "170141183460469231731687303715884105727"
-//:     let min_decimal "-170141183460469231731687303715884105728"
-//:     let max_hex %Result i128 i32 to_i128_radix "7fffffffffffffffffffffffffffffff" 16
-//:     let min_negative_hex %Result i128 i32 to_i128_radix "-80000000000000000000000000000000" 16
-//:     let positive_two_to_127 %Result i128 i32 to_i128_radix "80000000000000000000000000000000" 16
-//:     let negative_overflow %Result i128 i32 to_i128_radix "-80000000000000000000000000000001" 16
-//:     let prefix %Result i128 i32 to_i128_radix "0x10" 16
-//:     let invalid_radix %Result i128 i32 to_i128_radix "10" 3
-//:     let report:
-//:         test_report_new "alloc_string_integer_to_i128_radix_doc"
-//:         |> test_report_push assert "max hex" result_i128_str_eq max_hex max_decimal
-//:         |> test_report_push assert "min negative hex" result_i128_str_eq min_negative_hex min_decimal
-//:         |> test_report_push assert "positive two to 127 rejected" result_i128_err positive_two_to_127
-//:         |> test_report_push assert "negative overflow rejected" result_i128_err negative_overflow
-//:         |> test_report_push assert "prefix rejected" result_i128_err prefix
-//:         |> test_report_push assert "invalid radix rejected" result_i128_err invalid_radix
-//:     let shown test_report_print_stdout report
-//:     test_report_exit_code shown
-//: ```
-pub fn to_i128_radix %fn str fn i32 Result i128 i32 \s\radix:
-    let parsed %Result i128 IntegerParseError parse radix (integer_body s 0 (len s))
-    legacy_integer parsed

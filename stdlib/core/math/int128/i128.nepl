@@ -44,7 +44,7 @@
 //:| #import "core/math/int128/i128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value %i128 new (extend_s 42) (extend_s 0)
+//:     let value %i128 new extend_s 42 extend_s 0
 //:     wrap value.hi
 //: ```
 pub fn new %fn i64 fn i64 i128 \hi\lo:
@@ -62,7 +62,7 @@ pub fn new %fn i64 fn i64 i128 \hi\lo:
 //:| #import "core/math/int128/i128" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let value extend_s (extend_s -1)
+//:     let value extend_s extend_s -1
 //:     wrap value.hi
 //: ```
 pub fn extend_s %fn i64 i128 \v:
@@ -86,7 +86,7 @@ pub fn extend_s %fn i64 i128 \v:
 //:     let zero extend_s 0
 //:     let one extend_s 1
 //:     let all extend_s -1
-//:     let sum add (i128 zero all) (i128 zero one)
+//:     let sum add i128 zero all i128 zero one
 //:     wrap sum.hi
 //: ```
 pub fn add %fn i128 fn i128 i128 \a\b:
@@ -116,7 +116,7 @@ pub fn add %fn i128 fn i128 i128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero extend_s 0
 //:     let one extend_s 1
-//:     let diff sub (i128 zero zero) (i128 zero one)
+//:     let diff sub i128 zero zero i128 zero one
 //:     wrap diff.hi
 //: ```
 pub fn sub %fn i128 fn i128 i128 \a\b:
@@ -157,9 +157,9 @@ pub fn sub %fn i128 fn i128 i128 \a\b:
 //:| #import "core/math/i64" as *
 //:| #import "core/math/int128" as *
 //: fn main %fn void i32 \void:
-//:     let minus_one extend_s (extend_s -1)
+//:     let minus_one extend_s extend_s -1
 //:     let square mul minus_one minus_one
-//:     if eq square.hi (extend_s 0):
+//:     if eq square.hi extend_s 0:
 //:         then: wrap square.lo
 //:         else: 0
 //: ```
@@ -193,7 +193,7 @@ pub fn mul %fn i128 fn i128 i128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero extend_s 0
 //:     let all extend_s -1
-//:     if lt (i128 all zero) (i128 zero zero) 1 0
+//:     if lt i128 all zero i128 zero zero 1 0
 //: ```
 pub fn lt %fn i128 fn i128 bool \a\b:
     let a_hi %i64 get a "hi";
@@ -223,7 +223,7 @@ pub fn lt %fn i128 fn i128 bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero %i64 cast 0
 //:     let ones %i64 cast -1
-//:     let result min (i128 ones zero) (i128 zero ones)
+//:     let result min i128 ones zero i128 zero ones
 //:     let high %i64 get result "hi"
 //:     cast high
 //: ```
@@ -245,7 +245,7 @@ pub fn min %fn i128 fn i128 i128 \a\b:
 //: fn main %fn void i32 \void:
 //:     let zero %i64 cast 0
 //:     let ones %i64 cast -1
-//:     let result max (i128 ones zero) (i128 zero ones)
+//:     let result max i128 ones zero i128 zero ones
 //:     let high %i64 get result "hi"
 //:     cast high
 //: ```

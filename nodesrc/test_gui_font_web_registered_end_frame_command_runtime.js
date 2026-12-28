@@ -15,7 +15,7 @@ async function runCase(id, testName, evidence, expectedCalls) {
 #import "platforms/gui/web/font_registered_end_frame_command_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    ${testName} unit
+    ${testName}
 `,
         file: path.resolve(__dirname, "..", "tests", "gui_font_web_registered_end_frame_command.nepl"),
         distHint: path.resolve(__dirname, "..", "web", "dist"),

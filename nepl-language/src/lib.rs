@@ -1173,9 +1173,6 @@ fn collect_prefix_expr_syntax_ranges(output: &mut Vec<SyntaxRangeTrace>, expr: &
                     collect_prefix_expr_syntax_ranges(output, item);
                 }
             }
-            PrefixItem::Group(inner, _) => {
-                collect_prefix_expr_syntax_ranges(output, inner);
-            }
             PrefixItem::Intrinsic(intrinsic, _) => {
                 for ty in &intrinsic.type_args {
                     collect_type_expr_syntax(output, ty, "intrinsic_type_argument");
@@ -1710,7 +1707,7 @@ mod tests {
 
     #[test]
     fn lex_analysis_reports_doc_comment_token() {
-        let source = "//: adds numbers\nfn add <(i32,i32)->i32> (a,b):\n    add a b;\n";
+        let source = "//: adds numbers\nfn add %fn i32 fn i32 i32 \\a\\b:\n    add a b;\n";
         let analysis = analyze_lex(source);
         assert!(analysis.ok);
         assert!(analysis
@@ -1723,10 +1720,10 @@ mod tests {
     fn semantics_analysis_reports_hover_doc_and_type() {
         let source = r#"#no_prelude
 //: adds one
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \x:
     x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     inc 41
 "#;
         let analysis = analyze_semantics(source);
@@ -1785,7 +1782,7 @@ fn main %fn void i32 \void:
         let source = r#"#no_prelude
 #import "dep" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep_value
 "#;
         let mut provider = |path: &PathBuf| -> Result<String, LoaderError> {
@@ -1820,7 +1817,7 @@ fn main <()->i32> ():
     #[test]
     fn target_directive_diagnostics_keep_loader_codes() {
         let unknown =
-            analyze_semantics("#target nope\n#no_prelude\nfn main <()->i32> ():\n    0\n");
+            analyze_semantics("#target nope\n#no_prelude\nfn main %fn void i32 \\void:\n    0\n");
         assert!(
             unknown
                 .diagnostics
@@ -1836,7 +1833,7 @@ fn main <()->i32> ():
         );
 
         let duplicate = analyze_semantics(
-            "#target wasm\n#target wasi\n#no_prelude\nfn main <()->i32> ():\n    0\n",
+            "#target wasm\n#target wasi\n#no_prelude\nfn main %fn void i32 \\void:\n    0\n",
         );
         assert!(
             duplicate.diagnostics.iter().any(|diagnostic| {

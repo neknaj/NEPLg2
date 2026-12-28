@@ -25,7 +25,7 @@
 fn resolved_argument %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable fn SelfhostTypeId SelfhostTypeId \arena\table\ty:
     match selfhost_type_arena_inference_variable_id arena ty:
         Option::None: ty
-        Option::Some variable: unwrap_or (lookup_binding table variable) ty
+        Option::Some variable: unwrap_or lookup_binding table variable ty
 
 //: `char`、`i32`、`u8` は少なくとも U+0000 を共通の引数にできる。未束縛の型変数も文字型を選択できる。
 fn accepts_character %fn &SelfhostTypeArena fn SelfhostTypeId bool \arena\ty:
@@ -43,7 +43,7 @@ fn accepts_character %fn &SelfhostTypeArena fn SelfhostTypeId bool \arena\ty:
 fn match_arguments %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\table\first\second:
     let left resolved_argument arena &table first
     let right resolved_argument arena &table second
-    if and (accepts_character arena left) (accepts_character arena right):
+    if and accepts_character arena left accepts_character arena right:
         then: Result::Ok table
         else:
             if is_some selfhost_type_arena_inference_variable_id arena right:
@@ -105,22 +105,22 @@ fn overlap %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn Self
 fn check_pair %impure fn &SelfhostTypeArena impure fn SelfhostCallableSignature impure fn SelfhostCallableSignature Option SelfhostDiagnostic \arena\first\second:
     let left first.callable_type
     let right second.callable_type
-    let a unwrap_or (selfhost_type_arena_function_arg_count arena left) -1
-    let b unwrap_or (selfhost_type_arena_function_arg_count arena right) -1
-    if or (lt a 0) (lt b 0):
+    let a unwrap_or selfhost_type_arena_function_arg_count arena left -1
+    let b unwrap_or selfhost_type_arena_function_arg_count arena right -1
+    if or lt a 0 lt b 0:
         then: some function_check_error StdErrorKind::InvalidOperation second.span
         else:
             if eq a b:
                 then: none
                 else:
-                    match overlap arena left right (if (lt a b) a b):
+                    match overlap arena left right if lt a b a b:
                         Result::Err e: some function_check_error e second.span
-                        Result::Ok conflict: if conflict (some overlapping_prefix second.span) none
+                        Result::Ok conflict: if conflict some overlapping_prefix second.span none
 
 //: 同一シグネチャを再定義した場合は最後の定義だけを呼び出し候補とする。
 //: `noshadow` がいずれかにあれば後の宣言を診断する。型や effect が異なる関数は両方を保持する。
 fn check_redefinition %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableSignature impure fn i32 impure fn SelfhostCallableSignature impure fn SelfhostCallableSignature Option SelfhostDiagnostic \arena\entries\index\previous\current:
-    let same and (eq previous.effect current.effect) (selfhost_type_arena_types_equal arena previous.callable_type current.callable_type)
+    let same and eq previous.effect current.effect selfhost_type_arena_types_equal arena previous.callable_type current.callable_type
     if same:
         then:
             match previous.visibility:
@@ -137,7 +137,7 @@ fn check_redefinition %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCalla
 
 //: 同一ファイルの同名宣言だけを組み合わせる。最初の競合で検査を終了する。
 pub fn check_overload_boundaries %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures Option SelfhostDiagnostic \source\tokens\module:
-    check_overload_boundaries source tokens (signature_arena module) (signature_table module) 0
+    check_overload_boundaries source tokens signature_arena module signature_table module 0
 
 //: 登録済みの候補のうち、今回のスコープで追加したシグネチャだけを先行宣言と比較する。
 //: 同型の宣言を隠す操作は当該スコープの候補表に限り、外側の呼び出しには影響しない。
@@ -146,19 +146,19 @@ pub fn check_overload_boundaries %impure fn str impure fn &Vec SelfhostToken imp
     let count v::len entries
     let mut index first
     let mut failure %Option SelfhostDiagnostic none
-    while and (lt index count) (is_none failure):
+    while and lt index count is_none failure:
         do:
             match v::get entries index:
-                Option::None: set failure some function_check_error StdErrorKind::InvalidOperation (source_span_empty_unchecked 0 0)
+                Option::None: set failure some function_check_error StdErrorKind::InvalidOperation source_span_empty_unchecked 0 0
                 Option::Some current:
                     match current.generic_state:
                         SelfhostGenericInferenceState::Constrained bounds:
-                            match verify_bounds source tokens (trait_facts signatures) arena bounds none:
+                            match verify_bounds source tokens trait_facts signatures arena bounds none:
                                 BoundStatus::Unknown span: set failure some unknown_bound span
                                 _: unit
                         _: unit
                     let mut previous 0
-                    while and (lt previous index) (is_none failure):
+                    while and lt previous index is_none failure:
                         do:
                             match v::get entries previous:
                                 Option::None: set failure some function_check_error StdErrorKind::InvalidOperation current.span

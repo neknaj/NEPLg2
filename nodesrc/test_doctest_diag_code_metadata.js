@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { candidateDistDirs, findFirstExistingDir } = require('./util_paths');
 const { parseFile, parseNmdText, parseNeplText } = require('./parser');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -18,7 +19,7 @@ diag_span: 4:5
 \`\`\`neplg2
 #entry main
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     true
 \`\`\`
 `;
@@ -44,7 +45,7 @@ const neplDocSource = `//: neplg2:test[compile_fail]
 //: \`\`\`neplg2
 //:| #entry main
 //:| #target wasm
-//: fn main <()->i32> ():
+//: fn main %fn void i32 \\void:
 //:     "unterminated
 //: \`\`\`
 `;
@@ -61,8 +62,8 @@ const neplDocSource = `//: neplg2:test[compile_fail]
     assert.equal(Object.prototype.hasOwnProperty.call(dt, 'diag_ids'), false);
 }
 
-const distDir = path.join(repoRoot, 'web', 'dist');
-if (fs.existsSync(distDir)) {
+const distDir = findFirstExistingDir(candidateDistDirs());
+if (distDir) {
     const tmpDir = path.join(repoRoot, 'tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
     const goodFixture = path.join(tmpDir, 'doctest-diag-code-good.n.md');
@@ -73,7 +74,7 @@ diag_span: 4:5
 \`\`\`neplg2
 #entry main
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     true
 \`\`\`
 `;

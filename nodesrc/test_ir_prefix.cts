@@ -179,9 +179,9 @@ fn inspect %impure fn &IrFunction impure fn i32 unit \function\stage:
 
 fn transmit %impure fn i32 impure fn &ByteBuf unit \key\data:
     let mut i 0
-    while lt i io_bytebuf_len data:
+    while lt i len data:
         do:
-            capture key unwrap io_bytebuf_byte_at data i
+            capture key unwrap byte_at data i
             set i add i 1
 
 fn restore %impure fn &IrFunction IrFunction \function:
@@ -190,8 +190,8 @@ fn restore %impure fn &IrFunction IrFunction \function:
     assert_eq ir::arity function ir::arity &restored
     let saved unwrap_ok p::encode &restored
     assert eq &data &saved
-    io_bytebuf_free saved
-    io_bytebuf_free data
+    free saved
+    free data
     restored
 
 fn check %impure fn IrFunction unit \function:
@@ -209,13 +209,13 @@ fn check %impure fn IrFunction unit \function:
     inspect &reparsed 3
     let output unwrap_ok p::format &parsed
     transmit 1 &output
-    io_bytebuf_free output
+    free output
     let module unwrap_ok wasm::emit &parsed
     transmit 2 &module
-    io_bytebuf_free module
+    free module
     let regenerated unwrap_ok wasm::emit &reparsed
     transmit 3 &regenerated
-    io_bytebuf_free regenerated
+    free regenerated
     ir::free reparsed
     ir::free parsed
     ir::free function
@@ -379,7 +379,7 @@ fn save %impure fn &IrFunction i32 \function:
     match p::format function:
         Result::Err e: code e 2
         Result::Ok data:
-            io_bytebuf_free data
+            free data
             0
 
 fn main %impure fn i32 i32 \index:
@@ -431,7 +431,7 @@ fn attempt %impure fn &IrFunction i32 \function:
     match p::format function:
         Result::Ok buffer:
             let correct bytes::eq &buffer "${shared}"
-            bytes::io_bytebuf_free buffer
+            bytes::free buffer
             if correct 0 -1
         Result::Err error:
             match error:

@@ -1,0 +1,164 @@
+//: # 標準ストリームの部分転送
+//: `read` は標準入力、`write` は標準出力または標準エラー出力を借用する。
+//: 1 回の呼び出しで指定範囲を最大 1 回だけホストへ渡す。入力全体を確保しない。
+//: ホストに渡すアドレスは転送中だけ有効である。複数回の転送で同じバッファを再利用できる。
+//:
+//: 1 バイトだけ受信して同じ区間を送信する。前後のバイトはそのまま維持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "A"
+//: stdout: "A"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/partial" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let input StdinStream unit
+//:     let output StdoutStream unit
+//:     let initial unwrap_ok b::push b::byte_builder_empty "---"
+//:     let received read &input transfer initial 1 2
+//:     assert_eq 1 progress &received
+//:     let bytes unwrap_ok b::finish into_owner received
+//:     let sent write &output transfer bytes 1 2
+//:     assert_eq 0 remaining &sent
+//:     let original into_owner sent
+//:     assert buf::eq &original "-A-"
+//:     buf::free original
+//:     0
+//: ```
+
+#indent 4
+
+pub #import "alloc/io/partial" as *
+pub #import "std/streamio/input" as { StdinStream }
+pub #import "std/streamio/output/types" as { StdoutStream, StderrStream }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder/types" as { ByteBuilder }
+#import "core/option" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/mem" as *
+#import "core/mem/internal" as *
+#import "core/mem/raw" as *
+#import "core/result" as *
+#import "platforms/stdio" as platform
+
+//: iovec 1 個と報告値に 12 バイトを使用する。受信の 0 バイトは EOF、送信の 0 バイトは進捗の欠落を示す。
+//: ホストが失敗を返した場合、報告欄には依存せず、確認済みのバイト数を 0 とする。
+//:
+//: EOF に達した場合は受信量を 0 とし、既存のバッファを変更しない。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: ""
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/partial" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let input StdinStream unit
+//:     let initial unwrap_ok b::push b::byte_builder_empty "a"
+//:     let stopped read &input transfer initial 0 1
+//:     match state &stopped:
+//:         TransferState::End: unit
+//:         _: test_fail "EOF を検出できなかった"
+//:     assert_eq 0 progress &stopped
+//:     let original unwrap_ok b::finish into_owner stopped
+//:     assert buf::eq &original "a"
+//:     buf::free original
+//:     0
+//: ```
+fn exchange %impure fn i32 impure fn bool impure fn MemPtr u8 impure fn i32 TransferStep \fd\receiving\data\length:
+    let address mem_ptr_addr data
+    if:
+        or le address 0 le length 0
+        then: TransferStep 0 TransferState::Failed TransferError::InvalidRange
+        else:
+            match %Result RegionToken u8 str alloc_region 12:
+                Result::Err _:
+                    TransferStep 0 TransferState::Failed TransferError::Device StdErrorKind::OutOfMemory
+                Result::Ok scratch:
+                    let iov mem_ptr_addr region_ptr &scratch
+                    let count_ptr add iov 8
+                    store_i32 iov address
+                    store_i32 add iov 4 length
+                    store_i32 count_ptr 0
+                    let errno if:
+                        receiving
+                        then: platform::fd_read fd iov 1 count_ptr
+                        else: platform::fd_write fd iov 1 count_ptr
+                    let count load_i32 count_ptr
+                    let _ dealloc_region scratch
+                    if:
+                        ne errno 0
+                        then: TransferStep 0 TransferState::Failed TransferError::Host errno
+                        else:
+                            let ending and receiving eq count 0
+                            let next if ending TransferState::End TransferState::Open
+                            TransferStep count next
+
+//: 既存の末尾までの読み取りと異なり、短い受信の後も次の読み取りを呼び出し側が選択する。
+impl Receive for StdinStream:
+    fn read %impure fn &StdinStream impure fn &Transfer ByteBuilder TransferStep \_\window:
+        match ptr window:
+            Option::None: TransferStep 0 TransferState::Failed TransferError::InvalidRange
+            Option::Some data: exchange 0 true data remaining window
+
+//: 標準出力と標準エラー出力は、検査済みの同じ送信範囲からアドレスと残量を取得する。
+//:
+//: 標準出力と標準エラー出力に別々の区間を送り、転送後に同じ入力を回収する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "A"
+//: stderr: "B"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/partial" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let normal StdoutStream unit
+//:     let diagnostic StderrStream unit
+//:     let bytes unwrap_ok buf::from_str "[AB]"
+//:     let first write &normal transfer bytes 1 2
+//:     assert_eq 1 progress &first
+//:     let second write &diagnostic transfer into_owner first 2 3
+//:     assert_eq 1 progress &second
+//:     let source into_owner second
+//:     assert buf::eq &source "[AB]"
+//:     buf::free source
+//:     0
+//: ```
+fn send %impure fn i32 impure fn &Transfer ByteBuf TransferStep \fd\window:
+    match ptr window:
+        Option::None: TransferStep 0 TransferState::Failed TransferError::InvalidRange
+        Option::Some data: exchange fd false data remaining window
+
+//: 標準出力に未送信範囲を一度だけ渡す。
+impl Transmit for StdoutStream:
+    fn write %impure fn &StdoutStream impure fn &Transfer ByteBuf TransferStep \_\window:
+        send 1 window
+
+//: 標準エラー出力にも標準出力と同じ進捗と失敗の規則を適用する。
+impl Transmit for StderrStream:
+    fn write %impure fn &StderrStream impure fn &Transfer ByteBuf TransferStep \_\window:
+        send 2 window

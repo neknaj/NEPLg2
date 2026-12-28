@@ -1,16 +1,9 @@
 //: # ストリームの[入出力/にゅうしゅつりょく]
-//: `read` の[結果型/けっかがた]と `write` の[引数型/ひきすうがた]で `ByteBuf` と `str` を[区別/くべつ]する。
+//: [第/だい] 1 [引数/ひきすう]にストリームを[指定/してい]する。`read` は[結果型/けっかがた]で `ByteBuf` と `str` を[区別/くべつ]する。
+//: `write` は `ByteBuf` をバイト[列/れつ]、`str` を UTF-8、`i32` を[十進表記/じっしんひょうき]で[出力/しゅつりょく]する。
 //: [各/かく]ストリームは[提供/ていきょう]する[操作/そうさ]に[対応/たいおう]する trait だけを[実装/じっそう]する。
 //: [失敗/しっぱい]は `Result::Err` で[返/かえ]す。このモジュールは OS の[機能/きのう]に[依存/いぞん]しない。
-
-#indent 4
-
-#import "alloc/diag/error/types" as *
-#import "alloc/io/bytebuf" as *
-#import "core/field" as *
-#import "core/math/i32" as *
-#import "core/result" as *
-
+//:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
 //: stdout: "Checked [ok]\n[0] ok\n"
@@ -28,14 +21,14 @@
 //:
 //: impl ByteWriter for CountSink:
 //:     fn write %impure fn CountSink impure fn ByteBuf Result CountSink StdErrorKind \sink\bytes:
-//:         let n %i32 io_bytebuf_len_ref &bytes;
-//:         io_bytebuf_free bytes;
+//:         let n %i32 len &bytes;
+//:         free bytes;
 //:         let total %i32 get sink "total"
 //:         Result::Ok CountSink add total n
 //:
 //: fn main %impure fn void i32 \void:
 //:     let bytes0 %ByteBuf unwrap_ok from_str "AB";
-//:     let checks match (CountSink 3) |> write bytes0:
+//:     let checks match CountSink 3 |> write bytes0:
 //:         Result::Ok sink1:
 //:             let total %i32 get sink1 "total"
 //:             checks_push checks_new assert_eq 5 total
@@ -44,6 +37,15 @@
 //:     let shown checks_print_report checks
 //:     checks_exit_code shown
 //: ```
+
+#indent 4
+
+#import "alloc/diag/error/types" as *
+#import "alloc/io/bytebuf" as *
+#import "core/field" as *
+#import "core/math/i32" as *
+#import "core/math/i32/decimal" as decimal
+#import "core/result" as *
 
 //: ## ByteReader
 //: [入力/にゅうりょく]を[末尾/まつび]まで[読/よ]み、[呼/よ]び[出/だ]し[側/がわ]へ `ByteBuf` の[所有権/しょゆうけん]を[移/うつ]す。
@@ -127,8 +129,8 @@ trait ByteReader:
 //:
 //: impl ByteWriter for ByteWriterFixture:
 //:     fn write %impure fn ByteWriterFixture impure fn ByteBuf Result ByteWriterFixture StdErrorKind \stream\bytes:
-//:         let n %i32 io_bytebuf_len_ref &bytes
-//:         io_bytebuf_free bytes
+//:         let n %i32 len &bytes
+//:         free bytes
 //:         let total %i32 get stream "total"
 //:         let next %ByteWriterFixture ByteWriterFixture add total n
 //:         Result::Ok next
@@ -150,7 +152,7 @@ trait ByteReader:
 trait ByteWriter:
     //: `ByteBuf` を[受/う]け[取/と]り、[全/すべ]てのバイトを[出力/しゅつりょく]する。
     fn write %impure fn Self impure fn ByteBuf Result Self StdErrorKind \stream\bytes:
-        io_bytebuf_free bytes
+        free bytes
         Result::Err StdErrorKind::IoError
 
 //: ## TextReader
@@ -425,8 +427,8 @@ pub fn read <.T: ByteReader> %impure fn .T Result ByteBuf StdErrorKind \stream:
 //:
 //: impl ByteWriter for WriteBytesFixture:
 //:     fn write %impure fn WriteBytesFixture impure fn ByteBuf Result WriteBytesFixture StdErrorKind \stream\bytes:
-//:         let n %i32 io_bytebuf_len_ref &bytes
-//:         io_bytebuf_free bytes
+//:         let n %i32 len &bytes
+//:         free bytes
 //:         let total %i32 get stream "total"
 //:         let next %WriteBytesFixture WriteBytesFixture add total n
 //:         Result::Ok next
@@ -632,11 +634,205 @@ pub fn flush <.T: Flush> %impure fn .T Result .T StdErrorKind \stream:
 pub fn close <.T: Close> %impure fn .T Result unit StdErrorKind \stream:
     Close::close stream
 
-//: ## writeln
-//: [文字列/もじれつ]と LF を[順/じゅん]に[出力/しゅつりょく]する。[本文/ほんぶん]の[出力/しゅつりょく]に[失敗/しっぱい]した[場合/ばあい]は LF を[書/か]かずにエラーを[返/かえ]す。
-pub fn writeln <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \stream\text:
-    match TextWriter::write stream text:
+//: `last_digit` が返す ASCII コードに対応する文字列定数を選ぶ。各桁の出力に作業用バッファを必要としない。
+//:
+//: 0 から 9 までの各数字を順に出力し、文字列と照合する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/traits" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "core/math/i32/arith" as *
+//: struct Probe:
+//:     expected %str
+//:     offset %i32
+//:
+//: impl TextWriter for Probe:
+//:     fn write %impure fn Probe impure fn str Result Probe StdErrorKind \stream\part:
+//:         let end add stream.offset text::len part
+//:         if text::range_eq stream.expected stream.offset end part:
+//:             then: Result::Ok Probe stream.expected end
+//:             else: Result::Err StdErrorKind::InvalidOperation
+//:
+//: fn main %impure fn void i32 \void:
+//:     let start Probe "1023456789" 0
+//:     let done unwrap_ok write start 1023456789
+//:     assert_eq 10 done.offset
+//:     0
+//: ```
+fn decimal_digit_text %fn i32 str \code:
+    if:
+        lt code '5'
+        then:
+            if:
+                lt code '2'
+                then: if eq code '0' "0" "1"
+                else: if eq code '2' "2" if eq code '3' "3" "4"
+        else:
+            if:
+                lt code '7'
+                then: if eq code '5' "5" "6"
+                else: if eq code '7' "7" if eq code '8' "8" "9"
+
+//: `i32` を十進表記で出力する。商を先に出力し、成功した場合だけ一の位を追加する。
+//: 負数の商も負のまま扱うため最小値を表現できる。各桁の出力に 1 回、負号に最大 1 回の書き込みを要する。
+//: 再帰の深さは最大 10 である。失敗時には、先行する桁が既に出力されている場合がある。
+//:
+//: i32 の最小値でも桁と負号を失わない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/traits" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "core/math/i32/arith" as *
+//: struct Probe:
+//:     expected %str
+//:     offset %i32
+//:
+//: impl TextWriter for Probe:
+//:     fn write %impure fn Probe impure fn str Result Probe StdErrorKind \stream\part:
+//:         let end add stream.offset text::len part
+//:         if text::range_eq stream.expected stream.offset end part:
+//:             then: Result::Ok Probe stream.expected end
+//:             else: Result::Err StdErrorKind::InvalidOperation
+//:
+//: fn main %impure fn void i32 \void:
+//:     let start Probe "-2147483648" 0
+//:     let done unwrap_ok write start -2147483648
+//:     assert_eq 11 done.offset
+//:     0
+//: ```
+pub fn write <.T: TextWriter> %impure fn .T impure fn i32 Result .T StdErrorKind \stream\value:
+    let higher decimal::drop_last value
+    let prefix %Result .T StdErrorKind if:
+        ne higher 0
+        then:
+            write stream higher
+        else:
+            if lt value 0 TextWriter::write stream "-" Result::Ok stream
+    match prefix:
+        Result::Ok next:
+            TextWriter::write next decimal_digit_text decimal::last_digit value
+        Result::Err e:
+            Result::Err e
+
+//: 本文の出力に成功した場合だけ、返されたストリームに LF を追加する。
+//:
+//: 本文の出力を拒否したストリームに改行を送らず、本文のエラーを返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/traits" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "core/math/i32/arith" as *
+//: struct Refusal:
+//:     marker %unit
+//:
+//: impl TextWriter for Refusal:
+//:     fn write %impure fn Refusal impure fn str Result Refusal StdErrorKind \_\part:
+//:         assert text::eq part "拒否"
+//:         Result::Err StdErrorKind::IoError
+//:
+//: fn main %impure fn void i32 \void:
+//:     let rejected unwrap_err writeln Refusal unit "拒否"
+//:     match rejected:
+//:         StdErrorKind::IoError: unit
+//:         _: test_fail "本文の失敗を保持できなかった"
+//:     0
+//: ```
+fn line_end <.T: TextWriter> %impure fn Result .T StdErrorKind Result .T StdErrorKind \body:
+    match body:
         Result::Ok next:
             TextWriter::write next "\n"
         Result::Err e:
             Result::Err e
+
+//: 文字列と LF を順に出力する。本文と改行のうち最初のエラーを返す。
+//:
+//: 本文が成功しても次の改行が拒否された場合は失敗を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/traits" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "core/math/i32/arith" as *
+//: struct Probe:
+//:     expected %str
+//:     offset %i32
+//:
+//: impl TextWriter for Probe:
+//:     fn write %impure fn Probe impure fn str Result Probe StdErrorKind \stream\part:
+//:         let end add stream.offset text::len part
+//:         if text::range_eq stream.expected stream.offset end part:
+//:             then: Result::Ok Probe stream.expected end
+//:             else: Result::Err StdErrorKind::InvalidOperation
+//:
+//: fn main %impure fn void i32 \void:
+//:     let sink Probe "本文" 0
+//:     match unwrap_err writeln sink "本文":
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "改行の失敗を識別できなかった"
+//:     0
+//: ```
+pub fn writeln <.T: TextWriter> %impure fn .T impure fn str Result .T StdErrorKind \stream\text:
+    line_end TextWriter::write stream text
+
+//: 整数の十進表記と LF を順に出力する。数字の出力には `write` と同じ規則を用いる。
+//:
+//: 負数と 0 を続けて出力し、各行に LF が 1 個だけ含まれることを確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/traits" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/str" as text
+//:| #import "core/math/i32/arith" as *
+//: struct Probe:
+//:     expected %str
+//:     offset %i32
+//:
+//: impl TextWriter for Probe:
+//:     fn write %impure fn Probe impure fn str Result Probe StdErrorKind \stream\part:
+//:         let end add stream.offset text::len part
+//:         if text::range_eq stream.expected stream.offset end part:
+//:             then: Result::Ok Probe stream.expected end
+//:             else: Result::Err StdErrorKind::InvalidOperation
+//:
+//: fn main %impure fn void i32 \void:
+//:     let stream Probe "-1\n0\n" 0
+//:     let first unwrap_ok writeln stream -1
+//:     let last unwrap_ok writeln first 0
+//:     assert_eq 5 last.offset
+//:     0
+//: ```
+pub fn writeln <.T: TextWriter> %impure fn .T impure fn i32 Result .T StdErrorKind \stream\value:
+    line_end write stream value

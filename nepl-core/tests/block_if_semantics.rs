@@ -24,8 +24,8 @@ fn epilogue_drop_preserves_return_value() {
 #entry main
 #indent 4
 
-fn main <()->i32> ():
-    let x <i32> 1;
+fn main %fn void i32 \void:
+    let x %i32 1;
     x
 "#;
     let v = run_main_i32(src);
@@ -39,7 +39,7 @@ fn match_arm_local_drop_preserves_return() {
 #indent 4
 #import "core/option" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match some<i32> 5:
         Some v:
             let y v;
@@ -58,7 +58,7 @@ fn trailing_semicolon_makes_block_unit_and_errors_for_return() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2;
 "#;
     compile_err(src);
@@ -71,7 +71,7 @@ fn no_semicolons_on_line_allowed() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2
     add 3 4
     add 5 6
@@ -87,7 +87,7 @@ fn multiple_semicolons_on_line_allowed() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2;;
     add 3 4;;;
     add 5 6

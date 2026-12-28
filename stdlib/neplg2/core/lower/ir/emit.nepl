@@ -6,7 +6,9 @@
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 #import "compiler/ir/model" as *
-#import "compiler/ir/verify" as { IrFunction, verify }
+#import "./registry" as registry
+#import "./registry" as { Registry }
+#import "./output" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -16,64 +18,78 @@
 #import "neplg2/core/check/expr/checked_tree_id" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "./bindings" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/check/module/conditional_operators" as control
+#import "neplg2/core/check/module/conditional_operators" as { Keywords }
 #import "./error" as *
 #import "./parameters" as params
 #import "./parameters" as { Parameters }
 
-//: 命令列の拡張に失敗した場合は、作成済みの命令列も解放する。
-fn append %impure fn Vec IrInstruction impure fn IrOp impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \code\op\span:
-    match v::push code (IrInstruction op (location span)):
-        Result::Ok next: Result::Ok next
-        Result::Err e:
-            v::free v::into_owner e
-            Result::Err failure NeplLowerErrorKind::OutOfMemory span
+//: 検査済みの各節点で使う仮引数と予約語の定義 ID を共有する。
+pub struct Environment:
+    formals %Parameters
+    keywords %Keywords
 
-//: 作成中の命令を破棄し、未対応の構文に対応する範囲を返す。
-fn reject %impure fn Vec IrInstruction impure fn NeplLowerErrorKind impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \code\kind\span:
-    v::free code
-    Result::Err failure kind span
+impl Clone for Environment:
+    fn clone %fn &Environment Environment \self: *self
 
-//: 仮引数の参照と型検査で値の確定した i32 リテラルを読み出す。
+impl Copy for Environment:
+    fn copy_mark %fn Environment Environment \self: self
+
+//: 仮引数と検査済みのリテラルを読み出す。整数と真偽値の種別と位置を各一命令で保持する。
 //: 入力は引数を参照した位置で生成するため、定数関数に未使用の Input は生じない。
-fn leaf %impure fn Parameters impure fn Vec IrInstruction impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \formals\code\kind\span:
+fn leaf %impure fn &Registry impure fn &SelfhostNameScope impure fn Parameters impure fn FunctionBody impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \types\scope\formals\code\kind\span:
     match kind:
-        SelfhostCheckedArgumentKind::I32Literal value: append code (IrOp::Const value) span
+        SelfhostCheckedArgumentKind::I32Literal value: append code IrOp::Const value span
+        SelfhostCheckedArgumentKind::BoolLiteral value: append code IrOp::Bool value span
+        SelfhostCheckedArgumentKind::FunctionValue candidate:
+            let id candidate.def_id
+            match params::index formals id:
+                Option::Some index: append code IrOp::Input index span
+                Option::None:
+                    match registry::lookup types candidate.callable_type:
+                        Option::None: reject code NeplLowerErrorKind::UnsupportedExpression span
+                        Option::Some _:
+                            let binding unwrap selfhost_name_scope_get scope id
+                            match binding.kind:
+                                SelfhostDefKind::Function: append code IrOp::Function IrFunctionId id.index span
+                                _: reject code NeplLowerErrorKind::UnsupportedExpression span
         SelfhostCheckedArgumentKind::NamedValue identity:
             match identity.kind:
                 SelfhostDefKind::Param:
                     match params::index formals identity.def_id:
-                        Option::Some index: append code (IrOp::Input index) span
+                        Option::Some index: append code IrOp::Input index span
                         Option::None: reject code NeplLowerErrorKind::UnsupportedExpression span
                 _: reject code NeplLowerErrorKind::UnsupportedExpression span
         _: reject code NeplLowerErrorKind::UnsupportedExpression span
 
 //: 各部分式は少なくとも 1 命令を生成し、最後の命令の添字がその値の識別子となる。
-fn last_value %fn &Vec IrInstruction IrValueId \code:
-    IrValueId (sub (v::len code) 1)
+fn last_value %fn &FunctionBody IrValueId \code:
+    IrValueId sub length code 1
 
 //: 引数に入れ子の呼び出しがある場合は、同じ式木の検査済み部分式を用いる。
-fn emit_argument %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\argument:
+fn emit_argument %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedArgument Result FunctionBody NeplLowerError \types\env\code\tree\scope\argument:
     match argument.kind:
-        SelfhostCheckedArgumentKind::CheckedExpr id: emit_node formals code tree scope id argument.span
-        _: leaf formals code argument.kind argument.span
+        SelfhostCheckedArgumentKind::CheckedExpr id: emit_node types env code tree scope id argument.span
+        _: leaf types scope env.formals code argument.kind argument.span
 
 //: 二項演算は左右の値を順に生成してから追加する。引数の交換は行わない。
-fn emit_binary %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn IrBinaryOp impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgument impure fn SelfhostCheckedArgument Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\op\span\left\right:
-    match emit_argument formals code tree scope left:
+fn emit_binary %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn IrBinaryOp impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgument impure fn SelfhostCheckedArgument Result FunctionBody NeplLowerError \types\env\code\tree\scope\op\span\left\right:
+    match emit_argument types env code tree scope left:
         Result::Err e: Result::Err e
         Result::Ok first:
             let lhs last_value &first
-            match emit_argument formals first tree scope right:
+            match emit_argument types env first tree scope right:
                 Result::Err e: Result::Err e
                 Result::Ok second:
                     let rhs last_value &second
-                    append second (IrOp::Binary (IrBinary op lhs rhs)) span
+                    append second IrOp::Binary IrBinary op lhs rhs span
 
 //: 選択済みの定義と実引数列が両方とも IR の算術演算に対応することを確認する。
-fn emit_call %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\call:
+fn arithmetic %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result FunctionBody NeplLowerError \types\env\code\tree\scope\call:
     let span call.callee_span
     let op operation scope call.candidate.def_id
-    if ne (selfhost_checked_argument_range_count call.arguments) 2:
+    if ne selfhost_checked_argument_range_count call.arguments 2:
         then: reject code NeplLowerErrorKind::UnsupportedCall span
         else:
             match op:
@@ -84,36 +100,181 @@ fn emit_call %impure fn Parameters impure fn Vec IrInstruction impure fn &Selfho
                         Option::Some left:
                             match selfhost_checked_expr_tree_get_argument tree call.arguments 1:
                                 Option::None: reject code NeplLowerErrorKind::UnsupportedCall span
-                                Option::Some right: emit_binary formals code tree scope binary span left right
+                                Option::Some right: emit_binary types env code tree scope binary span left right
+
+//: cond、then、else は対応する引数の直前でだけ許す。ラベルの省略時は元の引数をそのまま使う。
+//: 順序が異なるラベルや二重のラベルは通常の関数呼び出しとして認めない。
+fn clause %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgumentRange fn i32 fn Option SelfhostDefId Option SelfhostCheckedArgument \tree\arguments\index\expected:
+    match selfhost_checked_expr_tree_get_argument tree arguments index:
+        Option::None: none
+        Option::Some argument:
+            match argument.kind:
+                SelfhostCheckedArgumentKind::CheckedExpr id:
+                    match selfhost_checked_expr_tree_get_node tree id:
+                        Option::None: none
+                        Option::Some node:
+                            match node.kind:
+                                SelfhostCheckedExprNodeKind::DirectCall call:
+                                    if control::matches expected call.candidate.def_id:
+                                        then: selfhost_checked_expr_tree_get_argument tree call.arguments 0
+                                        else: some argument
+                                _: some argument
+                _: some argument
+
+//: 真と偽の各経路から一つずつ値を得た時点で、対応する Else と End の添字を確定する。
+//: 書き戻しが終わるまで命令列はこの変換器が所有し、検証器や出力先に公開しない。
+fn merge %impure fn FunctionBody impure fn i32 impure fn i32 impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \code\start\otherwise\span\yes\no:
+    let finish length &code
+    let condition IrValueId sub start 1
+    let when_true IrValueId sub otherwise 1
+    let when_false last_value &code
+    let branch IrBranch condition otherwise finish
+    replace_instruction &code start IrInstruction IrOp::If branch location span
+    replace_instruction &code otherwise IrInstruction IrOp::Else IrElse when_true finish location yes
+    append code IrOp::End when_false no
+
+//: 各側の式を別々の区間で生成する。実行時には選ばれた側だけが合流点の値を決める。
+fn alternatives %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostSourceSpan impure fn SelfhostCheckedArgument impure fn SelfhostCheckedArgument Result FunctionBody NeplLowerError \types\env\code\tree\scope\span\yes\no:
+    let start length &code
+    match append code IrOp::If IrBranch IrValueId sub start 1 0 0 span:
+        Result::Err e: Result::Err e
+        Result::Ok entered:
+            match emit_argument types env entered tree scope yes:
+                Result::Err e: Result::Err e
+                Result::Ok first:
+                    let otherwise length &first
+                    match append first IrOp::Else IrElse IrValueId sub otherwise 1 0 yes.span:
+                        Result::Err e: Result::Err e
+                        Result::Ok middle:
+                            match emit_argument types env middle tree scope no:
+                                Result::Err e: Result::Err e
+                                Result::Ok second: merge second start otherwise span yes.span no.span
+
+//: 型検査済みの条件式から、条件、真の側、偽の側を取り出す。条件は一度だけ生成する。
+fn conditional %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result FunctionBody NeplLowerError \types\env\code\tree\scope\call:
+    let span call.callee_span
+    let labels env.keywords
+    let invalid NeplLowerErrorKind::UnsupportedExpression
+    match clause tree call.arguments 0 labels.condition:
+        Option::None: reject code invalid span
+        Option::Some condition:
+            match clause tree call.arguments 1 labels.when_true:
+                Option::None: reject code invalid span
+                Option::Some yes:
+                    match clause tree call.arguments 2 labels.when_false:
+                        Option::None: reject code invalid span
+                        Option::Some no:
+                            match emit_argument types env code tree scope condition:
+                                Result::Err e: Result::Err e
+                                Result::Ok first: alternatives types env first tree scope span yes no
+
+//: 呼び出し先の実体とその型を記録し、実引数の式を左から右に評価する。
+//: 入れ子の呼び出しが実引数表を拡張した後、ここで得た値 ID を続けて記録する。
+fn arguments %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedArgumentRange impure fn SelfhostSourceSpan impure fn IrCallee impure fn IrSignatureId Result FunctionBody NeplLowerError \types\env\code\tree\scope\items\span\target\signature:
+    let n selfhost_checked_argument_range_count items
+    let initial IrValueId 0
+    let mut args Operands initial initial initial initial
+    let mut state %Result FunctionBody NeplLowerError Result::Ok code
+    let mut i 0
+    while lt i n:
+        do:
+            let index i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok current:
+                    match selfhost_checked_expr_tree_get_argument tree items index:
+                        Option::None: reject current NeplLowerErrorKind::UnsupportedCall span
+                        Option::Some arg:
+                            match emit_argument types env current tree scope arg:
+                                Result::Err e: Result::Err e
+                                Result::Ok next:
+                                    set args assign args index last_value &next
+                                    Result::Ok next
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok current: append_call current target signature args n span
+
+//: 宣言が指す関数を直接呼ぶ。関数型の仮引数を呼ぶ場合は先に入力を読み出す。
+fn invoke %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall impure fn IrSignatureId Result FunctionBody NeplLowerError \types\env\code\tree\scope\call\signature:
+    let id call.candidate.def_id
+    let binding unwrap selfhost_name_scope_get scope id
+    match binding.kind:
+        SelfhostDefKind::Function:
+            let target IrCallee::Direct IrFunctionId id.index
+            arguments types env code tree scope call.arguments call.callee_span target signature
+        SelfhostDefKind::Param:
+            match params::index env.formals id:
+                Option::None: reject code NeplLowerErrorKind::UnsupportedCall call.callee_span
+                Option::Some index:
+                    match append code IrOp::Input index call.callee_span:
+                        Result::Err e: Result::Err e
+                        Result::Ok prepared:
+                            let target IrCallee::Indirect last_value &prepared
+                            arguments types env prepared tree scope call.arguments call.callee_span target signature
+        _: reject code NeplLowerErrorKind::UnsupportedCall call.callee_span
+
+//: 呼び出しの結果が関数なら、その値を一度だけ生成して次の呼び出しの対象にする。
+//: 返却された関数の型を使用するため、元の関数と引数の個数や型が異なってもよい。
+fn indirect %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedIndirectCall Result FunctionBody NeplLowerError \types\env\code\tree\scope\call:
+    let span call.callee_span
+    match selfhost_checked_expr_tree_get_node tree call.callee:
+        Option::None: reject code NeplLowerErrorKind::UnsupportedCall span
+        Option::Some callee:
+            match registry::lookup types callee.ty:
+                Option::None: reject code NeplLowerErrorKind::UnsupportedCall span
+                Option::Some signature:
+                    match emit_node types env code tree scope call.callee span:
+                        Result::Err e: Result::Err e
+                        Result::Ok prepared:
+                            let target IrCallee::Indirect last_value &prepared
+                            arguments types env prepared tree scope call.arguments span target signature
+
+//: 名前解決で選んだ定義に従って制御構造と整数演算を区別する。
+fn emit_call %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedDirectCall Result FunctionBody NeplLowerError \types\env\code\tree\scope\call:
+    let id call.candidate.def_id
+    let labels env.keywords
+    if control::matches labels.branch id:
+        then: conditional types env code tree scope call
+        else:
+            let misplaced or control::matches labels.condition id or control::matches labels.when_true id control::matches labels.when_false id
+            if misplaced:
+                then: reject code NeplLowerErrorKind::UnsupportedExpression call.callee_span
+                else:
+                    let binding unwrap selfhost_name_scope_get scope id
+                    match binding.kind:
+                        SelfhostDefKind::Builtin: arithmetic types env code tree scope call
+                        _:
+                            match registry::lookup types call.candidate.callable_type:
+                                Option::Some signature: invoke types env code tree scope call signature
+                                Option::None: reject code NeplLowerErrorKind::UnsupportedCall call.callee_span
 
 //: 呼び出しの引数が参照する節点は、必ず親より前に検査済みの式木に登録されている。
 //: 引数列だけからなる木での走査時間は節点数に比例し、再帰の深さは式の深さに等しい。
-fn emit_node %impure fn Parameters impure fn Vec IrInstruction impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result Vec IrInstruction NeplLowerError \formals\code\tree\scope\id\fallback:
+fn emit_node %impure fn &Registry impure fn Environment impure fn FunctionBody impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \types\env\code\tree\scope\id\fallback:
     match selfhost_checked_expr_tree_get_node tree id:
         Option::None: reject code NeplLowerErrorKind::UnsupportedExpression fallback
         Option::Some node:
             match node.kind:
-                SelfhostCheckedExprNodeKind::DirectCall call: emit_call formals code tree scope call
-                SelfhostCheckedExprNodeKind::Value kind: leaf formals code kind node.span
+                SelfhostCheckedExprNodeKind::DirectCall call: emit_call types env code tree scope call
+                SelfhostCheckedExprNodeKind::IndirectCall call: indirect types env code tree scope call
+                SelfhostCheckedExprNodeKind::Value kind: leaf types scope env.formals code kind node.span
                 _: reject code NeplLowerErrorKind::UnsupportedExpression node.span
 
-//: 末尾の値を返す命令を 1 個だけ追加する。成功、失敗の両方で verify が命令列を引き取る。
-fn finish %impure fn Parameters impure fn Result Vec IrInstruction NeplLowerError impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \formals\result\span:
+//: 末尾の値を返す命令を一つだけ追加する。呼び出し元の変換単位で全命令を検証する。
+fn finish %impure fn Result FunctionBody NeplLowerError impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \result\span:
     match result:
         Result::Err e: Result::Err e
         Result::Ok code:
             let value last_value &code
-            match append code (IrOp::Return value) span:
-                Result::Err e: Result::Err e
-                Result::Ok complete:
-                    match verify formals.signature complete:
-                        Result::Ok function: Result::Ok function
-                        Result::Err e: Result::Err NeplLowerError (NeplLowerErrorKind::Verification e) e.span
+            append code IrOp::Return value span
 
-//: 単一の仮引数またはリテラルを返す関数の IR を検証する。
-pub fn emit %impure fn Parameters impure fn SelfhostCheckedArgument Result IrFunction NeplLowerError \formals\value:
-    finish formals (leaf formals v::vec_empty value.kind value.span) value.span
+//: 単一の仮引数、関数値、リテラルを返す関数を構築する。
+pub fn emit %impure fn &Registry impure fn &SelfhostNameScope impure fn Parameters impure fn SelfhostCheckedArgument Result FunctionBody NeplLowerError \types\scope\formals\value:
+    finish leaf types scope formals empty_body value.kind value.span value.span
 
-//: 実際の呼び出しで選択した式木の根から IR を構築して検証する。
-pub fn emit %impure fn Parameters impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result IrFunction NeplLowerError \formals\tree\scope\root\span:
-    finish formals (emit_node formals v::vec_empty tree scope root span) span
+//: 実際の呼び出しで選択した式木の根から関数の本体を構築する。
+pub fn emit %impure fn &Registry impure fn Environment impure fn &SelfhostCheckedExprTree impure fn &SelfhostNameScope impure fn SelfhostCheckedExprId impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \types\env\tree\scope\root\span:
+    finish emit_node types env empty_body tree scope root span span

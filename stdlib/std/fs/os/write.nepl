@@ -1,0 +1,266 @@
+#indent 4
+
+//: # 作業ディレクトリへの書き込み
+//:
+//: パスの正規化に成功した後でファイルを開き、内容全体を置換する。
+//: 入力は借用する。書き込み中やファイルを閉じるときに失敗した場合も所有者を回収できる。
+//: ホストが受理した先行部分はファイルに反映される場合がある。
+//:
+//: ディレクトリを指すパスへの書込みに失敗しても、入力のバイト列と更新権限を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "A\x00B"
+//:     let rejected unwrap_err write host::directory "sub/.." &bytes
+//:     match error_kind &rejected:
+//:         VfsErrorKind::IsDirectory: unit
+//:         _: test_fail "正規化後のルートをファイルとして扱った"
+//:     free into_owner rejected
+//:     assert buf::eq &bytes "A\x00B"
+//:     buf::free bytes
+//:     0
+//: ```
+
+#import "platforms/fs" as { OsFs }
+#import "alloc/fs/error" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "std/fs/fd" as fd
+#import "std/io/write" as io
+#import "std/io/write" as { WriteError }
+#import "./error" as adapter
+#import "core/result" as *
+#import "core/str" as text
+
+//: 文字列は UTF-8 バイト列をそのまま使用し、バイナリ入力は有効範囲だけを借用する。
+//:
+//: 文字列とその UTF-8 バイト列から同じ内容のファイルを作成する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_contents_doc"
+//:     let text_path "tmp/nepl_os_contents_doc/text"
+//:     let byte_path "tmp/nepl_os_contents_doc/bytes"
+//:     let dir unwrap_ok create_dir host::directory root
+//:     let source unwrap_ok buf::from_str "図"
+//:     let text unwrap_ok write dir text_path "図"
+//:     let all unwrap_ok write text byte_path &source
+//:     buf::free source
+//:     let a unwrap_ok %Result str VfsError read &all text_path
+//:     let b unwrap_ok %Result str VfsError read &all byte_path
+//:     let single unwrap_ok remove_file all byte_path
+//:     let empty unwrap_ok remove_file single text_path
+//:     free unwrap_ok remove_dir empty root
+//:     assert_eq "図" a
+//:     assert_eq a b
+//:     0
+//: ```
+enum Contents:
+    Text %str
+    Bytes %&ByteBuf
+
+//: 出力先がホストのエラー番号を返した場合は番号を保持する。
+//:
+//: 終端の NUL を含め、入力にあるバイトだけを書き込む。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_transfer_doc"
+//:     let path "tmp/nepl_os_transfer_doc/value"
+//:     let directory unwrap_ok create_dir host::directory root
+//:     let fs unwrap_ok write directory path "A\x00B\x00"
+//:     let output unwrap_ok %Result ByteBuf VfsError read &fs path
+//:     let empty unwrap_ok remove_file fs path
+//:     free unwrap_ok remove_dir empty root
+//:     assert_eq 4 buf::len &output
+//:     assert_eq 66 buf::byte_at_or &output 2 -1
+//:     assert_eq 0 buf::byte_at_or &output 3 -1
+//:     buf::free output
+//:     0
+//: ```
+fn transfer %impure fn i32 impure fn Contents Result unit VfsError \descriptor\contents:
+    let outcome match contents:
+        Contents::Text value: io::write_all descriptor value
+        Contents::Bytes data: io::write_all descriptor data
+    match outcome:
+        Result::Ok _: Result::Ok unit
+        Result::Err reason:
+            match reason:
+                WriteError::Host code: Result::Err adapter::host VfsOperation::Write code
+                WriteError::InvalidInput: Result::Err error VfsOperation::Write StdErrorKind::InvalidOperation
+                WriteError::OutOfMemory: Result::Err error VfsOperation::Write StdErrorKind::OutOfMemory
+                WriteError::InvalidCount: Result::Err error VfsOperation::Write StdErrorKind::IoError
+
+//: 転送失敗時にも開いた記述子を一度だけ閉じる。転送と終了の両方が失敗したときは先に生じた原因を返す。
+//:
+//: 同じファイルに短い内容を書き込むと、以前の末尾は残らない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_replace_doc"
+//:     let path "tmp/nepl_os_replace_doc/log"
+//:     let dir unwrap_ok create_dir host::directory root
+//:     let long unwrap_ok write dir path "previous"
+//:     let short unwrap_ok write long path "x"
+//:     let actual unwrap_ok %Result str VfsError read &short path
+//:     let empty unwrap_ok remove_file short path
+//:     free unwrap_ok remove_dir empty root
+//:     assert_eq "x" actual
+//:     0
+//: ```
+fn replace %impure fn str impure fn Contents Result unit VfsError \key\contents:
+    if text::eq key ".":
+        then: Result::Err error VfsOperation::Write VfsErrorKind::IsDirectory
+        else:
+            match fd::fs_open_write key:
+                Result::Err reason: Result::Err adapter::host VfsOperation::Write reason
+                Result::Ok descriptor:
+                    let outcome transfer descriptor contents
+                    let closed fd::fs_close descriptor
+                    match outcome:
+                        Result::Err cause: Result::Err cause
+                        Result::Ok _: adapter::result VfsOperation::Write closed
+
+//: 更新権限を受け取り、失敗した段階にかかわらず所有者を返す。
+//:
+//: パスの解決に失敗したとき、入力のバイト列と書込みの所有者を回収する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "data"
+//:     let denied unwrap_err write host::directory "../unavailable" &input
+//:     let cause error &denied
+//:     free into_owner denied
+//:     assert buf::eq &input "data"
+//:     buf::free input
+//:     match cause.operation:
+//:         VfsOperation::Write: unit
+//:         _: test_fail "書込みの操作名が異なる"
+//:     match cause.kind:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "許可範囲外のパスを認めた"
+//:     0
+//: ```
+fn store %impure fn OsFs impure fn str impure fn Contents Result OsFs UpdateError OsFs \fs\path\contents:
+    let outcome match adapter::resolve VfsOperation::Write path:
+        Result::Err cause: Result::Err cause
+        Result::Ok key: replace key contents
+    adapter::finish fs outcome
+
+//: テキストを UTF-8 で書き込む。改行や終端の NUL は追加しない。
+//:
+//: 空文字列を書き込むと、長さ 0 のファイルが作成される。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_empty_text_doc"
+//:     let path "tmp/nepl_os_empty_text_doc/file"
+//:     let dir unwrap_ok create_dir host::directory root
+//:     let fs unwrap_ok write dir path ""
+//:     let actual unwrap_ok %Result str VfsError read &fs path
+//:     let regular unwrap_ok is_file &fs path
+//:     let empty unwrap_ok remove_file fs path
+//:     free unwrap_ok remove_dir empty root
+//:     assert regular
+//:     assert_eq "" actual
+//:     0
+//: ```
+pub fn write %impure fn OsFs impure fn str impure fn str Result OsFs UpdateError OsFs \fs\path\value:
+    store fs path Contents::Text value
+
+//: 全バイトを書き込む。成功時も失敗時も、入力のバッファは引き続き呼び出し側が使用できる。
+//:
+//: UTF-8 の文字にならないバイトも書き込める。入力は読取り後まで保持できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_bytes_doc"
+//:     let path "tmp/nepl_os_bytes_doc/data"
+//:     let dir unwrap_ok create_dir host::directory root
+//:     let prepared unwrap_ok builder::push builder::byte_builder_empty 255
+//:     let input unwrap_ok builder::finish prepared
+//:     let fs unwrap_ok write dir path &input
+//:     let invalid unwrap_err %Result str VfsError read &fs path
+//:     let saved unwrap_ok %Result ByteBuf VfsError read &fs path
+//:     let empty unwrap_ok remove_file fs path
+//:     free unwrap_ok remove_dir empty root
+//:     assert buf::eq &saved &input
+//:     buf::free saved
+//:     buf::free input
+//:     match invalid.kind:
+//:         VfsErrorKind::InvalidUtf8: unit
+//:         _: test_fail "不正な UTF-8 を受理した"
+//:     0
+//: ```
+pub fn write %impure fn OsFs impure fn str impure fn &ByteBuf Result OsFs UpdateError OsFs \fs\path\data:
+    store fs path Contents::Bytes data

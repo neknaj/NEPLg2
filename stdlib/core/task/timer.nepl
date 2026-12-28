@@ -1,0 +1,86 @@
+//: # 一回限りのタイマーの期限
+//: 32 ビットの時計の現在値と期限を同じ単位で指定する。時計の読み出しと次回の
+//: 通知の設定は利用側で行う。期限を `i64` にゼロ拡張し、未設定の状態と区別する。
+//: 各操作は純粋関数であり、実行時間と追加領域は一定である。
+//:
+//: 期限を登録した直後にも時刻を確認する。通知を受け取ったときは現在の登録を参照し、
+//: `due` が真なら登録を解除してからタスクへ通知する。期限変更前の通知が遅れて届いても、
+//: 新しい期限より早くタスクを再開しない。前のタスクからの通知は世代番号で除外する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/timer" as timer
+//: fn main %fn void i32 \void:
+//:     let alarm timer::at 1
+//:     if timer::due alarm -1 0 if timer::due alarm 1 1 0
+//: ```
+
+#indent 4
+
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i64/compare" as *
+#import "core/math/convert/width" as *
+#import "core/math/bool" as *
+
+//: タイマーを使用しない状態を返す。時計のすべての値を期限として利用できる。
+//: 未設定を表す値と時計の最大値を区別する。時刻が −1 のときも未設定のタイマーは作動しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/timer" as timer
+//: fn main %fn void i32 \void:
+//:     if timer::due timer::off -1 0 1
+//: ```
+pub fn off %fn void i64 \void:
+    extend_s -1
+
+//: 絶対時刻を期限として登録する。差を判定できる範囲は時計の半周期未満である。
+//: 時計の値を上書きしても以前の期限は引き継がない。期限を 4 から 9 に変更した直後の判定を示す。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/timer" as timer
+//: fn main %fn void i32 \void:
+//:     let old timer::at 4
+//:     let renewed timer::at 9
+//:     if timer::due old 4:
+//:         then: if timer::due renewed 4 0 1
+//:         else: 0
+//: ```
+pub fn at %fn i32 i64 \deadline:
+    extend_u deadline
+
+//: 現在の登録に対して期限に到達したか判定する。差の下位 32 ビットを符号付きで
+//: 比較するため、時計が最大値から 0 に移る前後でも同じ規則を使える。
+//: 期限までの時間と期限後の確認の遅延は、ともに 2 の 31 乗 tick 未満とする。
+//: 期限の前後で時計が 0 をまたぐ場合も、期限前と到達後を区別する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/timer" as timer
+//: fn main %fn void i32 \void:
+//:     let alarm timer::at 0
+//:     if timer::due alarm -1:
+//:         then: 0
+//:         else: if timer::due alarm 1 1 0
+//: ```
+pub fn due %fn i64 fn i32 bool \alarm\now:
+    let armed le_u alarm extend_u -1
+    and armed ge sub now wrap alarm 0

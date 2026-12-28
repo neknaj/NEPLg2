@@ -1,5 +1,5 @@
 //: # vec/mutation/cleanup
-//: `clear` と `free` は[初期化/しょきか][済/ず]みの[要素/ようそ]を[先頭/せんとう]から[順/じゅん]に[破棄/はき]する。
+//: `clear` は容量を維持して要素をすべて削除し、`free` は領域を解放する。
 //: `Drop` を[実装/じっそう]する[要素/ようそ]に[対/たい]しては、[各/かく][要素/ようそ]の `Drop::drop` を 1 [回/かい]ずつ[呼/よ]び[出/だ]す。
 //:
 //: neplg2:test
@@ -41,26 +41,9 @@
 #import "core/traits/drop" as *
 
 //: ## release_prefix
-//: `Copy` 型の初期化済み要素を先頭から順に読み、各位置の初期化状態を解除する。
-//: `clear` と `free` が渡す要素数は `OwnedBuffer.initialized_len` である。
-//: Resource IR は `collection_slot_drop_traversal` で全要素の走査を確認する。
-//: 要素数を `n` とすると、計算量は O(n) である。
-fn release_prefix <.T: Copy> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
-    let data %MemPtr .T region_ptr storage
-    let mut i %i32 0
-    while lt i initialized_len:
-        do:
-            let byte_off %i32 mul i size_of %.T
-            let slot %MemPtr .T mem_ptr_add data byte_off
-            let raw %i32 mem_ptr_addr slot
-            let _value %.T load raw
-            set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <.T> (storage, initialized_len)
-
-//: ## release_prefix
-//: `Drop` 型の初期化済み要素を先頭から順に読み、各要素に対して `Drop::drop` を 1 回呼び出す。
-//: 走査範囲は `0` 以上 `initialized_len` 未満である。Resource IR は `collection_slot_drop_traversal` で全要素の破棄を確認する。
-//: 計算量は要素数に比例し、各要素の破棄に要する時間が加わる。
+//: 先頭から `initialized_len` 個の要素を順に読み出し、`Drop::drop` を各要素に 1 回適用する。
+//: Resource IR は `collection_slot_drop_traversal` で破棄の対象範囲を確認する。
+//: 要素の破棄を除く計算量は O(n) である。
 fn release_prefix <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \storage\initialized_len:
     let data %MemPtr .T region_ptr storage
     let mut i %i32 0
@@ -72,7 +55,7 @@ fn release_prefix <.T: Drop> %impure fn &RegionToken .T impure fn i32 unit \stor
             let loaded %.T load raw
             Drop::drop &loaded
             set i add i 1
-    #intrinsic "collection_slot_drop_traversal" <.T> (storage, initialized_len)
+    #intrinsic "collection_slot_drop_traversal" <.T> storage initialized_len
 
 //: ## vec_cleanup_release_storage
 //: 初期化済み要素をすべて破棄した後、`RegionToken` が所有する領域を解放する。
@@ -81,23 +64,11 @@ fn vec_cleanup_release_storage <.T> %impure fn RegionToken .T unit \region:
     let raw %i32 field::get region "raw"
     let total_size %i32 field::get region "size"
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <.T> (&region)
+    #intrinsic "collection_slot_storage_dealloc" <.T> &region
 
 //: ## clear
-//: [要素/ようそ]をすべて[削除/さくじょ]する
-//:
-//: ### [目的/もくてき]
-//: - `len` を 0 にして、[確保済/かくほず]み[領域/りょういき]を[再利用/さいりよう]できる[空/から]ベクタを[返/かえ]します。
-//:
-//: ### [実装/じっそう]
-//: - `OwnedBuffer` から `storage` owner と `initialized_len` を[取/と]り[出/だ]し、owned storage では initialized prefix cleanup proof を発行してから `len` と `initialized_len` を 0 にした新しい `OwnedBuffer` を[返/かえ]します。
-//:
-//: ### [注意/ちゅうい]
-//: - [内部/ないぶ]メモリは[解放/かいほう]しません。
-//: - `.T: Copy` では destructor 実行が不要ですが、Resource IR の initialized slot state を閉じるため prefix 走査 proof は実行します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
+//: `Copy` 型の要素をすべて削除する。容量と確保済みの領域を維持し、長さと初期化済みの要素数を 0 にする。
+//: 要素数によらず O(1) である。次の追加では領域の先頭から上書きする。
 //:
 //: ### [使用例/しようれい]
 //:
@@ -119,16 +90,14 @@ fn vec_cleanup_release_storage <.T> %impure fn RegionToken .T unit \region:
 //: ```
 pub fn clear <.T: Copy> %impure fn Vec .T Vec .T \v:
     let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
-    let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_cap %i32 *field::get_ref v_buffer_ref "cap"
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_storage:
         VecStorage::Empty:
-            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
+            Vec OwnedBuffer 0 0 v_cap VecStorage::Empty
         VecStorage::Owned region:
-            release_prefix &region v_initialized_len
-            Vec (OwnedBuffer 0 0 v_cap (VecStorage::Owned region))
+            Vec OwnedBuffer 0 0 v_cap VecStorage::Owned region
 
 //: ## clear
 //: Drop payload の[要素/ようそ]をすべて[削除/さくじょ]する
@@ -167,13 +136,13 @@ pub fn clear <.T: Copy> %impure fn Vec .T Vec .T \v:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok with_capacity 4
-//:         |> push (Item 1) |> unwrap_ok
-//:         |> push (Item 2) |> unwrap_ok
+//:         |> push Item 1 |> unwrap_ok
+//:         |> push Item 2 |> unwrap_ok
 //:     let empty clear v
 //:     assert is_empty &empty
 //:     assert_eq 4 cap &empty
 //:     print "|"
-//:     let next unwrap_ok push empty (Item 3)
+//:     let next unwrap_ok push empty Item 3
 //:     free next
 //:     0
 //: ```
@@ -185,28 +154,15 @@ pub fn clear <.T: Drop> %impure fn Vec .T Vec .T \v:
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_storage:
         VecStorage::Empty:
-            Vec (OwnedBuffer 0 0 v_cap VecStorage::Empty)
+            Vec OwnedBuffer 0 0 v_cap VecStorage::Empty
         VecStorage::Owned region:
             release_prefix &region v_initialized_len
-            Vec (OwnedBuffer 0 0 v_cap (VecStorage::Owned region))
+            Vec OwnedBuffer 0 0 v_cap VecStorage::Owned region
 
 //: ## free
-//: [内部/ないぶ]メモリを[解放/かいほう]する
-//:
-//: ### [目的/もくてき]
-//: - `Vec .T` が `VecStorage::Owned` payload として[所有/しょゆう]する storage [領域/りょういき]を[明示的/めいじてき]に[解放/かいほう]します。
-//:
-//: ### [実装/じっそう]
-//: - `OwnedBuffer` から `storage` owner と `initialized_len` を[取/と]り[出/だ]します。
-//: - `VecStorage::Owned(region)` では initialized prefix cleanup proof を発行してから、raw storage release と `collection_slot_storage_dealloc` proof を同じ private helper で[閉/と]じます。
-//:
-//: ### [注意/ちゅうい]
-//: - `Vec` [自体/じたい]は[値/あたい]なので[追加/ついか]の[解放/かいほう]は[不要/ふよう]です。
-//: - `cap = 0` の[空/から]ベクタでも[呼/よ]べます。
-//: - この overload は `.T: Copy` payload 用です。`.T: Drop` payload は actual `Drop::drop` proof を使う別 overload で[扱/あつか]います。
-//:
-//: ### [計算量/けいさんりょう]
-//: - O(n)
+//: `Copy` 型の要素を保持する `Vec` を消費し、確保済みの領域を解放する。
+//: 空の領域では何も行わない。所有する領域がある場合は `vec_cleanup_release_storage` を 1 回呼ぶ。
+//: 要素の読み出しは不要である。アロケータ内部の処理を除く計算量は O(1) である。
 //:
 //: ### [使用例/しようれい]
 //:
@@ -234,15 +190,12 @@ pub fn clear <.T: Drop> %impure fn Vec .T Vec .T \v:
 //:     0
 //: ```
 pub fn free <.T: Copy> %impure fn Vec .T unit \v:
-    let v_buffer_ref %&OwnedBuffer .T field::get_ref &v "buffer"
-    let v_initialized_len %i32 *field::get_ref v_buffer_ref "initialized_len"
     let v_buffer %OwnedBuffer .T field::get v "buffer"
     let v_storage %VecStorage .T field::get v_buffer "storage"
     match v_storage:
         VecStorage::Empty:
             unit
         VecStorage::Owned region:
-            release_prefix &region v_initialized_len
             vec_cleanup_release_storage region
 
 //: ## free
@@ -282,8 +235,8 @@ pub fn free <.T: Copy> %impure fn Vec .T unit \v:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok with_capacity 5
-//:         |> push (Item 4) |> unwrap_ok
-//:         |> push (Item 6) |> unwrap_ok
+//:         |> push Item 4 |> unwrap_ok
+//:         |> push Item 6 |> unwrap_ok
 //:     assert_eq 2 len &v
 //:     assert_eq 5 cap &v
 //:     free v

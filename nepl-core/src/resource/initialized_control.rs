@@ -13,7 +13,9 @@ use super::collection_slot_summary_build_range_step_expr::{
 };
 use super::collection_slot_summary_model::CollectionSlotLifecycleSummaryOp;
 use super::collection_slot_summary_target::instantiate_summary_target_with_aliases;
-use super::condition_fact::{condition_fact_truth, record_condition_fact_value_constraints};
+use super::condition_fact::{
+    condition_fact_truth, constant_condition_truth, record_condition_fact_value_constraints,
+};
 use super::drop_point_path::{ResourceDropPointPath, ResourceDropPointStep};
 use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
@@ -38,6 +40,8 @@ use super::raw_realloc::{
 };
 use super::report::ResourceCheckOperation;
 use super::summary_projection::{SummaryOffset, SummaryProjection};
+
+pub(super) mod append_loop;
 
 impl ResourceCheckEngine<'_> {
     pub(super) fn check_branch(
@@ -176,6 +180,9 @@ impl ResourceCheckEngine<'_> {
         }
         let has_branch_paths = !branch_paths.is_empty();
         if has_branch_paths {
+            super::initialized_prefix_proof::preserve_returned_ranges(
+                self.types, output, &mut branch_paths,
+            );
             let merged_state = merge_resource_check_states(&branch_paths);
             let replay_paths = control_path_states_need_replay_with_merged(
                 self.types,
@@ -268,6 +275,18 @@ impl ResourceCheckEngine<'_> {
             false,
         );
 
+        // 条件が常に偽でも、条件式による読み出しと移動は一度行われる。
+        // 本体は実行されないため、条件式を評価した直後の状態を返す。
+        if condition_fact.and_then(constant_condition_truth) == Some(false) {
+            *cells = exit_cells;
+            *collection_slots = exit_collection_slots;
+            *raw_aliases = exit_aliases;
+            *function_aliases = condition_function_aliases;
+            *pending_reallocs = exit_pending_reallocs;
+            *variant_initializations = condition_variant_initializations;
+            return;
+        }
+
         let mut body_cells = condition_cells;
         let mut body_collection_slots = condition_collection_slots;
         let mut body_aliases = condition_aliases;
@@ -324,6 +343,16 @@ impl ResourceCheckEngine<'_> {
         ));
         loop_paths.extend(body_states);
 
+        append_loop::certify(self, condition_ops, body_ops, &mut loop_paths, Vec::new(), || {
+            ResourceCheckState::new(
+                cells.clone(),
+                collection_slots.clone(),
+                raw_aliases.clone(),
+                function_aliases.clone(),
+                pending_reallocs.clone(),
+                variant_initializations.clone(),
+            )
+        });
         let merged_state = merge_resource_check_states(&loop_paths);
         let replay_paths =
             loop_path_states_need_replay_with_merged(self.types, &loop_paths, Some(&merged_state));
@@ -449,12 +478,12 @@ impl ResourceCheckEngine<'_> {
                     arm_variant_initializations.clear_result(bind_local);
                 }
             }
-            arm_variant_initializations.apply_match_arm(
+            arm_variant_initializations.apply_bound_arm(
                 self.types,
                 &mut arm_cells,
                 &mut arm_aliases,
                 scrutinee,
-                &arm.pattern,
+                arm,
             );
             self.check_ops(
                 &mut arm_cells,
@@ -499,6 +528,9 @@ impl ResourceCheckEngine<'_> {
         }
         let has_match_paths = !match_paths.is_empty();
         if has_match_paths {
+            super::initialized_prefix_proof::preserve_returned_ranges(
+                self.types, output, &mut match_paths,
+            );
             let merged_state = merge_resource_check_states(&match_paths);
             let replay_paths = control_path_states_need_replay_with_merged(
                 self.types,
@@ -595,7 +627,7 @@ impl ResourceCheckEngine<'_> {
     }
 
     fn apply_realloc_condition_fact(
-        &mut self,
+        &self,
         cells: &mut CellTable,
         raw_aliases: &mut RawCellAddressAliases,
         pending_reallocs: &mut PendingRawReallocs,
@@ -617,13 +649,18 @@ impl ResourceCheckEngine<'_> {
                     RawCellLifecycleEvent::ReallocSuccessTransfer {
                         source: &pending.source,
                         result: &pending.result,
+                        count: pending.copied_bytes.as_deref(),
                         collection_managed_non_copy_cells: &pending
                             .collection_managed_non_copy_cells,
                     },
                     raw_aliases,
                     self.types,
                 );
-                pending_reallocs.certify_success(&pending.storage_source, &pending.result);
+                pending_reallocs.certify_success(
+                    &pending.storage_source,
+                    &pending.result,
+                    pending.new_extent,
+                );
                 raw_aliases.clear(&pending.source);
                 raw_aliases.mark(&pending.result);
             }
@@ -634,7 +671,7 @@ impl ResourceCheckEngine<'_> {
     }
 
     pub(super) fn apply_branch_condition_fact(
-        &mut self,
+        &self,
         cells: &mut CellTable,
         raw_aliases: &mut RawCellAddressAliases,
         pending_reallocs: &mut PendingRawReallocs,

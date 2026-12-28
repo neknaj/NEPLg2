@@ -58,13 +58,13 @@
 //:     match selfhost_memo_trait_neplproof_reader_stage0:
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_reader_header_result_is_ok summary.accepted_header
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.magic_mismatch) SelfhostMemoTraitNeplProofReaderErrorKind::MagicMismatch
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.short_header) SelfhostMemoTraitNeplProofReaderErrorKind::WordReadInvalid SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.schema_mismatch) SelfhostMemoTraitNeplProofReaderErrorKind::HeaderInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::ArtifactSchemaMismatch
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.magic_mismatch SelfhostMemoTraitNeplProofReaderErrorKind::MagicMismatch
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.short_header SelfhostMemoTraitNeplProofReaderErrorKind::WordReadInvalid SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.schema_mismatch SelfhostMemoTraitNeplProofReaderErrorKind::HeaderInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::ArtifactSchemaMismatch
 //:             let checks5 checks_push checks4 check selfhost_memo_trait_neplproof_reader_unit_result_is_ok summary.accepted_artifact
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.unknown_proof_kind) SelfhostMemoTraitNeplProofReaderErrorKind::ProofKindTagInvalid
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.trailing_bytes) SelfhostMemoTraitNeplProofReaderErrorKind::TrailingBytes
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_reader_error_kind_eq (unwrap_err summary.invalid_record) SelfhostMemoTraitNeplProofReaderErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.unknown_proof_kind SelfhostMemoTraitNeplProofReaderErrorKind::ProofKindTagInvalid
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.trailing_bytes SelfhostMemoTraitNeplProofReaderErrorKind::TrailingBytes
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_neplproof_reader_error_kind_eq unwrap_err summary.invalid_record SelfhostMemoTraitNeplProofReaderErrorKind::RecordInvalid SelfhostMemoTraitNeplProofArtifactErrorKind::RecordPayloadHashPlaceholder
 //:             let shown checks_print_report checks8
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -834,8 +834,8 @@ fn selfhost_memo_trait_neplproof_reader_records_unbounded_result %impure fn &Vec
 //: selfhost_memo_trait_neplproof_reader_records_result: header 検査済み bytes から record vector owner を[読/よ]む
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(records)`: caller が owner を受け取り、decoded artifact へ移すか `v::free` で閉じます。
-//: - `Err(kind)`: allocation 失敗、終端不整合、tag 不整合、record schema validation failure のいずれかです。partial owner はこの関数内で閉じます。
+//: - `Result::Ok records`: caller が owner を受け取り、decoded artifact へ移すか `v::free` で閉じます。
+//: - `Result::Err kind`: allocation 失敗、終端不整合、tag 不整合、record schema validation failure のいずれかです。partial owner はこの関数内で閉じます。
 fn selfhost_memo_trait_neplproof_reader_records_result %impure fn &Vec u8 impure fn SelfhostMemoTraitNeplProofHeader Result Vec SelfhostMemoTraitNeplProofRecord SelfhostMemoTraitNeplProofReaderErrorKind \bytes\header:
     match selfhost_memo_trait_neplproof_reader_record_only_bounds_result bytes header:
         Result::Ok _bounds:
@@ -1083,8 +1083,8 @@ fn selfhost_memo_trait_neplproof_reader_header_checked_result %fn i32 fn i32 fn 
 //: selfhost_memo_trait_neplproof_reader_header_result: `.neplproof` bytes から typed header を[読/よ]む
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(header)`: magic と header schema/count validation を通過しました。
-//: - `Err(kind)`: magic mismatch、word decode failure、または artifact header validation failure です。
+//: - `Result::Ok header`: magic と header schema/count validation を通過しました。
+//: - `Result::Err kind`: magic mismatch、word decode failure、または artifact header validation failure です。
 pub fn selfhost_memo_trait_neplproof_reader_header_result %fn &Vec u8 Result SelfhostMemoTraitNeplProofHeader SelfhostMemoTraitNeplProofReaderErrorKind \bytes:
     match selfhost_memo_trait_neplproof_reader_word_result bytes 0:
         Result::Ok magic:

@@ -1,22 +1,52 @@
-//: # streamio/output/types
-//: stdout / stderr stream handle 型
+//: # 標準出力と標準エラー出力
+//: 2 種類の出力先を型で区別する。どちらも内部状態を持たず、`Copy` と `Clone` を実装する。
+//: 出力先を複製しても、ファイル記述子と送信先は変化しない。
 //:
-//: ### [目的/もくてき]
-//: - output adapter の軽量 handle 型を stdout/stderr の実装本体から分離します。
-//: - 内部状態を持たない handle であることを Copy / Clone 実装で明示します。
+//: 標準出力のデータと診断を異なるストリームに出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "23"
+//: stderr: "5"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/types" as *
+//:| #import "core/result" as *
+//:| #import "std/streamio/output/stdout" as normal
+//:| #import "std/streamio/output/stderr" as diagnostic
+//: fn main %impure fn void i32 \void:
+//:     let _ unwrap_ok normal::write StdoutStream unit 23
+//:     let _ unwrap_ok diagnostic::write StderrStream unit 5
+//:     0
+//: ```
 
 #indent 4
 
 #import "core/traits/copy" as *
 
-//: ## StdoutStream
-//: [標準出力/ひょうじゅんしゅつりょく]を[表/あらわ]す[軽量/けいりょう] handle
+//: 標準出力を表す。複数の呼び出しで同じ値を繰り返し使用できる。
 //:
-//: ### [目的/もくてき]
-//: - `alloc/io` の write / flush / close trait [群/ぐん]に stdout を[載/の]せるための[具体型/ぐたいかた]を[与/あた]えます。
+//: 同じ値を 2 回使用し、どちらの整数も標準出力へ送る。
 //:
-//: ### [注意/ちゅうい]
-//: - [内部/ないぶ][状態/じょうたい]を[持/も]たないので `Copy` / `Clone` を[実装/じっそう]します。
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "1020"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/types" as *
+//:| #import "core/result" as *
+//:| #import "std/streamio/output/stdout" as *
+//: fn main %impure fn void i32 \void:
+//:     let output StdoutStream unit
+//:     let _ unwrap_ok write output 10
+//:     let _ unwrap_ok write output 20
+//:     0
+//: ```
 pub struct StdoutStream:
     marker %unit
 
@@ -28,14 +58,27 @@ impl Clone for StdoutStream:
     fn clone %fn &StdoutStream StdoutStream \stream:
         *stream
 
-//: ## StderrStream
-//: [標準エラー/ひょうじゅんえらー]を[表/あらわ]す[軽量/けいりょう] handle
+//: 標準エラー出力を表す。診断と経過を通常の出力から分離できる。
 //:
-//: ### [目的/もくてき]
-//: - diagnostic や progress log を stdout の artifact / JSON と[分離/ぶんり]して[書/か]けるようにします。
+//: 同じ値を 2 回使用し、どちらの文字列も標準エラー出力へ送る。
 //:
-//: ### [注意/ちゅうい]
-//: - [内部/ないぶ][状態/じょうたい]を[持/も]たないので `Copy` / `Clone` を[実装/じっそう]します。
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: "注意!"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/types" as *
+//:| #import "core/result" as *
+//:| #import "std/streamio/output/stderr" as *
+//: fn main %impure fn void i32 \void:
+//:     let output StderrStream unit
+//:     let _ unwrap_ok write output "注意"
+//:     let _ unwrap_ok write output "!"
+//:     0
+//: ```
 pub struct StderrStream:
     marker %unit
 

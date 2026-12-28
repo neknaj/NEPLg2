@@ -5,6 +5,7 @@
 ## point stream item collection contour span validates full endpoint topology
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_contour_span_endpoint_consistency
 exit_code: 0
 stdout: ""
 ```neplg2

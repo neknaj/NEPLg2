@@ -15,7 +15,7 @@
 //: fn main %fn void i32 \void:
 //:     let x %i32 21
 //:     let y %i32 Clone::clone &x
-//:     if eq (add x y) 42 0 1
+//:     if eq add x y 42 0 1
 //: ```
 
 #indent 4

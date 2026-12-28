@@ -22,11 +22,12 @@ use super::resource_summary_value_cache::{
 };
 use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::{FunctionSummary, SummaryIndex, SummaryNameIndex};
+use super::variant_name::ReturnedVariants;
 use super::summary_worklist::SummaryWorklist;
 
-pub(super) use super::initialized_alias_flow_apply::{
-    apply_direct_call_raw_alias_summary, construct_raw_cell_address_alias_fields,
-};
+#[cfg(test)]
+use super::initialized_alias_flow_apply::apply_direct_call_raw_alias_summary;
+pub(super) use super::initialized_alias_flow_apply::construct_raw_cell_address_alias_fields;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RawCellAddressReturnSummary {
@@ -150,12 +151,13 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
     // 独立した計算量の上限であり、収束には再検査の完了を要求する。
     worklist.reserve_propagation(|index| module.functions[index].params.len().saturating_mul(3));
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
+    let variants = ReturnedVariants::new(module);
     while let Some(function_index) = worklist.try_pop()? {
         let function = &module.functions[function_index];
         let started = super::timing::ResourceFunctionTimer::start();
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
-            function_raw_cell_address_return_summary(function, &summary_index, types)
+            function_raw_cell_address_return_summary(function, &summary_index, &variants, types)
         };
         started.log("raw_alias_summary", function);
         if update_raw_cell_address_return_summary(&mut summaries, &mut summary_name_index, summary)
@@ -299,23 +301,45 @@ fn widen_raw_cell_address_return_summary(
     summary
 }
 
+/// 引数を追跡対象に指定しない場合は初期状態が等しい。命令列の処理を共有し、
+/// 戻り値との対応だけを各引数について求める。起点となる引数は個別に検査する。
+fn for_each_raw_alias_seed(
+    function: &ResourceFunction,
+    types: &TypeCtx,
+    mut visit: impl FnMut(Option<&Place>, &[usize]),
+) {
+    let mut unmarked = Vec::new();
+    for (index, param) in function.params.iter().enumerate() {
+        if type_can_seed_raw_address_alias(types, param.place.ty) {
+            visit(Some(&param.place), &[index]);
+        } else {
+            unmarked.push(index);
+        }
+    }
+    if !unmarked.is_empty() {
+        visit(None, &unmarked);
+    }
+}
+
 fn function_raw_cell_address_return_summary(
     function: &ResourceFunction,
     summary_index: &RawCellAddressReturnSummaryIndex<'_>,
+    variants: &ReturnedVariants<'_>,
     types: &TypeCtx,
 ) -> RawCellAddressReturnSummary {
     let mut aliases = function_value_projection_return_aliases(function, summary_index, types);
-    for (index, param) in function.params.iter().enumerate() {
+    for_each_raw_alias_seed(function, types, |seed, parameters| {
         for alias in function_raw_cell_address_return_aliases(
             function,
-            index,
-            &param.place,
+            seed,
+            parameters,
             summary_index,
+            variants,
             types,
         ) {
             push_unique_return_alias(&mut aliases, alias);
         }
-    }
+    });
     RawCellAddressReturnSummary {
         function: function.name.clone(),
         parameters: function

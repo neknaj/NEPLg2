@@ -180,6 +180,38 @@ fn wasm_codegen_reports_missing_string_literal_without_panicking() {
 }
 
 #[test]
+fn wasm_import_signatures_are_checked_before_pruning_unused_declarations() {
+    use nepl_core::compiler::{compile_wasm, CompileOptions};
+    use nepl_core::error::CoreError;
+    use nepl_core::span::FileId;
+
+    for body in ["1", "host"] {
+        let source = format!(
+            r#"#target core
+#entry main
+#no_prelude
+#extern "env" "f" fn host %fn void never
+fn main %fn void i32 \void:
+    {body}
+"#
+        );
+        let Err(CoreError::Diagnostics(errors)) =
+            compile_wasm(FileId(0), &source, CompileOptions::default())
+        else {
+            panic!("invalid import survived in {source}");
+        };
+        let error = errors
+            .iter()
+            .find(|d| d.code == wasm_code(WasmDiagnosticCode::ExternSignatureUnsupported))
+            .unwrap_or_else(|| panic!("{errors:#?}"));
+        let span = error.primary.span;
+        assert!(span.start >= source.find("#extern").unwrap() as u32);
+        assert!(span.start < source.find("fn main").unwrap() as u32);
+        assert!(error.message.contains("host"));
+    }
+}
+
+#[test]
 fn wasm_precheck_reports_unsupported_extern_signature_code() {
     let ctx = TypeCtx::new();
     let never_ty = ctx.never();
@@ -230,18 +262,17 @@ fn wasm_precheck_reports_missing_return_value_code() {
 }
 
 #[test]
-fn wasm_precheck_reports_indirect_signature_unsupported_code() {
+fn wasm_precheck_rejects_never_as_an_indirect_argument_type() {
     let mut ctx = TypeCtx::new();
-    let i32_ty = ctx.i32();
     let never_ty = ctx.never();
     let unit_ty = ctx.unit();
-    let callee_ty = ctx.function(vec![i32_ty], Vec::new(), never_ty, Effect::Pure);
+    let callee_ty = ctx.function(Vec::new(), vec![never_ty], unit_ty, Effect::Pure);
     let function = zero_arg_function(
         &mut ctx,
         "main",
         unit_ty,
         HirExpr {
-            ty: never_ty,
+            ty: unit_ty,
             kind: HirExprKind::CallIndirect {
                 callee: Box::new(HirExpr {
                     ty: callee_ty,
@@ -252,12 +283,16 @@ fn wasm_precheck_reports_indirect_signature_unsupported_code() {
                     )),
                     span: Span::dummy(),
                 }),
-                params: vec![i32_ty],
-                result: never_ty,
+                params: vec![never_ty],
+                result: unit_ty,
                 effect: Effect::Pure,
                 args: vec![HirExpr {
-                    ty: i32_ty,
-                    kind: HirExprKind::LiteralI32(1),
+                    ty: never_ty,
+                    kind: HirExprKind::Intrinsic {
+                        name: "unreachable".to_string(),
+                        type_args: Vec::new(),
+                        args: Vec::new(),
+                    },
                     span: Span::dummy(),
                 }],
             },

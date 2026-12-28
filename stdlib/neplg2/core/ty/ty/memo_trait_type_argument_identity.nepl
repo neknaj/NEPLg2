@@ -57,10 +57,10 @@
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_stable_type_argument_identity_hash_result_is_ok summary.single_accepted
 //:             let checks3 checks_push checks2 check selfhost_memo_trait_stable_type_argument_identity_hash_result_is_ok summary.accepted
 //:             let checks4 checks_push checks3 check summary.order_sensitive
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq (unwrap_err summary.missing_nominal) SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::MissingNominalKey
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq (unwrap_err summary.duplicate_nominal) SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::DuplicateNominalKey
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq (unwrap_err summary.parameter_unsupported) SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::TypeParameterUnsupported
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq (unwrap_err summary.function_unsupported) SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq unwrap_err summary.missing_nominal SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::MissingNominalKey
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq unwrap_err summary.duplicate_nominal SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::DuplicateNominalKey
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq unwrap_err summary.parameter_unsupported SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::TypeParameterUnsupported
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_stable_type_argument_identity_error_kind_eq unwrap_err summary.function_unsupported SelfhostMemoTraitStableTypeArgumentIdentityErrorKind::FingerprintRejected SelfhostMemoTraitCanonicalFingerprintErrorKind::FunctionTypeUnsupported
 //:             let shown checks_print_report checks8
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -188,7 +188,7 @@ fn selfhost_memo_trait_stable_type_argument_identity_mix3 %fn i32 fn i32 fn i32 
 
 //: selfhost_memo_trait_stable_type_argument_identity_mix4: stable type argument identity 用に 4 値を[混/ま]ぜる
 fn selfhost_memo_trait_stable_type_argument_identity_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_stable_type_argument_identity_mix2 (selfhost_memo_trait_stable_type_argument_identity_mix2 a b) (selfhost_memo_trait_stable_type_argument_identity_mix2 c d)
+    selfhost_memo_trait_stable_type_argument_identity_mix2 selfhost_memo_trait_stable_type_argument_identity_mix2 a b selfhost_memo_trait_stable_type_argument_identity_mix2 c d
 
 //: selfhost_memo_trait_stable_type_argument_identity_nonzero_result: aggregate hash placeholder を拒否する
 fn selfhost_memo_trait_stable_type_argument_identity_nonzero_result %fn i32 Result i32 SelfhostMemoTraitStableTypeArgumentIdentityErrorKind \hash:
@@ -483,7 +483,7 @@ fn selfhost_memo_trait_stable_type_argument_identity_stage0_summary_new %fn Resu
 //: - table owner は caller に返り、後続の success / abort path が必ず閉じます。
 fn selfhost_memo_trait_stable_type_argument_identity_stage0_build_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:
@@ -500,7 +500,7 @@ fn selfhost_memo_trait_stable_type_argument_identity_stage0_build_table %impure 
 //: - 生成した table owner は duplicate 検査後に呼び出し元の collector が閉じます。
 fn selfhost_memo_trait_stable_type_argument_identity_stage0_build_duplicate_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:

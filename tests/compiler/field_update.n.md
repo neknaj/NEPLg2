@@ -330,7 +330,7 @@ struct Cell:
 
 fn main %fn void i32 \void:
     let mut c Cell 23
-    #intrinsic "set_field" <> (c,"value",37)
+    #intrinsic "set_field" c "value" 37
     get c "value"
 ```
 
@@ -441,7 +441,7 @@ struct Cell:
 
 fn main %fn void i32 \void:
     let mut c Cell 23
-    #intrinsic "set_field" <> (c,"value",true)
+    #intrinsic "set_field" c "value" true
     get c "value"
 ```
 
@@ -480,7 +480,7 @@ struct Cell:
 
 fn main %fn void i32 \void:
     let mut c Cell 23
-    put (Cell 22) "value" 37
+    put Cell 22 "value" 37
     get c "value"
 ```
 

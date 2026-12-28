@@ -15,6 +15,8 @@
 | コード生成 | `compiler/backend/wasm/`、`x86/`、`arm/`、`riscv/` | 単一関数の生成に加え、手元の Wasm 生成器で関数表を介した呼び出しを検査した。 |
 | 保存と復元 | `compiler/ir/binary/` | [単一関数のバイナリ](../../stdlib/compiler/ir/binary.nepl)を扱う。複数関数の保存と依存先の変更時の再検査は L11 で扱う。 |
 
+12 月 28 日に [NIR 第 6 版](ir_prefix.md#バイナリ形式-nir-第-6-版)で複数の定義と直接呼び出しを保存できるようになった。[復元時の検査](../../stdlib/compiler/ir/prefix/module/assemble.nepl)はモジュール全体を対象とする。[NIR 第 7 版拡張案](ir_prefix.md#バイナリ形式-nir-第-7-版拡張案)は関数値と間接呼び出しを保存する。別世代の依存先の変更を検出する差分検査は L11 に残る。
+
 例えば `xs |> map @double` の [map](../../stdlib/alloc/collections/vec/transform/map.nepl) はコレクションの操作である。`double` の定義を選ぶ処理は NEPL 側に属する。共通 IR には、選択した関数の識別子と型を渡す。変換後は検査済みの値をメモリ上で参照し、ファイルに保存する場合にバイナリへ符号化する。
 
 ## 関数値の指定

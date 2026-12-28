@@ -30,7 +30,7 @@
 //:| #import "core/math/int128/types" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let x u128 (extend_s 3) (extend_s -1)
+//:     let x u128 extend_s 3 extend_s -1
 //:     wrap x.lo
 //: ```
 pub struct u128:
@@ -49,7 +49,7 @@ pub struct u128:
 //:| #import "core/math/int128/types" as *
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
-//:     let x i128 (extend_s -1) (extend_s -5)
+//:     let x i128 extend_s -1 extend_s -5
 //:     wrap x.hi
 //: ```
 pub struct i128:

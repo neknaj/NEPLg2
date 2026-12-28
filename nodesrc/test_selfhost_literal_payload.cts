@@ -35,15 +35,14 @@ fn main %impure fn i32 str \mode:
 ${cases.map(({ body }, i) => `        ${i}:\n            ${JSON.stringify('L"' + body + '"R')}`).join("\n")}
         _:
             ""
-    let token selfhost_token_new TokenKind::StringLiteral 7 1 (sub (text::len source) 1)
+    let token selfhost_token_new TokenKind::StringLiteral 7 1 sub text::len source 1
     let item unwrap selfhost_expr_prefix_item_from_token token 0
-    let empty %Vec SelfhostToken v::vec_empty
-    match v::push empty token:
+    match v::push v::empty token:
         Result::Err e:
             v::free v::into_owner e
             "token"
         Result::Ok tokens:
-            let decoded selfhost_literal_argument_checked_with_source &tokens source item 0 1 (selfhost_type_id_new 52)
+            let decoded selfhost_literal_argument_checked_with_source &tokens source item 0 1 selfhost_type_id_new 52
             v::free tokens
             match decoded:
                 Result::Ok argument:

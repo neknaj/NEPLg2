@@ -1,0 +1,110 @@
+#indent 4
+
+//: # モジュールの前置記法とテキスト
+//: `module` に公開する定義の番号、署名数、定義数を続け、全署名、全宣言、全本体を順に並べる。
+//: `call` に続く定義番号と実引数の個数によって、参照先と子の式の個数を区別する。
+//: 単一関数の形式と同じく、空白、タブ、改行、復帰を区切りとして使用できる。
+
+#import "./types" as { PrefixModuleError }
+#import "./assemble" as assemble
+#import "./text/read" as reader
+#import "./text/write" as writer
+#import "compiler/ir/module" as { IrModule }
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "core/result" as *
+
+//: 宣言を全て読み取った後に各本体の参照と型を検査する。成功時は呼び出し側がモジュールを所有する。
+//: 位置はファイル先頭からの UTF-8 バイト数であり、終端を含まない。宣言の位置には署名番号まで、
+//: 呼び出しの位置には実引数の個数までを含める。個々の実引数式にはその式の位置を記録する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/prefix/module/text" as text
+//:| #import "compiler/ir/module" as ir
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "module 0 2 2 sig pure 0 i32 sig pure 0 i32 def 0 def 1 body return call 1 0 body return i32 42"
+//:     let program unwrap_ok text::parse 7 source
+//:     let target unwrap ir::definition &program 1
+//:     let declaration target.span
+//:     let first unwrap ir::instruction &program 0
+//:     let call first.span
+//:     ir::free program
+//:     assert_eq 7 declaration.file_id
+//:     assert_eq 49 declaration.start
+//:     assert_eq 54 declaration.end
+//:     assert_eq 7 call.file_id
+//:     assert_eq 67 call.start
+//:     assert_eq 75 call.end
+//:     0
+//: ```
+//:
+//: 実引数の個数が十進整数でない場合は、その項目が占める範囲を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/prefix/module/text" as text
+//:| #import "compiler/ir/prefix/module/types" as { PrefixModuleError }
+//:| #import "compiler/ir/prefix/types" as { PrefixIrError }
+//:| #import "compiler/ir/module" as ir
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "module 0 1 1 sig pure 0 i32 def 0 body return call 0 二"
+//:     match text::parse 3 source:
+//:         Result::Ok program:
+//:             ir::free program
+//:             1
+//:         Result::Err reason:
+//:             match reason:
+//:                 PrefixModuleError::Prefix cause:
+//:                     match cause:
+//:                         PrefixIrError::InvalidInteger span:
+//:                             assert_eq 3 span.file_id
+//:                             assert_eq 53 span.start
+//:                             assert_eq 56 span.end
+//:                             0
+//:                         _: 2
+//:                 _: 3
+//: ```
+pub fn parse %impure fn i32 impure fn str Result IrModule PrefixModuleError \file\source:
+    match reader::read file source:
+        Result::Err reason: Result::Err reason
+        Result::Ok input: assemble::lower input
+
+//: モジュールを借用し、単一の空白で区切ったテキストを返す。末尾に改行を付けない。
+//: 命令の評価順と参照先を保つため、値の定義には `let`、その使用には `ref` を置く。
+//: 入力位置はテキストに含めない。返されたバッファは呼び出し側が解放する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/prefix/module/text" as text
+//:| #import "compiler/ir/module" as ir
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "module +0 2 2\nsig pure 0 bool sig pure 1 bool bool def 0 def 1 body return call 01 1 true body return arg 0"
+//:     let program unwrap_ok text::parse 4 source
+//:     let output unwrap_ok text::format &program
+//:     ir::free program
+//:     assert bytes::eq &output "module 0 2 2 sig pure 0 bool sig pure 1 bool bool def 0 def 1 body let 0 true let 1 call 1 1 ref 0 return ref 1 body let 0 arg 0 return ref 0"
+//:     bytes::free output
+//:     0
+//: ```
+pub fn format %impure fn &IrModule Result ByteBuf PrefixModuleError \program:
+    writer::write program

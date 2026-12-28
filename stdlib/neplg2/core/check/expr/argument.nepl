@@ -16,7 +16,8 @@
 //: - source-less borrowed API は `%T expr` 形式の ascribed argument を成功扱いしません。`%` を見つけた場合、可変幅式を生の item 数へ潰さず `UnsupportedAscribedArgument` として返します。
 //: - source / token backed owner API は、literal、`%T literal`、型証拠が登録済みの `NamedValue`、`%T NamedValue`、`&name`、`&mut name`、`*name`、明示 function value の `@ident` を成功させます。型式投影に失敗した場合は `AscriptionProjectionFailed` として返し、位置情報を空 span へ潰しません。
 //: - `NamedValue` は scope binding と DefId-linked value type evidence が両方そろう場合だけ成功させます。名前の spelling だけから型を推測しません。
-//: - `@ident` は callable signature table から monomorphic named function candidate を取り出し、expected parameter type が function type と一致する場合だけ成功します。bare `ident` から暗黙に function value を作ることはありません。
+//: - 関数型の仮引数に渡す `ident` と `@ident` は、同じ期待型と候補一覧を使って関数を選択する。
+//: - `ident` が関数値の型に適合しない場合は、呼び出しの結果が仮引数の型に適合するか検査する。
 //:
 //: [計算量/けいさんりょう]:
 //: - item kind の分類と expected kind の比較はいずれも O(1) です。
@@ -38,6 +39,7 @@
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
 #import "./expectation" as *
+#import "./function_boundary" as { refines_function }
 #import "./ascription" as *
 #import "./value_evidence" as *
 #import "./call_candidate" as *
@@ -77,7 +79,7 @@ impl Copy for SelfhostExprArgumentMatch:
 //: - `AscriptionProjectionFailed` は、source / token backed API が `%T` head を型式として投影できなかった場合です。
 //: - `AscriptionExpectedTypeConflict` は、明示 ascription type と parameter expected type が衝突した場合です。
 //: - `NamedValue*` は、argument position の名前に対する binding / DefId / value type evidence が不足した場合を分けます。
-//: - `FunctionValue*` は、明示 `@ident` argument を function value として扱うための callable identity / signature evidence が不足した場合を分けます。`FunctionValueMissingName` は `@` の直後が存在しない場合と、直後の item が identifier ではない場合の両方を表します。
+//: - `FunctionValue*` は、関数値に必要な定義の識別子や型を確定できない場合を分類する。`FunctionValueMissingName` は `@` の直後に識別子がない場合を表す。
 //: - `Literal*` は、source-backed literal payload 生成で token 範囲や意味値解析に失敗した場合を分けます。raw lexeme を HIR へ流す fallback は行いません。
 //: - `NegativeLiteral*` は、`MinusMarker` から始まる負数 numeric argument の構文的・型的な失敗を分けます。operand 欠落、非数値 operand、span 結合失敗、expected type mismatch を同じ unsupported error へ潰しません。
 //: - `UnsupportedArgumentExpression` は、name resolution や nested call reduction が必要で、単一 literal item からは型証拠を得られない場合です。
@@ -131,6 +133,7 @@ pub enum SelfhostExprArgumentMatchErrorKind:
     ReferenceAllocationFailed
     UnsupportedArgumentExpression
     InternalInvariant
+    LiteralCharOutOfRange
 
 impl Clone for SelfhostExprArgumentMatchErrorKind:
     fn clone %fn &SelfhostExprArgumentMatchErrorKind SelfhostExprArgumentMatchErrorKind \self:
@@ -288,7 +291,7 @@ fn selfhost_expr_argument_named_value_evidence_new %fn SelfhostCheckedValueIdent
 //: - これにより、call reducer は `add 1 true` のような明白な引数型不一致を HIR 生成前に拒否できます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(kind)`: item 自体から primitive type kind が一意に得られます。
+//: - `Option::Some kind`: item 自体から primitive type kind が一意に得られます。
 //: - `None`: full expression checker、numeric defaulting、name resolution、block typing などが必要です。
 pub fn selfhost_expr_argument_item_literal_type_kind %fn SelfhostExprPrefixItem Option SelfhostTypeKind \item:
     match literal_primitive item:
@@ -405,21 +408,26 @@ fn accepts_literal %fn &SelfhostTypeArena fn SelfhostExprPrefixItem fn SelfhostT
         SelfhostExprPrefixItemKind::CharLiteral: true
         _: selfhost_expr_argument_item_matches_type arena item expected
 
-//: 型検査済みの引数に、確定した整数型と対応するコードポイントを記録する。
-fn contextual_literal %fn &SelfhostTypeArena fn SelfhostCheckedArgument Option SelfhostCheckedArgument \arena\argument:
+//: 復号済みの文字を期待型に照合し、整数型の引数にはコードポイントを記録する。
+//: U+00FF を超える文字は u8 の候補に限って値域外である。型の不一致と区別し、
+//: 呼び出し側で他の候補を検査できるようにする。
+fn contextual_literal %fn &SelfhostTypeArena fn SelfhostCheckedArgument Result SelfhostCheckedArgument SelfhostExprArgumentMatchErrorKind \arena\argument:
     match argument.kind:
         SelfhostCheckedArgumentKind::CharLiteral c:
             match selfhost_type_arena_get_kind arena argument.value_type:
-                Option::None: none
+                Option::None: Result::Err SelfhostExprArgumentMatchErrorKind::TypeMismatch
                 Option::Some target:
                     let value %i32 cast c
                     let converted selfhost_checked_argument_literal argument.start_index argument.next_index argument.value_type argument.span value
                     match target:
-                        SelfhostTypeKind::Char: some argument
-                        SelfhostTypeKind::I32: some converted
-                        SelfhostTypeKind::U8: if (le value 255) (some converted) none
-                        _: none
-        _: some argument
+                        SelfhostTypeKind::Char: Result::Ok argument
+                        SelfhostTypeKind::I32: Result::Ok converted
+                        SelfhostTypeKind::U8:
+                            if le value 255:
+                                then: Result::Ok converted
+                                else: Result::Err SelfhostExprArgumentMatchErrorKind::LiteralCharOutOfRange
+                        _: Result::Err SelfhostExprArgumentMatchErrorKind::TypeMismatch
+        _: Result::Ok argument
 
 //: selfhost_expr_argument_match_literal_with_source: source-backed literal payload を持つ argument match を[作/つく]る
 //:
@@ -434,8 +442,8 @@ fn contextual_literal %fn &SelfhostTypeArena fn SelfhostCheckedArgument Option S
 //: - この関数は HIR 型や HIR record を扱いません。source-backed literal decode の結果は `SelfhostCheckedArgument` だけに閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: expected type と一致した literal payload、consume-width、更新済み arena owner を返します。
-//: - `Err(error)`: literal token 参照または意味値解析に失敗しました。arena owner はこの関数内で解放済みです。
+//: - `Result::Ok matched`: expected type と一致した literal payload、consume-width、更新済み arena owner を返します。
+//: - `Result::Err error` はトークンの参照、リテラルの解析、型または値域の照合に失敗したことを示す。型アリーナは解放済みである。
 //:
 //: [計算量/けいさんりょう]:
 //: - token 取得と payload record 構築は O(1)、literal lexeme 解析は token spelling 長 n に対して O(n) です。
@@ -444,10 +452,10 @@ fn selfhost_expr_argument_match_literal_with_source %impure fn SelfhostTypeArena
     match selfhost_literal_argument_checked_with_source tokens source item item_index next_index expected_type:
         Result::Ok checked_argument:
             match contextual_literal &arena checked_argument:
-                Option::Some value: Result::Ok selfhost_expr_argument_owned_match_new arena match_value value
-                Option::None:
+                Result::Ok value: Result::Ok selfhost_expr_argument_owned_match_new arena match_value value
+                Result::Err kind:
                     selfhost_type_arena_free arena
-                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch item.span
+                    Result::Err selfhost_expr_argument_match_error_new kind item.span
         Result::Err literal_error:
             selfhost_type_arena_free arena
             Result::Err selfhost_expr_argument_match_error_from_literal literal_error
@@ -500,27 +508,6 @@ fn selfhost_expr_argument_match_negative_literal_with_source %impure fn Selfhost
                     selfhost_type_arena_free arena
                     Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant minus_item.span
 
-//: selfhost_expr_argument_named_value_kind_supported: argument value として扱える binding kind かを[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - name scope には型名、trait、impl など「名前として解決できるが値ではない」binding も入ります。
-//: - argument position の `NamedValue` は値を要求するため、値として扱える分類だけを source-backed argument checker に渡します。
-//:
-//: [契約/けいやく]:
-//: - 最新 binding が unsupported kind の場合、古い同名値へ戻りません。shadowing の結果として現在見えている名前が値ではないなら、`NamedValueUnsupportedBinding` として fail-closed にします。
-fn selfhost_expr_argument_named_value_kind_supported %fn SelfhostDefKind bool \kind:
-    match kind:
-        SelfhostDefKind::Function:
-            true
-        SelfhostDefKind::Local:
-            true
-        SelfhostDefKind::Param:
-            true
-        SelfhostDefKind::Builtin:
-            true
-        _:
-            false
-
 //: selfhost_expr_argument_named_value_evidence_from_binding: binding の DefId から値参照証拠を[取/と]り[出/だ]す
 //:
 //: [目的/もくてき]:
@@ -529,13 +516,13 @@ fn selfhost_expr_argument_named_value_kind_supported %fn SelfhostDefKind bool \k
 //: - 成功時には後続 lowering 用に `SelfhostCheckedValueIdentity` も同時に構築します。これにより HIR lowering は source token と scope を再読しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(evidence)`: checked value identity と、caller が同じ `SelfhostTypeArena` 内で parameter type と構造比較できる型証拠です。
-//: - `Err(NamedValueUnsupportedBinding)`: 現在見えている binding が値として使えません。
-//: - `Err(NamedValuePendingBinding)`: binding にはまだ DefId が割り当てられていません。
-//: - `Err(NamedValueEvidenceMissing)`: DefId はありますが、式検査用の value type evidence が未登録です。
+//: - `Result::Ok evidence`: checked value identity と、caller が同じ `SelfhostTypeArena` 内で parameter type と構造比較できる型証拠です。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::NamedValueUnsupportedBinding span`: 現在見えている binding が値として使えません。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::NamedValuePendingBinding span`: binding にはまだ DefId が割り当てられていません。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::NamedValueEvidenceMissing span`: DefId はありますが、式検査用の value type evidence が未登録です。
 fn selfhost_expr_argument_named_value_evidence_from_binding %fn &SelfhostValueTypeEvidenceTable fn SelfhostNameBinding Result SelfhostExprArgumentNamedValueEvidence SelfhostExprArgumentMatchError \value_types\binding:
     if:
-        not selfhost_expr_argument_named_value_kind_supported binding.kind
+        not value_binding_kind binding.kind
         then:
             Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::NamedValueUnsupportedBinding binding.span
         else:
@@ -602,12 +589,12 @@ pub fn match_reference %impure fn &Vec SelfhostToken impure fn str impure fn Sel
                     let actual selfhost_type_arena_alloc_type_id &allocated
                     let next selfhost_type_arena_alloc_into_arena allocated
                     let compatible match expected:
-                        Option::Some ty: selfhost_type_arena_types_equal &next ty actual
+                        Option::Some ty: accepts_expression &next actual ty
                         Option::None: true
                     if compatible:
                         then:
                             let checked checked_reference operand named.identity actual
-                            Result::Ok selfhost_expr_argument_owned_match_new next (selfhost_expr_argument_match_new operand.next) checked
+                            Result::Ok selfhost_expr_argument_owned_match_new next selfhost_expr_argument_match_new operand.next checked
                         else:
                             selfhost_type_arena_free next
                             Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch operand.span
@@ -626,7 +613,7 @@ fn selfhost_expr_argument_match_named_value_with_source %impure fn SelfhostTypeA
     match selfhost_expr_argument_named_value_evidence tokens source scope value_types item:
         Result::Ok named:
             if:
-                selfhost_type_arena_types_equal &arena named.value_type expected_type
+                accepts_expression &arena named.value_type expected_type
                 then:
                     let next_index %i32 add item_index 1
                     let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new next_index
@@ -692,7 +679,7 @@ fn compatible_bindings %fn &SelfhostTypeArena fn &SelfhostInferenceBindingTable 
             let mut index 0
             let n selfhost_inference_binding_table_len trial
             let mut valid true
-            while and valid (lt index n):
+            while and valid lt index n:
                 do:
                     match selfhost_inference_binding_table_get trial index:
                         Option::None: set valid false
@@ -719,12 +706,13 @@ impl Copy for FunctionMatch:
 
 //: 型引数を推論する必要がない候補を登録する。
 fn concrete_match %fn &SelfhostTypeArena fn SelfhostCallableCandidate FunctionMatch \arena\candidate:
-    FunctionMatch candidate (rank arena candidate.callable_type candidate.callable_type none) none
+    FunctionMatch candidate rank arena candidate.callable_type candidate.callable_type none none
 
 //: match_function_value: 関数値の候補を期待型と照合する
 //:
 //: [目的/もくてき]:
 //: - 具体的な候補では呼び出し側の型変数を、総称関数では候補側の型変数を求める。
+//: - 型注釈の引数列に一致する宣言は、仮引数の個数に依存せず同じ型式の具体度で比較する。
 //: - 両者の型変数は独立である。総称関数を選択するときは期待型をそのまま具体化した関数型として保持する。
 //:
 //: [戻/もど]り[値/ち]:
@@ -732,7 +720,7 @@ fn concrete_match %fn &SelfhostTypeArena fn SelfhostCallableCandidate FunctionMa
 //:
 //: [計算量/けいさんりょう]:
 //: - 型と trait 制約の照合に要する時間を t、変数数を k とすると、O(t + k²) の時間と O(k) の一時領域を要する。
-fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result Option FunctionMatch SelfhostExprArgumentMatchErrorKind \arena\candidate\expected\prior\source\tokens\facts:
+fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option &SelfhostInferenceBindingTable impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result Option FunctionMatch SelfhostExprArgumentMatchErrorKind \arena\candidate\expected\prior\source\tokens\facts:
     let generic match candidate.generic_state:
         SelfhostGenericInferenceState::NoneRequired: some false
         SelfhostGenericInferenceState::Unique: some false
@@ -747,9 +735,13 @@ fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallable
                     if infer:
                         then: Result::Err SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported
                         else: Result::Ok some concrete_match arena candidate
-                Option::Some ty:
-                    if and (not infer) (selfhost_type_arena_types_equal arena candidate.callable_type ty):
-                        then: Result::Ok some concrete_match arena candidate
+                Option::Some expectation:
+                    let ty expectation.expected_type
+                    let refines match expectation.source:
+                        SelfhostTypeExpectationSource::ExplicitAscription: refines_function arena ty candidate.callable_type
+                        _: false
+                    if and not infer or refines selfhost_type_arena_types_equal arena candidate.callable_type ty:
+                        then: Result::Ok some FunctionMatch candidate rank arena ty ty none none
                         else:
                             let pattern if infer candidate.callable_type ty
                             let actual if infer ty candidate.callable_type
@@ -763,13 +755,13 @@ fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallable
                                 Result::Ok bindings:
                                     let proof match candidate.generic_state:
                                         SelfhostGenericInferenceState::Constrained bounds:
-                                            verify_bounds source tokens facts arena bounds (some &bindings)
+                                            verify_bounds source tokens facts arena bounds some &bindings
                                         _: BoundStatus::Satisfied
                                     let selected if infer:
                                         then:
-                                            let priority rank arena pattern ty (some &bindings)
+                                            let priority rank arena pattern ty some &bindings
                                             if gt priority.count 0:
-                                                then: some FunctionMatch (instantiated candidate ty) priority (declared_bounds candidate)
+                                                then: some FunctionMatch instantiated candidate ty priority declared_bounds candidate
                                                 else: none
                                         else:
                                             if compatible_bindings arena &bindings prior:
@@ -796,17 +788,17 @@ fn match_function_value %impure fn &SelfhostTypeArena impure fn SelfhostCallable
 //:
 //: [計算量/けいさんりょう]:
 //: - 候補数を n、型と trait 制約の照合時間を t、変数数を k とすると、束縛表の検索を含めて O(n (t + k²)) の時間と O(k) の一時領域を要する。
-pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeId impure fn Option &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result SelfhostCallableCandidate SelfhostExprArgumentMatchError \arena\candidates\expected\prior\span\source\tokens\facts:
+pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result SelfhostCallableCandidate SelfhostExprArgumentMatchError \arena\candidates\expected\prior\span\source\tokens\facts:
     let count v::len candidates
     let mut selected %Option FunctionMatch none
     let mut concrete false
-    let mut ambiguous and (is_none expected) (gt count 1)
+    let mut ambiguous and is_none expected gt count 1
     let mut pending false
     let mut missing false
     let mut rejected false
     let mut failure %Option SelfhostExprArgumentMatchErrorKind none
     let mut index if ambiguous count 0
-    while and (lt index count) (is_none failure):
+    while and lt index count is_none failure:
         do:
             match v::get candidates index:
                 Option::None: set failure some SelfhostExprArgumentMatchErrorKind::InternalInvariant
@@ -839,7 +831,7 @@ pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec Selfho
     match failure:
         Option::Some kind: Result::Err selfhost_expr_argument_match_error_new kind span
         Option::None:
-            if and pending (not concrete):
+            if and pending not concrete:
                 then: Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueGenericUnsupported span
                 else:
                     if ambiguous:
@@ -853,7 +845,7 @@ pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec Selfho
                                         else if:
                                             missing
                                             then: SelfhostExprArgumentMatchErrorKind::FunctionValueTypeArgsMissing
-                                            else: if (eq count 0) SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch
+                                            else: if eq count 0 SelfhostExprArgumentMatchErrorKind::FunctionValueUnresolved SelfhostExprArgumentMatchErrorKind::FunctionValueTypeMismatch
                                     Result::Err selfhost_expr_argument_match_error_new kind span
 
 //: selfhost_expr_argument_match_function_value_candidates: 関数値の型を検査し選択した定義を保持する
@@ -870,7 +862,8 @@ pub fn select_function_value %impure fn &SelfhostTypeArena impure fn &Vec Selfho
 //: [計算量/けいさんりょう]:
 //: - 候補の型の照合に要する時間に比例する。
 fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTypeArena impure fn Vec SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan impure fn str impure fn &Vec SelfhostToken impure fn &Vec TraitFact Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\candidates\start_index\next_index\expected_type\span\source\tokens\facts:
-    let selected select_function_value &arena &candidates (some expected_type) none span source tokens facts
+    let target selfhost_type_expectation_new expected_type SelfhostTypeExpectationSource::CandidateArgument span
+    let selected select_function_value &arena &candidates some target none span source tokens facts
     v::free candidates
     match selected:
         Result::Err error:
@@ -893,8 +886,8 @@ fn selfhost_expr_argument_match_function_value_candidates %impure fn SelfhostTyp
 //: - 候補収集や候補照合で失敗した場合、この関数または下位 helper が `arena` owner を解放します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: `@ident` 2 item を消費し、callable candidate evidence を含む checked payload です。
-//: - `Err(error)`: expected type、name token、candidate collection、generic/overload/type mismatch のいずれかの typed error です。
+//: - `Result::Ok matched`: `@ident` 2 item を消費し、callable candidate evidence を含む checked payload です。
+//: - `Result::Err error`: expected type、name token、candidate collection、generic/overload/type mismatch のいずれかの typed error です。
 //:
 //: [計算量/けいさんりょう]:
 //: - name item 取得は O(1) です。candidate collection の実コストは scope/signature table lookup に依存します。
@@ -904,7 +897,7 @@ fn selfhost_expr_argument_match_function_value_with_source %impure fn &Vec Selfh
         then:
             selfhost_type_arena_free arena
             let position add item_index 1
-            let name if (lt position item_count) (selfhost_expr_prefix_list_get prefix position) none
+            let name if lt position item_count selfhost_expr_prefix_list_get prefix position none
             let span match name:
                 Option::Some token: token.span
                 Option::None: at_item.span
@@ -923,7 +916,7 @@ fn selfhost_expr_argument_match_function_value_with_source %impure fn &Vec Selfh
                                 SelfhostExprPrefixItemKind::NamedValue:
                                     match collect_candidates source tokens name_item scope signatures SelfhostCandidatePosition::Operand:
                                         Result::Ok candidates:
-                                            selfhost_expr_argument_match_function_value_candidates arena candidates item_index add name_index 1 expected_type name_item.span source tokens (trait_facts signatures)
+                                            selfhost_expr_argument_match_function_value_candidates arena candidates item_index add name_index 1 expected_type name_item.span source tokens trait_facts signatures
                                         Result::Err collect_error:
                                             selfhost_type_arena_free arena
                                             Result::Err selfhost_expr_argument_function_value_error_from_candidate_collect collect_error
@@ -941,10 +934,10 @@ fn selfhost_expr_argument_match_function_value_with_source %impure fn &Vec Selfh
 //: - この checkpoint では、単一 literal item だけを成功させます。`%T literal` は 1 個の argument expression ですが、source text と token buffer がない状態では `%T` と expected parameter type の一致を検査できないため、必ず typed error にします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: `item_index` から始まる 1 argument expression が expected type と一致し、`match.next_index` から次の実引数を読めます。
-//: - `Err(TypeMismatch)`: literal 型証拠は得られましたが、parameter type と一致しませんでした。
-//: - `Err(UnsupportedAscribedArgument)`: `%T expr` の argument-scope checker が必要です。この失敗は raw item 数による overload 失敗へ潰してはいけません。
-//: - `Err(UnsupportedArgumentExpression)`: name / nested call / control form など、単一 literal item ではない式です。
+//: - `Result::Ok matched`: `item_index` から始まる 1 argument expression が expected type と一致し、`matched.next_index` から次の実引数を読めます。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::TypeMismatch span`: literal 型証拠は得られましたが、parameter type と一致しませんでした。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::UnsupportedAscribedArgument span`: `%T expr` の argument-scope checker が必要です。この失敗は raw item 数による overload 失敗へ潰してはいけません。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::UnsupportedArgumentExpression span`: name / nested call / control form など、単一 literal item ではない式です。
 pub fn selfhost_expr_argument_match_at %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn i32 fn i32 fn SelfhostTypeId Result SelfhostExprArgumentMatch SelfhostExprArgumentMatchError \arena\prefix\item_index\item_count\expected_type:
     if:
         ge item_index item_count
@@ -979,8 +972,8 @@ pub fn selfhost_expr_argument_match_at %fn &SelfhostTypeArena fn &SelfhostExprPr
 //: - source token range を ascription projector に渡すことで、type prefix reducer が token spelling と constructor arity を権威として使えます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(range)`: `item_index` から `item_count - 1` までを覆う token range です。
-//: - `Err(InternalInvariant)`: prefix item が存在しない、または末尾 item が取れない状態です。
+//: - `Result::Ok range`: `item_index` から `item_count - 1` までを覆う token range です。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::InternalInvariant span`: prefix item が存在しない、または末尾 item が取れない状態です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 先頭と末尾 item を読むだけなので O(1) です。
@@ -1004,9 +997,9 @@ fn selfhost_expr_argument_range_from_prefix %fn &SelfhostExprPrefixList fn i32 f
 //: - source token index と prefix item index を混同しないため、この変換境界を明示します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(index)`: `token_index` を持つ prefix item の index です。
-//: - `Err(UnsupportedArgumentExpression)`: 対応する prefix item が見つかりません。
-//: - `Err(InternalInvariant)`: 走査中に prefix item lookup が失敗しました。
+//: - `Result::Ok index`: `token_index` を持つ prefix item の index です。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::UnsupportedArgumentExpression span`: 対応する prefix item が見つかりません。
+//: - `Result::Err SelfhostExprArgumentMatchError SelfhostExprArgumentMatchErrorKind::InternalInvariant span`: 走査中に prefix item lookup が失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - `idx` から `item_count` まで線形に見るため O(n) です。
@@ -1033,46 +1026,21 @@ fn selfhost_expr_argument_find_prefix_item_by_token_loop %fn &SelfhostExprPrefix
 //: - argument-scope ascription の `expression_first_token` を、実際に検査する prefix item index へ変換します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(index)`: `start_idx` 以降で対応 token を持つ prefix item index です。
-//: - `Err(error)`: 対応 item 欠落または prefix list 不整合です。
+//: - `Result::Ok index`: `start_idx` 以降で対応 token を持つ prefix item index です。
+//: - `Result::Err error`: 対応 item 欠落または prefix list 不整合です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 残り prefix item 数を n として O(n) です。
 fn selfhost_expr_argument_find_prefix_item_by_token %fn &SelfhostExprPrefixList fn i32 fn i32 fn i32 fn SelfhostSourceSpan Result i32 SelfhostExprArgumentMatchError \prefix\start_idx\item_count\token_index\fallback_span:
     selfhost_expr_argument_find_prefix_item_by_token_loop prefix start_idx item_count token_index fallback_span
 
-//: selfhost_expr_argument_validate_ascription_expected: `%T` と parameter expected type の一致を[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - 明示 ascription が outer parameter type と矛盾していないことを確認します。
-//: - 矛盾を overload failure や arity failure へ丸めず、`AscriptionExpectedTypeConflict` として保持します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(unit)`: ascription type と expected type が同じ arena 内で一致します。
-//: - `Err(AscriptionExpectedTypeConflict)`: 明示注釈と parameter type が一致しません。
-//:
-//: [計算量/けいさんりょう]:
-//: - 型比較の実コストは比較対象の型 tree の大きさに依存します。
-fn selfhost_expr_argument_validate_ascription_expected %fn &SelfhostTypeArena fn SelfhostTypeExpectation fn SelfhostTypeId Result unit SelfhostExprArgumentMatchError \arena\ascription_expectation\expected_type:
-    if:
-        selfhost_type_arena_types_equal arena ascription_expectation.expected_type expected_type
-        then:
-            Result::Ok unit
-        else:
-            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::AscriptionExpectedTypeConflict ascription_expectation.span
 
-//: selfhost_expr_argument_span_from_ascription_error: ascription error の代表 span を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - ascription projector の typed error を argument match error に包むとき、元原因の span を失わないようにします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - range error や missing tail は保持している `SelfhostSourceSpan` を返します。
-//: - build/reduce/project error は、それぞれ sub-error の span を返します。
-//:
-//: [計算量/けいさんりょう]:
-//: - enum match と field 読み出しだけなので O(1) です。
-fn selfhost_expr_argument_span_from_ascription_error %fn SelfhostExprAscriptionError SelfhostSourceSpan \error:
+//: [目的/もくてき]　型注釈の失敗を引数の診断に変換する際に、原因となった入力範囲を保持する。
+//: [契約/けいやく]　`MissingExpressionTail` など入力範囲を直接持つ診断では、その範囲を使用する。
+//: `TypePrefixBuildFailed`、`TypeReduceFailed`、`TypeProjectFailed` では内側の診断の `span` を使用する。
+//: [戻/もど]り[値/ち]　元のファイル ID と開始、終了のバイト位置を含む `SelfhostSourceSpan` を返す。
+//: [計算量/けいさんりょう]　診断の種類を判定して範囲を取り出すため、入力の長さにかかわらず一定時間である。
+pub fn ascription_error_span %fn SelfhostExprAscriptionError SelfhostSourceSpan \error:
     match error:
         SelfhostExprAscriptionError::EmptyExpressionRange span:
             span
@@ -1089,90 +1057,67 @@ fn selfhost_expr_argument_span_from_ascription_error %fn SelfhostExprAscriptionE
         SelfhostExprAscriptionError::MissingExpressionTail span:
             span
 
-//: selfhost_expr_argument_match_ascribed_with_projection: `%T` 投影後の 1 argument expression を[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - head projection が示す expected type と expression token index を使い、`%T expr` の `expr` だけを 1 実引数式として検査します。
-//: - literal、NamedValue、`@ident` を同じ source-backed evidence 境界へ接続します。
-//:
-//: [契約/けいやく]:
-//: - projection はこの関数が消費し、arena owner を取り出します。
-//: - `%T` と outer expected type が不一致なら、inner expression を読まずに arena を解放して typed error を返します。
-//: - 失敗時にはこの関数または下位 helper が arena owner を解放します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: ascription と inner expression の両方が expected type に一致した checked argument です。
-//: - `Err(error)`: ascription conflict、対応 prefix item 欠落、literal/name/function value の失敗です。
-//:
-//: [計算量/けいさんりょう]:
-//: - token index から prefix item を探す部分は O(n)、inner expression の検査は扱う payload に依存します。
-fn selfhost_expr_argument_match_ascribed_with_projection %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprAscriptionHeadProjection impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 impure fn SelfhostTypeId Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \tokens\source\scope\value_types\signatures\projection\prefix\item_index\item_count\expected_type:
-    let expectation %SelfhostTypeExpectation selfhost_expr_ascription_head_projection_expectation &projection
-    let expression_token %i32 selfhost_expr_ascription_head_projection_expression_first_token &projection
-    let arena %SelfhostTypeArena selfhost_expr_ascription_head_projection_into_arena projection
-    match selfhost_expr_argument_validate_ascription_expected &arena expectation expected_type:
-        Result::Ok _unit:
-            match selfhost_expr_argument_find_prefix_item_by_token prefix add item_index 1 item_count expression_token expectation.span:
-                Result::Ok expression_item_index:
-                    match selfhost_expr_prefix_list_get prefix expression_item_index:
-                        Option::Some expression_item:
-                            match expression_item.kind:
-                                SelfhostExprPrefixItemKind::NamedValue:
-                                    selfhost_expr_argument_match_named_value_with_source arena tokens source scope value_types expression_item expression_item_index expectation.expected_type
-                                SelfhostExprPrefixItemKind::AtMarker:
-                                    selfhost_expr_argument_match_function_value_with_source tokens source arena prefix scope signatures expression_item_index item_count expectation.expected_type expression_item
-                                SelfhostExprPrefixItemKind::MinusMarker:
-                                    selfhost_expr_argument_match_negative_literal_with_source arena tokens source prefix expression_item_index item_count expectation.expected_type expression_item
-                                _:
-                                    if:
-                                        accepts_literal &arena expression_item expectation.expected_type
-                                        then:
-                                            let next_index %i32 add expression_item_index 1
-                                            selfhost_expr_argument_match_literal_with_source arena tokens source expression_item expression_item_index next_index expectation.expected_type
-                                        else:
-                                            selfhost_type_arena_free arena
-                                            match selfhost_expr_argument_item_literal_type_kind expression_item:
-                                                Option::Some _actual_kind:
-                                                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::TypeMismatch expression_item.span
-                                                Option::None:
-                                                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::UnsupportedArgumentExpression expression_item.span
-                        Option::None:
-                            selfhost_type_arena_free arena
-                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::InternalInvariant expectation.span
-                Result::Err e:
-                    selfhost_type_arena_free arena
-                    Result::Err e
-        Result::Err e:
-            selfhost_type_arena_free arena
-            Result::Err e
-
-//: selfhost_expr_argument_match_ascribed_at_with_source: `%T expr` argument の source-backed 入口
-//:
-//: [目的/もくてき]:
-//: - prefix list 上の `%` item から source token range を作り、ascription projector で head projection へ変換します。
-//: - projection 後は `selfhost_expr_argument_match_ascribed_with_projection` に委譲し、型注釈と inner expression を同じ arena owner で検査します。
-//:
-//: [契約/けいやく]:
-//: - `arena` owner は成功時に返り値へ移り、失敗時はこの関数または下位 helper が解放します。
-//: - ascription projection 失敗は `AscriptionProjectionFailed` として包み、元 span を保持します。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: `%T expr` 全体を 1 argument expression として消費した checked payload です。
-//: - `Err(error)`: prefix range 作成、type projection、inner expression 検査のいずれかの typed error です。
-//:
-//: [計算量/けいさんりょう]:
-//: - range 作成は O(1)、type projection は型式 token 数と型 tree に比例し、inner expression item 探索は O(n) です。
-fn selfhost_expr_argument_match_ascribed_at_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn i32 impure fn i32 impure fn SelfhostTypeId Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \tokens\source\arena\prefix\scope\value_types\signatures\item_index\item_count\expected_type:
+//: [目的/もくてき]　引数とパイプの各段で `%T e` の注釈を解決し、値の先頭を求める。
+//: [契約/けいやく]　`ascribed_expression` が返す先頭トークンの位置を前置式の項の添字に変換する。
+//: 値の終端は通常の引数検査が決める。失敗時は型アリーナを解放する。
+//: [戻/もど]り[値/ち]　`AscribedOperand` に先頭の添字、期待型、注釈の範囲と型アリーナの所有権を保持する。
+//: 候補に依存する型の矛盾は `TypeMismatch`、注釈同士の矛盾は `AscriptionExpectedTypeConflict` とする。
+//: 型式の解決失敗は `AscriptionProjectionFailed` とし、原因の位置を返す。
+//: [計算量/けいさんりょう]　型注釈の処理に加え、値の先頭に対応する項の探索時間は検査範囲の項数に比例する。
+pub fn ascribed_operand %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 impure fn Option SelfhostTypeExpectation impure fn &SelfhostCallableSignatureTable Result AscribedOperand SelfhostExprArgumentMatchError \tokens\source\arena\prefix\item_index\item_count\expected\signatures:
     match selfhost_expr_argument_range_from_prefix prefix item_index item_count:
-        Result::Ok syntax_range:
-            match selfhost_expr_ascription_project_head_expectation tokens source arena syntax_range:
-                Result::Ok projection:
-                    selfhost_expr_argument_match_ascribed_with_projection tokens source scope value_types signatures projection prefix item_index item_count expected_type
-                Result::Err e:
-                    Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::AscriptionProjectionFailed selfhost_expr_argument_span_from_ascription_error e
         Result::Err e:
             selfhost_type_arena_free arena
             Result::Err e
+        Result::Ok syntax:
+            match ascribed_expression tokens source some type_constructors signatures arena syntax expected some visible_labels signatures:
+                Result::Err e:
+                    match e:
+                        AscriptionError::Conflict conflict:
+                            let kind match conflict.outer_source:
+                                SelfhostTypeExpectationSource::CandidateArgument: SelfhostExprArgumentMatchErrorKind::TypeMismatch
+                                _: SelfhostExprArgumentMatchErrorKind::AscriptionExpectedTypeConflict
+                            Result::Err selfhost_expr_argument_match_error_new kind conflict.ascription_span
+                        AscriptionError::Projection error:
+                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::AscriptionProjectionFailed ascription_error_span error
+                        AscriptionError::OutOfMemory span:
+                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::FunctionValueOutOfMemory span
+                Result::Ok target:
+                    let tail target.tail
+                    let requirement target.expected
+                    let annotation target.annotation
+                    let next ascribed_arena target
+                    match tail:
+                        SelfhostSyntaxRange::Empty:
+                            selfhost_type_arena_free next
+                            Result::Err selfhost_expr_argument_match_error_new SelfhostExprArgumentMatchErrorKind::MissingArgument source_span_empty_unchecked 0 0
+                        SelfhostSyntaxRange::Range items:
+                            match selfhost_expr_argument_find_prefix_item_by_token prefix add item_index 1 item_count items.first_token items.span:
+                                Result::Err e:
+                                    selfhost_type_arena_free next
+                                    Result::Err e
+                                Result::Ok first: Result::Ok AscribedOperand next first requirement annotation
+
+//: [目的/もくてき]　型注釈を持つ実引数を、外側の関数が要求する型で検査する。
+//: [契約/けいやく]　仮引数の型を `OuterConsumerArgument` として `ascribed_operand` に渡す。
+//: 注釈を除いた位置から `selfhost_expr_argument_match_at_with_source` を呼ぶ。リテラル、変数、関数値には通常の照合規則を適用する。
+//: [戻/もど]り[値/ち]　成功時は次の項の位置、検査済みの引数と型アリーナの所有権を返す。失敗時は注釈または値の診断を保持する。
+//: [計算量/けいさんりょう]　注釈の解決と値一つの照合に要する時間の和である。
+fn selfhost_expr_argument_match_ascribed_at_with_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn i32 impure fn i32 impure fn SelfhostTypeId Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \tokens\source\arena\prefix\scope\value_types\signatures\item_index\item_count\expected_type:
+    let expected selfhost_type_expectation_new expected_type SelfhostTypeExpectationSource::OuterConsumerArgument source_span_empty_unchecked 0 0
+    match ascribed_operand tokens source arena prefix item_index item_count some expected signatures:
+        Result::Err e: Result::Err e
+        Result::Ok target:
+            let ty match target.expected:
+                Option::Some annotation: annotation.expected_type
+                Option::None: expected_type
+            let first target.first
+            match selfhost_expr_argument_match_at_with_source tokens source ascribed_arena target prefix scope value_types signatures first item_count ty:
+                Result::Err e: Result::Err e
+                Result::Ok matched:
+                    let argument include_ascription matched.checked_argument item_index
+                    let width matched.match_value
+                    Result::Ok selfhost_expr_argument_owned_match_new matched.arena width argument
 
 //: selfhost_expr_argument_match_at_with_source: source / token backed に 1 つの実引数式を[検査/けんさ]する
 //:
@@ -1182,15 +1127,15 @@ fn selfhost_expr_argument_match_ascribed_at_with_source %impure fn &Vec Selfhost
 //: - この入口は arena owner を受け取り、ascription type を projection した場合は更新済み arena owner を成功 payload として返します。
 //:
 //: [契約/けいやく]:
-//: - source-backed に成功させる可変幅式は `%T literal` と `%T NamedValue` です。nested call や block などは `UnsupportedArgumentExpression` として fail-closed にします。
+//: - 連続する型注釈の制約を結合し、直後の値を通常の手順で検査する。入れ子の呼び出しは `call_reduce` が検査する。
 //: - 名前付き値は最新 binding を使います。最新 binding が型名や trait など値として扱えない分類なら、古い同名値へ戻らず `NamedValueUnsupportedBinding` を返します。
-//: - 明示 function value は `@ident` の 2 item だけを受理します。対象名は function namespace の候補収集と callable signature table を通し、generic / overload 未解決は成功扱いしません。
+//: - `@ident` からは関数値を取得する。関数名だけを渡す場合にも、呼び出しの検査で同じ候補選択規則を適用する。
 //: - `%T` と expected parameter type が同じ arena 内で一致しない場合は `AscriptionExpectedTypeConflict` として返し、arity / overload 失敗へ潰しません。
 //: - 失敗時は、この関数が受け取った arena owner を解放します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(match)`: 1 つの argument expression を消費し、updated arena owner と checked argument evidence を返します。
-//: - `Err(error)`: missing argument、type mismatch、unsupported expression、ascription conflict、named value/function value/literal decode の typed error です。
+//: - `Result::Ok matched`: 1 つの argument expression を消費し、updated arena owner と checked argument evidence を返します。
+//: - `Result::Err error`: missing argument、type mismatch、unsupported expression、ascription conflict、named value/function value/literal decode の typed error です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 単一 literal/name/function value は lookup と型比較に比例します。`%T expr` は型式 token 数と prefix item 探索範囲に比例します。
@@ -1220,7 +1165,7 @@ pub fn selfhost_expr_argument_match_at_with_source %impure fn &Vec SelfhostToken
                                     selfhost_expr_argument_match_literal_with_source arena tokens source item item_index next_index expected_type
                                 else:
                                     match reference_operand prefix item item_index item_count:
-                                        Option::Some operand: match_reference tokens source arena scope value_types operand (some expected_type)
+                                        Option::Some operand: match_reference tokens source arena scope value_types operand some expected_type
                                         Option::None:
                                             selfhost_type_arena_free arena
                                             let kind match selfhost_expr_argument_item_literal_type_kind item:

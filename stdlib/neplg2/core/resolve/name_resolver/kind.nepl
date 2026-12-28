@@ -17,6 +17,18 @@ pub enum SelfhostDefKind:
     Param
     Builtin
 
+//: 式から値として参照できる定義を判定する。初期化順の決定と引数の検査で同じ名前空間を用いる。
+pub fn value_binding_kind %fn SelfhostDefKind bool \kind:
+    match kind:
+        SelfhostDefKind::Function: true
+        SelfhostDefKind::Local: true
+        SelfhostDefKind::Param: true
+        SelfhostDefKind::Builtin: true
+        SelfhostDefKind::Struct: false
+        SelfhostDefKind::Enum: false
+        SelfhostDefKind::Trait: false
+        SelfhostDefKind::Impl: false
+
 impl Clone for SelfhostDefKind:
     fn clone %fn &SelfhostDefKind SelfhostDefKind \self:
         *self

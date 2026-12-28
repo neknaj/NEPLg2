@@ -27,6 +27,8 @@ function documentedOperations(file, source) {
 const prose = documentedOperations(relPath, src);
 const bitsPath = 'stdlib/core/math/convert/reinterpret.nepl';
 const signednessPath = 'stdlib/core/cast/signedness.nepl';
+const charPath = 'stdlib/core/cast/char.nepl';
+const character = documentedOperations(charPath, fs.readFileSync(path.join(repoRoot, charPath), 'utf8'));
 const bits = documentedOperations(bitsPath, fs.readFileSync(path.join(repoRoot, bitsPath), 'utf8'));
 const signedness = documentedOperations(signednessPath, fs.readFileSync(path.join(repoRoot, signednessPath), 'utf8'));
 for (const [from, to] of [['i32', 'f32'], ['f32', 'i32'], ['i64', 'f64'], ['f64', 'i64']]) {
@@ -37,8 +39,15 @@ for (const [from, to] of [['i32', 'u32'], ['u32', 'i32'], ['i64', 'u64'], ['u64'
     assert.ok(signedness.includes(`cast は ${from} を ${to} に変換する`));
 }
 assert.match(signedness, /全ビットを保持し、符号の解釈だけを変える/);
+for (const [from, to] of [['i128', 'u128'], ['u128', 'i128']]) {
+    assert.ok(prose.includes(`cast は ${from} を ${to} に変換する`));
+}
 assert.match(prose, /true を 1、false を 0/);
 assert.match(prose, /0xff.+下位 8 ビット/);
 assert.match(prose, /NaN.+範囲外.+トラップ/);
+
+assert.match(character, /cast は char を i32 に変換する/);
+assert.match(character, /cast は i32 を char に変換する/);
+assert.match(character, /char_from_i32_result/);
 
 console.log('stdlib core/cast doc boilerplate regression passed');

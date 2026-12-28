@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { legacyTypeSyntaxView } = require("./source_policy/nepl_source_view");
+const { legacyTypeSyntaxView, stripNeplComments } = require("./source_policy/nepl_source_view");
 
 const repoRoot = path.resolve(__dirname, "..");
 const charRelPath = "stdlib/core/char.nepl";
@@ -12,7 +12,7 @@ const bytebuilderAppendRelPath = "stdlib/alloc/io/bytebuilder/append.nepl";
 const charSrc = fs.readFileSync(path.join(repoRoot, charRelPath), "utf8");
 const bytebuilderAppendSrc = fs.readFileSync(path.join(repoRoot, bytebuilderAppendRelPath), "utf8");
 const charCode = legacyTypeSyntaxView(charSrc);
-const bytebuilderAppendCode = legacyTypeSyntaxView(bytebuilderAppendSrc);
+const bytebuilderAppendCode = stripNeplComments(bytebuilderAppendSrc);
 
 function neplFunctionBody(src, name) {
     const re = new RegExp(`(?:pub\\s+)?fn\\s+${name}\\b[\\s\\S]*?(?=\\n(?:pub\\s+)?fn\\s+|\\nstruct\\s+|\\nenum\\s+|\\n#|$)`);
@@ -44,26 +44,25 @@ assert.doesNotMatch(
     /\bchar_utf8_byte[123]\b/,
     "bytebuilder must not call raw UTF-8 tail byte helpers directly",
 );
-assert.doesNotMatch(
-    bytebuilderAppendCode,
-    /\bpub\s+fn\s+byte_builder_push_utf8_tail\b/,
-    "byte_builder_push_utf8_tail must stay private because it takes an internal length precondition",
-);
-const pushAtBody = neplFunctionBody(bytebuilderAppendCode, "byte_builder_push_char_utf8_byte_at");
+const pushChar = bytebuilderAppendCode.split(/\r?\n(?=\S)/)
+    .filter(block => /^pub\s+fn\s+push\s+%fn\s+ByteBuilder\s+fn\s+char\b/.test(block));
+assert.equal(pushChar.length, 1, "expected exactly one ByteBuilder character overload");
+const [pushAtBody] = pushChar;
 assert.match(
     pushAtBody,
-    /\bmatch\s+char_utf8_byte_at\s+c\s+idx:/,
-    "bytebuilder must consume char_utf8_byte_at through match",
+    /\blet\s+count\s+char_utf8_len\s+c\s+match\s+reserve\s+builder\s+count:[\s\S]*\bmatch\s+char_utf8_byte_at\s+c\s+idx:/,
+    "reserve the complete encoded character before writing any byte",
 );
 assert.match(
     pushAtBody,
-    /\bOption::Some\s+byte:[\s\S]*\bbyte_builder_push_u8\s+builder\s+byte\b/,
+    /\bOption::Some\s+byte:\s+match\s+store\s+mem_ptr_add\s+ptr\s+add\s+start\s+idx\s+byte:/,
     "bytebuilder must write only present UTF-8 bytes",
 );
+assert.equal(pushAtBody.match(/\bbyte_builder_with_len\b/g)?.length, 1);
 assert.match(
     pushAtBody,
-    /\bOption::None:[\s\S]*\bResult::Err\s+ByteBuilderError\s+builder\s+StdErrorKind::InvalidOperation\b/,
-    "bytebuilder must preserve the builder owner when an impossible UTF-8 byte is absent",
+    /\bOption::None:\s+set\s+written\s+false[\s\S]*\bResult::Err\s+_:\s+set\s+written\s+false\s+if\s+written:\s+then:\s+Result::Ok\s+byte_builder_with_len\s+reserved\s+add\s+start\s+count\s+else:\s+Result::Err\s+ByteBuilderError\s+reserved\s+StdErrorKind::InvalidOperation\b/,
+    "publish the complete character on success and preserve the prior length on failure",
 );
 
 console.log("stdlib char UTF-8 byte contract regression passed");

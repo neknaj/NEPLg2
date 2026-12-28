@@ -13,9 +13,9 @@ const imports = `#entry main
 `;
 
 function sequence(kind: "array" | "object") {
-    const item = kind === "array" ? "json_number 1" : 'json_member "k" (json_number 1)';
-    const quoted = kind === "array" ? 'json_string "あい\\n\\t𠮷"'
-        : 'json_member "あい\\n\\t𠮷" (json_string "a\\nあい\\t𠮷")';
+    const item = kind === "array" ? "json 1" : 'json_member "k" json 1';
+    const quoted = kind === "array" ? 'json "あい\\n\\t𠮷"'
+        : 'json_member "あい\\n\\t𠮷" json "a\\nあい\\t𠮷"';
     return imports + String.raw`
 fn main %fn i32 str \n:
     let mut state json_${kind}_new
@@ -26,7 +26,7 @@ fn main %fn i32 str \n:
                 Result::Err e:
                     Result::Err e
                 Result::Ok b:
-                    push b (${item})
+                    push b ${item}
             set i add i 1
     match state:
         Result::Err e:
@@ -38,7 +38,7 @@ fn main %fn i32 str \n:
                     free b
                     "cancel"
                 else:
-                    let last if (eq n -2) (push b (${quoted})) (Result::Ok b)
+                    let last if eq n -2 push b ${quoted} Result::Ok b
                     match last:
                         Result::Err e:
                             std_error_kind_str e
@@ -97,7 +97,7 @@ for (const kind of ["array", "object"] as const) {
 test("整数と文字列の直列化は確保失敗を呼び出し側へ返す", () => {
     const module = compile(imports + String.raw`
 fn main %fn i32 str \n:
-    let v if (eq n 0) (json_number -2147483648) (json_string "あい\n\t𠮷")
+    let v if eq n 0 json -2147483648 json "あい\n\t𠮷"
     match serialize v:
         Result::Ok text:
             text

@@ -259,7 +259,7 @@ stdout: "test_report name=\"sizeof_collection_structs\" count=1 failed=0\nassert
 
 fn main %impure fn void i32 \void:
     let vec_expected %i32 size_of %OwnedBuffer i32;
-    let stack_expected %i32 add (add 4 4) size_of %Vec Option i32;
+    let stack_expected %i32 add add 4 4 size_of %Vec Option i32;
     let actual %i32 if:
         eq size_of %Vec i32 vec_expected
         then:

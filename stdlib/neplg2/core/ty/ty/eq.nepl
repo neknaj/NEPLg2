@@ -157,7 +157,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                 SelfhostTypeRecord::Primitive _b_kind:
                     false
                 SelfhostTypeRecord::Named b_named:
-                    eq (selfhost_named_type_record_id a_named) (selfhost_named_type_record_id b_named)
+                    eq selfhost_named_type_record_id a_named selfhost_named_type_record_id b_named
                 SelfhostTypeRecord::Parameter _b_parameter:
                     false
                 SelfhostTypeRecord::InferenceVariable _b_variable:
@@ -174,7 +174,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                 SelfhostTypeRecord::Named _b_named:
                     false
                 SelfhostTypeRecord::Parameter b_parameter:
-                    same_binding (selfhost_type_parameter_record_binding a_parameter) (selfhost_type_parameter_record_binding b_parameter)
+                    same_binding selfhost_type_parameter_record_binding a_parameter selfhost_type_parameter_record_binding b_parameter
                 SelfhostTypeRecord::InferenceVariable _b_variable:
                     false
                 SelfhostTypeRecord::Applied _b_applied:
@@ -185,7 +185,7 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
         SelfhostTypeRecord::InferenceVariable a_variable:
             match b:
                 SelfhostTypeRecord::InferenceVariable b_variable:
-                    same_binding (selfhost_inference_variable_record_id a_variable) (selfhost_inference_variable_record_id b_variable)
+                    same_binding selfhost_inference_variable_record_id a_variable selfhost_inference_variable_record_id b_variable
                 _:
                     false
         SelfhostTypeRecord::Applied a_applied:
@@ -200,15 +200,15 @@ pub fn selfhost_type_arena_records_equal %fn &SelfhostTypeArena fn SelfhostTypeR
                     false
                 SelfhostTypeRecord::Applied b_applied:
                     and:
-                        eq (selfhost_applied_type_record_id a_applied) (selfhost_applied_type_record_id b_applied)
-                        selfhost_type_arena_applied_arg_ranges_equal arena (selfhost_applied_type_record_args a_applied) (selfhost_applied_type_record_args b_applied)
+                        eq selfhost_applied_type_record_id a_applied selfhost_applied_type_record_id b_applied
+                        selfhost_type_arena_applied_arg_ranges_equal arena selfhost_applied_type_record_args a_applied selfhost_applied_type_record_args b_applied
                 SelfhostTypeRecord::Reference _: false
                 SelfhostTypeRecord::Function _b_function:
                     false
         SelfhostTypeRecord::Reference left:
             match b:
                 SelfhostTypeRecord::Reference right:
-                    and (eq left.mutable right.mutable) (selfhost_type_arena_types_equal arena left.target right.target)
+                    and eq left.mutable right.mutable selfhost_type_arena_types_equal arena left.target right.target
                 _: false
         SelfhostTypeRecord::Function a_function:
             match b:

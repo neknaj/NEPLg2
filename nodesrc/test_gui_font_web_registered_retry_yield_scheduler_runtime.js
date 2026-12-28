@@ -11,7 +11,7 @@ const sourceFor = (contract) => String.raw`#entry main
 #import "platforms/gui/web/font_registered_begin_frame_retry_yield_scheduler_test" as * with tests
 
 fn main %impure fn void i32 \void:
-    ${contract} unit
+    ${contract}
 `;
 
 async function run() {

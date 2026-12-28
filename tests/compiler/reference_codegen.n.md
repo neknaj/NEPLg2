@@ -67,7 +67,7 @@ fn clone_ptr_addr %fn MemPtr u8 i32 \p:
     mem_ptr_addr q
 
 fn main %impure fn void i32 \void:
-    let actual %i32 clone_ptr_addr mem_ptr_wrap<u8> 32
+    let actual %i32 clone_ptr_addr mem_ptr_wrap 32
     let report:
         test_report_new "stdlib_clone_of_generic_MemPtr_impl_resolves_before_backend"
         |> test_report_push assert_eq "clone generic MemPtr address" 32 actual
@@ -173,7 +173,7 @@ fn token_box_addr %fn &TokenBox i32 \box:
             mem_ptr_addr region_ptr token
 
 fn run_case %fn void i32 \void:
-    match alloc_region<LocalToken> 1:
+    match %Result RegionToken LocalToken str alloc_region 1:
         Result::Err _:
             1
         Result::Ok token:
@@ -183,7 +183,7 @@ fn run_case %fn void i32 \void:
                 Empty:
                     1
                 Owned owned_token:
-                    match dealloc_region<LocalToken> owned_token:
+                    match dealloc_region owned_token:
                         Result::Err _:
                             1
                         Result::Ok _:

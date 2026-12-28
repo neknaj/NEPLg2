@@ -21,6 +21,32 @@ fn empty_resource_check_state() -> ResourceCheckState {
     )
 }
 
+#[test]
+fn equal_control_states_keep_only_the_read_causes_common_to_both_paths() {
+    use super::super::place_utils::raw_memory_cell_place;
+
+    let ty = TypeId(1);
+    let address = Place::local(String::from("buffer"), ty);
+    let cell = raw_memory_cell_place(&address, ty);
+    let mut initialized = CellTable::default();
+    initialized.mark_initialized(&cell);
+    let mut partial = empty_resource_check_state();
+    partial.cells = CellTable::merge_paths(&[initialized, CellTable::default()]);
+    let mut invalidated = partial.clone();
+    invalidated.cells.invalidate_possible_raw_cells_under(&address);
+    for mut states in [
+        vec![partial.clone(), invalidated.clone()],
+        vec![invalidated, partial],
+    ] {
+        assert!(!path_states_need_replay(&states));
+        dedup_resource_check_states(&mut states);
+        assert_eq!(states.len(), 1);
+        let cells = &states[0].cells;
+        let state = cells.availability_state(&cell);
+        assert_eq!(cells.read_failure_state(&cell, state), CellState::MaybeMoved);
+    }
+}
+
 fn resource_check_state_with_function_alias(index: usize) -> ResourceCheckState {
     let mut function_aliases = FunctionAliasTable::default();
     let name = format!("f{index}");
@@ -166,6 +192,7 @@ fn release_invalidates_only_the_ranges_reachable_through_a_possible_alias() {
         RawCellLifecycleEvent::ReallocSuccessTransfer {
             source: &choice,
             result: &Place::local(String::from("replacement"), ty),
+            count: Some(&Place::i32_constant(4, ty)),
             collection_managed_non_copy_cells: &[],
         },
     ] {
@@ -552,4 +579,139 @@ fn slots_of_independent_owners_require_a_conservative_join() {
         .entries()
         .iter()
         .all(|entry| { entry.state == CollectionSlotState::MaybeInitialized(Some(ty)) }));
+}
+
+#[test]
+fn dropping_every_slot_keeps_the_owner_distinct_from_an_absent_storage() {
+    use crate::resource::collection_slot_lifecycle::CollectionSlotState;
+    use crate::resource::model::{PlaceProjection, ResourceOffset};
+
+    let ty = TypeCtx::new().i32();
+    let result = Place::local(String::from("result"), ty);
+    let first = result.clone()
+        .with_projection(PlaceProjection::StorageOffset(ResourceOffset::Known(0)), ty)
+        .with_projection(PlaceProjection::Deref, ty);
+    let empty = empty_resource_check_state();
+    let mut dropped = empty.clone();
+    dropped.collection_slots.set_slot_state(&first, CollectionSlotState::Dropped(ty));
+    let mut live = empty.clone();
+    live.collection_slots.set_slot_state(&first, CollectionSlotState::Initialized(ty));
+    let alternatives = vec![empty.clone(), dropped.clone(), live.clone(), empty, dropped, live];
+    let joined = ResourcePathAlternatives::from_states_preserving_result_variants(
+        alternatives, &result,
+    ).into_feasible_states().unwrap();
+    assert_eq!(joined.len(), 3);
+    assert_eq!(joined[0].collection_slots.state(&first), CollectionSlotState::Uninitialized);
+    assert_eq!(joined[1].collection_slots.state(&first), CollectionSlotState::Dropped(ty));
+    assert_eq!(joined[2].collection_slots.state(&first), CollectionSlotState::Initialized(ty));
+}
+
+#[test]
+fn a_return_variant_preserves_each_distinct_live_prefix_after_tail_removal() {
+    use crate::resource::collection_slot_lifecycle::CollectionSlotState;
+    use crate::resource::model::{PlaceProjection, ResourceOffset};
+
+    let ty = TypeCtx::new().i32();
+    let result = Place::local(String::from("result"), ty);
+    let length = result.clone().with_projection(
+        PlaceProjection::Field { index: 0, offset_bytes: 0 }, ty,
+    );
+    let slot = |n: usize| result.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(n * 4)), ty,
+    ).with_projection(PlaceProjection::Deref, ty);
+    let make_path = |variant, count: usize| {
+        let mut state = resource_check_state_with_result_variant(variant, &result);
+        state.raw_aliases.set_i32_value(&length, count as i32);
+        for index in 0..count {
+            state.collection_slots.set_slot_state(&slot(index), CollectionSlotState::Initialized(ty));
+        }
+        state
+    };
+    let mut paths = Vec::new();
+    for variant in [0, 1] {
+        for length in [1, 2] {
+            paths.push(make_path(variant, length));
+            paths.push(make_path(variant, length));
+        }
+    }
+    // 第 2 要素の生存と、初期化済みの長さが必ず同じ経路に属する。
+    let joined = ResourcePathAlternatives::from_states_preserving_result_variants(
+        paths.clone(), &result,
+    ).into_feasible_states().unwrap();
+    assert_eq!(joined.len(), 4);
+    for (path, (variant, count)) in joined.iter().zip([
+        ("Ok", 1), ("Ok", 2), ("Err", 1), ("Err", 2),
+    ]) {
+        assert_eq!(path.variant_initializations.concrete_variant(&result), Some(variant));
+        assert_eq!(path.raw_aliases.i32_value(&length), Some(count));
+        assert_eq!(path.collection_slots.state(&slot(0)), CollectionSlotState::Initialized(ty));
+        let tail = if count == 1 {
+            CollectionSlotState::Uninitialized
+        } else {
+            CollectionSlotState::Initialized(ty)
+        };
+        assert_eq!(path.collection_slots.state(&slot(1)), tail);
+    }
+
+    // 保持できる群の数を超えても、初期化していない末尾を有効にしない。
+    paths.push(make_path(0, 3));
+    assert!(live_slot_groups(&paths, Some(&result)).is_none());
+    let fallback = ResourcePathAlternatives::from_states_preserving_result_variants(
+        paths, &result,
+    ).into_feasible_states().unwrap();
+    assert_eq!(fallback.len(), 2);
+    for path in fallback {
+        assert_eq!(path.collection_slots.state(&slot(0)), CollectionSlotState::Initialized(ty));
+        assert_eq!(path.collection_slots.state(&slot(1)), CollectionSlotState::MaybeInitialized(Some(ty)));
+    }
+}
+
+#[test]
+fn symbolic_slots_keep_variant_and_index_within_one_shared_budget() {
+    use alloc::boxed::Box;
+    use crate::resource::collection_slot_lifecycle::CollectionSlotState;
+    use crate::resource::model::{PlaceProjection, ResourceOffset};
+
+    let ty = TypeCtx::new().i32();
+    let result = Place::local(String::from("value"), ty);
+    let buffer = Place::local(String::from("buffer"), ty);
+    let state = |variant, index| {
+        let mut state = resource_check_state_with_result_variant(variant, &result);
+        let slot = buffer.clone().with_projection(
+            PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic {
+                place: Box::new(Place::local(format!("index{index}"), ty)),
+                scale: 4,
+            }),
+            ty,
+        ).with_projection(PlaceProjection::Deref, ty);
+        state.collection_slots.set_slot_state(&slot, CollectionSlotState::Initialized(ty));
+        state
+    };
+    let mut states = Vec::new();
+    for index in 0..MAX_PATH_SENSITIVE_ALTERNATIVES / 2 {
+        for variant in 0..2 {
+            states.push(state(variant, index));
+            states.push(state(variant, index));
+        }
+    }
+    let joined = ResourcePathAlternatives::from_states_preserving_result_variants(
+        states.clone(), &result,
+    ).into_feasible_states().unwrap();
+    assert_eq!(joined.len(), MAX_PATH_SENSITIVE_ALTERNATIVES);
+    for path in &joined {
+        assert!(path.variant_initializations.concrete_variant(&result).is_some());
+        assert_eq!(path.collection_slots.entries().len(), 1);
+        assert_eq!(path.collection_slots.entries()[0].state, CollectionSlotState::Initialized(ty));
+    }
+    states.push(state(0, MAX_PATH_SENSITIVE_ALTERNATIVES));
+    assert!(live_slot_groups(&states, Some(&result)).is_none());
+    let fallback = ResourcePathAlternatives::from_states_preserving_result_variants(
+        states, &result,
+    ).into_feasible_states().unwrap();
+    assert_eq!(fallback.len(), 2);
+    for path in fallback {
+        assert!(path.collection_slots.entries().iter().all(|entry| {
+            matches!(entry.state, CollectionSlotState::MaybeInitialized(_))
+        }));
+    }
 }

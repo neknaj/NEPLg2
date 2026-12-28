@@ -28,10 +28,42 @@ extern crate std;
 pub use crate::source_map::{SourceCapabilities, SourceMap, SourcePath};
 
 mod bundled;
+mod entry_edit;
+mod preload;
+use preload::ShallowTypeArityHintCache;
 pub use bundled::{BundledAnalysis, BundledAnalysisStats};
+pub use entry_edit::{BundledEdits, EditMode, OverlayText};
 
 const LOADER_SESSION_CACHE_VERSION: &str = "neplg2-loader-session-cache-v2";
 const CACHED_MODULE_FILE_ID: FileId = FileId(u32::MAX - 1);
+// 依存先を単独で解析する際のファイル番号。結合後の位置には使用しない。
+const LOCAL_FILE: FileId = FileId(0);
+
+/// 一度取得したソースの借用と、同じバイト列に対する照合値を保持する。
+/// provider が同じパスの内容を変更すると、新しい借用で再計算する。
+struct LoaderSource<'a> {
+    text: &'a str,
+    hash: core::cell::OnceCell<u64>,
+}
+
+impl<'a> LoaderSource<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            hash: core::cell::OnceCell::new(),
+        }
+    }
+
+    fn hash(&self) -> u64 {
+        *self.hash.get_or_init(|| fnv1a64(self.text.as_bytes()))
+    }
+
+    fn register(sm: &'a mut SourceMap, path: &PathBuf, text: String) -> (FileId, Self) {
+        let file = sm.add(path_to_source_label(path), text);
+        let text = sm.get(file).expect("a new source is available in the source map");
+        (file, Self::new(text))
+    }
+}
 
 macro_rules! loader_log {
     ($($arg:tt)*) => {
@@ -172,7 +204,7 @@ pub struct LoaderSessionCache {
     bundled_analysis_enabled: bool,
     content_addressed_stdlib_namespace: bool,
     parsed_modules: BTreeMap<LoaderParsedModuleKey, CachedParsedModule>,
-    arity_surfaces: BTreeMap<LoaderAritySurfaceKey, CachedAritySurface>,
+    arity_surfaces: BTreeMap<LoaderAritySurfaceKey, SharedAritySurface>,
     dependency_aggregate_public_surfaces: BTreeMap<LoaderDependencyAggregatePublicSurfaceKey, u64>,
     dependency_aggregate_public_surfaces_by_source:
         BTreeMap<LoaderDependencyAggregatePublicSurfaceSourceKey, u64>,
@@ -237,17 +269,31 @@ impl LoaderSessionCache {
         self.stats.stdlib_override_bypasses += 1;
     }
 
+    /// VFS で標準ライブラリを置換した回は、復元・解析件数だけをセッションへ返す。
+    /// ファイルや宣言、依存関係の探索結果はセッションに登録しない。
+    pub fn record_stdlib_override_load(&mut self, delta: BundledAnalysisStats) {
+        self.record_stdlib_override_bypass();
+        self.record_analysis(delta);
+    }
+
+    fn record_analysis(&mut self, delta: BundledAnalysisStats) {
+        let counts = &mut self.stats.bundled_analysis;
+        counts.outlines = counts.outlines.saturating_add(delta.outlines);
+        counts.modules = counts.modules.saturating_add(delta.modules);
+        counts.parsed = counts.parsed.saturating_add(delta.parsed);
+    }
+
     fn key_for(
         &self,
         canon: &PathBuf,
-        src: &str,
+        src: &LoaderSource<'_>,
         type_arity_hints: &[(String, usize)],
     ) -> LoaderParsedModuleKey {
         LoaderParsedModuleKey {
             cache_version: String::from(LOADER_SESSION_CACHE_VERSION),
             namespace_hash: self.namespace_hash.clone(),
             path: canon.clone(),
-            source_hash: fnv1a64(src.as_bytes()),
+            source_hash: src.hash(),
             type_arity_hints_hash: hash_type_arity_hints(type_arity_hints),
         }
     }
@@ -256,29 +302,37 @@ impl LoaderSessionCache {
         &self,
         stdlib_root: &PathBuf,
         canon: &PathBuf,
-        src: &str,
+        src: &LoaderSource<'_>,
     ) -> LoaderAritySurfaceKey {
         LoaderAritySurfaceKey {
             cache_version: String::from(LOADER_SESSION_CACHE_VERSION),
             namespace_hash: self.namespace_hash.clone(),
             stdlib_root: canonicalize_path(stdlib_root),
             path: canon.clone(),
-            source_hash: fnv1a64(src.as_bytes()),
+            source_hash: src.hash(),
         }
     }
 
-    fn get_parsed_module(&mut self, key: &LoaderParsedModuleKey) -> Option<CachedParsedModule> {
+    fn get_parsed_module(&mut self, key: &LoaderParsedModuleKey) -> Option<&CachedParsedModule> {
         if let Some(entry) = self.parsed_modules.get(key) {
             self.stats.parsed_module_hits += 1;
-            Some(entry.clone())
+            self.stats.public_surface_hash_hits += 1;
+            Some(entry)
         } else {
             self.stats.parsed_module_misses += 1;
             None
         }
     }
 
-    fn store_parsed_module(&mut self, key: LoaderParsedModuleKey, entry: CachedParsedModule) {
+    fn store_parsed_module(
+        &mut self,
+        key: LoaderParsedModuleKey,
+        file_id: FileId,
+        mut entry: CachedParsedModule,
+    ) {
+        remap_module_file_id(&mut entry.module, file_id, CACHED_MODULE_FILE_ID);
         self.stats.parsed_module_stores += 1;
+        self.stats.public_surface_hash_stores += 1;
         self.parsed_modules.insert(key, entry);
     }
 
@@ -286,7 +340,7 @@ impl LoaderSessionCache {
         self.stats.parsed_module_bypasses += 1;
     }
 
-    fn get_arity_surface(&mut self, key: &LoaderAritySurfaceKey) -> Option<CachedAritySurface> {
+    fn get_arity_surface(&mut self, key: &LoaderAritySurfaceKey) -> Option<SharedAritySurface> {
         if let Some(entry) = self.arity_surfaces.get(key) {
             self.stats.arity_surface_hits += 1;
             Some(entry.clone())
@@ -296,21 +350,13 @@ impl LoaderSessionCache {
         }
     }
 
-    fn store_arity_surface(&mut self, key: LoaderAritySurfaceKey, entry: CachedAritySurface) {
+    fn store_arity_surface(&mut self, key: LoaderAritySurfaceKey, entry: SharedAritySurface) {
         self.stats.arity_surface_stores += 1;
         self.arity_surfaces.insert(key, entry);
     }
 
     fn record_arity_surface_bypass(&mut self) {
         self.stats.arity_surface_bypasses += 1;
-    }
-
-    fn record_public_surface_hash_hit(&mut self, _hash: u64) {
-        self.stats.public_surface_hash_hits += 1;
-    }
-
-    fn record_public_surface_hash_store(&mut self) {
-        self.stats.public_surface_hash_stores += 1;
     }
 
     fn record_public_surface_hash_bypass(&mut self) {
@@ -501,21 +547,9 @@ struct LoaderDependencyAggregatePublicSurfaceClosedSourceKey {
     source_hash: u64,
 }
 
-/// One loader traversal treats each canonical path as a stable source snapshot.
-///
-/// This cache is not shared across compiler sessions. Long-lived stdlib caches
-/// still use source hashes, but the shallow arity preload inside one load should
-/// not re-read the same path merely to prove that the already observed snapshot
-/// is unchanged. Local hints and dependency paths are context independent, so
-/// cycle recovery can retain them even when the transitive result is incomplete.
-/// Only complete transitive hints are reusable without the current traversal's
-/// cycle context. Reusing the observed snapshot also makes a single compile
-/// deterministic if a file changes while the host is reading the import graph.
-type ShallowTypeArityHintCache = BTreeMap<PathBuf, ShallowTypeArityHintCacheEntry>;
-
 #[derive(Debug, Clone)]
 struct ShallowTypeArityHintCacheEntry {
-    surface: CachedAritySurface,
+    surface: SharedAritySurface,
     complete_hints: Option<Vec<(String, usize)>>,
     // 結合元の宣言は同じ読み込みの中だけで共有し、外部向けの要約には混ぜない。
     merged_declarations: Option<Rc<Vec<(String, usize)>>>,
@@ -527,10 +561,12 @@ struct ShallowTypeArityHints {
     complete: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct CachedParsedModule {
     module: Module,
+    capability_root: PathBuf,
     capabilities: SourceCapabilities,
+    public_surface_dependency: SharedAritySurface,
     public_surface_hash: u64,
 }
 
@@ -582,7 +618,14 @@ impl SourceImportEdge {
     }
 }
 
-#[derive(Debug, Clone)]
+/// 同じ解決結果を浅い走査、セッション、公開宣言の照合で共有する。
+/// 再利用の判定にはパス、本文、解決先の内容を用いる。
+#[cfg(target_has_atomic = "ptr")]
+type SharedAritySurface = alloc::sync::Arc<CachedAritySurface>;
+#[cfg(not(target_has_atomic = "ptr"))]
+type SharedAritySurface = alloc::boxed::Box<CachedAritySurface>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CachedAritySurface {
     local_type_arity_hints: Vec<(String, usize)>,
     edges: Vec<SourceImportEdge>,
@@ -683,8 +726,10 @@ impl CachedAritySurface {
 pub struct Loader {
     stdlib_root: PathBuf,
     source_map: SourceMap,
-    bundled: Option<BundledAnalysis<'static>>,
+    bundled: Option<bundled::BundledRecords>,
     bundled_stats: core::cell::Cell<BundledAnalysisStats>,
+    #[cfg(test)]
+    reused_surface_hashes: core::cell::Cell<usize>,
 }
 
 impl Loader {
@@ -694,11 +739,34 @@ impl Loader {
             source_map: SourceMap::new(),
             bundled: None,
             bundled_stats: core::cell::Cell::default(),
+            #[cfg(test)]
+            reused_surface_hashes: core::cell::Cell::default(),
         }
     }
 
     pub fn source_map(&self) -> &SourceMap {
         &self.source_map
+    }
+
+    /// ファイル入力の一回のコンパイルに用いる依存先の識別子。
+    /// 宣言を収集し直す代わりに、読み込んだ全依存先の本文と解決済みの辺を含める。
+    /// セッションの公開宣言だけを表す識別子とは別の名前空間に置く。
+    pub fn loaded_dependency_snapshot_hash(&self) -> u64 {
+        let mut hash = FNV_OFFSET_BASIS;
+        hash_str(&mut hash, "filesystem-dependency-snapshot-v1");
+        hash_path(&mut hash, &self.stdlib_root);
+        for (index, (path, text, _, imports)) in self.source_map.resource_files().enumerate() {
+            hash_str(&mut hash, path);
+            if index != LOCAL_FILE.0 as usize {
+                hash_str(&mut hash, text);
+            }
+            hash_u64(&mut hash, imports.len() as u64);
+            for (name, target) in imports {
+                hash_str(&mut hash, name);
+                hash_str(&mut hash, target.as_str());
+            }
+        }
+        hash
     }
 
     fn localize_merged_test_directives(
@@ -707,6 +775,11 @@ impl Loader {
         source_map: &SourceMap,
         root_surface: &NeplMetaModuleSurface,
     ) {
+        if !module.root.items.iter().any(|item| {
+            matches!(item, Stmt::Directive(Directive::Test { .. } | Directive::DependencyTest { .. }))
+        }) {
+            return;
+        }
         let mut eligible = BTreeSet::new();
         eligible.insert(root_surface.canonical_module_path.clone());
         let mut pending = eligible.iter().cloned().collect::<Vec<_>>();
@@ -721,7 +794,7 @@ impl Loader {
                 continue;
             };
             let base = PathBuf::from(source_path.to_string_lossy());
-            let surface = self.compute_source_arity_surface(&base, file_id, source);
+            let surface = self.compute_source_arity_surface(&base, file_id, &LoaderSource::new(source));
             for edge in surface.edges {
                 if edge.kind != SourceImportEdgeKind::Include
                     && !(edge.kind == SourceImportEdgeKind::Import && edge.test_dependency)
@@ -754,12 +827,19 @@ impl Loader {
 
     /// Load an already-provided source string as a pseudo file (for stdin use).
     pub fn load_inline(&mut self, path: PathBuf, src: String) -> Result<LoadResult, LoaderError> {
-        let module_surface = self.nepl_meta_module_surface_for_source(&path, &src, None);
+        self.load_filesystem_entry(canonicalize_path(&path), src)
+    }
+
+    /// 宣言一覧と構文木は一回の読み込みで取得した同じ本文と解決先を使う。
+    fn load_filesystem_entry(&mut self, path: PathBuf, src: String) -> Result<LoadResult, LoaderError> {
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::for_snapshot();
+        let module_surface = shallow_type_arity_cache
+            .filesystem_surface(self, &path, LOCAL_FILE, &LoaderSource::new(&src))
+            .to_nepl_meta_module_surface(&path);
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
         let mut module = match self.load_from_contents(
             path,
             src,
@@ -799,7 +879,7 @@ impl Loader {
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
         let mut module = match self.load_from_contents_with(
             path,
             src,
@@ -810,6 +890,7 @@ impl Loader {
             &mut shallow_type_arity_cache,
             true,
             provider,
+            None,
             None,
             None,
             None,
@@ -851,6 +932,7 @@ impl Loader {
             session_cache,
             false,
             None,
+            None,
         )
     }
 
@@ -877,7 +959,7 @@ impl Loader {
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
         let mut module = match self.load_from_contents_with(
             path,
             src,
@@ -889,6 +971,7 @@ impl Loader {
             false,
             provider,
             session_cache,
+            None,
             None,
             None,
             None,
@@ -938,6 +1021,7 @@ impl Loader {
             session_cache,
             true,
             None,
+            None,
         )
     }
 
@@ -961,6 +1045,7 @@ impl Loader {
             session_cache,
             true,
             Some(edge_materializer),
+            None,
         )
     }
 
@@ -972,6 +1057,7 @@ impl Loader {
         session_cache: &mut LoaderSessionCache,
         collect_nepl_meta_edge_probes: bool,
         mut edge_materializer: Option<&mut NeplMetaDependencyEdgeMaterializer<'_>>,
+        capture: Option<&mut Option<entry_edit::Layout>>,
     ) -> Result<LoadResult, LoaderError> {
         loader_log!(
             "[Loader] load_inline_with_provider_and_cache: path={:?}",
@@ -984,7 +1070,12 @@ impl Loader {
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        // capture は同じ読み込みで本文が変化しない組み込みソースと VFS に限る。
+        let mut shallow_type_arity_cache = if capture.is_some() {
+            ShallowTypeArityHintCache::for_snapshot()
+        } else {
+            ShallowTypeArityHintCache::new()
+        };
         let mut nepl_meta_edge_probes = Vec::new();
         let mut materialized_public_surfaces = Vec::new();
         let nepl_meta_edge_probes_out =
@@ -1012,12 +1103,14 @@ impl Loader {
             nepl_meta_edge_probes_out,
             edge_materializer.as_deref_mut(),
             materialized_public_surfaces_out,
+            capture,
         );
         let after = self.bundled_analysis_stats();
-        let counts = &mut session_cache.stats.bundled_analysis;
-        counts.outlines += after.outlines - before.outlines;
-        counts.modules += after.modules - before.modules;
-        counts.parsed += after.parsed - before.parsed;
+        session_cache.record_analysis(BundledAnalysisStats {
+            outlines: after.outlines - before.outlines,
+            modules: after.modules - before.modules,
+            parsed: after.parsed - before.parsed,
+        });
         let module = match loaded {
             Ok(m) => m,
             Err(e) => {
@@ -1067,7 +1160,7 @@ impl Loader {
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut warmed = 0;
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
         for root in roots {
             let canon = canonicalize_path(root);
             if !self.configured_stdlib_source_path(&canon) {
@@ -1160,14 +1253,10 @@ impl Loader {
         mut session_cache: Option<&mut LoaderSessionCache>,
     ) -> (u64, Vec<PathBuf>) {
         let canon = canonicalize_path(&entry_path);
-        let mut sm = SourceMap::new();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            source.to_string(),
-            SourceCapabilities::none(),
+        let file_id = LOCAL_FILE;
+        let surface = self.source_arity_surface(
+            &canon, file_id, &LoaderSource::new(source), session_cache.as_deref_mut(),
         );
-        let surface =
-            self.source_arity_surface(&canon, file_id, source, session_cache.as_deref_mut());
         let hash = surface.prewarm_surface_hash(true, &self.stdlib_root);
         let roots = surface.preload_paths(true);
         (hash, roots)
@@ -1186,14 +1275,10 @@ impl Loader {
         mut session_cache: Option<&mut LoaderSessionCache>,
     ) -> NeplMetaModuleSurface {
         let canon = canonicalize_path(entry_path);
-        let mut sm = SourceMap::new();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            source.to_string(),
-            SourceCapabilities::none(),
+        let file_id = LOCAL_FILE;
+        let surface = self.source_arity_surface(
+            &canon, file_id, &LoaderSource::new(source), session_cache.as_deref_mut(),
         );
-        let surface =
-            self.source_arity_surface(&canon, file_id, source, session_cache.as_deref_mut());
         surface.to_nepl_meta_module_surface(&canon)
     }
 
@@ -1214,15 +1299,10 @@ impl Loader {
         session_cache: &mut LoaderSessionCache,
     ) -> Result<u64, LoaderError> {
         let canon = canonicalize_path(&entry_path);
-        let mut sm = SourceMap::new();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            source.to_string(),
-            SourceCapabilities::none(),
-        );
+        let file_id = LOCAL_FILE;
         let mut shallow = ShallowTypeArityHintCache::new();
         let surface = self.shallow_type_arity_surface(
-            &canon, file_id, source, &mut shallow, Some(session_cache),
+            &canon, file_id, &LoaderSource::new(source), &mut shallow, Some(session_cache),
         );
         self.prepare_merged_dependencies(
             &canon, file_id, &surface, &mut shallow, provider, session_cache,
@@ -1275,47 +1355,14 @@ impl Loader {
 
     pub fn load(&mut self, entry: &PathBuf) -> Result<LoadResult, LoaderError> {
         let canonical_entry = canonicalize_path(entry);
-        let mut sm = SourceMap::new();
         let entry_source = match read_file_to_string(&canonical_entry) {
             Ok(source) => source,
             Err(e) => {
-                self.source_map = sm.clone();
+                self.source_map = SourceMap::new();
                 return Err(e);
             }
         };
-        let module_surface =
-            Some(self.nepl_meta_module_surface_for_source(&canonical_entry, &entry_source, None));
-        let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
-        let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
-        let mut module = match self.load_from_contents(
-            canonical_entry,
-            entry_source,
-            &mut sm,
-            &mut cache,
-            &mut processing,
-            &mut imported,
-            &mut shallow_type_arity_cache,
-            true,
-        ) {
-            Ok(m) => m,
-            Err(e) => {
-                self.source_map = sm.clone();
-                return Err(e);
-            }
-        };
-        if let Some(surface) = module_surface.as_ref() {
-            self.localize_merged_test_directives(&mut module, &sm, surface);
-        }
-        self.source_map = sm.clone();
-        Ok(LoadResult {
-            module,
-            source_map: sm,
-            module_surface,
-            nepl_meta_edge_probes: Vec::new(),
-            materialized_public_surfaces: Vec::new(),
-        })
+        self.load_filesystem_entry(canonical_entry, entry_source)
     }
 
     fn load_from_contents(
@@ -1329,8 +1376,7 @@ impl Loader {
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         is_root: bool,
     ) -> Result<Module, LoaderError> {
-        // For pseudo files (stdin) canonicalize may fail; fall back to provided path.
-        let canon = canonicalize_path(&path);
+        let canon = canonicalize_shallow_type_arity_path(&path, shallow_type_arity_cache);
         if let Some(m) = cache.get(&canon) {
             return Ok(m.clone());
         }
@@ -1340,19 +1386,15 @@ impl Loader {
                 canon
             )));
         }
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
+        let (file_id, src) = LoaderSource::register(sm, &canon, src);
         let type_arity_hints = self.imported_type_arity_hints(
             &canon,
             file_id,
-            &src,
+            src.text,
             shallow_type_arity_cache,
             is_root,
         )?;
-        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, &src, type_arity_hints)?;
         sm.set_capabilities(
             file_id,
             self.source_capabilities_for_module(&canon, &module),
@@ -1368,7 +1410,6 @@ impl Loader {
             is_root,
         )?;
         processing.remove(&canon);
-        cache_loaded_module_for_reuse(cache, imported_once, &canon, &module);
         Ok(module)
     }
 
@@ -1389,6 +1430,7 @@ impl Loader {
         mut materialized_public_surfaces: Option<
             &mut Vec<crate::typecheck::MaterializedPublicSurfaceInput>,
         >,
+        capture: Option<&mut Option<entry_edit::Layout>>,
     ) -> Result<Module, LoaderError> {
         let canon = canonicalize_path(&path);
         loader_log!(
@@ -1405,21 +1447,25 @@ impl Loader {
                 canon
             )));
         }
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
+        let (file_id, src) = LoaderSource::register(sm, &canon, src);
         let type_arity_hints = self.imported_type_arity_hints_with(
             &canon,
             file_id,
-            &src,
+            src.text,
             shallow_type_arity_cache,
             is_root,
             provider,
             session_cache.as_deref_mut(),
         )?;
-        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+        let module = if let Some(capture) = capture {
+            let module = self.parse_source(&canon, file_id, &src, type_arity_hints.clone())?;
+            *capture = shallow_type_arity_cache.get(&canon).and_then(|root| {
+                entry_edit::Layout::new(&module, &root.surface, type_arity_hints)
+            });
+            module
+        } else {
+            self.parse_source(&canon, file_id, &src, type_arity_hints)?
+        };
         sm.set_capabilities(
             file_id,
             self.source_capabilities_for_module(&canon, &module),
@@ -1441,14 +1487,13 @@ impl Loader {
             materialized_public_surfaces.as_deref_mut(),
         )?;
         processing.remove(&canon);
-        cache_loaded_module_for_reuse(cache, imported_once, &canon, &module);
         loader_log!("[Loader] finished contents for {:?}", canon);
         Ok(module)
     }
 
     fn load_file(
         &self,
-        path: &PathBuf,
+        canon: PathBuf,
         sm: &mut SourceMap,
         cache: &mut BTreeMap<PathBuf, Module>,
         processing: &mut BTreeSet<PathBuf>,
@@ -1456,7 +1501,6 @@ impl Loader {
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         is_root: bool,
     ) -> Result<Module, LoaderError> {
-        let canon = canonicalize_path(&path);
         if let Some(m) = cache.get(&canon) {
             return Ok(m.clone());
         }
@@ -1468,27 +1512,23 @@ impl Loader {
         }
         loader_log!("[Loader] Loading file: {:?}", canon);
         let stage_start = loader_stage_start();
-        let src = read_file_to_string(&canon)?;
+        let src = shallow_type_arity_cache.acquire(&canon, &mut read_file_to_string)?;
         loader_stage_finish("read_file", &canon, stage_start);
         let stage_start = loader_stage_start();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
+        let (file_id, src) = src.register(sm, &canon);
         loader_stage_finish("source_map_add", &canon, stage_start);
         loader_log!("[Loader] Parsing module: {:?}", canon);
         let stage_start = loader_stage_start();
         let type_arity_hints = self.imported_type_arity_hints(
             &canon,
             file_id,
-            &src,
+            src.text,
             shallow_type_arity_cache,
             is_root,
         )?;
         loader_stage_finish("imported_type_arity_hints", &canon, stage_start);
         let stage_start = loader_stage_start();
-        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+        let module = self.parse_source(&canon, file_id, &src, type_arity_hints)?;
         loader_stage_finish("parse_module", &canon, stage_start);
         let stage_start = loader_stage_start();
         sm.set_capabilities(
@@ -1544,32 +1584,21 @@ impl Loader {
                 canon
             )));
         }
-        let src = provider(&canon)?;
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
+        let (file_id, src) = shallow_type_arity_cache.register(sm, &canon, provider)?;
         let type_arity_hints = self.imported_type_arity_hints_with(
             &canon,
             file_id,
-            &src,
+            src.text,
             shallow_type_arity_cache,
             is_root,
             provider,
             session_cache.as_deref_mut(),
         )?;
-        let public_surface_dependency = if self.configured_stdlib_source_path(&canon) {
-            Some(self.source_arity_surface(&canon, file_id, &src, session_cache.as_deref_mut()))
-        } else {
-            None
-        };
         let (module, capabilities) = self.parse_provider_module_with_session_cache(
             &canon,
             file_id,
-            src,
+            &src,
             type_arity_hints,
-            public_surface_dependency.as_ref(),
             session_cache.as_deref_mut(),
         )?;
         sm.set_capabilities(file_id, capabilities);
@@ -1608,12 +1637,8 @@ impl Loader {
         // load would cache context-dependent merged modules before the real
         // import pass and can multiply diamond stdlib graphs into very large
         // merged ASTs.
-        let surface = self.shallow_type_arity_surface(
-            base,
-            file_id,
-            src,
-            shallow_type_arity_cache,
-            None,
+        let surface = shallow_type_arity_cache.filesystem_surface(
+            self, base, file_id, &LoaderSource::new(src),
         );
         let paths = surface.preload_paths(is_root);
         let aliases = imported_type_aliases(&surface.edges, false);
@@ -1650,7 +1675,7 @@ impl Loader {
         let surface = self.shallow_type_arity_surface(
             base,
             file_id,
-            src,
+            &LoaderSource::new(src),
             shallow_type_arity_cache,
             session_cache.as_deref_mut(),
         );
@@ -1675,16 +1700,13 @@ impl Loader {
 
     fn shallow_type_arity_hints_from_file(
         &self,
-        path: &PathBuf,
+        canon: &PathBuf,
         file_id: FileId,
         visited: &mut BTreeSet<PathBuf>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
     ) -> Result<ShallowTypeArityHints, LoaderError> {
-        let stage_start = loader_stage_start();
-        let canon = canonicalize_shallow_type_arity_path(path, shallow_type_arity_cache);
-        loader_stage_finish("shallow_arity_canonicalize", &canon, stage_start);
         if let Some(hints) = shallow_type_arity_cache
-            .get(&canon)
+            .get(canon)
             .and_then(|entry| entry.complete_hints.as_ref())
         {
             return Ok(ShallowTypeArityHints {
@@ -1699,21 +1721,21 @@ impl Loader {
                 complete: false,
             });
         }
-        let src = if shallow_type_arity_cache.contains_key(&canon) {
+        let src = if shallow_type_arity_cache.contains_key(canon) {
             None
         } else {
-            Some(read_file_to_string(&canon)?)
+            Some(read_file_to_string(canon)?)
         };
         let hints = self.shallow_type_arity_hints_from_source(
-            &canon,
+            canon,
             file_id,
-            src.as_deref(),
+            src,
             visited,
             shallow_type_arity_cache,
         );
         if hints.complete || is_traversal_root {
             shallow_type_arity_cache
-                .get_mut(&canon)
+                .get_mut(canon)
                 .expect("the local shallow arity surface is cached before dependency traversal")
                 .complete_hints = Some(hints.hints.clone());
         }
@@ -1759,7 +1781,7 @@ impl Loader {
         let hints = self.shallow_type_arity_hints_from_source_with(
             &canon,
             file_id,
-            src.as_deref(),
+            src,
             visited,
             shallow_type_arity_cache,
             provider,
@@ -1781,7 +1803,7 @@ impl Loader {
         &self,
         canon: &PathBuf,
         file_id: FileId,
-        src: Option<&str>,
+        src: Option<String>,
         visited: &mut BTreeSet<PathBuf>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
     ) -> ShallowTypeArityHints {
@@ -1792,22 +1814,27 @@ impl Loader {
         // followed here: exposing them to parser-facing type annotations would
         // both leak module boundaries and multiply stdlib implementation
         // graphs during speculative arity discovery.
-        if let Some(src) = src {
-            let surface = self.compute_source_arity_surface(canon, file_id, src);
+        if let Some(text) = src {
+            let src = LoaderSource::new(&text);
+            let surface = self.compute_source_arity_surface_with(canon, file_id, &src, &mut |spec| {
+                shallow_type_arity_cache.resolve_import(self, canon, spec)
+            });
             let entry = ShallowTypeArityHintCacheEntry {
-                surface,
+                surface: SharedAritySurface::new(surface),
                 complete_hints: None,
                 merged_declarations: None,
             };
-            shallow_type_arity_cache.insert(canon.clone(), entry);
+            let hash = src.hash;
+            shallow_type_arity_cache.insert_preloaded(canon.clone(), entry, text, hash);
         }
-        let entry = shallow_type_arity_cache
+        let surface = shallow_type_arity_cache
             .get(canon)
             .expect("a source or cached local shallow arity surface is available")
+            .surface
             .clone();
-        let dependency_paths = entry.surface.exported_type_arity_paths();
-        let aliases = imported_type_aliases(&entry.surface.edges, true);
-        let mut hints = entry.surface.local_type_arity_hints;
+        let dependency_paths = surface.exported_type_arity_paths();
+        let aliases = imported_type_aliases(&surface.edges, true);
+        let mut hints = surface.local_type_arity_hints.clone();
         let mut complete = true;
         for dep in dependency_paths {
             let Ok(dep_hints) = self.shallow_type_arity_hints_from_file(
@@ -1828,29 +1855,33 @@ impl Loader {
         &self,
         canon: &PathBuf,
         file_id: FileId,
-        src: Option<&str>,
+        src: Option<String>,
         visited: &mut BTreeSet<PathBuf>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
         mut session_cache: Option<&mut LoaderSessionCache>,
     ) -> Result<ShallowTypeArityHints, LoaderError> {
-        if let Some(src) = src {
-            let surface =
-                self.source_arity_surface(canon, file_id, src, session_cache.as_deref_mut());
+        if let Some(text) = src {
+            let src = LoaderSource::new(&text);
+            let surface = self.source_arity_surface(
+                canon, file_id, &src, session_cache.as_deref_mut(),
+            );
             let entry = ShallowTypeArityHintCacheEntry {
                 surface,
                 complete_hints: None,
                 merged_declarations: None,
             };
-            shallow_type_arity_cache.insert(canon.clone(), entry);
+            let hash = src.hash;
+            shallow_type_arity_cache.insert_preloaded(canon.clone(), entry, text, hash);
         }
-        let entry = shallow_type_arity_cache
+        let surface = shallow_type_arity_cache
             .get(canon)
             .expect("a source or cached local shallow arity surface is available")
+            .surface
             .clone();
-        let dependency_paths = entry.surface.exported_type_arity_paths();
-        let aliases = imported_type_aliases(&entry.surface.edges, true);
-        let mut hints = entry.surface.local_type_arity_hints;
+        let dependency_paths = surface.exported_type_arity_paths();
+        let aliases = imported_type_aliases(&surface.edges, true);
+        let mut hints = surface.local_type_arity_hints.clone();
         let mut complete = true;
         for dep in dependency_paths {
             let dep_hints = self.shallow_type_arity_hints_from_file_with(
@@ -1871,10 +1902,10 @@ impl Loader {
         &self,
         base: &PathBuf,
         file_id: FileId,
-        src: &str,
+        src: &LoaderSource<'_>,
         shallow_type_arity_cache: &mut ShallowTypeArityHintCache,
         session_cache: Option<&mut LoaderSessionCache>,
-    ) -> CachedAritySurface {
+    ) -> SharedAritySurface {
         let canon = canonicalize_shallow_type_arity_path(base, shallow_type_arity_cache);
         if let Some(entry) = shallow_type_arity_cache.get(&canon) {
             return entry.surface.clone();
@@ -1900,7 +1931,7 @@ impl Loader {
         is_root: bool,
         session_cache: Option<&mut LoaderSessionCache>,
     ) -> Vec<PathBuf> {
-        self.source_arity_surface(base, file_id, src, session_cache)
+        self.source_arity_surface(base, file_id, &LoaderSource::new(src), session_cache)
             .preload_paths(is_root)
     }
 
@@ -1989,7 +2020,8 @@ impl Loader {
         }
 
         let src = provider(canon)?;
-        let mut source_hash = fnv1a64(src.as_bytes());
+        let src = LoaderSource::new(&src);
+        let mut source_hash = src.hash();
         // 同じ部品のソースでも、結合元の型宣言によって前置型の区切りが変わる。
         if let Some(declarations) = shallow.get(canon).and_then(|entry| entry.merged_declarations.as_ref()) {
             hash_str(&mut source_hash, "merged-type-arities-v1");
@@ -2012,12 +2044,7 @@ impl Loader {
         } else {
             None
         };
-        let mut sm = SourceMap::new();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(canon),
-            src.clone(),
-            SourceCapabilities::none(),
-        );
+        let file_id = LOCAL_FILE;
         let surface = self.shallow_type_arity_surface(
             canon, file_id, &src, shallow, Some(session_cache),
         );
@@ -2053,21 +2080,20 @@ impl Loader {
         let type_arity_hints = self.imported_type_arity_hints_with(
             canon,
             file_id,
-            &src,
+            src.text,
             shallow,
             false,
             provider,
             Some(session_cache),
         )?;
-        let (module, _) = self.parse_provider_module_with_session_cache(
+        let module_hash = self.provider_public_surface_hash(
             canon,
             file_id,
-            src,
+            &src,
             type_arity_hints,
-            Some(&surface),
-            Some(session_cache),
+            surface,
+            session_cache,
         )?;
-        let module_hash = module_public_surface_hash(&module, Some(&surface));
         let key = session_cache.dependency_aggregate_public_surface_key_for(
             &self.stdlib_root,
             canon,
@@ -2111,20 +2137,22 @@ impl Loader {
         &self,
         base: &PathBuf,
         file_id: FileId,
-        src: &str,
+        src: &LoaderSource<'_>,
         session_cache: Option<&mut LoaderSessionCache>,
-    ) -> CachedAritySurface {
+    ) -> SharedAritySurface {
         let stage_start = loader_stage_start();
         let canon = canonicalize_path(base);
         let Some(session_cache) = session_cache else {
-            let surface = self.compute_source_arity_surface(&canon, file_id, src);
+            let surface =
+                SharedAritySurface::new(self.compute_source_arity_surface(&canon, file_id, src));
             loader_stage_finish("source_arity_surface", &canon, stage_start);
             return surface;
         };
 
         if !self.configured_stdlib_source_path(&canon) {
             session_cache.record_arity_surface_bypass();
-            let surface = self.compute_source_arity_surface(&canon, file_id, src);
+            let surface =
+                SharedAritySurface::new(self.compute_source_arity_surface(&canon, file_id, src));
             loader_stage_finish("source_arity_surface", &canon, stage_start);
             return surface;
         }
@@ -2134,7 +2162,8 @@ impl Loader {
             loader_stage_finish("source_arity_surface", &canon, stage_start);
             return surface;
         }
-        let surface = self.compute_source_arity_surface(&canon, file_id, src);
+        let surface =
+            SharedAritySurface::new(self.compute_source_arity_surface(&canon, file_id, src));
         session_cache.store_arity_surface(key, surface.clone());
         loader_stage_finish("source_arity_surface", &canon, stage_start);
         surface
@@ -2144,19 +2173,32 @@ impl Loader {
         &self,
         base: &PathBuf,
         file_id: FileId,
-        src: &str,
+        src: &LoaderSource<'_>,
+    ) -> CachedAritySurface {
+        self.compute_source_arity_surface_with(base, file_id, src, &mut |spec| {
+            self.resolve_path(base, spec)
+        })
+    }
+
+    fn compute_source_arity_surface_with(
+        &self,
+        base: &PathBuf,
+        file_id: FileId,
+        src: &LoaderSource<'_>,
+        resolve: &mut dyn FnMut(&str) -> PathBuf,
     ) -> CachedAritySurface {
         let stage_start = loader_stage_start();
         if let Some(outline) = self.bundled_outline(base, src) {
+            let surface = outline.resolve_with(resolve);
             loader_stage_finish("compute_source_arity_surface", base, stage_start);
-            return outline;
+            return surface;
         }
         // This scan reads only file-level dependency directives and declaration
         // heads. Full directive validation, import-clause visibility, and body
         // diagnostics remain the responsibility of the normal parser and
         // `process_directives` path; this artifact is only kind metadata for
         // NEPLg2.1 prefix type boundaries.
-        let lex = lexer::lex(file_id, src);
+        let lex = lexer::lex(file_id, src.text);
         if lex
             .diagnostics
             .iter()
@@ -2165,7 +2207,7 @@ impl Loader {
             let surface = CachedAritySurface {
                 local_type_arity_hints: Vec::new(),
                 edges: Vec::new(),
-                default_prelude_path: self.resolve_path(base, "std/prelude_base"),
+                default_prelude_path: resolve("std/prelude_base"),
                 no_prelude: false,
                 implicit_default_prelude: false,
             };
@@ -2173,7 +2215,7 @@ impl Loader {
             return surface;
         }
 
-        let surface = Self::source_outline(&lex).resolve(self, base);
+        let surface = Self::source_outline(&lex).resolve_with(resolve);
         loader_stage_finish("compute_source_arity_surface", base, stage_start);
         surface
     }
@@ -2248,6 +2290,11 @@ impl Loader {
         } = module;
         let root_span = root.span;
         let module_items = root.items;
+        let resolve = |sm: &mut SourceMap, cache: &mut ShallowTypeArityHintCache, spec: &str| {
+            let target = cache.resolve_import(self, &base, spec);
+            sm.record_import(root_span.file_id, spec, path_to_source_label(&target));
+            target
+        };
         let mut items = Vec::new();
         let mut prelude_paths = Vec::new();
         let mut no_prelude = false;
@@ -2262,10 +2309,10 @@ impl Loader {
             prelude_paths.push(String::from("std/prelude_base"));
         }
         for path in prelude_paths {
-            let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
-            if import_not_seen(imported_once, &target) {
+            let target = resolve(sm, shallow_type_arity_cache, &path);
+            if imported_once.insert(target.clone()) {
                 let imp_mod = self.load_file(
-                    &target,
+                    target,
                     sm,
                     cache,
                     processing,
@@ -2279,10 +2326,10 @@ impl Loader {
         for stmt in module_items {
             match stmt {
                 Stmt::Directive(Directive::Import { path, .. }) => {
-                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
-                    if import_not_seen(imported_once, &target) {
+                    let target = resolve(sm, shallow_type_arity_cache, &path);
+                    if imported_once.insert(target.clone()) {
                         let imp_mod = self.load_file(
-                            &target,
+                            target,
                             sm,
                             cache,
                             processing,
@@ -2298,9 +2345,9 @@ impl Loader {
                     }
                 }
                 Stmt::Directive(Directive::Include { path, .. }) => {
-                    let target = self.resolve_dependency(sm, root_span.file_id, &base, &path);
+                    let target = resolve(sm, shallow_type_arity_cache, &path);
                     let inc_mod = self.load_file(
-                        &target,
+                        target,
                         sm,
                         cache,
                         processing,
@@ -2646,14 +2693,9 @@ impl Loader {
         let target_source_key_hash = nepl_meta_source_key_hash_for_source(source.as_str());
         let target_source_capability_policy_set_hash =
             self.nepl_meta_source_capability_policy_set_hash_for_loaded_target(&target, sm);
-        let mut sm = SourceMap::new();
-        let file_id = sm.add_with_capabilities(
-            path_to_source_label(&target),
-            source.clone(),
-            SourceCapabilities::none(),
+        let target_surface = self.source_arity_surface(
+            &target, LOCAL_FILE, &LoaderSource::new(&source), Some(session_cache),
         );
-        let target_surface =
-            self.source_arity_surface(&target, file_id, &source, Some(session_cache));
         let Ok(dependency_public_surface_hash) = self
             .dependency_aggregate_public_surface_hash_for_path_with(
                 &target,
@@ -2703,13 +2745,12 @@ impl Loader {
         &self,
         canon: &PathBuf,
         file_id: FileId,
-        src: String,
+        src: &LoaderSource<'_>,
         type_arity_hints: Vec<(String, usize)>,
-        public_surface_dependency: Option<&CachedAritySurface>,
         session_cache: Option<&mut LoaderSessionCache>,
     ) -> Result<(Module, SourceCapabilities), CoreError> {
         let Some(session_cache) = session_cache else {
-            let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+            let module = self.parse_source(canon, file_id, src, type_arity_hints)?;
             let capabilities = self.source_capabilities_for_module(canon, &module);
             return Ok((module, capabilities));
         };
@@ -2717,56 +2758,107 @@ impl Loader {
         if !self.configured_stdlib_source_path(canon) {
             session_cache.record_parsed_module_bypass();
             session_cache.record_public_surface_hash_bypass();
-            let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+            let module = self.parse_source(canon, file_id, src, type_arity_hints)?;
             let capabilities = self.source_capabilities_for_module(canon, &module);
             return Ok((module, capabilities));
         }
 
-        let key = session_cache.key_for(canon, &src, &type_arity_hints);
+        let key = session_cache.key_for(canon, src, &type_arity_hints);
         if let Some(entry) = session_cache.get_parsed_module(&key) {
-            let mut module = entry.module;
+            let mut module = entry.module.clone();
             remap_module_file_id(&mut module, CACHED_MODULE_FILE_ID, file_id);
-            session_cache.record_public_surface_hash_hit(entry.public_surface_hash);
-            return Ok((module, entry.capabilities));
+            // 同じパスでも標準ライブラリの起点により、処理系が認める型の定義元は変わる。
+            let capabilities = if entry.capability_root == self.stdlib_root {
+                entry.capabilities.clone()
+            } else {
+                self.source_capabilities_for_module(canon, &module)
+            };
+            return Ok((module, capabilities));
         }
 
-        let module = self.parse_source(&canon, file_id, src, type_arity_hints)?;
+        let surface = self.source_arity_surface(canon, file_id, src, Some(session_cache));
+        let entry = self.parse_cacheable_module(canon, file_id, src, type_arity_hints, surface)?;
+        let loaded = (entry.module.clone(), entry.capabilities.clone());
+        session_cache.store_parsed_module(key, file_id, entry);
+        Ok(loaded)
+    }
+
+    /// 解析キーに含まれない依存先の解決結果まで一致した場合は保存値を使う。
+    /// 解決先が異なる場合は解析済みの木と今回の依存先から再計算する。
+    fn provider_public_surface_hash(
+        &self,
+        canon: &PathBuf,
+        file_id: FileId,
+        src: &LoaderSource<'_>,
+        type_arity_hints: Vec<(String, usize)>,
+        surface: SharedAritySurface,
+        session_cache: &mut LoaderSessionCache,
+    ) -> Result<u64, CoreError> {
+        let key = session_cache.key_for(canon, src, &type_arity_hints);
+        if let Some(entry) = session_cache.get_parsed_module(&key) {
+            if entry.public_surface_dependency == surface {
+                #[cfg(test)]
+                self.reused_surface_hashes.set(self.reused_surface_hashes.get() + 1);
+                return Ok(entry.public_surface_hash);
+            }
+            return Ok(module_public_surface_hash(&entry.module, Some(&surface)));
+        }
+
+        let entry = self.parse_cacheable_module(canon, file_id, src, type_arity_hints, surface)?;
+        let hash = entry.public_surface_hash;
+        session_cache.store_parsed_module(key, file_id, entry);
+        Ok(hash)
+    }
+
+    /// 解析と権限の判定には現在のファイル番号を使う。保管する木だけを格納時に正規化する。
+    fn parse_cacheable_module(
+        &self,
+        canon: &PathBuf,
+        file_id: FileId,
+        src: &LoaderSource<'_>,
+        type_arity_hints: Vec<(String, usize)>,
+        public_surface_dependency: SharedAritySurface,
+    ) -> Result<CachedParsedModule, CoreError> {
+        let module = self.parse_source(canon, file_id, src, type_arity_hints)?;
         let capabilities = self.source_capabilities_for_module(canon, &module);
-        let public_surface_hash = module_public_surface_hash(&module, public_surface_dependency);
-        let mut cached_module = module.clone();
-        remap_module_file_id(&mut cached_module, file_id, CACHED_MODULE_FILE_ID);
-        session_cache.record_public_surface_hash_store();
-        session_cache.store_parsed_module(
-            key,
-            CachedParsedModule {
-                module: cached_module,
-                capabilities: capabilities.clone(),
-                public_surface_hash,
-            },
-        );
-        Ok((module, capabilities))
+        let public_surface_hash = module_public_surface_hash(&module, Some(&public_surface_dependency));
+        Ok(CachedParsedModule {
+            module,
+            capability_root: self.stdlib_root.clone(),
+            capabilities,
+            public_surface_dependency,
+            public_surface_hash,
+        })
     }
 
     fn parse_source(
         &self,
         canon: &PathBuf,
         file_id: FileId,
-        src: String,
+        src: &LoaderSource<'_>,
         hints: Vec<(String, usize)>,
     ) -> Result<Module, CoreError> {
-        if let Some(module) = self.bundled_module(canon, file_id, &src, &hints) {
+        if let Some(module) = self.bundled_module(canon, file_id, src, &hints) {
             return Ok(module);
         }
-        self.parse_module_with_type_arity_hints(file_id, src, hints)
+        self.parse_module_with_type_arity_hints(file_id, src.text, hints)
     }
 
     fn parse_module_with_type_arity_hints(
         &self,
         file_id: FileId,
-        src: String,
+        src: impl AsRef<str>,
         type_arity_hints: Vec<(String, usize)>,
     ) -> Result<Module, CoreError> {
-        let lex = lexer::lex(file_id, &src);
+        let lex = lexer::lex(file_id, src.as_ref());
+        Self::parse_lexed_module(file_id, lex, type_arity_hints)
+    }
+
+    fn parse_lexed_module(
+        file_id: FileId,
+        lex: lexer::LexResult,
+        type_arity_hints: Vec<(String, usize)>,
+    ) -> Result<Module, CoreError> {
         if lex
             .diagnostics
             .iter()
@@ -2891,8 +2983,7 @@ impl Loader {
     }
 
     fn configured_stdlib_source_path(&self, canon: &PathBuf) -> bool {
-        let root = canonicalize_path(&self.stdlib_root);
-        canon.starts_with(root)
+        canon.starts_with(&self.stdlib_root)
     }
 }
 
@@ -2920,16 +3011,19 @@ fn append_loaded_module_contents(
     items: &mut Vec<Stmt>,
     module: Module,
 ) {
-    for directive in module.directives {
-        if !is_file_scoped_directive(&directive) {
-            directives.push(directive);
+    // 各依存先の宣言順を保ちながら、最初の列は領域ごと引き継ぐ。
+    // 後続の列はファイル内だけで有効な指示を除いてから一括で移動する。
+    fn append<T>(target: &mut Vec<T>, mut source: Vec<T>, local: impl Fn(&T) -> bool) {
+        source.retain(|value| !local(value));
+        if target.is_empty() {
+            *target = source;
+        } else {
+            target.append(&mut source);
         }
     }
-    for item in module.root.items {
-        if !is_file_scoped_directive_stmt(&item) {
-            items.push(item);
-        }
-    }
+
+    append(directives, module.directives, is_file_scoped_directive);
+    append(items, module.root.items, is_file_scoped_directive_stmt);
 }
 
 fn is_file_scoped_directive(directive: &Directive) -> bool {
@@ -3111,7 +3205,7 @@ fn canonicalize_shallow_type_arity_path(
 ///
 /// import 済み module は依存先を展開した累積 AST なので、各階層で clone して保持すると深い
 /// import chain の保持量が二次増加する。include だけで到達した module は同じ内容を複数箇所へ
-/// 展開できるよう従来どおり cache を使う。
+/// 展開できるよう cache を使う。入口の結果は呼び出し元へ移動し、再利用の対象から外す。
 fn cache_loaded_module_for_reuse(
     cache: &mut BTreeMap<PathBuf, Module>,
     imported_once: &BTreeSet<PathBuf>,
@@ -3128,9 +3222,9 @@ fn push_unique_canonical_path(
     seen: &mut BTreeSet<PathBuf>,
     path: &PathBuf,
 ) {
-    let canon = canonicalize_path(path);
-    if seen.insert(canon.clone()) {
-        paths.push(canon);
+    // 依存先は宣言の一覧を作るときに解決済みである。
+    if seen.insert(path.clone()) {
+        paths.push(path.clone());
     }
 }
 
@@ -3186,7 +3280,7 @@ fn imported_type_aliases(
         for item in items {
             if let Some(alias) = &item.alias {
                 aliases
-                    .entry(canonicalize_path(&edge.target_path))
+                    .entry(edge.target_path.clone())
                     .or_insert_with(Vec::new)
                     .push((item.name.as_str(), alias.as_str()));
             }
@@ -3891,17 +3985,50 @@ mod tests {
         let mut cache = BTreeMap::new();
         let mut processing = BTreeSet::new();
         let mut imported_once = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
+        // 検査対象は単独のソース断片である。別ファイルから型の宣言だけを取り込み、
+        // 実装の使用箇所や定義元のファイルに由来する権限を混入させない。
+        let declarations = r"#no_prelude
+pub struct MemPtr<.T>:
+    item %.T
+pub struct RegionToken<.T>:
+    item %.T
+pub struct OwnerBox<.T>:
+    item %.T
+pub struct PtrHolder<.T>:
+    item %.T
+pub struct Vec<.T>:
+    item %.T
+pub enum Option<.T>:
+    Some %.T
+    None
+pub enum Result<.T, .E>:
+    Ok %.T
+    Err %.E
+";
+        let mut provider = |file: &PathBuf| {
+            if file.ends_with("capability_types.nepl") {
+                Ok(String::from(declarations))
+            } else {
+                read_file_to_string(file)
+            }
+        };
         let _ = loader
-            .load_from_contents(
+            .load_from_contents_with(
                 path,
-                String::from(src),
+                format!("{src}\n#import \"./capability_types\" as *\n"),
                 &mut sm,
                 &mut cache,
                 &mut processing,
                 &mut imported_once,
                 &mut shallow_type_arity_cache,
                 false,
+                &mut provider,
+                None,
+                None,
+                None,
+                None,
+                None,
             )
             .expect("test source should parse");
         sm.capabilities(FileId(0))
@@ -3932,13 +4059,13 @@ mod tests {
         cache.insert(
             direct.clone(),
             ShallowTypeArityHintCacheEntry {
-                surface: CachedAritySurface {
+                surface: SharedAritySurface::new(CachedAritySurface {
                     local_type_arity_hints: Vec::new(),
                     edges: Vec::new(),
                     default_prelude_path: direct.clone(),
                     no_prelude: true,
                     implicit_default_prelude: false,
-                },
+                }),
                 complete_hints: None,
                 merged_declarations: None,
             },
@@ -3963,18 +4090,20 @@ mod tests {
         let first = loader.shallow_type_arity_surface(
             &path,
             FileId(0),
-            "#no_prelude\n#import \"a\" as *\n",
+            &LoaderSource::new("#no_prelude\n#import \"a\" as *\n"),
             &mut cache,
             None,
         );
         let second = loader.shallow_type_arity_surface(
             &path,
             FileId(0),
-            "#no_prelude\n#import \"b\" as *\n",
+            &LoaderSource::new("#no_prelude\n#import \"b\" as *\n"),
             &mut cache,
             None,
         );
 
+        #[cfg(target_has_atomic = "ptr")]
+        assert!(SharedAritySurface::ptr_eq(&first, &second));
         assert_eq!(first.preload_paths(true), second.preload_paths(true));
         assert!(second
             .preload_paths(true)
@@ -3984,6 +4113,75 @@ mod tests {
             .preload_paths(true)
             .iter()
             .any(|dependency| dependency.ends_with("b.nepl")));
+    }
+
+    #[test]
+    fn inline_contents_returns_the_entry_without_retaining_its_tree() {
+        let loader = test_loader();
+        let mut sm = SourceMap::new();
+        let mut cache = BTreeMap::new();
+        let module = loader
+            .load_from_contents(
+                PathBuf::from("C:/nepl-test/user/main.nepl"),
+                String::from("#no_prelude\nfn main %fn void i32 \\void:\n    42\n"),
+                &mut sm,
+                &mut cache,
+                &mut BTreeSet::new(),
+                &mut BTreeSet::new(),
+                &mut ShallowTypeArityHintCache::new(),
+                true,
+            )
+            .expect("the inline entry should load without dependencies");
+        assert!(cache.is_empty());
+        assert!(module
+            .root
+            .items
+            .iter()
+            .any(|stmt| matches!(stmt, Stmt::FnDef(def) if def.name.name == "main")));
+    }
+
+    #[test]
+    fn dependency_merge_reuses_the_first_block_and_preserves_declaration_order() {
+        let loader = test_loader();
+        let first = loader
+            .parse_module_with_type_arity_hints(
+                FileId(1),
+                "#entry first\n#target core\n#no_prelude\nfn first %fn void i32 \\void:\n    1\n",
+                Vec::new(),
+            )
+            .unwrap();
+        let second = loader
+            .parse_module_with_type_arity_hints(
+                FileId(2),
+                "#entry second\n#target core\n#no_prelude\nfn second %fn void i32 \\void:\n    2\n",
+                Vec::new(),
+            )
+            .unwrap();
+        let mut directives = Vec::new();
+        let mut items = Vec::new();
+        let first_items = first.root.items.as_ptr();
+        append_loaded_module_contents(&mut directives, &mut items, first);
+        assert_eq!(items.as_ptr(), first_items);
+        append_loaded_module_contents(&mut directives, &mut items, second);
+
+        assert!(!directives.iter().any(is_file_scoped_directive));
+        assert!(!items.iter().any(is_file_scoped_directive_stmt));
+        let files = directives
+            .iter()
+            .filter_map(|d| match d {
+                Directive::NoPrelude { span } => Some(span.file_id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(files, [FileId(1), FileId(2)]);
+        let functions = items
+            .iter()
+            .filter_map(|item| match item {
+                Stmt::FnDef(f) => Some((f.name.name.as_str(), f.name.span.file_id)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(functions, [("first", FileId(1)), ("second", FileId(2))]);
     }
 
     #[test]
@@ -4017,7 +4215,7 @@ mod tests {
         let mut cache = BTreeMap::new();
         let mut processing = BTreeSet::new();
         let mut imported_once = BTreeSet::new();
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
 
         let loaded = loader
             .load_from_contents_with(
@@ -4036,6 +4234,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .expect("mixed import/include graph should load");
 
@@ -4044,6 +4243,7 @@ mod tests {
         assert!(!cache.contains_key(&a_path));
         assert!(!cache.contains_key(&b_path));
         assert!(cache.contains_key(&included_path));
+        assert_eq!(cache.len(), 1, "only the included file is reusable");
         let a_count = loaded
             .root
             .items
@@ -4952,6 +5152,35 @@ mod tests {
     }
 
     #[test]
+    fn shared_arity_surface_keeps_the_alias_of_each_source_revision() {
+        let loader = test_loader();
+        let path = canonicalize_path(&loader.stdlib_root.join("facade.nepl"));
+        let mut session = LoaderSessionCache::new("test-stdlib");
+        let mut read = |file_id, text: &str| {
+            loader.source_arity_surface(
+                &path,
+                FileId(file_id),
+                &LoaderSource::new(text),
+                Some(&mut session),
+            )
+        };
+        let first = read(1, "#import pub \"defs\" as { Item as One }\n");
+        let same = read(7, "#import pub \"defs\" as { Item as One }\n");
+        let changed = read(1, "#import pub \"defs\" as { Item as Two }\n");
+        assert_eq!(first, same);
+        #[cfg(target_has_atomic = "ptr")]
+        assert!(SharedAritySurface::ptr_eq(&first, &same));
+        assert_ne!(first, changed);
+        for (surface, expected) in [(&first, "One"), (&changed, "Two")] {
+            let aliases = imported_type_aliases(&surface.edges, true);
+            assert_eq!(aliases.len(), 1);
+            assert_eq!(aliases.values().next().unwrap().as_slice(), &[("Item", expected)]);
+        }
+        assert_eq!(session.stats().arity_surface_hits, 1);
+        assert_eq!(session.stats().arity_surface_stores, 2);
+    }
+
+    #[test]
     fn provider_session_cache_does_not_store_user_source_arity_surfaces() {
         let entry_path = canonicalize_path(&PathBuf::from("C:/nepl-test/user/main.nepl"));
         let stdlib_root = PathBuf::from("C:/nepl-test/stdlib");
@@ -5002,7 +5231,7 @@ mod tests {
         ]
         .join("\n");
 
-        let surface = loader.compute_source_arity_surface(&path, FileId(0), &source);
+        let surface = loader.compute_source_arity_surface(&path, FileId(0), &LoaderSource::new(&source));
         assert_eq!(
             surface.preload_paths(false),
             vec![
@@ -5069,7 +5298,9 @@ mod tests {
         let surface = loader.compute_source_arity_surface(
             &path,
             FileId(0),
-            "#import \"support with tests\" as *\n#import \"enabled\" as * with tests\n#import \"attached\" as aliaswith tests\n",
+            &LoaderSource::new(
+                "#import \"support with tests\" as *\n#import \"enabled\" as * with tests\n#import \"attached\" as aliaswith tests\n",
+            ),
         );
         let imports = surface
             .edges
@@ -5187,13 +5418,11 @@ mod tests {
             )
             .expect("private import edit module should parse");
 
-        let first_surface = loader.compute_source_arity_surface(&base, FileId(0), first_src);
-        let body_edit_surface =
-            loader.compute_source_arity_surface(&base, FileId(0), body_edit_src);
-        let target_signature_edit_surface =
-            loader.compute_source_arity_surface(&base, FileId(0), target_signature_edit_src);
-        let private_import_edit_surface =
-            loader.compute_source_arity_surface(&base, FileId(0), private_import_edit_src);
+        let surface = |text| loader.compute_source_arity_surface(&base, FileId(0), &LoaderSource::new(text));
+        let first_surface = surface(first_src);
+        let body_edit_surface = surface(body_edit_src);
+        let target_signature_edit_surface = surface(target_signature_edit_src);
+        let private_import_edit_surface = surface(private_import_edit_src);
 
         let first_hash = module_public_surface_hash(&first, Some(&first_surface));
         assert_eq!(
@@ -5238,6 +5467,151 @@ mod tests {
             module_public_surface_hash(&ordinary, None),
             module_public_surface_hash(&no_shadow, None),
             "noshadow participates in cross-file binding behavior and is part of the public contract",
+        );
+    }
+
+    #[test]
+    fn aggregate_reuses_the_loaded_public_surface_once_per_source_and_resolution() {
+        let mut loader = test_loader();
+        let path = canonicalize_path(&loader.stdlib_root.join("dep.nepl"));
+        let entry = PathBuf::from("C:/nepl-test/user/main.nepl");
+        let mut cache = LoaderSessionCache::new("same-source");
+        let mut hashes = Vec::new();
+        for (expected_reuses, source) in [
+            (1, "#no_prelude\npub fn dep %fn void i32 \\void: 42\n"),
+            (1, "#no_prelude\npub fn dep %fn void i32 \\void: 42\n"),
+            (2, "#no_prelude\npub fn dep %fn void i32 \\void: 43\n"),
+            (3, "#no_prelude\npub fn dep %fn i32 i32 \\x: x\n"),
+        ] {
+            let mut provider = |requested: &PathBuf| {
+                assert_eq!(requested, &path);
+                Ok(source.to_string())
+            };
+            loader
+                .load_inline_with_provider_and_cache(
+                    entry.clone(),
+                    "#no_prelude\n#import \"dep\" as *\n".to_string(),
+                    &mut provider,
+                    &mut cache,
+                )
+                .unwrap();
+            let mut aggregate = |loader: &Loader, cache: &mut LoaderSessionCache| {
+                loader
+                    .dependency_aggregate_public_surface_hash_for_path_with_cache(
+                        path.clone(), &mut provider, cache,
+                    )
+                    .unwrap()
+            };
+            let hash = aggregate(&loader, &mut cache);
+            let fresh = aggregate(&test_loader(), &mut LoaderSessionCache::new("same-source"));
+            assert_eq!(hash, fresh);
+            assert_eq!(loader.reused_surface_hashes.get(), expected_reuses);
+            hashes.push(hash);
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[0], hashes[2]);
+        assert_ne!(hashes[2], hashes[3]);
+    }
+
+    #[test]
+    fn dependency_aggregate_projects_the_current_resolution_from_a_cached_tree() {
+        let outer = test_loader();
+        let inner = Loader::new(outer.stdlib_root.join("nested"));
+        let path = canonicalize_path(&inner.stdlib_root.join("dep.nepl"));
+        let source = "#no_prelude\npub fn dep %fn void i32 \\void:\n    42\n";
+        let aggregate = |loader: &Loader, cache: &mut LoaderSessionCache| {
+            loader
+                .dependency_aggregate_public_surface_hash_for_path_with_cache(
+                    path.clone(),
+                    &mut |requested| {
+                        assert_eq!(requested, &path);
+                        Ok(source.to_string())
+                    },
+                    cache,
+                )
+                .expect("the dependency should hash")
+        };
+        let mut cache = LoaderSessionCache::new("shared");
+        let first = aggregate(&outer, &mut cache);
+        let initial = cache.stats();
+        let second = aggregate(&inner, &mut cache);
+        assert_eq!(inner.reused_surface_hashes.get(), 0);
+        let current = cache.stats();
+        assert_eq!(current.parsed_module_hits, initial.parsed_module_hits + 1);
+        assert_eq!(current.parsed_module_stores, initial.parsed_module_stores);
+        assert_eq!(
+            current.public_surface_hash_hits,
+            initial.public_surface_hash_hits + 1
+        );
+        assert_ne!(first, second, "the resolved prelude paths are different");
+        assert_eq!(
+            second,
+            aggregate(&inner, &mut LoaderSessionCache::new("shared"))
+        );
+        let cached = cache.parsed_modules.values().next().unwrap();
+        assert!(cached.module.root.items.iter().any(|stmt| matches!(
+            stmt, Stmt::FnDef(def) if def.name.span.file_id == CACHED_MODULE_FILE_ID
+        )));
+    }
+
+    #[test]
+    fn aggregate_then_load_preserves_import_identity_and_overlay_diagnostics() {
+        let mut loader = test_loader();
+        let path = canonicalize_path(&loader.stdlib_root.join("dep.nepl"));
+        let entry = PathBuf::from("C:/nepl-test/user/main.nepl");
+        let main = "#no_prelude\n#import \"dep\" as *\n#import \"dep\" as *\n";
+        let source = "#no_prelude\npub fn dep %fn void i32 \\void:\n    42\n";
+        let mut cache = LoaderSessionCache::new("test");
+        let mut provider = |requested: &PathBuf| {
+            assert_eq!(requested, &path);
+            Ok(source.to_string())
+        };
+        loader
+            .dependency_aggregate_public_surface_hash_for_path_with_cache(
+                path.clone(),
+                &mut provider,
+                &mut cache,
+            )
+            .unwrap();
+        let loaded = loader
+            .load_inline_with_provider_and_cache(
+                entry.clone(),
+                main.to_string(),
+                &mut provider,
+                &mut cache,
+            )
+            .unwrap();
+        let mut definitions = loaded
+            .module
+            .root
+            .items
+            .iter()
+            .filter_map(|stmt| match stmt {
+                Stmt::FnDef(def) if def.name.name == "dep" => Some(def.name.span),
+                _ => None,
+            });
+        let span = definitions
+            .next()
+            .expect("the import should yield a definition");
+        assert!(definitions.next().is_none());
+        assert_eq!(loaded.source_map.get(span.file_id), Some(source));
+        assert_eq!(&source[span.start as usize..span.end as usize], "dep");
+        assert_eq!(cache.stats().parsed_module_hits, 1);
+
+        let overlay = "#no_prelude\npub fn dep %fn void i32 \\void:\n    \"unterminated\n";
+        let error = loader
+            .load_inline_with_provider(entry, main.to_string(), &mut |_| Ok(overlay.to_string()))
+            .expect_err("the replacement source must be parsed");
+        let LoaderError::Core(CoreError::Diagnostics(diagnostics)) = error else {
+            panic!("expected a source diagnostic");
+        };
+        let error = diagnostics
+            .iter()
+            .find(|d| d.severity == Severity::Error)
+            .unwrap();
+        assert_eq!(
+            loader.source_map().get(error.primary.span.file_id),
+            Some(overlay)
         );
     }
 
@@ -5763,7 +6137,7 @@ mod tests {
             String::from("#import pub \"a\" as *\npub struct BType<.T>:\n    value %.T\n"),
         );
         let mut session_cache = LoaderSessionCache::new("test-stdlib");
-        let mut shallow_type_arity_cache = BTreeMap::new();
+        let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
         let mut provider_reads = 0usize;
 
         {
@@ -5852,7 +6226,7 @@ mod tests {
                 .cloned()
                 .ok_or_else(|| LoaderError::Io(format!("missing test source: {:?}", path)))
         };
-        let mut cache = BTreeMap::new();
+        let mut cache = ShallowTypeArityHintCache::new();
         let mut visited = BTreeSet::new();
         let hints = loader
             .shallow_type_arity_hints_from_file_with(
@@ -5899,7 +6273,7 @@ mod tests {
                     .ok_or_else(|| LoaderError::Io(format!("missing test source: {:?}", path)))
             };
             let mut visited = BTreeSet::new();
-            let mut shallow_type_arity_cache = BTreeMap::new();
+            let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
             let hints = loader
                 .shallow_type_arity_hints_from_file_with(
                     &facade_path,
@@ -5940,7 +6314,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->i32> (ptr):\n    load_i32 ptr\n",
+            "fn helper %fn i32 i32 \\ptr:\n    load_i32 ptr\n",
         );
         assert!(
             capabilities.allows_raw_memory_operation_boundary(RawMemoryOp::Load),
@@ -5964,8 +6338,8 @@ mod tests {
             &["alloc", "collections", "vec", "slot_boundary.nepl"],
         ));
         let src = concat!(
-            "fn helper <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
+            "fn helper <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
         );
         let capabilities = load_source_capabilities(&loader, path, src);
         let intrinsic_start = src
@@ -6026,8 +6400,8 @@ mod tests {
             &["alloc", "collections", "vec", "borrow_boundary.nepl"],
         ));
         let src = concat!(
-            "fn helper <.T> <(&RegionToken<.T>,i32)->&.T> (storage, offset):\n",
-            "    #intrinsic \"collection_slot_borrow_ref\" <.T> (storage, offset)\n",
+            "fn helper <.T> %fn &RegionToken .T fn i32 &.T \\storage\\offset:\n",
+            "    #intrinsic \"collection_slot_borrow_ref\" <.T> storage offset\n",
         );
         let capabilities = load_source_capabilities(&loader, path, src);
 
@@ -6066,8 +6440,8 @@ mod tests {
             &["core", "memo", "private_cache_boundary.nepl"],
         ));
         let src = concat!(
-            "fn helper <()->()> ():\n",
-            "    #intrinsic \"private_cache_lookup\" <> ()\n",
+            "fn helper %fn void unit \\void:\n",
+            "    #intrinsic \"private_cache_lookup\"\n",
         );
         let capabilities = load_source_capabilities(&loader, path, src);
         let intrinsic_name_start = src
@@ -6079,7 +6453,7 @@ mod tests {
             intrinsic_name_start + "\"private_cache_lookup\"".len() as u32,
         );
         let intrinsic_start = src.find("#intrinsic").expect("private cache intrinsic") as u32;
-        let intrinsic_end = src.rfind("()").expect("private cache intrinsic args") as u32 + 2;
+        let intrinsic_end = src.trim_end().len() as u32;
         let intrinsic_span = Span::new(FileId(0), intrinsic_start, intrinsic_end);
         let unrelated_span = Span::new(FileId(0), 0, "fn".len() as u32);
 
@@ -6124,51 +6498,51 @@ mod tests {
             &["alloc", "collections", "vec", "slot_boundary.nepl"],
         ));
         let internal_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
         );
         let public_src = concat!(
-            "pub fn public_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
+            "pub fn public_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
         );
         let public_alias_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
             "pub fn public_slot internal_slot;\n",
         );
         let public_alias_chain_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
             "fn alias_slot internal_slot;\n",
             "pub fn public_slot alias_slot;\n",
         );
         let public_wrapper_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
-            "pub fn public_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
+            "pub fn public_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
             "    internal_slot ptr offset\n",
         );
         let public_wrapper_chain_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
-            "fn wrapper_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
+            "fn wrapper_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
             "    internal_slot ptr offset\n",
-            "pub fn public_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
+            "pub fn public_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
             "    wrapper_slot ptr offset\n",
         );
         let public_raw_adapter_src = concat!(
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
-            "pub fn public_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
+            "pub fn public_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
             "    let copied_offset offset\n",
             "    internal_slot ptr copied_offset\n",
         );
         let encapsulated_public_api_src = concat!(
             "pub struct CollectionOwner<.T>:\n",
-            "    raw <i32>\n",
-            "fn internal_slot <.T> <(MemPtr<.T>,i32)->()> (ptr, offset):\n",
-            "    #intrinsic \"collection_slot_initialize_empty\" <.T> (ptr, offset)\n",
-            "pub fn push_like <.T> <(CollectionOwner<.T>)->CollectionOwner<.T>> (owner):\n",
+            "    raw %i32\n",
+            "fn internal_slot <.T> %fn MemPtr .T fn i32 unit \\ptr\\offset:\n",
+            "    #intrinsic \"collection_slot_initialize_empty\" <.T> ptr offset\n",
+            "pub fn push_like <.T> %fn CollectionOwner .T CollectionOwner .T \\owner:\n",
             "    let ptr owner\n",
             "    internal_slot ptr 0\n",
             "    owner\n",
@@ -6253,7 +6627,7 @@ mod tests {
         ));
 
         let safe =
-            load_source_capabilities(&loader, path.clone(), "fn helper <()->i32> ():\n    1\n");
+            load_source_capabilities(&loader, path.clone(), "fn helper %fn void i32 \\void:\n    1\n");
         assert!(
             !safe.allows_raw_memory_structural_boundary()
                 && !safe.allows_raw_memory_operation_boundary(RawMemoryOp::Load),
@@ -6263,7 +6637,7 @@ mod tests {
         let raw = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->i32> (ptr):\n    load_i32 ptr\n",
+            "fn helper %fn i32 i32 \\ptr:\n    load_i32 ptr\n",
         );
         assert!(
             raw.allows_raw_memory_operation_boundary(RawMemoryOp::Load),
@@ -6282,7 +6656,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            concat!("fn load_i32 <(i32)->i32> (ptr):\n", "    store_i32 ptr 1\n",),
+            concat!("fn load_i32 %fn i32 i32 \\ptr:\n", "    store_i32 ptr 1\n",),
         );
 
         assert!(
@@ -6306,7 +6680,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn memset_u8 <(i32,i32,i32)->()> (ptr, len, value):\n",
+                "fn memset_u8 %fn i32 fn i32 fn i32 unit \\ptr\\len\\value:\n",
                 "    store_u8 ptr value\n",
             ),
         );
@@ -6332,7 +6706,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn load_i32 <(i32)->i32> (ptr):\n",
+                "fn load_i32 %fn i32 i32 \\ptr:\n",
                 "    #wasm:\n",
                 "        local.get $ptr\n",
                 "        i32.store\n",
@@ -6362,7 +6736,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn store_i32 <(i32,i32)->()> (ptr, value):\n",
+                "fn store_i32 %fn i32 fn i32 unit \\ptr\\value:\n",
                 "    #wasm:\n",
                 "        local.get $ptr\n",
                 "        local.get $value\n",
@@ -6389,7 +6763,7 @@ mod tests {
         ));
 
         let safe =
-            load_source_capabilities(&loader, path.clone(), "fn helper <()->i32> ():\n    1\n");
+            load_source_capabilities(&loader, path.clone(), "fn helper %fn void i32 \\void:\n    1\n");
         assert!(
             !safe.allows_owner_aggregate_constructor_boundary("Vec"),
             "configured stdlib source without constructor evidence must not receive owner aggregate constructor capability"
@@ -6404,7 +6778,7 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as field\n\n",
-                "fn helper <(OwnerBox<i32>)->i32> (v):\n",
+                "fn helper %fn OwnerBox i32 i32 \\v:\n",
                 "    field::get v \"owner\"\n",
             ),
         );
@@ -6439,8 +6813,8 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <.T> <(&RegionToken<.T>)->&i32> (token):\n",
-                "    #intrinsic \"get_field_ref\" <> (token,\"raw\")\n",
+                "fn helper <.T> %fn &RegionToken .T &i32 \\token:\n",
+                "    #intrinsic \"get_field_ref\" token \"raw\"\n",
             ),
         );
         assert!(
@@ -6472,8 +6846,8 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <.T> <(&RegionToken<.T>,i32)->()> (token,value):\n",
-                "    #intrinsic \"set_field\" <> (token,\"raw\",value)\n",
+                "fn helper <.T> %fn &RegionToken .T fn i32 unit \\token\\value:\n",
+                "    #intrinsic \"set_field\" token \"raw\" value\n",
             ),
         );
         assert!(
@@ -6498,7 +6872,7 @@ mod tests {
             path.clone(),
             concat!(
                 "#import \"core/field\" as *\n\n",
-                "fn helper <.T> <(MemPtr<.T>)->i32> (ptr):\n",
+                "fn helper <.T> %fn MemPtr .T i32 \\ptr:\n",
                 "    get ptr \"raw\"\n",
             ),
         );
@@ -6511,7 +6885,7 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as *\n\n",
-                "fn helper <.T> <(PtrHolder<.T>)->MemPtr<.T>> (holder):\n",
+                "fn helper <.T> %fn PtrHolder .T MemPtr .T \\holder:\n",
                 "    get holder \"ptr\"\n",
             ),
         );
@@ -6535,7 +6909,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <(RegionToken<i32>)->OwnerBox<i32>> (region):\n",
+                "fn helper %fn RegionToken i32 OwnerBox i32 \\region:\n",
                 "    OwnerBox<i32> region\n",
             ),
         );
@@ -6569,8 +6943,8 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <(RegionToken<i32>)->OwnerBox<i32>> (region):\n",
-                "    let boxed <OwnerBox<i32>> OwnerBox<i32> region;\n",
+                "fn helper %fn RegionToken i32 OwnerBox i32 \\region:\n",
+                "    let boxed %OwnerBox i32 OwnerBox<i32> region;\n",
                 "    boxed\n",
             ),
         );
@@ -6595,8 +6969,8 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <.T> <(RegionToken<.T>)->Result<Vec<.T>, StdErrorKind>> (region):\n",
-                "    Result::Ok<Vec<.T>, StdErrorKind> Vec<.T> (OwnedBuffer<.T> 0 0 1 (VecStorage<.T>::Owned region))\n",
+                "fn helper <.T> %fn RegionToken .T Result Vec .T StdErrorKind \\region:\n",
+                "    Result::Ok<Vec<.T>, StdErrorKind> Vec<.T> OwnedBuffer<.T> 0 0 1 VecStorage<.T>::Owned region\n",
             ),
         );
         assert!(
@@ -6630,7 +7004,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "fn helper <(i32,i32,Bits)->Result<AdjacencyMatrix, Diag>> (nverts,nbytes,bits):\n",
+                "fn helper %fn i32 fn i32 fn Bits Result AdjacencyMatrix Diag \\nverts\\nbytes\\bits:\n",
                 "    ok<AdjacencyMatrix, Diag> AdjacencyMatrix nverts nbytes bits\n",
             ),
         );
@@ -6656,8 +7030,8 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as *\n\n",
-                "fn helper <(OwnerBox<i32>)->i32> (v):\n",
-                "    let owner <i32> get v \"owner\";\n",
+                "fn helper %fn OwnerBox i32 i32 \\v:\n",
+                "    let owner %i32 get v \"owner\";\n",
                 "    owner\n",
             ),
         );
@@ -6683,7 +7057,7 @@ mod tests {
             path,
             concat!(
                 "#import \"alloc/collections/vec/query/get\" as *\n\n",
-                "fn helper <()->i32> ():\n",
+                "fn helper %fn void i32 \\void:\n",
                 "    get items 0\n",
             ),
         );
@@ -6705,7 +7079,7 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as f\n\n",
-                "fn helper <(OwnerBox<i32>)->i32> (v):\n",
+                "fn helper %fn OwnerBox i32 i32 \\v:\n",
                 "    f::get v \"owner\"\n",
             ),
         );
@@ -6727,7 +7101,7 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as @merge\n\n",
-                "fn helper <(OwnerBox<i32>)->i32> (v):\n",
+                "fn helper %fn OwnerBox i32 i32 \\v:\n",
                 "    get v \"owner\"\n",
             ),
         );
@@ -6749,9 +7123,9 @@ mod tests {
             path,
             concat!(
                 "pub struct VecReallocRegionError<.T>:\n",
-                "    region <RegionToken<.T>>\n",
-                "    kind <StdErrorKind>\n\n",
-                "fn helper <.T> <(RegionToken<.T>)->VecReallocRegionError<.T>> (region):\n",
+                "    region %RegionToken .T\n",
+                "    kind %StdErrorKind\n\n",
+                "fn helper <.T> %fn RegionToken .T VecReallocRegionError .T \\region:\n",
                 "    VecReallocRegionError<.T> region StdErrorKind::OutOfMemory\n",
             ),
         );
@@ -6773,7 +7147,7 @@ mod tests {
             &["alloc", "diag", "safe_constructor_user.nepl"],
         ));
         let capabilities =
-            load_source_capabilities(&loader, path, "fn helper <()->Diag> ():\n    Diag 1\n");
+            load_source_capabilities(&loader, path, "fn helper %fn void Diag \\void:\n    Diag 1\n");
         assert!(
             capabilities.allows_owner_aggregate_constructor_boundary("Diag"),
             "compiler-owned constructor evidence must be attached to the observed constructor name"
@@ -6792,7 +7166,7 @@ mod tests {
             &["alloc", "diag", "argument_value_user.nepl"],
         ));
         let capabilities =
-            load_source_capabilities(&loader, path, "fn helper <()->i32> ():\n    consume Diag\n");
+            load_source_capabilities(&loader, path, "fn helper %fn void i32 \\void:\n    consume Diag\n");
         assert!(
             !capabilities.allows_owner_aggregate_constructor_boundary("Diag"),
             "uppercase values used as arguments are not constructor boundary evidence"
@@ -6807,7 +7181,7 @@ mod tests {
             &["alloc", "result_user.nepl"],
         ));
         let capabilities =
-            load_source_capabilities(&loader, path, "fn helper <()->i32> ():\n    Result::Ok 1\n");
+            load_source_capabilities(&loader, path, "fn helper %fn void i32 \\void:\n    Result::Ok 1\n");
         assert!(
             !capabilities.allows_owner_aggregate_constructor_boundary("Ok"),
             "qualified enum variants are not owner-backed aggregate constructor evidence"
@@ -6830,8 +7204,8 @@ mod tests {
             path,
             concat!(
                 "enum LocalResult:\n",
-                "    Ok <i32>\n\n",
-                "fn helper <()->LocalResult> ():\n",
+                "    Ok %i32\n\n",
+                "fn helper %fn void LocalResult \\void:\n",
                 "    Ok 1\n",
             ),
         );
@@ -6854,7 +7228,7 @@ mod tests {
             path,
             concat!(
                 "#import \"core/field\" as field\n\n",
-                "fn helper <(OwnerBox<i32>)->i32> (v):\n",
+                "fn helper %fn OwnerBox i32 i32 \\v:\n",
                 "    field::get v \"owner\"\n",
             ),
         );
@@ -6878,7 +7252,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn get <()->i32> ():\n    1\n\nfn helper <()->i32> ():\n    get\n",
+            "fn get %fn void i32 \\void:\n    1\n\nfn helper %fn void i32 \\void:\n    get\n",
         );
         assert!(
             !capabilities.allows_owner_aggregate_constructor_boundary("Get"),
@@ -6902,10 +7276,10 @@ mod tests {
             path,
             concat!(
                 "pub struct MemPtr<.T>:\n",
-                "    raw <i32>\n\n",
+                "    raw %i32\n\n",
                 "pub struct RegionToken<.T>:\n",
-                "    raw <i32>\n",
-                "    size <i32>\n",
+                "    raw %i32\n",
+                "    size %i32\n",
             ),
         );
 
@@ -6923,6 +7297,43 @@ mod tests {
     }
 
     #[test]
+    fn cached_memory_type_capabilities_follow_the_current_stdlib_root() {
+        let outer = test_loader();
+        let inner = Loader::new(outer.stdlib_root.join("nested"));
+        let path = canonicalize_path(&inner.stdlib_root.join("core/mem/types.nepl"));
+        let source = LoaderSource::new(concat!(
+            "#no_prelude\n",
+            "pub struct MemPtr<.T>:\n    raw %i32\n",
+            "pub struct RegionToken<.T>:\n    raw %i32\n    size %i32\n",
+        ));
+        let read = |loader: &Loader, cache: &mut LoaderSessionCache, file| {
+            loader
+                .parse_provider_module_with_session_cache(
+                    &path, file, &source, Vec::new(), Some(cache),
+                )
+                .unwrap()
+        };
+        for loaders in [[&outer, &inner, &outer], [&inner, &outer, &inner]] {
+            let mut cache = LoaderSessionCache::new("shared");
+            for (i, loader) in loaders.into_iter().enumerate() {
+                let file = FileId(11 + i as u32);
+                let (module, capabilities) = read(loader, &mut cache, file);
+                let fresh = read(loader, &mut LoaderSessionCache::new("shared"), file);
+                assert_eq!(module, fresh.0);
+                assert_eq!(capabilities, fresh.1);
+                for ty in [CompilerMemoryType::RawPointer, CompilerMemoryType::OwnerToken] {
+                    assert_eq!(
+                        capabilities.allows_compiler_memory_type_definition(ty),
+                        loader.stdlib_root == inner.stdlib_root,
+                    );
+                }
+            }
+            assert_eq!(cache.stats().parsed_module_hits, 2);
+            assert_eq!(cache.stats().parsed_module_stores, 1);
+        }
+    }
+
+    #[test]
     fn compiler_memory_type_definition_requires_canonical_core_mem_types_path() {
         let loader = test_loader();
         let path = canonicalize_path(&stdlib_path(
@@ -6934,10 +7345,10 @@ mod tests {
             path,
             concat!(
                 "pub struct MemPtr<.T>:\n",
-                "    raw <i32>\n\n",
+                "    raw %i32\n\n",
                 "pub struct RegionToken<.T>:\n",
-                "    raw <i32>\n",
-                "    size <i32>\n",
+                "    raw %i32\n",
+                "    size %i32\n",
             ),
         );
 
@@ -7000,7 +7411,7 @@ mod tests {
         let loader = test_loader();
         let path = canonicalize_path(&PathBuf::from("C:/nepl-user/types.nepl"));
         let capabilities =
-            load_source_capabilities(&loader, path, "pub struct MemPtr<.T>:\n    raw <i32>\n");
+            load_source_capabilities(&loader, path, "pub struct MemPtr<.T>:\n    raw %i32\n");
 
         assert!(!capabilities.allows_compiler_memory_type_definition(
             crate::source_map::CompilerMemoryType::RawPointer
@@ -7015,7 +7426,7 @@ mod tests {
             &["core", "mem", "future_types.nepl"],
         ));
         let capabilities =
-            load_source_capabilities(&loader, path, "pub struct MemPtr<.T>:\n    raw <u8>\n");
+            load_source_capabilities(&loader, path, "pub struct MemPtr<.T>:\n    raw %u8\n");
 
         assert!(!capabilities.allows_compiler_memory_type_definition(
             crate::source_map::CompilerMemoryType::RawPointer
@@ -7032,7 +7443,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->i32> (mem_ptr_addr):\n    mem_ptr_addr\n",
+            "fn helper %fn i32 i32 \\mem_ptr_addr:\n    mem_ptr_addr\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7051,7 +7462,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->i32> (raw):\n    raw::load_i32 1\n",
+            "fn helper %fn i32 i32 \\raw:\n    raw::load_i32 1\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7070,7 +7481,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <()->i32> ():\n    let alloc_raw <i32> 1;\n    alloc_raw\n",
+            "fn helper %fn void i32 \\void:\n    let alloc_raw %i32 1;\n    alloc_raw\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7089,7 +7500,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn load_i32 <()->i32> ():\n    1\n\nfn helper <()->i32> ():\n    load_i32\n",
+            "fn load_i32 %fn void i32 \\void:\n    1\n\nfn helper %fn void i32 \\void:\n    load_i32\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7110,7 +7521,7 @@ mod tests {
             path,
             concat!(
                 "impl i32:\n",
-                "    fn load_i32 <()->i32> ():\n",
+                "    fn load_i32 %fn void i32 \\void:\n",
                 "        load_i32\n",
             ),
         );
@@ -7131,7 +7542,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "pub fn load_u8 <(MemPtr<u8>)->Option<i32>> (p):\n    load_u8 mem_ptr_addr p\n",
+            "pub fn load_u8 %fn MemPtr u8 Option i32 \\p:\n    load_u8 mem_ptr_addr p\n",
         );
         assert!(
             capabilities.allows_raw_memory_operation_boundary(RawMemoryOp::LoadU8),
@@ -7150,7 +7561,7 @@ mod tests {
             &loader.stdlib_root,
             &["core", "mem", "pointer", "scalar.nepl"],
         ));
-        let src = "pub fn load_u8 <(MemPtr<u8>)->Option<i32>> (p):\n    let raw <i32> mem_ptr_addr p;\n    Option<i32>::Some load_u8 raw\n";
+        let src = "pub fn load_u8 %fn MemPtr u8 Option i32 \\p:\n    let raw %i32 mem_ptr_addr p;\n    Option<i32>::Some load_u8 raw\n";
         let capabilities = load_source_capabilities(&loader, path, src);
         let call_start = src.rfind("load_u8 raw").expect("raw helper call") as u32;
         let call_span = Span::new(FileId(0), call_start, call_start + "load_u8".len() as u32);
@@ -7182,10 +7593,10 @@ mod tests {
             &["core", "mem", "allocator.nepl"],
         ));
         let src = concat!(
-            "pub fn alloc_raw <(i32)->i32> (size):\n",
+            "pub fn alloc_raw %fn i32 i32 \\size:\n",
             "    mem_grow size\n",
             "\n",
-            "pub fn __nepl_rt_alloc <(i32)->i32> (size):\n",
+            "pub fn __nepl_rt_alloc %fn i32 i32 \\size:\n",
             "    alloc_raw size\n",
         );
         let capabilities = load_source_capabilities(&loader, path, src);
@@ -7205,10 +7616,10 @@ mod tests {
             &["core", "mem", "allocator.nepl"],
         ));
         let src = concat!(
-            "pub fn alloc_raw <(i32)->i32> (_size):\n",
+            "pub fn alloc_raw %fn i32 i32 \\_size:\n",
             "    0\n",
             "\n",
-            "pub fn __nepl_rt_alloc <(i32)->i32> (size):\n",
+            "pub fn __nepl_rt_alloc %fn i32 i32 \\size:\n",
             "    alloc_raw size\n",
         );
         let capabilities = load_source_capabilities(&loader, path, src);
@@ -7230,7 +7641,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "pub fn load_u8 <()->i32> ():\n    let load_u8 <i32> 1;\n    load_u8 0\n",
+            "pub fn load_u8 %fn void i32 \\void:\n    let load_u8 %i32 1;\n    load_u8 0\n",
         );
         assert!(
             !capabilities.allows_raw_memory_operation_boundary(RawMemoryOp::Load),
@@ -7248,7 +7659,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <()->i32> ():\n    consume load_i32\n",
+            "fn helper %fn void i32 \\void:\n    consume load_i32\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7267,7 +7678,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <()->i32> ():\n    consume mem_ptr_addr\n",
+            "fn helper %fn void i32 \\void:\n    consume mem_ptr_addr\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7287,7 +7698,7 @@ mod tests {
             &loader,
             path,
             concat!(
-                "pub fn alloc_raw <(i32)->i32> (size):\n",
+                "pub fn alloc_raw %fn i32 i32 \\size:\n",
                 "    mem_grow size\n",
             ),
         );
@@ -7313,10 +7724,10 @@ mod tests {
             &loader,
             path.clone(),
             concat!(
-                "pub fn alloc_raw <(i32)->i32> (size):\n",
+                "pub fn alloc_raw %fn i32 i32 \\size:\n",
                 "    mem_grow size\n",
                 "\n",
-                "pub fn realloc_raw <(i32,i32,i32)->i32> (_ptr, _old_size, new_size):\n",
+                "pub fn realloc_raw %fn i32 fn i32 fn i32 i32 \\_ptr\\_old_size\\new_size:\n",
                 "    alloc_raw new_size\n",
             ),
         );
@@ -7329,14 +7740,14 @@ mod tests {
             &loader,
             path,
             concat!(
-                "pub fn alloc_raw <(i32)->i32> (size):\n",
+                "pub fn alloc_raw %fn i32 i32 \\size:\n",
                 "    mem_grow size\n",
                 "\n",
-                "pub fn dealloc_raw <(i32,i32)->()> (ptr, size):\n",
+                "pub fn dealloc_raw %fn i32 fn i32 unit \\ptr\\size:\n",
                 "    store_i32 ptr size\n",
                 "\n",
-                "pub fn realloc_raw <(i32,i32,i32)->i32> (ptr, old_size, new_size):\n",
-                "    let next <i32> alloc_raw new_size\n",
+                "pub fn realloc_raw %fn i32 fn i32 fn i32 i32 \\ptr\\old_size\\new_size:\n",
+                "    let next %i32 alloc_raw new_size\n",
                 "    dealloc_raw ptr old_size\n",
                 "    next\n",
             ),
@@ -7358,8 +7769,8 @@ mod tests {
             &loader,
             path,
             concat!(
-                "pub fn alloc_raw <(i32)->i32> (size):\n",
-                "    fn nested <(i32)->i32> (ptr):\n",
+                "pub fn alloc_raw %fn i32 i32 \\size:\n",
+                "    fn nested %fn i32 i32 \\ptr:\n",
                 "        load_i32 ptr\n",
                 "    size\n",
             ),
@@ -7385,7 +7796,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn load_i32 <(MemPtr<i32>)->i32> (ptr):\n    mem_ptr_addr ptr\n",
+            "fn load_i32 %fn MemPtr i32 i32 \\ptr:\n    mem_ptr_addr ptr\n",
         );
         assert!(
             capabilities.allows_raw_address_view_boundary(),
@@ -7407,7 +7818,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(MemPtr<i32>)->RegionToken<i32>> (ptr):\n    region_new ptr 4\n",
+            "fn helper %fn MemPtr i32 RegionToken i32 \\ptr:\n    region_new ptr 4\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7428,7 +7839,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->MemPtr<i32>> (raw):\n    MemPtr raw\n",
+            "fn helper %fn i32 MemPtr i32 \\raw:\n    MemPtr raw\n",
         );
         assert!(
             capabilities.allows_raw_memory_structural_boundary(),
@@ -7447,7 +7858,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(MemPtr<i32>)->i32> (ptr):\n    mem_ptr_addr ptr\n",
+            "fn helper %fn MemPtr i32 i32 \\ptr:\n    mem_ptr_addr ptr\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7467,7 +7878,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->MemPtr<i32>> (raw):\n    mem_ptr_wrap raw\n",
+            "fn helper %fn i32 MemPtr i32 \\raw:\n    mem_ptr_wrap raw\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7488,7 +7899,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->Result<RegionToken<u8>,str>> (n):\n    alloc_region<u8> n\n",
+            "fn helper %fn i32 Result RegionToken u8 str \\n:\n    alloc_region<u8> n\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7508,7 +7919,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->str> (raw):\n    #intrinsic \"str_from_addr_unchecked\" <> (raw)\n",
+            "fn helper %fn i32 str \\raw:\n    #intrinsic \"str_from_addr_unchecked\" raw\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7527,7 +7938,7 @@ mod tests {
         let capabilities = load_source_capabilities(
             &loader,
             path,
-            "fn helper <(i32)->i32> (ptr):\n    load_i32 ptr\n",
+            "fn helper %fn i32 i32 \\ptr:\n    load_i32 ptr\n",
         );
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
@@ -7544,7 +7955,7 @@ mod tests {
             &["core", "mem", "raw.nepl"],
         ));
         let capabilities =
-            load_source_capabilities(&loader, path, "fn helper <()->i32> ():\n    1\n");
+            load_source_capabilities(&loader, path, "fn helper %fn void i32 \\void:\n    1\n");
         assert!(
             !capabilities.allows_raw_memory_structural_boundary()
                 && !capabilities.allows_raw_memory_operation_boundary(RawMemoryOp::Load),

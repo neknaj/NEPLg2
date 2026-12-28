@@ -15,7 +15,8 @@
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 #import "core/result" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/field" as *
 #import "alloc/string/utf8" as *
 
@@ -25,7 +26,7 @@
 //: - 先頭 4 バイトの長さヘッダを含む文字列領域を確保します。
 //:
 //: [実装/じっそう]:
-//: - `alloc_region_bytes<u8>` に `4 + byte_len` を渡し、文字列レイアウト専用の `RegionToken u8` を返します。
+//: - `alloc_region_bytes` に `4 + byte_len` を渡し、文字列レイアウト専用の `RegionToken u8` を返します。
 //:
 //: [注意/ちゅうい]:
 //: - `byte_len` は文字列本文のバイト数です。
@@ -39,7 +40,7 @@ pub fn string_alloc_region %fn i32 Result RegionToken u8 str \byte_len:
         then:
             Result::Err "string.alloc invalid length"
         else:
-            alloc_region_bytes<u8> add 4 byte_len
+            alloc_region_bytes add 4 byte_len
 
 //: string_region_data_ptr: 文字列本文先頭への型付きポインタを得る
 //:
@@ -71,7 +72,7 @@ pub fn string_region_data_ptr %fn &RegionToken u8 MemPtr u8 \region:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 fn string_addr %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 //: string_data_ptr: 既存文字列の本文先頭を型付きポインタとして扱う
 //:
@@ -123,7 +124,7 @@ pub fn string_finish %fn RegionToken u8 fn i32 str \region\byte_len:
 //: [計算量/けいさんりょう]:
 //: - O(1)
 fn string_from_addr_unchecked %fn i32 str \addr:
-    #intrinsic "str_from_addr_unchecked" <> (addr)
+    #intrinsic "str_from_addr_unchecked" addr
 
 //: string_from_mem_unchecked_result: raw byte 列を検証なしで `str` へ複製する
 //:

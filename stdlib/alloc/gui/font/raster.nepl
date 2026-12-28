@@ -1,0 +1,449 @@
+//: # SFNT の[単純/たんじゅん]グリフから[横書/よこが]きの[画像/がぞう]を[作/つく]る
+//: [登録済/とうろくず]みの[書体/しょたい]と UTF-8 の[文字列/もじれつ]を[借用/しゃくよう]する。
+//: [輪郭/りんかく]を[構成/こうせい]する[点/てん]を[順/じゅん]に[読/よ]み、[描画領域/びょうがりょういき]に[収/おさ]まる[部分/ぶぶん]を RGBA8888 で[返/かえ]す。
+//: [画面/がめん]やファイルへのアクセスは[不要/ふよう]である。
+
+#indent 4
+
+#import "alloc/gui/font/registered_face" as *
+#import "alloc/gui/font/resource" as *
+#import "alloc/gui/font/sfnt" as *
+#import "alloc/gui/font/sfnt/coverage" as *
+#import "alloc/gui/render2d/composite" as *
+#import "alloc/io/bytebuf" as *
+#import "alloc/string/slice/char" as *
+#import "core/cast" as *
+#import "core/field" as field
+#import "core/gui/color" as *
+#import "core/gui/font" as *
+#import "core/math" as *
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as *
+
+//: ## GuiFontRasterStyle
+//: [画像/がぞう]の[左上/ひだりうえ]を[原点/げんてん]とし、[右/みぎ]と[下/した]を[正/せい]とする。
+//: [各/かく][寸法/すんぽう]の[単位/たんい]は[画素/がそ]である。x は[最初/さいしょ]の[文字/もじ]の[開始位置/かいしいち]、
+//: baseline は[基準線/きじゅんせん]の y [座標/ざひょう]、em は 1 em に[対応/たいおう]する[長/なが]さを[示/しめ]す。
+pub struct GuiFontRasterStyle:
+    width %i32
+    height %i32
+    x %i32
+    baseline %i32
+    em %i32
+    foreground %Rgba8888
+    background %Rgba8888
+
+//: ## GuiFontRasterError
+//: [描画条件/びょうがじょうけん]、[文字列/もじれつ]、[書体/しょたい]、[領域/りょういき]、[合成/ごうせい]の[失敗/しっぱい]を[区別/くべつ]する。
+//: SFNT の[解析/かいせき]で[失敗/しっぱい]したときは[原因/げんいん]とバイト[位置/いち]を[保持/ほじ]する。
+pub enum GuiFontRasterError:
+    InvalidStyle
+    InvalidText
+    InvalidCoordinate
+    Font %GuiSfntParseError
+    Storage
+    Composite
+
+//: [輪郭/りんかく]の 2 [倍/ばい][座標/ざひょう]に[各軸/かくじく] 2 [点/てん]の[標本/ひょうほん]を[合/あ]わせる。
+//: units はフォントの 1 em あたりの[単位数/たんいすう]、factor は[輪郭/りんかく]の[座標/ざひょう]に[掛/か]ける[倍率/ばいりつ]である。
+struct SampleGrid:
+    columns %i32
+    rows %i32
+    units %i32
+    factor %i32
+    baseline %i64
+
+//: 1 [画素/がそ]に[対応/たいおう]する 4 [点/てん]の[標本/ひょうほん]を[連続/れんぞく]する 4 バイトに[置/お]く。
+//: [合成時/ごうせいじ]に[同/おな]じ 4 バイトを[画素/がそ]の[色/いろ]に[置/お]き[換/か]える。
+fn sample_offset %fn i32 fn i32 fn i32 i32 \columns\sx\sy:
+    let base mul div_s sy 2 mul columns 2
+    let pixel mul div_s sx 2 4
+    add add base pixel add mul rem_s sy 2 2 rem_s sx 2
+
+//: [最下位/さいかい]ビットは[輪郭/りんかく]と[交差/こうさ]するたびに[反転/はんてん]する。
+//: [前/まえ]の[文字/もじ]で[塗/ぬ]った[標本/ひょうほん]は[次/つぎ]のビットに[保持/ほじ]する。
+fn toggle %fn MemPtr u8 fn i32 bool \mask\offset:
+    let p mem_ptr_add mask offset
+    match load p:
+        Option::None: false
+        Option::Some value:
+            match store p xor value 1:
+                Result::Err _: false
+                Result::Ok _: true
+
+//: [水平線/すいへいせん]と[辺/へん]の[交点/こうてん]より[左/ひだり]にある[標本/ひょうほん]の[数/かず]を[二分探索/にぶんたんさく]で[求/もと]める。
+//: [右端/みぎはし]より[右/みぎ]にある[辺/へん]は[外積/がいせき]を[求/もと]める[前/まえ]に[処理/しょり]し、[長/なが]い[行/ぎょう]の[座標/ざひょう]でも[積/せき]を i64 に[収/おさ]める。
+fn covered_columns %fn &SampleGrid fn i64 fn i64 fn i64 fn i64 fn i64 i32 \grid\sy\x0\y0\x1\y1:
+    let columns *field::get_ref grid "columns"
+    let units *field::get_ref grid "units"
+    let right %i64 mul %i64 cast sub mul columns 2 1 %i64 cast units
+    if and gt x0 right gt x1 right:
+        then: columns
+        else:
+            let mut low 0
+            let mut high columns
+            while lt low high:
+                do:
+                    let mid div_s add low high 2
+                    let sx %i64 mul %i64 cast add mul mid 2 1 %i64 cast units
+                    if gui_sfnt_simple_glyph_raster_coverage_scan_line_crosses_scaled sx sy x0 y0 x1 y1:
+                        then: set low add mid 1
+                        else: set high mid
+            low
+
+//: [一辺/いっぺん]が[横切/よこぎ]る[標本/ひょうほん]の[行/ぎょう]ごとに、[区間/くかん]の[両端/りょうたん]だけを[反転/はんてん]する。
+//: [水平/すいへい]な[辺/へん]と[画面外/がめんがい]の[行/ぎょう]を[除/のぞ]き、[頂点/ちょうてん]の[交差/こうさ]は[片側/かたがわ]の[辺/へん]だけに[数/かぞ]える。
+fn mark_line %fn MemPtr u8 fn &SampleGrid fn i64 fn i64 fn i64 fn i64 bool \mask\grid\x0\y0\x1\y1:
+    let columns *field::get_ref grid "columns"
+    let rows *field::get_ref grid "rows"
+    let units %i64 cast *field::get_ref grid "units"
+    let bottom %i64 mul %i64 cast mul rows 2 units
+    let lower min y0 y1
+    let upper max y0 y1
+    let mut ok true
+    if and lt lower upper and gt upper units lt lower bottom:
+        then:
+            let step %i64 mul %i64 cast 2 units
+            let mut row if gt lower %i64 cast 0 %i32 cast div_s lower step 0
+            let mut sy %i64 mul %i64 cast add mul row 2 1 units
+            while and ok and lt row rows lt sy upper:
+                do:
+                    if ge sy lower:
+                        then:
+                            let n covered_columns grid sy x0 y0 x1 y1
+                            if gt n 0:
+                                then:
+                                    set ok toggle mask sample_offset columns 0 row
+                                    if and ok lt n columns:
+                                        then: set ok toggle mask sample_offset columns n row
+                                        else: unit
+                                else: unit
+                        else: unit
+                    set row add row 1
+                    set sy add sy step
+        else: unit
+    ok
+
+//: [直線/ちょくせん]は[両端/りょうたん]を、2 [次/じ]ベジェ[曲線/きょくせん]は 8 [等分/とうぶん]した[点/てん]を[結/むす]ぶ。
+//: フォントの y [軸/じく]は[上向/うわむ]きなので、[基準線/きじゅんせん]を[中心/ちゅうしん]に[反転/はんてん]する。
+fn mark_segment %fn MemPtr u8 fn &SampleGrid fn i64 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn bool bool \mask\grid\pen\x0\y0\cx\cy\x1\y1\curve:
+    let factor *field::get_ref grid "factor"
+    let baseline *field::get_ref grid "baseline"
+    let mut px add pen gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate x0 factor
+    let mut py sub baseline gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate y0 factor
+    if curve:
+        then:
+            let mut i 1
+            let mut ok true
+            while and ok le i 8:
+                do:
+                    let qx add pen gui_sfnt_simple_glyph_raster_coverage_scan_quadratic_point_scaled x0 cx x1 i 8 factor
+                    let qy sub baseline gui_sfnt_simple_glyph_raster_coverage_scan_quadratic_point_scaled y0 cy y1 i 8 factor
+                    set ok mark_line mask grid px py qx qy
+                    set px qx
+                    set py qy
+                    set i add i 1
+            ok
+        else:
+            let qx add pen gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate x1 factor
+            let qy sub baseline gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate y1 factor
+            mark_line mask grid px py qx qy
+
+//: [曲線上/きょくせんじょう]の[点/てん]が[続/つづ]くときは[直線/ちょくせん]で[結/むす]ぶ。
+//: [制御点/せいぎょてん]が[続/つづ]くときは[中点/ちゅうてん]を[曲線上/きょくせんじょう]の[点/てん]として[補/おぎな]う。
+//: 2 [倍/ばい][座標/ざひょう]で[計算/けいさん]するため、[中点/ちゅうてん]の[端数/はすう]は[失/うしな]われない。
+fn mark_point %fn MemPtr u8 fn &SampleGrid fn i64 fn &GuiSfntSimpleGlyphPoint fn &GuiSfntSimpleGlyphPoint fn &GuiSfntSimpleGlyphPoint bool \mask\grid\pen\prev\point\next:
+    let x gui_sfnt_simple_glyph_point_x point
+    let y gui_sfnt_simple_glyph_point_y point
+    let nx gui_sfnt_simple_glyph_point_x next
+    let ny gui_sfnt_simple_glyph_point_y next
+    let next_on gui_sfnt_simple_glyph_point_on_curve next
+    if gui_sfnt_simple_glyph_point_on_curve point:
+        then:
+            if next_on:
+                then: mark_segment mask grid pen mul x 2 mul y 2 0 0 mul nx 2 mul ny 2 false
+                else: true
+        else:
+            let px gui_sfnt_simple_glyph_point_x prev
+            let py gui_sfnt_simple_glyph_point_y prev
+            let prev_on gui_sfnt_simple_glyph_point_on_curve prev
+            let x0 if prev_on mul px 2 add px x
+            let y0 if prev_on mul py 2 add py y
+            let x1 if next_on mul nx 2 add nx x
+            let y1 if next_on mul ny 2 add ny y
+            mark_segment mask grid pen x0 y0 mul x 2 mul y 2 x1 y1 true
+
+//: [座標/ざひょう]の[範囲/はんい]を[検査/けんさ]してから[倍/ばい]にする。SFNT の[字形/じけい]の[境界/きょうかい]は[符号付/ふごうつ]き 16 ビットである。
+fn in_range %fn i32 bool \axis:
+    and ge axis -32768 le axis 32767
+
+//: [先頭/せんとう]の 2 [点/てん]を[覚/おぼ]え、[輪郭/りんかく]の[最後/さいご]と[最初/さいしょ]をまたぐ[線分/せんぶん]も[一度/いちど]ずつ[処理/しょり]する。
+//: [輪郭/りんかく]の[点/てん]を[順/じゅん]に[読/よ]むため、[点数/てんすう]に[比例/ひれい]する[作業領域/さぎょうりょういき]を[必要/ひつよう]としない。
+fn trace %fn MemPtr u8 fn &SampleGrid fn i64 fn &ByteBuf fn GuiGlyphId fn GuiSfntSimpleGlyphSequentialPointCursor Result unit GuiFontRasterError \mask\grid\pen\bytes\glyph\start:
+    let mut cursor start
+    let mut first gui_sfnt_simple_glyph_point glyph 0 0 0 true false
+    let mut second first
+    let mut older first
+    let mut previous first
+    let mut count 0
+    let mut active true
+    let mut status %Result unit GuiFontRasterError Result::Ok unit
+    while active:
+        do:
+            match gui_sfnt_simple_glyph_sequential_point_step bytes cursor:
+                Result::Err e:
+                    set status Result::Err GuiFontRasterError::Font gui_sfnt_simple_glyph_sequential_point_error_parse_error &e
+                    set active false
+                Result::Ok terminal:
+                    match terminal:
+                        GuiSfntSimpleGlyphSequentialPointTerminal::End _:
+                            set active false
+                        GuiSfntSimpleGlyphSequentialPointTerminal::Point step:
+                            let point gui_sfnt_simple_glyph_sequential_point_step_point &step
+                            set cursor gui_sfnt_simple_glyph_sequential_point_step_next_cursor &step
+                            let x gui_sfnt_simple_glyph_point_x &point
+                            let y gui_sfnt_simple_glyph_point_y &point
+                            if and in_range x in_range y:
+                                then:
+                                    let mut ok true
+                                    if eq count 0:
+                                        then: set first point
+                                        else:
+                                            if eq count 1:
+                                                then: set second point
+                                                else: set ok mark_point mask grid pen &older &previous &point
+                                    if gui_sfnt_simple_glyph_point_end_of_contour &point:
+                                        then:
+                                            if and ok gt count 0:
+                                                then:
+                                                    set ok mark_point mask grid pen &previous &point &first
+                                                    if ok:
+                                                        then: set ok mark_point mask grid pen &point &first &second
+                                                        else: unit
+                                                else: unit
+                                            set count 0
+                                        else: set count add count 1
+                                    set older previous
+                                    set previous point
+                                    if not ok:
+                                        then:
+                                            set status Result::Err GuiFontRasterError::Storage
+                                            set active false
+                                        else: unit
+                                else:
+                                    set status Result::Err GuiFontRasterError::InvalidCoordinate
+                                    set active false
+    status
+
+//: [行/ぎょう]ごとに[交点数/こうてんすう]の[偶奇/ぐうき]を[求/もと]める。
+//: [前/まえ]の[文字/もじ]との[重/かさ]なりで[塗/ぬ]りが[消/き]えないよう、[文字/もじ]ごとに[内側/うちがわ]の[標本/ひょうほん]を[合併/がっぺい]する。
+fn merge_glyph %fn MemPtr u8 fn &SampleGrid bool \mask\grid:
+    let columns *field::get_ref grid "columns"
+    let rows *field::get_ref grid "rows"
+    let mut ok true
+    let mut y 0
+    while and ok lt y rows:
+        do:
+            let mut x 0
+            let mut inside false
+            while and ok lt x columns:
+                do:
+                    let p mem_ptr_add mask sample_offset columns x y
+                    match load p:
+                        Option::None:
+                            set ok false
+                        Option::Some value:
+                            if eq and value 1 1:
+                                then: set inside not inside
+                                else: unit
+                            let merged if or inside ge value 2 2 0
+                            if ne value merged:
+                                then:
+                                    match store p merged:
+                                        Result::Ok _: unit
+                                        Result::Err _: set ok false
+                                else: unit
+                    set x add x 1
+            set y add y 1
+    ok
+
+//: [選択/せんたく]した[書体/しょたい]の glyf と loca を[参照/さんしょう]する。
+//: [字形/じけい]の[範囲/はんい]が[空/から]の[場合/ばあい]も hmtx で[求/もと]めた[送/おく]り[幅/はば]は[有効/ゆうこう]である。
+fn paint_glyph %fn MemPtr u8 fn &SampleGrid fn i64 fn &ByteBuf fn &GuiSfntMetadata fn GuiGlyphId Result unit GuiFontRasterError \mask\grid\pen\bytes\metadata\glyph:
+    match gui_sfnt_simple_glyph_point_stream_source_from_metadata bytes metadata glyph:
+        Result::Err e:
+            match gui_sfnt_parse_error_kind &e:
+                GuiSfntParseErrorKind::MissingGlyphOutline: Result::Ok unit
+                _: Result::Err GuiFontRasterError::Font e
+        Result::Ok source:
+            match gui_sfnt_simple_glyph_sequential_point_start bytes source:
+                Result::Err e:
+                    Result::Err GuiFontRasterError::Font gui_sfnt_simple_glyph_sequential_point_error_parse_error &e
+                Result::Ok cursor:
+                    match trace mask grid pen bytes glyph cursor:
+                        Result::Err e: Result::Err e
+                        Result::Ok _:
+                            if merge_glyph mask grid:
+                                then: Result::Ok unit
+                                else: Result::Err GuiFontRasterError::Storage
+
+//: cmap で[文字/もじ]に[対応/たいおう]する[字形/じけい]を[求/もと]め、hmtx から[送/おく]り[幅/はば]を[読/よ]む。
+//: [各文字/かくもじ]で[画素/がそ]に[丸/まる]めず、1 em の[単位数/たんいすう]を[保/たも]ったまま[次/つぎ]の[位置/いち]を[計算/けいさん]する。
+fn advance %fn MemPtr u8 fn &SampleGrid fn i64 fn &ByteBuf fn &GuiSfntMetadata fn i32 Result i64 GuiFontRasterError \mask\grid\pen\bytes\metadata\code:
+    match gui_sfnt_lookup_glyph_id bytes metadata code:
+        Result::Err e: Result::Err GuiFontRasterError::Font e
+        Result::Ok glyph:
+            match gui_sfnt_lookup_horizontal_metric bytes metadata glyph:
+                Result::Err e: Result::Err GuiFontRasterError::Font e
+                Result::Ok metric:
+                    match paint_glyph mask grid pen bytes metadata glyph:
+                        Result::Err e: Result::Err e
+                        Result::Ok _:
+                            let width %i64 cast gui_sfnt_horizontal_metric_advance_width &metric
+                            let factor %i64 cast *field::get_ref grid "factor"
+                            Result::Ok add pen mul width mul factor %i64 cast 2
+
+//: UTF-8 の[文字境界/もじきょうかい]をたどり、[文字/もじ]ごとに[同/おな]じ[書体/しょたい]を[使/つか]う。
+//: [読/よ]めない[文字/もじ]を[別/べつ]の[字形/じけい]で[置/お]き[換/か]えず、[最初/さいしょ]のエラーを[返/かえ]す。
+fn layout %fn MemPtr u8 fn &SampleGrid fn i64 fn &ByteBuf fn &GuiSfntMetadata fn str Result unit GuiFontRasterError \mask\grid\left\bytes\metadata\text:
+    let mut pos 0
+    let mut pen left
+    let end len text
+    let mut status %Result unit GuiFontRasterError Result::Ok unit
+    while lt pos end:
+        do:
+            match str_next_char_result text pos:
+                Result::Err _:
+                    set status Result::Err GuiFontRasterError::InvalidText
+                    set pos end
+                Result::Ok scalar:
+                    let code cast field::get scalar "value"
+                    match advance mask grid pen bytes metadata code:
+                        Result::Ok next:
+                            set pen next
+                            set pos field::get scalar "next"
+                        Result::Err e:
+                            set status Result::Err e
+                            set pos end
+    status
+
+//: 1 [画素/がそ]の 4 [点/てん]のうち、[字形/じけい]の[内側/うちがわ]にある[標本/ひょうほん]を[数/かぞ]える。
+fn coverage %fn MemPtr u8 Option i32 \p:
+    let mut count 0
+    let mut ok true
+    let mut i 0
+    while and ok lt i 4:
+        do:
+            match load mem_ptr_add p i:
+                Option::Some value:
+                    if eq value 2:
+                        then: set count add count 1
+                        else: unit
+                Option::None:
+                    set ok false
+            set i add i 1
+    if ok Option::Some count Option::None
+
+//: RGB [各成分/かくせいぶん]と[不透明度/ふとうめいど]を 1 バイトずつ[順/じゅん]に[書/か]き[込/こ]む。
+fn put_color %fn MemPtr u8 fn &Rgba8888 bool \p\color:
+    match store p %i32 cast r color:
+        Result::Err _: false
+        Result::Ok _:
+            match store mem_ptr_add p 1 %i32 cast g color:
+                Result::Err _: false
+                Result::Ok _:
+                    match store mem_ptr_add p 2 %i32 cast b color:
+                        Result::Err _: false
+                        Result::Ok _:
+                            match store mem_ptr_add p 3 %i32 cast a color:
+                                Result::Err _: false
+                                Result::Ok _: true
+
+//: [標本/ひょうほん]の[被覆率/ひふくりつ]を[文字色/もじいろ]の[不透明度/ふとうめいど]に[掛/か]け、[背景色/はいけいしょく]と[合成/ごうせい]する。
+fn composite %fn MemPtr u8 fn i32 fn &GuiFontRasterStyle Result unit GuiFontRasterError \mask\size\style:
+    let foreground field::get_ref style "foreground"
+    let background field::get_ref style "background"
+    let mut offset 0
+    let mut status %Result unit GuiFontRasterError Result::Ok unit
+    while lt offset size:
+        do:
+            let p mem_ptr_add mask offset
+            match coverage p:
+                Option::None:
+                    set status Result::Err GuiFontRasterError::Storage
+                    set offset size
+                Option::Some count:
+                    match gui_rgba8888_source_over_alpha_mask foreground count 4 background:
+                        Result::Err _:
+                            set status Result::Err GuiFontRasterError::Composite
+                            set offset size
+                        Result::Ok color:
+                            if put_color p &color:
+                                then: set offset add offset 4
+                                else:
+                                    set status Result::Err GuiFontRasterError::Storage
+                                    set offset size
+    status
+
+//: [検査済/けんさず]みの[寸法/すんぽう]から[標本/ひょうほん]の[座標系/ざひょうけい]を[作/つく]る。
+//: 4 [標本/ひょうほん]の[配列/はいれつ]を[初期化/しょきか]し、[組版/くみはん]が[完了/かんりょう]してから[画素/がそ]に[変換/へんかん]する。
+fn draw %fn &RegionToken u8 fn i32 fn &GuiFontRegisteredFace fn &GuiSfntMetadata fn i32 fn str fn &GuiFontRasterStyle Result unit GuiFontRasterError \storage\size\face\metadata\units\text\style:
+    let columns mul 2 *field::get_ref style "width"
+    let rows mul 2 *field::get_ref style "height"
+    let factor mul 2 *field::get_ref style "em"
+    let scale %i64 cast mul units 4
+    let left %i64 mul scale %i64 cast *field::get_ref style "x"
+    let baseline %i64 mul scale %i64 cast *field::get_ref style "baseline"
+    let grid SampleGrid columns rows units factor baseline
+    let mask io_bytebuf_region_ptr storage
+    let bytes gui_font_resource_bytes_ref gui_font_registered_face_resource_ref face
+    match fill mask size 0:
+        Result::Err _: Result::Err GuiFontRasterError::Storage
+        Result::Ok _:
+            match layout mask &grid left bytes metadata text:
+                Result::Err e: Result::Err e
+                Result::Ok _: composite mask size style
+
+//: [幅/はば]と[高/たか]さ、[開始位置/かいしいち]、em の[範囲/はんい]を[検査/けんさ]する。
+//: [出力/しゅつりょく]のバイト[数/すう]は i32、[交点/こうてん]の[判定/はんてい]に[使/つか]う[積/せき]は i64 に[収/おさ]まる。
+fn valid %fn &GuiFontRasterStyle bool \style:
+    let width *field::get_ref style "width"
+    let height *field::get_ref style "height"
+    let x *field::get_ref style "x"
+    let baseline *field::get_ref style "baseline"
+    let em *field::get_ref style "em"
+    let size and and gt width 0 le width 8192 and gt height 0 le height 8192
+    let origin and and ge x -8192 le x 8192 and ge baseline -8192 le baseline 8192
+    and size and origin and gt em 0 le em 1024
+
+//: ## rasterize
+//: [書体/しょたい]の cmap、hmtx、glyf を[使/つか]い、[単純/たんじゅん]グリフを[左/ひだり]から[右/みぎ]へ[並/なら]べる。
+//: [各画素/かくがそ]を 2 × 2 に[分/わ]け、[各区画/かくくかく]の[中心/ちゅうしん]を[偶奇規則/ぐうききそく]で[判定/はんてい]する。
+//: [幅/はば]と[高/たか]さは 1〜8192、[開始位置/かいしいち]と[基準線/きじゅんせん]は −8192〜8192、em は 1〜1024 である。
+//: [成功時/せいこうじ]は[上/うえ]の[行/ぎょう]から[順/じゅん]に[詰/つ]めた RGBA8888 のバッファを[返/かえ]す。
+//: [呼/よ]び[出/だ]し[元/もと]は[使用後/しようご]に `free` で[解放/かいほう]する。
+//: [空/から]の[文字列/もじれつ]は[背景色/はいけいしょく]だけの[画像/がぞう]になる。[複合/ふくごう]グリフはエラーになる。
+//: [幅/はば] W、[高/たか]さ H、[文字数/もじすう] N、[辺/へん]の[総数/そうすう] E に[対/たい]し、
+//: [走査/そうさ]に O((N + 1)WH + EH log(W + 1))、[出力領域/しゅつりょくりょういき]に 4WH バイトを[使/つか]う。
+pub fn rasterize %fn &GuiFontRegisteredFace fn str fn &GuiFontRasterStyle Result ByteBuf GuiFontRasterError \face\text\style:
+    let metadata gui_font_registered_face_metadata face
+    let metrics gui_sfnt_metadata_metrics &metadata
+    let units gui_sfnt_metrics_units_per_em &metrics
+    if and valid style and ge units 16 le units 16384:
+        then:
+            let width *field::get_ref style "width"
+            let height *field::get_ref style "height"
+            let size mul 4 mul width height
+            match io_bytebuf_alloc_region size:
+                Result::Err _: Result::Err GuiFontRasterError::Storage
+                Result::Ok region:
+                    match draw &region size face &metadata units text style:
+                        Result::Ok _: Result::Ok io_bytebuf_finish_region region size
+                        Result::Err e:
+                            match dealloc_region region:
+                                Result::Ok _: Result::Err e
+                                Result::Err _: Result::Err GuiFontRasterError::Storage
+        else:
+            Result::Err GuiFontRasterError::InvalidStyle

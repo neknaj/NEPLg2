@@ -274,8 +274,8 @@ fn selfhost_memo_trait_neplproof_serializer_push_header_words %impure fn Vec u8 
 //: selfhost_memo_trait_neplproof_serializer_header_result: `.neplproof` header bytes を[追加/ついか]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(bytes)`: magic と header words が追加された output owner です。
-//: - `Err(kind)`: header schema / Phase 1 index count / shared word codec のいずれかが拒否したことを表します。
+//: - `Result::Ok bytes`: magic と header words が追加された output owner です。
+//: - `Result::Err kind`: header schema / Phase 1 index count / shared word codec のいずれかが拒否したことを表します。
 pub fn selfhost_memo_trait_neplproof_serializer_header_result %impure fn Vec u8 impure fn SelfhostMemoTraitNeplProofHeader Result Vec u8 SelfhostMemoTraitNeplProofSerializerErrorKind \bytes\header:
     match selfhost_memo_trait_neplproof_serializer_header_checked_result header:
         Result::Ok checked:
@@ -577,8 +577,8 @@ fn selfhost_memo_trait_neplproof_serializer_record_loop %impure fn Vec u8 impure
 //: selfhost_memo_trait_neplproof_serializer_record_result: `.neplproof` record entry を[追加/ついか]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(bytes)`: 31 word record entry が追加された output owner です。
-//: - `Err(kind)`: record key/body validation、word ordinal invariant、または shared word codec が拒否したことを表します。
+//: - `Result::Ok bytes`: 31 word record entry が追加された output owner です。
+//: - `Result::Err kind`: record key/body validation、word ordinal invariant、または shared word codec が拒否したことを表します。
 pub fn selfhost_memo_trait_neplproof_serializer_record_result %impure fn Vec u8 impure fn SelfhostMemoTraitNeplProofRecord Result Vec u8 SelfhostMemoTraitNeplProofSerializerErrorKind \bytes\record:
     match selfhost_memo_trait_neplproof_serializer_validate_record_result record:
         Result::Ok checked:
@@ -675,8 +675,8 @@ fn selfhost_memo_trait_neplproof_serializer_payload_bytes_loop %impure fn Vec u8
 //: selfhost_memo_trait_neplproof_serializer_payload_entry_result: 1 record 分の payload section entry を[追加/ついか]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(bytes)`: payload length word と payload bytes copy が追加された output owner です。
-//: - `Err(kind)`: length word write、borrowed payload read、または byte push に失敗しました。
+//: - `Result::Ok bytes`: payload length word と payload bytes copy が追加された output owner です。
+//: - `Result::Err kind`: length word write、borrowed payload read、または byte push に失敗しました。
 pub fn selfhost_memo_trait_neplproof_serializer_payload_entry_result %impure fn Vec u8 impure fn &Vec u8 Result Vec u8 SelfhostMemoTraitNeplProofSerializerErrorKind \bytes\payload:
     let payload_len %i32 v::len payload
     match selfhost_memo_trait_neplproof_serializer_push_word_result bytes payload_len:
@@ -702,7 +702,7 @@ fn selfhost_memo_trait_neplproof_serializer_stage0_record_result %fn i32 Result 
     let policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_neplproof_serializer_stage0_policy
     match selfhost_memo_trait_neplproof_record_key_from_parts_result selfhost_memo_trait_canonical_key_payload_schema_version selfhost_memo_trait_canonical_key_payload_schema_version 1001 3003 policy:
         Result::Ok key:
-            let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+            let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
             selfhost_memo_trait_neplproof_record_result key SelfhostMemoTraitStoredProofKind::KeyAndValue proof record_payload_hash
         Result::Err e:
             Result::Err e
@@ -712,7 +712,7 @@ fn selfhost_memo_trait_neplproof_serializer_stage0_invalid_record %fn void Selfh
     let policy %SelfhostMemoTraitProofStorePolicy selfhost_memo_trait_neplproof_serializer_stage0_policy
     let fingerprint %SelfhostMemoTraitCanonicalTypeFingerprint SelfhostMemoTraitCanonicalTypeFingerprint selfhost_memo_trait_canonical_key_payload_schema_version 1001
     let key %SelfhostMemoTraitNeplProofRecordKey SelfhostMemoTraitNeplProofRecordKey selfhost_memo_trait_canonical_key_payload_schema_version fingerprint 3003 policy
-    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 (Result::Ok unit) (Result::Ok unit)
+    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_known_new 0 0 Result::Ok unit Result::Ok unit
     SelfhostMemoTraitNeplProofRecord key SelfhostMemoTraitStoredProofKind::KeyAndValue proof 0
 
 //: selfhost_memo_trait_neplproof_serializer_stage0_invalid_proof_payload_record: reader が[復元/ふくげん][拒否/きょひ]する proof payload fixture を[作/つく]る
@@ -726,7 +726,7 @@ fn selfhost_memo_trait_neplproof_serializer_stage0_invalid_proof_payload_record 
     let key %SelfhostMemoTraitNeplProofRecordKey SelfhostMemoTraitNeplProofRecordKey selfhost_memo_trait_canonical_key_payload_schema_version fingerprint 3003 policy
     let range %SelfhostMemoTraitAggregateFieldRange selfhost_memo_trait_aggregate_field_range_new 2147483647 1
     let fields %SelfhostMemoTraitAggregateFieldEvidence SelfhostMemoTraitAggregateFieldEvidence::Known range
-    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_new fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
+    let proof %SelfhostMemoTraitStoredAggregateProof selfhost_memo_trait_stored_aggregate_proof_new fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
     SelfhostMemoTraitNeplProofRecord key SelfhostMemoTraitStoredProofKind::KeyAndValue proof 3003
 
 //: selfhost_memo_trait_neplproof_serializer_stage0_index_entry_result: stage0 用 index entry を[作/つく]る
@@ -839,7 +839,7 @@ fn selfhost_memo_trait_neplproof_serializer_stage0_write_unit_owned %impure fn S
 //: selfhost_memo_trait_neplproof_serializer_stage0_build_nominal_table: round-trip 用 stable nominal table を[作/つく]る
 fn selfhost_memo_trait_neplproof_serializer_stage0_build_nominal_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:

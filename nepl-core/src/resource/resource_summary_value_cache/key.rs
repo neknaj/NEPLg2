@@ -52,7 +52,7 @@ pub(super) enum ResourceSummaryValueKind {
     InitializedFunctionCheckEntryV1,
     OwnerObligationCheckEntryV2,
     RawAliasReturnEntryV1,
-    RawInitCompleteLeafEntryV2,
+    RawInitCompleteLeafEntryV3,
 }
 
 impl ResourceSummaryValueCacheKey {
@@ -101,7 +101,7 @@ impl ResourceSummaryValueCacheKey {
         generic_type_argument_hash: u64,
         source_capability_policy_hash: u64,
     ) -> Self {
-        let summary_kind = ResourceSummaryValueKind::RawInitCompleteLeafEntryV2;
+        let summary_kind = ResourceSummaryValueKind::RawInitCompleteLeafEntryV3;
         let stable_hash = resource_summary_value_cache_key_hash(
             namespace_hash,
             &function_identity,
@@ -296,52 +296,7 @@ impl ResourceSummaryFunctionIdentity {
 }
 
 pub(super) fn normalize_definition_span_mangle(symbol: &str) -> String {
-    let mut search_start = 0usize;
-    while let Some(relative) = symbol[search_start..].find("__def") {
-        let marker_start = search_start + relative;
-        let digits_start = marker_start + "__def".len();
-        if let Some(component_end) = definition_span_mangle_end(symbol, digits_start) {
-            let mut normalized = String::new();
-            normalized.push_str(&symbol[..marker_start]);
-            normalized.push_str(&symbol[component_end..]);
-            return normalized;
-        }
-        search_start = marker_start + "__def".len();
-    }
-    symbol.to_string()
-}
-
-fn definition_span_mangle_end(symbol: &str, mut cursor: usize) -> Option<usize> {
-    cursor = consume_ascii_digits(symbol, cursor)?;
-    cursor = consume_byte(symbol, cursor, b'_')?;
-    cursor = consume_ascii_digits(symbol, cursor)?;
-    cursor = consume_byte(symbol, cursor, b'_')?;
-    cursor = consume_ascii_digits(symbol, cursor)?;
-    if symbol[cursor..].starts_with("__") {
-        Some(cursor)
-    } else {
-        None
-    }
-}
-
-fn consume_ascii_digits(symbol: &str, mut cursor: usize) -> Option<usize> {
-    let start = cursor;
-    let bytes = symbol.as_bytes();
-    while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
-        cursor += 1;
-    }
-    if cursor == start {
-        None
-    } else {
-        Some(cursor)
-    }
-}
-
-fn consume_byte(symbol: &str, cursor: usize, expected: u8) -> Option<usize> {
-    match symbol.as_bytes().get(cursor) {
-        Some(actual) if *actual == expected => Some(cursor + 1),
-        _ => None,
-    }
+    crate::qualified_name::without_definition_position(symbol).into_owned()
 }
 
 fn resource_summary_value_cache_key_hash(
@@ -382,8 +337,8 @@ impl ResourceSummaryValueKind {
                 "owner-obligation-check-entry-v2"
             }
             ResourceSummaryValueKind::RawAliasReturnEntryV1 => "raw-alias-return-entry-v1",
-            ResourceSummaryValueKind::RawInitCompleteLeafEntryV2 => {
-                "raw-init-complete-leaf-entry-v2"
+            ResourceSummaryValueKind::RawInitCompleteLeafEntryV3 => {
+                "raw-init-complete-leaf-entry-v3"
             }
         }
     }
@@ -428,7 +383,9 @@ mod tests {
     #[test]
     fn resource_summary_function_identity_strips_definition_span_mangle() {
         let identity = ResourceSummaryFunctionIdentity::new(
-            &normalize_definition_span_mangle("add__def7_123_150__i32_i32__i32__pure"),
+            &normalize_definition_span_mangle(
+                "add__def$00000007_0000007b_00000096__i32_i32__i32__pure",
+            ),
             "add",
         )
         .expect("normalized identity should be valid");
@@ -438,6 +395,8 @@ mod tests {
 
     #[test]
     fn resource_summary_function_identity_keeps_non_span_def_text() {
+        let user = "user__def7_1_2__i32__i32__pure";
+        assert_eq!(normalize_definition_span_mangle(user), user);
         assert_eq!(
             normalize_definition_span_mangle("user__def_name__i32__i32__pure"),
             "user__def_name__i32__i32__pure"

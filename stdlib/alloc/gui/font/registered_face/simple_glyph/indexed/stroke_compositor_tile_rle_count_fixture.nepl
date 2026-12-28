@@ -7,6 +7,7 @@
 #import "alloc/gui/font/sfnt" as *
 #import "alloc/gui/render2d/software_surface" as *
 #import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
 #import "core/cast" as *
 #import "core/gui" as *
 #import "core/math" as *
@@ -26,18 +27,18 @@ fn gui_sfnt_simple_glyph_render_stroke_test_neutral_line_side_edge %fn GuiSfntSi
     let hundred %i64 cast 100
     gui_sfnt_simple_glyph_render_stroke_join_geometry_test_line_side_edge 0 0 0 0 10 0 ten zero hundred side
 
-fn gui_sfnt_simple_glyph_render_stroke_closure_test_style_projection %fn unit GuiSfntSimpleGlyphRenderStrokeClosureStyleProjection \_unit:
+fn gui_sfnt_simple_glyph_render_stroke_closure_test_style_projection %fn void GuiSfntSimpleGlyphRenderStrokeClosureStyleProjection \void:
     let red %u8 cast 11
     let green %u8 cast 22
     let blue %u8 cast 33
     let alpha %u8 cast 44
     let color %Rgba8888 rgba8888_new red green blue alpha
     let stroke %GuiStroke unwrap_ok gui_stroke_new color 4 GuiStrokeCap::Butt GuiStrokeJoin::Bevel 4.0 GuiStrokeDash::Solid
-    let paint %GuiGlyphPaint unwrap_ok gui_glyph_paint_result none (some stroke) gui_shadow_ref_none GuiBlendMode::SourceOver
+    let paint %GuiGlyphPaint unwrap_ok gui_glyph_paint_result none some stroke gui_shadow_ref_none GuiBlendMode::SourceOver
     match gui_sfnt_simple_glyph_render_stroke_closure_style_projection_from_paint &paint:
         Option::Some style: style
         Option::None:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 //: gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner: focused F5nxq fixture用のactual F5nxp completed ownerを作る
 //:
@@ -45,10 +46,10 @@ fn gui_sfnt_simple_glyph_render_stroke_closure_test_style_projection %fn unit Gu
 //: - production projection経路から一つのlineに対するLeft/Right edge、self closure、Bevel geometryを各二件作ります。
 //: - exact-capacity Vecへのpush失敗ではreturned Vecを含む取得済みstorageを解放します。
 //: - 構築したauthorityは後続のproduction writer startがsource invariantを検査します。
-pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner %impure fn unit Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryCompletedOwner \_unit:
+pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner %impure fn void Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryCompletedOwner \void:
     let left %GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection gui_sfnt_simple_glyph_render_stroke_test_neutral_line_side_edge GuiSfntSimpleGlyphRenderStrokeSideEdgeProjectionSide::Left
     let right %GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection gui_sfnt_simple_glyph_render_stroke_test_neutral_line_side_edge GuiSfntSimpleGlyphRenderStrokeSideEdgeProjectionSide::Right
-    let style %GuiSfntSimpleGlyphRenderStrokeClosureStyleProjection gui_sfnt_simple_glyph_render_stroke_closure_test_style_projection unit
+    let style %GuiSfntSimpleGlyphRenderStrokeClosureStyleProjection gui_sfnt_simple_glyph_render_stroke_closure_test_style_projection
     match gui_sfnt_simple_glyph_render_stroke_join_closure_projection_from_side_edges 0 &left 0 &left &style:
         Result::Err _: none
         Result::Ok left_join:
@@ -61,7 +62,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                             match gui_sfnt_simple_glyph_render_stroke_join_geometry_projection_from_side_edges 1 &right_join &right &right:
                                 Result::Err _: none
                                 Result::Ok right_geometry:
-                                    match vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection> 2:
+                                    match %Result Vec GuiSfntSimpleGlyphRenderStrokeSideEdgeProjection . vec::with_capacity 2:
                                         Result::Err _: none
                                         Result::Ok edges0:
                                             match vec::push edges0 left:
@@ -74,7 +75,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                             vec::free vec::into_owner error
                                                             none
                                                         Result::Ok edges:
-                                                            match vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord> 2:
+                                                            match %Result Vec GuiSfntSimpleGlyphRenderStrokeJoinClosureRecord . vec::with_capacity 2:
                                                                 Result::Err _:
                                                                     vec::free edges
                                                                     none
@@ -91,7 +92,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                                     vec::free edges
                                                                                     none
                                                                                 Result::Ok joins:
-                                                                                    match vec::with_capacity<GuiSfntSimpleGlyphRenderStrokeJoinGeometryRecord> 2:
+                                                                                    match %Result Vec GuiSfntSimpleGlyphRenderStrokeJoinGeometryRecord . vec::with_capacity 2:
                                                                                         Result::Err _:
                                                                                             vec::free joins
                                                                                             vec::free edges
@@ -116,8 +117,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_c
                                                                                                             let completed %GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryCompletedOwner GuiFontRegisteredFaceSimpleGlyphIndexedStrokeJoinGeometryCompletedOwner source geometries 2 2 0 0
                                                                                                             some completed
 
-fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_completed_owner %impure fn unit Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner \_unit:
-    match gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner unit:
+fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_completed_owner %impure fn void Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskOwner \void:
+    match gui_font_registered_face_simple_glyph_indexed_stroke_join_geometry_test_completed_owner:
         Option::None: none
         Option::Some completed:
             let coverage_config %GuiSfntSimpleGlyphRasterCoverageConfig gui_sfnt_simple_glyph_raster_coverage_config 0 0 2 1 2 2
@@ -169,7 +170,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_res
                                                                                             none
 
 fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_reservation %impure fn i32 Option GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationOwner \raw_id:
-    match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_completed_owner unit:
+    match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_test_completed_owner:
         Option::None: none
         Option::Some packed:
             let red %u8 cast 11
@@ -177,7 +178,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
             let blue %u8 cast 33
             let alpha %u8 cast 44
             let color %Rgba8888 rgba8888_new red green blue alpha
-            let config %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationConfig gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config (alpha_mask_id_new raw_id) (gui_point_new 7 3) (gui_paint_solid color) GuiBlendMode::SourceOver
+            let config %GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceReservationConfig gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_config alpha_mask_id_new raw_id gui_point_new 7 3 gui_paint_solid color GuiBlendMode::SourceOver
             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_start packed config:
                 Result::Err error:
                     gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_reservation_start_error_free error
@@ -209,7 +210,7 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_sof
                 Result::Ok terminal:
                     match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_poll_result_status &terminal:
                         GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainStatus::StepBudgetExhausted:
-                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_complete_owner (gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_poll_result_owner terminal) (sub fuel 1)
+                            gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_test_complete_owner gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_poll_result_owner terminal sub fuel 1
                         GuiFontRegisteredFaceSimpleGlyphIndexedStrokePackedMaskResourceSoftwareDrainStatus::Completed:
                             match gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_resource_software_drain_complete terminal:
                                 Result::Err error:
@@ -261,4 +262,4 @@ fn gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_scan_to
                 match terminal:
                     GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanTerminal::Completed completed: some completed
                     GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCoverageScanTerminal::StepBudgetExhausted next:
-                        gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_scan_to_completion next (sub fuel 1)
+                        gui_font_registered_face_simple_glyph_indexed_stroke_packed_mask_test_scan_to_completion next sub fuel 1

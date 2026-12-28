@@ -11,11 +11,11 @@
 #import "./types" as *
 #import "./escape" as *
 
-//: [確定/かくてい]した[配列/はいれつ]から[角括弧/かくかっこ]を[含/ふく]む[文字列/もじれつ]を O(1) で[取/と]り[出/だ]す。
+//: [確定/かくてい]した[配列/はいれつ]から[角括弧/かくかっこ]を[含/ふく]む[文字列/もじれつ]を[定数時間/ていすうじかん]で[取/と]り[出/だ]す。
 pub fn serialize %fn JsonArray str \arr:
     get arr "text"
 
-//: [確定/かくてい]したオブジェクトから[波括弧/なみかっこ]を[含/ふく]む[文字列/もじれつ]を O(1) で[取/と]り[出/だ]す。
+//: [確定/かくてい]したオブジェクトから[波括弧/なみかっこ]を[含/ふく]む[文字列/もじれつ]を[定数時間/ていすうじかん]で[取/と]り[出/だ]す。
 pub fn serialize %fn JsonObject str \obj:
     get obj "text"
 
@@ -27,15 +27,15 @@ pub fn append_value %fn StringBuilder fn JsonValue Result StringBuilder StdError
         JsonValue::Null:
             sb::try_append out "null"
         JsonValue::Bool b:
-            sb::try_append out (if b "true" "false")
+            sb::try_append out if b "true" "false"
         JsonValue::Number n:
             sb::try_append out n
         JsonValue::String s:
             try_quote out s
         JsonValue::Array a:
-            sb::try_append out (serialize a)
+            sb::try_append out serialize a
         JsonValue::Object o:
-            sb::try_append out (serialize o)
+            sb::try_append out serialize o
 
 //: [文字列/もじれつ]または[整数/せいすう]を[直列化/ちょくれつか]する。[時間/じかん]と[領域/りょういき]は[出力/しゅつりょく]の[長/なが]さに[比例/ひれい]する。
 fn encode_scalar %fn JsonValue Result str StdErrorKind \v:
@@ -46,7 +46,7 @@ fn encode_scalar %fn JsonValue Result str StdErrorKind \v:
             sb::try_build out
 
 //: [整数/せいすう]と[文字列/もじれつ]の[変換/へんかん]で[確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]もエラーを[返/かえ]す。
-//: [他/ほか]の[値/あたい]は[既存/きそん]の[文字列/もじれつ]を O(1) で[返/かえ]す。
+//: [他/ほか]の[値/あたい]は[既存/きそん]の[文字列/もじれつ]を[定数時間/ていすうじかん]で[返/かえ]す。
 pub fn serialize %fn JsonValue Result str StdErrorKind \v:
     match v:
         JsonValue::Null:
@@ -74,7 +74,7 @@ pub fn serialize %fn JsonValue Result str StdErrorKind \v:
 //: fn main %impure fn void i32 \void:
 //:     let text:
 //:         json_object_new |> unwrap_ok
-//:         |> push (json_member "n" (json_number 4)) |> unwrap_ok
+//:         |> push json_member "n" json 4 |> unwrap_ok
 //:         |> finish |> unwrap_ok
 //:         |> serialize
 //:     let checks checks_push checks_new assert_eq "object" "{\"n\":4}" text

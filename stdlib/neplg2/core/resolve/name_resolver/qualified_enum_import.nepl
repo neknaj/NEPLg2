@@ -245,7 +245,7 @@ impl Copy for SelfhostQualifiedEnumImportErrorKind:
 //: tableが所有するtarget ASTとscopeを解放します。計算量は各ownerの解放量に比例します。
 pub fn selfhost_qualified_enum_import_table_free %impure fn SelfhostQualifiedEnumImportTable unit \table:
     selfhost_module_ast_free table.target_ast
-    selfhost_name_scope_free table.target_scope
+    free table.target_scope
 
 //: selfhost_qualified_enum_import_table_source: validated importer sourceをborrowする
 pub fn selfhost_qualified_enum_import_table_source %fn &SelfhostQualifiedEnumImportTable &str \table:
@@ -286,7 +286,7 @@ fn import_module %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem fn str f
     let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
     let n selfhost_module_graph_node_len graph
     let mut idx 0
-    while and (is_none failure) (lt idx n):
+    while and is_none failure lt idx n:
         do:
             match selfhost_module_graph_node_at graph idx:
                 Option::None: set failure some SelfhostQualifiedEnumImportErrorKind::TableInvariant
@@ -331,7 +331,7 @@ fn select_alias %fn &Vec SelfhostImportRecord fn str fn SelfhostSourceSpan Resul
     let mut idx 0
     let mut found %Option SelfhostImportRecord none
     let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
-    while and (is_none failure) (lt idx n):
+    while and is_none failure lt idx n:
         do:
             match v::get records idx:
                 Option::None: set failure some SelfhostQualifiedEnumImportErrorKind::TableInvariant
@@ -433,7 +433,7 @@ fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn SelfhostDefId fn
             let same_id selfhost_name_binding_def_id_eq actual def_id
             let same_kind eq actual.kind SelfhostDefKind::Enum
             let same_name string::range_eq source span.start span.end actual.name
-            and (and same_id same_kind) (and (eq actual.span span) same_name)
+            and and same_id same_kind and eq actual.span span same_name
 
 //: [公開/こうかい]された[列挙/れっきょ][型/がた]の[直接/ちょくせつ][宣言/せんげん]のみを[参照/さんしょう]する。
 //: [名前/なまえ]が[一致/いっち]する[別/べつ]の[宣言/せんげん]がある[場合/ばあい]は[種別/しゅべつ]と[公開/こうかい][範囲/はんい]にかかわらず[重複/ちょうふく]を[報告/ほうこく]する。

@@ -175,10 +175,10 @@ fn gui_web_compositor_host_executor_run_record %impure fn GuiRgba8888CompositorT
     let color %Rgba8888 gui_rgba8888_row_tile_rle_run_color &run
     let run_pixel_offset %i32 gui_rgba8888_row_tile_rle_run_pixel_offset &run
     let run_pixel_count %i32 gui_rgba8888_row_tile_rle_run_pixel_count &run
-    let r %i32 cast rgba8888_r &color
-    let g %i32 cast rgba8888_g &color
-    let b %i32 cast rgba8888_b &color
-    let a %i32 cast rgba8888_a &color
+    let r %i32 cast r &color
+    let g %i32 cast g &color
+    let b %i32 cast b &color
+    let a %i32 cast a &color
     let status %i32 gui_web_compositor_tile_present_run_raw target_kind window_raw surface_raw frame_raw packet_frame_id batch_index tile_index plan_row_start plan_row_count row_start row_count width height stride_bytes tile_rows tile_count pixel_count total_run_count encoded_byte_count metadata_frame_id metadata_width metadata_height metadata_row_start metadata_row_count metadata_batch_count metadata_max_rows_per_batch run_pixel_offset run_pixel_count r g b a
     gui_web_compositor_host_executor_status_unit status
 

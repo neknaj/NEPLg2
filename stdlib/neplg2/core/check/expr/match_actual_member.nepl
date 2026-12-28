@@ -198,14 +198,14 @@ fn selfhost_match_actual_single_named_body_lookup %impure fn &Vec SelfhostToken 
                                                                 Result::Err e: Result::Err e
                                                                 Result::Ok bytes: Result::Ok SelfhostCheckedMatchArmBodyLookup::SingleNamedValue bytes
                                                         _: Result::Ok SelfhostCheckedMatchArmBodyLookup::Unsupported
-            selfhost_body_segment_list_free segments
+            free segments
             lookup
 
 //: 本文から[複製/ふくせい]した[識別子/しきべつし]の[領域/りょういき]を[解放/かいほう]する。`Unsupported` の場合は何も所有しない。
 fn selfhost_checked_match_arm_body_lookup_free %impure fn SelfhostCheckedMatchArmBodyLookup unit \lookup:
     match lookup:
         SelfhostCheckedMatchArmBodyLookup::Unsupported: unit
-        SelfhostCheckedMatchArmBodyLookup::SingleNamedValue name: bytes::io_bytebuf_free name
+        SelfhostCheckedMatchArmBodyLookup::SingleNamedValue name: bytes::free name
 
 //: [指定/してい]の分岐が存在しない場合と、[選択/せんたく]したパターンが別名を[先頭/せんとう]とする 3 [要素/ようそ]の形式に合致しない場合を区別する。
 enum SelfhostMatchActualArmProjectionError:
@@ -220,7 +220,7 @@ fn selfhost_match_actual_expected_nominal %impure fn &SelfhostModuleGraph impure
         Result::Ok source_file:
             let source %str source_file.source
             let source_file_id %i32 source_file.file_id
-            let valid_span %bool and lt spans.enum_name.start spans.enum_name.end (source_span_is_valid source source_file_id spans.enum_name)
+            let valid_span %bool and lt spans.enum_name.start spans.enum_name.end source_span_is_valid source source_file_id spans.enum_name
             if:
                 not valid_span
                 then: none
@@ -242,7 +242,7 @@ fn selfhost_match_actual_expected_nominal %impure fn &SelfhostModuleGraph impure
                                                         Option::Some constructor:
                                                             if:
                                                                 and eq constructor.span entry.original_name_span string::eq constructor.name entry.original_name
-                                                                then: some SelfhostMatchActualExpectedNominal constructor.nominal_id (selfhost_type_constructor_kind_arg_count constructor.kind) spans.enum_name
+                                                                then: some SelfhostMatchActualExpectedNominal constructor.nominal_id selfhost_type_constructor_kind_arg_count constructor.kind spans.enum_name
                                                                 else: none
                                                 _: none
                                     selfhost_public_export_table_free exports
@@ -320,7 +320,7 @@ fn selfhost_match_actual_arm_spans %fn &SelfhostMatchContext fn i32 Result Selfh
                     let alias_segment %SelfhostMatchPatternSegment field::get direct "alias"
                     let enum_name_segment %SelfhostMatchPatternSegment field::get direct "enum_name"
                     let member_segment %SelfhostMatchPatternSegment field::get direct "member"
-                    Result::Ok SelfhostMatchActualArmSpans alias_segment.span enum_name_segment.span member_segment.span direct.bind (selfhost_match_variant_arm_body &arm)
+                    Result::Ok SelfhostMatchActualArmSpans alias_segment.span enum_name_segment.span member_segment.span direct.bind selfhost_match_variant_arm_body &arm
 
 //: [検査/けんさ]済みの[対象/たいしょう]式の[所有権/しょゆうけん]を引き継ぎ、[名前/なまえ]の[照合/しょうごう]に必要な本文の情報を[取得/しゅとく]する。[取得/しゅとく]に[失敗/しっぱい]した場合はアリーナ、[型/かた]構築子の表、[引数/ひきすう]列と式の木を[解放/かいほう]する。
 fn selfhost_match_checked_actual_member_connect %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem impure fn &SelfhostModuleOrder impure fn str impure fn &Vec SelfhostToken impure fn str impure fn SelfhostMatchActualArmSpans impure fn SelfhostMatchCheckedScrutineeParts impure fn SelfhostTypeConstructorTable Result SelfhostMatchCheckedActualMemberContext SelfhostMatchCheckedActualMemberError \graph\vfs\order\path\tokens\source\spans\checked_root\constructors:
@@ -335,7 +335,7 @@ fn selfhost_match_checked_actual_member_connect %impure fn &SelfhostModuleGraph 
             selfhost_type_arena_free arena
             selfhost_type_constructor_table_free constructors
             v::free checked_arguments
-            selfhost_checked_expr_tree_free checked_tree
+            free checked_tree
             Result::Err SelfhostMatchCheckedActualMemberError::BodyNameCopy e
         Result::Ok body_lookup:
             selfhost_match_checked_actual_member_connect_with_body graph vfs order path source spans arena reduction checked_arguments checked_tree root_expr root_type constructors body_lookup
@@ -346,7 +346,7 @@ fn selfhost_match_checked_actual_member_connect_with_body %impure fn &SelfhostMo
         Result::Err e:
             selfhost_checked_match_arm_body_lookup_free body_lookup
             v::free checked_arguments
-            selfhost_checked_expr_tree_free checked_tree
+            free checked_tree
             Result::Err SelfhostMatchCheckedActualMemberError::Member e
         Result::Ok member:
             let payload %SelfhostResolvedEnumPayload selfhost_checked_exported_enum_member_context_payload &member
@@ -358,7 +358,7 @@ fn selfhost_match_checked_actual_member_connect_with_body %impure fn &SelfhostMo
                             selfhost_checked_exported_enum_member_context_free member
                             selfhost_checked_match_arm_body_lookup_free body_lookup
                             v::free checked_arguments
-                            selfhost_checked_expr_tree_free checked_tree
+                            free checked_tree
                             Result::Err SelfhostMatchCheckedActualMemberError::PayloadMissingForBind bind.span
                         SelfhostResolvedEnumPayload::Present payload_type:
                             match selfhost_match_bind_name_copy_result source bind.span:
@@ -366,11 +366,11 @@ fn selfhost_match_checked_actual_member_connect_with_body %impure fn &SelfhostMo
                                     selfhost_checked_exported_enum_member_context_free member
                                     selfhost_checked_match_arm_body_lookup_free body_lookup
                                     v::free checked_arguments
-                                    selfhost_checked_expr_tree_free checked_tree
+                                    free checked_tree
                                     Result::Err SelfhostMatchCheckedActualMemberError::BindNameCopy e
                                 Result::Ok name_bytes:
                                     let evidence %SelfhostCheckedMatchPayloadBind SelfhostCheckedMatchPayloadBind bind.span payload_type SelfhostCheckedMatchBindMode::Owned name_bytes
-                                    Result::Ok SelfhostMatchCheckedActualMemberContext member reduction checked_arguments checked_tree root_expr root_type (SelfhostCheckedMatchPayloadBinding::Bound evidence) body_lookup
+                                    Result::Ok SelfhostMatchCheckedActualMemberContext member reduction checked_arguments checked_tree root_expr root_type SelfhostCheckedMatchPayloadBinding::Bound evidence body_lookup
 
 //: 単一の[識別子/しきべつし]を[対象/たいしょう]式とする `match` で、[指定/してい]の分岐のバリアントを[解決/かいけつ]する。
 //: [関数/かんすう]、式、分岐の[序数/じょすう]は VFS 上の現在のソースに対する[位置/いち]を[指定/してい]する。[対象/たいしょう]式の[型/かた]はスコープの[定義/ていぎ]と[型/かた]情報の表から[取得/しゅとく]する。
@@ -456,10 +456,10 @@ pub fn selfhost_check_match_checked_actual_member_result %impure fn &SelfhostMod
 pub fn selfhost_match_checked_actual_member_context_free %impure fn SelfhostMatchCheckedActualMemberContext unit \context:
     match field::get context "payload_binding":
         SelfhostCheckedMatchPayloadBinding::Absent: unit
-        SelfhostCheckedMatchPayloadBinding::Bound bind: bytes::io_bytebuf_free field::get bind "name_bytes"
+        SelfhostCheckedMatchPayloadBinding::Bound bind: bytes::free field::get bind "name_bytes"
     selfhost_checked_match_arm_body_lookup_free field::get context "body_lookup"
     v::free field::get context "checked_arguments"
-    selfhost_checked_expr_tree_free field::get context "checked_tree"
+    free field::get context "checked_tree"
     selfhost_checked_exported_enum_member_context_free field::get context "member"
 
 //: 元の列挙[型/かた]の[定義/ていぎ]と[照合/しょうごう]したバリアントの[識別子/しきべつし]と[対象/たいしょう]式の[型/かた]を[複製/ふくせい]する。
@@ -495,7 +495,7 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                     let name_bytes %&ByteBuf field::get_ref bind "name_bytes"
                     if not bytes::eq name_bytes body_bytes:
                         then: Result::Err SelfhostCheckedMatchOwnedArmLookupError::BodyNameMismatch
-                        else match bytes::from_utf8 name_bytes 0 bytes::io_bytebuf_len name_bytes:
+                        else match bytes::from_utf8 name_bytes 0 bytes::len name_bytes:
                             Result::Err _e: Result::Err SelfhostCheckedMatchOwnedArmLookupError::NameBuild
                             Result::Ok name:
                                 match selfhost_name_scope_fork parent_scope:
@@ -503,7 +503,7 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                                     Result::Ok scope0:
                                         match selfhost_value_type_evidence_table_fork parent_values:
                                             Result::Err e:
-                                                selfhost_name_scope_free scope0
+                                                free scope0
                                                 Result::Err SelfhostCheckedMatchOwnedArmLookupError::EvidenceFork e
                                             Result::Ok values0:
                                                 let bind_span %SelfhostSourceSpan *field::get_ref bind "span"
@@ -511,7 +511,7 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                                                 let pending %SelfhostNameBinding selfhost_name_binding_pending name SelfhostDefKind::Local bind_span
                                                 match selfhost_name_scope_add_binding scope0 pending:
                                                     Result::Err e:
-                                                        selfhost_value_type_evidence_table_free values0
+                                                        free values0
                                                         Result::Err SelfhostCheckedMatchOwnedArmLookupError::ScopeAdd e
                                                     Result::Ok added:
                                                         let def_id %SelfhostDefId selfhost_name_scope_add_result_def_id &added
@@ -519,14 +519,14 @@ pub fn selfhost_checked_match_owned_arm_lookup_result %impure fn &SelfhostMatchC
                                                         let evidence %SelfhostValueTypeEvidence selfhost_value_type_evidence_new def_id bind_type bind_span
                                                         match selfhost_value_type_evidence_table_add values0 evidence:
                                                             Result::Err e:
-                                                                selfhost_name_scope_free scope
+                                                                free scope
                                                                 Result::Err SelfhostCheckedMatchOwnedArmLookupError::EvidenceAdd e
                                                             Result::Ok value_types: Result::Ok SelfhostCheckedMatchOwnedArmLookup name scope value_types def_id bind_type
 
 //: [名前/なまえ][解決/かいけつ]のために[複製/ふくせい]した子スコープと[型/かた]情報の表を[解放/かいほう]する。親の表と[検査/けんさ]元のアリーナには影響しない。
 pub fn selfhost_checked_match_owned_arm_lookup_free %impure fn SelfhostCheckedMatchOwnedArmLookup unit \lookup:
-    selfhost_name_scope_free field::get lookup "scope"
-    selfhost_value_type_evidence_table_free field::get lookup "value_types"
+    free field::get lookup "scope"
+    free field::get lookup "value_types"
 
 //: 子スコープで[名前/なまえ]を再度検索し、登録された `DefId` と[型/かた]情報の表から得た[型/かた] ID の両方が[検査/けんさ][結果/けっか]と一致する場合に `true` を[返/かえ]す。
 pub fn selfhost_checked_match_owned_arm_lookup_resolves %fn &SelfhostCheckedMatchOwnedArmLookup bool \lookup:

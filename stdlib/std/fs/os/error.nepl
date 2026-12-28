@@ -1,0 +1,213 @@
+#indent 4
+
+//: # OS のファイル操作から共通の診断への変換
+//:
+//: WASI Preview 1 の番号を保存し、呼び出し側が要求した操作と VFS の分類を付ける。
+//: 相対パスの解決に失敗した場合はホスト操作を開始しない。
+//:
+//: ホストが返した番号を保持する。分類に対応しない番号でも、元の値を診断から取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let missing adapter::host VfsOperation::Read 44
+//:     match error_kind &missing:
+//:         VfsErrorKind::NotFound: assert_eq 44 unwrap missing.errno
+//:         _: test_fail "項目の不存在を識別できなかった"
+//:     let other adapter::host VfsOperation::Write 999
+//:     match error_kind &other:
+//:         VfsErrorKind::Host: assert_eq 999 unwrap other.errno
+//:         _: test_fail "未分類の番号を別のエラーに変換した"
+//:     0
+//: ```
+
+#import "alloc/fs/error" as *
+pub #import "alloc/fs/path/operation" as { resolve }
+#import "std/fs/error" as fs
+#import "std/fs/error" as { FsError, FsErrorKind }
+#import "platforms/fs" as { OsFs }
+#import "core/option" as *
+#import "core/result" as *
+
+//: ホストが直接返した WASI の errno を分類する。
+//: [WASI Preview 1 の errno](https://github.com/WebAssembly/WASI/blob/snapshot-01/phases/snapshot/witx/typenames.witx) に従う。
+//:
+//: 権限不足と未対応の操作を区別し、元の番号を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let denied adapter::host VfsOperation::Write 76
+//:     let missing adapter::host VfsOperation::Remove 58
+//:     match denied.kind:
+//:         VfsErrorKind::PermissionDenied: assert_eq 76 unwrap denied.errno
+//:         _: test_fail "権限不足の分類が異なる"
+//:     match missing.kind:
+//:         VfsErrorKind::Unsupported: assert_eq 58 unwrap missing.errno
+//:         _: test_fail "未対応の操作を識別できなかった"
+//:     0
+//: ```
+fn classify %fn i32 VfsErrorKind \code:
+    match code:
+        2: VfsErrorKind::PermissionDenied
+        19: VfsErrorKind::LimitExceeded
+        20: VfsErrorKind::AlreadyExists
+        22: VfsErrorKind::LimitExceeded
+        25: VfsErrorKind::InvalidUtf8
+        28: VfsErrorKind::InvalidOperation
+        31: VfsErrorKind::IsDirectory
+        37: VfsErrorKind::LimitExceeded
+        44: VfsErrorKind::NotFound
+        48: VfsErrorKind::Storage
+        51: VfsErrorKind::LimitExceeded
+        52: VfsErrorKind::Unsupported
+        54: VfsErrorKind::NotDirectory
+        55: VfsErrorKind::DirectoryNotEmpty
+        58: VfsErrorKind::Unsupported
+        63: VfsErrorKind::PermissionDenied
+        69: VfsErrorKind::PermissionDenied
+        76: VfsErrorKind::PermissionDenied
+        _: VfsErrorKind::Host
+
+//: OS から受け取った番号を共通の分類とともに保持する。
+//:
+//: 削除時に子が残っていることをホストの番号から判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause adapter::host VfsOperation::RemoveDir 55
+//:     match error_kind &cause:
+//:         VfsErrorKind::DirectoryNotEmpty: assert_eq 55 unwrap cause.errno
+//:         _: test_fail "非空のディレクトリを空として扱った"
+//:     assert is_none cause.detail
+//:     0
+//: ```
+pub fn host %fn VfsOperation fn i32 VfsError \operation\code:
+    VfsError operation classify code none some code
+
+//: 既存 API の診断にあるエラー番号と標準ライブラリの原因を区別する。
+//: 旧 API が独自に分類する領域確保失敗の 12 と UTF-8 変換失敗の 84 は、FsError の分類を引き継ぐ。
+//:
+//: 以前の API が返した UTF-8 の変換失敗について、元の番号と失敗の種類を維持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let previous fs_error_from_errno FsOperation::ReadFd 84
+//:     let cause adapter::host VfsOperation::Read previous
+//:     match cause.kind:
+//:         VfsErrorKind::InvalidUtf8: assert_eq 84 unwrap cause.errno
+//:         _: test_fail "UTF-8 の変換失敗が失われた"
+//:     0
+//: ```
+pub fn host %fn VfsOperation fn FsError VfsError \operation\cause:
+    match fs::fs_error_errno &cause:
+        Option::Some code:
+            match fs::fs_error_kind &cause:
+                FsErrorKind::OutOfMemory: VfsError operation VfsErrorKind::Storage none some code
+                FsErrorKind::InvalidUtf8: VfsError operation VfsErrorKind::InvalidUtf8 none some code
+                _: host operation code
+        Option::None:
+            match fs::fs_error_std_error &cause:
+                Option::Some kind: error operation kind
+                Option::None: error operation VfsErrorKind::Host
+
+//: 成功値を移動し、失敗時にだけ診断を変換する。
+//:
+//: 成功時は値を取得し、標準ライブラリのエラーでは操作名を変換して原因を残す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/error" as *
+//: fn main %impure fn void i32 \void:
+//:     let ok_value %Result i32 FsError Result::Ok 13
+//:     assert_eq 13 unwrap_ok adapter::result VfsOperation::Read ok_value
+//:     let previous fs_error_from_std_error FsOperation::ReadFd StdErrorKind::InvalidUtf8
+//:     let failed %Result str FsError Result::Err previous
+//:     let cause unwrap_err adapter::result VfsOperation::Read failed
+//:     assert_eq StdErrorKind::InvalidUtf8 unwrap cause.detail
+//:     assert is_none cause.errno
+//:     0
+//: ```
+pub fn result <.T> %fn VfsOperation fn Result .T FsError Result .T VfsError \operation\outcome:
+    match outcome:
+        Result::Ok value: Result::Ok value
+        Result::Err cause: Result::Err host operation cause
+
+//: 処理の成否にかかわらず、呼び出し側へ更新の所有者を返す。
+//:
+//: ホスト操作の失敗後、元の番号を確認して所有者を取得する。成功時にも同じ型の所有者を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/os/error" as adapter
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as { free }
+//: fn main %impure fn void i32 \void:
+//:     let reason adapter::host VfsOperation::Write 51
+//:     let failed unwrap_err adapter::finish host::directory Result::Err reason
+//:     let cause error &failed
+//:     assert_eq 51 unwrap cause.errno
+//:     let owner into_owner failed
+//:     let done unwrap_ok adapter::finish owner Result::Ok unit
+//:     free done
+//:     0
+//: ```
+pub fn finish %fn OsFs fn Result unit VfsError Result OsFs UpdateError OsFs \fs\outcome:
+    match outcome:
+        Result::Ok _: Result::Ok fs
+        Result::Err cause: Result::Err failure fs cause

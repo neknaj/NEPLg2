@@ -266,7 +266,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_start %
                         then:
                             let invariant GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamPhaseInvariantCheck::Invalid GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamPhaseInvariantInvalidKind::SummaryCountInvalid
                             let lower_invariant GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPhaseInvariantCheck::Valid
-                            Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartError tag GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartErrorKind::ZeroSummaryInvalid lower_invariant (some cursor) invariant
+                            Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartError tag GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartErrorKind::ZeroSummaryInvalid lower_invariant some cursor invariant
                         else:
                             let owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner tag state summary
                             let invariant gui_font_registered_face_simple_glyph_indexed_path_command_stream_owner_phase_invariant_check &owner
@@ -274,7 +274,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_start %
                                 GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamPhaseInvariantCheck::Valid: Result::Ok owner
                                 _:
                                     let lower_invariant GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagPhaseInvariantCheck::Valid
-                                    Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartError (field::get owner "tag") GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartErrorKind::PhaseInvariantInvalid lower_invariant (some cursor) invariant
+                                    Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartError field::get owner "tag" GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamStartErrorKind::PhaseInvariantInvalid lower_invariant some cursor invariant
 
 //: owner_progress_kind: 内部stateを公開progress kindへ射影します
 //:
@@ -314,10 +314,10 @@ fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_summary_inc
     let quadratic gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_quadratic_to_count summary
     let skip gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_skip_no_segment_count summary
     match command:
-        GuiSfntSimpleGlyphPathCommand::MoveTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total (add move 1) line quadratic skip index
-        GuiSfntSimpleGlyphPathCommand::LineTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move (add line 1) quadratic skip index
-        GuiSfntSimpleGlyphPathCommand::QuadraticTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move line (add quadratic 1) skip index
-        GuiSfntSimpleGlyphPathCommand::SkipNoSegment _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move line quadratic (add skip 1) index
+        GuiSfntSimpleGlyphPathCommand::MoveTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total add move 1 line quadratic skip index
+        GuiSfntSimpleGlyphPathCommand::LineTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move add line 1 quadratic skip index
+        GuiSfntSimpleGlyphPathCommand::QuadraticTo _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move line add quadratic 1 skip index
+        GuiSfntSimpleGlyphPathCommand::SkipNoSegment _value: gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary total move line quadratic add skip 1 index
 
 //: path_command_stream_activate: pending contourを1回のspan lookupでactiveへ遷移します
 //:
@@ -331,7 +331,7 @@ fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_activate %f
             let index gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_stream_cursor_next_index &cursor
             let tag_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagCompletedOwner field::get_ref &owner "tag"
             match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_contour_span_lookup tag_ref contour:
-                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanLookupFailed index -1 none none (some error) none none none none none
+                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanLookupFailed index -1 none none some error none none none none none
                 Result::Ok span:
                     let capacity gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_capacity tag_ref
                     let capacity_glyph gui_sfnt_simple_glyph_outline_storage_capacity_glyph &capacity
@@ -346,10 +346,10 @@ fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_activate %f
                     let count_ok eq count add sub end start 1
                     let span_ok and identity_ok and start_ok and end_ok count_ok
                     if not span_ok:
-                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid index -1 none none none none none none none (some span)
+                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid index -1 none none none none none none none some span
                         else:
                             let active GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamActive span expected_start cursor
-                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner (field::get owner "tag") (GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamState::ActiveContour active) (field::get owner "summary")
+                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner field::get owner "tag" GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamState::ActiveContour active field::get owner "summary"
         _: Result::Ok owner
 
 //: path_command_stream_step: tag、edge owner、eventを照合してcommand valueを高々1件準備します
@@ -374,25 +374,25 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_step %f
                     let slot %GuiSfntSimpleGlyphPathSinkEventSlot if eq ordinal 0 then GuiSfntSimpleGlyphPathSinkEventSlot::First else GuiSfntSimpleGlyphPathSinkEventSlot::Second
                     let tag_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagCompletedOwner field::get_ref &owner "tag"
                     match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_read_path_command_tag tag_ref index:
-                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::StoredTagReadFailed index edge_index none none none (some error) none none none (some span)
+                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::StoredTagReadFailed index edge_index none none none some error none none none some span
                         Result::Ok stored_tag:
                             match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_read_edge_owner tag_ref edge_index:
-                                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EdgeOwnerReadFailed index edge_index (some stored_tag) none none none (some error) none none (some span)
+                                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EdgeOwnerReadFailed index edge_index some stored_tag none none none some error none none some span
                                 Result::Ok marker:
                                     let capacity gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_capacity tag_ref
                                     let capacity_glyph gui_sfnt_simple_glyph_outline_storage_capacity_glyph &capacity
                                     let marker_glyph gui_sfnt_simple_glyph_outline_edge_owner_marker_glyph &marker
                                     let marker_ok and eq gui_glyph_id_raw &capacity_glyph gui_glyph_id_raw &marker_glyph and eq gui_sfnt_simple_glyph_outline_edge_owner_marker_edge_index &marker edge_index eq gui_sfnt_simple_glyph_outline_edge_owner_marker_contour_index &marker contour
                                     if not marker_ok:
-                                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EdgeOwnerIdentityMismatch index edge_index (some stored_tag) none none none none none (some marker) (some span)
+                                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EdgeOwnerIdentityMismatch index edge_index some stored_tag none none none none none some marker some span
                                         else:
                                             match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_contour_event_checked_span tag_ref span local slot:
-                                                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EventReadFailed index edge_index (some stored_tag) none none none none (some error) (some marker) (some span)
+                                                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EventReadFailed index edge_index some stored_tag none none none none some error some marker some span
                                                 Result::Ok event:
                                                     let source_kind gui_sfnt_simple_glyph_path_sink_event_kind &event
                                                     let source_tag gui_sfnt_simple_glyph_path_command_tag_from_sink_event_kind &source_kind
                                                     if not gui_sfnt_simple_glyph_path_command_tag_eq &stored_tag &source_tag:
-                                                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SourceTagMismatch index edge_index (some stored_tag) (some source_tag) none none none none (some marker) (some span)
+                                                        then Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SourceTagMismatch index edge_index some stored_tag some source_tag none none none none some marker some span
                                                         else:
                                                             let command gui_sfnt_simple_glyph_path_sink_event_command &event
                                                             let value gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_value index edge_index contour local slot stored_tag source_tag command
@@ -407,10 +407,10 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_step %f
                                                                     let count gui_sfnt_simple_glyph_contour_span_point_count &span
                                                                     let finished_contour and eq ordinal 1 eq add local 1 count
                                                                     if finished_contour:
-                                                                        then GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamPending (add contour 1) (add expected_start count) next_cursor
+                                                                        then GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamPending add contour 1 add expected_start count next_cursor
                                                                         else GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamState::ActiveContour GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamActive span expected_start next_cursor
-                                                            let next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner (field::get owner "tag") next_state summary
-                                                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamBudgetStep next_owner (GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamBudgetStatus::Prepared value)
+                                                            let next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner field::get owner "tag" next_state summary
+                                                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamBudgetStep next_owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamBudgetStatus::Prepared value
                 _: Result::Err gui_font_registered_face_simple_glyph_indexed_path_command_stream_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::AlreadyCompleted -1 -1 none none
 
 //: path_command_stream_step_budget: terminalを優先し、正のbudgetでだけ1 step進めます
@@ -695,8 +695,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_start_e
 pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_force_span_lookup_failure %fn GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamError \owner:
     let tag_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagCompletedOwner field::get_ref &owner "tag"
     match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_contour_span_lookup tag_ref sub 0 1:
-        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanLookupFailed 0 -1 none none (some error) none none none none none
-        Result::Ok span: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid 0 -1 none none none none none none none (some span)
+        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanLookupFailed 0 -1 none none some error none none none none none
+        Result::Ok span: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid 0 -1 none none none none none none none some span
 
 #test
 //: gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_force_tag_read_failure: stored tag read failure recoveryを検査します
@@ -705,8 +705,8 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_fo
 pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_force_tag_read_failure %fn GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamOwner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamError \owner:
     let tag_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagCompletedOwner field::get_ref &owner "tag"
     match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_read_path_command_tag tag_ref sub 0 1:
-        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::StoredTagReadFailed -1 -1 none none none (some error) none none none none
-        Result::Ok tag: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SourceTagMismatch -1 -1 (some tag) none none none none none none none
+        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::StoredTagReadFailed -1 -1 none none none some error none none none none
+        Result::Ok tag: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SourceTagMismatch -1 -1 some tag none none none none none none none
 
 #test
 //: gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_force_event_read_failure: checked-span event failure recoveryを検査します
@@ -724,6 +724,6 @@ pub fn gui_font_registered_face_simple_glyph_indexed_path_command_stream_test_fo
                     let invalid_local gui_sfnt_simple_glyph_contour_span_point_count &span
                     let tag_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandTagCompletedOwner field::get_ref &owner "tag"
                     match gui_font_registered_face_simple_glyph_indexed_path_command_tag_completed_owner_contour_event_checked_span tag_ref span invalid_local GuiSfntSimpleGlyphPathSinkEventSlot::First:
-                        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EventReadFailed index (div_s index 2) none none none none none (some error) none (some span)
-                        Result::Ok _event: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid index (div_s index 2) none none none none none none none (some span)
+                        Result::Err error: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::EventReadFailed index div_s index 2 none none none none none some error none some span
+                        Result::Ok _event: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error_evidence owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::SpanInvariantInvalid index div_s index 2 none none none none none none none some span
                 _: gui_font_registered_face_simple_glyph_indexed_path_command_stream_error owner GuiFontRegisteredFaceSimpleGlyphIndexedPathCommandStreamErrorKind::AlreadyCompleted -1 -1 none none

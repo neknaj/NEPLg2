@@ -658,7 +658,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage
 
 //: 分岐の試験用に[操作/そうさ]の種類を登録する。試験番号 11 だけは最後の式を省略し、節点の数と件数が異なる表を作成する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\mode:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok inventory: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_stage0_kind_fill_result inventory key graph_id 0 if eq mode 11 3 4
 
@@ -846,7 +846,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_posit
 
 //: [操作/そうさ]の種類を[格納/かくのう]する空の表を[確保/かくほ]し、[指定/してい]した正常例の全節点に対応するレコードを登録する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kinds_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\fixture:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok inventory: selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_kind_fill_result inventory key graph_id fixture 0 selfhost_memo_call_backend_private_cache_resource_ir_operation_topology_positive_node_count fixture
 

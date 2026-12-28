@@ -8,7 +8,7 @@
 //: - `SelfhostDefId` と scope binding table を使い、後続 stage が文字列だけで定義を参照しない境界を作ります。
 //:
 //: [注意/ちゅうい]:
-//: - `SelfhostNameScope` は binding table を所有します。使い終わった scope は `selfhost_name_scope_free` で解放してください。
+//: - `SelfhostNameScope` は名前と定義の対応表を所有する。使用後に `free` で[解放/かいほう]する。
 //: - 現段階の `find` は同一 scope の後勝ち shadowing だけを扱います。親 scope、import、hoist は後続 issue で追加します。
 //: - value / type / trait などの名前空間を分けたい caller は `selfhost_name_scope_find_kind` を使います。
 //: - 型推論や overload 候補選択は `check/` に委譲し、ここでは名前から定義候補への対応を安定化します。
@@ -59,12 +59,12 @@
 //:                                     let checks4 checks_push checks3 check eq binding.kind SelfhostDefKind::Param
 //:                                     let checks5 checks_push checks4 check_eq 2 selfhost_name_scope_len &scope2
 //:                                     let shown checks_print_report checks5
-//:                                     selfhost_name_scope_free scope2
+//:                                     free scope2
 //:                                     checks_exit_code shown
 //:                                 Option::None:
 //:                                     let checks3 checks_push checks2 Result::Err "missing latest binding"
 //:                                     let shown checks_print_report checks3
-//:                                     selfhost_name_scope_free scope2
+//:                                     free scope2
 //:                                     checks_exit_code shown
 //:                         Result::Err _e:
 //:                             let checks1 checks_push checks0 Result::Err "second binding allocation failed"
@@ -120,22 +120,22 @@
 //:                                                 Option::None:
 //:                                                     let checks3 checks_push checks2 check_eq 2 selfhost_name_scope_len &scope2
 //:                                                     let shown checks_print_report checks3
-//:                                                     selfhost_name_scope_free scope2
+//:                                                     free scope2
 //:                                                     checks_exit_code shown
 //:                                                 Option::Some _unexpected:
 //:                                                     let checks3 checks_push checks2 Result::Err "unexpected builtin binding"
 //:                                                     let shown checks_print_report checks3
-//:                                                     selfhost_name_scope_free scope2
+//:                                                     free scope2
 //:                                                     checks_exit_code shown
 //:                                         Option::None:
 //:                                             let checks2 checks_push checks1 Result::Err "missing local binding"
 //:                                             let shown checks_print_report checks2
-//:                                             selfhost_name_scope_free scope2
+//:                                             free scope2
 //:                                             checks_exit_code shown
 //:                                 Option::None:
 //:                                     let checks1 checks_push checks0 Result::Err "missing latest binding"
 //:                                     let shown checks_print_report checks1
-//:                                     selfhost_name_scope_free scope2
+//:                                     free scope2
 //:                                     checks_exit_code shown
 //:                         Result::Err _e:
 //:                             let checks1 checks_push checks0 Result::Err "struct binding allocation failed"

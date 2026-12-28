@@ -7,9 +7,10 @@ use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use super::model::ResourceModule;
-use super::summary_dependency::{
-    build_function_summary_dependents, ResourceSummaryDependencyGraph,
-};
+#[cfg(test)]
+use super::summary_dependency::build_function_summary_dependents;
+use super::summary_dependency::ResourceSummaryDependencyGraph;
+#[cfg(test)]
 use super::summary_worklist_order::initial_summary_order;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,9 +21,8 @@ pub(super) struct SummaryLimit {
 
 /// 呼び出し先の解析結果が変化したときに、呼び出し元を再計算する。
 ///
-/// 共有 `ResourceSummaryDependencyGraph` から作る経路では `dependents` を借用し、旧 API
-/// から作る経路では同じ型で owned dependents を保持する。これにより、summary kind ごとに
-/// 同じ逆辺リストを clone せず、既存の test helper や独立構築経路も維持できる。
+/// 各検査は同じモジュールから得た逆辺を借用する。テストでは逆辺と処理順を
+/// 独立に構築した場合と照合する。
 pub(super) struct SummaryWorklist<'a> {
     dependents: Cow<'a, [Vec<usize>]>,
     pending: VecDeque<usize>,
@@ -44,10 +44,12 @@ struct ReplayOrder {
 }
 
 impl<'a> SummaryWorklist<'a> {
+    #[cfg(test)]
     pub(super) fn new_filtered(module: &ResourceModule, relevant: Vec<bool>) -> Self {
         Self::new_filtered_with_initial_skips(module, relevant, vec![false; module.functions.len()])
     }
 
+    #[cfg(test)]
     pub(super) fn new_filtered_with_initial_skips(
         module: &ResourceModule,
         relevant: Vec<bool>,
@@ -215,6 +217,11 @@ impl<'a> SummaryWorklist<'a> {
                 self.queued[*dependent] = true;
             }
         }
+    }
+
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    pub(super) fn relevant_count(&self) -> usize {
+        self.relevant.iter().filter(|&&relevant| relevant).count()
     }
 
     pub(super) fn recomputations(&self) -> usize {

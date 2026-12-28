@@ -33,7 +33,7 @@
 //:| #no_prelude
 //:| #import "core/math/bool" as *
 //: fn main %fn void i32 \void:
-//:     if and true false 1 (if and true true 0 2)
+//:     if and true false 1 if and true true 0 2
 //: ```
 pub fn and %fn bool fn bool bool \a\b:
     #if[target=wasm]
@@ -64,7 +64,7 @@ pub fn and %fn bool fn bool bool \a\b:
 //:| #no_prelude
 //:| #import "core/math/bool" as *
 //: fn main %fn void i32 \void:
-//:     if or false false 1 (if or false true 0 2)
+//:     if or false false 1 if or false true 0 2
 //: ```
 pub fn or %fn bool fn bool bool \a\b:
     #if[target=wasm]
@@ -91,7 +91,7 @@ pub fn or %fn bool fn bool bool \a\b:
 //:| #no_prelude
 //:| #import "core/math/bool" as *
 //: fn main %fn void i32 \void:
-//:     if not true 1 (if not false 0 2)
+//:     if not true 1 if not false 0 2
 //: ```
 pub fn not %fn bool bool \a:
     #if[target=wasm]
@@ -119,7 +119,7 @@ pub fn not %fn bool bool \a:
 //:| #no_prelude
 //:| #import "core/math/bool" as *
 //: fn main %fn void i32 \void:
-//:     if eq false false (if eq false true 2 0) 1
+//:     if eq false false if eq false true 2 0 1
 //: ```
 pub fn eq %fn bool fn bool bool \a\b:
     if a then b else not b
@@ -135,7 +135,7 @@ pub fn eq %fn bool fn bool bool \a\b:
 //:| #no_prelude
 //:| #import "core/math/bool" as *
 //: fn main %fn void i32 \void:
-//:     if ne true false (if ne false false 2 0) 1
+//:     if ne true false if ne false false 2 0 1
 //: ```
 pub fn ne %fn bool fn bool bool \a\b:
     not eq a b

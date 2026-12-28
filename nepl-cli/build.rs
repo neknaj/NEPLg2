@@ -9,5 +9,6 @@ fn main() {
     compiler_commit::emit();
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../stdlib");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    stdlib_analysis::emit(&root, &stdlib_analysis::sources(&root), &out);
+    let mut files = stdlib_analysis::sources(&root);
+    stdlib_analysis::emit(&root, &mut files, &out, Some(&out.join("stdlib_checks.rs")));
 }

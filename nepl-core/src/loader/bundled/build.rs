@@ -3,6 +3,26 @@
 use super::*;
 use std::io::{self, Error, ErrorKind};
 
+#[cfg(test)]
+mod measure;
+
+// 通常の配布物の生成では元の式だけを評価する。
+macro_rules! stage {
+    ($report:ident.$phase:ident, $work:expr) => {{
+        #[cfg(not(test))]
+        {
+            $work
+        }
+        #[cfg(test)]
+        {
+            match $report.as_deref_mut() {
+                Some(report) => measure::timed(&mut report.$phase, || $work),
+                None => $work,
+            }
+        }
+    }};
+}
+
 fn u32_bytes(n: usize) -> io::Result<[u8; 4]> {
     u32::try_from(n).map(u32::to_le_bytes).map_err(|_| {
         Error::new(
@@ -16,12 +36,25 @@ impl BundledAnalysis<'_> {
     /// 配布対象のソースを解析する。利用側でしか型引数の個数を決定できない
     /// 部品は、宣言の一覧だけを格納し、読み込み時に構文を解析する。
     pub fn build(root: &Path, sources: &BTreeMap<String, String>) -> io::Result<Vec<u8>> {
+        Self::build_index(
+            root,
+            sources,
+            #[cfg(test)]
+            None,
+        )
+    }
+
+    fn build_index(
+        root: &Path,
+        sources: &BTreeMap<String, String>,
+        #[cfg(test)] mut report: Option<&mut measure::Build>,
+    ) -> io::Result<Vec<u8>> {
         let loader = Loader::new(root.to_path_buf());
         let mut cache = ShallowTypeArityHintCache::new();
         let mut outlines = BTreeMap::new();
         for (name, src) in sources {
             let canon = loader.stdlib_root.join(name);
-            let lex = lexer::lex(LOCAL_FILE, src);
+            let lex = stage!(report.lex_outline, lexer::lex(LOCAL_FILE, src));
             if lex
                 .diagnostics
                 .iter()
@@ -29,14 +62,14 @@ impl BundledAnalysis<'_> {
             {
                 continue;
             }
-            let outline = Loader::source_outline(&lex);
-            let bytes = postcard::to_allocvec(&outline)
+            let outline = stage!(report.outline, Loader::source_outline(&lex));
+            let bytes = stage!(report.encode_outline, postcard::to_allocvec(&outline))
                 .map_err(|e| Error::new(ErrorKind::InvalidData, e.to_string()))?;
-            let surface = outline.resolve(&loader, &canon);
+            let surface = stage!(report.resolve, outline.resolve(&loader, &canon));
             cache.insert(
                 canon.clone(),
                 ShallowTypeArityHintCacheEntry {
-                    surface,
+                    surface: SharedAritySurface::new(surface),
                     complete_hints: None,
                     merged_declarations: None,
                 },
@@ -50,22 +83,29 @@ impl BundledAnalysis<'_> {
         let mut data = Vec::new();
         for (name, (canon, outline)) in outlines {
             let src = &sources[name];
-            let hints = loader.imported_type_arity_hints_with(
-                &canon,
-                LOCAL_FILE,
-                src,
-                &mut cache,
-                false,
-                &mut |p| Err(LoaderError::Io(format!("external dependency: {p:?}"))),
-                None,
+            let hints = stage!(
+                report.hints,
+                loader.imported_type_arity_hints_with(
+                    &canon,
+                    LOCAL_FILE,
+                    src,
+                    &mut cache,
+                    false,
+                    &mut |p| Err(LoaderError::Io(format!("external dependency: {p:?}"))),
+                    None,
+                )
             );
             let (hints_hash, ast) = match hints {
                 Ok(hints) => {
                     let hash = hash_type_arity_hints(&hints);
-                    let (parsed, trace) = parser::parse_with_arity_trace(
-                        lexer::lex(LOCAL_FILE, src),
-                        hints,
-                        Some(parser::ArityTrace::default()),
+                    let lex = stage!(report.lex_module, lexer::lex(LOCAL_FILE, src));
+                    let (parsed, trace) = stage!(
+                        report.parse,
+                        parser::parse_with_arity_trace(
+                            lex,
+                            hints,
+                            Some(parser::ArityTrace::default()),
+                        )
                     );
                     let ast = parsed
                         .module
@@ -75,7 +115,12 @@ impl BundledAnalysis<'_> {
                                 .iter()
                                 .any(|d| d.severity == Severity::Error)
                         })
-                        .map(|module| postcard::to_allocvec(&(trace.unwrap(), module)))
+                        .map(|module| {
+                            stage!(
+                                report.encode_module,
+                                postcard::to_allocvec(&(trace.unwrap(), module))
+                            )
+                        })
                         .transpose()
                         .map_err(|e| Error::new(ErrorKind::InvalidData, e.to_string()))?
                         .unwrap_or_default();
@@ -83,7 +128,10 @@ impl BundledAnalysis<'_> {
                 }
                 Err(_) => (0, Vec::new()),
             };
-            let compressed = lz4_flex::block::compress_with_dict(&ast, src.as_bytes());
+            let compressed = stage!(
+                report.compress,
+                lz4_flex::block::compress_with_dict(&ast, src.as_bytes())
+            );
             let record = Record {
                 path: name.as_bytes(),
                 outline: &outline,
@@ -110,6 +158,10 @@ impl BundledAnalysis<'_> {
             data.extend_from_slice(record.module);
         }
         index.extend_from_slice(&data);
+        #[cfg(test)]
+        if let Some(report) = report {
+            report.surfaces = cache;
+        }
         Ok(index)
     }
 }

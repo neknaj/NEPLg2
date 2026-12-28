@@ -10,6 +10,8 @@ use crate::hir::{HirExpr, HirExprKind, HirMatchBindMode, HirModule};
 use crate::layout::{intrinsic_storage_type, is_aggregate_storage_type};
 use crate::types::TypeCtx;
 
+pub(crate) mod frame;
+
 pub const ALLOC_RUNTIME_ABI: &str = "__nepl_rt_alloc";
 pub const DEALLOC_RUNTIME_ABI: &str = "__nepl_rt_dealloc";
 pub const REALLOC_RUNTIME_ABI: &str = "__nepl_rt_realloc";
@@ -89,6 +91,33 @@ pub(crate) fn allocator_symbol<'a>(types: &TypeCtx, module: &'a HirModule) -> Op
         .map(|(_, _, name)| name)
 }
 
+/// 標準アロケータと対になる、定義位置で検証された解放関数を選ぶ。
+/// 外部関数や同名の利用者定義を暗黙に呼び出さない。
+pub(crate) fn frame_deallocator<'a>(
+    types: &TypeCtx,
+    module: &'a HirModule,
+    allocator: &str,
+) -> Option<&'a str> {
+    use crate::effects::RawMemoryOp;
+    let alloc = module.functions.iter().find(|f| f.name == allocator)?;
+    if alloc.raw_memory_op != Some(RawMemoryOp::Alloc) {
+        return None;
+    }
+    module.functions.iter().filter_map(|f| {
+        if f.raw_memory_op != Some(RawMemoryOp::Dealloc)
+            || f.params.len() != 2
+            || !f.params.iter().all(|p| types.resolve_id(p.ty) == types.i32())
+            || types.resolve_id(f.result) != types.unit()
+        {
+            return None;
+        }
+        let name = f.name.as_str();
+        let base = helper_base_name(name);
+        let rank = DEALLOC_CANDIDATES.iter().position(|candidate| *candidate == base)?;
+        Some((rank, name != base, name))
+    }).min().map(|(_, _, name)| name)
+}
+
 /// Copy の集成型は読み出し時にアドレスを共有するため、可変借用の開始時に格納領域を分離する。
 pub(crate) fn mutable_copy_local<'a>(types: &TypeCtx, expr: &'a HirExpr) -> Option<&'a str> {
     let HirExprKind::AddrOf(inner) = &expr.kind else {
@@ -103,23 +132,32 @@ pub(crate) fn mutable_copy_local<'a>(types: &TypeCtx, expr: &'a HirExpr) -> Opti
         .then_some(name)
 }
 
-/// コード生成時に挿入する確保関数の呼び出しを、最初の到達可能な確保式で記録する。
+/// コード生成時に挿入する確保と解放の呼び出しを、最初の到達可能な確保式で記録する。
 pub(crate) struct ImplicitAllocation<'a> {
     types: &'a TypeCtx,
     target: CompileTarget,
     symbol: Option<&'a str>,
+    deallocator: Option<&'a str>,
 }
 
 impl<'a> ImplicitAllocation<'a> {
     pub(crate) fn new(types: &'a TypeCtx, module: &'a HirModule, target: CompileTarget) -> Self {
+        let symbol = allocator_symbol(types, module);
+        let deallocator = symbol.and_then(|alloc| frame_deallocator(types, module, alloc));
         Self {
             types,
             target,
-            symbol: allocator_symbol(types, module),
+            symbol,
+            deallocator,
         }
     }
 
-    pub(crate) fn take_for(&mut self, expr: &HirExpr) -> Option<&'a str> {
+    pub(crate) fn take_for(&mut self, expr: &HirExpr) -> impl Iterator<Item = &'a str> {
+        let alloc = self.take_allocator(expr);
+        alloc.into_iter().chain(alloc.and(self.deallocator))
+    }
+
+    fn take_allocator(&mut self, expr: &HirExpr) -> Option<&'a str> {
         self.symbol?;
         let aggregate = |ty| is_aggregate_storage_type(self.types, ty);
         let requires_alloc = match &expr.kind {
@@ -127,7 +165,7 @@ impl<'a> ImplicitAllocation<'a> {
             | HirExprKind::EnumConstruct { .. }
             | HirExprKind::TupleConstruct { .. } => true,
             // Wasm は文字列リテラルをデータセグメントに配置する。
-            HirExprKind::LiteralStr(_) => self.target == CompileTarget::Llvm,
+            HirExprKind::LiteralStr(_) => self.target.is_llvm(),
             HirExprKind::AddrOf(inner) => {
                 mutable_copy_local(self.types, expr).is_some()
                     || (!matches!(inner.kind, HirExprKind::Deref(_))
@@ -141,7 +179,7 @@ impl<'a> ImplicitAllocation<'a> {
                     && arm.bind_ty.is_some_and(aggregate)
             }),
             HirExprKind::Intrinsic { name, type_args, .. } => match name.as_str() {
-                "callsite_span" => self.target != CompileTarget::Llvm,
+                "callsite_span" => !self.target.is_llvm(),
                 "get_field" => aggregate(expr.ty),
                 "load" => type_args.first().is_some_and(|ty| {
                     aggregate(intrinsic_storage_type(self.types, *ty, expr.ty))

@@ -248,8 +248,8 @@ fn selfhost_memo_trait_public_impl_surface_drop_candidate_connector_hash_from_sc
 //: selfhost_memo_trait_public_impl_surface_drop_candidate_connector_from_scanner_output_result: scanner output から Drop 増補済み surface state owner を[作/つく]る
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(state)`: scanner output 由来の public surface hash と、non-Drop base candidates + Drop proof candidates を持つ state owner を返します。
-//: - `Err(...)`: 拒否境界を typed enum で返します。途中で作った owner はこの関数または下位 owner boundary が閉じます。
+//: - `Result::Ok state`: scanner output 由来の public surface hash と、non-Drop base candidates + Drop proof candidates を持つ state owner を返します。
+//: - `Result::Err reason`: 拒否境界を typed enum で返します。途中で作った owner はこの関数または下位 owner boundary が閉じます。
 pub fn selfhost_memo_trait_public_impl_surface_drop_candidate_connector_from_scanner_output_result %impure fn &SelfhostHirModule impure fn &SelfhostModuleGraph impure fn &Vec SelfhostMemoTraitPublicSurfaceDependencyEvidence impure fn &Vec SelfhostMemoTraitPublicSurfaceReExportEvidence impure fn SelfhostMemoTraitStableSourceSeedTable impure fn &SelfhostMemoTraitPublicImplScannerOutput impure fn &SelfhostMemoTraitOperationDropNoEscapeProofTable Result SelfhostMemoTraitPublicImplSurfaceState SelfhostMemoTraitPublicImplSurfaceDropCandidateConnectorErrorKind \module\graph\dependencies\reexports\seed_table\scanner_output\proofs:
     match selfhost_memo_trait_public_impl_surface_drop_candidate_connector_hash_from_scanner_output_result graph dependencies reexports seed_table scanner_output:
         Result::Ok public_surface_hash:

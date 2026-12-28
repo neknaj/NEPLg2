@@ -18,6 +18,7 @@
 //: 同じ綴りでも言語により引数の個数、型、計算規則が異なる。
 enum Operation:
     Add
+    Divide
     Negate
     Color
     Extend
@@ -35,6 +36,7 @@ impl Copy for Operation:
 //: 使用しない引数の欄には 0 を記録する。
 fn declaration %fn Operation IrContract \op:
     match op:
+        Operation::Divide: IrContract 2 0 0 0 0 0
         Operation::Add: IrContract 2 0 0 0 0 0
         Operation::Negate: IrContract 1 0 0 0 0 0
         Operation::Color: IrContract 3 1 1 1 0 0
@@ -76,13 +78,17 @@ fn color %impure fn Result Vec IrInstruction MixedError impure fn IrSpan Result 
 //: 減算の差は −255 以上なので、256 を加えてから剰余を求める。
 //: low の入力は i32 全域を取り得る。先に剰余を求めると 256 の加算時に桁あふれしない。
 fn body %impure fn Operation impure fn IrSpan Result Vec IrInstruction MixedError \op\span:
-    let start %Result Vec IrInstruction MixedError Result::Ok v::vec_empty
+    let start %Result Vec IrInstruction MixedError Result::Ok v::empty
     let first emit start span IrOp::Input 0
     match op:
         Operation::Add:
             first
             |> emit span IrOp::Input 1
             |> emit span binary IrBinaryOp::Add 0 1
+        Operation::Divide:
+            first
+            |> emit span IrOp::Input 1
+            |> emit span binary IrBinaryOp::DivS 0 1
         Operation::Negate:
             first
             |> emit span IrOp::Const 0

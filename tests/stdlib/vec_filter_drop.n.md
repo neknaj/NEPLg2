@@ -35,9 +35,9 @@ fn recover_filter %impure fn Vec DropPayload impure fn StdErrorKind i32 \returne
 fn main %impure fn void i32 \void:
     let input %Vec DropPayload:
         unwrap_ok new
-        |> push (DropPayload 1) |> uwok
-        |> push (DropPayload 2) |> uwok
-        |> push (DropPayload 3) |> uwok
+        |> push DropPayload 1 |> uwok
+        |> push DropPayload 2 |> uwok
+        |> push DropPayload 3 |> uwok
     match input |> filter @is_even_payload:
         Result::Ok out:
             let correct %bool eq len &out 1
@@ -87,15 +87,15 @@ fn main %impure fn void i32 \void:
     print "|"
     let lost %Vec Item:
         unwrap_ok new
-        |> push (Item 4) |> uwok
+        |> push Item 4 |> uwok
         |> filter @reject |> uwok
     let n1 %i32 len &lost
     print "|"
     free lost
     let retained %Vec Item:
         unwrap_ok new
-        |> push (Item 5) |> uwok
-        |> push (Item 6) |> uwok
+        |> push Item 5 |> uwok
+        |> push Item 6 |> uwok
         |> filter @keep |> uwok
     let n2 %i32 len &retained
     print "|"

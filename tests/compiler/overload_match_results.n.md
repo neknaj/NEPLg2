@@ -16,7 +16,7 @@ fn pick %fn i32 i32 \x: x
 fn choose %fn bool i32 \arg:
     match arg:
         true:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         false:
             pick 17
 fn main %fn void i32 \void:
@@ -63,7 +63,7 @@ diag_code: type.match.arms_mismatch
 fn main %fn void i32 \void:
     let value match 1:
         0:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         1:
             37
         _:

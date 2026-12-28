@@ -38,10 +38,10 @@ pub(in crate::source_capability) fn collect_top_level_raw_call_evidence(
     let mut evidence = Vec::new();
 
     for frame in frames {
-        if let Some(operation) = frame.boundary_contract.operation() {
-            if !frame.evidence.supports_operation(operation) {
-                continue;
-            }
+        if let Some(operation) = frame
+            .boundary_contract
+            .proven_operation(|op| frame.evidence.supports_operation(op))
+        {
             proven_functions
                 .entry(frame.name.clone())
                 .or_default()
@@ -68,10 +68,10 @@ pub(in crate::source_capability) fn collect_top_level_raw_call_evidence(
                 });
             }
 
-            if let Some(operation) = frame.boundary_contract.operation() {
-                if !proven_raw_calls_support_boundary(&proven_raw_calls, operation) {
-                    continue;
-                }
+            if let Some(operation) = frame
+                .boundary_contract
+                .proven_operation(|op| proven_raw_calls_support_boundary(&proven_raw_calls, op))
+            {
                 let operations = proven_functions.entry(frame.name.clone()).or_default();
                 if operations.insert(operation) {
                     evidence.push(PropagatedRawOperationEvidence {

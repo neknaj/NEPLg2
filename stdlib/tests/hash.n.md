@@ -17,7 +17,6 @@ stdout: "test_report name=\"hash_main\" count=9 failed=0\nassertion index=0 stat
 #import "alloc/string" as text
 #import "alloc/collections/vec" as *
 #import "core/str" as string
-#import "alloc/string/byte_index" as string_byte_index
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
@@ -30,7 +29,7 @@ fn sha256_update_str_loop %impure fn Sha256 impure fn str impure fn i32 impure f
     let mut failure %StdErrorKind StdErrorKind::OutOfMemory
     while and lt cursor n not failed:
         do:
-            match string_byte_index::checked_string_byte_at text cursor:
+            match string::byte_at text cursor:
                 Option::Some b:
                     match sha256_update current b:
                         Result::Err e:
@@ -131,7 +130,7 @@ fn sha256_expected_empty %fn i32 i32 \idx:
         31:
             85
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn sha256_expected_abc %fn i32 i32 \idx:
     match idx:
@@ -200,7 +199,7 @@ fn sha256_expected_abc %fn i32 i32 \idx:
         31:
             173
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn sha256_expected_multi %fn i32 i32 \idx:
     match idx:
@@ -269,7 +268,7 @@ fn sha256_expected_multi %fn i32 i32 \idx:
         31:
             193
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn sha256_expected_byte %fn i32 fn i32 i32 \kind\idx:
     match kind:
@@ -280,7 +279,7 @@ fn sha256_expected_byte %fn i32 fn i32 i32 \kind\idx:
         2:
             sha256_expected_multi idx
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn sha256_digest_matches_loop %fn &Vec i32 fn i32 fn i32 bool \digest\kind\idx:
     if:

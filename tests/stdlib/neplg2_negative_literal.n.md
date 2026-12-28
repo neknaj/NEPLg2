@@ -181,7 +181,7 @@ ret: 0
 
 fn marked %impure fn str impure fn i32 impure fn i32 bool \source\start\end:
     let tokens unwrap_ok lex_all source
-    let negative eq (byte_at_or source 0 -1) '-'
+    let negative eq byte_at_or source 0 -1 '-'
     let index if negative 1 0
     let token unwrap v::get &tokens index
     let operand selfhost_expr_prefix_item_new SelfhostExprPrefixItemKind::IntLiteral index token.span
@@ -199,7 +199,7 @@ fn marked %impure fn str impure fn i32 impure fn i32 bool \source\start\end:
         Result::Err error:
             match error.kind:
                 SelfhostLiteralArgumentErrorKind::I32Invalid:
-                    and (eq error.span.start start) (eq error.span.end end)
+                    and eq error.span.start start eq error.span.end end
                 _: false
         Result::Ok _: false
 

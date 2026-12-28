@@ -1,13 +1,15 @@
 #indent 4
 
-//: mem/pointer/scalar: MemPtr scalar load/store wrapper
+//: # ポインタを介した整数の読み書き
 //:
-//: 目的:
-//: - `MemPtr i32` / `MemPtr u8` の scalar load/store を `Option` / `Result` で検査付き API にします。
-//: - raw address の取り出しと raw load/store 呼び出しはこの implementation module に閉じます。
-//: - store API は Resource IR raw boundary 内でだけ使う checked wrapper として扱います。
+//: `load p` と `store p v` は、`p` の要素型から読み書きの幅を決定する。
+//: `MemPtr u8` は 1 バイト、`MemPtr i32` は 4 バイトを指定する。
+//: いずれも定数時間で実行し、追加の領域を確保しない。
+//: `MemPtr` は長さを保持しない。領域が有効な間に、その範囲内で使用する。
+//: `load` の呼び出し時には対象の要素が初期化済みであることを要する。
 //:
 //: neplg2:test
+//: ret: 12
 //: ```neplg2
 //:| #entry main
 //:| #target std
@@ -19,9 +21,9 @@
 //:     match allocated:
 //:         Result::Ok region:
 //:             let p %MemPtr i32 region_ptr &region
-//:             match store_i32 p 12:
+//:             match store p 12:
 //:                 Result::Ok _:
-//:                     let v %i32 match load_i32 p:
+//:                     let v %i32 match load p:
 //:                         Option::Some n:
 //:                             n
 //:                         Option::None:
@@ -41,18 +43,16 @@
 //:             0
 //: ```
 
-#import "core/math/i32" as *
+#import "core/math/i32/compare" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "../types" as *
 #import "../internal" as *
 #import "../raw" as *
 
-//: load_i32: MemPtr i32 から i32 を安全に読み出すオーバーロード
-//:
-//: 目的:
-//: - 無効ポインタを `Option::None` として扱います。
-pub fn load_i32 %fn MemPtr i32 Option i32 \p:
+//: `load p` は `p` から `i32` を読み出し、`Option::Some` に格納して返す。
+//: アドレスが 0 以下の場合は読み出しを行わず、`Option::None` を返す。
+pub fn load %fn MemPtr i32 Option i32 \p:
     let raw %i32 mem_ptr_addr p;
     if:
         lt raw 1
@@ -61,11 +61,9 @@ pub fn load_i32 %fn MemPtr i32 Option i32 \p:
         else:
             Option::Some load_i32 raw
 
-//: store_i32: MemPtr i32 へ i32 を安全に書き込むオーバーロード
-//:
-//: 目的:
-//: - 無効ポインタを `Result::Err` として返し、未定義動作を避けます。
-pub fn store_i32 %fn MemPtr i32 fn i32 Result unit str \p\v:
+//: `store p v` は `p` に `v` の全 32 ビットを書き込み、`Result::Ok unit` を返す。
+//: アドレスが 0 以下の場合は書き込みを行わず、`Result::Err` を返す。
+pub fn store %fn MemPtr i32 fn i32 Result unit str \p\v:
     let raw %i32 mem_ptr_addr p;
     if:
         lt raw 1
@@ -75,11 +73,9 @@ pub fn store_i32 %fn MemPtr i32 fn i32 Result unit str \p\v:
             store_i32 raw v
             Result::Ok unit
 
-//: load_u8: MemPtr u8 から 1 バイトを安全に読み出すオーバーロード
-//:
-//: 目的:
-//: - 無効ポインタを `Option::None` として扱います。
-pub fn load_u8 %fn MemPtr u8 Option i32 \p:
+//: `load p` は 1 バイトを読み出し、0 から 255 の `i32` にゼロ拡張して返す。
+//: アドレスが 0 以下の場合は読み出しを行わず、`Option::None` を返す。
+pub fn load %fn MemPtr u8 Option i32 \p:
     let raw %i32 mem_ptr_addr p;
     if:
         lt raw 1
@@ -88,11 +84,26 @@ pub fn load_u8 %fn MemPtr u8 Option i32 \p:
         else:
             Option::Some load_u8 raw
 
-//: store_u8: MemPtr u8 へ 1 バイトを書き込む安全オーバーロード
+//: `store p v` は `v` の下位 8 ビットを `p` に書き込み、`Result::Ok unit` を返す。
+//: アドレスが 0 以下の場合は書き込みを行わず、`Result::Err` を返す。
 //:
-//: 目的:
-//: - 無効ポインタを `Result::Err` として返し、未定義動作を避けます。
-pub fn store_u8 %fn MemPtr u8 fn i32 Result unit str \p\v:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/mem" as *
+//:| #import "core/option" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes %RegionToken u8 unwrap_ok alloc_region 1
+//:     unwrap_ok store region_ptr &bytes 257
+//:     let byte unwrap load region_ptr &bytes
+//:     unwrap_ok dealloc_region bytes
+//:     byte
+//: ```
+pub fn store %fn MemPtr u8 fn i32 Result unit str \p\v:
     let raw %i32 mem_ptr_addr p;
     if:
         lt raw 1

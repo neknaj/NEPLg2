@@ -122,7 +122,6 @@ pub enum PrefixItem {
     Match(MatchExpr, Span),
     Pipe(Span),
     Tuple(Vec<PrefixExpr>, Span),
-    Group(PrefixExpr, Span),
     Intrinsic(IntrinsicExpr, Span),
 }
 
@@ -504,7 +503,6 @@ fn remap_prefix_item_file_id(item: &mut PrefixItem, from: FileId, to: FileId) {
         | PrefixItem::Match(_, span)
         | PrefixItem::Pipe(span)
         | PrefixItem::Tuple(_, span)
-        | PrefixItem::Group(_, span)
         | PrefixItem::Intrinsic(_, span) => remap_span_file_id(span, from, to),
     }
     match item {
@@ -516,7 +514,6 @@ fn remap_prefix_item_file_id(item: &mut PrefixItem, from: FileId, to: FileId) {
                 remap_prefix_expr_file_id(expr, from, to);
             }
         }
-        PrefixItem::Group(expr, _) => remap_prefix_expr_file_id(expr, from, to),
         PrefixItem::Intrinsic(intrinsic, _) => remap_intrinsic_expr_file_id(intrinsic, from, to),
         PrefixItem::Symbol(_) | PrefixItem::Literal(_, _) | PrefixItem::Pipe(_) => {}
     }

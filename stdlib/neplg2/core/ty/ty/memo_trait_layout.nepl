@@ -48,12 +48,12 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_layout_evidence_result_is_accept summary.named_layout
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_layout_evidence_result_is_accept summary.applied_layout
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.missing_layout) SelfhostMemoTraitLayoutEvidenceErrorKind::MissingLayout
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.invalid_range) SelfhostMemoTraitLayoutEvidenceErrorKind::InvalidFieldRange
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.owner_mismatch) SelfhostMemoTraitLayoutEvidenceErrorKind::FieldOwnerMismatch
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.generic_field) SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.named_type_parameters) SelfhostMemoTraitLayoutEvidenceErrorKind::NamedConstructorHasTypeParameters
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_layout_error_kind_eq (unwrap_err summary.applied_arity_mismatch) SelfhostMemoTraitLayoutEvidenceErrorKind::AppliedArgumentArityMismatch
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.missing_layout SelfhostMemoTraitLayoutEvidenceErrorKind::MissingLayout
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.invalid_range SelfhostMemoTraitLayoutEvidenceErrorKind::InvalidFieldRange
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.owner_mismatch SelfhostMemoTraitLayoutEvidenceErrorKind::FieldOwnerMismatch
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.generic_field SelfhostMemoTraitLayoutEvidenceErrorKind::GenericArgumentUnsubstituted
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.named_type_parameters SelfhostMemoTraitLayoutEvidenceErrorKind::NamedConstructorHasTypeParameters
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_layout_error_kind_eq unwrap_err summary.applied_arity_mismatch SelfhostMemoTraitLayoutEvidenceErrorKind::AppliedArgumentArityMismatch
 //:             let shown checks_print_report checks8
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -91,7 +91,7 @@ pub struct SelfhostMemoTraitLayoutFieldRecord:
 //:
 //: [目的/もくてき]:
 //: - `nominal_id` で constructor を指定し、`arity` で必要な type argument 数を固定します。
-//: - `target_type` が `none` の record は arity 0 の `Named` type 用です。`some(type_id)` の record は substitution 済み field range を持つ concrete `Applied` type 用です。
+//: - `target_type` が `none` の record は arity 0 の `Named` type 用です。`some type_id` の record は substitution 済み field range を持つ concrete `Applied` type 用です。
 //: - `fields` はこの module が所有する field table 上の連続範囲です。field type は substitution 済みの `SelfhostTypeId` として登録します。
 pub struct SelfhostMemoTraitLayoutRecord:
     nominal_id %SelfhostNamedTypeId
@@ -189,7 +189,7 @@ pub fn selfhost_memo_trait_layout_record_product_named %fn SelfhostNamedTypeId f
 
 //: selfhost_memo_trait_layout_record_product_applied: concrete applied type 用 product layout record を[作/つく]る
 pub fn selfhost_memo_trait_layout_record_product_applied %fn SelfhostNamedTypeId fn SelfhostTypeId fn i32 fn i32 fn i32 SelfhostMemoTraitLayoutRecord \nominal_id\type_id\arity\first_field\field_count:
-    selfhost_memo_trait_layout_record_new nominal_id (some type_id) arity selfhost_memo_trait_aggregate_field_range_new first_field field_count
+    selfhost_memo_trait_layout_record_new nominal_id some type_id arity selfhost_memo_trait_aggregate_field_range_new first_field field_count
 
 //: selfhost_memo_trait_layout_evidence_table_new: [空/から]の layout evidence table を[作/つく]る
 pub fn selfhost_memo_trait_layout_evidence_table_new %impure fn void Result SelfhostMemoTraitLayoutEvidenceTable StdErrorKind \void:
@@ -339,7 +339,7 @@ pub fn selfhost_memo_trait_layout_table_find_named %fn &SelfhostMemoTraitLayoutE
 
 //: selfhost_memo_trait_layout_table_find_applied: concrete applied type 用 layout record を[返/かえ]す
 pub fn selfhost_memo_trait_layout_table_find_applied %fn &SelfhostMemoTraitLayoutEvidenceTable fn SelfhostNamedTypeId fn SelfhostTypeId Option SelfhostMemoTraitLayoutRecord \table\nominal_id\type_id:
-    selfhost_memo_trait_layout_table_find_loop table nominal_id (some type_id) 0
+    selfhost_memo_trait_layout_table_find_loop table nominal_id some type_id 0
 
 //: selfhost_memo_trait_layout_range_in_table: field range が table 内に収まるか[返/かえ]す
 fn selfhost_memo_trait_layout_range_in_table %fn &SelfhostMemoTraitLayoutEvidenceTable fn SelfhostMemoTraitAggregateFieldRange bool \table\range:
@@ -530,8 +530,8 @@ fn selfhost_memo_trait_layout_applied_result %fn &SelfhostMemoTraitLayoutEvidenc
 //: - `MemoKey` / `MemoValue` aggregate solver が、type record variant と constructor layout table の整合性を 1 箇所で確認できるようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(Known(range))`: constructor layout と field table は producer gate の field evidence として使えます。
-//: - `Err(kind)`: layout 欠落、型 record 欠落、未解決 parameter、arity mismatch などのため fail-closed に拒否します。
+//: - `Result::Ok SelfhostMemoTraitAggregateFieldEvidence::Known range`: constructor layout と field table は producer gate の field evidence として使えます。
+//: - `Result::Err kind`: layout 欠落、型 record 欠落、未解決 parameter、arity mismatch などのため fail-closed に拒否します。
 //:
 //: [計算量/けいさんりょう]:
 //: - named は layout lookup O(n) と field validation O(m) です。
@@ -841,7 +841,7 @@ fn selfhost_memo_trait_layout_stage0_applied_arity_mismatch %impure fn void Resu
 //: - fail-closed 側も public validator から返った `Result::Err` を summary に入れ、手書きの error payload で検査経路を迂回しないようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: 成功 evidence と代表 error の `Result` を返します。
+//: - `Result::Ok summary`: 成功 evidence と代表 error の `Result` を返します。
 pub fn selfhost_memo_trait_layout_stage0 %impure fn void Result SelfhostMemoTraitLayoutStage0Summary StdErrorKind \void:
     match selfhost_memo_trait_layout_stage0_named_layout:
         Result::Ok named_layout:

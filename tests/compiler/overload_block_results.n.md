@@ -26,7 +26,7 @@ fn reserve %impure fn Vec i32 impure fn bool Result Vec i32 StdErrorKind \out\al
     current
 
 fn main %impure fn void i32 \void:
-    let empty %Vec i32 v::vec_empty
+    let empty %Vec i32 v::empty
     let result reserve empty true
     match result:
         Result::Ok items:
@@ -60,7 +60,7 @@ fn reserve <.T: Copy> %impure fn Vec .T impure fn bool Result Vec .T StdErrorKin
     current
 
 fn main %impure fn void i32 \void:
-    let empty %Vec i32 v::vec_empty
+    let empty %Vec i32 v::empty
     let result reserve empty false
     match result:
         Result::Ok items:

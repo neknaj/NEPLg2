@@ -85,10 +85,10 @@ fn selfhost_checked_exported_enum_member_finish %impure fn SelfhostExportedEnumO
                     selfhost_exported_enum_origin_context_free origin
                     Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::CheckedResultInvariant member_span
                 else match selfhost_exported_enum_origin_context_project_payload_result origin checked.member_id:
-                    Result::Err e: Result::Err selfhost_checked_exported_enum_member_error (SelfhostCheckedExportedEnumMemberErrorKind::PayloadProjection e.kind) e.span
+                    Result::Err e: Result::Err selfhost_checked_exported_enum_member_error SelfhostCheckedExportedEnumMemberErrorKind::PayloadProjection e.kind e.span
                     Result::Ok payload_context:
                         let payload %SelfhostResolvedEnumPayload selfhost_exported_enum_payload_context_payload &payload_context
-                        Result::Ok SelfhostCheckedExportedEnumMemberContext (selfhost_exported_enum_payload_context_into_origin payload_context) checked payload
+                        Result::Ok SelfhostCheckedExportedEnumMemberContext selfhost_exported_enum_payload_context_into_origin payload_context checked payload
 
 //: 修飾付き import の[参照/さんしょう]元で列挙[型/かた]名とバリアント名の[範囲/はんい]を[検査/けんさ]する。
 //: `actual` がある場合は[検査/けんさ]済みの[型/かた]を保持し、省略時は公開された[定義/ていぎ]から[対象/たいしょう]の[型/かた]を決定する。
@@ -96,12 +96,12 @@ fn selfhost_checked_exported_enum_member_with_import %impure fn SelfhostQualifie
     let source %str *selfhost_qualified_enum_import_table_source &qualified
     let source_file_id %i32 selfhost_qualified_enum_import_table_source_file_id &qualified
     if:
-        or (ge enum_name_span.start enum_name_span.end) (not source_span_is_valid source source_file_id enum_name_span)
+        or ge enum_name_span.start enum_name_span.end not source_span_is_valid source source_file_id enum_name_span
         then:
             selfhost_qualified_enum_import_table_free qualified
             selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::EnumNameSpanInvalid enum_name_span
         else if:
-            or (ge member_span.start member_span.end) (not source_span_is_valid source source_file_id member_span)
+            or ge member_span.start member_span.end not source_span_is_valid source source_file_id member_span
             then:
                 selfhost_qualified_enum_import_table_free qualified
                 selfhost_checked_exported_enum_member_fail_owned arena constructors SelfhostCheckedExportedEnumMemberErrorKind::MemberSpanInvalid member_span

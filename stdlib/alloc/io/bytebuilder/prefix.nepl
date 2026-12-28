@@ -1,12 +1,32 @@
 //: # alloc/io/bytebuilder/prefix
 //: バッファの[先頭/せんとう]から[指定/してい]したバイト[数/すう]を[除去/じょきょ]する。
+//:
+//: 先頭から全体を取り除いた後に、同じビルダーを再利用する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "old"
+//:     let blank unwrap_ok b::remove_prefix data 3
+//:     assert_eq 0 b::len &blank
+//:     let result unwrap_ok b::push blank "new"
+//:     assert_eq "new" unwrap_ok buf::from_utf8 unwrap_ok b::finish result
+//:     0
+//: ```
 
 #indent 4
 
 #import "./types" as *
-#import "alloc/diag/error/types" as *
-#import "core/field" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "core/mem" as *
 #import "core/option" as *
@@ -15,28 +35,77 @@
 //: ## remove_prefix
 //: [残/のこ]りのバイト[列/れつ]を[同/おな]じ[領域/りょういき]の[先頭/せんとう]へ[移動/いどう]し、[長/なが]さを[更新/こうしん]する。
 //: [移動元/いどうもと]と[移動先/いどうさき]が[重/かさ]なるため、`mem_move` を[使/つか]う。[容量/ようりょう]は[変/か]わらない。
-//: [範囲外/はんいがい]の[指定/してい]では[元/もと]のバッファを[返/かえ]す。
-//: [計算量/けいさんりょう]は[残/のこ]りのバイト[数/すう]に[比例/ひれい]する。0 バイトまたは[全体/ぜんたい]の[除去/じょきょ]は O(1) である。
+//: 除去量が範囲外の場合や、長さと容量が不正な場合は `InvalidOperation` とともに元のビルダーを返す。
+//: 除去量が 0 の場合と全体を除去する場合も、長さと容量を検査する。
+//: [計算量/けいさんりょう]は[残/のこ]りのバイト[数/すう]に[比例/ひれい]する。0 バイトまたは[全体/ぜんたい]の[除去/じょきょ]は一定時間で終了する。
+//:
+//: 先頭 1 バイトだけを取り除く。移動元と移動先が重なっても残りの順序と容量を維持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "abcde"
+//:     let capacity b::cap &data
+//:     let rest unwrap_ok b::remove_prefix data 1
+//:     assert_eq capacity b::cap &rest
+//:     assert_eq "bcde" unwrap_ok buf::from_utf8 unwrap_ok b::finish rest
+//:     0
+//: ```
 pub fn remove_prefix %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\count:
+    remove_range builder 0 count
+
+//: ## remove_range
+//: [半開区間/はんかいくかん] `start` から `end` までを[除去/じょきょ]する。`end` のバイトは[残/のこ]す。
+//: [後続/こうぞく]のバイトだけを `mem_move` で[移動/いどう]し、[容量/ようりょう]を[維持/いじ]する。
+//: [範囲/はんい]が[不正/ふせい]な[場合/ばあい]は[書/か]き[込/こ]みを[行/おこな]わず、エラーに[元/もと]のビルダーを[格納/かくのう]する。
+//: [時間/じかん]は[後続/こうぞく]バイト[数/すう]に[比例/ひれい]し、[空/から]の[範囲/はんい]と[末尾/まつび]の[除去/じょきょ]は O(1) である。
+//:
+//: 逆順の範囲を拒否し、元の内容から正しい区間を除去できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "a雪b"
+//:     let failed unwrap_err b::remove_range data 4 1
+//:     match b::error_kind &failed:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "逆順の範囲を受理した"
+//:     let rest unwrap_ok b::remove_range b::byte_builder_error_builder failed 1 4
+//:     assert_eq "ab" unwrap_ok buf::from_utf8 unwrap_ok b::finish rest
+//:     0
+//: ```
+pub fn remove_range %fn ByteBuilder fn i32 fn i32 Result ByteBuilder ByteBuilderError \builder\start\end:
     let length len &builder
-    let capacity *get_ref &builder "cap"
-    if:
-        or lt count 0 or gt count length gt length capacity
-        then:
-            Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
+    if or not has_valid_storage &builder or lt start 0 or lt end start gt end length:
+        then: Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
         else:
-            let remaining sub length count
-            if:
-                or eq count 0 eq remaining 0
-                then:
-                    Result::Ok byte_builder_with_len builder remaining
+            let tail sub length end
+            let next add start tail
+            if or eq start end eq tail 0:
+                then: Result::Ok byte_builder_with_len builder next
                 else:
-                    match byte_builder_ptr_ref &builder:
+                    match ptr &builder:
                         Option::None:
                             Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
                         Option::Some data:
-                            match mem_move data mem_ptr_add data count remaining:
+                            match mem_move mem_ptr_add data start mem_ptr_add data end tail:
                                 Result::Ok _:
-                                    Result::Ok byte_builder_with_len builder remaining
+                                    Result::Ok byte_builder_with_len builder next
                                 Result::Err _:
                                     Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation

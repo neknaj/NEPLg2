@@ -91,7 +91,7 @@ enum Error:
     Invalid %Range
 
 fn scan %fn i32 Error \index:
-    let pos Range index (add index 1)
+    let pos Range index add index 1
     let _ Error::Invalid pos
     Error::Invalid pos
 

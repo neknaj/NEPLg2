@@ -117,7 +117,7 @@ fn copy_range <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn i32 Result V
                             let out_buffer %OwnedBuffer .T field::get out0 "buffer"
                             let out_cap %i32 *field::get_ref &out_buffer "cap"
                             let out_storage %VecStorage .T field::get out_buffer "storage"
-                            Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)
+                            Result::Ok Vec OwnedBuffer keep_len keep_len out_cap out_storage
                         else:
                             vec_cleanup::free out0
                             Result::Err StdErrorKind::InvalidOperation

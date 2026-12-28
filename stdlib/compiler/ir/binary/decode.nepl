@@ -25,6 +25,7 @@ struct Header:
     count %i32
     start %i32
     signature %IrSignature
+    max_tag %i32
 
 impl Clone for Header:
     fn clone %fn &Header Header \self: *self
@@ -34,22 +35,22 @@ impl Copy for Header:
 
 //: 1 [命令/めいれい]は 13～25 バイトである。[最小長/さいしょうちょう]を[除/のぞ]いた[部分/ぶぶん]だけを[比較/ひかく]して[乗算/じょうざん]のあふれを[防/ふせ]ぐ。
 fn bounds %fn i32 fn i32 Result i32 CacheError \count\payload:
-    if or (lt count 0) (gt count (div_s payload 13)):
+    if or lt count 0 gt count div_s payload 13:
         then: Result::Err CacheError::InvalidCount count
         else:
-            let extra sub payload (mul count 13)
-            if or (gt extra (mul count 12)) (ne (rem_s extra 4) 0):
+            let extra sub payload mul count 13
+            if or gt extra mul count 12 ne rem_s extra 4 0:
                 then: Result::Err CacheError::LengthMismatch
                 else: Result::Ok count
 
 //: [入力/にゅうりょく]の[長/なが]さからヘッダと[検査値/けんさち]を[引/ひ]き、[記録/きろく]された[命令列/めいれいれつ]の[長/なが]さと[照合/しょうごう]する。
-fn lengths %fn &ByteBuf fn i32 fn i32 fn IrSignature Result Header CacheError \data\length\start\signature:
+fn lengths %fn &ByteBuf fn i32 fn i32 fn IrSignature fn i32 Result Header CacheError \data\length\start\signature\max_tag:
     match little::read data 8:
         Option::None: Result::Err CacheError::Truncated 8
         Option::Some payload:
-            if ne payload (sub (sub length start) 4):
+            if ne payload sub sub length start 4:
                 then:
-                    if gt payload (sub (sub length start) 4):
+                    if gt payload sub sub length start 4:
                         then: Result::Err CacheError::Truncated length
                         else: Result::Err CacheError::LengthMismatch
                 else:
@@ -58,46 +59,54 @@ fn lengths %fn &ByteBuf fn i32 fn i32 fn IrSignature Result Header CacheError \d
                         Option::Some count:
                             match bounds count payload:
                                 Result::Err error: Result::Err error
-                                Result::Ok _: Result::Ok Header count start signature
+                                Result::Ok _: Result::Ok Header count start signature max_tag
 
-//: [第/だい] 1 [版/はん]は 12 バイト、[第/だい] 2 [版/はん]は 16 バイトのヘッダと 4 バイトの[検査値/けんさち]があることを[確認/かくにん]してから[識別子/しきべつし]と[版/はん]を[照合/しょうごう]する。
+//: 引数の個数を読み出す。分岐を表すタグ 14〜16 は第 3 版でだけ許す。
+fn extended %fn &ByteBuf fn i32 fn i32 Result Header CacheError \data\length\max_tag:
+    if lt length 20:
+        then: Result::Err CacheError::Truncated length
+        else:
+            let parameters unwrap little::read data 12
+            let signature IrSignature parameters
+            if ir::valid signature:
+                then: lengths data length 16 signature max_tag
+                else: Result::Err CacheError::InvalidArity parameters
+
+//: [第/だい] 1 [版/はん]は 12 バイト、[第/だい] 2 [版/はん]と[第/だい] 3 [版/はん]は 16 バイトのヘッダと 4 バイトの[検査値/けんさち]があることを[確認/かくにん]してから[識別子/しきべつし]と[版/はん]を[照合/しょうごう]する。
 fn header %fn &ByteBuf Result Header CacheError \data:
-    let length io_bytebuf_len data
+    let length len data
     if lt length 16:
         then: Result::Err CacheError::Truncated length
         else:
             match little::read data 0:
                 Option::None: Result::Err CacheError::Truncated 0
                 Option::Some mark:
-                    if ne (and mark 0x00FFFFFF) (and wire::marker 0x00FFFFFF):
+                    if ne and mark 0x00FFFFFF and wire::marker 0x00FFFFFF:
                         then: Result::Err CacheError::InvalidMagic
                         else:
-                            match shr_u mark 24:
-                                1: lengths data length 12 (IrSignature 1)
-                                2:
-                                    if lt length 20:
-                                        then: Result::Err CacheError::Truncated length
-                                        else:
-                                            let parameters unwrap little::read data 12
-                                            let signature IrSignature parameters
-                                            if ir::valid signature:
-                                                then: lengths data length 16 signature
-                                                else: Result::Err CacheError::InvalidArity parameters
-                                _: Result::Err CacheError::UnsupportedVersion (shr_u mark 24)
+                            let version shr_u mark 24
+                            if eq version 1:
+                                then: lengths data length 12 IrSignature 1 10
+                                else:
+                                    if or eq version 2 eq version 3:
+                                        then:
+                                            let last_tag if eq version 2 13 16
+                                            extended data length last_tag
+                                        else: Result::Err CacheError::UnsupportedVersion version
 
 //: タグが[示/しめ]す[長/なが]さを[残/のこ]りのバイト[数/すう]と[比較/ひかく]する。[末尾/まつび]の[検査値/けんさち]を[命令/めいれい]に[含/ふく]めない。
 fn advance %fn &ByteBuf fn Header fn i32 fn i32 fn i32 Result i32 CacheError \data\info\index\offset\limit:
     if ge offset limit:
         then: Result::Err CacheError::Truncated limit
         else:
-            match io_bytebuf_byte_at data offset:
+            match byte_at data offset:
                 Option::None: Result::Err CacheError::Truncated offset
                 Option::Some tag:
-                    let width if and (eq info.start 12) (gt tag 10) none (wire::width tag)
+                    let width if gt tag info.max_tag none wire::width tag
                     match width:
-                        Option::None: Result::Err CacheError::InvalidTag (CacheTag index offset tag)
+                        Option::None: Result::Err CacheError::InvalidTag CacheTag index offset tag
                         Option::Some size:
-                            if gt size (sub limit offset):
+                            if gt size sub limit offset:
                                 then: Result::Err CacheError::Truncated limit
                                 else: Result::Ok add offset size
 
@@ -106,7 +115,7 @@ fn records %fn &ByteBuf fn Header fn i32 Result unit CacheError \data\info\limit
     let mut i 0
     let mut offset info.start
     let mut error %Option CacheError none
-    while and (lt i info.count) (is_none error):
+    while and lt i info.count is_none error:
         do:
             match advance data info i offset limit:
                 Result::Err reason: set error some reason
@@ -121,20 +130,29 @@ fn records %fn &ByteBuf fn Header fn i32 Result unit CacheError \data\info\limit
 
 //: [検査済/けんさず]みの[命令/めいれい]から 1 [個/こ]の[参照先/さんしょうさき]を[読/よ]む。[添字/そえじ]の[妥当性/だとうせい]は `verify` が[判定/はんてい]する。
 fn reference %fn &ByteBuf fn i32 IrValueId \data\offset:
-    IrValueId (unwrap little::read data offset)
+    IrValueId unwrap little::read data offset
 
 //: [各/かく]タグを[列挙型/れっきょがた]へ[対応/たいおう]させ、[左右/さゆう]の[参照先/さんしょうさき]を[順/じゅん]に[復元/ふくげん]する。
 fn binary %fn &ByteBuf fn i32 fn IrBinaryOp IrOp \data\offset\kind:
     let left reference data offset
-    let right reference data (add offset 4)
-    IrOp::Binary (IrBinary kind left right)
+    let right reference data add offset 4
+    IrOp::Binary IrBinary kind left right
+
+//: 先頭の 1 語は直接呼び出しで関数番号、間接呼び出しで関数値の番号を表す。
+fn call %fn &ByteBuf fn i32 fn bool IrCall \data\offset\direct:
+    let id unwrap little::read data offset
+    let target if direct IrCallee::Direct IrFunctionId id IrCallee::Indirect IrValueId id
+    let signature IrSignatureId unwrap little::read data add offset 4
+    let start unwrap little::read data add offset 8
+    let count unwrap little::read data add offset 12
+    IrCall target signature IrRange start count
 
 //: `records` が[各命令/かくめいれい]の[長/なが]さを、`checksum` が[全/すべ]てのバイトを[読/よ]めることを[確認済/かくにんず]みである。
 //: [同/おな]じ[借用/しゃくよう]の[間/あいだ]に[検査済/けんさず]みの[範囲/はんい]だけを[読/よ]む。
 fn operation %fn &ByteBuf fn i32 fn i32 Option IrOp \data\offset\tag:
     match tag:
-        0: some (IrOp::Input 0)
-        1: some IrOp::Const (unwrap little::read data offset)
+        0: some IrOp::Input 0
+        1: some IrOp::Const unwrap little::read data offset
         2: some binary data offset IrBinaryOp::Add
         3: some binary data offset IrBinaryOp::Sub
         4: some binary data offset IrBinaryOp::Mul
@@ -144,13 +162,31 @@ fn operation %fn &ByteBuf fn i32 fn i32 Option IrOp \data\offset\tag:
         8: some binary data offset IrBinaryOp::LtS
         9:
             let condition reference data offset
-            let yes reference data (add offset 4)
-            let no reference data (add offset 8)
-            some IrOp::Select (IrChoice condition yes no)
-        10: some IrOp::Return (reference data offset)
+            let yes reference data add offset 4
+            let no reference data add offset 8
+            some IrOp::Select IrChoice condition yes no
+        10: some IrOp::Return reference data offset
         11: some IrOp::Input 1
         12: some IrOp::Input 2
         13: some IrOp::Input 3
+        14:
+            let condition reference data offset
+            let otherwise unwrap little::read data add offset 4
+            let merge unwrap little::read data add offset 8
+            some IrOp::If IrBranch condition otherwise merge
+        15:
+            let when_true reference data offset
+            let merge unwrap little::read data add offset 4
+            some IrOp::Else IrElse when_true merge
+        16: some IrOp::End reference data offset
+        17:
+            let index unwrap little::read data offset
+            if gt index 3 some IrOp::Input index none
+        18: some IrOp::Bool false
+        19: some IrOp::Bool true
+        20: some IrOp::Function IrFunctionId unwrap little::read data offset
+        21: some IrOp::Call call data offset true
+        22: some IrOp::Call call data offset false
         _: none
 
 //: [命令/めいれい]とソース[位置/いち]を[同/おな]じ[添字/そえじ]へ[戻/もど]す。[追加/ついか]に[失敗/しっぱい]した[配列/はいれつ]はループを[抜/ぬ]けて[解放/かいほう]する。
@@ -159,22 +195,22 @@ fn restore %impure fn &ByteBuf impure fn Vec IrInstruction impure fn Header Resu
     let mut offset info.start
     let mut i 0
     let mut error %Option CacheError none
-    while and (lt i info.count) (is_none error):
+    while and lt i info.count is_none error:
         do:
-            let tag unwrap io_bytebuf_byte_at data offset
-            let file_id unwrap little::read data (add offset 1)
-            let start unwrap little::read data (add offset 5)
-            let end unwrap little::read data (add offset 9)
+            let tag unwrap byte_at data offset
+            let file_id unwrap little::read data add offset 1
+            let start unwrap little::read data add offset 5
+            let end unwrap little::read data add offset 9
             let span IrSpan file_id start end
-            match operation data (add offset 13) tag:
-                Option::None: set error some CacheError::InvalidTag (CacheTag i offset tag)
+            match operation data add offset 13 tag:
+                Option::None: set error some CacheError::InvalidTag CacheTag i offset tag
                 Option::Some op:
-                    match v::push code (IrInstruction op span):
+                    match v::push code IrInstruction op span:
                         Result::Ok next: set code next
                         Result::Err e:
-                            set error some CacheError::Buffer (v::error_kind &e)
+                            set error some CacheError::Buffer v::error_kind &e
                             set code v::into_owner e
-            set offset add offset (unwrap wire::width tag)
+            set offset add offset unwrap wire::width tag
             set i add i 1
     match error:
         Option::Some reason:
@@ -190,7 +226,7 @@ fn inspect %fn &ByteBuf Result Header CacheError \data:
     match header data:
         Result::Err error: Result::Err error
         Result::Ok info:
-            let limit sub (io_bytebuf_len data) 4
+            let limit sub len data 4
             match records data info limit:
                 Result::Err error: Result::Err error
                 Result::Ok _:
@@ -223,7 +259,7 @@ fn inspect %fn &ByteBuf Result Header CacheError \data:
 //: fn main %impure fn void i32 \void:
 //:     let data unwrap_ok from_str "NIR"
 //:     let result decode &data
-//:     io_bytebuf_free data
+//:     free data
 //:     match result:
 //:         Result::Ok function:
 //:             ir::free function

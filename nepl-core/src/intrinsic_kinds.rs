@@ -68,7 +68,7 @@ pub(crate) enum CoreIntrinsicResultKind {
     Unit,
     Never,
     FirstTypeArgOrUnit,
-    FirstTypeArgOrDiagnostic,
+    SourcePosition,
 }
 
 impl CoreIntrinsicKind {
@@ -95,12 +95,17 @@ impl CoreIntrinsicKind {
         }
     }
 
+    /// 位置を値としてプログラムに渡す命令では、実行結果が字句のバイト位置に依存する。
+    pub(crate) const fn observes_source_position(self) -> bool {
+        matches!(self.result_kind(), CoreIntrinsicResultKind::SourcePosition)
+    }
+
     pub(crate) const fn result_kind(self) -> CoreIntrinsicResultKind {
         match self {
             Self::SizeOf | Self::AlignOf => CoreIntrinsicResultKind::I32,
             Self::Load => CoreIntrinsicResultKind::FirstTypeArgOrUnit,
             Self::Store => CoreIntrinsicResultKind::Unit,
-            Self::CallsiteSpan => CoreIntrinsicResultKind::FirstTypeArgOrDiagnostic,
+            Self::CallsiteSpan => CoreIntrinsicResultKind::SourcePosition,
             Self::Unreachable => CoreIntrinsicResultKind::Never,
         }
     }
@@ -336,7 +341,7 @@ mod tests {
             (CoreIntrinsicKind::Store, CoreIntrinsicResultKind::Unit),
             (
                 CoreIntrinsicKind::CallsiteSpan,
-                CoreIntrinsicResultKind::FirstTypeArgOrDiagnostic,
+                CoreIntrinsicResultKind::SourcePosition,
             ),
             (
                 CoreIntrinsicKind::Unreachable,

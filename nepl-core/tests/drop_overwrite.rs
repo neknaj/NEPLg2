@@ -45,22 +45,22 @@ fn auto_drop_runs_for_overwritten_value_after_rhs() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 2;
-        ()
+        unit
 
-fn make_guard <()*>Guard> ():
+fn make_guard %impure fn void Guard \void:
     tick 1;
     Guard 1
 
-fn main <()*>i32> ():
-    let mut g <Guard> Guard 0;
+fn main %impure fn void i32 \void:
+    let mut g %Guard Guard 0;
     set g make_guard;
     0
 "#;

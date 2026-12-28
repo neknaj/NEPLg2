@@ -3,9 +3,9 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy_test" as fixture with tests
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/gui/error" as *
@@ -22,6 +22,7 @@
 #import "std/gui/compositor_tile_present_virtual_drain" as *
 #import "std/gui/host" as *
 
+#test
 fn gui_font_web_registered_unified_web_frame_test_provenance %fn Option GuiError fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget i32 \category\diagnostic\budget:
     let a %i32 match category:
         Option::Some value:
@@ -36,6 +37,7 @@ fn gui_font_web_registered_unified_web_frame_test_provenance %fn Option GuiError
         GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget::Exhausted: 4
         _: 0
 
+#test
 fn gui_font_web_registered_unified_web_frame_test_terminal %fn GuiRgba8888CompositorTileRlePresentDispatchLoopCompletion i32 \completion:
     match completion:
         GuiRgba8888CompositorTileRlePresentDispatchLoopCompletion::Completed state:
@@ -51,8 +53,8 @@ fn gui_font_web_registered_unified_web_frame_test_terminal %fn GuiRgba8888Compos
         _: 0
 
 #test
-pub fn gui_font_web_registered_unified_web_frame_test_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner _unit:
+pub fn gui_font_web_registered_unified_web_frame_test_contract %impure fn void i32 \void:
+    match fixture::gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_retry_policy_test_ready_owner:
         Result::Err evidence: evidence
         Result::Ok ready:
             match gui_rgba8888_compositor_tile_rle_present_schedule_policy 4 64:
@@ -61,7 +63,7 @@ pub fn gui_font_web_registered_unified_web_frame_test_contract %impure fn unit i
                         Result::Err _: sub 0 1
                         Result::Ok _: 0
                 Result::Ok policy:
-                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                     match gui_font_web_registered_unified_web_frame_execute &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen ready:
                         Result::Err error:
                             match gui_font_web_registered_unified_web_frame_error_free error:

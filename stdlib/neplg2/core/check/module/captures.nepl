@@ -67,7 +67,7 @@ fn identifier %fn &Vec SelfhostToken fn SelfhostSourceSpan Option i32 \tokens\sp
     let mut index lower_bound tokens span.start
     let end lower_bound tokens span.end
     let mut found %Option i32 none
-    while and (lt index end) (is_none found):
+    while and lt index end is_none found:
         do:
             match v::get tokens index:
                 Option::None: set index end
@@ -85,7 +85,7 @@ pub fn local_references %impure fn &Vec SelfhostToken impure fn SelfhostSourceSp
         SelfhostSyntaxRange::Empty: 0
         SelfhostSyntaxRange::Range range:
             let end add range.first_token range.token_count
-            if (and enabled gt end first) (sub end first) 0
+            if and enabled gt end first sub end first 0
     match v::filled size Resolution::Empty:
         Result::Err e: Result::Err e
         Result::Ok table: Result::Ok LocalReferences first table
@@ -95,13 +95,13 @@ fn local_identifier %fn &LocalReferences fn &Vec SelfhostToken fn SelfhostSource
     match identifier tokens span:
         Option::None: none
         Option::Some absolute:
-            let index sub absolute (*field::get_ref refs "first")
-            if (and (ge index 0) (lt index (v::len (field::get_ref refs "entries")))) (some index) none
+            let index sub absolute *field::get_ref refs "first"
+            if and ge index 0 lt index v::len field::get_ref refs "entries" some index none
 
 //: 関数名から本体の末尾までをひとつの有効範囲として登録する。仮引数もこの範囲に含まれる。
 pub fn record_function %impure fn &LocalReferences impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn SelfhostSyntaxRange unit \refs\tokens\name\body:
     let table %&Vec Resolution field::get_ref refs "entries"
-    if gt (v::len table) 0:
+    if gt v::len table 0:
         then:
             match local_identifier refs tokens name:
                 Option::None: unit
@@ -109,14 +109,14 @@ pub fn record_function %impure fn &LocalReferences impure fn &Vec SelfhostToken 
                     match body:
                         SelfhostSyntaxRange::Empty: unit
                         SelfhostSyntaxRange::Range range:
-                            let end sub (add range.first_token range.token_count) (*field::get_ref refs "first")
-                            v::replace table index (Resolution::Function (LocalFunction end none none))
+                            let end sub add range.first_token range.token_count *field::get_ref refs "first"
+                            v::replace table index Resolution::Function LocalFunction end none none
         else: unit
 
 //: 関数の候補は選択後に記録する。関数型の仮引数や局所変数を経由する呼び出しでは、その変数自体の参照を記録する。
 pub fn record_callable %impure fn &LocalReferences impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn SelfhostSourceSpan impure fn SelfhostDefId impure fn bool unit \refs\tokens\scope\span\id\address:
     let table %&Vec Resolution field::get_ref refs "entries"
-    if gt (v::len table) 0:
+    if gt v::len table 0:
         then:
             match selfhost_name_scope_get scope id:
                 Option::None: unit
@@ -128,7 +128,7 @@ pub fn record_callable %impure fn &LocalReferences impure fn &Vec SelfhostToken 
                                 Option::None: unit
                                 Option::Some target:
                                     let entry match binding.kind:
-                                        SelfhostDefKind::Function: if address (Resolution::Address target) (Resolution::Call target)
+                                        SelfhostDefKind::Function: if address Resolution::Address target Resolution::Call target
                                         SelfhostDefKind::Param: Resolution::Read target
                                         SelfhostDefKind::Local: Resolution::Read target
                                         _: Resolution::Empty
@@ -146,14 +146,25 @@ pub fn record_argument %impure fn &LocalReferences impure fn &Vec SelfhostToken 
         SelfhostCheckedArgumentKind::NestedDirectCall candidate: record_callable refs tokens scope span candidate.def_id false
         _: unit
 
+//: 呼び出しの引数から変数参照と関数の使用箇所を登録する。各引数を一度ずつ検査する。
+fn record_arguments %impure fn &LocalReferences impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn &SelfhostCheckedExprTree impure fn SelfhostCheckedArgumentRange unit \refs\tokens\scope\tree\args:
+    let size selfhost_checked_argument_range_count args
+    let mut arg 0
+    while lt arg size:
+        do:
+            match selfhost_checked_expr_tree_get_argument tree args arg:
+                Option::None: unit
+                Option::Some item: record_argument refs tokens scope item.span item.kind
+            set arg add arg 1
+
 //: パイプと入れ子の呼び出しを含む解決済みの式木を一度走査する。
 pub fn record_calls %impure fn &LocalReferences impure fn &Vec SelfhostToken impure fn &SelfhostNameScope impure fn &SelfhostCheckedExprTree unit \refs\tokens\scope\tree:
     let table %&Vec Resolution field::get_ref refs "entries"
-    let count if (gt (v::len table) 0) (selfhost_checked_expr_tree_node_len tree) 0
+    let count if gt v::len table 0 selfhost_checked_expr_tree_node_len tree 0
     let mut index 0
     while lt index count:
         do:
-            let current selfhost_checked_expr_tree_get_node tree (SelfhostCheckedExprId index)
+            let current selfhost_checked_expr_tree_get_node tree SelfhostCheckedExprId index
             set index add index 1
             match current:
                 Option::None: unit
@@ -162,19 +173,14 @@ pub fn record_calls %impure fn &LocalReferences impure fn &Vec SelfhostToken imp
                         SelfhostCheckedExprNodeKind::Value kind: record_argument refs tokens scope node.span kind
                         SelfhostCheckedExprNodeKind::DirectCall call:
                             record_callable refs tokens scope call.callee_span call.candidate.def_id false
-                            let size selfhost_checked_argument_range_count call.arguments
-                            let mut arg 0
-                            while lt arg size:
-                                do:
-                                    match selfhost_checked_expr_tree_get_argument tree call.arguments arg:
-                                        Option::None: unit
-                                        Option::Some item: record_argument refs tokens scope item.span item.kind
-                                    set arg add arg 1
+                            record_arguments refs tokens scope tree call.arguments
+                        SelfhostCheckedExprNodeKind::IndirectCall call:
+                            record_arguments refs tokens scope tree call.arguments
                         _: unit
 
 //: 使用先が同一の関数本体に属するかをトークンの半開区間で判定する。
 fn contains %fn i32 fn LocalFunction fn i32 bool \start\body\position:
-    and (gt position start) (lt position body.end)
+    and gt position start lt position body.end
 
 //: 呼び出し先の変数のうち、関数値の外側で宣言されたものだけを取り込む。
 //: 例えば、呼び出し先自身の仮引数と、その内側の関数に渡す局所変数は対象に含めない。
@@ -211,7 +217,7 @@ fn enqueue %impure fn &Vec Resolution impure fn i32 impure fn i32 impure fn Opti
                     if seen:
                         then: pending
                         else:
-                            v::replace table target (Resolution::Function (LocalFunction body.end (some site) pending))
+                            v::replace table target Resolution::Function LocalFunction body.end some site pending
                             some target
                 _: pending
 
@@ -232,7 +238,7 @@ impl Copy for CaptureCursor:
 
 //: 最初の呼び出し先を探索対象に加える。site は再帰呼び出しを含む同一の探索に対して固定する。
 fn start_capture %impure fn &Vec Resolution impure fn i32 impure fn i32 CaptureCursor \table\root\site:
-    CaptureCursor (enqueue table root site none) root 0 0
+    CaptureCursor enqueue table root site none root 0 0
 
 //: 外側の束縛を 1 件取得し、続きを走査できる位置を返す。
 struct CapturedRead:
@@ -246,7 +252,7 @@ fn next_capture %impure fn &Vec Resolution impure fn i32 impure fn i32 impure fn
     let mut index start.index
     let mut end start.end
     let mut found %Option i32 none
-    while and (is_none found) (or (lt index end) (is_some pending)):
+    while and is_none found or lt index end is_some pending:
         do:
             if lt index end:
                 then:
@@ -257,7 +263,7 @@ fn next_capture %impure fn &Vec Resolution impure fn i32 impure fn i32 impure fn
                         Option::Some action:
                             match action:
                                 Resolution::Read binding:
-                                    if captured table root caller (LocalFunction end none none) binding:
+                                    if captured table root caller LocalFunction end none none binding:
                                         then: set found some binding
                                         else: unit
                                 Resolution::Call target: set pending enqueue table target site pending
@@ -281,11 +287,11 @@ fn next_capture %impure fn &Vec Resolution impure fn i32 impure fn i32 impure fn
                                         _: unit
     match found:
         Option::None: none
-        Option::Some binding: some CapturedRead binding (CaptureCursor pending caller index end)
+        Option::Some binding: some CapturedRead binding CaptureCursor pending caller index end
 
 //: 関数値として参照するときは最初の自由変数の検出で終了する。
 fn needs_environment %impure fn &Vec Resolution impure fn i32 impure fn i32 bool \table\root\site:
-    is_some next_capture table root site (start_capture table root site)
+    is_some next_capture table root site start_capture table root site
 
 //: 初期化に必要な変数の定義位置と、値を要求する式の位置。暗黙の引数では呼び出し名の範囲を記録する。
 pub struct BindingUse:
@@ -307,7 +313,7 @@ fn add_use %impure fn Vec BindingUse impure fn &Vec SelfhostToken impure fn i32 
             v::free uses
             Result::Err StdErrorKind::IndexOutOfBounds
         Option::Some token:
-            match v::push uses (BindingUse token.span span):
+            match v::push uses BindingUse token.span span:
                 Result::Ok entries: Result::Ok entries
                 Result::Err e:
                     v::free v::into_owner e
@@ -331,7 +337,7 @@ fn call_uses %impure fn Vec BindingUse impure fn &Vec SelfhostToken impure fn &V
                             Result::Ok entries
                         Option::Some read:
                             set cursor read.cursor
-                            add_use entries tokens (add base read.binding) span
+                            add_use entries tokens add base read.binding span
     current
 
 //: 各初期化式の明示的な変数参照と、選択された呼び出しが参照する変数を列挙する。
@@ -361,7 +367,7 @@ pub fn initializer_uses %impure fn Vec BindingUse impure fn &LocalReferences imp
                                 Option::None: Result::Ok entries
                                 Option::Some action:
                                     match action:
-                                        Resolution::Read binding: add_use entries tokens (add base binding) item.span
+                                        Resolution::Read binding: add_use entries tokens add base binding item.span
                                         Resolution::Call target: call_uses entries tokens table base target site item.span
                                         _: Result::Ok entries
     current
@@ -373,7 +379,7 @@ pub fn check_captures %impure fn &LocalReferences impure fn &Vec SelfhostToken O
     let count v::len table
     let mut index 0
     let mut error %Option SelfhostDiagnostic none
-    while and (is_none error) (lt index count):
+    while and is_none error lt index count:
         do:
             let current v::get table index
             let site index
@@ -385,13 +391,13 @@ pub fn check_captures %impure fn &LocalReferences impure fn &Vec SelfhostToken O
                         Resolution::Address target:
                             if needs_environment table target site:
                                 then:
-                                    match v::get tokens (add site (*field::get_ref refs "first")):
+                                    match v::get tokens add site *field::get_ref refs "first":
                                         Option::None: unit
                                         Option::Some token:
-                                            let diag selfhost_diag_error (SelfhostDiagnosticCode::Checker SelfhostCheckerDiagnosticCode::CapturingFunctionValue) "this function value would lose its captured variables"
+                                            let diag selfhost_diag_error SelfhostDiagnosticCode::Checker SelfhostCheckerDiagnosticCode::CapturingFunctionValue "this function value would lose its captured variables"
                                             let label selfhost_diag_label_new token.span "this function needs a variable from an enclosing scope"
                                             let note "Call the function directly or pass the captured values as arguments."
-                                            set error some selfhost_diag_with_note (selfhost_diag_with_primary_label diag label) note
+                                            set error some selfhost_diag_with_note selfhost_diag_with_primary_label diag label note
                                 else: unit
                         _: unit
     error

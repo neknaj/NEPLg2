@@ -8,7 +8,7 @@ use crate::intrinsic_kinds::{ScalarIntrinsicBackendOp, ScalarIntrinsicKind};
 use crate::span::Span;
 use crate::types::TypeCtx;
 
-use super::{llvm_codegen_error, lower_hir_expr, LlTy, LlValue, LlvmCodegenError, LowerCtx};
+use super::{llvm_codegen_error, lower_hir_expr, LlTy, LlValue, LlvmCodegenError, LowerCtx, Lowered};
 
 fn hir_unsupported_error(message: impl Into<alloc::string::String>) -> LlvmCodegenError {
     llvm_codegen_error(
@@ -39,7 +39,7 @@ pub(super) fn lower_scalar_intrinsic(
     ctx: &mut LowerCtx<'_>,
     kind: ScalarIntrinsicKind,
     args: &[HirExpr],
-) -> Result<Option<LlValue>, LlvmCodegenError> {
+) -> Result<Lowered, LlvmCodegenError> {
     let expected_count = kind.argument_count();
     if args.len() != expected_count {
         return Err(hir_unsupported_error(format!(
@@ -50,7 +50,7 @@ pub(super) fn lower_scalar_intrinsic(
         )));
     }
 
-    let Some(v) = lower_hir_expr(types, ctx, &args[0])? else {
+    let Some(v) = continuing_value!(lower_hir_expr(types, ctx, &args[0])) else {
         return Err(hir_unsupported_error(format!(
             "internal compiler error: intrinsic {} value must produce a value in '{}'",
             kind.intrinsic_name(),
@@ -74,7 +74,7 @@ pub(super) fn lower_scalar_intrinsic(
         ScalarIntrinsicBackendOp::I32ToF32 => {
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = sitofp i32 {} to float", out, v.repr));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::F32,
                 repr: out,
             }))
@@ -82,7 +82,7 @@ pub(super) fn lower_scalar_intrinsic(
         ScalarIntrinsicBackendOp::I32ToU8 | ScalarIntrinsicBackendOp::U8ToI32 => {
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = and i32 {}, 255", out, v.repr));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: out,
             }))
@@ -104,18 +104,18 @@ pub(super) fn lower_scalar_intrinsic(
             ctx.push_line(&format!("{convert}:"));
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = fptosi float {} to i32", out, v.repr));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: out,
             }))
         }
         ScalarIntrinsicBackendOp::I32Identity | ScalarIntrinsicBackendOp::I64Identity => {
-            Ok(Some(v))
+            Ok(Lowered::Value(v))
         }
         ScalarIntrinsicBackendOp::ReinterpretI32AsF32 => {
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = bitcast i32 {} to float", out, v.repr));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::F32,
                 repr: out,
             }))
@@ -123,7 +123,7 @@ pub(super) fn lower_scalar_intrinsic(
         ScalarIntrinsicBackendOp::ReinterpretF32AsI32 => {
             let out = ctx.next_tmp();
             ctx.push_line(&format!("  {} = bitcast float {} to i32", out, v.repr));
-            Ok(Some(LlValue {
+            Ok(Lowered::Value(LlValue {
                 ty: LlTy::I32,
                 repr: out,
             }))

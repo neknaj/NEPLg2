@@ -25,7 +25,7 @@
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if eq 0.0 -0.0 (if eq invalid 1.0 2 0) 1
+//:     if eq 0.0 -0.0 if eq invalid 1.0 2 0 1
 //: ```
 pub fn eq %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
@@ -54,7 +54,7 @@ pub fn eq %fn f32 fn f32 bool \a\b:
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if ne 1.0 1.0 1 (if ne invalid 1.0 0 2)
+//:     if ne 1.0 1.0 1 if ne invalid 1.0 0 2
 //: ```
 pub fn ne %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
@@ -83,7 +83,7 @@ pub fn ne %fn f32 fn f32 bool \a\b:
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if lt -1.0 -0.0 (if lt invalid 1.0 2 0) 1
+//:     if lt -1.0 -0.0 if lt invalid 1.0 2 0 1
 //: ```
 pub fn lt %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
@@ -112,7 +112,7 @@ pub fn lt %fn f32 fn f32 bool \a\b:
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if le -0.0 0.0 (if le invalid 1.0 2 0) 1
+//:     if le -0.0 0.0 if le invalid 1.0 2 0 1
 //: ```
 pub fn le %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
@@ -141,7 +141,7 @@ pub fn le %fn f32 fn f32 bool \a\b:
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if gt -1.0 -2.0 (if gt invalid 1.0 2 0) 1
+//:     if gt -1.0 -2.0 if gt invalid 1.0 2 0 1
 //: ```
 pub fn gt %fn f32 fn f32 bool \a\b:
     #if[target=wasm]
@@ -170,7 +170,7 @@ pub fn gt %fn f32 fn f32 bool \a\b:
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
 //:     let invalid div 0.0 0.0
-//:     if ge 0.0 -0.0 (if ge invalid 1.0 2 0) 1
+//:     if ge 0.0 -0.0 if ge invalid 1.0 2 0 1
 //: ```
 pub fn ge %fn f32 fn f32 bool \a\b:
     #if[target=wasm]

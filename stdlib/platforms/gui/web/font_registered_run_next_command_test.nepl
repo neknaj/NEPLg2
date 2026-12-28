@@ -13,11 +13,13 @@
 #import "std/gui/compositor_tile_present_dispatch_loop" as *
 #import "std/gui/compositor_tile_present_schedule" as *
 
+#test
 fn gui_font_web_registered_run_next_command_test_state %fn &GuiRgba8888CompositorTileRlePresentDispatchLoopState fn i32 fn i32 bool \state\commands\pixels:
     let dispatch %GuiRgba8888CompositorTileRlePresentDispatchState gui_rgba8888_compositor_tile_rle_present_dispatch_loop_state_dispatch state
     let schedule %GuiRgba8888CompositorTileRlePresentScheduleState gui_rgba8888_compositor_tile_rle_present_dispatch_state_schedule &dispatch
     and eq gui_rgba8888_compositor_tile_rle_present_schedule_state_slice_command_count &schedule commands eq gui_rgba8888_compositor_tile_rle_present_schedule_state_slice_pixel_count &schedule pixels
 
+#test
 fn gui_font_web_registered_run_next_command_test_finish %fn GuiFontWebRegisteredRunNextCommandOwner fn i32 fn i32 fn i32 i32 \owner\commands\pixels\evidence:
     match gui_font_web_registered_run_next_command_owner_into_phase owner:
         GuiFontWebRegisteredRunNextCommandPhaseOwner::BeginFrame phase:
@@ -45,8 +47,9 @@ fn gui_font_web_registered_run_next_command_test_finish %fn GuiFontWebRegistered
                 Result::Err _: sub 0 1
                 Result::Ok _: 0
 
-fn gui_font_web_registered_run_next_command_test_continue %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_success_owner _unit 2 32:
+#test
+fn gui_font_web_registered_run_next_command_test_continue %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_success_owner 2 32:
         Result::Err _: 0
         Result::Ok success:
             match gui_font_web_registered_run_execution_success_into_phase success:
@@ -66,8 +69,9 @@ fn gui_font_web_registered_run_next_command_test_continue %impure fn unit i32 \_
                         Result::Err _: sub 0 1
                         Result::Ok _: 0
 
-fn gui_font_web_registered_run_next_command_test_yield %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_run_executor_test_success_owner _unit 1 32:
+#test
+fn gui_font_web_registered_run_next_command_test_yield %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_run_executor_test_success_owner 1 32:
         Result::Err _: 0
         Result::Ok success:
             match gui_font_web_registered_run_execution_success_into_phase success:
@@ -88,5 +92,5 @@ fn gui_font_web_registered_run_next_command_test_yield %impure fn unit i32 \_uni
                         Result::Ok _: 0
 
 #test
-pub fn gui_font_web_registered_run_next_command_test_contract %impure fn unit i32 \_unit:
-    add gui_font_web_registered_run_next_command_test_continue _unit gui_font_web_registered_run_next_command_test_yield _unit
+pub fn gui_font_web_registered_run_next_command_test_contract %impure fn void i32 \void:
+    add gui_font_web_registered_run_next_command_test_continue gui_font_web_registered_run_next_command_test_yield

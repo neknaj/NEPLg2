@@ -9,7 +9,7 @@ fn tuple_basic_i32_pair() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         10
         20
@@ -27,7 +27,7 @@ fn tuple_mixed_types() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         100
         true
@@ -45,7 +45,7 @@ fn tuple_nested() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         1
         Tuple:
@@ -67,7 +67,7 @@ fn tuple_with_expressions() {
 #import "core/math" as *
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         add 1 2
         sub 10 5
@@ -85,7 +85,7 @@ fn tuple_with_blocks() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         block:
             let x 10
@@ -107,7 +107,7 @@ fn tuple_with_variables() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let x 5
     let y 6
     let t Tuple:
@@ -127,10 +127,10 @@ fn tuple_as_function_arg() {
 #target wasm
 #import "core/field" as *
 
-fn take <.T> <(.T)->i32> (t):
+fn take <.T> %fn .T i32 \t:
     2
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     take Tuple:
         1
         2
@@ -147,7 +147,7 @@ fn tuple_return_value() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         3
         4
@@ -166,7 +166,7 @@ fn tuple_large() {
 #import "core/math" as *
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         1
         2
@@ -187,11 +187,11 @@ fn tuple_unit_elements() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
-        ()
+        unit
         10
-        ()
+        unit
     get t 1
 "#;
     let v = run_main_i32(src);
@@ -207,7 +207,7 @@ fn tuple_string_elements() {
 #import "alloc/string" as *
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         "hello"
         "world"
@@ -228,7 +228,7 @@ fn tuple_struct_elements() {
 struct S:
     val <i32>
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         S 1
         S 2
@@ -250,7 +250,7 @@ fn tuple_inside_struct() {
 struct Wrapper:
     pair <.Pair>
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let w Wrapper Tuple:
         10
         20
@@ -269,10 +269,10 @@ fn tuple_generic_usage() {
 #target wasm
 #import "core/field" as *
 
-fn id <.T> <(.T)->.T> (x):
+fn id <.T> %fn .T .T \x:
     x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t id Tuple:
         1
         2
@@ -290,7 +290,7 @@ fn tuple_type_annotated() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         5
         6
@@ -308,7 +308,7 @@ fn tuple_multiline_expressions() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         if true:
             1
@@ -328,7 +328,7 @@ fn tuple_with_comments() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         // first element
         1
@@ -348,7 +348,7 @@ fn tuple_trailing_newline() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         1
         2
@@ -367,7 +367,7 @@ fn tuple_destructuring_access() {
 #target wasm
 #import "core/field" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let t Tuple:
         10
         20
@@ -386,8 +386,8 @@ fn tuple_empty_is_unit() {
 #indent 4
 #target wasm
 
-fn main <()->i32> ():
-    let t ()
+fn main %fn void i32 \void:
+    let t unit
     0
 "#;
     let v = run_main_i32(src);

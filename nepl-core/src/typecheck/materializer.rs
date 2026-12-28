@@ -394,7 +394,14 @@ fn stage_public_surface_with_semantics(
         }
     }
 
-    for entry in &table.entries {
+    // 構築子は型の定義を復元したときに登録する。公開名の並びにかかわらず、
+    // 同じ構築子を表す関数の署名を照合できるよう、型の定義を先に処理する。
+    let nominal = |entry: &&TypedPublicSurfaceEntry| {
+        matches!(entry.surface, PublicSurfaceShape::Struct(_) | PublicSurfaceShape::Enum(_))
+    };
+    for entry in table.entries.iter().filter(nominal)
+        .chain(table.entries.iter().filter(|entry| !nominal(entry)))
+    {
         report.entries_seen += 1;
         match &entry.surface {
             PublicSurfaceShape::Struct(surface) => {
@@ -1678,6 +1685,30 @@ fn stage_callable_surface(
     let mut materializer = TypeTermMaterializer::new(ctx);
     let ty = materializer.materialize(entry, &surface.ty)?;
     let bounds = BoundEnv::new();
+    // 構築子の短い名前と修飾名は、いずれも型から復元済みである。
+    // 別モジュールの同名関数、別名、引数や結果の異なる関数は独立して扱う。
+    if let PublicTypeTerm::Function { result, .. } = &surface.ty {
+        let base = match result.as_ref() {
+            PublicTypeTerm::Apply { base, .. } => base.as_ref(),
+            other => other,
+        };
+        if let PublicTypeTerm::Named { identity: Some(id), .. } = base {
+            if id.source_path == link_symbol.source_path && !surface.no_shadow
+                && field_accessor.is_none()
+            {
+                let constructor = |binding: &Binding| {
+                    binding.name == entry.name
+                        && binding.kind.constructor().is_some()
+                        && same_callable_signature_and_bounds(ctx, binding, ty, &bounds)
+                };
+                if staged.iter().any(constructor)
+                    || env.lookup_all_callables(&entry.name).into_iter().any(constructor)
+                {
+                    return Ok(CallableMaterializeOutcome::AlreadyPresent);
+                }
+            }
+        }
+    }
     let symbol = stable_callable_symbol(link_symbol);
 
     let existing_same_symbol = env.lookup_all_callables_by_symbol(symbol.as_str());
@@ -2359,6 +2390,59 @@ mod tests {
                 assert_eq!(effect, crate::ast::Effect::Pure);
             }
             other => panic!("unexpected materialized type: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn only_the_callables_exported_by_their_constructor_definition_are_redundant() {
+        let fields = Vec::from([PublicFieldSurface {
+            name: String::from("value"),
+            ty: PublicTypeTerm::I32,
+        }]);
+        let identity = struct_identity_for_fields("Item", &[], &fields);
+        let callable = |name: &str, path: &str, input: PublicTypeTerm| {
+            let ty = PublicTypeTerm::Function {
+                type_params: Vec::new(),
+                params: Vec::from([input]),
+                result: Box::new(PublicTypeTerm::Named {
+                    name: String::from("Item"),
+                    identity: Some(identity.clone()),
+                }),
+                effect: PublicEffect::Pure,
+            };
+            callable_entry(name, PublicCallableSurface {
+                link_symbol: Some(link_symbol_with_path(path, name, &ty)),
+                ty,
+                no_shadow: false,
+                arity: 1,
+                effect: PublicEffect::Pure,
+                field_accessor: None,
+                type_param_bounds: Vec::new(),
+            })
+        };
+        let table = TypedPublicSurfaceTable::new(Vec::from([
+            callable("Item", &identity.source_path, PublicTypeTerm::I32),
+            callable("make", &identity.source_path, PublicTypeTerm::I32),
+            callable("Item", &identity.source_path, PublicTypeTerm::Bool),
+            callable("Item", "project/other.nepl", PublicTypeTerm::I32),
+            struct_entry("Item", fields),
+        ]));
+        let mut ctx = TypeCtx::new();
+        let mut env = Env::new();
+        let mut structs = BTreeMap::new();
+        let mut enums = BTreeMap::new();
+        let mut traits = BTreeMap::new();
+        let mut impls = Vec::new();
+        for pass in 0..2 {
+            let report = materialize_public_surface_with_semantics_mvp(
+                &mut ctx, &mut env, &mut structs, &mut enums, &mut traits, &mut impls,
+                &table, Span::dummy(),
+            ).unwrap();
+            assert_eq!(report.callables_inserted, if pass == 0 { 3 } else { 0 });
+            let candidates = env.lookup_all_callables("Item");
+            assert_eq!(candidates.len(), 3);
+            assert_eq!(candidates.iter().filter(|b| b.kind.constructor().is_some()).count(), 1);
+            assert_eq!(env.lookup_all_callables("make").len(), 1);
         }
     }
 

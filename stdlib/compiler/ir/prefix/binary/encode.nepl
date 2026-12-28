@@ -8,6 +8,8 @@
 #import "../types" as *
 #import "../order" as order
 #import "./format" as wire
+#import "./single" as single
+#import "../module/binary/format" as schema
 #import "compiler/ir/binary/io" as io
 #import "compiler/ir/binary/io" as { Writer }
 #import "compiler/ir/binary/types" as { CacheError }
@@ -22,26 +24,43 @@
 #import "core/option" as *
 #import "core/result" as *
 
-//: ヘッダ 16 バイト、検査値 4 バイト、命令ごとの位置 12 バイトと語の幅を加算する。
+//: 出力の長さと版番号を同じ走査で決める。
+struct Encoding:
+    size %i32
+    marker %i32
+
+//: 第 4・5 版の長さを計算し、真偽値リテラルがあれば単一定義の第 6 版に必要な長さを加える。
 //: 乗算と加算の前に、全体のバイト数が i32 に収まることを確認する。
-fn measure %fn &Vec PrefixWord fn i32 Result i32 PrefixIrError \words\count:
+fn measure %fn &Vec PrefixWord fn i32 fn i32 Result Encoding PrefixIrError \words\count\arity:
     if gt count div_s sub 2147483647 20 12:
         then: Result::Err PrefixIrError::TooLarge
         else:
             let mut size add 20 mul count 12
             let mut i 0
             let mut valid true
+            let mut branches false
+            let mut literals false
             while and valid lt i v::len words:
                 do:
                     let item unwrap v::get words i
-                    let width wire::width wire::tag item.op
+                    let tag wire::tag item.op
+                    let width wire::width tag
+                    if wire::boolean tag:
+                        then: set literals true
+                        else: unit
+                    if wire::control tag:
+                        then: set branches true
+                        else: unit
                     if gt size sub 2147483647 width:
                         then: set valid false
                         else: set size add size width
                     set i add i 1
-            if valid:
-                then: Result::Ok size
-                else: Result::Err PrefixIrError::TooLarge
+            let extra if literals single::extra arity 0
+            if or not valid gt size sub 2147483647 extra:
+                then: Result::Err PrefixIrError::TooLarge
+                else:
+                    let mark if literals schema::marker wire::marker branches
+                    Result::Ok Encoding add size extra mark
 
 //: タグの直後にその語に付随する即値だけを書く。子の式は後続の語で表す。
 fn record %fn Result Writer CacheError fn PrefixOp Result Writer CacheError \out\op:
@@ -53,13 +72,16 @@ fn record %fn Result Writer CacheError fn PrefixOp Result Writer CacheError \out
         _: next
 
 //: 書き込みが失敗したら走査を終了する。途中の領域は入出力処理が解放する。
-fn write %fn &Vec PrefixWord fn i32 fn i32 fn i32 fn ByteBuilder Result ByteBuf PrefixIrError \words\arity\count\size\buffer:
-    let mut out:
-        io::begin buffer
-        |> io::word wire::marker
-        |> io::word count
-        |> io::word sub size 20
-        |> io::word arity
+fn write %fn &Vec PrefixWord fn i32 fn i32 fn Encoding fn ByteBuilder Result ByteBuf PrefixIrError \words\arity\count\encoding\buffer:
+    let size encoding.size
+    let mut out if eq encoding.marker schema::marker:
+        then: single::begin buffer size arity count
+        else:
+            io::begin buffer
+            |> io::word encoding.marker
+            |> io::word count
+            |> io::word sub size 20
+            |> io::word arity
     let mut i 0
     while and lt i v::len words io::active &out:
         do:
@@ -85,18 +107,19 @@ fn write %fn &Vec PrefixWord fn i32 fn i32 fn i32 fn ByteBuilder Result ByteBuf 
                 CacheError::LengthMismatch: Result::Err PrefixIrError::Malformed 8
                 _: Result::Err PrefixIrError::Storage StdErrorKind::InvalidOperation
 
-//: 入力を借用して NIR 第 4 版のバイト列を返す。処理時間と作業領域は命令数に比例する。
-//: 成功時は呼び出し元が io_bytebuf_free で出力を解放する。失敗後も元の関数を使える。
+//: 真偽値リテラルを含む関数は第 6 版の単一定義とする。他は分岐を含む場合に第 5 版、直線的な場合に第 4 版を使う。
+//: 入力は借用し、処理時間と作業領域は命令数に比例する。
+//: 成功時は呼び出し元が free で出力を解放する。失敗後も元の関数を使える。
 pub fn encode %impure fn &IrFunction Result ByteBuf PrefixIrError \function:
     match order::words function:
         Result::Err reason: Result::Err reason
         Result::Ok words:
             let count ir::len function
-            let result match measure &words count:
+            let result match measure &words count ir::arity function:
                 Result::Err reason: Result::Err reason
-                Result::Ok size:
-                    match byte_builder_with_capacity size:
+                Result::Ok encoding:
+                    match byte_builder_with_capacity encoding.size:
                         Result::Err kind: Result::Err PrefixIrError::Storage kind
-                        Result::Ok buffer: write &words ir::arity function count size buffer
+                        Result::Ok buffer: write &words ir::arity function count encoding buffer
             v::free words
             result

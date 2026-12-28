@@ -308,6 +308,28 @@ pub fn tuple_field_layouts_by_result(
     out
 }
 
+/// 宣言順のフィールド番号を求める。型引数ごとの格納位置は別途計算する。
+pub(crate) fn aggregate_field_index(types: &TypeCtx, owner_ty: TypeId, field_name: &str) -> Option<usize> {
+    let resolved = types.resolve_named_type_id(types.resolve_id(owner_ty));
+    match types.get_ref(resolved) {
+        TypeKind::Struct { field_names, .. } => {
+            field_names.iter().position(|name| name == field_name)
+        }
+        TypeKind::Tuple { .. } => field_name.parse::<usize>().ok(),
+        TypeKind::Apply { base, .. } => {
+            let base = types.resolve_named_type_id(*base);
+            match types.get_ref(base) {
+                TypeKind::Struct { field_names, .. } => {
+                    field_names.iter().position(|name| name == field_name)
+                }
+                TypeKind::Tuple { .. } => field_name.parse::<usize>().ok(),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 pub fn struct_field_layout_by_name(
     types: &TypeCtx,
     ty: TypeId,
@@ -357,6 +379,16 @@ pub fn struct_field_layout_by_name(
 
 pub fn aggregate_fields_with_offsets(types: &TypeCtx, ty: TypeId) -> Vec<FieldLayout> {
     aggregate_fields_with_offsets_mapped(types, ty, &BTreeMap::new())
+}
+
+/// 構造体またはタプルの各項を、型引数を適用した後の型と宣言順で照合する。
+/// 書き込み先の型を調べる段階で、未検査の再帰型の大きさは計算しない。
+pub(crate) fn aggregate_matches_fields(types: &TypeCtx, ty: TypeId, expected: &[TypeId]) -> bool {
+    with_aggregate_fields(types, ty, &BTreeMap::new(), |fields, mapping| {
+        fields.len() == expected.len() && fields.iter().zip(expected).all(|(&field, &target)| {
+            mapped_type_id(types, field, mapping) == types.resolve_named_type_id(target)
+        })
+    })
 }
 
 /// 所有権検査で射影先の型だけを求めるときは、他のフィールドの配置を計算しない。

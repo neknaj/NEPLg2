@@ -17,7 +17,7 @@ use super::initialized_alias_flow_apply::{
 use super::initialized_scalar_flow::{
     apply_direct_call_i32_scalar_summary, I32ScalarReturnSummaryIndex,
 };
-use super::model::{EffectOp, Place, RawMemoryOp, ResourceExprKind, ResourceOp};
+use super::model::{EffectOp, Place, RawAddressViewKind, RawMemoryOp, ResourceExprKind, ResourceOp};
 use super::place_utils::{
     match_bind_payload_place, places_overlap, raw_memory_cell_place, reference_target_place,
 };
@@ -55,18 +55,19 @@ pub(super) fn propagate_i32_scalar_op(
             place, initializer, ..
         } => {
             if let Some(initializer) = initializer {
-                raw_aliases.copy_alias_if_tracked(initializer, place);
+                raw_aliases.copy_value_aliases(initializer, place);
                 function_aliases.copy_alias(initializer, place);
             } else {
                 raw_aliases.clear(place);
             }
         }
         ResourceOp::Read { source, output, .. } | ResourceOp::Move { source, output, .. } => {
-            raw_aliases.copy_alias_if_tracked(source, output);
+            raw_aliases.copy_value_aliases(source, output);
             function_aliases.copy_alias(source, output);
         }
         ResourceOp::Assign { target, value, .. } => {
-            raw_aliases.copy_alias_if_tracked(value, target);
+            raw_aliases.prepare_i32_assignment(value, target, types);
+            raw_aliases.copy_value_aliases(value, target);
             function_aliases.copy_alias(value, target);
         }
         ResourceOp::RawMemory {
@@ -99,9 +100,15 @@ pub(super) fn propagate_i32_scalar_op(
         ResourceOp::RawAddressAlias { source, target, .. } => {
             raw_aliases.copy_explicit_raw_address_alias(source, target);
         }
-        ResourceOp::RawAddressView { source, target, .. } => {
+        ResourceOp::RawAddressView {
+            source, target, kind, ..
+        } => {
             if raw_aliases.raw_address_view_source_is_known(source) {
-                raw_aliases.copy_explicit_raw_address_alias(source, target);
+                if *kind == RawAddressViewKind::Offset {
+                    raw_aliases.attach_offset_view(source, target);
+                } else {
+                    raw_aliases.copy_explicit_raw_address_alias(source, target);
+                }
             } else {
                 raw_aliases.record_raw_address_view_origin(source, target);
             }
@@ -212,11 +219,12 @@ pub(super) fn propagate_i32_scalar_op(
                 raw_alias_summaries,
                 types,
             );
-            then_aliases.copy_alias_if_tracked(then_value, output);
-            else_aliases.copy_alias_if_tracked(else_value, output);
+            then_aliases.copy_value_aliases(then_value, output);
+            else_aliases.copy_value_aliases(else_value, output);
             then_function_aliases.copy_alias(then_value, output);
             else_function_aliases.copy_alias(else_value, output);
-            *raw_aliases = RawCellAddressAliases::merge_paths(&[then_aliases, else_aliases]);
+            *raw_aliases =
+                RawCellAddressAliases::merge_initialized_paths(&[then_aliases, else_aliases]);
             *function_aliases =
                 FunctionAliasTable::merge_paths(&[then_function_aliases, else_function_aliases]);
         }
@@ -245,7 +253,8 @@ pub(super) fn propagate_i32_scalar_op(
                 raw_alias_summaries,
                 types,
             );
-            *raw_aliases = RawCellAddressAliases::merge_paths(&[condition_aliases, body_aliases]);
+            *raw_aliases =
+                RawCellAddressAliases::merge_initialized_paths(&[condition_aliases, body_aliases]);
             *function_aliases = FunctionAliasTable::merge_paths(&[
                 condition_function_aliases,
                 body_function_aliases,
@@ -264,7 +273,7 @@ pub(super) fn propagate_i32_scalar_op(
                 let mut arm_function_aliases = function_aliases.clone();
                 if let Some(bind_local) = &arm.bind_local {
                     if let Some(source) = match_bind_payload_place(scrutinee, arm, bind_local) {
-                        arm_aliases.copy_alias_if_tracked(&source, bind_local);
+                        arm_aliases.copy_value_aliases(&source, bind_local);
                         arm_function_aliases.copy_alias(&source, bind_local);
                     } else {
                         arm_aliases.clear(bind_local);
@@ -278,13 +287,13 @@ pub(super) fn propagate_i32_scalar_op(
                     raw_alias_summaries,
                     types,
                 );
-                arm_aliases.copy_alias_if_tracked(&arm.value, output);
+                arm_aliases.copy_value_aliases(&arm.value, output);
                 arm_function_aliases.copy_alias(&arm.value, output);
                 alias_paths.push(arm_aliases);
                 function_alias_paths.push(arm_function_aliases);
             }
             if !alias_paths.is_empty() {
-                *raw_aliases = RawCellAddressAliases::merge_paths(&alias_paths);
+                *raw_aliases = RawCellAddressAliases::merge_initialized_paths(&alias_paths);
                 *function_aliases = FunctionAliasTable::merge_paths(&function_alias_paths);
             }
         }
@@ -292,6 +301,10 @@ pub(super) fn propagate_i32_scalar_op(
             ResourceExprKind::LiteralI32(value) => {
                 raw_aliases.clear(output);
                 raw_aliases.set_i32_value(output, *value);
+            }
+            ResourceExprKind::LiteralStrBytes(bytes) => {
+                raw_aliases.clear(output);
+                super::initialized_str_layout::record_literal_length(types, raw_aliases, output, *bytes);
             }
             ResourceExprKind::LayoutSizeOf(ty) => {
                 raw_aliases.clear(output);
@@ -330,6 +343,9 @@ pub(super) fn propagate_i32_scalar_op(
             function_aliases.clear_alias_prefix(place);
         }
         ResourceOp::EndScope { locals, result, .. } => {
+            if let Some(result) = result.as_ref().filter(|_| !locals.is_empty()) {
+                raw_aliases.preserve_scalar_result(result, locals);
+            }
             for local in locals {
                 if end_scope_result_preserves_local(local, result.as_ref()) {
                     continue;

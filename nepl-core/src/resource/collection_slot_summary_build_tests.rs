@@ -78,6 +78,8 @@ fn collection_storage_marker_function(storage_ty: TypeId, value_ty: TypeId) -> R
                     output: Place::local("storage_out".to_string(), storage_ty),
                     target: super::super::model::ResourceCallTarget::User {
                         name: "identity_storage".to_string(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: Vec::new(),
                     },
                     args: vec![storage],
@@ -191,6 +193,8 @@ fn borrowed_collection_slot_wrapper_function(
                 output,
                 target: super::super::model::ResourceCallTarget::User {
                     name: "borrowed_slot_marker".to_string(),
+                    scalar: None,
+                    non_owning_address_view: false,
                     type_args: Vec::new(),
                 },
                 args: vec![storage_ref, byte_off],
@@ -242,6 +246,54 @@ fn summary_place(parameter_index: usize, ty: TypeId) -> SummaryPlace {
 
 fn test_span() -> Span {
     Span::new(FileId(0), 1, 2)
+}
+
+#[test]
+fn early_relocation_requires_the_same_result_arguments_and_control_path() {
+    use crate::resource::model::{EffectOp, RawMemoryOp};
+    let ty = TypeCtx::new().i32();
+    let mut function = identity_storage_function(ty);
+    let span = test_span();
+    let pointer = function.params[0].place.clone();
+    let result = Place::local("result".into(), ty);
+    let args = vec![pointer.clone(), Place::i32_constant(4, ty), Place::i32_constant(8, ty)];
+    let call = ResourceOp::Call {
+        output: result.clone(),
+        target: ResourceCallTarget::User {
+            name: "resize".into(), type_args: Vec::new(), scalar: None,
+            non_owning_address_view: false,
+        },
+        args: args.clone(),
+        effect: EffectOp::InternalAlloc { operation: RawMemoryOp::Realloc },
+        span,
+    };
+    let memory = |output: &Place, inputs: &[Place]| ResourceOp::RawMemory {
+        operation: RawMemoryOp::Realloc,
+        output: output.clone(),
+        args: inputs.to_vec(),
+        span,
+    };
+    let transfer = ResourceOp::CollectionStorageRelocate {
+        old_storage: pointer.clone(), new_storage: result.clone(), span,
+    };
+    let mut classify = |ops| {
+        function.blocks[0].ops = ops;
+        super::relocation::direct_relocation(&function)
+    };
+    let valid = memory(&result, &args);
+    assert_eq!(classify(vec![call.clone(), valid.clone(), transfer.clone()]), Some(true));
+    let mut swapped = args.clone();
+    swapped.swap(1, 2);
+    for invalid in [
+        vec![call.clone(), memory(&result, &swapped), transfer.clone()],
+        vec![call.clone(), memory(&pointer, &args), transfer.clone()],
+        vec![call.clone(), transfer.clone(), valid.clone()],
+        vec![call.clone(), valid.clone()],
+        vec![call.clone(), transfer.clone()],
+        vec![call.clone(), call, valid, transfer],
+    ] {
+        assert_eq!(classify(invalid), None);
+    }
 }
 
 fn forall_drop_traversal_op(types: &TypeCtx) -> CollectionSlotLifecycleSummaryOp {
@@ -545,6 +597,7 @@ fn resource_summary_value_preseed_replays_leaf_entry_and_skips_worklist() {
         &mut worklist_relevant_functions,
         &mut preseeded_functions,
         &mut summaries,
+        &mut [SlotInputs::default()],
     );
 
     assert_eq!(worklist_relevant_functions, vec![false]);
@@ -724,6 +777,78 @@ fn resource_summary_value_bypass_rejects_empty_function_identity() {
     );
 }
 
+fn forwarding_summary(types: &TypeCtx, ty: TypeId) -> CollectionSlotLifecycleFunctionSummary {
+    use super::super::collection_slot_summary_return_model::CollectionSlotLifecycleReturnTransfer;
+    use super::super::model::{EffectOp, ResourceCallTarget};
+
+    let mut wrapper = identity_storage_function(ty);
+    let input = wrapper.params[0].place.clone();
+    let output = Place::local("output".to_string(), ty);
+    wrapper.blocks[0].ops.push(ResourceOp::Call {
+        output: output.clone(),
+        target: ResourceCallTarget::User {
+            name: "forward".to_string(),
+            scalar: None,
+            non_owning_address_view: false,
+            type_args: Vec::new(),
+        },
+        args: vec![input],
+        effect: EffectOp::Pure,
+        span: test_span(),
+    });
+    wrapper.blocks[0].terminator = ResourceTerminator::Return {
+        value: Some(output),
+        span: test_span(),
+    };
+    let mut callee = empty_collection_slot_lifecycle_summary(&wrapper);
+    callee.function = "forward".to_string();
+    callee
+        .return_transfers
+        .push(CollectionSlotLifecycleReturnTransfer {
+            source: summary_place(0, ty),
+            target_suffix: Vec::new(),
+            target_ty: ty,
+        });
+    function_collection_slot_lifecycle_summary(
+        &wrapper,
+        types,
+        &RawCellAddressReturnSummaryIndex::new(&[]),
+        &I32ScalarReturnSummaryIndex::new(&[]),
+        &RawCellInitializationFunctionSummaryIndex::new(&[]),
+        &CollectionSlotLifecycleFunctionSummaryIndex::new(&[callee]),
+        &mut SlotInputs::default(),
+    )
+}
+
+#[test]
+fn scalar_projections_do_not_propagate_storage_paths_but_copy_regions_do() {
+    let mut types = TypeCtx::new();
+    types.set_copy_trait_enabled(true);
+    types.register_copy_impl_target(types.i32());
+    let region = register_region_token(&mut types);
+    let token = types.apply(region, vec![types.i32()]);
+    let scalar = forwarding_summary(&types, types.i32());
+    assert!(!collection_slot_lifecycle_summary_has_facts(&scalar));
+    let transferred = forwarding_summary(&types, token);
+    assert_eq!(transferred.return_transfers.len(), 1);
+    assert_eq!(transferred.return_paths.len(), 1);
+}
+
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+#[test]
+fn initialization_shares_return_flow_only_within_one_check() {
+    use super::super::initialized::check_resource_initialized_moves;
+    use super::super::initialized_summary::RETURN_FLOW_BUILDS;
+
+    let (types, module, _) = borrowed_storage_module();
+    RETURN_FLOW_BUILDS.set(0);
+    let first = check_resource_initialized_moves(&module, &types);
+    assert_eq!(first.functions.len(), 1);
+    assert_eq!(RETURN_FLOW_BUILDS.get(), 1);
+    assert_eq!(check_resource_initialized_moves(&module, &types), first);
+    assert_eq!(RETURN_FLOW_BUILDS.get(), 2);
+}
+
 #[test]
 fn collection_slot_summary_keeps_identity_transfer_for_non_copy_owner_token_storage() {
     let mut types = TypeCtx::new();
@@ -758,8 +883,7 @@ fn collection_slot_summary_keeps_identity_transfer_for_non_copy_owner_token_stor
     assert_eq!(identity_summary.return_transfers.len(), 1, "{summaries:#?}");
 }
 
-#[test]
-fn collection_slot_summary_builds_direct_borrowed_storage_lifecycle_precondition() {
+fn borrowed_storage_module() -> (TypeCtx, ResourceModule, TypeId) {
     let mut types = TypeCtx::new();
     types.set_copy_trait_enabled(true);
     types.register_copy_impl_target(types.unit());
@@ -778,7 +902,12 @@ fn collection_slot_summary_builds_direct_borrowed_storage_lifecycle_precondition
         entry: None,
         string_literals: vec![],
     };
+    (types, module, payload_ty)
+}
 
+#[test]
+fn collection_slot_summary_builds_direct_borrowed_storage_lifecycle_precondition() {
+    let (types, module, payload_ty) = borrowed_storage_module();
     let summaries = compute_collection_slot_lifecycle_function_summaries(
         &module,
         &types,

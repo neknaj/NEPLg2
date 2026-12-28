@@ -1,0 +1,58 @@
+#entry main
+#target wasi
+#no_prelude
+#import "std/fs/host" as host
+#import "std/fs/os" as *
+#import "alloc/io/bytebuf" as buf
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/collections/vec" as vec
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+
+fn main %impure fn void i32 \void:
+    let fs host::directory
+    let seed unwrap_ok %Result str VfsError read read_only &fs "seed.txt"
+    assert_eq "状態" seed
+    let created unwrap_ok create_dir fs "work"
+    let written unwrap_ok write created "work/item" seed
+    let data unwrap_ok %Result ByteBuf VfsError read &written "work/item"
+    let copied unwrap_ok write written "work/copy" &data
+    let rejected unwrap_err remove_dir copied "work"
+    let cause error &rejected
+    let recovered into_owner rejected
+    let folder unwrap_ok is_dir &recovered "work"
+    let listing read_dir read_only &recovered "work"
+    let text unwrap_ok %Result str VfsError read &recovered "work/copy"
+    let found unwrap_ok is_file &recovered "work/item"
+    let remaining unwrap_ok remove_file recovered "work/item"
+    let empty unwrap_ok remove remaining "work/copy"
+    let finished unwrap_ok remove empty "work"
+    let gone not unwrap_ok exists &finished "work"
+    free finished
+    assert folder
+    assert gone
+    assert found
+    assert_eq seed text
+    assert buf::eq &data seed
+    buf::free data
+    match cause.kind:
+        VfsErrorKind::DirectoryNotEmpty: unit
+        _: test_fail "空でないディレクトリを識別できない"
+    match listing:
+        Result::Ok names:
+            assert_eq 2 vec::len &names
+            assert_eq "copy" unwrap vec::get &names 0
+            assert_eq "item" unwrap vec::get &names 1
+            vec::free names
+            0
+        Result::Err problem:
+            match problem.operation:
+                VfsOperation::ReadDir: unit
+                _: test_fail "失敗した操作が列挙と異なる"
+            match problem.kind:
+                VfsErrorKind::Unsupported: unit
+                _: test_fail "列挙が未対応以外の理由で失敗した"
+            assert_eq 52 unwrap problem.errno
+            52

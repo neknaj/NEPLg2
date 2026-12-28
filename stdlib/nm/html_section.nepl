@@ -191,7 +191,7 @@ pub fn nm_section_state_close_current %fn NmHtmlSectionState NmHtmlSectionState 
 pub fn nm_append_section_open %fn StringBuilder fn i32 StringBuilder \sb\level:
     let mut out %StringBuilder sb
     set out sb_append out "<section class=\"nm-sec level-"
-    set out sb_append_i32 out level
+    set out sb_append out level
     sb_append out "\">"
 
 //: nm_append_section_close: section close tag を追加する

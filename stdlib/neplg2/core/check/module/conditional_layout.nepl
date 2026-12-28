@@ -1,0 +1,187 @@
+//: # 条件式の節と構文範囲
+//: 単行の前置式と字下げされた節を、条件、真の場合、偽の場合の三つの構文範囲に対応付ける。
+//: 名前解決や型検査に使用する位置は、元のトークン列のまま保持する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
+#import "neplg2/core/syntax/token" as *
+#import "../expr/model" as *
+#import "./prefix_operands" as { Conditional }
+
+//: 各節は単独の式、文の列、入れ子の条件式のいずれかを保持する。
+//: 条件を明示したブロックでは、条件全体の診断位置も保持する。
+pub struct ConditionalLayout:
+    condition %SelfhostBodySegment
+    when_true %SelfhostBodySegment
+    when_false %SelfhostBodySegment
+    condition_span %Option SelfhostSourceSpan
+
+impl Clone for ConditionalLayout:
+    fn clone %fn &ConditionalLayout ConditionalLayout \self: *self
+
+impl Copy for ConditionalLayout:
+    fn copy_mark %fn ConditionalLayout ConditionalLayout \self: self
+
+//: 単行の条件式では、前置式の引数の個数と型から求めた境界を使用する。
+pub fn inline_layout %fn Conditional ConditionalLayout \parts:
+    let test selfhost_body_segment_expression_line_from_range parts.condition
+    let yes selfhost_body_segment_expression_line_from_range parts.when_true
+    let no selfhost_body_segment_expression_line_from_range parts.when_false
+    ConditionalLayout test yes no none
+
+//: 型注釈を解決した後の式が条件式なら、先頭の予約語の位置を返す。
+pub fn conditional_marker %fn &Vec SelfhostToken fn SelfhostSyntaxRange Option SelfhostSourceSpan \tokens\head:
+    match head:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range items:
+            match v::get tokens items.first_token:
+                Option::None: none
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::KwIf: some token.span
+                        _: none
+
+//: 対応する節の予約語だけを消費する。省略された場合は式の先頭を維持する。
+fn after_marker %fn &Vec SelfhostToken fn SelfhostSyntaxRange fn SelfhostExprPrefixItemKind SelfhostSyntaxRange \tokens\head\marker:
+    match head:
+        SelfhostSyntaxRange::Empty: head
+        SelfhostSyntaxRange::Range range:
+            let first range.first_token
+            let found match v::get tokens first:
+                Option::None: false
+                Option::Some token:
+                    match selfhost_expr_prefix_item_kind_from_token token.kind:
+                        Option::None: false
+                        Option::Some kind: selfhost_expr_prefix_item_kind_eq kind marker
+            if found:
+                then: selfhost_parser_syntax_range_from_indices tokens v::len tokens add first 1 add first range.token_count
+                else: head
+
+//: 構文の分割を保留する場合と、型検査の継続に必要な領域を確保できない場合を区別する。
+fn layout_error %fn SelfhostBodySegmentError SelfhostCallReduceError \error:
+    let kind match error.kind:
+        SelfhostBodySegmentErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+        _: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
+    selfhost_call_reduce_error_new kind error.span
+
+//: 末尾のセミコロンで値を破棄する節には、区切り記号を含む元の範囲が必要である。
+//: 単行の節の区切りは本体の直後にあり、字下げした節には末尾の改行が含まれる。
+fn clause_range %fn &Vec SelfhostToken fn SelfhostSyntaxRange SelfhostSyntaxRange \tokens\body:
+    match body:
+        SelfhostSyntaxRange::Empty: body
+        SelfhostSyntaxRange::Range range:
+            let mut end add range.first_token range.token_count
+            match v::get tokens end:
+                Option::None: unit
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::Semicolon: set end add end 1
+                        _: unit
+            let mut scanning true
+            while and scanning gt end range.first_token:
+                do:
+                    match v::get tokens sub end 1:
+                        Option::None: set scanning false
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::Newline: set end sub end 1
+                                _: set scanning false
+            selfhost_parser_syntax_range_from_indices tokens v::len tokens range.first_token end
+
+//: 二つの分岐の型が異なるとき、値を破棄した分岐の区切りを指示する。
+pub fn discarded_clause %fn &Vec SelfhostToken fn SelfhostBodySegment Option SelfhostSourceSpan \tokens\segment:
+    match segment.head:
+        SelfhostSyntaxRange::Range _: none
+        SelfhostSyntaxRange::Empty:
+            match segment.body:
+                SelfhostSyntaxRange::Empty: none
+                SelfhostSyntaxRange::Range items:
+                    match v::get tokens sub add items.first_token items.token_count 1:
+                        Option::None: none
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::Semicolon: some token.span
+                                _: none
+
+//: 見出しだけの節は、内側の文を構文解析器の規則で取得する。
+//: 複数の文や末尾のセミコロンを含む節は文の列として保持する。
+fn clause %impure fn &Vec SelfhostToken impure fn SelfhostBodySegment impure fn SelfhostExprPrefixItemKind Result SelfhostBodySegment SelfhostCallReduceError \tokens\segment\marker:
+    let head after_marker tokens segment.head marker
+    match head:
+        SelfhostSyntaxRange::Range _: Result::Ok selfhost_body_segment_new segment.kind head segment.body
+        SelfhostSyntaxRange::Empty:
+            let body clause_range tokens segment.body
+            let stripped selfhost_body_segment_new segment.kind head body
+            match selfhost_body_segment_list_from_envelope tokens body:
+                Result::Err e: Result::Err layout_error e
+                Result::Ok items:
+                    let single and eq selfhost_body_segment_list_len &items 1 is_none discarded_clause tokens stripped
+                    let value if single:
+                        then: unwrap_or selfhost_body_segment_list_get &items 0 stripped
+                        else: stripped
+                    free items
+                    Result::Ok value
+
+//: 条件が独立した節にある場合、型の不一致はそのブロックの区切りから結果までを指示する。
+fn condition_location %fn &Vec SelfhostToken fn SelfhostBodySegment Option SelfhostSourceSpan \tokens\segment:
+    match segment.head:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range head:
+            match segment.body:
+                SelfhostSyntaxRange::Empty: none
+                SelfhostSyntaxRange::Range body:
+                    match v::get tokens add head.first_token head.token_count:
+                        Option::None: none
+                        Option::Some colon:
+                            match v::get tokens head.first_token:
+                                Option::None: none
+                                Option::Some token:
+                                    match token.kind:
+                                        TokenKind::KwCond: some source_span_new_unchecked colon.span.file_id colon.span.start body.span.end
+                                        _: none
+
+//: 条件を見出しに書いた場合は二つ、次行に書いた場合は三つの節を要求する。
+//: 内側の分岐は一つの節を占める。分割結果が無効な場合は添字で参照しない。
+fn layout %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn &SelfhostBodySegmentList impure fn SelfhostSourceSpan Result ConditionalLayout SelfhostCallReduceError \tokens\head\items\span:
+    let test after_marker tokens head SelfhostExprPrefixItemKind::IfMarker
+    let first match test:
+        SelfhostSyntaxRange::Empty: 1
+        SelfhostSyntaxRange::Range _: 0
+    if ne selfhost_body_segment_list_len items add first 2:
+        then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem span
+        else:
+            let condition if eq first 0:
+                then: selfhost_body_segment_expression_line_from_range test
+                else: unwrap selfhost_body_segment_list_get items 0
+            let yes unwrap selfhost_body_segment_list_get items first
+            let no unwrap selfhost_body_segment_list_get items add first 1
+            match clause tokens condition SelfhostExprPrefixItemKind::CondMarker:
+                Result::Err e: Result::Err e
+                Result::Ok guard:
+                    match clause tokens yes SelfhostExprPrefixItemKind::ThenMarker:
+                        Result::Err e: Result::Err e
+                        Result::Ok left:
+                            match clause tokens no SelfhostExprPrefixItemKind::ElseMarker:
+                                Result::Err e: Result::Err e
+                                Result::Ok right: Result::Ok ConditionalLayout guard left right condition_location tokens condition
+
+//: 字下げされた本体を一段だけ分割する。各段の作業量はその本体のトークン数に比例する。
+pub fn indented_layout %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn SelfhostSyntaxRange impure fn SelfhostSourceSpan Result ConditionalLayout SelfhostCallReduceError \tokens\head\body\span:
+    match selfhost_body_segment_list_from_envelope tokens body:
+        Result::Err e: Result::Err layout_error e
+        Result::Ok items:
+            let result layout tokens head &items span
+            free items
+            result

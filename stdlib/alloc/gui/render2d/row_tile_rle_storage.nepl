@@ -325,7 +325,7 @@ fn gui_rgba8888_row_tile_rle_write_byte_index %fn i32 fn i32 Result i32 GuiRgba8
         else Result::Ok index
 
 fn gui_rgba8888_row_tile_rle_write_project_byte %fn &RegionToken u8 fn i32 Result MemPtr u8 GuiRgba8888RowTileRleWriteStepErrorKind \storage\index:
-    match region_ptr_at<u8,u8> storage index:
+    match %Result MemPtr u8 str region_ptr_at storage index:
         Result::Err _:
             Result::Err GuiRgba8888RowTileRleWriteStepErrorKind::ByteProjectionFailed
         Result::Ok ptr:
@@ -380,10 +380,10 @@ fn gui_rgba8888_row_tile_rle_write_run_record %fn &RegionToken u8 fn i32 fn i32 
                         Result::Err kind:
                             Result::Err kind
                         Result::Ok base_ptr:
-                            let r8 %u8 rgba8888_r &color
-                            let g8 %u8 rgba8888_g &color
-                            let b8 %u8 rgba8888_b &color
-                            let a8 %u8 rgba8888_a &color
+                            let r8 %u8 r &color
+                            let g8 %u8 g &color
+                            let b8 %u8 b &color
+                            let a8 %u8 a &color
                             let r %i32 cast r8
                             let g %i32 cast g8
                             let b %i32 cast b8
@@ -487,7 +487,7 @@ pub fn gui_rgba8888_row_tile_rle_storage_prepare %fn GuiRgba8888RowTileRleWriter
                             if ne recomputed_byte_count encoded_byte_count:
                                 then Result::Err gui_rgba8888_row_tile_rle_storage_prepare_error GuiRgba8888RowTileRleStoragePrepareErrorKind::EncodedByteCountMismatch plan
                                 else:
-                                    match alloc_region_bytes<u8> encoded_byte_count:
+                                    match %Result RegionToken u8 str alloc_region_bytes encoded_byte_count:
                                         Result::Err _:
                                             Result::Err gui_rgba8888_row_tile_rle_storage_prepare_error GuiRgba8888RowTileRleStoragePrepareErrorKind::AllocationFailed plan
                                         Result::Ok storage:
@@ -508,7 +508,7 @@ pub fn gui_rgba8888_row_tile_rle_storage_finish_error_cursor %fn GuiRgba8888RowT
 pub fn gui_rgba8888_row_tile_rle_storage_finish_cursor %fn GuiRgba8888RowTileRleStorageOwner Result GuiRgba8888RowTileRleCursorOwner GuiRgba8888RowTileRleStorageFinishError \owner:
     let cursor %GuiRgba8888RowTileRleCursorOwner field::get owner "cursor"
     let storage %RegionToken u8 field::get owner "storage"
-    match dealloc_region<u8> storage:
+    match dealloc_region storage:
         Result::Err _:
             Result::Err gui_rgba8888_row_tile_rle_storage_finish_error GuiRgba8888RowTileRleStorageFinishErrorKind::StorageDeallocFailed cursor
         Result::Ok _:
@@ -555,7 +555,7 @@ pub fn gui_rgba8888_row_tile_rle_write_cursor_start_error_free %fn GuiRgba8888Ro
 pub fn gui_rgba8888_row_tile_rle_write_cursor_finish_cursor %fn GuiRgba8888RowTileRleWriteCursorOwner Result GuiRgba8888RowTileRleCursorOwner GuiRgba8888RowTileRleStorageFinishError \owner:
     let cursor %GuiRgba8888RowTileRleCursorOwner field::get owner "cursor"
     let storage %RegionToken u8 field::get owner "storage"
-    match dealloc_region<u8> storage:
+    match dealloc_region storage:
         Result::Err _:
             Result::Err gui_rgba8888_row_tile_rle_storage_finish_error GuiRgba8888RowTileRleStorageFinishErrorKind::StorageDeallocFailed cursor
         Result::Ok _:

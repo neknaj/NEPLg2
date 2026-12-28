@@ -14,12 +14,12 @@ ret: 123
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region<i32> 1:
+    match %Result RegionToken i32 str alloc_region 1:
         Result::Err _e:
             0
         Result::Ok region:
             let p %MemPtr i32 region_ptr &region
-            match store_i32 p 123:
+            match store p 123:
                 Result::Err _e:
                     match dealloc_region region:
                         Result::Err _cleanup:
@@ -27,7 +27,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok _:
                             0
                 Result::Ok _:
-                    let v %i32 match load_i32 p:
+                    let v %i32 match load p:
                         Option::None:
                             0
                         Option::Some x:
@@ -88,7 +88,7 @@ diag_code: resource.raw.memory_outside_boundary
 
 fn main %impure fn void i32 \void:
     let p %MemPtr i32 mem_ptr_wrap 0
-    match load_i32 p:
+    match load p:
         Option::None:
             1
         Option::Some _v:
@@ -112,7 +112,7 @@ diag_code: resource.raw.memory_outside_boundary
 
 fn main %impure fn void i32 \void:
     let p %MemPtr i32 mem_ptr_wrap 0
-    match store_i32 p 42:
+    match store p 42:
         Result::Err _e:
             1
         Result::Ok _:
@@ -186,11 +186,11 @@ ret: 321
 #import "core/option" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region<i32> 1:
+    match %Result RegionToken i32 str alloc_region 1:
         Result::Err _e:
             0
         Result::Ok token:
-            match region_ptr_at<i32,i32> &token 0:
+            match %Result MemPtr i32 str region_ptr_at &token 0:
                 Result::Err _e:
                     match dealloc_region token:
                         Result::Err _drop:
@@ -198,7 +198,7 @@ fn main %impure fn void i32 \void:
                         Result::Ok _:
                             0
                 Result::Ok p:
-                    match store_i32 p 321:
+                    match store p 321:
                         Result::Err _e:
                             match dealloc_region token:
                                 Result::Err _drop:
@@ -206,7 +206,7 @@ fn main %impure fn void i32 \void:
                                 Result::Ok _:
                                     0
                         Result::Ok _:
-                            let v %i32 match load_i32 p:
+                            let v %i32 match load p:
                                 Option::None:
                                     0
                                 Option::Some x:
@@ -234,11 +234,11 @@ ret: 1
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region<i32> 1:
+    match %Result RegionToken i32 str alloc_region 1:
         Result::Err _e:
             0
         Result::Ok token:
-            let out %Result MemPtr i32 str region_ptr_at<i32,i32> &token 4
+            let out %Result MemPtr i32 str region_ptr_at &token 4
             let ok %i32 match out:
                 Result::Err _e:
                     1
@@ -270,7 +270,7 @@ fn main %impure fn void i32 \void:
         Result::Ok token:
             let p %MemPtr i32 region_ptr &token
             let q %MemPtr i32 mem_ptr_add<i32> p 4
-            let ok %i32 match store_i32 q 99:
+            let ok %i32 match store q 99:
                 Result::Err _e:
                     1
                 Result::Ok _:
@@ -326,11 +326,11 @@ ret: 1
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region<u8> 8:
+    match %Result RegionToken u8 str alloc_region 8:
         Result::Err _e:
             0
         Result::Ok token:
-            let out %Result MemPtr i32 str region_ptr_at<u8,i32> &token 1
+            let out %Result MemPtr i32 str region_ptr_at &token 1
             let ok %i32 match out:
                 Result::Err _e:
                     1
@@ -356,7 +356,7 @@ ret: 1
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region<i32> 536870909:
+    match %Result RegionToken i32 str alloc_region 536870909:
         Result::Err _e:
             1
         Result::Ok token:
@@ -380,195 +380,156 @@ ret: 1
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    match alloc_region_bytes<u8> 2147483633:
+    match %Result RegionToken u8 str alloc_region_bytes 2147483633:
         Result::Err _e:
             1
         Result::Ok _token:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 ```
 
-## MemPtr fill_i32/fill_u8 の安全オーバーロード
+## MemPtr の引数型により fill の要素幅を選択する
 
 neplg2:test
 ret: 1
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
 #import "core/mem" as *
 #import "core/result" as *
 #import "core/option" as *
-#import "core/math" as *
+#import "core/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok_u8 %i32 check_fill_u8
-    let ok_i32 %i32 check_fill_i32
-    if and (eq ok_u8 1) (eq ok_i32 1) 1 0
-
-fn check_fill_u8 %impure fn void i32 \void:
-    match alloc_region<u8> 16:
-        Result::Err _e:
-            0
-        Result::Ok token:
-            let p %MemPtr u8 region_ptr &token
-            match fill_u8 p 16 7:
-                Result::Err _e:
-                    match dealloc_region token:
-                        Result::Err _drop:
-                            0
-                        Result::Ok _:
-                            0
-                Result::Ok _:
-                    let ok %i32 match load_u8 p:
-                        Option::None:
-                            0
-                        Option::Some v:
-                            if eq v 7 1 0
-                    match dealloc_region token:
-                        Result::Err _e:
-                            0
-                        Result::Ok _:
-                            ok
-
-fn check_fill_i32 %impure fn void i32 \void:
-    match alloc_region<i32> 4:
-        Result::Err _e:
-            0
-        Result::Ok token:
-            let p %MemPtr i32 region_ptr &token
-            match fill_i32 p 4 7:
-                Result::Err _e:
-                    match dealloc_region token:
-                        Result::Err _drop:
-                            0
-                        Result::Ok _:
-                            0
-                Result::Ok _:
-                    let ok %i32 match load_i32 p:
-                        Option::None:
-                            0
-                        Option::Some v:
-                            if eq v 7 1 0
-                    match dealloc_region token:
-                        Result::Err _e:
-                            0
-                        Result::Ok _:
-                            ok
+    let bytes %RegionToken u8 unwrap_ok alloc_region 16
+    let words %RegionToken i32 unwrap_ok alloc_region 4
+    unwrap_ok fill region_ptr &bytes 16 263
+    unwrap_ok fill region_ptr &words 4 263
+    let byte unwrap load region_ptr &bytes
+    let word unwrap load region_ptr &words
+    unwrap_ok dealloc_region words
+    unwrap_ok dealloc_region bytes
+    assert_eq 7 byte
+    assert_eq 263 word
+    1
 ```
 
-## MemPtr fill 系は無効引数を Err で返す
+## 負の個数を渡すと fill は書き込みを行わずに失敗する
 
 neplg2:test
 ret: 1
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
 #import "core/mem" as *
 #import "core/result" as *
-#import "core/math" as *
+#import "core/option" as *
+#import "core/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok_u8 %i32 check_invalid_fill_u8
-    let ok_i32 %i32 check_invalid_fill_i32
-    if:
-        and (eq ok_u8 1) (eq ok_i32 1)
-        then:
-            1
-        else:
-            0
-
-fn check_invalid_fill_u8 %impure fn void i32 \void:
-    match alloc_region<u8> 4:
-        Result::Err _e:
-            0
-        Result::Ok token:
-            let p %MemPtr u8 region_ptr &token
-            let bad_len %i32 sub 0 1
-            let ok %bool match fill_u8 p bad_len 1:
-                Result::Err _e:
-                    true
-                Result::Ok _:
-                    false
-            match dealloc_region token:
-                Result::Err _drop:
-                    0
-                Result::Ok _:
-                    if ok 1 0
-
-fn check_invalid_fill_i32 %impure fn void i32 \void:
-    match alloc_region<i32> 2:
-        Result::Err _e:
-            0
-        Result::Ok token:
-            let p %MemPtr i32 region_ptr &token
-            let bad_len %i32 sub 0 1
-            let ok %bool match fill_i32 p bad_len 9:
-                Result::Err _e:
-                    true
-                Result::Ok _:
-                    false
-            match dealloc_region token:
-                Result::Err _drop:
-                    0
-                Result::Ok _:
-                    if ok 1 0
+    let bytes %RegionToken u8 unwrap_ok alloc_region 4
+    let words %RegionToken i32 unwrap_ok alloc_region 2
+    let p region_ptr &bytes
+    let q region_ptr &words
+    unwrap_ok store p 23
+    unwrap_ok store q -42
+    assert is_err fill p -1 1
+    assert is_err fill q -1 9
+    let byte unwrap load p
+    let word unwrap load q
+    unwrap_ok dealloc_region words
+    unwrap_ok dealloc_region bytes
+    assert_eq 23 byte
+    assert_eq -42 word
+    1
 ```
 
-## pure から MemPtr load/store を呼ぶと拒否する
+## 純粋関数から MemPtr を介して i32 を読み取る操作を拒否する
 
 neplg2:test[compile_fail]
 diag_code: effect.pure.calls_impure
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
 #import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/allocator" as *
-#import "core/mem/raw" as *
 #import "core/option" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
-    let p %MemPtr i32 mem_ptr_wrap 0
-    let v %i32 match load_i32 p:
-        Option::None:
-            0
-        Option::Some x:
-            x
-    match store_i32 p v:
-        Result::Err _e:
-            0
-        Result::Ok _:
-            1
+fn access %fn MemPtr i32 i32 \p:
+    unwrap load p
+
+fn main %impure fn void i32 \void:
+    let region %RegionToken i32 unwrap_ok alloc_region 1
+    let p region_ptr &region
+    unwrap_ok store p 23
+    let _ access p
+    unwrap_ok dealloc_region region
+    0
 ```
 
-## pure から MemPtr fill を呼ぶと拒否する
+## 純粋関数から MemPtr を介して i32 を書き込む操作を拒否する
 
 neplg2:test[compile_fail]
 diag_code: effect.pure.calls_impure
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
 #import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/allocator" as *
-#import "core/mem/raw" as *
+#import "core/option" as *
 #import "core/result" as *
 
-fn main %fn void i32 \void:
-    let p %MemPtr u8 mem_ptr_wrap 0
-    match fill_u8 p 4 1:
-        Result::Err _e:
-            0
-        Result::Ok _:
-            1
+fn access %fn MemPtr i32 unit \p:
+    unwrap_ok store p 23
+
+fn main %impure fn void i32 \void:
+    let region %RegionToken i32 unwrap_ok alloc_region 1
+    let p region_ptr &region
+    let _ access p
+    unwrap_ok dealloc_region region
+    0
+```
+
+## 純粋関数から MemPtr u8 に対する fill を呼び出す操作を拒否する
+
+neplg2:test[compile_fail]
+diag_code: effect.pure.calls_impure
+```neplg2
+#entry main
+#target core
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+
+fn access %fn MemPtr u8 unit \p:
+    unwrap_ok fill p 1 23
+
+fn main %impure fn void i32 \void:
+    let region %RegionToken u8 unwrap_ok alloc_region 1
+    let p region_ptr &region
+    let _ access p
+    unwrap_ok dealloc_region region
+    0
+```
+
+## 純粋関数から MemPtr i32 に対する fill を呼び出す操作を拒否する
+
+neplg2:test[compile_fail]
+diag_code: effect.pure.calls_impure
+```neplg2
+#entry main
+#target core
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+
+fn access %fn MemPtr i32 unit \p:
+    unwrap_ok fill p 1 23
+
+fn main %impure fn void i32 \void:
+    let region %RegionToken i32 unwrap_ok alloc_region 1
+    let p region_ptr &region
+    let _ access p
+    unwrap_ok dealloc_region region
+    0
 ```
 
 ## raw helper は user source の impure 関数から直接使えない
@@ -602,31 +563,50 @@ diag_code: resource.raw.memory_outside_boundary
 
 fn main %impure fn void i32 \void:
     let p %MemPtr i32 mem_ptr_wrap<i32> 16
-    match store_i32 p 7:
+    match store p 7:
         Result::Ok _:
             1
         Result::Err _:
             0
 ```
 
-## load_i32 は MemPtr i32 だけを受け付ける
+## load の引数に指定した MemPtr i32 と実際の MemPtr u8 の不一致を検出する
+
+neplg2:test[compile_fail]
+diag_code: type.annotation.mismatch
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+fn main %impure fn void i32 \void:
+    let bytes %RegionToken u8 unwrap_ok alloc_region 4
+    let p region_ptr &bytes
+    unwrap_ok fill p 4 7
+    let value unwrap load %MemPtr i32 p
+    unwrap_ok dealloc_region bytes
+    value
+```
+
+## load は MemPtr bool を受け付けない
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
+#no_prelude
 #import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/allocator" as *
-#import "core/mem/raw" as *
-
-fn main %fn void i32 \void:
-    let p %MemPtr u8 mem_ptr_wrap 0
-    let _v load_i32 p;
-    0
+#import "core/option" as *
+#import "core/result" as *
+fn main %impure fn void i32 \void:
+    let region %RegionToken bool unwrap_ok alloc_region 1
+    let p region_ptr &region
+    let value unwrap load p
+    unwrap_ok dealloc_region region
+    value
 ```
 
 ## MemPtr の直 constructor は memory boundary 外で使えない
@@ -671,23 +651,39 @@ fn main %fn void i32 \void:
     0
 ```
 
-## store_u8 は MemPtr u8 だけを受け付ける
+## store の引数に指定した MemPtr u8 と実際の MemPtr i32 の不一致を検出する
+
+neplg2:test[compile_fail]
+diag_code: type.annotation.mismatch
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/mem" as *
+#import "core/result" as *
+fn main %impure fn void i32 \void:
+    let words %RegionToken i32 unwrap_ok alloc_region 1
+    let p region_ptr &words
+    unwrap_ok store %MemPtr u8 p 1
+    unwrap_ok dealloc_region words
+    0
+```
+
+## store は MemPtr bool を受け付けない
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
+#no_prelude
 #import "core/mem" as *
-#import "core/mem/internal" as *
-#import "core/mem/allocator" as *
-#import "core/mem/raw" as *
-
-fn main %fn void i32 \void:
-    let p %MemPtr i32 mem_ptr_wrap 0
-    store_u8 p 1;
+#import "core/result" as *
+fn main %impure fn void i32 \void:
+    let region %RegionToken bool unwrap_ok alloc_region 1
+    let p region_ptr &region
+    unwrap_ok store p 1
+    unwrap_ok dealloc_region region
     0
 ```
 
@@ -727,7 +723,7 @@ diag_code: resource.raw.memory_outside_boundary
 #import "core/result" as *
 
 fn string_addr_probe %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 fn forge_region_from_str %impure fn str Result unit str \s:
     let raw %i32 string_addr_probe s
@@ -812,7 +808,7 @@ diag_code: type.owner_token.constructor_restricted
 #import "core/result" as *
 
 fn string_addr_probe %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 fn forge_region_from_str %impure fn str Result unit str \s:
     let raw %i32 string_addr_probe s
@@ -968,7 +964,7 @@ fn borrowed_region_ptr_via_callback_param %fn &RegionToken u8 fn fn MemPtr u8 Me
     apply_ptr p f
 
 fn main %impure fn void unit \void:
-    match alloc_region<u8> 1:
+    match %Result RegionToken u8 str alloc_region 1:
         Result::Err _e:
             unit
         Result::Ok token:
@@ -1034,7 +1030,7 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             0
         Result::Ok region:
-            let _v %Vec i32 Vec<i32> (OwnedBuffer<i32> 0 0 1 (VecStorage<i32>::Owned region))
+            let _v %Vec i32 Vec OwnedBuffer 0 0 1 VecStorage::Owned region
             0
 ```
 
@@ -1052,7 +1048,7 @@ diag_code: type.owner_aggregate.field_access_restricted
 #import "core/mem" as *
 
 fn main %fn void i32 \void:
-    let v %Vec i32 vec_empty<i32>
+    let v %Vec i32 empty
     let _buffer %&OwnedBuffer i32 field::get_ref &v "buffer"
     0
 ```
@@ -1078,7 +1074,7 @@ fn main %impure fn void i32 \void:
         VecDataView::Invalid _reason:
             unit
         VecDataView::Data p:
-            let _r %Result unit str store_i32 p 99
+            let _r %Result unit str store p 99
             unit
     free<i32> v
     0
@@ -1114,19 +1110,18 @@ fn main %fn void MemPtr i32 \void:
     mem_ptr_wrap<i32> 16
 ```
 
-## core/mem facade の load_i32 は raw address を受け取らない
+## core/mem の load は整数アドレスを受け付けない
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
+#no_prelude
 #import "core/mem" as *
-
-fn main %fn void i32 \void:
-    load_i32 0
+#import "core/option" as *
+fn main %impure fn void i32 \void:
+    unwrap load 0
 ```
 
 ## ByteBuilder の empty RegionToken sentinel helper は存在しない
@@ -1190,7 +1185,7 @@ diag_code: type.owner_aggregate.field_access_restricted
 #import "core/field" as field
 
 fn main %impure fn void i32 \void:
-    let buf %ByteBuf io_bytebuf_empty
+    let buf %ByteBuf empty
     let _storage %&ByteBufStorage field::get_ref &buf "storage"
     0
 ```
@@ -1507,7 +1502,7 @@ fn main %impure fn void i32 \void:
             let p %MemPtr u8 string_data_ptr "abc";
             match byte_builder_push_bytes_ref b &p 3:
                 Result::Ok next:
-                    byte_builder_free next
+                    free next
                     0
                 Result::Err _:
                     1

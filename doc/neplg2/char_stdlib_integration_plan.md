@@ -87,10 +87,11 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 | API | 目的 |
 |---|---|
 | `try_append %fn StringBuilder fn char Result StringBuilder StdErrorKind` | `char` を UTF-8 に変換して追記し、確保に失敗するとビルダーを解放する。 |
-| `sb_append_ascii_result(sb, c) -> Result<StringBuilder,str>` | ASCII char だけを 1 byte として append。 |
-| `byte_builder_push_char_utf8(builder, c)` | UTF-8 bytes を `ByteBuilder` へ追加。 |
-| `byte_builder_push_ascii(builder, c)` | ASCII char だけを 1 byte 追加。 |
-| `io_bytebuf_from_char_utf8_result(c)` | char 1 つを所有 `ByteBuf` へ encode。 |
+| `sb_append_ascii_result sb c` | ASCII の文字を 1 バイトとして追記する。 |
+| `push builder %char 'あ'` | UTF-8 で符号化した文字を `ByteBuilder` に追記する。 |
+| `push builder %i32 'A'` | 整数の下位 8 ビットを 1 バイトとして追記する。 |
+| `push_ascii builder c` | ASCII の文字を 1 バイトとして追記し、範囲外の文字を拒否する。 |
+| `io_bytebuf_from_char_utf8_result c` | 文字を UTF-8 に符号化し、所有権を持つ `ByteBuf` を返す。 |
 
 WASM binary emitter のような binary format では、text magic 以外の byte は `u8` / integer のままにする。`'\0'` や `'a'` のように意味が文字である箇所だけ char literal に置き換える。
 
@@ -150,7 +151,7 @@ char support 実装後、次の順で decimal character code を char literal �
 
 ### Stage 4: builder 連携
 
-- `try_append` は `str`、`char`、`i32` の引数型により、文字列、Unicode スカラー値、十進整数の追記を選択する。`char` の UTF-8 への変換は `byte_builder_push_char_utf8` が担う。
+- `StringBuilder` の `try_append` は `str`、`char`、`i32` の引数型により、文字列、Unicode スカラー値、十進整数の追記を選択する。`ByteBuilder` には `str` と `char` を `push` で渡し、整数の十進表記には `push_decimal` を用いる。
 - JSON / HTML escape など、文字を追加する API を builder へ寄せる。
 
 ### Stage 5: 既存コード移行

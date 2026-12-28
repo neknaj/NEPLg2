@@ -19,8 +19,8 @@ fn write %impure fn Result StringBuilder StdErrorKind impure fn i32 Result unit 
     match out:
         Result::Ok buffer:
             let builder sb::string_builder_into_byte_builder buffer
-            let status stdio_write_fd_bytebuilder_prefix_result fd &builder (bytes::len &builder)
-            bytes::byte_builder_free builder
+            let status write_fd_prefix fd &builder bytes::len &builder
+            bytes::free builder
             status
         Result::Err e:
             Result::Err e

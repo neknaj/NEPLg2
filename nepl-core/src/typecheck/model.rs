@@ -62,6 +62,16 @@ pub(super) struct StructInfo {
     pub(super) constructor_policy: StructConstructorPolicy,
 }
 
+impl StructInfo {
+    /// 読み込んだ宣言の所有権制約は複製を禁止する根拠になる。
+    /// 処理系のメモリ操作を許可する型の認定は、定義元の検査で別途行う。
+    pub(super) fn has_imported_owner_restriction(&self) -> bool {
+        !self.declared_in_source
+            && self.constructor_policy
+                == StructConstructorPolicy::RawMemoryBoundaryOnly(RestrictedStructConstructor::OwnerToken)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum FieldIdx {
     Index(usize),
@@ -85,6 +95,8 @@ pub(super) enum EntryOrigin {
     CharLiteral,
     /// 名前解決で可視性と型引数の個数を確認した、直接呼び出しの候補を保持する。
     CallCandidates(Box<[Binding]>),
+    /// 各候補を結果型で一意に識別できる場合、外側の呼び出しで診断の関連を検査する。
+    AmbiguousResults(Box<[TypeId]>),
     /// 後続の引数が型を決める場合は、呼び出しの引数がそろうまで候補を保持する。
     Overloaded {
         explicit: bool,

@@ -312,7 +312,7 @@ pub fn selfhost_type_reduce_build_state_type_arg_len %fn &SelfhostTypeReduceBuil
 //: - 負の index や範囲外 index は panic ではなく `Option::None` として返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(node)`: 指定 node id が存在します。
+//: - `Option::Some node`: 指定 node id が存在します。
 //: - `None`: index が負または範囲外です。
 //:
 //: [計算量/けいさんりょう]:
@@ -336,7 +336,7 @@ pub fn selfhost_type_reduce_build_state_get_node %fn &SelfhostTypeReduceBuildSta
 //: - 指定 node が存在しない、または `SelfhostResolvedTypeNode::Function` でない場合は `None` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(count)`: function node の argument 数です。`fn void T` なら `0` です。
+//: - `Option::Some count`: function node の argument 数です。`fn void T` なら `0` です。
 //: - `None`: function node として読めません。
 //:
 //: [計算量/けいさんりょう]:
@@ -362,7 +362,7 @@ pub fn selfhost_type_reduce_build_state_function_arg_count %fn &SelfhostTypeRedu
 //: - owner は移動せず、`SelfhostResolvedTypeNodeId` だけを Copy で返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(result)`: function node の result node id です。
+//: - `Option::Some result`: function node の result node id です。
 //: - `None`: function result として読めません。
 //:
 //: [計算量/けいさんりょう]:
@@ -390,7 +390,7 @@ pub fn selfhost_type_reduce_build_state_function_result %fn &SelfhostTypeReduceB
 //: - `state` は借用で読み、owner は移動しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(node_id)`: range 内の argument node id です。
+//: - `Option::Some node_id`: range 内の argument node id です。
 //: - `None`: function node / argument range として読めません。
 //:
 //: [計算量/けいさんりょう]:

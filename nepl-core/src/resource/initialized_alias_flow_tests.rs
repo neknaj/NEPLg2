@@ -15,6 +15,9 @@ use crate::resource::summary_dependency::ResourceSummaryDependencyGraph;
 use crate::resource::{ResourceSummaryValueCache, ResourceSummaryValueCacheContext};
 use crate::source_map::CompilerMemoryType;
 
+#[path = "initialized_alias_flow_seed_tests.rs"]
+mod seeds;
+
 #[test]
 fn raw_alias_return_summaries_revisit_dependents_when_callee_changes() {
     let mut types = TypeCtx::new();
@@ -294,6 +297,8 @@ fn instantiated_return_mappings_preserve_only_consistent_aliases() {
     conditional.conditional = true;
     let target = ResourceCallTarget::User {
         name: String::from("forward"),
+        scalar: None,
+        non_owning_address_view: false,
         type_args: vec![],
     };
     let map = |aliases| {
@@ -431,6 +436,8 @@ fn a_conditional_return_cannot_prove_that_either_input_is_the_output() {
     let summary_index = RawCellAddressReturnSummaryIndex::new(&summaries);
     let target = ResourceCallTarget::User {
         name: String::from("choose"),
+        scalar: None,
+        non_owning_address_view: false,
         type_args: vec![],
     };
     let actual = [place("a", ty), place("b", ty)];
@@ -504,6 +511,8 @@ fn only_an_input_returned_along_every_path_is_a_definite_alias_through_a_wrapper
         for name in ["choose", "forward"] {
             let target = ResourceCallTarget::User {
                 name: String::from(name),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: vec![],
             };
             let actual = place("argument", ty);
@@ -566,6 +575,232 @@ fn payload_alias_requires_agreement_only_on_paths_that_can_return_its_tag() {
     }
 }
 
+#[test]
+fn constant_argument_selects_only_the_corresponding_return_fields() {
+    use crate::resource::initialized_alias::RawCellAddressAliases;
+    use crate::resource::initialized_alias_flow_apply::{
+        apply_mappings, selected_return_mappings, ReturnMapping,
+    };
+    use crate::resource::initialized_summary::{
+        RawCellInitializationFunctionSummaryIndex, ReturnFlowFacts,
+    };
+    use crate::resource::model::{AggregateKind, ResourceConditionFact, ResourceId};
+
+    let mut types = TypeCtx::new();
+    let int = types.i32();
+    let pair = types.tuple(vec![int, int]);
+    let selector = place("selector", int);
+    let returned = Place::temporary(ResourceId(3), pair);
+    let make = |id, input: &str, n| {
+        let output = Place::temporary(ResourceId(id), pair);
+        let ops = vec![ResourceOp::Construct {
+            output: output.clone(),
+            kind: AggregateKind::Tuple { field_offsets: vec![0, 4] },
+            inputs: vec![place(input, int), Place::i32_constant(n, int)],
+            span: Span::dummy(),
+        }];
+        (ops, output)
+    };
+    let (then_ops, then_value) = make(1, "left", -7);
+    let (else_ops, else_value) = make(2, "right", 23);
+    let choose = function(
+        "pick",
+        vec![local("left", int), local("right", int), local("selector", int)],
+        vec![ResourceOp::Branch {
+            output: returned.clone(),
+            condition: place("condition", types.bool()),
+            condition_fact: Some(ResourceConditionFact::NonPositive { place: selector }),
+            then_ops,
+            then_value,
+            else_ops,
+            else_value,
+            span: Span::dummy(),
+        }],
+        ResourceTerminator::Return { value: Some(returned), span: Span::dummy() },
+        pair,
+    );
+    let mut module = ResourceModule {
+        functions: vec![choose],
+        entry: None,
+        string_literals: Vec::new(),
+    };
+    let callee = ResourceCallTarget::User {
+        name: String::from("pick"), scalar: None, type_args: vec![], non_owning_address_view: false,
+    };
+    let output = Place::temporary(ResourceId(8), pair);
+    let first = output.clone().with_projection(
+        PlaceProjection::TupleField { index: 0, offset_bytes: 0 }, int,
+    );
+    let second = output.clone().with_projection(
+        PlaceProjection::TupleField { index: 1, offset_bytes: 4 }, int,
+    );
+    let args = [place("a", int), place("b", int), place("n", int)];
+    let possible: Vec<_> = args[..2].iter().map(|arg| ReturnMapping {
+        source: arg.clone(), target: first.clone(), conditional: true,
+    }).collect();
+    let select = |module: &ResourceModule, aliases: &RawCellAddressAliases, possible: &[ReturnMapping]| {
+        let facts = ReturnFlowFacts::new(module, &types);
+        let index = RawCellInitializationFunctionSummaryIndex::with_flow_facts(
+            SummaryIndex::new(&[]), &facts,
+        );
+        selected_return_mappings(
+            &types, &index, &SummaryIndex::new(&[]), aliases, &output, &callee, &args, possible,
+        )
+    };
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.set_i32_value(&args[0], 11);
+    aliases.set_i32_value(&args[1], 42);
+    assert!(select(&module, &aliases, &possible).is_none());
+    for (n, expected, literal) in [(i32::MIN, 11, -7), (0, 11, -7), (i32::MAX, 42, 23)] {
+        let mut state = aliases.clone();
+        state.set_i32_value(&args[2], n);
+        let selected = select(&module, &state, &possible).unwrap();
+        assert_eq!(selected.len(), 2);
+        assert!(selected.iter().all(|m| !m.conditional));
+        assert!(apply_mappings(&mut state, &selected));
+        assert_eq!(state.i32_value(&first), Some(expected));
+        assert_eq!(state.i32_value(&second), Some(literal));
+        let saved = place("saved", pair);
+        state.move_owner_aliases(&output, &saved);
+        let saved_field = saved.clone().with_projection(
+            PlaceProjection::TupleField { index: 1, offset_bytes: 4 }, int,
+        );
+        assert_eq!(state.i32_value(&saved_field), Some(literal));
+    }
+    let mut bounded = aliases.clone();
+    let start = place("start", int);
+    let end = place("end", int);
+    use crate::resource::model::{I32ValueCondition, ResourceI32RelationOp};
+    bounded.add_i32_difference(&end, &start, &args[2]);
+    bounded.add_i32_relation(&end, ResourceI32RelationOp::Ge, &start);
+    bounded.add_i32_relation(&end, ResourceI32RelationOp::Ne, &start);
+    assert!(select(&module, &bounded, &possible).is_none());
+    bounded.add_i32_condition(&start, I32ValueCondition::NonNegative);
+    let selected = select(&module, &bounded, &possible).unwrap();
+    assert!(selected.iter().any(|m| m.source == args[1] && m.target == first));
+    assert!(!selected.iter().any(|m| m.source == args[0]));
+    aliases.set_i32_value(&args[2], 5);
+    assert!(select(&module, &aliases, &possible[..1]).is_none());
+    module.functions[0].params[2].mutable = true;
+    assert!(select(&module, &aliases, &possible).is_none());
+}
+
+#[test]
+fn unknown_pattern_preserves_constants_only_when_all_normal_returns_agree() {
+    use crate::resource::i32_scalar_return_facts::{I32ScalarReturnConstant, I32ScalarReturnFacts};
+    use crate::resource::initialized_alias::RawCellAddressAliases;
+    use crate::resource::initialized_alias_flow_apply::{
+        apply_mappings, selected_return_mappings, ReturnMapping,
+    };
+    use crate::resource::initialized_scalar_flow::I32ScalarReturnSummary;
+    use crate::resource::initialized_summary::{
+        RawCellInitializationFunctionSummaryIndex, ReturnFlowFacts,
+    };
+    use crate::resource::model::{
+        AggregateKind, ResourceConditionFact, ResourceId, ResourceMatchArm, ResourceMatchPattern,
+    };
+
+    let mut types = TypeCtx::new();
+    let int = types.i32();
+    let pair = types.tuple(vec![int, int]);
+    let n = place("n", int);
+    let make_target = |name: &str| ResourceCallTarget::User {
+        name: String::from(name), scalar: None, type_args: vec![], non_owning_address_view: false,
+    };
+    let arm = |id, name, pattern| {
+        let value = Place::temporary(ResourceId(id), pair);
+        ResourceMatchArm {
+            pattern,
+            bind_local: None,
+            bind_source_name: None,
+            bind_mode: None,
+            ops: vec![ResourceOp::Call {
+                output: value.clone(), args: vec![], target: make_target(name),
+                effect: EffectOp::Pure, span: Span::dummy(),
+            }],
+            value,
+            span: Span::dummy(),
+        }
+    };
+    let result = Place::temporary(ResourceId(4), pair);
+    let matched = Place::temporary(ResourceId(2), pair);
+    let other = Place::temporary(ResourceId(3), pair);
+    let choose = function(
+        "make",
+        vec![local("n", int), local("choice", types.bool())],
+        vec![ResourceOp::Branch {
+            output: result.clone(),
+            condition: place("test", types.bool()),
+            condition_fact: Some(ResourceConditionFact::NonPositive { place: n.clone() }),
+            then_ops: vec![ResourceOp::Match {
+                output: matched.clone(),
+                scrutinee: place("choice", types.bool()),
+                scrutinee_is_borrow_target: false,
+                arms: vec![
+                    arm(0, "one", ResourceMatchPattern::BoolLiteral(true)),
+                    arm(1, "two", ResourceMatchPattern::BoolLiteral(false)),
+                ],
+                span: Span::dummy(),
+            }],
+            then_value: matched,
+            else_ops: vec![ResourceOp::Construct {
+                output: other.clone(),
+                kind: AggregateKind::Tuple { field_offsets: vec![0, 4] },
+                inputs: vec![Place::i32_constant(6, int), n],
+                span: Span::dummy(),
+            }],
+            else_value: other,
+            span: Span::dummy(),
+        }],
+        ResourceTerminator::Return { value: Some(result), span: Span::dummy() },
+        pair,
+    );
+    let module = ResourceModule {
+        functions: vec![choose], entry: None, string_literals: Vec::new(),
+    };
+    let flows = ReturnFlowFacts::new(&module, &types);
+    let index = RawCellInitializationFunctionSummaryIndex::with_flow_facts(
+        SummaryIndex::new(&[]), &flows,
+    );
+    let field = PlaceProjection::TupleField { index: 1, offset_bytes: 4 };
+    let constant = |name, value| I32ScalarReturnSummary {
+        function: String::from(name),
+        parameters: vec![],
+        facts: I32ScalarReturnFacts {
+            constants: vec![I32ScalarReturnConstant {
+                return_projection: vec![field.clone()], scalar_ty: int, value,
+            }],
+            ..Default::default()
+        },
+    };
+    let output = Place::temporary(ResourceId(7), pair);
+    let length = output.clone().with_projection(field.clone(), int);
+    let args = [place("count", int), place("flag", types.bool())];
+    let possible = [ReturnMapping {
+        source: args[0].clone(), target: length.clone(), conditional: true,
+    }];
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.set_i32_value(&args[0], -1);
+    let select = |facts: &[I32ScalarReturnSummary]| selected_return_mappings(
+        &types, &index, &SummaryIndex::new(facts), &aliases,
+        &output, &make_target("make"), &args, &possible,
+    );
+    assert!(select(&[constant("one", 0)]).is_none());
+    assert!(select(&[constant("one", 0), constant("two", 3)]).is_none());
+    let fields = select(&[constant("one", 0), constant("two", 0)]).unwrap();
+    apply_mappings(&mut aliases, &fields);
+    assert_eq!(aliases.i32_value(&length), Some(0));
+    let local = place("saved", pair);
+    let forwarded = Place::temporary(ResourceId(9), pair);
+    aliases.move_owner_aliases(&output, &local);
+    aliases.move_owner_aliases(&local, &forwarded);
+    let next_length = forwarded.clone().with_projection(field, int);
+    assert_eq!(aliases.i32_value(&next_length), Some(0));
+    assert_eq!(aliases.i32_value(&length), None);
+    aliases.clear(&forwarded);
+    assert_eq!(aliases.i32_value(&next_length), None);
+}
+
 fn summary<'a>(
     summaries: &'a [RawCellAddressReturnSummary],
     function: &str,
@@ -600,6 +835,8 @@ fn wrapper_function(name: &str, callee: &str, ty: TypeId) -> ResourceFunction {
             output: output.clone(),
             target: ResourceCallTarget::User {
                 name: callee.to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: vec![],
             },
             args: vec![input],
@@ -647,6 +884,8 @@ fn recursive_offset_function(name: &str, ty: TypeId, bool_ty: TypeId) -> Resourc
                     output: recursive.clone(),
                     target: ResourceCallTarget::User {
                         name: name.to_string(),
+                        scalar: None,
+                        non_owning_address_view: false,
                         type_args: vec![],
                     },
                     args: vec![recursive.clone()],

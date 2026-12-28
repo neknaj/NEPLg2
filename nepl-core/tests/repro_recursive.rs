@@ -58,7 +58,7 @@ enum B:
 const DROP_B: &str = r#"
 impl Drop for B:
     fn drop %impure fn &B unit \_value:
-        ()
+        unit
 "#;
 
 fn recursive_program(elements: &str, drop_impl: &str) -> String {
@@ -85,7 +85,7 @@ fn main %impure fn void i32 \void:
 
 #[test]
 fn recursive_struct_enum_instantiation() {
-    for (items, expected) in [("", 0), ("|> push (B::Leaf 11) |> unwrap_ok", 1)] {
+    for (items, expected) in [("", 0), ("|> push B::Leaf 11 |> unwrap_ok", 1)] {
         let source = recursive_program(items, DROP_B);
         assert_eq!(harness::run_main_wasi_i32(&source), expected, "{source}");
     }
@@ -101,4 +101,70 @@ fn recursive_payload_without_copy_or_drop_fails_at_collection_operations() {
         .map(|d| d.code.as_str())
         .collect();
     assert_eq!(codes, ["type.trait_bound.unsatisfied"; 2], "{errors:?}");
+}
+
+#[test]
+fn recursive_reference_through_generic_calls_keeps_the_parent_borrow_live() {
+    let source = r#"#entry main
+#target std
+#no_prelude
+#import "core/option" as *
+#import "core/field" as field
+#import "core/math/i32" as *
+
+struct Chain:
+    value %i32
+    parent %Option &Chain
+
+fn identity <.T> %fn .T .T \x: x
+
+fn main %fn void i32 \void:
+    let parent Chain 37 Option::None
+    let link %Option &Chain some identity &parent
+    let moved parent
+    match link:
+        Option::None: 0
+        Option::Some prior: add moved.value *field::get_ref prior "value"
+"#;
+    let errors = compile_recursive_test(source)
+        .expect_err("the shared reference stored in the result must retain its origin");
+    assert!(
+        errors.iter().any(|d| d.code.as_str() == "resource.borrow.move_from_shared"),
+        "{errors:#?}",
+    );
+    assert!(!errors.iter().any(|d| d.code.as_str() == "resource.cell.uninit"));
+}
+
+#[test]
+fn recursive_reference_through_generic_calls_preserves_the_parent() {
+    for expression in [
+        "some &parent",
+        "identity Option::Some &parent",
+        "some identity &parent",
+    ] {
+        let source = format!(
+            r#"#entry main
+#target core
+#no_prelude
+#import "core/option" as *
+#import "core/field" as field
+#import "core/math/i32" as *
+
+struct Chain:
+    value %i32
+    parent %Option &Chain
+
+fn identity <.T> %fn .T .T \x: x
+
+fn main %fn void i32 \void:
+    let parent Chain 37 Option::None
+    let link %Option &Chain {expression}
+    let current Chain 5 link
+    match current.parent:
+        Option::None: 0
+        Option::Some prior: add current.value *field::get_ref prior "value"
+"#
+        );
+        assert_eq!(harness::run_main_i32(&source), 42, "{source}");
+    }
 }

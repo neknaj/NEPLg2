@@ -1,0 +1,100 @@
+//: 左側の 1 画素だけを覆うマスクから影を生成する。字形の原点と影の移動量は別々に指定する。
+//: 各段階で受け取った所有者を次の処理に移し、失敗を調べる検査では対象の直前で止める。
+
+#indent 4
+#import "./line" as @merge with tests
+#import "core/gui/geometry" as *
+#import "core/gui/render_command" as *
+#import "core/gui/render_style" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+
+#test
+//: 原点から右下に 1 画素ずらした影を指定する。ぼかし半径と拡張幅の単位は画素である。
+fn test_shadow_request %impure fn GuiPoint impure fn i32 impure fn i32 GuiSfntSimpleGlyphRenderShadowRequestOwner \origin\radius\spread:
+    let shadow unwrap_ok gui_shadow_result gui_point_new 1 1 radius spread test_red
+    let shade gui_shadow_ref_single shadow
+    let paint unwrap_ok gui_glyph_paint_result some test_red none shade GuiBlendMode::SourceOver
+    let config GuiSfntSimpleGlyphRenderShadowRequestConfig origin paint
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_request_owner_start test_line_writer 2 0 2 2 config
+
+#test
+//: 幅 2、高さ 1 の領域に影を配置する。標本数は 1 画素当たり scale の 2 乗である。
+fn test_shadow_source %impure fn i32 impure fn i32 impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceCoverageOwner \radius\spread\scale:
+    let request test_shadow_request gui_point_new 1 0 radius spread
+    let config GuiSfntSimpleGlyphRenderShadowSourceCoverageConfig gui_sfnt_simple_glyph_raster_coverage_config 0 0 2 1 scale 2
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_coverage_owner_start request config
+
+#test
+//: 始点の移動と直線の追加を 1 回ずつ実行し、影の計算に必要な辺の所有者を返す。
+fn test_shadow_edges %impure fn i32 impure fn i32 impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceEdgeOwner \radius\spread\scale:
+    let source test_shadow_source radius spread scale
+    let cursor unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_edge_owner_start source
+    match unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_edge_drain_to_complete_budget cursor 2:
+        GuiSfntSimpleGlyphRenderShadowSourceEdgeDrainTerminal::Completed done: done
+        GuiSfntSimpleGlyphRenderShadowSourceEdgeDrainTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_shadow_source_edge_drain_owner_free partial
+            test_fail "expected two path commands"
+
+#test
+//: 元の字形の被覆数を 2 画素分だけ計算する。ぼかしと拡張はこの段階では適用しない。
+fn test_shadow_coverage %impure fn i32 impure fn i32 impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceCoverageMaskOwner \radius\spread\scale:
+    let edges test_shadow_edges radius spread scale
+    let writer unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_coverage_mask_writer_owner_start edges
+    let scan unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_coverage_scan_owner_start writer GuiSfntSimpleGlyphRenderShadowSourceCoverageScanConfig 1
+    match unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_coverage_scan_owner_drain_to_complete_budget scan 2:
+        GuiSfntSimpleGlyphRenderShadowSourceCoverageScanTerminal::CoverageScanCompleted done: done
+        GuiSfntSimpleGlyphRenderShadowSourceCoverageScanTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_shadow_source_coverage_scan_owner_free partial
+            test_fail "incomplete source mask"
+
+#test
+//: 半径と拡張幅がともに 0 の場合、元の 2 画素と同じ位置で影の被覆数を取得できる。
+fn test_unblurred %impure fn void GuiSfntSimpleGlyphRenderShadowSourceBlurMaskOwner \void:
+    let build unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_blur_mask_build_owner_start test_shadow_coverage 0 0 2
+    match unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_blur_mask_build_owner_drain_to_complete_budget build 2:
+        GuiSfntSimpleGlyphRenderShadowSourceBlurMaskBuildTerminal::BlurMaskCompleted done: done
+        GuiSfntSimpleGlyphRenderShadowSourceBlurMaskBuildTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_shadow_source_blur_mask_build_owner_free partial
+            test_fail "incomplete shadow mask"
+
+#test
+//: 影のアルファ値を 0 から 255 の範囲に変換する。左の画素は不透明、右は透明である。
+fn test_shadow_mask %impure fn void GuiSfntSimpleGlyphRenderShadowSourcePackedMaskOwner \void:
+    let pack unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_packed_mask_pack_owner_start test_unblurred GuiSfntSimpleGlyphRenderShadowSourcePackedMaskConfig 255
+    match unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_packed_mask_pack_owner_drain_to_complete_budget pack 2:
+        GuiSfntSimpleGlyphRenderShadowSourcePackedMaskPackTerminal::PackedMaskCompleted done: done
+        GuiSfntSimpleGlyphRenderShadowSourcePackedMaskPackTerminal::StepBudgetExhausted partial:
+            gui_sfnt_simple_glyph_render_shadow_source_packed_mask_pack_owner_free partial
+            test_fail "incomplete alpha mask"
+
+#test
+//: 影を字形に先行して描画する設定を返す。影の左上は画素座標 2、1 に対応する。
+fn test_shadow_order %impure fn void GuiSfntSimpleGlyphRenderShadowSourceCompositionOrderOwner \void:
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_composition_order_owner_start test_shadow_mask
+
+#test
+//: 影と元の字形の合成順を確定した後で、影を指定の識別子に対応させる。
+fn test_shadow_reservation %impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceResourceReservationOwner \id:
+    let config GuiSfntSimpleGlyphRenderShadowSourceResourceReservationConfig alpha_mask_id_new id
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_resource_reservation_owner_start test_shadow_order config
+
+#test
+//: 1 件の予約を空の表に登録する。表と描画用の所有者を一組で返す。
+fn test_shadow_registration %impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceResourceTableRegistrationOwner \id:
+    let table unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_resource_table_new 1
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_resource_table_register table test_shadow_reservation id
+
+#test
+//: 記録の検索に用いる表を解放し、描画用の所有者を返す。
+fn test_take_shadow %impure fn GuiSfntSimpleGlyphRenderShadowSourceResourceTableOwner impure fn GuiSfntSimpleGlyphRenderShadowSourceRegisteredResourceOwner GuiSfntSimpleGlyphRenderShadowSourceRegisteredResourceOwner \table\resource:
+    gui_sfnt_simple_glyph_render_shadow_source_resource_table_free table
+    resource
+
+#test
+//: 資源表の寿命が終了した後に影の矩形命令を準備する。
+fn test_shadow_prepared %impure fn i32 GuiSfntSimpleGlyphRenderShadowSourceResourcePreparedCommandOwner \id:
+    let registration test_shadow_registration id
+    let resource gui_sfnt_simple_glyph_render_shadow_source_resource_table_registration_owner_with registration @test_take_shadow
+    unwrap_ok gui_sfnt_simple_glyph_render_shadow_source_registered_resource_prepare_command resource

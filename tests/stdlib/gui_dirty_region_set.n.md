@@ -47,14 +47,14 @@ fn run_case %fn void i32 \void:
                         Option::Some first:
                             match dirty_regions_rect_at regions2 1:
                                 Option::Some second:
-                                    assert_eq first_x gui_rect_x &first
-                                    assert_eq 4 gui_rect_y &first
-                                    assert_eq 5 gui_rect_width &first
-                                    assert_eq 6 gui_rect_height &first
-                                    assert_eq 7 gui_rect_x &second
-                                    assert_eq second_y gui_rect_y &second
-                                    assert_eq 9 gui_rect_width &second
-                                    assert_eq 10 gui_rect_height &second
+                                    assert_eq first_x x &first
+                                    assert_eq 4 y &first
+                                    assert_eq 5 width &first
+                                    assert_eq 6 height &first
+                                    assert_eq 7 x &second
+                                    assert_eq second_y y &second
+                                    assert_eq 9 width &second
+                                    assert_eq 10 height &second
                                     0
                                 Option::None:
                                     3

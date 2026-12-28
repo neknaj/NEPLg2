@@ -1,0 +1,360 @@
+//: # alloc/fs/memory/index
+//: [正規化/せいきか]したパスを[比較/ひかく]し、[項目/こうもく]の[検索/けんさく]とディレクトリの[列挙/れっきょ]を[行/おこな]う。
+//:
+//: パスの上限は正規化後の UTF-8 のバイト数に適用する。ルートの参照には名前の領域を要しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let limit MemoryLimits 1 3 0
+//:     assert_eq "字" unwrap_ok idx::key limit "./a/../字" VfsOperation::Read
+//:     let too_long unwrap_err idx::key limit "字a" VfsOperation::Read
+//:     match error_kind &too_long:
+//:         VfsErrorKind::LimitExceeded: unit
+//:         _: test_fail "パスのバイト数を誤った"
+//:     assert_eq "." unwrap_ok idx::key MemoryLimits 0 0 0 "src/.." VfsOperation::IsDir
+//:     0
+//: ```
+
+#indent 4
+
+#import "./types" as *
+#import "../error" as *
+#import "../path" as path
+#import "../path/operation" as operation
+#import "alloc/collections/vec/types" as { Vec }
+#import "alloc/collections/vec/storage/view" as view
+#import "alloc/collections/vec/access/header" as header
+#import "alloc/collections/vec/query/get" as items
+#import "alloc/collections/vec/mutation/push" as append
+#import "alloc/collections/vec/mutation/cleanup" as cleanup
+#import "alloc/collections/vec/sort/heap" as heap
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/str" as text
+#import "core/option" as *
+#import "core/result" as *
+
+//: [正規化/せいきか]したパスの[長/なが]さを[検査/けんさ]する。ルートは[上限/じょうげん]にかかわらず[参照/さんしょう]できる。
+//:
+//: 上限に収まる名前でも、ルートから上への移動は拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let cause unwrap_err idx::key MemoryLimits 2 64 32 "../file" VfsOperation::Write
+//:     match error_kind &cause:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "不正な相対パスを受理した"
+//:     0
+//: ```
+pub fn key %impure fn MemoryLimits impure fn str impure fn VfsOperation Result str VfsError \bound\input\op:
+    match operation::resolve op input:
+        Result::Err e: Result::Err e
+        Result::Ok name:
+            if and not text::eq name "." gt text::len name bound.path_bytes:
+                then: Result::Err error op VfsErrorKind::LimitExceeded
+                else: Result::Ok name
+
+//: [正規形/せいきけい]が[一致/いっち]する[項目/こうもく]を[探/さが]す。ルートは[配列/はいれつ]の[要素/ようそ]を[消費/しょうひ]しない。
+//: [比較/ひかく][回数/かいすう]は[項目/こうもく][数/すう]を[上限/じょうげん]とする。
+//:
+//: 空の索引でもルートを検索できる。見つからない項目とは区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry v::empty
+//:     let root unwrap idx::find &entries "."
+//:     assert root.directory
+//:     assert is_none idx::find &entries "missing"
+//:     assert_eq 0 v::len &entries
+//:     v::free entries
+//:     0
+//: ```
+pub fn find %fn &Vec MemoryEntry fn str Option MemoryEntry \entries\name:
+    if text::eq name ".":
+        then: some MemoryEntry "." "." true 0 0
+        else:
+            let mut found %Option MemoryEntry none
+            let mut i 0
+            let count header::len entries
+            while and lt i count is_none found:
+                do:
+                    match items::get entries i:
+                        Option::None: set i count
+                        Option::Some item:
+                            if text::eq item.path name:
+                                then: set found some item
+                                else: set i add i 1
+            found
+
+//: [入力/にゅうりょく]を[正規化/せいきか]し、[存在/そんざい]しないパスでは `NotFound` を[返/かえ]す。
+//:
+//: 既存の項目を別の表記から検索し、見つからない場合には要求された操作名を保存する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "src" "src" true 0 0
+//:     let bound MemoryLimits 1 8 0
+//:     let found unwrap_ok idx::lookup &entries bound "./src/" VfsOperation::ReadDir
+//:     assert_eq "src" found.path
+//:     let missing unwrap_err idx::lookup &entries bound "src/a" VfsOperation::Read
+//:     match missing.operation:
+//:         VfsOperation::Read: unit
+//:         _: test_fail "読取り時の操作名を失った"
+//:     v::free entries
+//:     0
+//: ```
+pub fn lookup %impure fn &Vec MemoryEntry impure fn MemoryLimits impure fn str impure fn VfsOperation Result MemoryEntry VfsError \entries\bound\input\op:
+    match key bound input op:
+        Result::Err e: Result::Err e
+        Result::Ok name:
+            match find entries name:
+                Option::None: Result::Err error op VfsErrorKind::NotFound
+                Option::Some item: Result::Ok item
+
+//: [不正/ふせい]なパスではエラーを[返/かえ]す。[存在/そんざい]しない[項目/こうもく]の[判定/はんてい]は false となる。
+//:
+//: 存在しない項目は false を返す。パスの不正はエラーとして返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry v::empty
+//:     let bound MemoryLimits 1 12 1
+//:     assert not unwrap_ok idx::query &entries bound "none" VfsOperation::IsFile
+//:     assert is_err idx::query &entries bound "/none" VfsOperation::IsFile
+//:     assert unwrap_ok idx::query &entries bound "." VfsOperation::IsDir
+//:     v::free entries
+//:     0
+//: ```
+pub fn query %impure fn &Vec MemoryEntry impure fn MemoryLimits impure fn str impure fn VfsOperation Result bool VfsError \entries\bound\input\op:
+    match key bound input op:
+        Result::Err e: Result::Err e
+        Result::Ok name:
+            match find entries name:
+                Option::None: Result::Ok false
+                Option::Some item:
+                    match op:
+                        VfsOperation::Exists: Result::Ok true
+                        VfsOperation::IsFile: Result::Ok not item.directory
+                        VfsOperation::IsDir: Result::Ok item.directory
+                        _: Result::Err error op VfsErrorKind::InvalidOperation
+
+//: [親/おや]ディレクトリの[存在/そんざい]を[確認/かくにん]する。`a` は `ab/c` の[親/おや]にはならない。
+//:
+//: 親がファイルの場合と、親が存在しない場合を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "a" "a" false 0 0
+//:     let file unwrap_err idx::require_parent &entries "a/child" VfsOperation::Write
+//:     let absent unwrap_err idx::require_parent &entries "ab/child" VfsOperation::Write
+//:     match error_kind &file:
+//:         VfsErrorKind::NotDirectory: unit
+//:         _: test_fail "親がファイルである"
+//:     match error_kind &absent:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "接頭辞だけで親を認めた"
+//:     v::free entries
+//:     0
+//: ```
+pub fn require_parent %fn &Vec MemoryEntry fn str fn VfsOperation Result unit VfsError \entries\name\op:
+    if path::parent_is name ".":
+        then: Result::Ok unit
+        else:
+            let mut directory %Option bool none
+            let mut i 0
+            let count header::len entries
+            while and lt i count is_none directory:
+                do:
+                    match items::get entries i:
+                        Option::None: set i count
+                        Option::Some item:
+                            if path::parent_is name item.path:
+                                then: set directory some item.directory
+                                else: set i add i 1
+            match directory:
+                Option::None: Result::Err error op VfsErrorKind::NotFound
+                Option::Some present:
+                    if present:
+                        then: Result::Ok unit
+                        else: Result::Err error op VfsErrorKind::NotDirectory
+
+//: [直下/ちょっか]の[項目/こうもく]が 1 [件/けん]でもあれば[探索/たんさく]を[終了/しゅうりょう]する。
+//: [削除/さくじょ]の[可否/かひ]を[判定/はんてい]するため、[名前/なまえ]の[整列/せいれつ]と[配列/はいれつ]の[確保/かくほ]を[省/はぶ]く。
+//:
+//: 子の有無は区切りの位置まで一致するパスで判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "src/a" "a" false 0 0
+//:     assert unwrap_ok idx::has_child &entries "src"
+//:     assert not unwrap_ok idx::has_child &entries "sr"
+//:     assert not unwrap_ok idx::has_child &entries "src/a"
+//:     v::free entries
+//:     0
+//: ```
+pub fn has_child %fn &Vec MemoryEntry fn str Result bool StdErrorKind \entries\parent:
+    let count header::len entries
+    let mut i 0
+    let mut found false
+    let mut valid true
+    while and valid and not found lt i count:
+        do:
+            match items::get entries i:
+                Option::None: set valid false
+                Option::Some item: set found path::parent_is item.path parent
+            set i add i 1
+    if valid:
+        then: Result::Ok found
+        else: Result::Err StdErrorKind::InvalidOperation
+
+//: [直下/ちょっか]の[名前/なまえ]だけを UTF-8 の[辞書順/じしょじゅん]で[返/かえ]す。
+//: [全/ぜん] N [項目/こうもく]を 1 [回/かい][走査/そうさ]し、[抽出/ちゅうしゅつ]した K [件/けん]をヒープソートで[整列/せいれつ]する。
+//: [親/おや]の[判定/はんてい]は N [回/かい]、[名前/なまえ]の[比較/ひかく]は O(K log K) [回/かい]である。
+//: [同一/どういつ]ディレクトリの[名前/なまえ]は[一意/いちい]である。[整列/せいれつ]には[結果/けっか]の[配列/はいれつ]を[使/つか]う。
+//: [失敗時/しっぱいじ]には[部分的/ぶぶんてき]に[構築/こうちく]した[配列/はいれつ]も[解放/かいほう]する。
+//:
+//: 親の異なる項目と下位階層の名前を除外し、入力の登録順を維持したまま列挙結果を整列する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/index" as idx
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let a %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "z" "z" true 0 0
+//:     let b unwrap_ok v::push a MemoryEntry "z/c" "c" false 0 0
+//:     let entries unwrap_ok v::push b MemoryEntry "a" "a" false 0 0
+//:     let names unwrap_ok idx::names &entries "."
+//:     assert_eq 2 v::len &names
+//:     assert_eq "a" unwrap v::get &names 0
+//:     assert_eq "z" unwrap v::get &names 1
+//:     let original unwrap v::get &entries 0
+//:     assert_eq "z" original.path
+//:     v::free names
+//:     v::free entries
+//:     0
+//: ```
+pub fn names %impure fn &Vec MemoryEntry impure fn str Result Vec str VfsError \entries\parent:
+    let count header::len entries
+    let mut output %Vec str view::empty
+    let mut i 0
+    let mut problem %Option StdErrorKind none
+    while and lt i count is_none problem:
+        do:
+            match items::get entries i:
+                Option::None: set problem some StdErrorKind::InvalidOperation
+                Option::Some item:
+                    if path::parent_is item.path parent:
+                        then:
+                            match append::push output item.name:
+                                Result::Ok next: set output next
+                                Result::Err e:
+                                    set problem some append::error_kind &e
+                                    set output append::into_owner e
+                        else: unit
+            set i add i 1
+    match problem:
+        Option::Some cause:
+            cleanup::free output
+            Result::Err error VfsOperation::ReadDir cause
+        Option::None:
+            match heap::sort_heap &output:
+                Result::Ok _: Result::Ok output
+                Result::Err cause:
+                    cleanup::free output
+                    Result::Err error VfsOperation::ReadDir cause

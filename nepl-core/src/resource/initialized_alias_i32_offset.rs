@@ -186,8 +186,13 @@ impl RawCellAddressAliases {
         target: &Place,
         context: &mut I32ConditionQueryContext,
     ) -> Vec<(Place, i64)> {
-        let aliases = self.scalar_aliases_for_value_with_context(target, context);
-        self.i32_offset_sources_for_target_aliases_with_context(target, &aliases, context)
+        if let Some(sources) = context.offset_sources(target) {
+            return sources;
+        }
+        let sources = context.with_scalar_aliases(self, target, |entry| {
+            self.i32_offsets.offset_sources_for_target_aliases(&entry.aliases)
+        });
+        self.cache_offset_sources(target, sources, context)
     }
 
     /// 事前に計算済みの target scalar aliases から offset source を引く。
@@ -204,9 +209,17 @@ impl RawCellAddressAliases {
         if let Some(sources) = context.offset_sources(target) {
             return sources;
         }
-        let sources: Vec<(Place, i64)> = self
-            .i32_offsets
-            .offset_sources_for_target_aliases(aliases)
+        let sources = self.i32_offsets.offset_sources_for_target_aliases(aliases);
+        self.cache_offset_sources(target, sources, context)
+    }
+
+    fn cache_offset_sources(
+        &self,
+        target: &Place,
+        sources: Vec<(Place, i64)>,
+        context: &mut I32ConditionQueryContext,
+    ) -> Vec<(Place, i64)> {
+        let sources: Vec<_> = sources
             .into_iter()
             .map(|(source, offset)| {
                 (
@@ -227,10 +240,10 @@ impl RawCellAddressAliases {
         if let Some(targets) = context.offset_targets(source) {
             return targets;
         }
-        let aliases = self.scalar_aliases_for_value_with_context(source, context);
-        let targets: Vec<(Place, i64)> = self
-            .i32_offsets
-            .offset_targets_for_source_aliases(&aliases)
+        let targets = context.with_scalar_aliases(self, source, |entry| {
+            self.i32_offsets.offset_targets_for_source_aliases(&entry.aliases)
+        });
+        let targets: Vec<_> = targets
             .into_iter()
             .map(|(target, offset)| {
                 (

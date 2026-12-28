@@ -1,0 +1,177 @@
+//: # 関数単位の命令列をモジュールに連結する
+//: 値 ID の基準は各関数の先頭、実引数の範囲の基準はモジュールの実引数表の先頭である。
+//: 一つの関数を追加するとき、その命令数と実引数の総数に比例する償却時間で処理する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as *
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "./output" as { FunctionBody, instructions, actuals }
+#import "./registry" as registry
+#import "./registry" as { Registry }
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "neplg2/core/check/module/signatures" as *
+#import "neplg2/core/ty/ty" as *
+#import "./error" as *
+
+//: 三つの表を一緒に保持する。検証器に渡すまではこの型が所有する。
+pub struct Program:
+    definitions %Vec IrDefinition
+    code %Vec IrInstruction
+    arguments %Vec IrValueId
+
+//: 最初の関数を追加する前の空の状態を返す。
+pub fn empty %fn void Program \void:
+    Program v::empty v::empty v::empty
+
+//: 途中で関数の変換に失敗した場合に、それまでの全関数を破棄する。
+pub fn free %impure fn Program unit \program:
+    v::free program.definitions
+    v::free program.code
+    v::free program.arguments
+
+//: 関数内の値 ID はそのまま保存する。定数や条件分岐の位置の書き換えは不要である。
+fn append_arguments %impure fn Vec IrValueId impure fn &Vec IrValueId Result Vec IrValueId StdErrorKind \initial\values:
+    let mut state %Result Vec IrValueId StdErrorKind Result::Ok initial
+    let mut i 0
+    let n v::len values
+    while lt i n:
+        do:
+            let value unwrap v::get values i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok output:
+                    match v::push output value:
+                        Result::Ok next: Result::Ok next
+                        Result::Err e:
+                            let kind v::error_kind &e
+                            v::free v::into_owner e
+                            Result::Err kind
+    state
+
+//: 呼び出し元ごとの実引数の添字を、先に連結した関数の実引数の個数だけ移す。
+fn relocate %fn IrInstruction fn i32 IrInstruction \item\offset:
+    match item.op:
+        IrOp::Call call:
+            let start add offset call.arguments.start
+            let range IrRange start call.arguments.count
+            let moved IrCall call.target call.signature range
+            IrInstruction IrOp::Call moved item.span
+        _: item
+
+//: 命令を関数の定義順に連結する。各関数のソース位置と命令順を維持する。
+fn append_code %impure fn Vec IrInstruction impure fn &Vec IrInstruction impure fn i32 Result Vec IrInstruction StdErrorKind \initial\instructions\offset:
+    let mut state %Result Vec IrInstruction StdErrorKind Result::Ok initial
+    let mut i 0
+    let n v::len instructions
+    while lt i n:
+        do:
+            let value unwrap v::get instructions i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok output:
+                    match v::push output relocate value offset:
+                        Result::Ok next: Result::Ok next
+                        Result::Err e:
+                            let kind v::error_kind &e
+                            v::free v::into_owner e
+                            Result::Err kind
+    state
+
+//: 一つの関数を登録する。部分的に連結した列を返さず、確保失敗時にもすべて解放する。
+pub fn append %impure fn Program impure fn &FunctionBody impure fn IrSignatureId impure fn SelfhostSourceSpan Result Program NeplLowerError \program\body\signature\span:
+    let definitions %Vec IrDefinition field::get program "definitions"
+    let code %Vec IrInstruction field::get program "code"
+    let args %Vec IrValueId field::get program "arguments"
+    let ops instructions body
+    let values actuals body
+    let offset v::len &args
+    let range IrRange v::len &code v::len ops
+    let definition IrDefinition signature range location span
+    match append_arguments args values:
+        Result::Err e:
+            v::free definitions
+            v::free code
+            Result::Err failure e span
+        Result::Ok arguments:
+            match append_code code ops offset:
+                Result::Err e:
+                    v::free definitions
+                    v::free arguments
+                    Result::Err failure e span
+                Result::Ok complete:
+                    match v::push definitions definition:
+                        Result::Ok next: Result::Ok Program next complete arguments
+                        Result::Err e:
+                            let kind v::error_kind &e
+                            v::free v::into_owner e
+                            v::free complete
+                            v::free arguments
+                            Result::Err failure kind span
+
+//: 共通 IR が所有する引数の型列と署名の列である。元の型アリーナから独立して保持できる。
+struct Tables:
+    parameters %Vec IrType
+    signatures %Vec IrFunctionType
+
+//: 引数の型の総数を先に求め、正確な長さの表を構成する。
+fn materialize %impure fn &SelfhostTypeArena impure fn &Registry Result Tables StdErrorKind \arena\registry:
+    let order registry::order registry
+    let count registry::count registry
+    let mut total 0
+    let mut i 0
+    while lt i count:
+        do:
+            let ty unwrap v::get order i
+            set total add total unwrap selfhost_type_arena_function_arg_count arena ty
+            set i add i 1
+    match v::filled total IrType::I32:
+        Result::Err e: Result::Err e
+        Result::Ok parameters:
+            let placeholder IrFunctionType IrRange 0 0 IrType::I32 true
+            match v::filled count placeholder:
+                Result::Err e:
+                    v::free parameters
+                    Result::Err e
+                Result::Ok signatures:
+                    let mut offset 0
+                    set i 0
+                    while lt i count:
+                        do:
+                            let ty unwrap v::get order i
+                            let n unwrap selfhost_type_arena_function_arg_count arena ty
+                            let result unwrap selfhost_type_arena_function_result arena ty
+                            let mut j 0
+                            while lt j n:
+                                do:
+                                    let arg unwrap selfhost_type_arena_function_arg arena ty j
+                                    v::replace &parameters add offset j registry::convert arena registry arg
+                                    set j add j 1
+                            let signature IrFunctionType IrRange offset n registry::convert arena registry result true
+                            v::replace &signatures i signature
+                            set i add i 1
+                            set offset add offset n
+                    Result::Ok Tables parameters signatures
+
+//: 共通の型と関数本体の所有権をモジュール検証器へ渡す。検証失敗時は関数と命令の位置を保持する。
+pub fn verify %impure fn &SelfhostModuleSignatures impure fn &Registry impure fn Program impure fn IrFunctionId impure fn SelfhostSourceSpan Result IrModule NeplLowerError \signatures\types\program\main\fallback:
+    match materialize signature_arena signatures types:
+        Result::Err e:
+            free program
+            Result::Err failure e fallback
+        Result::Ok tables:
+            match ir::verify tables.parameters tables.signatures program.definitions program.code program.arguments main:
+                Result::Err e: Result::Err NeplLowerError NeplLowerErrorKind::ModuleVerification e e.span
+                Result::Ok value: Result::Ok value

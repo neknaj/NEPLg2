@@ -1,5 +1,5 @@
 //: # vec/storage
-//: `vec_empty` は[領域/りょういき]を[確保/かくほ]せずに[空/から]の `Vec` を[生成/せいせい]する。`new` は[初期/しょき][容量/ようりょう]を 8 とし、`with_capacity` は[指定/してい]した[容量/ようりょう]を[確保/かくほ]する。
+//: `empty` は[領域/りょういき]を[確保/かくほ]せずに[空/から]の `Vec` を[生成/せいせい]する。`new` は[初期/しょき][容量/ようりょう]を 8 とし、`with_capacity` は[指定/してい]した[容量/ようりょう]を[確保/かくほ]する。
 //: `filled` は `Copy` [型/がた]の[値/あたい]で[全要素/ぜんようそ]を[初期化/しょきか]する。
 //:
 //: neplg2:test
@@ -18,7 +18,7 @@
 //:     let initialized %Vec i32 unwrap_ok filled 3 5
 //:     assert_eq 0 len &reserved
 //:     assert_eq 3 len &initialized
-//:     assert_eq (cap &reserved) (cap &initialized)
+//:     assert_eq cap &reserved cap &initialized
 //:     let last unwrap get &initialized 2
 //:     free reserved
 //:     free initialized

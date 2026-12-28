@@ -4,8 +4,8 @@
 #indent 4
 
 #import "core/field" as field
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic }
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget }
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic }
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as { GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget }
 #import "core/gui/error" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -18,6 +18,7 @@
 #import "std/gui/compositor_tile_present_schedule" as *
 #import "std/gui/compositor_tile_present_virtual_drain" as *
 
+#test
 fn gui_font_web_registered_terminal_completion_test_state_evidence %fn &GuiRgba8888CompositorTileRlePresentDispatchLoopState i32 \state:
     let dispatch %GuiRgba8888CompositorTileRlePresentDispatchState gui_rgba8888_compositor_tile_rle_present_dispatch_loop_state_dispatch state
     let schedule %GuiRgba8888CompositorTileRlePresentScheduleState gui_rgba8888_compositor_tile_rle_present_dispatch_state_schedule &dispatch
@@ -30,6 +31,7 @@ fn gui_font_web_registered_terminal_completion_test_state_evidence %fn &GuiRgba8
         GuiRgba8888CompositorTileRlePresentVirtualDrainPhase::Ended: 16
         _: 0
 
+#test
 fn gui_font_web_registered_terminal_completion_test_provenance %fn Option GuiError fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget i32 \category\diagnostic\budget:
     let a %i32 match category:
         Option::Some value:
@@ -45,8 +47,8 @@ fn gui_font_web_registered_terminal_completion_test_provenance %fn Option GuiErr
         _: 0
 
 #test
-pub fn gui_font_web_registered_terminal_completion_test_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_end_frame_executor_test_success _unit:
+pub fn gui_font_web_registered_terminal_completion_test_contract %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_end_frame_executor_test_success:
         Result::Err evidence: evidence
         Result::Ok execution:
             match gui_font_web_registered_end_frame_execution_into_terminal_completion execution:

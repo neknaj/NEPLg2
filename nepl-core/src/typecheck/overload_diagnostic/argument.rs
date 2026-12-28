@@ -11,6 +11,7 @@ use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::HirExprKind;
 use crate::types::{TypeId, TypeKind};
 
+use super::super::ascription::char_byte_range_error;
 use super::super::diagnostics::type_error;
 use super::super::env::Binding;
 use super::super::overload_candidate::ArgumentRejections;
@@ -35,7 +36,7 @@ impl CallSite<'_> {
                 Some(params.as_slice())
             })
             .collect::<Vec<_>>();
-        let diagnostic = self.explain_argument(rejections, &params);
+        let diagnostic = self.explain_argument(rejections, &params, bindings.len() > 1);
         let mut diagnostic = self.describe_call(diagnostic);
         for binding in candidates {
             diagnostic = self.label_candidate(diagnostic, binding);
@@ -47,6 +48,7 @@ impl CallSite<'_> {
         &self,
         rejected: &ArgumentRejections,
         signatures: &[&[TypeId]],
+        overloaded: bool,
     ) -> Diagnostic {
         let index = rejected.index;
         let arg = &self.args[index];
@@ -57,10 +59,18 @@ impl CallSite<'_> {
         };
         if rejected.out_of_range {
             if let HirExprKind::LiteralI32(value) = arg.expr.kind {
-                return error(format!(
-                    "the character U+{value:04X} in {subject} is outside the range of `u8`"
-                ))
-                .with_help("use a character from U+0000 to U+00FF or choose a parameter of type `char` or `i32`");
+                // 選択肢が一つなら、前置式とパイプのどちらでも同じ範囲違反を示す。
+                let code = if overloaded {
+                    TypeDiagnosticCode::OverloadNoMatch
+                } else {
+                    TypeDiagnosticCode::LiteralCharOutOfRange
+                };
+                return char_byte_range_error(
+                    code,
+                    arg.expr.span,
+                    value,
+                    Some(&subject),
+                );
             }
         }
         // 表示上限で候補を省略した場合、表示した型だけを受理するとは限らない。
@@ -103,6 +113,11 @@ impl CallSite<'_> {
                 expected.sort_unstable();
                 expected.dedup();
                 // 型名の省略や同名の型により、異なる型の表示が一致する場合がある。
+                if expected.len() == 1 && expected[0] == actual {
+                    if let Some(diagnostic) = self.callback_arity_error(&subject, index, &params) {
+                        return diagnostic;
+                    }
+                }
                 if !expected.contains(&actual) {
                     let names = expected.join("` or `");
                     let mut diagnostic =
@@ -139,6 +154,42 @@ impl CallSite<'_> {
         }
         error(format!("{subject} does not match the parameter type")).with_help(
             "compare the argument with the corresponding parameter in the candidate signatures",
+        )
+    }
+
+    // 同一の前置型表記でも、呼び出しが受け取る引数の個数と返す型は異なり得る。
+    // 全候補がこの区別で一致するときに限り、必要な呼び出し方を提示する。
+    fn callback_arity_error(
+        &self,
+        subject: &str,
+        index: usize,
+        params: &[TypeId],
+    ) -> Option<Diagnostic> {
+        let shape = |ty| match self.ctx.get_ref(self.ctx.resolve_id(ty)) {
+            TypeKind::Function { params, result, .. } => Some((params.len(), *result)),
+            _ => None,
+        };
+        let arg = &self.args[index];
+        let (given, actual_result) = shape(arg.ty)?;
+        let required = shape(*params.first()?)?;
+        if required.0 == given || params.iter().any(|&ty| shape(ty) != Some(required)) {
+            return None;
+        }
+        let describe = |count, result| {
+            let noun = if count == 1 { "argument" } else { "arguments" };
+            let result = type_name(self.ctx, result);
+            format!("takes {count} {noun} and returns `{result}`")
+        };
+        let need = describe(required.0, required.1);
+        let found = describe(given, actual_result);
+        Some(
+            type_error(
+                TypeDiagnosticCode::OverloadNoMatch,
+                format!("{subject} requires a function that {need}"),
+                arg.expr.span,
+            )
+            .with_note(format!("the supplied function {found}"))
+            .with_help("check how many parameters the function declares before its body"),
         )
     }
 }

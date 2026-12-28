@@ -6,6 +6,7 @@ mod ascription;
 mod assignment_apply;
 mod binding_rules;
 mod block_check;
+mod body_prefix;
 mod call_binding_lookup;
 mod call_expectations;
 mod call_pipe;
@@ -29,7 +30,9 @@ mod env;
 mod extern_import;
 mod field_access;
 mod field_apply;
+mod function_alias;
 mod function_apply;
+mod function_boundaries;
 mod function_check;
 mod function_ref;
 mod generic_call_constraints;
@@ -43,6 +46,7 @@ mod match_check;
 mod match_owner;
 mod materializer;
 mod memo_call;
+mod memory_operation;
 mod model;
 mod name_lookup;
 mod overload_candidate;
@@ -73,6 +77,9 @@ use function_check::check_function;
 use model::{AssignKind, FieldIdx, ScalarMatchKind, StackEntry};
 use traits::BoundEnv;
 
+pub use body_prefix::BodyPrefixStats;
+pub(crate) use body_prefix::{BodySession, CheckedBodies};
+pub(crate) use driver::typecheck_in_session;
 pub use driver::{
     typecheck, typecheck_with_materialized_public_surfaces,
     typecheck_with_materialized_public_surfaces_and_test_mode, typecheck_with_test_mode,

@@ -44,9 +44,9 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_result_is_accept summary.unit_key
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_result_is_accept summary.i32_key
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.f32_key) SelfhostMemoTraitRejectKind::F32KeyUnsupported
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.f32_key SelfhostMemoTraitRejectKind::F32KeyUnsupported
 //:             let checks4 checks_push checks3 check selfhost_memo_trait_result_is_accept summary.f32_value
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.function_value) SelfhostMemoTraitRejectKind::FunctionUnsupported
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.function_value SelfhostMemoTraitRejectKind::FunctionUnsupported
 //:             let shown checks_print_report checks5
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -200,7 +200,7 @@ pub struct SelfhostMemoTraitEvidenceStage0Summary:
 //:
 //: [戻/もど]り[値/ち]:
 //: - `true`: predicate は `Ok unit` です。
-//: - `false`: predicate は `Err(kind)` です。caller は必要に応じて `kind` を診断へ渡します。
+//: - `false`: predicate は `Result::Err kind` です。caller は必要に応じて `kind` を診断へ渡します。
 //:
 //: [計算量/けいさんりょう]:
 //: - enum tag の match だけなので O(1) です。
@@ -304,8 +304,8 @@ pub fn selfhost_memo_trait_evidence_record_new %fn SelfhostTypeId fn Result unit
 //: - checker が `MemoKey` / `MemoValue` structural proof を別 pass で集めたあと、memo gate へ渡す owner table を作ります。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(table)`: 空の table を作れました。
-//: - `Err(error)`: backing vector の確保に失敗しました。
+//: - `Result::Ok table`: 空の table を作れました。
+//: - `Result::Err error`: backing vector の確保に失敗しました。
 pub fn selfhost_memo_trait_evidence_table_new %impure fn void Result SelfhostMemoTraitEvidenceTable StdErrorKind \void:
     let records_result %Result Vec SelfhostMemoTraitEvidenceRecord StdErrorKind v::new
     match records_result:
@@ -331,8 +331,8 @@ pub fn selfhost_memo_trait_evidence_table_free %impure fn SelfhostMemoTraitEvide
 //: - duplicate `type_id` の拒否はこの関数では行いません。duplicate を作らない責務は solver 側に置き、消費側は最初の record だけを使うことで探索範囲を固定します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(table)`: record を末尾へ追加した table owner を返します。
-//: - `Err(error)`: `Vec` の拡張に失敗しました。入力 table の backing vector はこの関数が解放済みです。
+//: - `Result::Ok table`: record を末尾へ追加した table owner を返します。
+//: - `Result::Err error`: `Vec` の拡張に失敗しました。入力 table の backing vector はこの関数が解放済みです。
 pub fn selfhost_memo_trait_evidence_table_push %impure fn SelfhostMemoTraitEvidenceTable impure fn SelfhostMemoTraitEvidenceRecord Result SelfhostMemoTraitEvidenceTable StdErrorKind \table\record:
     let records %Vec SelfhostMemoTraitEvidenceRecord field::get table "records"
     match v::push records record:
@@ -380,7 +380,7 @@ fn selfhost_memo_trait_evidence_table_find_loop %fn &SelfhostMemoTraitEvidenceTa
 //: - duplicate `type_id` が table に含まれている場合は、左から最初の record を返します。この規則により、消費側は後続 record を見て policy を推測しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(record)`: `type_id` に一致する最初の evidence record です。
+//: - `some record`: `type_id` に一致する最初の evidence record です。
 //: - `none`: 対応する evidence record はありません。
 //:
 //: [計算量/けいさんりょう]:
@@ -395,7 +395,7 @@ pub fn selfhost_memo_trait_evidence_table_find %fn &SelfhostMemoTraitEvidenceTab
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: primitive は Phase 1 の memo key として受理できます。
-//: - `Err(kind)`: primitive は key として拒否されます。
+//: - `Result::Err kind`: primitive は key として拒否されます。
 fn selfhost_memo_key_primitive_result %fn SelfhostPrimitiveTypeKind Result unit SelfhostMemoTraitRejectKind \kind:
     match kind:
         SelfhostPrimitiveTypeKind::Error:
@@ -428,7 +428,7 @@ fn selfhost_memo_key_primitive_result %fn SelfhostPrimitiveTypeKind Result unit 
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: primitive は Phase 1 の memo value として受理できます。
-//: - `Err(kind)`: primitive は value として拒否されます。
+//: - `Result::Err kind`: primitive は value として拒否されます。
 fn selfhost_memo_value_primitive_result %fn SelfhostPrimitiveTypeKind Result unit SelfhostMemoTraitRejectKind \kind:
     match kind:
         SelfhostPrimitiveTypeKind::Error:
@@ -465,7 +465,7 @@ fn selfhost_memo_value_primitive_result %fn SelfhostPrimitiveTypeKind Result uni
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: key type として受理できます。
-//: - `Err(kind)`: `kind` が拒否理由です。
+//: - `Result::Err kind`: `kind` が拒否理由です。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1) です。
@@ -500,7 +500,7 @@ pub fn selfhost_memo_key_type_result %fn &SelfhostTypeArena fn SelfhostTypeId Re
 //:
 //: [戻/もど]り[値/ち]:
 //: - `Ok unit`: value type として受理できます。
-//: - `Err(kind)`: `kind` が拒否理由です。
+//: - `Result::Err kind`: `kind` が拒否理由です。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1) です。
@@ -636,8 +636,8 @@ fn selfhost_memo_trait_stage0_finish %impure fn SelfhostTypeArena impure fn Resu
 //: - doctest から小さく呼べるよう、unit/i32/f32/function の代表型を arena に登録し、Phase 1 の受理・拒否境界をまとめて返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: arena 構築に成功し、summary の各 field に predicate 結果が入っています。
-//: - `Err(error)`: arena / Vec の確保に失敗しました。
+//: - `Result::Ok summary`: arena 構築に成功し、summary の各 field に predicate 結果が入っています。
+//: - `Result::Err error`: arena / Vec の確保に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 固定個数の型だけを追加するため O(1) です。
@@ -772,17 +772,17 @@ fn selfhost_memo_trait_evidence_named_stage0 %impure fn void Result SelfhostMemo
                                     match selfhost_memo_trait_evidence_table_new:
                                         Result::Ok table0:
                                             let named_without_evidence %Result unit SelfhostMemoTraitRejectKind selfhost_memo_key_type_result_with_evidence &arena3 &table0 named_ok_id
-                                            let ok_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new named_ok_id (Result::Ok unit) (Result::Ok unit)
+                                            let ok_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new named_ok_id Result::Ok unit Result::Ok unit
                                             match selfhost_memo_trait_evidence_table_push table0 ok_record:
                                                 Result::Ok table1:
-                                                    let reject_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new named_reject_id (Result::Err SelfhostMemoTraitRejectKind::StrUnsupported) (Result::Err SelfhostMemoTraitRejectKind::StrUnsupported)
+                                                    let reject_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new named_reject_id Result::Err SelfhostMemoTraitRejectKind::StrUnsupported Result::Err SelfhostMemoTraitRejectKind::StrUnsupported
                                                     match selfhost_memo_trait_evidence_table_push table1 reject_record:
                                                         Result::Ok table2:
-                                                            let fake_f32_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new f32_id (Result::Ok unit) (Result::Ok unit)
+                                                            let fake_f32_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new f32_id Result::Ok unit Result::Ok unit
                                                             match selfhost_memo_trait_evidence_table_push table2 fake_f32_record:
                                                                 Result::Ok table3:
                                                                     let missing_id %SelfhostTypeId selfhost_type_id_new 9999
-                                                                    let fake_missing_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new missing_id (Result::Ok unit) (Result::Ok unit)
+                                                                    let fake_missing_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new missing_id Result::Ok unit Result::Ok unit
                                                                     match selfhost_memo_trait_evidence_table_push table3 fake_missing_record:
                                                                         Result::Ok table4:
                                                                             let named_key_with_evidence %Result unit SelfhostMemoTraitRejectKind selfhost_memo_key_type_result_with_evidence &arena3 &table4 named_ok_id
@@ -828,21 +828,21 @@ fn selfhost_memo_trait_evidence_applied_stage0 %impure fn void Result SelfhostMe
                 Result::Ok allocated_f32:
                     let f32_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated_f32
                     let arena1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated_f32
-                    match selfhost_memo_trait_evidence_stage0_add_single_applied arena1 (selfhost_named_type_id_new 2) f32_id:
+                    match selfhost_memo_trait_evidence_stage0_add_single_applied arena1 selfhost_named_type_id_new 2 f32_id:
                         Result::Ok allocated_applied_ok:
                             let applied_ok_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated_applied_ok
                             let arena2 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated_applied_ok
-                            match selfhost_memo_trait_evidence_stage0_add_single_applied arena2 (selfhost_named_type_id_new 3) f32_id:
+                            match selfhost_memo_trait_evidence_stage0_add_single_applied arena2 selfhost_named_type_id_new 3 f32_id:
                                 Result::Ok allocated_applied_reject:
                                     let applied_reject_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated_applied_reject
                                     let arena3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated_applied_reject
                                     match selfhost_memo_trait_evidence_table_new:
                                         Result::Ok table0:
                                             let applied_without_evidence %Result unit SelfhostMemoTraitRejectKind selfhost_memo_key_type_result_with_evidence &arena3 &table0 applied_ok_id
-                                            let applied_ok_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new applied_ok_id (Result::Ok unit) (Result::Ok unit)
+                                            let applied_ok_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new applied_ok_id Result::Ok unit Result::Ok unit
                                             match selfhost_memo_trait_evidence_table_push table0 applied_ok_record:
                                                 Result::Ok table1:
-                                                    let applied_reject_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new applied_reject_id (Result::Err SelfhostMemoTraitRejectKind::StrUnsupported) (Result::Err SelfhostMemoTraitRejectKind::StrUnsupported)
+                                                    let applied_reject_record %SelfhostMemoTraitEvidenceRecord selfhost_memo_trait_evidence_record_new applied_reject_id Result::Err SelfhostMemoTraitRejectKind::StrUnsupported Result::Err SelfhostMemoTraitRejectKind::StrUnsupported
                                                     match selfhost_memo_trait_evidence_table_push table1 applied_reject_record:
                                                         Result::Ok table2:
                                                             let applied_key_with_evidence %Result unit SelfhostMemoTraitRejectKind selfhost_memo_key_type_result_with_evidence &arena3 &table2 applied_ok_id
@@ -877,8 +877,8 @@ fn selfhost_memo_trait_evidence_applied_stage0 %impure fn void Result SelfhostMe
 //: - この smoke は aggregate structural proof を作りません。後続 solver が作る証拠を memo gate がどのように消費するかだけを固定します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: arena と evidence table の構築に成功し、summary に代表 predicate result が入っています。
-//: - `Err(error)`: arena / evidence table の確保に失敗しました。
+//: - `Result::Ok summary`: arena と evidence table の構築に成功し、summary に代表 predicate result が入っています。
+//: - `Result::Err error`: arena / evidence table の確保に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - 固定個数の record だけを扱うため O(1) です。
@@ -907,16 +907,16 @@ fn selfhost_memo_trait_evidence_applied_stage0 %impure fn void Result SelfhostMe
 //:     let checks0 checks_new
 //:     match selfhost_memo_trait_evidence_stage0:
 //:         Result::Ok summary:
-//:             let checks1 checks_push checks0 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.named_without_evidence) SelfhostMemoTraitRejectKind::NamedLayoutUnknown
+//:             let checks1 checks_push checks0 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.named_without_evidence SelfhostMemoTraitRejectKind::NamedLayoutUnknown
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_result_is_accept summary.named_key_with_evidence
 //:             let checks3 checks_push checks2 check selfhost_memo_trait_result_is_accept summary.named_value_with_evidence
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.named_key_rejected_by_evidence) SelfhostMemoTraitRejectKind::StrUnsupported
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.applied_without_evidence) SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.named_key_rejected_by_evidence SelfhostMemoTraitRejectKind::StrUnsupported
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.applied_without_evidence SelfhostMemoTraitRejectKind::AppliedLayoutUnknown
 //:             let checks6 checks_push checks5 check selfhost_memo_trait_result_is_accept summary.applied_key_with_evidence
 //:             let checks7 checks_push checks6 check selfhost_memo_trait_result_is_accept summary.applied_value_with_evidence
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.applied_key_rejected_by_evidence) SelfhostMemoTraitRejectKind::StrUnsupported
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.f32_key_with_fake_evidence) SelfhostMemoTraitRejectKind::F32KeyUnsupported
-//:             let checks10 checks_push checks9 check selfhost_memo_trait_reject_kind_eq (unwrap_err summary.missing_with_fake_evidence) SelfhostMemoTraitRejectKind::MissingTypeRecord
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.applied_key_rejected_by_evidence SelfhostMemoTraitRejectKind::StrUnsupported
+//:             let checks9 checks_push checks8 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.f32_key_with_fake_evidence SelfhostMemoTraitRejectKind::F32KeyUnsupported
+//:             let checks10 checks_push checks9 check selfhost_memo_trait_reject_kind_eq unwrap_err summary.missing_with_fake_evidence SelfhostMemoTraitRejectKind::MissingTypeRecord
 //:             let shown checks_print_report checks10
 //:             checks_exit_code shown
 //:         Result::Err _e:

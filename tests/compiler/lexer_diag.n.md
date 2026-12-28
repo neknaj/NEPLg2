@@ -36,6 +36,6 @@ diag_code: lexer.pub_prefix.invalid
 
 pub #target core
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 ```

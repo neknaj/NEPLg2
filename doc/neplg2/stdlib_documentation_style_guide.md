@@ -96,9 +96,9 @@ NEPLg2 の stdlib に置く `//:` documentation comment は、利用者向け説
 
 不足:
 
-- `io_bytebuf_empty`、`io_bytebuf_len`、`io_bytebuf_ptr_ref`、`io_bytebuf_storage_size`、`io_bytebuf_byte_at`、`io_bytebuf_free` などの public helper は、薄い説明または declaration doc 欠落がある。
-- raw `MemPtr` から owner を作る public helper は置かない。`MemPtr` は non-owning view、`RegionToken` / `ByteBuf` / `ByteBuilder` が free obligation owner であり、documentation もこの責務分離を前提に書く。
-- public helper は小さくても、owner を消費するか borrowed observer か、空 buffer sentinel を返すか、計算量が何かを必ず書く。
+- [ByteBuf](../../stdlib/alloc/io/bytebuf.nepl) の `len`、`ptr`、`data_ptr`、`byte_at` はバッファを借用する。`free` はバッファを消費する。各宣言の直前に、呼び出し後に利用できる値、空の入力の扱い、計算量を明記する。
+- `MemPtr` は領域を所有しない。所有者を構築する公開関数には、領域の解放責任を表す `RegionToken`、`ByteBuf`、`ByteBuilder` などの型を使う。
+- 文書テストでは、取得した長さ、バイト、ポインタの状態などを検査し、確保した領域をすべての経路で解放する。
 
 #### `stdlib/alloc/collections/*`
 

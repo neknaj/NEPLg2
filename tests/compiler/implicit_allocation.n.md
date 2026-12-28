@@ -208,7 +208,7 @@ ret: 26
 #no_prelude
 
 fn block_address %fn i32 i32 \size:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 
 fn __nepl_rt_alloc %fn i32 i32 \size:
     block_address size
@@ -240,6 +240,6 @@ fn main %fn void i32 \void:
     while lt i 17000:
         do:
             let c %Cell Cell i
-            set i add (get c "value") 1
+            set i add get c "value" 1
     sub i 16999
 ```

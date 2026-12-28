@@ -1,6 +1,28 @@
 //: # streamio/writer/state
 //: [標準出力/ひょうじゅんしゅつりょく]と[標準/ひょうじゅん]エラー[出力/しゅつりょく]に[対/たい]する[書/か]き[込/こ]みを[管理/かんり]する。
 //: `ByteBuilder` は[未出力/みしゅつりょく]のバイト[列/れつ]を[保持/ほじ]し、`StreamWriterTargetKind` は[出力先/しゅつりょくさき]を[表/あらわ]す。
+//:
+//: 未送信の本文を一度送信し、同じ出力先に別の本文を続ける。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "AB"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok new StreamWriterTargetKind::Stdout
+//:     let pending unwrap_ok push_byte writer 65
+//:     let ready unwrap_ok flush pending
+//:     unwrap_ok close push_byte ready 66
+//:     0
+//: ```
 
 #indent 4
 
@@ -14,18 +36,87 @@
 //: ## StreamWriter
 //: [出力先/しゅつりょくさき]と[未出力/みしゅつりょく]のバイト[列/れつ]を[所有/しょゆう]する[線形値/せんけいち]である。
 //: [呼/よ]び[出/だ]し[元/もと]は[所有権/しょゆうけん]を[引/ひ]き[渡/わた]すか、[出力/しゅつりょく]を[完了/かんりょう]するか、[明示的/めいじてき]に[破棄/はき]する。
+//:
+//: 未送信のデータを所有する出力先からビルダーを取り出して別の出力先へ渡す。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: "診断"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok write open WriteStream::Stdio "診断"
+//:     let second from_buffer into_buffer first StreamWriterTargetKind::Stderr
+//:     unwrap_ok close second
+//:     0
+//: ```
 pub linear enum StreamWriter:
     Stdout %ByteBuilder
     Stderr %ByteBuilder
 
 //: ## StreamWriterTargetKind
 //: [出力先/しゅつりょくさき]の[選択/せんたく]に[用/もち]いる。[選択/せんたく]した[値/あたい]は[複数/ふくすう]のバッファに[使用/しよう]できる。
+//:
+//: 出力先の指定を再利用し、未送信のデータを独立して保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "ba"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let destination StreamWriterTargetKind::Stdout
+//:     let a unwrap_ok new destination
+//:     let b unwrap_ok new destination
+//:     let first unwrap_ok write a "a"
+//:     let second unwrap_ok write b "b"
+//:     unwrap_ok close second
+//:     unwrap_ok close first
+//:     0
+//: ```
 pub enum StreamWriterTargetKind:
     Stdout
     Stderr
 
 //: ## target
 //: バッファを[借用/しゃくよう]し、[出力先/しゅつりょくさき]の[種別/しゅべつ]を[返/かえ]す。
+//:
+//: 値を追記した後も、開いたときの出力先を取得できる。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stderr 17
+//:     match target &pending:
+//:         StreamWriterTargetKind::Stderr: unit
+//:         _: test_fail "出力先が変化した"
+//:     discard pending
+//:     0
+//: ```
 pub fn target %fn &StreamWriter StreamWriterTargetKind \w:
     match w:
         StreamWriter::Stdout _:
@@ -35,6 +126,28 @@ pub fn target %fn &StreamWriter StreamWriterTargetKind \w:
 
 //: ## buffer
 //: [未出力/みしゅつりょく]のバイト[列/れつ]を[保持/ほじ]するバッファへの[参照/さんしょう]を[返/かえ]す。
+//:
+//: 未送信分を借用して検査した後も同じ出力先を閉じられる。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "雪"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stdio "雪"
+//:     assert_eq 3 b::len buffer &pending
+//:     unwrap_ok close pending
+//:     0
+//: ```
 pub fn buffer %fn &StreamWriter &ByteBuilder \w:
     match w:
         StreamWriter::Stdout data:
@@ -45,6 +158,30 @@ pub fn buffer %fn &StreamWriter &ByteBuilder \w:
 //: ## into_buffer
 //: [出力/しゅつりょく]を[中止/ちゅうし]し、[未出力/みしゅつりょく]のバッファを[呼/よ]び[出/だ]し[元/もと]に[移/うつ]す。
 //: [呼/よ]び[出/だ]し[元/もと]がバッファの[再利用/さいりよう]または[解放/かいほう]を[担/にな]う。
+//:
+//: 出力せずに未送信分を確定し、入力と同じデータを取得する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stdio "保持"
+//:     let bytes unwrap_ok b::finish into_buffer pending
+//:     assert buf::eq &bytes "保持"
+//:     buf::free bytes
+//:     0
+//: ```
 pub fn into_buffer %fn StreamWriter ByteBuilder \w:
     match w:
         StreamWriter::Stdout data:
@@ -54,6 +191,28 @@ pub fn into_buffer %fn StreamWriter ByteBuilder \w:
 
 //: ## from_buffer
 //: バッファを[複製/ふくせい]せずに[指定/してい]した[出力先/しゅつりょくさき]へ[関連付/かんれんづ]ける。
+//:
+//: 事前に構築したデータの末尾に追記して送信する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "件数3"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok b::push b::byte_builder_empty "件数"
+//:     let writer from_buffer data StreamWriterTargetKind::Stdout
+//:     unwrap_ok close write writer 3
+//:     0
+//: ```
 pub fn from_buffer %fn ByteBuilder fn StreamWriterTargetKind StreamWriter \data\destination:
     match destination:
         StreamWriterTargetKind::Stdout:
@@ -127,6 +286,28 @@ pub linear enum StreamWriterError:
 
 //: ## kind
 //: エラーを[借用/しゃくよう]し、[失敗/しっぱい]の[原因/げんいん]を[返/かえ]す。[出力先/しゅつりょくさき]の[所有権/しょゆうけん]は[移動/いどう]しない。
+//:
+//: エラーの種別を借用して取得し、所有者を含むエラーをその後で解放する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let cause unwrap_err reserve writer -1
+//:     match kind &cause:
+//:         StreamWriterErrorKind::InvalidInput: unit
+//:         _: test_fail "容量の指定を誤った"
+//:     discard cause
+//:     0
+//: ```
 pub fn kind %fn &StreamWriterError StreamWriterErrorKind \e:
     match e:
         StreamWriterError::UnsupportedTarget: StreamWriterErrorKind::UnsupportedTarget
@@ -139,6 +320,29 @@ pub fn kind %fn &StreamWriterError StreamWriterErrorKind \e:
 //: [出力先/しゅつりょくさき]を[回収/かいしゅう]する。[初期化/しょきか]に[失敗/しっぱい]した[場合/ばあい]は `Option::None` を[返/かえ]す。
 //: [一部/いちぶ]を[送信済/そうしんず]みなら、バッファの[先頭/せんとう]が UTF-8 の[文字/もじ]の[途中/とちゅう]になることがある。
 //: バイト[列/れつ]のまま `flush` または `close` へ[渡/わた]す。
+//:
+//: 予約に失敗した後は、エラーから同じ出力先と未送信の内容を回収できる。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: "E1"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stderr "E"
+//:     let failed unwrap_err reserve pending -1
+//:     let restored unwrap recover failed
+//:     unwrap_ok close write restored 1
+//:     0
+//: ```
 pub fn recover %fn StreamWriterError Option StreamWriter \e:
     match e:
         StreamWriterError::UnsupportedTarget: Option::None
@@ -176,6 +380,27 @@ pub fn name %fn StreamWriterErrorKind str \reason:
 //: ## new
 //: 4096 バイトのバッファを[確保/かくほ]し、[指定/してい]した[出力先/しゅつりょくさき]に[結/むす]び[付/つ]ける。
 //: [確保/かくほ]に[失敗/しっぱい]した[場合/ばあい]は[出力先/しゅつりょくさき]を[含/ふく]まない `BufferAllocFailed` を[返/かえ]す。
+//:
+//: 新しい出力先には未送信の内容がなく、初期容量は 4096 バイトである。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok new StreamWriterTargetKind::Stderr
+//:     assert_eq 0 b::len buffer &writer
+//:     assert_eq 4096 b::cap buffer &writer
+//:     discard writer
+//:     0
+//: ```
 pub fn new %impure fn StreamWriterTargetKind Result StreamWriter StreamWriterError \destination:
     match byte_builder_with_capacity 4096:
         Result::Ok builder:
@@ -195,15 +420,36 @@ pub fn new %impure fn StreamWriterTargetKind Result StreamWriter StreamWriterErr
 //:| #import "std/streamio/writer" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void unit \void:
-//:     match write (open WriteStream::Stdio) "未送信":
+//:     match write open WriteStream::Stdio "未送信":
 //:         Result::Ok w: discard w
 //:         Result::Err e: discard e
 //: ```
 pub fn discard %impure fn StreamWriter unit \w:
-    w |> into_buffer |> byte_builder_free
+    w |> into_buffer |> free
 
 //: ## discard
 //: エラーが[出力先/しゅつりょくさき]を[保持/ほじ]している[場合/ばあい]だけ、そのバッファを[解放/かいほう]する。
+//:
+//: 失敗に伴って出力先を破棄すると、未送信分は出力されない。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stderr "送信しない"
+//:     let failure unwrap_err reserve pending -1
+//:     discard failure
+//:     0
+//: ```
 pub fn discard %impure fn StreamWriterError unit \e:
     match recover e:
         Option::Some w:
@@ -214,6 +460,31 @@ pub fn discard %impure fn StreamWriterError unit \e:
 //: ## flush
 //: [未送信/みそうしん]の n バイトを[出力先/しゅつりょくさき]に[書/か]き[込/こ]み、[成功時/せいこうじ]にバッファの[長/なが]さを 0 に[戻/もど]す。[計算量/けいさんりょう]は O(n) である。
 //: [失敗時/しっぱいじ]は[未送信分/みそうしんぶん]だけをバッファに[残/のこ]し、`WriteFailed` とともに[返/かえ]す。
+//:
+//: 送信に成功すると未送信分だけが消え、容量は維持される。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "a"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as b
+//: fn main %impure fn void i32 \void:
+//:     let pending unwrap_ok write open WriteStream::Stdio "a"
+//:     let capacity b::cap buffer &pending
+//:     let empty unwrap_ok flush pending
+//:     assert_eq 0 b::len buffer &empty
+//:     assert_eq capacity b::cap buffer &empty
+//:     unwrap_ok close empty
+//:     0
+//: ```
 pub fn flush %impure fn StreamWriter Result StreamWriter StreamWriterError \w:
     let destination target &w
     let builder into_buffer w
@@ -271,13 +542,34 @@ pub fn reserve %impure fn StreamWriter impure fn i32 Result StreamWriter StreamW
                     flush w
 
 //: ## push_byte
-//: 1 バイトを[追記/ついき]する。`byte_builder_push_u8` が[先/さき]に[空/あ]きを[確保/かくほ]する。
+//: 1 バイトを[追記/ついき]する。`push` が[先/さき]に[空/あ]きを[確保/かくほ]する。
 //: [追記中/ついきちゅう]に[送信/そうしん]を[始/はじ]めないため、[数値/すうち]や[改行/かいぎょう]の[途中/とちゅう]で[出力先/しゅつりょくさき]のエラーが[生/しょう]じない。
 //: [通常/つうじょう]は O(1)、[再確保/さいかくほ]の[際/さい]はバッファの[長/なが]さ n に[対/たい]して O(n) である。
+//:
+//: 単一のバイトを追記する。整数の十進表記として出力する場合との差を確認する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "A65"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let first unwrap_ok push_byte writer 65
+//:     unwrap_ok close write first 65
+//:     0
+//: ```
 pub fn push_byte %impure fn StreamWriter impure fn i32 Result StreamWriter StreamWriterError \w\b:
     let destination target &w
     let builder into_buffer w
-    match byte_builder_push_u8 builder b:
+    match push builder b:
         Result::Ok next_builder:
             Result::Ok from_buffer next_builder destination
         Result::Err e:

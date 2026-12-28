@@ -168,6 +168,68 @@ fn character_that_exceeds_a_byte_has_a_range_diagnostic() {
 }
 
 #[test]
+fn contextual_byte_range_errors_point_to_the_character_once() {
+    use TypeDiagnosticCode::LiteralCharOutOfRange;
+    let read = r"fn read %fn u8 i32 \_: 1";
+    for (body, code) in [
+        ("read '雪'", LiteralCharOutOfRange),
+        ("'雪' |> read", LiteralCharOutOfRange),
+        ("read %u8 '雪'", LiteralCharOutOfRange),
+        ("let b %u8 '雪'\n    42", LiteralCharOutOfRange),
+        ("let b %u8 if true '雪' 'A'\n    42", LiteralCharOutOfRange),
+        ("let b %u8 if false 'A' '雪'\n    42", LiteralCharOutOfRange),
+        ("read if true '雪' 'A'", LiteralCharOutOfRange),
+        ("read if true 'A' '雪'", LiteralCharOutOfRange),
+        ("if false '雪' 'A' |> read", LiteralCharOutOfRange),
+        ("if true 'A' '雪' |> read", LiteralCharOutOfRange),
+        ("read if true if false 'A' '雪' 'B'", LiteralCharOutOfRange),
+        ("read if true:\n        then: '雪'\n        else: 'A'", LiteralCharOutOfRange),
+        ("read if false:\n        then:\n            'A'\n        else:\n            '雪'", LiteralCharOutOfRange),
+        ("let b %u8 if:\n        false\n        'A'\n        '雪'\n    42", LiteralCharOutOfRange),
+        ("let mut b %u8 'A'\n    set b '雪'\n    42", LiteralCharOutOfRange),
+        ("let f %fn u8 i32 @read\n    f '雪'", LiteralCharOutOfRange),
+        ("let f %fn u8 i32 @read\n    '雪' |> f", LiteralCharOutOfRange),
+    ] {
+        let src = source(&[read], body);
+        for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+            let diagnostics = diagnostics_for_src_with_target(&src, target);
+            let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).collect::<Vec<_>>();
+            let [error] = errors.as_slice() else {
+                panic!("{src}\n{diagnostics:#?}");
+            };
+            assert_eq!(error.code, DiagnosticCode::Type(code), "{src}\n{diagnostics:#?}");
+            let span = error.primary.span;
+            assert_eq!(&src[span.start as usize..span.end as usize], "'雪'", "{src}");
+            assert!(error.message.contains("U+96EA"), "{src}\n{error:#?}");
+            assert!(error.helps.iter().any(|s| s.contains("U+00FF")), "{src}\n{error:#?}");
+        }
+    }
+}
+
+#[test]
+fn byte_range_does_not_override_explicit_character_types_or_other_candidates() {
+    let byte = r"fn read %fn u8 i32 \_: 1";
+    let wide = r"fn read %fn i32 i32 \x: x";
+    for body in ["read %char '雪'", "read %i32 '雪'", "let x %char '雪'\n    read x"] {
+        let src = source(&[byte], body);
+        let error = rejected(&src, CompileTarget::Wasm);
+        assert!(!error.message.contains("U+96EA"), "{src}\n{error:#?}");
+        assert!(!error.helps.iter().any(|s| s.contains("U+00FF")), "{src}\n{error:#?}");
+    }
+    for defs in [[byte, wide], [wide, byte]] {
+        for body in ["read '雪'", "'雪' |> read", "read %i32 '雪'"] {
+            assert_eq!(run_main_i32(&source(&defs, body)), '雪' as i32, "{body}");
+        }
+    }
+    for body in ["if true '雪' 'A'", "if false 'A' '雪'", "if true '雪' 'A' |> read"] {
+        assert_eq!(run_main_i32(&source(&[wide], body)), '雪' as i32, "{body}");
+    }
+    for body in ["read if true 'ÿ' 'A'", "if true 'ÿ' 'A' |> read"] {
+        assert_eq!(run_main_i32(&source(&[byte], body)), 1, "{body}");
+    }
+}
+
+#[test]
 fn heterogeneous_parameters_do_not_request_two_arguments_of_the_same_type() {
     let src = source(
         &[
@@ -259,7 +321,7 @@ fn alternative_bounds_are_attached_to_their_own_definitions() {
             r"fn read <.T: Blue> %fn .T i32 \_: 2",
             r"fn read %fn str i32 \_: 3",
         ],
-        "read (Shade 0)",
+        "read Shade 0",
     );
     let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
     let error = diagnostics
@@ -434,5 +496,95 @@ fn main %fn void i32 \void:
                 "{messages:#?}"
             );
         }
+    }
+}
+
+#[test]
+fn ambiguous_character_suggests_the_distinguishing_argument_in_both_orders() {
+    let mut definitions = [
+        r"fn choose %fn bool fn i32 i32 \_\_: 1",
+        r"fn choose %fn bool fn u8 i32 \_\_: 2",
+    ];
+    for _ in 0..2 {
+        definitions.reverse();
+        let src = source(&definitions, "choose true 'A'");
+        let messages = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+        let error = messages.iter().find(|d| {
+            d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
+        }).unwrap_or_else(|| panic!("{messages:#?}"));
+        for ty in ["i32", "u8"] {
+            let annotation = format!("%{ty}");
+            assert!(error.helps.iter().any(|help| {
+                help.contains("argument 2") && help.contains(&annotation)
+            }), "{error:#?}");
+            let fixed = src.replace("'A'", &format!("{annotation} 'A'"));
+            typecheck_src_with_target(&fixed, CompileTarget::Wasm);
+        }
+    }
+}
+
+#[test]
+fn overlapping_parameter_types_do_not_suggest_an_incomplete_choice() {
+    let src = source(
+        &[
+            r"fn choose %fn i32 fn i32 i32 \_\_: 1",
+            r"fn choose %fn i32 fn u8 i32 \_\_: 2",
+            r"fn choose %fn u8 fn i32 i32 \_\_: 3",
+        ],
+        "choose 'A' 'B'",
+    );
+    let messages = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+    let error = messages.iter().find(|d| {
+        d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
+    }).unwrap_or_else(|| panic!("{messages:#?}"));
+    assert!(error.helps.iter().all(|help| !help.contains('%')), "{error:#?}");
+}
+
+#[test]
+fn a_byte_offset_does_not_determine_the_width_of_a_load() {
+    let src = r#"#entry main
+#target core
+#no_prelude
+#import "core/mem" as *
+#import "core/option" as *
+#import "core/result" as *
+
+fn inspect %fn &RegionToken u8 fn i32 i32 \region\offset:
+    unwrap load unwrap_ok region_ptr_at region offset
+
+fn main %fn void i32 \void: 0
+"#;
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let messages = diagnostics_for_src_with_target(src, target);
+        let errors: Vec<_> = messages.iter().filter(|d| d.severity == Severity::Error).collect();
+        assert_eq!(errors.len(), 1, "{messages:#?}");
+        let error = errors[0];
+        assert_eq!(error.code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+        let span = error.primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "load");
+        let argument = src.find("unwrap_ok region_ptr_at").unwrap();
+        assert!(error.secondary.iter().any(|label| {
+            label.span.file_id == span.file_id && label.span.start as usize == argument
+        }), "{error:#?}");
+        for element in ["u8", "i32"] {
+            let annotation = format!("%MemPtr {element}");
+            assert!(error.helps.iter().any(|help| {
+                help.contains("argument 1") && help.contains(&annotation)
+            }), "{error:#?}");
+            let fixed = src.replace("load unwrap_ok", &format!("load {annotation} unwrap_ok"));
+            typecheck_src_with_target(&fixed, target);
+            let projection = src.replace(
+                "region_ptr_at region",
+                &format!("%Result MemPtr {element} str region_ptr_at region"),
+            );
+            typecheck_src_with_target(&projection, target);
+        }
+        let same_result = src.replace("unwrap load", "unwrap %Option i32 load");
+        let messages = diagnostics_for_src_with_target(&same_result, target);
+        assert!(messages.iter().any(|message| {
+            message.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
+        }), "{messages:#?}");
+        let base = src.replace("unwrap_ok region_ptr_at region offset", "region_ptr region");
+        typecheck_src_with_target(&base, target);
     }
 }

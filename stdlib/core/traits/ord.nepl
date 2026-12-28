@@ -1,4 +1,5 @@
 //: # Ord
+//: `str` は UTF-8 の[各/かく]バイトを[符号/ふごう]なしの[整数/せいすう]として[辞書順/じしょじゅん]に[比較/ひかく]する。
 //: `i32`、`i64`、`i128` は符号付き、`u8`、`u32`、`u64`、`u128` は符号なしの順序に従う。
 //: [大小関係/だいしょうかんけい]を `Ord::lt` と `Ord::le` で[定義/ていぎ]し、[整列/せいれつ]と[二分探索/にぶんたんさく]に[使用/しよう]する。
 //: [総称/そうしょう][関数/かんすう]では `lt`、`le`、`gt`、`ge` が `Ord` の[実装/じっそう]を[参照/さんしょう]する。
@@ -13,13 +14,23 @@
 //:| #no_prelude
 //:| #import "core/traits/ord" as *
 //: fn main %fn void i32 \void:
-//:     if lt false true (if ge true false 0 1) 2
+//:     if lt false true if ge true false 0 1 2
 //: ```
 
 #indent 4
 
-#import "core/math" as math
-#import "core/math" as { i128, u128 }
+#import "core/math/bool" as bool
+#import "core/math/i32/arith" as { add }
+#import "core/math/i32/compare" as i32
+#import "core/math/u8/compare" as u8
+#import "core/math/i64/compare" as i64
+#import "core/math/f32/compare" as f32
+#import "core/math/f64/compare" as f64
+#import "core/math/int128/types" as { i128, u128 }
+#import "core/math/int128/i128" as signed128
+#import "core/math/int128/u128" as unsigned128
+#import "core/math/unsigned" as unsigned
+#import "core/str" as text
 
 //: `Ord::lt a b` は `a` が `b` より[小/ちい]さい[場合/ばあい]に[真/しん]を[返/かえ]す。
 //: [整列/せいれつ]と[探索/たんさく]には[推移律/すいいりつ]を[満/み]たす[順序/じゅんじょ]が[必要/ひつよう]である。
@@ -44,7 +55,7 @@
 //: fn main %fn void i32 \void:
 //:     let low Priority 2
 //:     let high Priority 5
-//:     if lt low high (if le (Priority 3) (Priority 3) 0 1) 2
+//:     if lt low high if le Priority 3 Priority 3 0 1 2
 //: ```
 //:
 //: `Ord` の実装には `lt` と `le` の両方が必要である。trait 宣言内の本体は既定の実装として使用されない。
@@ -82,7 +93,7 @@ trait Ord:
 //:| #no_prelude
 //:| #import "core/traits/ord" as *
 //: fn main %fn void i32 \void:
-//:     if lt 2 3 (if ge 3 3 0 1) 1
+//:     if lt 2 3 if ge 3 3 0 1 1
 //: ```
 pub fn lt <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::lt a b
@@ -102,7 +113,7 @@ pub fn lt <.T: Ord> %fn .T fn .T bool \a\b:
 //:| #import "core/traits/copy/primitive" as *
 //: fn main %fn void i32 \void:
 //:     let nan %f32 div 0.0 0.0
-//:     if le nan 0.0 1 (if le 0.0 nan 2 0)
+//:     if le nan 0.0 1 if le 0.0 nan 2 0
 //: ```
 pub fn le <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::le a b
@@ -122,7 +133,7 @@ pub fn le <.T: Ord> %fn .T fn .T bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let above %u8 cast 128
 //:     let below %u8 cast 127
-//:     if gt above below (if gt above above 1 0) 2
+//:     if gt above below if gt above above 1 0 2
 //: ```
 pub fn gt <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::lt b a
@@ -141,67 +152,102 @@ pub fn gt <.T: Ord> %fn .T fn .T bool \a\b:
 //:| #import "core/traits/copy/primitive" as *
 //: fn main %fn void i32 \void:
 //:     let nan %f32 div 0.0 0.0
-//:     if ge nan nan 1 (if ge -0.0 0.0 0 2)
+//:     if ge nan nan 1 if ge -0.0 0.0 0 2
 //: ```
 pub fn ge <.T: Ord> %fn .T fn .T bool \a\b:
     Ord::le b a
 
 impl Ord for i32:
     fn lt %fn i32 fn i32 bool \a\b:
-        math::lt a b
+        i32::lt a b
     fn le %fn i32 fn i32 bool \a\b:
-        math::le a b
+        i32::le a b
 
 impl Ord for u8:
     fn lt %fn u8 fn u8 bool \a\b:
-        math::lt_u a b
+        u8::lt_u a b
     fn le %fn u8 fn u8 bool \a\b:
-        math::le_u a b
+        u8::le_u a b
 
 impl Ord for i64:
     fn lt %fn i64 fn i64 bool \a\b:
-        math::lt a b
+        i64::lt a b
     fn le %fn i64 fn i64 bool \a\b:
-        math::le a b
+        i64::le a b
 
 impl Ord for i128:
     fn lt %fn i128 fn i128 bool \a\b:
-        math::lt a b
+        signed128::lt a b
     fn le %fn i128 fn i128 bool \a\b:
-        math::not math::lt b a
+        bool::not signed128::lt b a
 
 impl Ord for u32:
     fn lt %fn u32 fn u32 bool \a\b:
-        math::lt a b
+        unsigned::lt a b
     fn le %fn u32 fn u32 bool \a\b:
-        math::not math::lt b a
+        bool::not unsigned::lt b a
 
 impl Ord for u64:
     fn lt %fn u64 fn u64 bool \a\b:
-        math::lt a b
+        unsigned::lt a b
     fn le %fn u64 fn u64 bool \a\b:
-        math::not math::lt b a
+        bool::not unsigned::lt b a
 
 impl Ord for u128:
     fn lt %fn u128 fn u128 bool \a\b:
-        math::lt a b
+        unsigned128::lt a b
     fn le %fn u128 fn u128 bool \a\b:
-        math::not math::lt b a
+        bool::not unsigned128::lt b a
 
 impl Ord for f32:
     fn lt %fn f32 fn f32 bool \a\b:
-        math::lt a b
+        f32::lt a b
     fn le %fn f32 fn f32 bool \a\b:
-        math::le a b
+        f32::le a b
 
 impl Ord for f64:
     fn lt %fn f64 fn f64 bool \a\b:
-        math::lt a b
+        f64::lt a b
     fn le %fn f64 fn f64 bool \a\b:
-        math::le a b
+        f64::le a b
 
 impl Ord for bool:
     fn lt %fn bool fn bool bool \a\b:
-        math::and (math::not a) b
+        bool::and bool::not a b
     fn le %fn bool fn bool bool \a\b:
-        math::or (math::not a) b
+        bool::or bool::not a b
+
+//: [先頭/せんとう]から[異/こと]なるバイトまでを[比較/ひかく]する。NUL は 0、[終端/しゅうたん]は -1 として[区別/くべつ]する。
+//: [片方/かたほう]が[他方/たほう]の[接頭辞/せっとうじ]なら[短/みじか]い[方/ほう]が[先/さき]になる。Unicode の[正規化/せいきか]は[行/おこな]わない。
+//: [共通/きょうつう]の[接頭辞/せっとうじ]が m バイトのとき、[時間/じかん]は O(m + 1)、[追加/ついか][領域/りょういき]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/traits/ord" as *
+//:| #import "core/test" as { assert }
+//: fn main %fn void i32 \void:
+//:     assert lt "" "\x00"
+//:     assert lt "A\x00" "A\x00B"
+//:     assert lt "Z" "あ"
+//:     assert gt "い" "あ"
+//:     assert le "雪" "雪"
+//:     assert ge "雪" "雪"
+//:     0
+//: ```
+impl Ord for str:
+    fn lt %fn str fn str bool \a\b:
+        let mut i 0
+        let mut left text::byte_at_or a i -1
+        let mut right text::byte_at_or b i -1
+        while bool::and i32::ge left 0 i32::eq left right:
+            do:
+                set i add i 1
+                set left text::byte_at_or a i -1
+                set right text::byte_at_or b i -1
+        i32::lt left right
+    fn le %fn str fn str bool \a\b:
+        bool::not Ord::lt b a

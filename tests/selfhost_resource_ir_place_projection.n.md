@@ -54,11 +54,11 @@ fn main %impure fn void i32 \void:
     let table unwrap_ok selfhost_resource_ir_canonical_symbol_table_new
     let a unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern table first
     let a_id selfhost_resource_ir_interned_symbol &a
-    let b unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table a) first
+    let b unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern selfhost_resource_ir_interned_into_table a first
     let b_id selfhost_resource_ir_interned_symbol &b
-    let c unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table b) second
+    let c unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern selfhost_resource_ir_interned_into_table b second
     let c_id selfhost_resource_ir_interned_symbol &c
-    let d unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table c) prefix
+    let d unwrap_ok selfhost_resource_ir_canonical_symbol_table_intern selfhost_resource_ir_interned_into_table c prefix
     let d_id selfhost_resource_ir_interned_symbol &d
     let final_table selfhost_resource_ir_interned_into_table d
     let valid is_ok selfhost_resource_ir_canonical_symbol_table_validate_result &final_table

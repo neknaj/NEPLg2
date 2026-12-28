@@ -30,6 +30,9 @@ pub(super) struct BlockChecker<'a> {
     pub(super) pending_trait_bound_checks: Vec<PendingTraitCheck>,
     pub(super) pending_struct_values: Vec<super::constructor_apply::PendingStructValue>,
     pub(super) current_effect: Effect,
+    /// 複数の effect を受理する無名関数で、本体が要求する最小の effect を記録する。
+    /// 候補の優先順位を決める current_effect は本体の走査順によらず一定とする。
+    pub(super) inferred_effect: Option<Effect>,
     pub(super) enums: &'a BTreeMap<String, EnumInfo>,
     pub(super) structs: &'a BTreeMap<String, StructInfo>,
     pub(super) constructor_functions: &'a mut BTreeMap<String, HirFunction>,

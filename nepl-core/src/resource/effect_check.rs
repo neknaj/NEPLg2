@@ -4,7 +4,7 @@ use alloc::{string::String, vec::Vec};
 
 use crate::{ast::Effect, span::Span, types::TypeCtx};
 
-use super::effect_checked_memptr::record_pointer_origin;
+use super::effect_checked_memptr::{record_pointer_origin, seed_checked_pointer_input};
 use super::effect_counts::ResourceEffectCounts;
 use super::effect_diagnostic::{ResourceEffectBoundaryDiagnostic, ResourceEffectCallKind};
 use super::effect_identity::{
@@ -14,6 +14,7 @@ use super::effect_identity::{
 use super::effect_match::copy_match_payload_bind_identity;
 use super::effect_pointer_alias::RawPointerAliasTable;
 use super::effect_raw_memory_identity::RawMemoryIdentityTable;
+use super::effect_region_input::RegionInputs;
 use super::effect_summary::{RawIdentityReturnSummaryIndex, RawPointerReturnSummaryIndex};
 use super::function_alias::{construct_function_alias_fields, FunctionAliasTable};
 use super::model::{
@@ -25,7 +26,6 @@ use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::{
     construct_private_cache_taint_fields, PrivateCacheRegionTaintTable,
 };
-use super::raw_pointer_type::type_can_carry_checked_pointer_input;
 
 pub(super) struct ResourceEffectBoundaryEngine<'a> {
     pub(super) function: &'a str,
@@ -35,19 +35,25 @@ pub(super) struct ResourceEffectBoundaryEngine<'a> {
     pub(super) types: Option<&'a TypeCtx>,
     pub(super) track_alloc_identities: bool,
     pub(super) propagate_return_provenance: bool,
+    pub(super) region_inputs: Option<&'a mut RegionInputs>,
     pub(super) private_cache_mask_proofs: &'a PrivateCacheMaskProofIndex,
     pub(super) diagnostics: Vec<ResourceEffectBoundaryDiagnostic>,
     pub(super) counts: ResourceEffectCounts,
 }
 
 impl ResourceEffectBoundaryEngine<'_> {
-    pub(super) fn check_function(&mut self, function: &ResourceFunction) {
+    pub(super) fn check_function(&mut self, function: &ResourceFunction, proven_regions: &[usize]) {
         let mut identities = RawIdentityTable::default();
         if let Some(types) = self.types.filter(|_| self.propagate_return_provenance) {
-            for param in &function.params {
-                if type_can_carry_checked_pointer_input(types, param.place.ty) {
-                    identities.mark_unproven(&param.place);
-                }
+            for (index, param) in function.params.iter().enumerate() {
+                seed_checked_pointer_input(
+                    types,
+                    &mut identities,
+                    &param.place,
+                    index,
+                    function.span,
+                    proven_regions.contains(&index),
+                );
             }
         }
         let mut pointer_aliases = RawPointerAliasTable::default();
@@ -249,6 +255,9 @@ impl ResourceEffectBoundaryEngine<'_> {
                 span,
                 ..
             } => {
+                if let (Some(types), Some(inputs)) = (self.types, self.region_inputs.as_deref_mut()) {
+                    inputs.record_call(types, self.function, target, args, identities);
+                }
                 self.mark_private_cache_call_output(private_cache_taints, output, effect);
                 self.report_unproven_checked_mem_ptr_access(
                     identities,
@@ -474,6 +483,9 @@ impl ResourceEffectBoundaryEngine<'_> {
                 span,
                 ..
             } => {
+                if let Some(inputs) = self.region_inputs.as_deref_mut() {
+                    inputs.record_function_value(identity.symbol());
+                }
                 self.check_function_value_boundary(effect, *span);
                 function_aliases.set_alias(output, identity.clone(), *value_kind);
             }

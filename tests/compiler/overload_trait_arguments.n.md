@@ -334,7 +334,7 @@ fn valid %fn Item bool \_: false
 fn valid %fn &Item bool \_: true
 
 fn main %fn void i32 \void:
-    let bucket %Bucket Item Bucket (Item 0)
+    let bucket %Bucket Item Bucket Item 0
     select &bucket @valid
 ```
 
@@ -361,7 +361,7 @@ fn valid %fn Item bool \_: false
 fn valid %fn &Item bool \_: true
 
 fn main %fn void i32 \void:
-    let bucket %Bucket Item Bucket (Item 0)
+    let bucket %Bucket Item Bucket Item 0
     &bucket |> select<Item> @valid
 ```
 

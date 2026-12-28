@@ -86,3 +86,37 @@ test("標準出力は文字列の構築や環境固有の処理を直接呼び�
         assert.doesNotMatch(name, /^alloc\/string\/(?:integer\/format|builder)(?:\/|$)/, route);
     }
 });
+
+// LLVM の転送には i64 の比較と整数幅の変換が必要である。
+// 公開入口と prelude の両方について不要な依存に至る最短経路を報告する。
+for (const entry of ["std/prelude_base", "platforms/stdio", "std/stdio", "core/char", "alloc/io/bytebuilder"]) {
+    test(`${entry} は数値変換と 64 ビット演算の全体を読み込まない`, () => {
+        for (const [name, route] of dependencies(entry)) {
+            assert.notEqual(name, "core/cast", route);
+            assert.notEqual(name, "core/math/i64", route);
+            assert.doesNotMatch(name, /^core\/math\/(?:int128|convert\/(?:float|reinterpret))(?:\/|$)/, route);
+        }
+    });
+}
+
+// ByteBuilder 全体には文字の変換も含まれる。エラーの分類には core/result の StdErrorKind を使用する。
+for (const entry of ["std/stdio", "alloc/io/bytebuf", "alloc/io/bytebuilder"]) {
+    test(`${entry} は診断型と Vec の定義を読み込まない`, () => {
+        for (const [name, route] of dependencies(entry)) {
+            assert.notEqual(name, "alloc/diag/error/types", route);
+            assert.notEqual(name, "alloc/collections/vec/types", route);
+        }
+    });
+}
+
+test("標準入出力は整数の算術と比較を使用し、ビット演算を導入しない", () => {
+    for (const [name, route] of dependencies("std/stdio")) {
+        assert.doesNotMatch(name, /^core\/math\/i32\/bitwise(?:\/|$)/, route);
+    }
+});
+
+test("UTF-8 の符号化はビット演算のうち先頭・末尾のゼロや 1 の個数を数える関数に依存しない", () => {
+    for (const [name, route] of dependencies("core/char")) {
+        assert.notEqual(name, "core/math/i32/bitwise/count", route);
+    }
+});

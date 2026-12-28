@@ -44,9 +44,9 @@
 //:     let checks1 checks_push checks0 check is_ok summary.accepted_key
 //:     let checks2 checks_push checks1 check is_ok summary.accepted_value
 //:     let checks3 checks_push checks2 check summary.key_value_differ
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_definition_key_error_kind_eq (unwrap_err summary.missing_ordinal_rejected) SelfhostMemoTraitStableDefinitionKeyErrorKind::DeclarationOrdinalMissing SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_definition_key_error_kind_eq (unwrap_err summary.placeholder_ordinal_rejected) SelfhostMemoTraitStableDefinitionKeyErrorKind::DeclarationOrdinalPlaceholder SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_definition_key_error_kind_eq (unwrap_err summary.module_placeholder_rejected) SelfhostMemoTraitStableDefinitionKeyErrorKind::ModuleFingerprintPlaceholder SelfhostMemoTraitSourceKind::MemoValueTrait
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_definition_key_error_kind_eq unwrap_err summary.missing_ordinal_rejected SelfhostMemoTraitStableDefinitionKeyErrorKind::DeclarationOrdinalMissing SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_definition_key_error_kind_eq unwrap_err summary.placeholder_ordinal_rejected SelfhostMemoTraitStableDefinitionKeyErrorKind::DeclarationOrdinalPlaceholder SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_definition_key_error_kind_eq unwrap_err summary.module_placeholder_rejected SelfhostMemoTraitStableDefinitionKeyErrorKind::ModuleFingerprintPlaceholder SelfhostMemoTraitSourceKind::MemoValueTrait
 //:     let shown checks_print_report checks6
 //:     checks_exit_code shown
 //: ```
@@ -256,15 +256,15 @@ fn selfhost_memo_trait_stable_definition_key_stage0_summary_new %fn Result Selfh
 //: selfhost_memo_trait_stable_definition_key_stage0: stable definition key の代表結果を[返/かえ]す
 pub fn selfhost_memo_trait_stable_definition_key_stage0 %fn void SelfhostMemoTraitStableDefinitionKeyStage0Summary \void:
     let accepted_key %Result SelfhostMemoTraitStableDefinitionKey SelfhostMemoTraitStableDefinitionKeyErrorKind:
-        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoKeyTrait 31 (some 11)
+        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoKeyTrait 31 some 11
     let accepted_value %Result SelfhostMemoTraitStableDefinitionKey SelfhostMemoTraitStableDefinitionKeyErrorKind:
-        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoValueTrait 31 (some 11)
+        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoValueTrait 31 some 11
     let missing_ordinal_rejected %Result SelfhostMemoTraitStableDefinitionKey SelfhostMemoTraitStableDefinitionKeyErrorKind:
         selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoKeyTrait 31 none
     let placeholder_ordinal_rejected %Result SelfhostMemoTraitStableDefinitionKey SelfhostMemoTraitStableDefinitionKeyErrorKind:
-        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoKeyTrait 31 (some 0)
+        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoKeyTrait 31 some 0
     let module_placeholder_rejected %Result SelfhostMemoTraitStableDefinitionKey SelfhostMemoTraitStableDefinitionKeyErrorKind:
-        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoValueTrait 0 (some 12)
+        selfhost_memo_trait_stable_definition_key_result SelfhostMemoTraitSourceKind::MemoValueTrait 0 some 12
     let key_value_differ %bool:
         match accepted_key:
             Result::Ok key:

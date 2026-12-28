@@ -14,6 +14,7 @@
 #import "core/str" as string
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/label_scope" as { SelfhostLocalTypeLabel }
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
@@ -31,9 +32,9 @@ pub struct SelfhostFunctionBindings:
 
 //: 名前と局所変数の型を同時に解放する。モジュールの宣言表は呼び出し側が保持する。
 pub fn free %impure fn SelfhostFunctionBindings unit \bindings:
-    selfhost_callable_signature_table_free bindings.callables
-    selfhost_value_type_evidence_table_free bindings.values
-    selfhost_name_scope_free bindings.scope
+    free bindings.callables
+    free bindings.values
+    free bindings.scope
 
 //: 本体を検査中の関数の effect を返す。引数や局所変数が保持する関数値の effect と区別する。
 pub fn enclosing_effect %fn &SelfhostFunctionBindings SelfhostEffectKind \bindings:
@@ -47,9 +48,40 @@ pub fn names %fn &SelfhostFunctionBindings &SelfhostNameScope \bindings:
 pub fn value_types %fn &SelfhostFunctionBindings &SelfhostValueTypeEvidenceTable \bindings:
     field::get_ref bindings "values"
 
+//: 読み出しと代入で同じ定義を選択し、その定義の型と可変性を取得する。
+pub fn local_value %fn &SelfhostFunctionBindings fn str fn SelfhostSourceSpan Option SelfhostValueTypeEvidence \bindings\source\span:
+    match selfhost_name_scope_find names bindings span source:
+        Option::None: none
+        Option::Some binding:
+            match binding.def_id:
+                Option::None: none
+                Option::Some id: selfhost_value_type_evidence_table_find value_types bindings id
+
 //: この関数で可視の関数宣言と、関数型の仮引数および局所変数のシグネチャを参照する。
 pub fn callables %fn &SelfhostFunctionBindings &SelfhostCallableSignatureTable \bindings:
     field::get_ref bindings "callables"
+
+//: 関数の仮引数と同じ有効範囲に、外側から継承したラベルと本体の型パラメータを登録する。
+pub fn install_labels %impure fn SelfhostFunctionBindings impure fn Vec SelfhostLocalTypeLabel SelfhostFunctionBindings \bindings\labels:
+    let table with_type_labels bindings.callables labels
+    SelfhostFunctionBindings bindings.scope bindings.values table bindings.context
+
+//: 型が初めて確定した名前だけを後続の式に引き継ぐ。
+pub fn bind_label %impure fn SelfhostFunctionBindings impure fn Option SelfhostSourceSpan impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\span\ty:
+    match span:
+        Option::None: Result::Ok bindings
+        Option::Some name:
+            match ty:
+                Option::None: Result::Ok bindings
+                Option::Some resolved:
+                    let scope bindings.scope
+                    let values bindings.values
+                    match bind_type_label bindings.callables name resolved:
+                        Result::Ok table: Result::Ok SelfhostFunctionBindings scope values table bindings.context
+                        Result::Err e:
+                            free scope
+                            free values
+                            Result::Err e
 
 //: 関数型を持つ引数または変数について、局所定義の ID で呼び出しと明示参照の両方を解決する。
 fn bind_signature %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostDefId impure fn SelfhostSourceSpan impure fn SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\id\span\ty:
@@ -63,19 +95,19 @@ fn bind_signature %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeAre
             match selfhost_callable_signature_table_add bindings.callables signature:
                 Result::Ok table: Result::Ok SelfhostFunctionBindings scope values table context
                 Result::Err e:
-                    selfhost_value_type_evidence_table_free values
-                    selfhost_name_scope_free scope
+                    free values
+                    free scope
                     Result::Err e
 
 //: 名前を登録した後に、その定義 ID に型の証拠を対応付ける。
-fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\ty:
+fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn bool impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\mutable\ty:
     let context bindings.context
     let values bindings.values
     let table bindings.callables
     match selfhost_name_scope_add_binding bindings.scope binding:
         Result::Err e:
-            selfhost_value_type_evidence_table_free values
-            selfhost_callable_signature_table_free table
+            free values
+            free table
             Result::Err e
         Result::Ok added:
             let id selfhost_name_scope_add_result_def_id &added
@@ -83,15 +115,15 @@ fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena im
             match ty:
                 Option::None: Result::Ok SelfhostFunctionBindings scope values table context
                 Option::Some type_id:
-                    match selfhost_value_type_evidence_table_add values selfhost_value_type_evidence_new id type_id binding.span:
-                        Result::Ok evidence: bind_signature (SelfhostFunctionBindings scope evidence table context) arena id binding.span type_id
+                    match selfhost_value_type_evidence_table_add values SelfhostValueTypeEvidence id type_id binding.span mutable:
+                        Result::Ok evidence: bind_signature SelfhostFunctionBindings scope evidence table context arena id binding.span type_id
                         Result::Err e:
-                            selfhost_name_scope_free scope
-                            selfhost_callable_signature_table_free table
+                            free scope
+                            free table
                             Result::Err e
 
-//: アンダースコアは値を一度受け取る。名前は導入しない。
-pub fn bind_value %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn SelfhostSourceSpan impure fn SelfhostDefKind impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\source\span\kind\ty:
+//: 定義 ID に型と可変性を記録する。アンダースコアは値を一度受け取り、名前を導入しない。
+pub fn bind_value %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn SelfhostSourceSpan impure fn SelfhostDefKind impure fn bool impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\source\span\kind\mutable\ty:
     if string::range_eq source span.start span.end "_":
         then: Result::Ok bindings
         else:
@@ -100,7 +132,7 @@ pub fn bind_value %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeAre
                     free bindings
                     Result::Err StdErrorKind::OutOfMemory
                 Result::Ok name:
-                    bind_name bindings arena (selfhost_name_binding_pending name kind span) ty
+                    bind_name bindings arena selfhost_name_binding_pending name kind span mutable ty
 
 //: 仮引数の出現順をシグネチャの引数順に対応させる。`\void` は引数の個数に含めない。
 fn bind_parameters %impure fn SelfhostFunctionBindings impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRangeItems impure fn &SelfhostTypeArena impure fn SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\source\tokens\range\arena\callable:
@@ -126,7 +158,7 @@ fn bind_parameters %impure fn SelfhostFunctionBindings impure fn str impure fn &
                                 TokenKind::Ident:
                                     let ty selfhost_type_arena_function_arg arena callable param
                                     set param add param 1
-                                    bind_value current arena source token.span SelfhostDefKind::Param ty
+                                    bind_value current arena source token.span SelfhostDefKind::Param false ty
                                 _: Result::Ok current
     state
 
@@ -137,13 +169,13 @@ pub fn function_bindings %impure fn &SelfhostNameScope impure fn str impure fn &
         Result::Ok scope:
             match selfhost_value_type_evidence_table_new:
                 Result::Err e:
-                    selfhost_name_scope_free scope
+                    free scope
                     Result::Err e
                 Result::Ok values:
                     match selfhost_callable_signature_table_fork signatures:
                         Result::Err e:
-                            selfhost_value_type_evidence_table_free values
-                            selfhost_name_scope_free scope
+                            free values
+                            free scope
                             Result::Err e
                         Result::Ok table:
                             let bindings SelfhostFunctionBindings scope values table signature.effect
@@ -151,31 +183,39 @@ pub fn function_bindings %impure fn &SelfhostNameScope impure fn str impure fn &
                                 SelfhostSyntaxRange::Empty: Result::Ok bindings
                                 SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
 
-//: 外側の名前、型の根拠、関数の候補を複製し、局所関数の仮引数を内側の名前として登録する。
-//: 本体の effect は宣言元の関数と独立に決定する。再帰呼び出しも他の局所関数の呼び出しも同じ候補表を参照する。
-pub fn function_bindings %impure fn &SelfhostFunctionBindings impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn &SelfhostTypeArena impure fn SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \outer\source\tokens\parameters\arena\signature:
-    match selfhost_name_scope_fork (names outer):
+//: 外側の定義番号を維持したまま、内側のスコープに名前、型の根拠、関数の候補を複製する。
+pub fn fork_bindings %impure fn &SelfhostFunctionBindings impure fn SelfhostEffectKind Result SelfhostFunctionBindings StdErrorKind \outer\context:
+    fork_bindings callables outer outer context
+
+//: 式の型引数で具体化した候補表を保ったまま、局所的な演算の署名を追加できるようにする。
+pub fn fork_bindings %impure fn &SelfhostCallableSignatureTable impure fn &SelfhostFunctionBindings impure fn SelfhostEffectKind Result SelfhostFunctionBindings StdErrorKind \signatures\outer\context:
+    match selfhost_name_scope_fork names outer:
         Result::Err e: Result::Err e
         Result::Ok scope:
-            match selfhost_value_type_evidence_table_fork (value_types outer):
+            match selfhost_value_type_evidence_table_fork value_types outer:
                 Result::Err e:
-                    selfhost_name_scope_free scope
+                    free scope
                     Result::Err e
                 Result::Ok values:
-                    match selfhost_callable_signature_table_fork (callables outer):
+                    match selfhost_callable_signature_table_fork signatures:
                         Result::Err e:
-                            selfhost_name_scope_free scope
-                            selfhost_value_type_evidence_table_free values
+                            free scope
+                            free values
                             Result::Err e
-                        Result::Ok table:
-                            let bindings SelfhostFunctionBindings scope values table signature.effect
-                            match parameters:
-                                SelfhostSyntaxRange::Empty: Result::Ok bindings
-                                SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
+                        Result::Ok table: Result::Ok SelfhostFunctionBindings scope values table context
+
+//: 局所関数では宣言に従って effect を決定し、仮引数を内側の名前として登録する。
+pub fn function_bindings %impure fn &SelfhostFunctionBindings impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn &SelfhostTypeArena impure fn SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \outer\source\tokens\parameters\arena\signature:
+    match fork_bindings outer signature.effect:
+        Result::Err e: Result::Err e
+        Result::Ok bindings:
+            match parameters:
+                SelfhostSyntaxRange::Empty: Result::Ok bindings
+                SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
 
 //: 巻き上げる関数の名前と解決した型を同じ定義番号で登録する。型を保留する場合にも名前の有効範囲は維持する。
 pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn Option SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\signature:
-    match bind_name bindings arena binding none:
+    match bind_name bindings arena binding false none:
         Result::Err e: Result::Err e
         Result::Ok named:
             match signature:
@@ -187,6 +227,6 @@ pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostType
                     match selfhost_callable_signature_table_add named.callables candidate:
                         Result::Ok table: Result::Ok SelfhostFunctionBindings scope values table context
                         Result::Err e:
-                            selfhost_value_type_evidence_table_free values
-                            selfhost_name_scope_free scope
+                            free values
+                            free scope
                             Result::Err e

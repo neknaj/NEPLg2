@@ -1,0 +1,83 @@
+#indent 4
+
+//: 宣言表の検査後に各関数の本体を検査する。値ごとに型と参照可能な最後の命令番号を保持する。
+//: 時間は命令と実引数の総数に比例し、補助領域は最大の本体に含まれる命令数に比例する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module/tables" as t
+#import "compiler/ir/module/tables" as { IrTables }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "./operands" as { IrLocation }
+#import "./declarations" as decl
+#import "./instruction" as instruction
+#import "../verify/control" as control
+
+//: 位置情報と制御構造に矛盾がある場合、後続の命令や型の配列を参照しない。
+fn operation %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrFunctionType fn i32 fn IrInstruction Result IrType IrModuleErrorKind \data\at\limits\types\signature\limit\item:
+    if decl::valid item.span:
+        then:
+            match control::check t::code data at.body at.index limit item.op:
+                Option::Some reason: Result::Err IrModuleErrorKind::Instruction reason
+                Option::None: instruction::check data at limits types signature item.op
+        else: Result::Err IrModuleErrorKind::Instruction IrErrorKind::InvalidSpan
+
+//: 分岐の終端までは各節の値をその節の内部に限る。合流先だけが外側で両者の型を引き継ぐ。
+fn instructions %impure fn &IrTables impure fn IrFunctionId impure fn IrDefinition impure fn &Vec i32 impure fn &Vec IrType Option IrModuleError \data\id\definition\limits\types:
+    let signature t::signature data definition.signature.index
+    let body definition.code
+    let mut limit sub body.count 1
+    let mut error %Option IrModuleError none
+    let mut returned false
+    let mut i 0
+    let mut end definition.span
+    while and lt i body.count is_none error:
+        do:
+            let item t::instruction data add body.start i
+            let at IrLocation body i
+            let span item.span
+            set end IrSpan span.file_id span.end span.end
+            match operation data at limits types signature limit item:
+                Result::Err kind: set error some IrModuleError kind id i span
+                Result::Ok ty:
+                    match item.op:
+                        IrOp::If _: unit
+                        IrOp::Else arm: v::replace types arm.merge ty
+                        IrOp::Return _: set returned true
+                        _: v::replace types i ty
+                    set limit control::advance limits i limit item.op
+            set i add i 1
+    if and is_none error not returned:
+        then: some IrModuleError IrModuleErrorKind::Instruction IrErrorKind::MissingReturn id i end
+        else: error
+
+//: 型列またはスコープ表の確保に失敗した場合も、確保済みの領域を解放する。
+fn function %impure fn &IrTables impure fn IrFunctionId impure fn IrDefinition Option IrModuleError \data\id\definition:
+    let body definition.code
+    let failure IrModuleError IrModuleErrorKind::Instruction IrErrorKind::Storage id 0 definition.span
+    match v::filled body.count sub body.count 1:
+        Result::Err _: some failure
+        Result::Ok limits:
+            let result match v::filled body.count IrType::I32:
+                Result::Err _: some failure
+                Result::Ok types:
+                    let error instructions data id definition &limits &types
+                    v::free types
+                    error
+            v::free limits
+            result
+
+//: 未使用の関数を含め、モジュールに属する全ての定義を順に検査する。
+pub fn check %impure fn &IrTables Option IrModuleError \data:
+    let mut i 0
+    let mut failure %Option IrModuleError none
+    while and lt i t::definition_count data is_none failure:
+        do:
+            set failure function data IrFunctionId i t::definition data i
+            set i add i 1
+    failure

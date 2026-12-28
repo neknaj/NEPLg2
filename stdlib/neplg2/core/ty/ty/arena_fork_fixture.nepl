@@ -36,7 +36,7 @@ pub fn selfhost_type_arena_fork_fixture %impure fn void bool \void:
     let source2 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena named_alloc
     let type_args0 %Vec SelfhostTypeId unwrap_ok v::new
     let type_args %Vec SelfhostTypeId unwrap_ok v::push type_args0 i32_type
-    let applied_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named source2 (selfhost_named_type_id_new 7) type_args
+    let applied_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_applied_named source2 selfhost_named_type_id_new 7 type_args
     let applied_type %SelfhostTypeId selfhost_type_arena_alloc_type_id &applied_alloc
     let source3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena applied_alloc
     let function_args0 %Vec SelfhostTypeId unwrap_ok v::new
@@ -45,9 +45,9 @@ pub fn selfhost_type_arena_fork_fixture %impure fn void bool \void:
     let function_type %SelfhostTypeId selfhost_type_arena_alloc_type_id &function_alloc
     let source %SelfhostTypeArena selfhost_type_arena_alloc_into_arena function_alloc
     let branch0 %SelfhostTypeArena unwrap_ok selfhost_type_arena_fork &source
-    let records_copied %bool eq (selfhost_type_arena_len &source) selfhost_type_arena_len &branch0
-    let function_args_copied %bool eq (selfhost_type_arena_function_arg_len &source) selfhost_type_arena_function_arg_len &branch0
-    let type_args_copied %bool eq (selfhost_type_arena_type_arg_len &source) selfhost_type_arena_type_arg_len &branch0
+    let records_copied %bool eq selfhost_type_arena_len &source selfhost_type_arena_len &branch0
+    let function_args_copied %bool eq selfhost_type_arena_function_arg_len &source selfhost_type_arena_function_arg_len &branch0
+    let type_args_copied %bool eq selfhost_type_arena_type_arg_len &source selfhost_type_arena_type_arg_len &branch0
     let copied %bool and records_copied and function_args_copied type_args_copied
     let primitive_preserved %bool match selfhost_type_arena_get_kind &branch0 i32_type:
         Option::Some kind: selfhost_type_kind_eq kind SelfhostTypeKind::I32
@@ -70,12 +70,12 @@ pub fn selfhost_type_arena_fork_fixture %impure fn void bool \void:
     let records_preserved %bool and primitive_preserved and named_preserved and applied_constructor_preserved and applied_arg_preserved and function_arg_preserved function_result_preserved
     let bool_alloc %SelfhostTypeArenaAlloc unwrap_ok selfhost_type_arena_add_primitive branch0 SelfhostPrimitiveTypeKind::Bool
     let branch %SelfhostTypeArena selfhost_type_arena_alloc_into_arena bool_alloc
-    let source_unchanged %bool eq (selfhost_type_arena_len &source) 4
-    let branch_extended %bool eq (selfhost_type_arena_len &branch) 5
+    let source_unchanged %bool eq selfhost_type_arena_len &source 4
+    let branch_extended %bool eq selfhost_type_arena_len &branch 5
     let isolated %bool and source_unchanged branch_extended
     let args_preserved %bool match selfhost_type_arena_type_arg_at &branch 0:
         Option::Some type_id: eq type_id i32_type
         Option::None: false
     selfhost_type_arena_free branch
     selfhost_type_arena_free source
-    and copied (and records_preserved (and isolated args_preserved))
+    and copied and records_preserved and isolated args_preserved

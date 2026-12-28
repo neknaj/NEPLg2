@@ -3,16 +3,12 @@ extern crate alloc;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
+use super::initialized_alias_fact_product::FactProduct;
 use super::initialized_alias_relation_op::{relation_implication, relation_reverse};
 use super::model::{Place, ResourceI32RelationOp};
 use super::place_utils::push_unique_place;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct I32RelationFact {
-    pub(super) left: Place,
-    pub(super) op: ResourceI32RelationOp,
-    pub(super) right: Place,
-}
+pub(super) type I32RelationFact = FactProduct<ResourceI32RelationOp, 2>;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct I32RelationFacts {
@@ -26,27 +22,47 @@ impl I32RelationFacts {
 
     pub(super) fn has_relation_touching_aliases(&self, aliases: &[Place]) -> bool {
         self.relations.iter().any(|fact| {
-            aliases
-                .iter()
-                .any(|alias| alias == &fact.left || alias == &fact.right)
+            fact.operands.iter().flatten().any(|place| aliases.contains(place))
         })
     }
 
     pub(super) fn condition_candidate_places(&self) -> Vec<Place> {
         let mut out = Vec::new();
         for fact in &self.relations {
-            push_unique_place(&mut out, &fact.left);
-            push_unique_place(&mut out, &fact.right);
+            for place in fact.operands.iter().flatten() {
+                push_unique_place(&mut out, place);
+            }
         }
         out
     }
 
-    pub(super) fn add_relation(&mut self, left: &Place, op: ResourceI32RelationOp, right: &Place) {
-        self.push_relation_fact(I32RelationFact {
-            left: left.clone(),
-            op,
-            right: right.clone(),
-        });
+    pub(super) fn add_relation(
+        &mut self,
+        left: Vec<Place>,
+        op: ResourceI32RelationOp,
+        right: Vec<Place>,
+    ) {
+        I32RelationFact { op, operands: [left, right] }.record(&mut self.relations);
+    }
+
+    pub(super) fn for_each_neighbor(
+        &self,
+        aliases: &[Place],
+        mut visit: impl FnMut(ResourceI32RelationOp, &Place),
+    ) {
+        for fact in &self.relations {
+            let [left, right] = &fact.operands;
+            if left.iter().any(|p| aliases.contains(p)) {
+                for place in right {
+                    visit(fact.op, place);
+                }
+            }
+            if right.iter().any(|p| aliases.contains(p)) {
+                for place in left {
+                    visit(relation_reverse(fact.op), place);
+                }
+            }
+        }
     }
 
     pub(super) fn relation_truth_for_aliases(
@@ -55,29 +71,12 @@ impl I32RelationFacts {
         op: ResourceI32RelationOp,
         right_aliases: &[Place],
     ) -> Option<bool> {
-        let mut truth = None;
-        for fact in &self.relations {
-            let fact_truth = if left_aliases.iter().any(|alias| alias == &fact.left)
-                && right_aliases.iter().any(|alias| alias == &fact.right)
-            {
-                relation_implication(fact.op, op)
-            } else if left_aliases.iter().any(|alias| alias == &fact.right)
-                && right_aliases.iter().any(|alias| alias == &fact.left)
-            {
-                relation_implication(relation_reverse(fact.op), op)
-            } else {
-                None
-            };
-            let Some(fact_truth) = fact_truth else {
-                continue;
-            };
-            match truth {
-                Some(existing) if existing != fact_truth => return None,
-                Some(_) => {}
-                None => truth = Some(fact_truth),
-            }
-        }
-        truth
+        relation_truth(
+            self.relations.iter(),
+            |p| left_aliases.contains(p),
+            op,
+            |p| right_aliases.contains(p),
+        )
     }
 
     #[cfg(test)]
@@ -88,32 +87,12 @@ impl I32RelationFacts {
         op: ResourceI32RelationOp,
         right_aliases: &[Place],
     ) -> Option<bool> {
-        let mut truth = None;
-        for relation_index in relation_indices {
-            let Some(fact) = self.relations.get(*relation_index) else {
-                continue;
-            };
-            let fact_truth = if left_aliases.iter().any(|alias| alias == &fact.left)
-                && right_aliases.iter().any(|alias| alias == &fact.right)
-            {
-                relation_implication(fact.op, op)
-            } else if left_aliases.iter().any(|alias| alias == &fact.right)
-                && right_aliases.iter().any(|alias| alias == &fact.left)
-            {
-                relation_implication(relation_reverse(fact.op), op)
-            } else {
-                None
-            };
-            let Some(fact_truth) = fact_truth else {
-                continue;
-            };
-            match truth {
-                Some(existing) if existing != fact_truth => return None,
-                Some(_) => {}
-                None => truth = Some(fact_truth),
-            }
-        }
-        truth
+        relation_truth(
+            relation_indices.iter().filter_map(|&i| self.relations.get(i)),
+            |p| left_aliases.contains(p),
+            op,
+            |p| right_aliases.contains(p),
+        )
     }
 
     pub(super) fn relation_truth_for_alias_sets_at_indices(
@@ -123,53 +102,51 @@ impl I32RelationFacts {
         op: ResourceI32RelationOp,
         right_aliases: &BTreeSet<Place>,
     ) -> Option<bool> {
-        let mut truth = None;
-        for relation_index in relation_indices {
-            let Some(fact) = self.relations.get(*relation_index) else {
-                continue;
-            };
-            let fact_truth =
-                if left_aliases.contains(&fact.left) && right_aliases.contains(&fact.right) {
-                    relation_implication(fact.op, op)
-                } else if left_aliases.contains(&fact.right) && right_aliases.contains(&fact.left) {
-                    relation_implication(relation_reverse(fact.op), op)
-                } else {
-                    None
-                };
-            let Some(fact_truth) = fact_truth else {
-                continue;
-            };
-            match truth {
-                Some(existing) if existing != fact_truth => return None,
-                Some(_) => {}
-                None => truth = Some(fact_truth),
-            }
-        }
-        truth
+        relation_truth(
+            relation_indices.iter().filter_map(|&i| self.relations.get(i)),
+            |p| left_aliases.contains(p),
+            op,
+            |p| right_aliases.contains(p),
+        )
     }
 
-    pub(super) fn relations_touching_aliases(&self, aliases: &[Place]) -> Vec<I32RelationFact> {
-        self.relations
-            .iter()
-            .filter(|fact| {
-                aliases
-                    .iter()
-                    .any(|alias| alias == &fact.left || alias == &fact.right)
-            })
-            .cloned()
-            .collect()
-    }
-
-    pub(super) fn extend(&mut self, facts: I32RelationFacts) {
+    pub(super) fn extend(&mut self, facts: Self) {
         for fact in facts.relations {
-            self.push_relation_fact(fact);
+            fact.insert(&mut self.relations);
         }
     }
+}
 
-    pub(super) fn push_relation_fact(&mut self, fact: I32RelationFact) {
-        if self.relations.iter().any(|existing| existing == &fact) {
-            return;
+fn relation_truth<'a>(
+    facts: impl Iterator<Item = &'a I32RelationFact>,
+    is_left: impl Fn(&Place) -> bool,
+    op: ResourceI32RelationOp,
+    is_right: impl Fn(&Place) -> bool,
+) -> Option<bool> {
+    let mut truth = None;
+    for fact in facts {
+        let [left, right] = &fact.operands;
+        let forward = left.iter().any(&is_left) && right.iter().any(&is_right);
+        // 同じ組が両方向に該当すれば順方向を採る。別の組が逆方向にのみ
+        // 該当するときは両方を照合し、矛盾から真偽を決めない。
+        let reverse = left.iter().any(&is_right)
+            && right.iter().any(&is_left)
+            && (!forward
+                || left.iter().any(|p| is_right(p) && !is_left(p))
+                || right.iter().any(|p| is_left(p) && !is_right(p)));
+        let directions = [
+            forward.then_some(fact.op),
+            reverse.then_some(relation_reverse(fact.op)),
+        ];
+        for direction in directions.into_iter().flatten() {
+            let Some(implied) = relation_implication(direction, op) else {
+                continue;
+            };
+            if truth.is_some_and(|known| known != implied) {
+                return None;
+            }
+            truth = Some(implied);
         }
-        self.relations.push(fact);
     }
+    truth
 }

@@ -46,9 +46,11 @@ pub(super) fn collect_summary_event_op(
         ) else {
             continue;
         };
-        let Some(target) =
-            summary_place_for_params_with_aliases(params, &state.raw_aliases, &target_candidate)
-        else {
+        let Some(target) = summary_place_for_params_with_aliases(
+            params, &state.raw_aliases, &target_candidate,
+        ).or_else(|| state.collection_slots.transferred_storage_input(
+            params, engine.types, &state.raw_aliases, &target_candidate,
+        )) else {
             continue;
         };
         out.push(CollectionSlotLifecycleSummaryOp::Event {

@@ -44,7 +44,7 @@ impl ExactCheckCacheProbe {
         let entry = canonical_source_path(input_path)?;
         let std_root = canonical_source_path(std_root)?;
         let mut key = fnv1a64(NEPL_CHECK_CACHE_SCHEMA.as_bytes());
-        exact_check_hash_str(&mut key, target.map_or("source", target_cache_tag));
+        exact_check_hash_str(&mut key, target.map_or("source", CompileTarget::as_str));
         exact_check_hash_str(&mut key, profile.map_or("source", profile_cache_tag));
         exact_check_hash_u64(&mut key, u64::from(test_mode));
         exact_check_hash_current_executable(&mut key)?;
@@ -208,15 +208,6 @@ fn exact_check_hash_system_time(hash: &mut u64, time: SystemTime) -> Option<()> 
     exact_check_hash_u64(hash, duration.as_secs());
     exact_check_hash_u64(hash, u64::from(duration.subsec_nanos()));
     Some(())
-}
-
-fn target_cache_tag(target: CompileTarget) -> &'static str {
-    match target {
-        CompileTarget::Wasm => "wasm",
-        CompileTarget::Wasi => "wasi",
-        CompileTarget::Wasix => "wasix",
-        CompileTarget::Llvm => "llvm",
-    }
 }
 
 fn profile_cache_tag(profile: BuildProfile) -> &'static str {

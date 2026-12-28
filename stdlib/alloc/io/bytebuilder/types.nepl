@@ -13,56 +13,83 @@
 //: fn main %fn void i32 \void:
 //:     let builder byte_builder_empty
 //:     let used len &builder
-//:     byte_builder_free builder
+//:     free builder
 //:     if eq used 0 1 0
 //: ```
 
 #indent 4
 
-#import "alloc/diag/error/types" as *
 #import "core/result" as { StdErrorKind }
 #import "alloc/io/bytebuf" as *
 #import "core/field" as *
-#import "core/math/i32" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/option" as *
 
 //: ## ByteBuilderStorage
-//: `ByteBuilder` の storage owner state
+//: `ByteBuilderStorage::Empty` は領域を持たない状態を表す。
+//: `ByteBuilderStorage::Owned region` は確保した領域を `RegionToken u8` として保持する。
 //:
-//: ### [目的/もくてき]
-//: - allocation を[持/も]たない空 builder と、free obligation を[持/も]つ byte 領域を enum として[分/わ]けます。
-//: - 空状態を zero-size `RegionToken` sentinel で[表/あらわ]さず、`match` の[網羅性/もうらせい]で cleanup と pointer projection の有無を[決/き]めます。
-//: - `Owned` payload だけが storage owner token を[保持/ほじ]するため、空 builder と owner token の不正な組み合わせを source type で[表現/ひょうげん]できません。
+//: 空の状態から領域を予約すると、長さが 0 でもポインタを取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let blank b::byte_builder_empty
+//:     assert is_none b::ptr &blank
+//:     let reserved unwrap_ok b::reserve blank 1
+//:     assert is_some b::ptr &reserved
+//:     assert_eq 0 b::len &reserved
+//:     b::free reserved
+//:     0
+//: ```
 pub enum ByteBuilderStorage:
     Empty
     Owned %RegionToken u8
 
 //: ## ByteBuilder
-//: growable な[所有/しょゆう] byte buffer builder
+//: 末尾への追記によってバイト列を構築する。`len` は初期化済みのバイト数、`cap` は再確保せずに格納できる総バイト数を表す。
+//: `len` が 0 でも、`cap` が正であれば書き込み用の領域を所有する。
+//: `ByteBuilder` は `Copy` と `Clone` を実装しない。`push` と `reserve` はビルダーを消費し、成功時に更新後のビルダーを返す。
+//: `finish` はビルダーを消費し、成功時に `ByteBuf` を返す。いずれも失敗時はエラーにビルダーを保持する。
 //:
-//: ### [目的/もくてき]
-//: - WASM binary emitter のように byte を[順番/じゅんばん]に[追加/ついか]する処理を、raw pointer や `Vec` [内部表現/ないぶひょうげん]へ[直接/ちょくせつ][依存/いそん]せずに[書/か]けるようにします。
-//: - `finish` で `ByteBuf` を[返/かえ]し、`fs_write_to_bytes` や `stdio_write_bytes_result` へそのまま[渡/わた]せます。
+//: 長さは現在の内容だけを表し、予約した容量とは独立して変化する。
 //:
-//: ### [注意/ちゅうい]
-//: - `ByteBuilder` は[所有権/しょゆうけん]を[持/も]つので `Copy` / `Clone` を[実装/じっそう]しません。
-//: - `push_*` / `reserve` / `finish` は builder を[消費/しょうひ]し、成功時は[新/あたら]しい builder または `ByteBuf` を[返/かえ]します。
-//: - 失敗時は `ByteBuilderError` に builder owner を[戻/もど]し、caller が cleanup や[再試行/さいしこう]を[選/えら]べるようにします。
-//: - `storage` は `ByteBuilderStorage::Empty` または `ByteBuilderStorage::Owned(region)` です。payload pointer が必要な処理は `Owned` branch の参照から非所有 view を取り出します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok b::byte_builder_with_capacity 8
+//:     let built unwrap_ok b::push initial "文"
+//:     assert_eq 3 b::len &built
+//:     assert_eq 8 b::cap &built
+//:     b::free built
+//:     0
+//: ```
 pub struct ByteBuilder:
     storage %ByteBuilderStorage
     len %i32
     cap %i32
 
 //: ## ByteBuilderError
-//: owner-consuming builder API の[失敗/しっぱい] payload
-//:
-//: ### [目的/もくてき]
-//: - `reserve` / `push_*` / `finish` が[消費/しょうひ]した `ByteBuilder` owner を `builder` に[戻/もど]します。
-//: - `StdErrorKind` だけを[返/かえ]して内部で builder を[解放/かいほう]すると、failure path の owner transfer が API 型から[読/よ]めないため、この型で[明示/めいじ]します。
+//: `reserve`、`push`、`finish` などが失敗した場合、原因を示す `StdErrorKind` と処理を継続できる `ByteBuilder` を保持する。
+//: `error_kind` で原因を確認した後、`byte_builder_error_builder` でビルダーを取得するか、`free` で解放する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -74,13 +101,13 @@ pub struct ByteBuilder:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let invalid %i32 sub 0 1
-//:     match byte_builder_reserve byte_builder_empty invalid:
+//:     match reserve byte_builder_empty invalid:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err e:
-//:             let kind %StdErrorKind byte_builder_error_kind &e
-//:             byte_builder_error_free e
+//:             let kind %StdErrorKind error_kind &e
+//:             free e
 //:             match kind:
 //:                 StdErrorKind::InvalidOperation:
 //:                     0
@@ -96,11 +123,8 @@ pub struct ByteBuilderError:
     error %StdErrorKind
 
 //: ## ByteBuilderByteBufError
-//: `ByteBuf` を[消費/しょうひ]する append の[失敗/しっぱい] payload
-//:
-//: ### [目的/もくてき]
-//: - `byte_builder_push_bytebuf` は builder と input `ByteBuf` の 2 つの owner を[受/う]け[取/と]るため、失敗時は両方を error payload に[戻/もど]します。
-//: - caller は `byte_builder_bytebuf_error_free` で両 owner を閉じるか、将来の retry API へこの payload を渡せます。
+//: `push` が `ByteBuf` の追記に失敗した場合、ビルダーと入力バッファの両方をエラーに保持する。
+//: `error_kind` はエラーを借用する。`free` はエラーを消費し、両方の領域を解放する。
 //:
 //: neplg2:test[compile_fail]
 //: diag_code: type.owner_aggregate.constructor_restricted
@@ -112,11 +136,11 @@ pub struct ByteBuilderError:
 //:| #import "alloc/io/bytebuilder" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     // owner-backed error payload は ordinary source から直接構築できない。
+//:     // 二つの領域を所有するエラーを利用側から直接構築する操作は拒否される。
 //:     let invalid %StdErrorKind StdErrorKind::InvalidOperation
-//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty io_bytebuf_empty invalid
-//:     let kind %StdErrorKind byte_builder_bytebuf_error_kind &e
-//:     byte_builder_bytebuf_error_free e
+//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty empty invalid
+//:     let kind %StdErrorKind error_kind &e
+//:     free e
 //:     match kind:
 //:         StdErrorKind::InvalidOperation:
 //:             0
@@ -128,10 +152,9 @@ pub struct ByteBuilderByteBufError:
     bytes %ByteBuf
     error %StdErrorKind
 
-//: byte_builder_error_kind: builder error の kind を借用して読む
-//:
-//: [目的/もくてき]:
-//: - error payload から owner を動かさずに `StdErrorKind` だけを観測します。
+//: ## error_kind
+//: `ByteBuilderError` を借用し、`error` フィールドから `StdErrorKind` を取得する。
+//: 取得後もエラーはビルダーを所有する。処理時間と追加領域は一定である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -143,26 +166,25 @@ pub struct ByteBuilderByteBufError:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let invalid %i32 sub 0 1
-//:     match byte_builder_reserve byte_builder_empty invalid:
+//:     match reserve byte_builder_empty invalid:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err e:
-//:             let kind %StdErrorKind byte_builder_error_kind &e
-//:             byte_builder_error_free e
+//:             let kind %StdErrorKind error_kind &e
+//:             free e
 //:             match kind:
 //:                 StdErrorKind::InvalidOperation:
 //:                     0
 //:                 _:
 //:                     1
 //: ```
-pub fn byte_builder_error_kind %fn &ByteBuilderError StdErrorKind \e:
+pub fn error_kind %fn &ByteBuilderError StdErrorKind \e:
     *get_ref e "error"
 
-//: byte_builder_error_builder: builder error から owner を取り戻す
-//:
-//: [目的/もくてき]:
-//: - caller が cleanup または retry を選ぶため、失敗 payload が保持している `ByteBuilder` owner を消費して返します。
+//: ## byte_builder_error_builder
+//: `ByteBuilderError` を消費し、保持していた `ByteBuilder` の所有権を呼び出し側に移す。
+//: 処理を再試行するか、`free` でビルダーを解放する。処理時間と追加領域は一定である。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -173,22 +195,21 @@ pub fn byte_builder_error_kind %fn &ByteBuilderError StdErrorKind \e:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let invalid %i32 sub 0 1
-//:     match byte_builder_reserve byte_builder_empty invalid:
+//:     match reserve byte_builder_empty invalid:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err e:
 //:             let b %ByteBuilder byte_builder_error_builder e
-//:             byte_builder_free b
+//:             free b
 //:             0
 //: ```
 pub fn byte_builder_error_builder %fn ByteBuilderError ByteBuilder \e:
     get e "builder"
 
-//: byte_builder_bytebuf_error_kind: bytebuf append error の kind を借用して読む
-//:
-//: [目的/もくてき]:
-//: - builder owner と input `ByteBuf` owner を動かさずに、失敗理由だけを観測します。
+//: ## error_kind
+//: `ByteBuilderByteBufError` を借用し、`error` フィールドから `StdErrorKind` を取得する。
+//: ビルダーと入力バッファの所有権はエラーに残る。処理時間と追加領域は一定である。
 //:
 //: neplg2:test[compile_fail]
 //: diag_code: type.owner_aggregate.constructor_restricted
@@ -200,67 +221,180 @@ pub fn byte_builder_error_builder %fn ByteBuilderError ByteBuilder \e:
 //:| #import "alloc/io/bytebuilder" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     // error payload は `byte_builder_push_bytebuf` の Err branch から得る。
+//:     // このエラーは `push` が失敗した場合に取得する。
 //:     let invalid %StdErrorKind StdErrorKind::InvalidOperation
-//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty io_bytebuf_empty invalid
-//:     let kind %StdErrorKind byte_builder_bytebuf_error_kind &e
-//:     byte_builder_bytebuf_error_free e
+//:     let e %ByteBuilderByteBufError ByteBuilderByteBufError byte_builder_empty empty invalid
+//:     let kind %StdErrorKind error_kind &e
+//:     free e
 //:     match kind:
 //:         StdErrorKind::InvalidOperation:
 //:             0
 //:         _:
 //:             1
 //: ```
-pub fn byte_builder_bytebuf_error_kind %fn &ByteBuilderByteBufError StdErrorKind \e:
+pub fn error_kind %fn &ByteBuilderByteBufError StdErrorKind \e:
     *get_ref e "error"
 
-//: byte_builder_empty: storage を持たない空 builder を返す
+//: ## byte_builder_empty
+//: 領域を確保せず、長さと容量がともに 0 のビルダーを生成する。
+//: 最初の追記または正の容量の予約時に領域を確保する。生成時間と追加領域は一定である。
 //:
-//: [目的/もくてき]:
-//: - `ByteBuilderStorage::Empty` によって「解放責務が無い」空 storage を表します。
+//: 空の文字列を追記しても、領域を確保しない。
 //:
-//: [計算量/けいさんりょう]:
-//: - O(1)。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let blank unwrap_ok b::push b::byte_builder_empty ""
+//:     assert_eq 0 b::cap &blank
+//:     assert is_none b::ptr &blank
+//:     b::free blank
+//:     0
+//: ```
 pub fn byte_builder_empty %fn void ByteBuilder \void:
     ByteBuilder ByteBuilderStorage::Empty 0 0
 
-//: byte_builder_from_owned_region: 所有 byte 領域 token を `ByteBuilder` に包む
+//: ## byte_builder_from_owned_region
+//: 領域の所有権を `ByteBuilder` に移す。内容は複製しない。
+//: 呼び出し側は `0 ≤ len0 ≤ cap0`、容量が正で確保したバイト数以下であること、先頭 `len0` バイトが初期化済みであることを保証する。
+//: この関数は引数をそのまま格納する。初期化した範囲は長さと容量から判定できない。
 //:
-//: [目的/もくてき]:
-//: - `alloc_region_bytes` / builder grow で得た owner token を builder 表現へ集約します。
+//: 初期化した 1 バイトと残りの容量をビルダーへ移し、末尾に追記する。
 //:
-//: [注意/ちゅうい]:
-//: - `cap0` は正でなければなりません。空 builder は `byte_builder_empty` を使ってください。
-//: - 呼び出し後、`region` は返った builder が所有します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/mem" as *
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 4
+//:     unwrap_ok store buf::io_bytebuf_region_ptr &region 65
+//:     let start b::byte_builder_from_owned_region region 1 4
+//:     let next unwrap_ok b::push start "B"
+//:     assert_eq "AB" unwrap_ok buf::from_utf8 unwrap_ok b::finish next
+//:     0
+//: ```
 pub fn byte_builder_from_owned_region %fn RegionToken u8 fn i32 fn i32 ByteBuilder \region\len0\cap0:
-    ByteBuilder (ByteBuilderStorage::Owned region) len0 cap0
+    ByteBuilder ByteBuilderStorage::Owned region len0 cap0
 
-//: byte_builder_with_len: builder の storage owner を保ったまま length だけ更新する
+//: ## byte_builder_with_len
+//: ビルダーを消費し、領域の所有権と容量を保ったまま長さを更新する。
+//: 呼び出し側は `new_len` が 0 以上かつ容量以下であり、先頭 `new_len` バイトが初期化済みであることを保証する。
+//: 追記には `reserve` で容量を確保し、書き込みが完了してから長さを更新する。
+//: 領域を持たない場合に指定できる長さは 0 に限る。この関数は指定した長さをそのまま格納する。
 //:
-//: [目的/もくてき]:
-//: - append が書き込みに成功したあと、`RegionToken u8` owner を取り出して包み直さず、field 全体を次の builder へ移します。
+//: 末尾を切り詰め、初期化済みの先頭に続けて書き込む。
 //:
-//: [注意/ちゅうい]:
-//: - `new_len` は `cap` 以下でなければなりません。capacity 確保は呼び出し前に `byte_builder_reserve` で済ませます。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok b::push b::byte_builder_empty "abc"
+//:     let prefix b::byte_builder_with_len initial 1
+//:     let next unwrap_ok b::push prefix "z"
+//:     assert_eq "az" unwrap_ok buf::from_utf8 unwrap_ok b::finish next
+//:     0
+//: ```
 pub fn byte_builder_with_len %fn ByteBuilder fn i32 ByteBuilder \builder\new_len:
     let cap0 %i32 get builder "cap"
     ByteBuilder get builder "storage" new_len cap0
 
-//: byte_builder_data_ptr_ref: builder storage の非所有 pointer view を[得/え]る
+//: 所有する領域の範囲内に容量と長さが収まることを比較だけで確認する。
+//: 領域の大きさと論理容量は異なる場合がある。
 //:
-//: ### [目的/もくてき]
-//: - append / fd write / finalization の内部境界で、`ByteBuilderStorage::Owned(region)` から byte 書き込み先の `MemPtr u8` view を[借/か]ります。
+//: 論理容量を確保した領域より小さく指定した場合も、指定した範囲内で使用できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 8
+//:     let start b::byte_builder_from_owned_region region 0 2
+//:     let full unwrap_ok b::push start "ab"
+//:     assert b::has_valid_storage &full
+//:     assert_eq 2 b::cap &full
+//:     assert_eq 2 b::len &full
+//:     b::free full
+//:     0
+//: ```
+fn valid_region_bounds %fn i32 fn i32 fn &RegionToken u8 bool \length\capacity\region:
+    and and ge length 0 le length capacity and gt capacity 0 le capacity region_size region
+
+//: ## has_valid_storage
+//: 領域を持たない場合は長さと容量がともに 0 であることを確認する。
+//: 領域を所有する場合は長さ、容量、領域の大きさを比較する。内容の初期化は構築側の責任である。
+//: ビルダーを借用し、メモリの読み書きに先立って一定時間で検査する。
+//:
+//: 未確保の状態と、追記後に容量が変化した状態を同じ規則で検査する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let blank b::byte_builder_empty
+//:     assert b::has_valid_storage &blank
+//:     let small unwrap_ok b::reserve blank 1
+//:     let large unwrap_ok b::push small "0123456789"
+//:     assert b::has_valid_storage &large
+//:     assert_eq 10 b::len &large
+//:     b::free large
+//:     0
+//: ```
+pub fn has_valid_storage %fn &ByteBuilder bool \builder:
+    let length len builder
+    let capacity cap builder
+    let storage_ref %&ByteBuilderStorage get_ref builder "storage"
+    match storage_ref:
+        ByteBuilderStorage::Empty:
+            and eq length 0 eq capacity 0
+        ByteBuilderStorage::Owned region:
+            valid_region_bounds length capacity region
+
+//: ## data_ptr
+//: 借用したビルダーの先頭を指すポインタを返す。
 //:
 //: ### [契約/けいやく]
-//: - `ByteBuilderStorage::Owned(region)` では `region_ptr region` を[返/かえ]します。
-//: - `ByteBuilderStorage::Empty` では sentinel view として `mem_ptr_wrap 0` を[返/かえ]します。
-//: - 返った `MemPtr` は所有権を[持/も]ちません。解放や grow の責務は builder の `RegionToken` owner に残ります。
+//: 返された `MemPtr u8` は領域を所有しない。領域を持たない場合や長さと容量が不正な場合はアドレス 0 を返す。
+//: ポインタは借用中に限り、読み取りには `len`、書き込みには `cap` の範囲内で使用する。再確保や解放の後は使用できない。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `storage` enum を `match` し、`Owned` branch だけで `RegionToken` から pointer view を[射影/しゃえい]します。
+//: `ptr` で長さと容量を検査し、`Option::None` をアドレス 0 に変換する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -269,40 +403,36 @@ pub fn byte_builder_with_len %fn ByteBuilder fn i32 ByteBuilder \builder\new_len
 //:| #entry main
 //:| #target std
 //:| #import "alloc/io/bytebuilder" as *
+//:| #import "core/mem" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let builder %ByteBuilder byte_builder_empty
-//:     let _ptr byte_builder_data_ptr_ref &builder
+//:     let missing if is_null data_ptr &builder 1 0
 //:     let report:
 //:         test_report_new "byte_builder_data_ptr_ref_doc"
-//:         |> test_report_push assert_eq "builder ptr projected" 1 1
-//:     byte_builder_free builder
+//:         |> test_report_push assert_eq "builder ptr projected" 1 missing
+//:     free builder
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \builder:
-    let storage_ref %&ByteBuilderStorage get_ref builder "storage"
-    match storage_ref:
-        ByteBuilderStorage::Empty:
-            mem_ptr_wrap 0
-        ByteBuilderStorage::Owned region:
-            region_ptr region
+pub fn data_ptr %fn &ByteBuilder MemPtr u8 \builder:
+    match ptr builder:
+        Option::None: mem_ptr_wrap 0
+        Option::Some data: data
 
-//: byte_builder_ptr_ref: capacity を[持/も]つ builder の pointer view を `Option` で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - 空 builder と確保済み builder を型付きに[分/わ]け、caller が raw address の 0 判定へ[依存/いそん]しないようにします。
+//: ## ptr
+//: 借用したビルダーの容量を検査し、書き込み先の先頭を指すポインタを返す。
 //:
 //: ### [契約/けいやく]
-//: - `ByteBuilderStorage::Empty` または `cap <= 0` なら `Option::None` を[返/かえ]します。
-//: - `Owned` storage かつ `cap > 0` なら `Option::Some ptr` を[返/かえ]します。
-//: - `Some` の pointer は非所有 view です。free obligation は builder owner に残ります。
+//: 領域を持たない場合や、長さが負または容量を超える場合は `Option::None` を返す。容量が 0 以下または確保したバイト数を超える場合も同様である。
+//: 容量が有効なら、長さが 0 でも `Option::Some ptr` を返す。領域の所有権は `ByteBuilder` に残る。
+//: 読み取りは初期化した先頭 `len` バイトに限る。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `cap` と `storage` enum を[確認/かくにん]し、`byte_builder_data_ptr_ref` へ委譲します。
+//: `storage` が `ByteBuilderStorage::Owned region` の場合、`valid_region_bounds` で長さと容量を検査してから `region_ptr region` を取得する。
 //:
 //: ### [計算量/けいさんりょう]
-//: - O(1)
+//: 処理時間と追加領域は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -319,12 +449,12 @@ pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \builder:
 //:         Result::Err _e:
 //:             0
 //:         Result::Ok builder:
-//:             let value %i32 match byte_builder_ptr_ref &builder:
+//:             let value %i32 match ptr &builder:
 //:                 Option::Some _ptr:
 //:                     1
 //:                 Option::None:
 //:                     0
-//:             byte_builder_free builder
+//:             free builder
 //:             value
 //:     let report:
 //:         test_report_new "byte_builder_ptr_ref_doc"
@@ -332,30 +462,67 @@ pub fn byte_builder_data_ptr_ref %fn &ByteBuilder MemPtr u8 \builder:
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-//: [容量/ようりょう]が[所有領域/しょゆうりょういき]の[大/おお]きさを[超/こ]える[場合/ばあい]は None を[返/かえ]す。
-pub fn byte_builder_ptr_ref %fn &ByteBuilder Option MemPtr u8 \builder:
-    let cap0 %i32 *get_ref builder "cap"
+pub fn ptr %fn &ByteBuilder Option MemPtr u8 \builder:
     let storage_ref %&ByteBuilderStorage get_ref builder "storage"
     match storage_ref:
         ByteBuilderStorage::Empty:
             none
         ByteBuilderStorage::Owned region:
-            if:
-                or le cap0 0 gt cap0 region_size region
-                then:
-                    none
-                else:
-                    some byte_builder_data_ptr_ref builder
+            if valid_region_bounds len builder cap builder region:
+                then: some region_ptr region
+                else: none
 
-//: len: [初期化/しょきか]した[部分/ぶぶん]のバイト[数/すう]を[返/かえ]す。
-//: [長/なが]さを[読/よ]み[取/と]るため、[時間計算量/じかんけいさんりょう]は O(1) である。
+//: ## len
+//: ビルダーを借用し、初期化済みのバイト数を返す。未使用の容量は含めない。
+//: 長さをフィールドから取得するため、処理時間と追加領域は一定である。
+//:
+//: 1 文字を追加した場合の増分は UTF-8 のバイト数である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok b::push b::byte_builder_empty %char 'あ'
+//:     assert_eq 3 b::len &first
+//:     let next unwrap_ok b::push first %char '𠮷'
+//:     assert_eq 7 b::len &next
+//:     b::free next
+//:     0
+//: ```
 pub fn len %fn &ByteBuilder i32 \builder:
     *get_ref builder "len"
 
-//: cap: [再確保/さいかくほ]せずに[格納/かくのう]できる[総/そう]バイト[数/すう]を[返/かえ]す。
-//: [容量/ようりょう]を[読/よ]み[取/と]るため、[時間計算量/じかんけいさんりょう]は O(1) である。
+//: ## cap
+//: ビルダーを借用し、再確保せずに格納できる総バイト数を返す。領域を持たない場合は 0 を返す。
+//: 容量をフィールドから取得するため、処理時間と追加領域は一定である。
+//:
+//: 予約量は追加バイト数である。既存の容量に空きがあれば拡張しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuilder" as b
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let reserved unwrap_ok b::byte_builder_with_capacity 8
+//:     let data unwrap_ok b::push reserved "abc"
+//:     let same unwrap_ok b::reserve data 5
+//:     assert_eq 8 b::cap &same
+//:     let expanded unwrap_ok b::reserve same 6
+//:     assert ge b::cap &expanded 9
+//:     b::free expanded
+//:     0
+//: ```
 pub fn cap %fn &ByteBuilder i32 \builder:
     *get_ref builder "cap"
-
-//: byte_builder_len: `len` の[別名/べつめい]である。[引数/ひきすう]は `&ByteBuilder` とする。
-pub fn byte_builder_len len;

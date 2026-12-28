@@ -6,6 +6,86 @@ fn span_text(src: &str, span: Span) -> &str {
 }
 
 #[test]
+fn llvm_os_separates_metadata_resource_summaries_and_proofs() {
+    let module = parse_module(
+        "#target std\n#entry main\n#no_prelude\nfn main %fn void i32 \\void:\n    37\n",
+    );
+    let prepare = |target| {
+        compiler::prepare_module_for_llvm_codegen(
+            &module,
+            target,
+            BuildProfile::Release,
+            &[String::from("main")],
+        )
+        .unwrap()
+        .program
+    };
+    let linux = prepare(CompileTarget::Llvm);
+    let windows = prepare(CompileTarget::LlvmWindows);
+    assert_eq!(
+        linux.nepl_meta_artifact.header().compatibility_reject(windows.nepl_meta_artifact.header()),
+        Some(crate::artifact::NeplMetaArtifactCompatibilityReject::Target),
+    );
+    assert_eq!(
+        linux.resource_summary_proof_header.compatibility_reject(windows.resource_summary_proof_header),
+        Some(crate::resource::ResourceSummaryProofArtifactCompatibilityReject::Target),
+    );
+    assert_ne!(
+        linux.resource_summary_cache_namespace_key.stable_hash,
+        windows.resource_summary_cache_namespace_key.stable_hash,
+    );
+}
+
+#[test]
+fn wasm_emission_rejects_both_llvm_targets() {
+    let module = parse_module("#target std\n#no_prelude\n#entry main\nfn main %fn void i32 \\void: 0\n");
+    for target in [CompileTarget::Llvm, CompileTarget::LlvmWindows] {
+        let result = compiler::compile_module(
+            module.clone(),
+            compiler::CompileOptions { target: Some(target), ..Default::default() },
+        );
+        let Err(crate::error::CoreError::Diagnostics(diagnostics)) = result else {
+            panic!("expected the wasm target diagnostic for {target:?}");
+        };
+        assert!(diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == DiagnosticCode::Backend(
+                crate::diagnostic_codes::BackendDiagnosticCode::TargetRequiresCli,
+            )
+        }));
+    }
+}
+
+#[test]
+fn windows_target_keeps_one_matching_triple_and_rejects_a_conflict() {
+    let src = r#"#target llvm
+#no_prelude
+#entry main
+#llvmir:
+    target triple = "x86_64-pc-windows-msvc"
+    define i32 @main() {
+    entry:
+        ret i32 37
+    }
+"#;
+    let emit = |text: &str| {
+        emit_ll_from_module_for_target(
+            &parse_module(text),
+            CompileTarget::LlvmWindows,
+            BuildProfile::Release,
+            true,
+        )
+    };
+    let ir = emit(src).unwrap();
+    assert_eq!(ir.matches("target triple").count(), 1);
+    assert!(ir.starts_with("target triple = \"x86_64-pc-windows-msvc\"\n"));
+    let error = emit(&src.replace("windows-msvc", "linux-gnu")).unwrap_err();
+    let LlvmCodegenError::CodegenDiagnostic { diagnostic } = error else {
+        panic!("{error:?}");
+    };
+    assert!(diagnostic.message.contains("x86_64-pc-linux-gnu"));
+}
+
+#[test]
 fn library_keeps_entry_arguments_without_synthesizing_main() {
     let src = r#"#target llvm
 #no_prelude

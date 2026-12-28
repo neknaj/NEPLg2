@@ -18,7 +18,7 @@ const cli = require('./cli');
 function makeStdlibRoot(label) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `nepl-stdlib-vfs-${label}-`));
     fs.mkdirSync(path.join(root, 'core'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'core', 'one.nepl'), 'fn one <()->i32> ():\n    1\n', 'utf8');
+    fs.writeFileSync(path.join(root, 'core', 'one.nepl'), 'fn one %fn void i32 \\void:\n    1\n', 'utf8');
     fs.writeFileSync(path.join(root, 'ignored.txt'), 'not nepl', 'utf8');
     return root;
 }
@@ -33,7 +33,7 @@ try {
     assert.deepEqual(Object.keys(firstA), ['/stdlib/core/one.nepl']);
     assert.equal(stdlibVfsCacheSizeForTests(), 1);
 
-    fs.writeFileSync(path.join(rootA, 'core', 'two.nepl'), 'fn two <()->i32> ():\n    2\n', 'utf8');
+    fs.writeFileSync(path.join(rootA, 'core', 'two.nepl'), 'fn two %fn void i32 \\void:\n    2\n', 'utf8');
     const stillCachedA = loadStdlibVfsFromFs(rootA);
     assert.equal(stillCachedA, firstA);
     assert.deepEqual(Object.keys(stillCachedA), ['/stdlib/core/one.nepl']);
@@ -82,7 +82,7 @@ try {
     clearStdlibVfsCacheForTests();
     assert.equal(stdlibOverrideIsNewerThanArtifact(rootA, artifactPath), true);
     fs.utimesSync(sourcePath, newerThanStdlib, newerThanStdlib);
-    fs.writeFileSync(sourcePath, 'fn two <()->i32> ():\n    22\n', 'utf8');
+    fs.writeFileSync(sourcePath, 'fn two %fn void i32 \\void:\n    22\n', 'utf8');
     clearStdlibVfsCacheForTests();
     assert.notEqual(stdlibContentHashFromFs(rootA), hashBeforeContentChange);
     assert.equal(

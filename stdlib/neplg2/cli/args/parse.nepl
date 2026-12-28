@@ -69,7 +69,7 @@ pub fn selfhost_cli_finish %fn Option str fn Option str fn Option str fn Option 
 //: - 値付き option は `selfhost_cli_next_value` で次 token を取り、成功時だけ index を 2 進めます。
 //:
 //: [計算量/けいさんりょう]:
-//: - O(n)
+//: - [引数/ひきすう]を順に走査し、各オプションとその[値/あたい]のバイト数に比例する時間で照合する。
 pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Option str fn Option str fn Option SelfhostCliTarget fn SelfhostCliEmitSet fn Option SelfhostCliProfile fn bool fn bool fn bool fn bool fn bool Result SelfhostCliOptions SelfhostCliErrorKind \args\count\i\input\output\stdlib_root\target\emit\profile\check\run\attach_source\lib\verbose:
     if:
         le count i
@@ -96,7 +96,7 @@ pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Optio
                                 Result::Err e:
                                     err e
                                 Result::Ok value:
-                                    match selfhost_cli_parse_target_value value:
+                                    match %Result SelfhostCliTarget SelfhostCliErrorKind parse value:
                                         Result::Err e:
                                             err e
                                         Result::Ok parsed:
@@ -106,7 +106,7 @@ pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Optio
                                 Result::Err e:
                                     err e
                                 Result::Ok value:
-                                    match selfhost_cli_parse_emit_set_value value:
+                                    match %Result SelfhostCliEmitSet SelfhostCliErrorKind parse value:
                                         Result::Err e:
                                             err e
                                         Result::Ok parsed:
@@ -138,7 +138,7 @@ pub fn selfhost_cli_parse_loop %fn &Vec str fn i32 fn i32 fn Option str fn Optio
                                 Result::Err e:
                                     err e
                                 Result::Ok value:
-                                    match selfhost_cli_parse_profile_value value:
+                                    match %Result SelfhostCliProfile SelfhostCliErrorKind parse value:
                                         Result::Err e:
                                             err e
                                         Result::Ok parsed:

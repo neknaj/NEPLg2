@@ -1,0 +1,231 @@
+//: # 条件式の型制約と節の検査
+//: 条件の型、二つの分岐の型、式全体の期待型を照合する。
+//: 呼び出し側から節の検査関数と環境を受け取り、式と局所宣言を含むスコープに同じ規則を適用する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/diag" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/body_segmenter" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/ascription" as { after_annotation }
+#import "../expr/expectation" as *
+#import "../expr/candidate_collection" as *
+#import "../expr/model" as *
+#import "./captures" as { LocalReferences }
+#import "./conditional_layout" as *
+
+//: 節の検査で新たに確定した式と保留した項目だけを集計する。
+//: 期待型を変更して再検査する場合は、採用した試行だけを合計する。
+pub struct CheckedClause:
+    value %SelfhostTypeArenaAlloc
+    checked %i32
+    deferred %i32
+    functions %i32
+
+//: 型アリーナを所有する検査結果と、採用した試行で集計した件数を一組にする。
+pub fn checked_clause %fn SelfhostTypeArenaAlloc fn i32 fn i32 fn i32 CheckedClause \value\checked\deferred\functions:
+    CheckedClause value checked deferred functions
+
+//: 件数の集計後に、節で確定した型とアリーナの所有権を呼び出し元へ移す。
+pub fn into_clause_value %fn CheckedClause SelfhostTypeArenaAlloc \clause:
+    clause.value
+
+//: 局所宣言の診断を、条件式の期待型に関する診断と区別して伝播する。
+pub enum ClauseFailure:
+    Expression %SelfhostCallReduceError
+    Diagnostic %SelfhostDiagnostic
+
+impl Clone for ClauseFailure:
+    fn clone %fn &ClauseFailure ClauseFailure \self: *self
+
+impl Copy for ClauseFailure:
+    fn copy_mark %fn ClauseFailure ClauseFailure \self: self
+
+//: 各節の検査で使う環境を型パラメータとする。単行の式では名前解決表を、
+//: 宣言のあるスコープでは型ラベルと検査件数を含む関数の状態を参照する。
+pub struct ClauseEvaluator<.Scope>:
+    check %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostBodySegment impure fn &.Scope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result CheckedClause ClauseFailure
+
+//: 指定された環境で一つの節を検査する。関数値は外側の変数を捕捉しない。
+pub fn evaluate_clause <.Scope> %impure fn &ClauseEvaluator .Scope impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostBodySegment impure fn &.Scope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences Result CheckedClause ClauseFailure \evaluator\tokens\source\constructors\arena\segment\scope\signatures\expected\trace:
+    let run *field::get_ref evaluator "check"
+    run tokens source constructors arena segment scope signatures expected trace
+
+//: 単独の式は条件式の内部で独立した文として集計しない。
+pub fn clause_result %fn Result SelfhostTypeArenaAlloc SelfhostCallReduceError Result CheckedClause ClauseFailure \outcome:
+    match outcome:
+        Result::Ok value: Result::Ok checked_clause value 0 0 0
+        Result::Err error: Result::Err ClauseFailure::Expression error
+
+//: 二つの節で検査した文の件数を加算し、後から確定した型アリーナを保持する。
+pub fn accumulated %fn Result CheckedClause ClauseFailure fn i32 fn i32 fn i32 Result CheckedClause ClauseFailure \result\checked\deferred\functions:
+    match result:
+        Result::Err e: Result::Err e
+        Result::Ok clause:
+            let expressions add checked clause.checked
+            let pending add deferred clause.deferred
+            let skipped add functions clause.functions
+            Result::Ok checked_clause into_clause_value clause expressions pending skipped
+
+//: 局所関数内の型の不一致は、その関数の診断として保持する。
+fn result_conflict %fn ClauseFailure bool \failure:
+    match failure:
+        ClauseFailure::Diagnostic _: false
+        ClauseFailure::Expression error:
+            match error.kind:
+                SelfhostCallReduceErrorKind::ExpectedTypeMismatch: true
+                _: false
+
+//: 結果型を補うことで候補が決まる式だけを再検査する。
+fn needs_result %fn ClauseFailure bool \failure:
+    match failure:
+        ClauseFailure::Diagnostic _: false
+        ClauseFailure::Expression error:
+            match error.kind:
+                SelfhostCallReduceErrorKind::OverloadAmbiguous: true
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueAmbiguous: true
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueNeedsType: true
+                SelfhostCallReduceErrorKind::GenericInferenceEvidenceMissing: true
+                _: false
+
+//: 条件の型を bool に固定する。既に同じ型がアリーナにあれば、その型 ID を再利用する。
+fn condition_type %impure fn SelfhostTypeArena impure fn SelfhostSourceSpan Result SelfhostTypeArenaAlloc SelfhostCallReduceError \arena\span:
+    match selfhost_type_arena_find_kind &arena SelfhostTypeKind::Bool:
+        Option::Some ty: Result::Ok selfhost_type_arena_alloc_new arena ty
+        Option::None:
+            match selfhost_type_arena_add_primitive arena SelfhostPrimitiveTypeKind::Bool:
+                Result::Ok added: Result::Ok added
+                Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory span
+
+//: 分岐の結果を指示する。型注釈はその式に要求する型を指定するため、診断位置には値の先頭を用いる。
+fn branch_position %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn SelfhostSourceSpan SelfhostSourceSpan \tokens\source\constructors\range\fallback:
+    match range:
+        SelfhostSyntaxRange::Empty: fallback
+        SelfhostSyntaxRange::Range items:
+            match v::get tokens items.first_token:
+                Option::None: fallback
+                Option::Some head:
+                    match head.kind:
+                        TokenKind::Percent:
+                            match after_annotation tokens source constructors range:
+                                Result::Err _: fallback
+                                Result::Ok first:
+                                    match v::get tokens first:
+                                        Option::None: fallback
+                                        Option::Some token: token.span
+                        _: fallback
+
+//: 合流点に到達する分岐の結果型を採用する。両方とも制御を返さない場合は `never` を保つ。
+fn join_clause %impure fn SelfhostTypeId impure fn CheckedClause CheckedClause \first\other:
+    let checked other.checked
+    let deferred other.deferred
+    let functions other.functions
+    let value other.value
+    let second selfhost_type_arena_alloc_type_id &value
+    let arena selfhost_type_arena_alloc_into_arena value
+    let ty if expression_diverges &arena second first second
+    checked_clause selfhost_type_arena_alloc_new arena ty checked deferred functions
+
+//: 一方の具体的な型を他方の期待型として伝播する。非復帰の分岐は他方の型を制約しない。
+fn remaining_branch <.Scope> %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn CheckedClause impure fn Option SelfhostSourceSpan impure fn SelfhostBodySegment impure fn &.Scope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences impure fn SelfhostSourceSpan impure fn &ClauseEvaluator .Scope Result CheckedClause ClauseFailure \tokens\source\constructors\first\discarded\remaining\scope\signatures\expected\trace\span\evaluator:
+    let checked first.checked
+    let deferred first.deferred
+    let functions first.functions
+    let value first.value
+    let ty selfhost_type_arena_alloc_type_id &value
+    let next selfhost_type_arena_alloc_into_arena value
+    let exits expression_diverges &next ty
+    let same match expected:
+        Option::None: true
+        Option::Some outer: accepts_expression &next ty outer.expected_type
+    let wanted if exits:
+        then: expected
+        else: some selfhost_type_expectation_new ty SelfhostTypeExpectationSource::OuterConsumerArgument span
+    match evaluate_clause evaluator tokens source constructors next remaining scope signatures wanted trace:
+        Result::Err failure:
+            match failure:
+                ClauseFailure::Diagnostic _: Result::Err failure
+                ClauseFailure::Expression e:
+                    if and not exits result_conflict failure:
+                        then:
+                            let location match discarded:
+                                Option::Some semi: semi
+                                Option::None: branch_position tokens source constructors remaining.head e.span
+                            Result::Err ClauseFailure::Expression selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::IfBranchesMismatch location
+                        else: Result::Err failure
+        Result::Ok other:
+            if same:
+                then: accumulated Result::Ok join_clause ty other checked deferred functions
+                else:
+                    selfhost_type_arena_free selfhost_type_arena_alloc_into_arena other.value
+                    Result::Err ClauseFailure::Expression selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ExpectedTypeMismatch span
+
+//: 外側の期待型で最初の分岐の候補を選択する。結果の不一致時には分岐自身の型を求め、
+//: 分岐同士が異なる場合と、両者が外側の期待型と異なる場合を区別する。
+fn check_branches <.Scope> %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn ConditionalLayout impure fn &.Scope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences impure fn SelfhostSourceSpan impure fn &ClauseEvaluator .Scope Result CheckedClause ClauseFailure \tokens\source\constructors\arena\parts\scope\signatures\expected\trace\span\evaluator:
+    match selfhost_type_arena_fork &arena:
+        Result::Err _:
+            selfhost_type_arena_free arena
+            Result::Err ClauseFailure::Expression selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory span
+        Result::Ok attempt:
+            match evaluate_clause evaluator tokens source constructors attempt parts.when_true scope signatures expected trace:
+                Result::Ok first:
+                    selfhost_type_arena_free arena
+                    let discarded discarded_clause tokens parts.when_true
+                    remaining_branch tokens source constructors first discarded parts.when_false scope signatures expected trace span evaluator
+                Result::Err error:
+                    let infer and is_none expected needs_result error
+                    let conflict and is_some expected result_conflict error
+                    if or infer conflict:
+                        then:
+                            let start if infer parts.when_false parts.when_true
+                            let remaining if infer parts.when_true parts.when_false
+                            match evaluate_clause evaluator tokens source constructors arena start scope signatures none trace:
+                                Result::Err e:
+                                    if and infer needs_result e Result::Err error Result::Err e
+                                Result::Ok value:
+                                    let discarded discarded_clause tokens start
+                                    remaining_branch tokens source constructors value discarded remaining scope signatures expected trace span evaluator
+                        else:
+                            selfhost_type_arena_free arena
+                            Result::Err error
+
+//: 条件、二つの分岐の順で型と捕捉を検査する。分岐の選択は実行時に行う。
+pub fn evaluate_conditional <.Scope> %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn Result ConditionalLayout SelfhostCallReduceError impure fn &.Scope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn &LocalReferences impure fn SelfhostSourceSpan impure fn &ClauseEvaluator .Scope Result CheckedClause ClauseFailure \tokens\source\constructors\arena\layout\scope\signatures\expected\trace\span\evaluator:
+    match layout:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err ClauseFailure::Expression e
+        Result::Ok parts:
+            match condition_type arena span:
+                Result::Err e: Result::Err ClauseFailure::Expression e
+                Result::Ok boolean:
+                    let ty selfhost_type_arena_alloc_type_id &boolean
+                    let next selfhost_type_arena_alloc_into_arena boolean
+                    let wanted selfhost_type_expectation_new ty SelfhostTypeExpectationSource::BlockResult span
+                    match evaluate_clause evaluator tokens source constructors next parts.condition scope signatures some wanted trace:
+                        Result::Err failure:
+                            match failure:
+                                ClauseFailure::Diagnostic _: Result::Err failure
+                                ClauseFailure::Expression e:
+                                    if result_conflict failure:
+                                        then: Result::Err ClauseFailure::Expression selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::IfConditionMismatch unwrap_or parts.condition_span e.span
+                                        else: Result::Err failure
+                        Result::Ok guard:
+                            let checked guard.checked
+                            let deferred guard.deferred
+                            let functions guard.functions
+                            let current selfhost_type_arena_alloc_into_arena guard.value
+                            let result check_branches tokens source constructors current parts scope signatures expected trace span evaluator
+                            accumulated result checked deferred functions

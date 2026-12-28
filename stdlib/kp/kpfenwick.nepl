@@ -1,34 +1,12 @@
-#indent 4
-#target std
-
-#import "alloc/collections/fenwick/api/diagnostic" as *
-#import "alloc/collections/fenwick/mutation" as *
-#import "alloc/collections/fenwick/query" as *
-#import "alloc/collections/fenwick/storage" as *
-#import "alloc/collections/vec/types" as *
-#import "alloc/diag/error" as *
-#import "core/field" as field
-#import "core/math" as *
-#import "core/option" as *
-#import "core/result" as *
-
-pub #import "alloc/collections/fenwick/types" as @merge
-
 //: # kpfenwick
-//: [競技/きょうぎ]プログラミング向け Fenwick Tree（Binary Indexed Tree）
+//: Fenwick [木/き]で[各/かく][要素/ようそ]への[加算/かさん]と[区間和/くかんわ]の[計算/けいさん]を[行/おこな]う。
+//: `alloc/collections/fenwick` の[型/かた]と[関数/かんすう]を[再公開/さいこうかい]する。
 //:
-//: ### [目的/もくてき]
-//: - [点/てん]への[加算/かさん]と[累積和/るいせきわ]・[区間和/くかんわ]クエリを `O(log N)` で[扱/あつか]います。
-//: - KP 用の短い関数名を提供しながら、実体は `alloc/collections/fenwick` と同じ型付き storage helper に委譲します。
-//:
-//: ### [設計/せっけい]
-//: - `Fenwick` は内部の `Vec<i32>` を所有する owner 型です。
-//: - 更新は `Fenwick` owner を消費して、成功時に更新後 owner を返します。
-//: - 添字や確保に失敗した場合は `Diag` または `FenwickAddError` を返し、caller が owner を失わない形にします。
-//:
-//: ### [注意/ちゅうい]
-//: - 古い raw `i32` ハンドル API は提供しません。
-//: - [公開/こうかい] API の添字は 0-index です。
+//: `new n` は[長/なが]さ `n` の[列/れつ]を 0 で[初期化/しょきか]する。
+//: `add` は 0 から[始/はじ]まる[添字/そえじ]を[受/う]け[取/と]り、[更新後/こうしんご]の `Fenwick` を[返/かえ]す。
+//: [範囲外/はんいがい]の[添字/そえじ]を[指定/してい]すると、[元/もと]の[値/あたい]を `FenwickAddError` に[格納/かくのう]する。
+//: `sum_prefix` は[半開区間/はんかいくかん] `[0, r)`、`sum_range` は `[l, r)` の[和/わ]を[返/かえ]す。
+//: [加算/かさん]と[区間和/くかんわ]の[計算量/けいさんりょう]はいずれも O(log n) である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: "6 9\n"
@@ -36,106 +14,17 @@ pub #import "alloc/collections/fenwick/types" as @merge
 //:| #entry main
 //:| #target std
 //:| #import "kp/kpfenwick" as *
-//:| #import "alloc/diag/error" as *
 //:| #import "core/result" as *
-//:| #import "std/stdio" as *
+//:| #import "std/stdio/print" as *
 //: fn main %impure fn void unit \void:
-//:     let f0 %Fenwick unwrap_ok fenwick_new 5;
-//:     let f1 %Fenwick unwrap_ok fenwick_add f0 0 1;
-//:     let f2 %Fenwick unwrap_ok fenwick_add f1 1 2;
-//:     let f3 %Fenwick unwrap_ok fenwick_add f2 2 3;
-//:     let f4 %Fenwick unwrap_ok fenwick_add f3 3 4;
-//:     let a %i32 unwrap_ok fenwick_sum_range &f4 0 3;
-//:     let b %i32 unwrap_ok fenwick_sum_range &f4 1 4;
-//:     a |> print;
+//:     let tree 5 |> new |> unwrap_ok;
+//:     let first tree |> add 0 1 |> unwrap_ok |> add 1 2 |> unwrap_ok;
+//:     let values first |> add 2 3 |> unwrap_ok |> add 3 4 |> unwrap_ok;
+//:     &values |> sum_range 0 3 |> unwrap_ok |> print;
 //:     print " ";
-//:     b |> println;
-//:     fenwick_free f4
+//:     &values |> sum_range 1 4 |> unwrap_ok |> println;
+//:     free values
 //: ```
 
-//: fenwick_new: [長/なが]さ `n` の Fenwick Tree owner を[作/つく]る
-//:
-//: ### [失敗/しっぱい]
-//: - `n < 0` や[確保/かくほ]失敗は `Diag` として返します。
-pub fn fenwick_new %impure fn i32 Result Fenwick Diag \n:
-    if:
-        lt n 0
-        then:
-            diag_err fenwick_diag_len
-        else:
-            let bit_len %i32 add n 1
-            match fenwick_alloc_bit bit_len:
-                Result::Err d:
-                    err d
-                Result::Ok bit:
-                    ok Fenwick n bit
-
-//: fenwick_free: Fenwick Tree owner を[解放/かいほう]する
-//:
-//: ### [注意/ちゅうい]
-//: - `tree` は move されるため、呼び出し後に再利用してはいけません。
-pub fn fenwick_free %impure fn Fenwick unit \tree:
-    let bit %Vec i32 field::get tree "bit"
-    fenwick_free_bit bit
-
-//: fenwick_add: `idx` に `delta` を[加算/かさん]した owner を[返/かえ]す
-//:
-//: ### [失敗/しっぱい]
-//: - `idx` が範囲外の場合、`FenwickAddError` に元の owner と診断を入れて返します。
-pub fn fenwick_add %impure fn Fenwick impure fn i32 impure fn i32 Result Fenwick FenwickAddError \tree\idx\delta:
-    let n %i32 *field::get_ref &tree "n"
-    if:
-        and le 0 idx lt idx n
-        then:
-            let result %Result unit Diag block:
-                let bit %&Vec i32 field::get_ref &tree "bit"
-                if:
-                    fenwick_add_storage bit n idx delta
-                    then:
-                        ok unit
-                    else:
-                        diag_err fenwick_diag_index
-            match result:
-                Result::Ok _unit:
-                    ok tree
-                Result::Err d:
-                    err FenwickAddError tree d
-        else:
-            let d %Diag fenwick_diag_index
-            err FenwickAddError tree d
-
-//: fenwick_sum_prefix: [半開/はんかい]区間 `[0, r)` の[和/わ]を[返/かえ]す
-pub fn fenwick_sum_prefix %impure fn &Fenwick impure fn i32 Result i32 Diag \tree\r:
-    let n %i32 *field::get_ref tree "n"
-    if:
-        and le 0 r le r n
-        then:
-            let bit %&Vec i32 field::get_ref tree "bit"
-            match fenwick_sum_prefix_storage bit r:
-                Option::Some acc:
-                    ok acc
-                Option::None:
-                    diag_err fenwick_diag_index
-        else:
-            let d %Diag fenwick_diag_index
-            err d
-
-//: fenwick_sum_range: [半開/はんかい]区間 `[l, r)` の[和/わ]を[返/かえ]す
-pub fn fenwick_sum_range %impure fn &Fenwick impure fn i32 impure fn i32 Result i32 Diag \tree\l\r:
-    let n %i32 *field::get_ref tree "n"
-    if:
-        and and le 0 l le l r le r n
-        then:
-            let bit %&Vec i32 field::get_ref tree "bit"
-            match fenwick_sum_prefix_storage bit r:
-                Option::Some sr:
-                    match fenwick_sum_prefix_storage bit l:
-                        Option::Some sl:
-                            ok sub sr sl
-                        Option::None:
-                            diag_err fenwick_diag_range
-                Option::None:
-                    diag_err fenwick_diag_range
-        else:
-            let d %Diag fenwick_diag_range
-            err d
+#indent 4
+pub #import "alloc/collections/fenwick" as @merge

@@ -1,0 +1,130 @@
+//: # 型注釈に含まれるラベルの記録
+//: 先頭の型注釈を解決した際にラベルの位置と推論変数を記録する。
+//: 候補を比較している間は型を確定せず、式の検査に成功した場合だけ束縛を構成する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/type_resolver/input" as type_input
+#import "neplg2/core/resolve/type_resolver/project" as { projected_variable }
+#import "neplg2/core/resolve/type_resolver/resolved" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+
+//: 型注釈の根と、その型式に出現するラベルの型 ID を同じアリーナに対して保持する。
+pub struct AnnotationLabel:
+    name %SelfhostSourceSpan
+    annotation %SelfhostSourceSpan
+    pattern %SelfhostTypeId
+    variable %SelfhostTypeId
+
+impl Clone for AnnotationLabel:
+    fn clone %fn &AnnotationLabel AnnotationLabel \self:
+        *self
+
+impl Copy for AnnotationLabel:
+    fn copy_mark %fn AnnotationLabel AnnotationLabel \self:
+        self
+
+//: 一つの式に対する連続した注釈の記録である。使用済みの要素は先頭に連続する。
+pub enum AnnotationSlot:
+    Empty
+    Filled %AnnotationLabel
+
+impl Clone for AnnotationSlot:
+    fn clone %fn &AnnotationSlot AnnotationSlot \self:
+        *self
+
+impl Copy for AnnotationSlot:
+    fn copy_mark %fn AnnotationSlot AnnotationSlot \self:
+        self
+
+//: 先頭が型注釈の式に限り、ラベルとして解釈できる箇所の個数を記録領域の上限とする。
+//: 型式の境界や名前の解釈は既存の型解決器に委ねる。単独の点と通常の式では確保しない。
+pub fn annotation_slots %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result Vec AnnotationSlot StdErrorKind \tokens\range:
+    let mut size 0
+    match range:
+        SelfhostSyntaxRange::Empty: unit
+        SelfhostSyntaxRange::Range items:
+            let first items.first_token
+            let end add first items.token_count
+            let annotated match v::get tokens first:
+                Option::None: false
+                Option::Some head:
+                    match head.kind:
+                        TokenKind::Percent: true
+                        _: false
+            let mut i if annotated add first 1 end
+            while lt i end:
+                do:
+                    match v::get tokens i:
+                        Option::None: set i end
+                        Option::Some token:
+                            match token.kind:
+                                TokenKind::Dot:
+                                    let label type_input::label_span tokens add i 1 end token.span
+                                    if gt label.end token.span.end:
+                                        then: set size add size 1
+                                        else: unit
+                                _: unit
+                    set i add i 1
+    if eq size 0:
+        then: Result::Ok v::empty
+        else: v::filled size AnnotationSlot::Empty
+
+//: 連続する型注釈の追加位置を二分探索する。探索回数は記録領域の長さの対数に比例する。
+fn first_empty %fn &Vec AnnotationSlot i32 \slots:
+    let mut first 0
+    let mut end v::len slots
+    while lt first end:
+        do:
+            let middle add first shr_u sub end first 1
+            match v::get slots middle:
+                Option::None: set end first
+                Option::Some slot:
+                    match slot:
+                        AnnotationSlot::Empty: set end middle
+                        AnnotationSlot::Filled _: set first add middle 1
+    first
+
+//: 解決された型式を一度だけ走査し、同一の型式で同じ番号を参照するラベルは一度だけ記録する。
+//: この時点で投影が成功しているため、推論変数の番号は初出順に連続する。
+pub fn record_annotation %impure fn &Vec AnnotationSlot impure fn &SelfhostResolvedTypeTreeRoot impure fn i32 impure fn SelfhostTypeId impure fn SelfhostSourceSpan bool \slots\root\base\pattern\span:
+    let tree selfhost_resolved_type_tree_root_tree root
+    let count selfhost_resolved_type_tree_node_len tree
+    let limit v::len slots
+    let mut write first_empty slots
+    let mut next 0
+    let mut i if eq limit 0 count 0
+    let mut valid true
+    while and valid lt i count:
+        do:
+            match selfhost_resolved_type_tree_get_node tree SelfhostResolvedTypeNodeId i:
+                Option::None: set valid false
+                Option::Some node:
+                    match node:
+                        SelfhostResolvedTypeNode::Inference label:
+                            if eq label.index next:
+                                then:
+                                    set next add next 1
+                                    let name label.span
+                                    if gt sub name.end name.start 1:
+                                        then:
+                                            if lt write limit:
+                                                then:
+                                                    let id projected_variable base label.index
+                                                    v::replace slots write AnnotationSlot::Filled AnnotationLabel name span pattern id
+                                                    set write add write 1
+                                                else: set valid false
+                                        else: unit
+                                else: unit
+                        _: unit
+            set i add i 1
+    valid

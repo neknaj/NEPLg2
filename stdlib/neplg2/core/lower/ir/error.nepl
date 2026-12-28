@@ -3,6 +3,7 @@
 #indent 4
 
 #import "compiler/ir/model" as *
+#import "core/math" as *
 #import "core/option" as *
 #import "core/result" as { StdErrorKind }
 #import "core/traits/copy" as *
@@ -27,6 +28,7 @@ pub enum NeplLowerErrorKind:
     UnsupportedCall
     Call %SelfhostCallReduceError
     Verification %IrError
+    ModuleVerification %IrModuleError
     OutOfMemory
 
 impl Clone for NeplLowerErrorKind:
@@ -56,18 +58,28 @@ pub fn location %fn SelfhostSourceSpan IrSpan \span:
 
 //: 未対応の式や宣言の範囲を失敗の原因と併せて保存する。
 pub fn failure %fn NeplLowerErrorKind fn SelfhostSourceSpan NeplLowerError \kind\span:
-    NeplLowerError kind (location span)
+    NeplLowerError kind location span
 
 //: 位置を持たない解析エラーには、処理中の構文の範囲を使用する。
 pub fn failure %fn SelfhostDiagnostic fn SelfhostSourceSpan NeplLowerError \diag\fallback:
     let span match diag.primary_label:
         Option::Some label: label.span
         Option::None: fallback
-    failure (NeplLowerErrorKind::FrontEnd diag) span
+    failure NeplLowerErrorKind::FrontEnd diag span
 
 //: 中間表の構築に失敗した場合、確保失敗と入力の不整合を区別する。
 pub fn failure %fn StdErrorKind fn SelfhostSourceSpan NeplLowerError \cause\span:
     let kind match cause:
         StdErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
         _: NeplLowerErrorKind::InvalidSignature
+    failure kind span
+
+//: 呼び出しの診断と元の関数名または実引数の範囲を保持する。
+pub fn diagnostic %fn SelfhostCallReduceError fn SelfhostSourceSpan NeplLowerError \error\fallback:
+    let span if lt error.span.start error.span.end error.span fallback
+    let kind match error.kind:
+        SelfhostCallReduceErrorKind::OutOfMemory: NeplLowerErrorKind::OutOfMemory
+        SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory: NeplLowerErrorKind::OutOfMemory
+        SelfhostCallReduceErrorKind::PipeTargetOutOfMemory: NeplLowerErrorKind::OutOfMemory
+        _: NeplLowerErrorKind::Call error
     failure kind span

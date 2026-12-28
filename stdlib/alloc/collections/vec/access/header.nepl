@@ -24,7 +24,7 @@
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok with_capacity 2
-//:         |> push (Item 3) |> unwrap_ok
+//:         |> push Item 3 |> unwrap_ok
 //:     assert_eq 1 len &v
 //:     assert not is_empty &v
 //:     let c cap &v
@@ -34,7 +34,7 @@
 
 #indent 4
 
-#import "core/math" as *
+#import "core/math/i32/compare" as { eq }
 #import "core/field" as field
 #import "../types" as *
 #import "core/field" as *

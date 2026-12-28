@@ -208,7 +208,7 @@ diag_code: type.intrinsic.arg_type_mismatch
 #indent 4
 
 fn main %fn void i32 \void:
-    #intrinsic "i32_to_f32" <> (true)
+    #intrinsic "i32_to_f32" true
     0
 ```
 

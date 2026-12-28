@@ -39,7 +39,7 @@
 //: fn main %fn void i32 \void:
 //:     let same MemoKey::memo_key_eq 'あ' 'あ'
 //:     let code MemoKey::memo_key_hash32 'あ'
-//:     if same (if memo_key_equal code 12354 0 1) 2
+//:     if same if memo_key_equal code 12354 0 1 2
 //: ```
 trait MemoKey:
     //: 同じキャッシュ項目のキーとして使用できる 2 値を等しいと判定する。
@@ -104,7 +104,7 @@ pub fn memo_key_equal <.T: MemoKey> %fn .T fn .T bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let sign memo_key_hash32_value -2147483648
 //:     let flag memo_key_hash32_value true
-//:     if memo_key_equal sign -2147483648 (if memo_key_equal flag 1 0 1) 2
+//:     if memo_key_equal sign -2147483648 if memo_key_equal flag 1 0 1 2
 //: ```
 pub fn memo_key_hash32_value <.T: MemoKey> %fn .T i32 \key:
     MemoKey::memo_key_hash32 key
@@ -140,7 +140,7 @@ impl MemoValue for bool:
 impl MemoKey for char:
     //: 文字の Unicode スカラー値を比較する。
     fn memo_key_eq %fn char fn char bool \a\b:
-        integer::eq (%i32 cast a) (%i32 cast b)
+        integer::eq %i32 cast a %i32 cast b
 
     //: 文字の Unicode スカラー値を返す。
     fn memo_key_hash32 %fn char i32 \self:

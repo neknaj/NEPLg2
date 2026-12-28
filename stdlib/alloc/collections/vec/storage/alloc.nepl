@@ -42,11 +42,11 @@ fn allocate <.T> %fn i32 Result Vec .T StdErrorKind \requested_cap:
     if:
         le requested_cap 0
         then:
-            Result::Ok view::vec_empty
+            Result::Ok view::empty
         else:
             match %Result RegionToken .T str alloc_region requested_cap:
                 Result::Ok region:
-                    Result::Ok Vec (OwnedBuffer 0 0 requested_cap (VecStorage::Owned region))
+                    Result::Ok Vec OwnedBuffer 0 0 requested_cap VecStorage::Owned region
                 Result::Err _e:
                     Result::Err StdErrorKind::OutOfMemory
 

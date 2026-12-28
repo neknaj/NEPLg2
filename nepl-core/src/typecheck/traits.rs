@@ -109,7 +109,7 @@ impl TraitId {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TraitApplication {
     pub(super) trait_id: TraitId,
     pub(super) args: Vec<TypeId>,
@@ -192,7 +192,7 @@ impl ImplInfo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TraitBound {
     pub(super) application: TraitApplication,
     pub(super) trait_self_ty: TypeId,
@@ -217,7 +217,7 @@ impl TypeParamId {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct BoundEnv {
     bounds: BTreeMap<TypeParamId, Vec<TraitBound>>,
 }

@@ -3,11 +3,40 @@ extern crate alloc;
 use crate::types::TypeId;
 use alloc::vec::Vec;
 
-use super::cell_state::{place_suffix_after_address_prefix, CellTable};
+use super::cell_state::CellTable;
+use super::cell_state_raw_access::{address_is_identifiable, exact_address_suffix};
 use super::cell_state_raw_range::InitializedRawRangeUnit;
 use super::cell_state_raw_range_model::InitializedRawByteRange;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{Place, PlaceProjection, ResourceOffset};
+use super::model::{I32ValueCondition, Place, PlaceProjection, ResourceOffset};
+
+mod sum;
+
+impl InitializedRawByteRange {
+    pub(super) fn ends_at_start_of(
+        &self,
+        appended: &Self,
+        aliases: &RawCellAddressAliases,
+    ) -> bool {
+        appended.unit == InitializedRawRangeUnit::Bytes
+            && self.ends_at_address(&appended.address, aliases)
+    }
+
+    /// 転送先が確定していれば、転送の成否に依存しない先頭範囲を保存できる。
+    pub(super) fn ends_at_address(
+        &self,
+        address: &Place,
+        aliases: &RawCellAddressAliases,
+    ) -> bool {
+        if self.unit != InitializedRawRangeUnit::Bytes || !address_is_identifiable(address) {
+            return false;
+        }
+        let base = aliases.canonicalize(self.address());
+        let count = aliases.canonicalize_scalar(self.count());
+        aliases.i32_condition_is_known_true(&count, I32ValueCondition::NonNegative)
+            && appended_address_starts_at_count(address, &base, &count, aliases)
+    }
+}
 
 impl CellTable {
     pub(super) fn mark_initialized_raw_byte_range_extending_appended_difference(
@@ -80,10 +109,11 @@ fn appended_address_starts_at_count(
     prefix_count: &Place,
     raw_aliases: &RawCellAddressAliases,
 ) -> bool {
-    let Some(suffix) = place_suffix_after_address_prefix(appended_address, prefix_address) else {
+    let Some(suffix) = exact_address_suffix(appended_address, prefix_address) else {
         return false;
     };
-    match suffix.as_slice() {
+    match suffix {
+        [] => raw_aliases.i32_value(prefix_count) == Some(0),
         [PlaceProjection::StorageOffset(ResourceOffset::Symbolic { place })] => {
             raw_aliases.canonicalize_scalar(place) == *prefix_count
         }

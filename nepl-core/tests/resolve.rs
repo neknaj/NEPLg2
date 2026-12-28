@@ -132,7 +132,7 @@ fn parse_prelude_directives() {
 #prelude std/prelude_base
 #no_prelude
 #entry main
-fn main <() -> i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     let lex = lexer::lex(FileId(0), src);
@@ -178,10 +178,10 @@ fn import_clause_merge_is_preserved() {
     let part = dir.path().join("part.nepl");
     fs::write(
         &root,
-        "#import \"./part\" as @merge\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./part\" as @merge\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&part, "fn helper <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&part, "fn helper %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -198,10 +198,10 @@ fn import_resolution_filters_alias_selective_and_open_visibility() {
 #indent 4
 #no_prelude
 
-pub fn allowed <()->i32> ():
+pub fn allowed %fn void i32 \void:
     41
 
-fn hidden <()->i32> ():
+fn hidden %fn void i32 \void:
     7
 "#;
     let main = r#"
@@ -212,7 +212,7 @@ fn hidden <()->i32> ():
 #import "dep" as dep
 #import "dep" as { allowed as renamed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     renamed
 "#;
     let (module, source_map) = load_virtual_sources(main, &[("dep.nepl", DEP)]);
@@ -239,10 +239,10 @@ fn import_resolution_expands_selective_facade_reexport() {
 #indent 4
 #no_prelude
 
-pub fn allowed <()->i32> ():
+pub fn allowed %fn void i32 \void:
     41
 
-pub fn hidden <()->i32> ():
+pub fn hidden %fn void i32 \void:
     7
 "#;
     const FACADE: &str = r#"
@@ -258,7 +258,7 @@ pub #import "dep" as @merge
 
 #import "facade" as { allowed as renamed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     renamed
 "#;
     let (module, source_map) =
@@ -299,7 +299,7 @@ fn import_resolution_expands_qualified_merge_facade() {
 #indent 4
 #no_prelude
 
-pub fn allowed <()->i32> ():
+pub fn allowed %fn void i32 \void:
     41
 "#;
     const FACADE: &str = r#"
@@ -315,7 +315,7 @@ pub fn allowed <()->i32> ():
 
 #import "facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::allowed
 "#;
     let (module, source_map) =
@@ -339,7 +339,7 @@ fn hir_user_call_keeps_def_id_for_qualified_import() {
 #indent 4
 #no_prelude
 
-pub fn allowed <()->i32> ():
+pub fn allowed %fn void i32 \void:
     41
 "#;
     let main = r#"
@@ -349,7 +349,7 @@ pub fn allowed <()->i32> ():
 
 #import "dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep::allowed
 "#;
     let (hir, source_map) = typecheck_virtual(main, &[("dep.nepl", DEP)]);
@@ -365,7 +365,7 @@ fn hir_user_call_keeps_local_def_id_when_open_import_is_shadowed() {
 #indent 4
 #no_prelude
 
-pub fn pick <()->i32> ():
+pub fn pick %fn void i32 \void:
     1
 "#;
     let main = r#"
@@ -375,10 +375,10 @@ pub fn pick <()->i32> ():
 
 #import "dep" as *
 
-fn pick <()->i32> ():
+fn pick %fn void i32 \void:
     2
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     pick
 "#;
     let (hir, source_map) = typecheck_virtual(main, &[("dep.nepl", DEP)]);
@@ -394,7 +394,7 @@ fn facade_wrapper_can_call_same_named_alias_member() {
 #indent 4
 #no_prelude
 
-pub fn pick <()->i32> ():
+pub fn pick %fn void i32 \void:
     41
 "#;
     const FACADE: &str = r#"
@@ -403,7 +403,7 @@ pub fn pick <()->i32> ():
 
 #import "dep" as dep
 
-pub fn pick <()->i32> ():
+pub fn pick %fn void i32 \void:
     dep::pick
 "#;
     let main = r#"
@@ -413,7 +413,7 @@ pub fn pick <()->i32> ():
 
 #import "facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::pick
 "#;
     let (hir, source_map) = typecheck_virtual(main, &[("dep.nepl", DEP), ("facade.nepl", FACADE)]);
@@ -438,12 +438,12 @@ fn resolve_import_alias_open_selective() {
     let lib3 = dir.path().join("lib3.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as util\n#import \"./lib2\" as *\n#import \"./lib3\" as { foo as bar }\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as util\n#import \"./lib2\" as *\n#import \"./lib3\" as { foo as bar }\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
-    fs::write(&lib2, "pub fn baz <() -> ()> ():\n    ()\n").unwrap();
-    fs::write(&lib3, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
+    fs::write(&lib2, "pub fn baz %fn void unit \\void:\n    unit\n").unwrap();
+    fs::write(&lib3, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -478,11 +478,11 @@ fn build_visible_map_reports_ambiguous_open() {
     let b = dir.path().join("b.nepl");
     fs::write(
         &root,
-        "#import \"./a\" as *\n#import \"./b\" as *\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./a\" as *\n#import \"./b\" as *\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&a, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
-    fs::write(&b, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&a, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
+    fs::write(&b, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -516,10 +516,10 @@ fn selective_glob_opens_module() {
     let lib = dir.path().join("lib.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as { foo::* }\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as { foo::* }\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -543,12 +543,12 @@ fn package_import_resolves_std() {
     fs::create_dir_all(&stdlib).unwrap();
     fs::write(
         &entry,
-        "#import \"std/util\" as *\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"std/util\" as *\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
     fs::write(
         &stdlib.join("util.nepl"),
-        "pub fn util <() -> ()> ():\n    ()\n",
+        "pub fn util %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
 
@@ -572,10 +572,10 @@ fn resolve_import_default_alias_from_nested_relative() {
     let lib = subdir.join("inner.nepl");
     fs::write(
         &root,
-        "#import \"./lib/inner\"\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib/inner\"\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -602,12 +602,12 @@ fn resolve_import_default_alias_from_package() {
     fs::create_dir_all(&pkg).unwrap();
     fs::write(
         &entry,
-        "#import \"kp/util\"\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"kp/util\"\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
     fs::write(
         &pkg.join("util.nepl"),
-        "pub fn util <() -> ()> ():\n    ()\n",
+        "pub fn util %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
 
@@ -633,10 +633,10 @@ fn selective_import_skips_missing_exports() {
     let lib = dir.path().join("lib.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as { foo, missing as miss }\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as { foo, missing as miss }\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -659,10 +659,10 @@ fn merge_import_is_treated_as_open() {
     let lib = dir.path().join("lib.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as @merge\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as @merge\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();
@@ -687,13 +687,13 @@ fn build_visible_map_prefers_local_over_imports() {
     let lib2 = dir.path().join("lib2.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as { foo as foo_sel }\n#import \"./lib2\" as *\n#entry main\npub fn foo <() -> ()> ():\n    ()\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as { foo as foo_sel }\n#import \"./lib2\" as *\n#entry main\npub fn foo %fn void unit \\void:\n    unit\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
     fs::write(
         &lib2,
-        "pub fn foo <() -> ()> ():\n    ()\npub fn bar <() -> ()> ():\n    ()\n",
+        "pub fn foo %fn void unit \\void:\n    unit\npub fn bar %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
 
@@ -734,11 +734,11 @@ fn build_visible_map_prefers_selective_over_open() {
     let lib2 = dir.path().join("lib2.nepl");
     fs::write(
         &root,
-        "#import \"./lib\" as { foo }\n#import \"./lib2\" as *\n#entry main\nfn main <() -> ()> ():\n    ()\n",
+        "#import \"./lib\" as { foo }\n#import \"./lib2\" as *\n#entry main\nfn main %fn void unit \\void:\n    unit\n",
     )
     .unwrap();
-    fs::write(&lib, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
-    fs::write(&lib2, "pub fn foo <() -> ()> ():\n    ()\n").unwrap();
+    fs::write(&lib, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
+    fs::write(&lib2, "pub fn foo %fn void unit \\void:\n    unit\n").unwrap();
 
     let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
     let g = builder.build(&root).unwrap();

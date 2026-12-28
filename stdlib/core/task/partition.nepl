@@ -1,0 +1,98 @@
+//: # 連続する添字の分割と逐次処理
+//: 0 以上 `total` 未満の添字を、長さの差が 1 以下の連続した範囲に分ける。
+//: `count` と `boundary` は範囲を計算し、`fold` は指定された範囲を昇順に処理する。
+//: 各範囲を独立に処理できる場合に限り、呼び出し側が複数の実行先に割り当てる。
+//: 直前の処理結果が次の処理に必要な場合は、全範囲を一度の `fold` に渡せる。
+//: 使用する並列度の決定と実行先の起動は呼び出し側が担う。
+
+#indent 4
+
+#import "core/math/bool" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 件数と並列度の小さい方を分割数として返す。件数が 0 のときは 0 分割とする。
+//: 件数が負、または並列度が 1 未満なら `None` を返す。計算時間と追加領域は一定である。
+//:
+//: neplg2:test
+//: ret: 3
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/partition" as partition
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     unwrap partition::count 3 8
+//: ```
+pub fn count %fn i32 fn i32 Option i32 \total\parallelism:
+    if or lt total 0 le parallelism 0:
+        then: Option::None
+        else: Option::Some min total parallelism
+
+//: 境界番号は 0 から分割数までとする。第 `i` 区間は境界 `i` 以上、次の境界未満である。
+//: 件数、並列度、境界番号が範囲外なら `None` を返す。0 分割のときは境界 0 だけが存在する。
+//: 件数を分割数で割った余りの個数だけ、先頭から各区間に 1 件ずつ加える。
+//: 最後の境界は件数に等しい。先にこの場合を処理するため 0 除算は起きない。
+//: 境界番号と商の積も、余りの配分を加えた値も件数以下である。
+//: 計算時間と追加領域は一定である。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/partition" as partition
+//:| #import "core/option" as *
+//: fn main %fn void i32 \void:
+//:     unwrap partition::boundary 10 3 2
+//: ```
+pub fn boundary %fn i32 fn i32 fn i32 Option i32 \total\parallelism\index:
+    match count total parallelism:
+        Option::None:
+            Option::None
+        Option::Some parts:
+            if or lt index 0 gt index parts:
+                then: Option::None
+                else:
+                    if eq index parts:
+                        then: Option::Some total
+                        else:
+                            let width div_s total parts
+                            let extra rem_s total parts
+                            Option::Some add mul index width min index extra
+
+//: `start` 以上 `end` 未満の添字を昇順に一度ずつ `step` に渡す。
+//: 第 1 引数は初回には `seed`、以後は直前の戻り値である。第 2 引数は現在の添字である。
+//: 正常終了時には `Ok` に最後の状態を格納する。空の範囲には `Ok seed` を返す。
+//: 始点が負、または終点が始点より小さい場合は `step` を呼ばず `Err seed` を返す。
+//: `step` は pure な関数とする。反復回数は範囲の長さに等しく、保持する状態は一つである。
+//:
+//: neplg2:test
+//: ret: 1234
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/partition" as partition
+//:| #import "core/math/i32/arith" as *
+//:| #import "core/result" as *
+//: fn append %fn i32 fn i32 i32 \digits\index:
+//:     add mul digits 10 index
+//: fn main %fn void i32 \void:
+//:     unwrap_ok partition::fold 1 5 0 @append
+//: ```
+pub fn fold <.State> %fn i32 fn i32 fn .State fn fn .State fn i32 .State Result .State .State \start\end\seed\step:
+    if or lt start 0 lt end start:
+        then: Result::Err seed
+        else:
+            let mut state seed
+            let mut index start
+            while lt index end:
+                do:
+                    set state step state index
+                    set index add index 1
+            Result::Ok state

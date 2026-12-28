@@ -28,7 +28,7 @@ assert.match(source, /SelfhostQualifiedEnumImportErrorKind::MemberSpanInvalid/);
 assert.match(source, /SelfhostQualifiedEnumImportErrorKind::ImportScanFailed/);
 assert.match(source, /SelfhostQualifiedEnumImportErrorKind::SourceFileIdMismatch/);
 assert.match(source, /not string::eq record\.path edge\.to[\s\S]*SelfhostQualifiedEnumImportErrorKind::ResolvedTargetUnsupported/);
-assert.match(source, /selfhost_qualified_enum_import_table_free[\s\S]*selfhost_module_ast_free[\s\S]*selfhost_name_scope_free/);
+assert.match(source, /pub fn selfhost_qualified_enum_import_table_free [^\n]*\n\s*selfhost_module_ast_free table\.target_ast\n\s*free table\.target_scope\b/);
 assert.doesNotMatch(source, /pub fn [^(\n]*new[^\n]*SelfhostQualifiedEnumDefinitionOrigin/);
 
 console.log("selfhost qualified enum import contract passed");

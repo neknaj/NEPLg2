@@ -1,0 +1,238 @@
+//! バイト数を呼び出し側で復元するための、型に依存しない経路。
+//! レイアウトと型は各呼び出しの実引数から求め、保存したオフセットを流用しない。
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::layout::tuple_field_layout;
+use crate::resource::initialized_alias::RawCellAddressAliases;
+use crate::resource::initialized_summary_read_guard::{Operand, ReadInputs};
+use crate::resource::model::{Place, PlaceProjection, ResourceI32RelationOp, ResourceLocal};
+use crate::types::{TypeCtx, TypeKind};
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub(in crate::resource) enum CountTerm {
+    Direct(Operand),
+    Projected {
+        parameter: usize,
+        path: Box<[Selector]>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub(in crate::resource) enum Selector {
+    Shared,
+    Field(usize),
+    Tuple(usize),
+    /// 長さを所有領域と同じ列挙子から取得する場合に限る。
+    Payload(String),
+}
+
+fn project(types: &TypeCtx, root: &Place, path: &[Selector]) -> Option<Place> {
+    let mut place = root.clone();
+    for selector in path {
+        let kind = types.get_ref(types.resolve_named_type_id(types.resolve_id(place.ty)));
+        let (projection, ty) = match *selector {
+            Selector::Payload(ref variant) => (
+                PlaceProjection::EnumPayload { variant: variant.clone() },
+                crate::resource::place_utils::enum_payload_type(types, place.ty, variant)?,
+            ),
+            Selector::Shared => {
+                // str の先頭セルは不変のバイト数を保持する。
+                // 可変参照や一般のポインタからはこの事実を導出しない。
+                let target = match kind {
+                    TypeKind::Reference(target, false) => *target,
+                    TypeKind::Str => types.i32(),
+                    _ => return None,
+                };
+                (PlaceProjection::Deref, target)
+            }
+            Selector::Field(index) | Selector::Tuple(index) => {
+                let base = match kind {
+                    TypeKind::Apply { base, .. } => {
+                        types.get_ref(types.resolve_named_type_id(*base))
+                    }
+                    _ => kind,
+                };
+                let field = tuple_field_layout(types, place.ty, index)?;
+                let offset_bytes = field.offset;
+                let projection = match (selector, base) {
+                    (Selector::Field(_), TypeKind::Struct { .. }) => PlaceProjection::Field {
+                        index,
+                        offset_bytes,
+                    },
+                    (Selector::Tuple(_), TypeKind::Tuple { .. }) => PlaceProjection::TupleField {
+                        index,
+                        offset_bytes,
+                    },
+                    _ => return None,
+                };
+                (projection, field.ty)
+            }
+        };
+        place = place.with_projection(projection, ty);
+    }
+    (types.resolve_id(place.ty) == types.i32()).then_some(place)
+}
+
+impl CountTerm {
+    pub(super) fn selects_payload(&self) -> bool {
+        matches!(self, Self::Projected { path, .. }
+            if path.iter().any(|s| matches!(s, Selector::Payload(_))))
+    }
+
+    /// 所有者を移した match の束縛から復元した経路を型と照合する。
+    /// 読み出し先の経路との一致は owned_prefix で確認する。
+    pub(super) fn payload_length(
+        types: &TypeCtx,
+        param: &ResourceLocal,
+        index: usize,
+        length: &Place,
+    ) -> Option<Self> {
+        if param.mutable || types.is_copy(param.ty) {
+            return None;
+        }
+        let path = length.suffix_after(&param.place)?.iter().map(|step| match step {
+            PlaceProjection::EnumPayload { variant } => Some(Selector::Payload(variant.clone())),
+            PlaceProjection::Field { index, .. } => Some(Selector::Field(*index)),
+            PlaceProjection::TupleField { index, .. } => Some(Selector::Tuple(*index)),
+            _ => None,
+        }).collect::<Option<Vec<_>>>()?;
+        if !path.iter().any(|s| matches!(s, Selector::Payload(_)))
+            || project(types, &param.place, &path).as_ref() != Some(length)
+        {
+            return None;
+        }
+        Some(Self::Projected { parameter: index, path: path.into_boxed_slice() })
+    }
+
+    /// 同じフィールドから得た二つの不変な長さが、この読み出しに至る経路で等しい場合、
+    /// 読み出す引数自身の長さで範囲を表す。呼び出し元では各引数が独立した
+    /// 初期化範囲を持ち、関数内の比較で得た等式は利用できない。
+    pub(in crate::resource) fn prefer_read_parameter(
+        &mut self,
+        types: &TypeCtx,
+        params: &[ResourceLocal],
+        aliases: &RawCellAddressAliases,
+        read_parameter: usize,
+    ) {
+        let Self::Projected { parameter, path } = self else { return };
+        if *parameter == read_parameter || !aliases.i32_relations.has_facts() {
+            return;
+        }
+        let length = |index: usize| {
+            let param = params.get(index)?;
+            if param.mutable {
+                return None;
+            }
+            project(types, &param.place, path)
+        };
+        let (Some(source), Some(target)) = (length(*parameter), length(read_parameter)) else {
+            return;
+        };
+        if aliases.i32_relation_truth(&source, ResourceI32RelationOp::Eq, &target) == Some(true) {
+            *parameter = read_parameter;
+        }
+    }
+
+    pub(super) fn valid(&self, types: &TypeCtx, params: &[ResourceLocal]) -> bool {
+        match self {
+            Self::Direct(value) => value.valid(types, params),
+            Self::Projected { parameter, path } => params.get(*parameter).is_some_and(|p| {
+                !p.mutable && !path.is_empty() && project(types, &p.place, path).is_some()
+            }),
+        }
+    }
+
+    fn depth(&self) -> usize {
+        match self {
+            Self::Direct(_) => 0,
+            Self::Projected { path, .. } => path.len(),
+        }
+    }
+
+    /// 同じ値であることが既に証明された経路に限る。生ポインタ、可変参照、
+    /// 列挙子、動的な添字を経由するときは不変のフィールドとして扱えない。
+    pub(super) fn capture(
+        types: &TypeCtx,
+        params: &[ResourceLocal],
+        inputs: &ReadInputs<'_>,
+        aliases: &RawCellAddressAliases,
+        place: &Place,
+    ) -> Option<Self> {
+        if let Some(op) = inputs.operand(place) {
+            return op.valid(types, params).then_some(Self::Direct(op));
+        }
+        if inputs.repeated(place) {
+            return None;
+        }
+        for alias in aliases.scalar_aliases_for_value(place) {
+            for (parameter, param) in params.iter().enumerate().filter(|(_, p)| !p.mutable) {
+                let Some(suffix) = alias.suffix_after(&param.place) else {
+                    continue;
+                };
+                let Some(path) = suffix
+                    .iter()
+                    .map(|projection| match projection {
+                        PlaceProjection::Deref => Some(Selector::Shared),
+                        PlaceProjection::Field { index, .. } => Some(Selector::Field(*index)),
+                        PlaceProjection::TupleField { index, .. } => Some(Selector::Tuple(*index)),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    continue;
+                };
+                if project(types, &param.place, &path).as_ref() == Some(&alias) {
+                    return Some(if path.is_empty() {
+                        Self::Direct(Operand::Parameter(parameter))
+                    } else {
+                        Self::Projected {
+                            parameter,
+                            path: path.into_boxed_slice(),
+                        }
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn substitute(
+        &self,
+        types: &TypeCtx,
+        params: &[ResourceLocal],
+        inputs: Option<&ReadInputs<'_>>,
+        aliases: &RawCellAddressAliases,
+        args: &[Place],
+        recursive: bool,
+    ) -> Option<Self> {
+        if let Self::Direct(Operand::Literal(_)) = self {
+            return Some(self.clone());
+        }
+        let arg = self.instantiate(types, inputs, args)?;
+        let result = Self::capture(types, params, inputs?, aliases, &arg)?;
+        // 再帰呼び出しごとに経路が延びる場合は、有限の事前条件として扱えない。
+        (!recursive || result.depth() <= self.depth()).then_some(result)
+    }
+
+    pub(super) fn instantiate(
+        &self,
+        types: &TypeCtx,
+        inputs: Option<&ReadInputs<'_>>,
+        args: &[Place],
+    ) -> Option<Place> {
+        let (index, path) = match self {
+            Self::Direct(Operand::Literal(value)) => {
+                return Some(Place::i32_constant(*value, types.i32()))
+            }
+            Self::Direct(Operand::Parameter(index)) => (*index, &[][..]),
+            Self::Projected { parameter, path } => (*parameter, path.as_ref()),
+        };
+        let arg = args.get(index)?;
+        if inputs.is_some_and(|f| f.repeated(arg) && f.operand(arg).is_none()) {
+            return None;
+        }
+        project(types, arg, path)
+    }
+}

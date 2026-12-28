@@ -295,9 +295,9 @@ fn main %impure fn void i32 \void:
         |> push 4 |> unwrap_ok
     let parts src |> partition @is_even |> unwrap_ok
     let evens_len_value len matched &parts
-    let evens_get_value unwrap get (matched &parts) 1
+    let evens_get_value unwrap get matched &parts 1
     let odds_len_value len rest &parts
-    let odds_get_value unwrap get (rest &parts) 0
+    let odds_get_value unwrap get rest &parts 0
     free parts
     let report:
         test_report_new "vec_partition_helpers"

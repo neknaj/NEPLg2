@@ -17,13 +17,13 @@ ret: 42
 
 fn next %fn i32 i32 \x: add x 1
 fn previous %fn i32 i32 \x: sub x 1
-fn choose %fn bool (fn i32 i32) \forward:
+fn choose %fn bool fn i32 i32 \forward:
     if forward @next @previous
 fn apply %fn fn i32 i32 fn i32 i32 \f\x: f x
 fn main %fn void i32 \void:
     let a choose true
     let b choose false
-    add (apply a 21) (apply b 21)
+    add apply a 21 apply b 21
 ```
 
 ## 宣言順と無関係に総称関数へ渡す定義を選ぶ
@@ -69,7 +69,7 @@ fn run %fn Pending fn i32 i32 \value\x:
 fn main %fn void i32 \void:
     let a Pending @combine 30
     let b Pending @combine 20
-    add (run a 5) (run b 3)
+    add run a 5 run b 3
 ```
 
 ## 5 引数の関数をコールバックとして呼ぶ

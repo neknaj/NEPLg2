@@ -109,7 +109,7 @@ stdout: "test_report name=\"generic_mem_ptr_copy_impl\" count=1 failed=0\nassert
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let p mem_ptr_wrap<i32> 32;
+    let p %MemPtr i32 mem_ptr_wrap 32;
     let a mem_ptr_addr p;
     let b mem_ptr_addr p;
     let actual %i32 if eq add a b 64 1 0

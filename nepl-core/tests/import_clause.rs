@@ -11,10 +11,10 @@ const DEP: &str = r#"
 
 #import "dep2" as *
 
-pub fn allowed <()->i32> ():
+pub fn allowed %fn void i32 \void:
     41
 
-fn hidden <()->i32> ():
+fn hidden %fn void i32 \void:
     7
 "#;
 
@@ -22,7 +22,7 @@ const DEP2: &str = r#"
 #indent 4
 #no_prelude
 
-pub fn leaked <()->i32> ():
+pub fn leaked %fn void i32 \void:
     99
 "#;
 
@@ -119,6 +119,138 @@ fn assert_undefined_identifier(diags: &[Diagnostic]) {
 }
 
 #[test]
+fn entry_and_function_aliases_observe_import_visibility_and_renaming() {
+    use nepl_core::diagnostic_codes::ResolveDiagnosticCode;
+
+    for (clause, name, visible) in [
+        ("*", "allowed", true),
+        ("*", "hidden", false),
+        ("*", "leaked", false),
+        ("dep", "allowed", false),
+        ("{ allowed as exposed }", "allowed", false),
+        ("{ allowed as exposed }", "exposed", true),
+    ] {
+        let header = format!("#target core\n#no_prelude\n#import \"dep\" as {clause}\n");
+        for (src, code) in [
+            (
+                format!("#entry {name}\n{header}"),
+                ResolveDiagnosticCode::EntryFunctionMissingOrAmbiguous,
+            ),
+            (
+                format!("#entry main\n{header}fn main {name};\n"),
+                ResolveDiagnosticCode::AliasTargetNotFound,
+            ),
+        ] {
+            if visible {
+                compile_with_dep(&src).unwrap_or_else(|e| panic!("{src}\n{e:?}"));
+            } else {
+                let ds = expect_compile_err(&src);
+                assert!(ds.iter().any(|d| d.code == DiagnosticCode::Resolve(code)), "{src}\n{ds:?}");
+            }
+        }
+    }
+}
+
+fn run_pure_entry(wasm: &[u8]) -> i32 {
+    use wasmi::{Engine, Linker, Module, Store};
+
+    let engine = Engine::default();
+    let mut store = Store::new(&engine, ());
+    let module = Module::new(&engine, wasm).unwrap();
+    let instance = Linker::new(&engine).instantiate(&mut store, &module).unwrap()
+        .start(&mut store).unwrap();
+    let main = instance.get_typed_func::<(), i32>(&store, "main").unwrap();
+    main.call(&mut store, ()).unwrap()
+}
+
+#[test]
+fn entry_and_function_aliases_retain_the_local_definition_without_its_byte_offset() {
+    for (name, clause) in [("start", "*"), ("run", "{ run as start }")] {
+        let other = format!("#no_prelude\npub fn {name} %fn void i32 \\void: 9\n");
+        for (entry, decl) in [
+            ("start", ""),
+            ("main", "fn main start;\n"),
+            ("main", "fn main %fn void i32 \\void: start\n"),
+        ] {
+            let source = format!(
+                "#entry {entry}\n#target core\n#no_prelude\n#import \"other\" as {clause}\nfn start %fn void i32 \\void: 7\n{decl}"
+            );
+            let compile = |source: &str| {
+                wasm_with_virtual_sources(source, &[("other.nepl", &other)])
+                    .unwrap_or_else(|e| panic!("{source}\n{e:?}"))
+            };
+            let original = compile(&source);
+            let edited = compile(&format!("// 位置の移動\n{source}"));
+            assert_eq!(original, edited);
+            assert_eq!(run_pure_entry(&edited), 7);
+        }
+    }
+}
+
+#[test]
+fn entry_and_function_aliases_retain_imported_overloads_with_different_bounds() {
+    let other = r#"#no_prelude
+pub trait Number:
+    fn count %fn Self i32 \_: 0
+impl Number for i32:
+    fn count %fn i32 i32 \n: n
+pub fn rank <.T: Number> %fn .T i32 \_: 7
+"#;
+    for (alias, name) in [("", "rank"), ("fn score rank;", "score")] {
+        for (argument, expected) in [("1", 7), ("true", 9)] {
+            let source = format!(r#"#entry main
+#target core
+#no_prelude
+#import "other" as *
+trait Flag:
+    fn test %fn Self i32 \_: 0
+impl Flag for bool:
+    fn test %fn bool i32 \b: if b 1 0
+fn rank <.T: Flag> %fn .T i32 \_: 9
+{alias}
+fn main %fn void i32 \void: {name} {argument}
+"#);
+            let wasm = wasm_with_virtual_sources(&source, &[("other.nepl", other)])
+                .unwrap_or_else(|e| panic!("{source}\n{e:?}"));
+            assert_eq!(run_pure_entry(&wasm), expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn entry_and_function_aliases_do_not_choose_between_distinct_imports_by_order() {
+    use nepl_core::diagnostic_codes::{ResolveDiagnosticCode, TypeDiagnosticCode};
+
+    let first = "#no_prelude\npub fn start %fn void i32 \\void: 7\n";
+    let second = "#no_prelude\npub fn start %fn void i32 \\void: 9\n";
+    let ambiguous = DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous);
+    for (left, right) in [("first", "second"), ("second", "first")] {
+        for (declarations, expected) in [
+            ("fn main %fn void i32 \\void: start", ambiguous),
+            ("fn run start;\nfn main %fn void i32 \\void: run", ambiguous),
+            (
+                "fn main start;",
+                DiagnosticCode::Resolve(ResolveDiagnosticCode::EntryFunctionMissingOrAmbiguous),
+            ),
+        ] {
+            let source = format!(
+                "#entry main\n#target core\n#no_prelude\n#import \"{left}\" as *\n#import \"{right}\" as *\n{declarations}\n"
+            );
+            let result = compile_with_virtual_sources(
+                &source, &[("first.nepl", first), ("second.nepl", second)],
+            );
+            let Err(CoreError::Diagnostics(diagnostics)) = result else {
+                panic!("expected an ambiguity diagnostic for {source}");
+            };
+            assert!(
+                diagnostics.iter().any(|d| d.code == expected),
+                "{source}\n{diagnostics:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn alias_import_hides_unqualified_symbols_but_keeps_qualified_access() {
     let unqualified = r#"
 #entry main
@@ -127,7 +259,7 @@ fn alias_import_hides_unqualified_symbols_but_keeps_qualified_access() {
 
 #import "dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     let diags = expect_compile_err(unqualified);
@@ -140,7 +272,7 @@ fn main <()->i32> ():
 
 #import "dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep::allowed
 "#;
     compile_with_dep(qualified).expect("qualified alias import should compile");
@@ -152,7 +284,7 @@ fn main <()->i32> ():
 
 #import "dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep::hidden
 "#;
     let diags = expect_compile_err(private_qualified);
@@ -168,7 +300,7 @@ fn alias_import_follows_merge_facade_for_qualified_access() {
 
 #import "facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::allowed
 "#;
     compile_with_dep(through_facade).expect("qualified facade import should expose merged symbols");
@@ -180,7 +312,7 @@ fn main <()->i32> ():
 
 #import "facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::leaked
 "#;
     let diags = expect_compile_err(non_merge_transitive);
@@ -196,7 +328,7 @@ fn alias_import_follows_pub_open_reexports_for_qualified_access() {
 
 #import "pub_open_facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::leaked
 "#;
     compile_with_dep(reexported).expect("qualified alias import should expose pub open reexports");
@@ -208,7 +340,7 @@ fn main <()->i32> ():
 
 #import "dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep::leaked
 "#;
     let diags = expect_compile_err(private_transitive);
@@ -224,7 +356,7 @@ fn alias_import_preserves_pub_selective_reexport_aliases() {
 
 #import "pub_selective_facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::exposed
 "#;
     compile_with_dep(aliased)
@@ -237,7 +369,7 @@ fn main <()->i32> ():
 
 #import "pub_selective_facade" as facade
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     facade::leaked
 "#;
     let diags = expect_compile_err(original);
@@ -250,7 +382,7 @@ fn alias_qualified_call_survives_same_name_facade_wrapper() {
 #indent 4
 #no_prelude
 
-pub fn scan <(i32)->i32> (x):
+pub fn scan %fn i32 i32 \x:
     x
 "#;
     let facade = r#"
@@ -259,7 +391,7 @@ pub fn scan <(i32)->i32> (x):
 
 #import "impls" as impls
 
-pub fn scan <(i32)->i32> (x):
+pub fn scan %fn i32 i32 \x:
     impls::scan x
 "#;
     let main = r#"
@@ -269,7 +401,7 @@ pub fn scan <(i32)->i32> (x):
 
 #import "facade_same" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     scan 40
 "#;
     compile_with_virtual_sources(
@@ -289,7 +421,7 @@ pub enum E:
     A <i32>
     B
 
-pub fn make <()->E> ():
+pub fn make %fn void E \void:
     E::A 42
 "#;
     let main = r#"
@@ -299,7 +431,7 @@ pub fn make <()->E> ():
 
 #import "enum_dep" as dep
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let value dep::make
     match value:
         dep::E::A v:
@@ -371,8 +503,8 @@ fn extern_visibility_controls_imported_abi_symbols() {
 #indent 4
 #no_prelude
 
-#extern "env" "hidden_tick" fn hidden_tick <()->i32>
-pub #extern "env" "public_tick" fn public_tick <()->i32>
+#extern "env" "hidden_tick" fn hidden_tick %fn void i32
+pub #extern "env" "public_tick" fn public_tick %fn void i32
 "#;
     let facade = r#"
 #indent 4
@@ -387,7 +519,7 @@ pub #import "extern_dep" as *
 
 #import "extern_facade" as abi
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     abi::public_tick
 "#;
     compile_with_virtual_sources(
@@ -406,7 +538,7 @@ fn main <()->i32> ():
 
 #import "extern_dep" as abi
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     abi::hidden_tick
 "#;
     let Err(CoreError::Diagnostics(diags)) =
@@ -426,7 +558,7 @@ fn default_import_hides_unqualified_symbols_but_keeps_default_alias() {
 
 #import "./dep"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     let diags = expect_compile_err(unqualified);
@@ -439,7 +571,7 @@ fn main <()->i32> ():
 
 #import "./dep"
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     dep::allowed
 "#;
     compile_with_dep(qualified).expect("default alias import should compile");
@@ -454,7 +586,7 @@ fn selective_import_only_exposes_selected_symbols() {
 
 #import "dep" as { allowed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     compile_with_dep(allowed).expect("selected import should compile");
@@ -466,7 +598,7 @@ fn main <()->i32> ():
 
 #import "dep" as { allowed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     hidden
 "#;
     let diags = expect_compile_err(hidden);
@@ -482,7 +614,7 @@ fn selective_import_rejects_private_source_symbols() {
 
 #import "dep" as { hidden }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     hidden
 "#;
     let diags = expect_compile_err(hidden);
@@ -498,7 +630,7 @@ fn selective_import_does_not_leak_transitive_open_imports() {
 
 #import "dep" as { allowed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     leaked
 "#;
     let diags = expect_compile_err(leaked);
@@ -514,7 +646,7 @@ fn selective_import_alias_exposes_alias_only() {
 
 #import "dep" as { allowed as renamed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     renamed
 "#;
     compile_with_dep(aliased).expect("selective alias import should compile");
@@ -526,7 +658,7 @@ fn main <()->i32> ():
 
 #import "dep" as { allowed as renamed }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     let diags = expect_compile_err(original);
@@ -542,7 +674,7 @@ fn selective_import_glob_follows_module_graph_open_semantics() {
 
 #import "dep" as { allowed::* }
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     compile_with_dep(src).expect("selective glob import should expose imported symbols");
@@ -557,7 +689,7 @@ fn open_import_exposes_unqualified_symbols() {
 
 #import "dep" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     allowed
 "#;
     compile_with_dep(src).expect("open import should expose unqualified symbols");
@@ -572,7 +704,7 @@ fn open_import_does_not_expose_private_symbols() {
 
 #import "dep" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     hidden
 "#;
     let diags = expect_compile_err(src);
@@ -588,7 +720,7 @@ fn open_import_does_not_expose_private_transitive_open_imports() {
 
 #import "dep" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     leaked
 "#;
     let diags = expect_compile_err(src);
@@ -619,7 +751,7 @@ pub #import "chain_d" as *
 #indent 4
 #no_prelude
 
-pub fn leaf <()->i32> ():
+pub fn leaf %fn void i32 \void:
     123
 "#;
     let main = r#"
@@ -629,7 +761,7 @@ pub fn leaf <()->i32> ():
 
 #import "chain_a" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     leaf
 "#;
     compile_with_virtual_sources(
@@ -662,7 +794,7 @@ pub #import "chain_c" as { leaf as renamed }
 #indent 4
 #no_prelude
 
-pub fn leaf <()->i32> ():
+pub fn leaf %fn void i32 \void:
     77
 "#;
     let aliased = r#"
@@ -672,7 +804,7 @@ pub fn leaf <()->i32> ():
 
 #import "chain_a" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     renamed
 "#;
     compile_with_virtual_sources(
@@ -692,7 +824,7 @@ fn main <()->i32> ():
 
 #import "chain_a" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     leaf
 "#;
     let Err(CoreError::Diagnostics(diags)) = compile_with_virtual_sources(

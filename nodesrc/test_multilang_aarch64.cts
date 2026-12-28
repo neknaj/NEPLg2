@@ -13,7 +13,7 @@ const sources = compilerSources("alloc/io/endian/little");
 
 type Program = import("./ir_fixture.cts").Program;
 type Trap = import("./ir_fixture.cts").Trap;
-const { commonImports, support, makeRunner, sequence, vectors, pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
+const { commonImports, support, makeRunner, sequence, vectors, pack, branchCases, trapIndex }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
 const imports = commonImports + String.raw`#import "compiler/backend/arm/aarch64" as arm
 #import "compiler/backend/arm/aarch64" as { Aarch64Error }
 `;
@@ -21,7 +21,7 @@ const imports = commonImports + String.raw`#import "compiler/backend/arm/aarch64
 const harness = imports + String.raw`
 ${support}
 fn inspect %impure fn &IrFunction impure fn i32 i32 \function\argument:
-    stack (unwrap_ok arm::stack_size function)
+    stack unwrap_ok arm::stack_size function
     let code unwrap_ok arm::emit function
     reference function argument code
 
@@ -39,12 +39,13 @@ function sample(name: Program, literal: number, argument: number, expected: numb
     const frames = {
         identity: 0, constant: 0, add: 16, sub: 16, mul: 16, div: 16, rem: 16, eq: 16, min: 16,
         repeat: 16, eager: 16, transform: 16, chain: 16,
+        guarded: 32, nested: 32, trapped: 16, longArm: 16,
         slots: Math.ceil(count / 4) * 16, wide: Math.ceil((count + 1) / 4) * 16,
     };
     const frame = frames[name];
     assert.deepEqual(run.limits, []);
     assert.deepEqual(run.stacks, [frame]);
-    assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, 2]]);
+    assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, trapIndex(name, expected)]]);
     if (typeof expected === "number") assert.equal(run.result, expected);
     assert.equal(run.code.length % 4, 0);
     assert.equal(run.code.readUInt32LE(run.code.length - 4), 0xd65f03c0);
@@ -56,6 +57,16 @@ function words(code: Buffer) {
 }
 
 // 期待値は A64 のアセンブル結果と照合した命令語である。
+test("条件分岐は選んだ側の値か実行時エラーを返す", () => {
+    const cases = branchCases(sample);
+    const code = words(cases[0].code);
+    assert.deepEqual(code.slice(10, 12), [0x35000041, 0x14000006]);
+    assert.equal(code[16], 0x14000010);
+    assert.equal(code[11 + (code[11] & 0x03ffffff)], 0x52800a81);
+    assert.equal(code[16 + (code[16] & 0x03ffffff)], 0xb94003e0);
+    assert.equal(words(cases[8].code)[11], 0x14000310);
+});
+
 test("W0 からの直接返却と MOVZ、MOVN、MOVK の選択を調べる", () => {
     assert.deepEqual(words(sample("identity", 0, -1, -1).code), [0xd65f03c0]);
     for (const [n, body] of [
@@ -143,8 +154,8 @@ const twice = imports + String.raw`
 fn attempt %fn &IrFunction i32 \function:
     match arm::emit function:
         Result::Ok code:
-            let size io_bytebuf_len &code
-            io_bytebuf_free code
+            let size len &code
+            free code
             size
         Result::Err error:
             match error:
@@ -159,11 +170,11 @@ fn attempt %fn &IrFunction i32 \function:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
-    let pair IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) at)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+    let code unwrap_ok v::push code IrInstruction IrOp::Const literal at
+    let pair IrBinary IrBinaryOp::Add IrValueId 0 IrValueId 1
+    let code unwrap_ok v::push code IrInstruction IrOp::Binary pair at
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 at
     let function unwrap_ok ir::verify code
     let first attempt &function
     let second attempt &function

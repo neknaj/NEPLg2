@@ -1,0 +1,53 @@
+//: # 比較演算と条件式の型
+//: 比較の結果と条件には、同じアリーナの bool を使う。
+//: 分岐とその各節の署名は、セルフホスト版の型検査器と共有する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/check/module/conditional_operators" as clauses
+#import "neplg2/core/check/module/conditional_operators" as { BranchTypes }
+#import "neplg2/core/ty/ty" as *
+
+//: 比較の署名と、条件式の署名を保持する。
+pub struct ControlTypes:
+    compare %SelfhostTypeId
+    branches %BranchTypes
+
+impl Clone for ControlTypes:
+    fn clone %fn &ControlTypes ControlTypes \self: *self
+
+impl Copy for ControlTypes:
+    fn copy_mark %fn ControlTypes ControlTypes \self: self
+
+//: 署名を追加したアリーナは型検査側に引き渡す。
+pub struct Allocation:
+    arena %SelfhostTypeArena
+    control %Option ControlTypes
+
+//: 二つの引数は同じ型を取り、算術演算と比較演算で結果型が異なる。
+pub fn binary %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\parameter\result:
+    match v::filled 2 parameter:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok args: selfhost_type_arena_add_function arena args result
+
+//: 比較と分岐を使用する式にだけ署名を確保する。
+pub fn allocate %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn bool Result Allocation StdErrorKind \arena\int_type\needed:
+    if not needed:
+        then: Result::Ok Allocation arena none
+        else:
+            match clauses::allocate arena:
+                Result::Err e: Result::Err e
+                Result::Ok allocated:
+                    let types allocated.types
+                    match binary field::get allocated "arena" int_type types.boolean:
+                        Result::Err e: Result::Err e
+                        Result::Ok pair:
+                            let compare selfhost_type_arena_alloc_type_id &pair
+                            let control ControlTypes compare types
+                            Result::Ok Allocation selfhost_type_arena_alloc_into_arena pair some control

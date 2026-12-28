@@ -1,9 +1,6 @@
 //: # std/stdio/write/bytes
-//: `ByteBuf` を stdout / stderr へ書き出す adapter
-//:
-//: ### 目的
-//: - `ByteBuf` owner の消費と cleanup を text / fd scratch 境界から分離します。
-//: - 成功/失敗にかかわらず入力 buffer を解放し、write result を caller へ返します。
+//: `ByteBuf` の[有効範囲/ゆうこうはんい]を[文字列/もじれつ]に[変換/へんかん]せず、[指定/してい]した[出力先/しゅつりょくさき]へ[書/か]き[込/こ]む。
+//: [入力/にゅうりょく]バッファの[所有権/しょゆうけん]は `write_fd` に[移動/いどう]し、[成否/せいひ]にかかわらず[領域/りょういき]を[解放/かいほう]する。
 
 #indent 4
 
@@ -11,44 +8,24 @@
 #import "core/result" as *
 #import "./fd" as *
 
-//: ## stdio_write_bytes_result
-//: `ByteBuf` を stdout へ[書/か]き[出/だ]し、失敗を `Result` で[返/かえ]す
-//:
-//: ### [目的/もくてき]
-//: - `std/streamio` が binary write を `str` [変換/へんかん]なしで[実行/じっこう]し、stdout write [失敗/しっぱい]を[保持/ほじ]できるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - `bytes` の[所有権/しょゆうけん]を[受/う]け[取/と]り、成功/失敗にかかわらず最後に解放します。
-//:
-//: ### [計算量/けいさんりょう]
-//: - [書/か]き[込/こ]み byte [数/すう]を n として O(n) です。
-pub fn stdio_write_bytes_result %impure fn ByteBuf Result unit StdErrorKind \bytes:
-    stdio_write_fd_bytebuf_result 1 bytes
+//: ## write_stdout
+//: [標準出力/ひょうじゅんしゅつりょく]へ[書/か]き[込/こ]み、[成否/せいひ]を[返/かえ]す。[出力量/しゅつりょう]を n バイトとすると[計算量/けいさんりょう]は O(n) である。
+pub fn write_stdout %impure fn ByteBuf Result unit StdErrorKind \bytes:
+    write_fd 1 bytes
 
-//: ## stdio_write_stderr_bytes_result
-//: `ByteBuf` を stderr へ[書/か]き[出/だ]し、失敗を `Result` で[返/かえ]す
-//:
-//: ### [注意/ちゅうい]
-//: - `bytes` の[所有権/しょゆうけん]を[受/う]け[取/と]り、成功/失敗にかかわらず最後に解放します。
-pub fn stdio_write_stderr_bytes_result %impure fn ByteBuf Result unit StdErrorKind \bytes:
-    stdio_write_fd_bytebuf_result 2 bytes
+//: ## write_stderr
+//: [標準/ひょうじゅん]エラー[出力/しゅつりょく]へ[書/か]き[込/こ]み、[成否/せいひ]を[返/かえ]す。
+pub fn write_stderr %impure fn ByteBuf Result unit StdErrorKind \bytes:
+    write_fd 2 bytes
 
-//: ## stdio_write_bytes
-//: `ByteBuf` を stdout へ[書/か]き[出/だ]す unit API
-pub fn stdio_write_bytes %impure fn ByteBuf unit \bytes:
-    match stdio_write_bytes_result bytes:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            unit
+//: ## print
+//: [標準出力/ひょうじゅんしゅつりょく]へ[書/か]き[込/こ]む。[失敗/しっぱい]を[検出/けんしゅつ]する[場合/ばあい]は `write_stdout` を[使/つか]う。
+pub fn noshadow print %impure fn ByteBuf unit \bytes:
+    let _ write_stdout bytes
     unit
 
-//: ## stdio_write_stderr_bytes
-//: `ByteBuf` を stderr へ[書/か]き[出/だ]す unit API
-pub fn stdio_write_stderr_bytes %impure fn ByteBuf unit \bytes:
-    match stdio_write_stderr_bytes_result bytes:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            unit
+//: ## eprint
+//: [標準/ひょうじゅん]エラー[出力/しゅつりょく]へ[書/か]き[込/こ]む。[失敗/しっぱい]を[検出/けんしゅつ]する[場合/ばあい]は `write_stderr` を[使/つか]う。
+pub fn eprint %impure fn ByteBuf unit \bytes:
+    let _ write_stderr bytes
     unit

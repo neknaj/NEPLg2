@@ -154,9 +154,9 @@ pub fn selfhost_block_body_result_segment_span %fn SelfhostBodySegment SelfhostS
 //: - この関数は expression の型検査を行いません。call reduction と expected type check は caller 側で行います。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(input)`: block result expression の reducer input owner です。
-//: - `Err(PrefixBuildFailed)`: segment head から prefix list を作れませんでした。
-//: - `Err(CandidateCollectFailed)`: head の callable candidate 収集に失敗しました。
+//: - `Result::Ok input`: block result expression の reducer input owner です。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::PrefixBuildFailed span`: segment head から prefix list を作れませんでした。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::CandidateCollectFailed span`: head の callable candidate 収集に失敗しました。
 //:
 //: [計算量/けいさんりょう]:
 //: - head token 数を k とすると prefix build は O(k) です。candidate collection は scope/signature table の大きさに依存します。
@@ -183,8 +183,8 @@ fn selfhost_block_body_result_from_expression_segment %impure fn &Vec SelfhostTo
 //: - この legacy single-input API に渡された `BlockIntro` は `NestedBlockUnsupported` として fail-closed にし、body を再帰的に式として成功扱いしません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(input)`: expression line から作った reducer input owner です。
-//: - `Err(NestedBlockUnsupported)`: segment が nested block intro でした。
+//: - `Result::Ok input`: expression line から作った reducer input owner です。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::NestedBlockUnsupported span`: segment が nested block intro でした。
 //: - その他の `Err`: expression segment の prefix/candidate 構築失敗です。
 //:
 //: [計算量/けいさんりょう]:
@@ -208,8 +208,8 @@ fn selfhost_block_body_result_from_single_segment %impure fn &Vec SelfhostToken 
 //: - この helper に渡された `BlockIntro` は `NestedBlockUnsupported` として fail-closed にし、nested block を flat prefix list へ潰しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(input)`: expression line から作った reducer input owner です。
-//: - `Err(error)`: nested block、prefix build、candidate collection のいずれかの失敗です。
+//: - `Result::Ok input`: expression line から作った reducer input owner です。
+//: - `Result::Err error`: nested block、prefix build、candidate collection のいずれかの失敗です。
 pub fn selfhost_block_body_result_input_from_segment %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostBodySegment Result SelfhostBlockBodyResultInput SelfhostBlockBodyResultError \tokens\source\scope\signatures\segment:
     selfhost_block_body_result_from_single_segment tokens source scope signatures segment
 
@@ -225,10 +225,10 @@ pub fn selfhost_block_body_result_input_from_segment %impure fn &Vec SelfhostTok
 //: - segment list の長さと index 取得が矛盾した場合は `InternalInvariant` です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(input)`: single expression body から作った reducer input owner です。
-//: - `Err(EmptyBody)`: block body に expression がありません。
-//: - `Err(MultipleSegments)`: top-level expression が複数あります。
-//: - `Err(error)`: single segment の入力構築失敗です。
+//: - `Result::Ok input`: single expression body から作った reducer input owner です。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::EmptyBody span`: block body に expression がありません。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::MultipleSegments span`: top-level expression が複数あります。
+//: - `Result::Err error`: single segment の入力構築失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - segment 数判定は O(1) です。1 segment の場合の支配的コストは input 構築に従います。
@@ -237,22 +237,22 @@ fn selfhost_block_body_result_from_segment_list %impure fn &Vec SelfhostToken im
     if:
         eq count 0
         then:
-            selfhost_body_segment_list_free segments
+            free segments
             Result::Err selfhost_block_body_result_error_new SelfhostBlockBodyResultErrorKind::EmptyBody span
         else:
             if:
                 gt count 1
                 then:
-                    selfhost_body_segment_list_free segments
+                    free segments
                     Result::Err selfhost_block_body_result_error_new SelfhostBlockBodyResultErrorKind::MultipleSegments span
                 else:
                     match selfhost_body_segment_list_get &segments 0:
                         Option::Some segment:
                             let result %Result SelfhostBlockBodyResultInput SelfhostBlockBodyResultError selfhost_block_body_result_from_single_segment tokens source scope signatures segment
-                            selfhost_body_segment_list_free segments
+                            free segments
                             result
                         Option::None:
-                            selfhost_body_segment_list_free segments
+                            free segments
                             Result::Err selfhost_block_body_result_error_new SelfhostBlockBodyResultErrorKind::InternalInvariant span
 
 //: selfhost_block_body_result_input_from_trailing_block: 末尾 block argument body を block result input へ[変換/へんかん]する
@@ -262,12 +262,12 @@ fn selfhost_block_body_result_from_segment_list %impure fn &Vec SelfhostToken im
 //: - caller は返された input を `BlockResult` expectation 付きの source-backed call reducer へ渡します。
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(input)`: nested body は単一 expression line で、prefix list と候補列を構築できました。
-//: - `Err(SegmentFailed)`: body envelope の segment 化に失敗しました。
-//: - `Err(EmptyBody)`: segmenter は成功したが segment がありませんでした。
-//: - `Err(MultipleSegments)`: この単一 input API では top-level expression が複数あることを示します。source-backed call reducer はこの signal を normal path として扱わず、segment list を一度だけ作る dispatcher から `BlockSequence` へ進みます。
-//: - `Err(NestedBlockUnsupported)`: block result body 自体がさらに `BlockIntro` でした。
-//: - `Err(PrefixBuildFailed)` / `Err(CandidateCollectFailed)`: expression head の入力構築に失敗しました。
+//: - `Result::Ok input`: nested body は単一 expression line で、prefix list と候補列を構築できました。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::SegmentFailed span`: body envelope の segment 化に失敗しました。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::EmptyBody span`: segmenter は成功したが segment がありませんでした。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::MultipleSegments span`: この単一 input API では top-level expression が複数あることを示します。source-backed call reducer はこの signal を normal path として扱わず、segment list を一度だけ作る dispatcher から `BlockSequence` へ進みます。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::NestedBlockUnsupported span`: block result body 自体がさらに `BlockIntro` でした。
+//: - 入力の構築に失敗すると `Result::Err error` を返す。`error.kind` は `PrefixBuildFailed` または `CandidateCollectFailed` である。
 pub fn selfhost_block_body_result_input_from_trailing_block %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostTrailingBlockArgument Result SelfhostBlockBodyResultInput SelfhostBlockBodyResultError \tokens\source\scope\signatures\block_arg:
     match selfhost_body_segment_list_from_envelope tokens block_arg.body:
         Result::Ok segments:
@@ -282,12 +282,12 @@ pub fn selfhost_block_body_result_input_from_trailing_block %impure fn &Vec Self
 //: - この関数は segment 化だけを担当し、各 expression line の prefix list / candidate list は `selfhost_block_body_result_input_from_segment` が必要な時点で作ります。
 //:
 //: [契約/けいやく]:
-//: - 成功時の `SelfhostBodySegmentList` owner は caller が必ず `selfhost_body_segment_list_free` で閉じます。
+//: - 成功時に返す `SelfhostBodySegmentList` は呼び出し側が `free` で[解放/かいほう]する。
 //: - segment 化の失敗だけを `SegmentFailed` へ写します。空 body、nested block、各行の prefix/candidate failure は caller 側で既存 error kind へ写します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(segments)`: nested body の top-level segment list です。
-//: - `Err(SegmentFailed)`: body envelope の segment 化に失敗しました。
+//: - `Result::Ok segments`: nested body の top-level segment list です。
+//: - `Result::Err SelfhostBlockBodyResultError SelfhostBlockBodyResultErrorKind::SegmentFailed span`: body envelope の segment 化に失敗しました。
 pub fn selfhost_block_body_result_segments_from_trailing_block %impure fn &Vec SelfhostToken impure fn SelfhostTrailingBlockArgument Result SelfhostBodySegmentList SelfhostBlockBodyResultError \tokens\block_arg:
     match selfhost_body_segment_list_from_envelope tokens block_arg.body:
         Result::Ok segments:

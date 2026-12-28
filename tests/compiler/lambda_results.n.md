@@ -9,7 +9,7 @@ ret: 42
 #target core
 #no_prelude
 fn observe %impure fn i32 i32 \x: x
-fn use %impure fn i32 impure fn (impure fn i32 i32) i32 \x\f:
+fn use %impure fn i32 impure fn impure fn i32 i32 i32 \x\f:
     f x
 fn main %impure fn void i32 \void:
     use 42 \x:
@@ -26,7 +26,7 @@ ret: 42
 #no_prelude
 fn observe %impure fn i32 bool \_: false
 fn observe %impure fn i32 i32 \x: x
-fn use %impure fn i32 impure fn (impure fn i32 i32) i32 \x\f:
+fn use %impure fn i32 impure fn impure fn i32 i32 i32 \x\f:
     f x
 fn main %impure fn void i32 \void:
     42 |> use \x:
@@ -42,7 +42,7 @@ diag_code: effect.pure.calls_impure
 #target core
 #no_prelude
 fn observe %impure fn i32 i32 \x: x
-fn use %impure fn i32 impure fn (fn i32 i32) i32 \x\f:
+fn use %impure fn i32 impure fn fn i32 i32 i32 \x\f:
     f x
 fn main %impure fn void i32 \void:
     use 42 \x:
@@ -58,7 +58,7 @@ diag_code: type.return.mismatch
 #target core
 #no_prelude
 fn observe %impure fn i32 i32 \x: x
-fn use %impure fn i32 impure fn (impure fn i32 i32) i32 \x\f:
+fn use %impure fn i32 impure fn impure fn i32 i32 i32 \x\f:
     f x
 fn main %impure fn void i32 \void:
     use 42 \x:

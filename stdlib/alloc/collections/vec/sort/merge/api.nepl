@@ -103,7 +103,7 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
         le width 1
         then unit
         else:
-            let mid add l (div_s width 2)
+            let mid add l div_s width 2
             sort_merge_range_data data_ptr buf l mid;
             sort_merge_range_data data_ptr buf mid r;
 
@@ -118,7 +118,7 @@ fn sort_merge_range_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn MemPtr .T
             let mut j %i32 mid;
             let mut k %i32 l;
 
-            while and (lt i mid) (lt j r):
+            while and lt i mid lt j r:
                 do:
                     let a %.T sort_merge_buffer_get buf i;
                     let b %.T sort_merge_buffer_get buf j;

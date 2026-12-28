@@ -1,13 +1,7 @@
-//: # std/fs/path
-//: `std/fs` の path helper public facade
-//:
-//: ### 目的
-//: - `std/fs/path` の既存 import path から、directory entry helper と path normalization を公開します。
-//: - entry 名の byte helper と relative path 正規化を submodule に分け、WASI syscall や fd read/write helper と責務を混ぜないようにします。
-//:
-//: ### 注意
-//: - path API は `/` 区切りの WASI guest path だけを受け付け、absolute path と Windows host path 風の `\` / `:` を拒否します。
-//: - ここは互換 import path のための facade です。処理本体は `std/fs/path/entry` と `std/fs/path/normalize` に置きます。
+//: # OS 向けのパス操作
+//: パスの正規化とディレクトリ項目の整列を公開する。`alloc/fs/path` と同じく、
+//: 先頭の `/`、NUL、逆斜線、コロン、ルートを越える親への移動を拒否する。
+//: 失敗時は操作を含む `FsError` または互換用の errno を返す。
 //:
 //: neplg2:test
 //: ```neplg2

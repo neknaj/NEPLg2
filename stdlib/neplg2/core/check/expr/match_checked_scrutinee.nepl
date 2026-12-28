@@ -73,7 +73,7 @@ fn selfhost_match_checked_scrutinee_validate_success %impure fn SelfhostExpressi
         Option::None:
             selfhost_type_arena_free arena
             v::free checked_arguments
-            selfhost_checked_expr_tree_free checked_tree
+            free checked_tree
             Result::Err SelfhostMatchCheckedScrutineeError::RootMissing
         Option::Some node:
             let root_type %SelfhostTypeId *field::get_ref &node "ty"
@@ -81,7 +81,7 @@ fn selfhost_match_checked_scrutinee_validate_success %impure fn SelfhostExpressi
                 Option::None:
                     selfhost_type_arena_free arena
                     v::free checked_arguments
-                    selfhost_checked_expr_tree_free checked_tree
+                    free checked_tree
                     Result::Err SelfhostMatchCheckedScrutineeError::RootTypeMissing
                 Option::Some _record:
                     Result::Ok SelfhostMatchCheckedScrutineeParts arena result checked_arguments checked_tree root_expr root_type
@@ -120,7 +120,7 @@ pub fn selfhost_match_checked_scrutinee_retry_result %impure fn &SelfhostMatchCo
 pub fn selfhost_match_checked_scrutinee_parts_free %impure fn SelfhostMatchCheckedScrutineeParts unit \parts:
     selfhost_type_arena_free field::get parts "arena"
     v::free field::get parts "checked_arguments"
-    selfhost_checked_expr_tree_free field::get parts "checked_tree"
+    free field::get parts "checked_tree"
 
 //: [対象/たいしょう]式の[検査/けんさ]に使用した式の木を借用する。根から各[引数/ひきすう]への[参照/さんしょう]をたどる際に用いる。
 pub fn selfhost_match_checked_scrutinee_parts_tree %fn &SelfhostMatchCheckedScrutineeParts &SelfhostCheckedExprTree \parts:

@@ -1,29 +1,16 @@
 #indent 4
 
 //: # mono
-//: NEPLg2.0 の monomorphize stage を置くモジュールです。
+//: ジェネリック関数の単相化に用いるキーと、インスタンス ID を[管理/かんり]する。
+//: キーはモジュール番号、関数番号、[型/かた]引数表の開始位置と要素数の組である。
+//: [登録/とうろく]時には 4 項目を `eq` で照合する。`selfhost_mono_instance_key_seed` の一致だけで同一性を判定しない。
+//: `get` はキーを受け取ると ID を、ID を受け取るとキーと ID を含むレコードを返す。
+//: いずれも該当するレコードがない場合は `Option::None` を返す。
+//: trait の実装選択と HIR の複製は未実装である。
 //:
-//: [目的/もくてき]:
-//: - generic instance cache、name mangling、trait impl selection の最終解決をここに集約します。
-//: - generic function の元定義、type argument table の範囲、instance id を typed value として扱います。
-//: - 後続の cache / codegen が同じ key と deterministic seed を使えるようにします。
-//:
-//: [実装/じっそう]:
-//: - `SelfhostMonoDefId` は module 内 function を `(module_index, function_index)` で表します。
-//: - `SelfhostMonoTypeArgRange` は type argument table の連続範囲を表します。空範囲は `first_arg = 0, arg_count = 0` です。
-//: - `SelfhostMonoInstanceKey` は generic instance cache の lookup key です。
-//: - `SelfhostMonoInstanceRecord` は cache に登録済みの key と割り当て済み instance id を 1 value として保持します。
-//: - `SelfhostMonoInstanceCache` は record table を所有し、key lookup と instance id 割り当てを 1 つの storage 境界に閉じます。
-//: - `SelfhostMonoInstanceCacheInternError` は invalid key と storage failure を typed enum として区別します。
-//: - `selfhost_mono_instance_key_seed` は key から symbol suffix / cache bucket 用の deterministic seed を作ります。
-//:
-//: [注意/ちゅうい]:
-//: - ここでは mono instance cache storage までを定義します。trait impl lookup、実際の HIR 複製は別 issue で追加します。
-//: - seed は同一 process / 同一 source で安定する非暗号 hash です。衝突時は `selfhost_mono_instance_key_eq` で実 key を比較してください。
-//:
-//: [計算量/けいさんりょう]:
-//: - [時間/じかん]: key の作成、比較、seed 計算はいずれも O(1)。cache lookup / intern は現在 O(n) です。
-//: - [空間/くうかん]: key / record は O(1)、cache storage は record 数に対して O(n) です。
+//: [計算量/けいさんりょう]
+//: キーの比較と ID による参照には定数時間を要する。
+//: キーによる探索と登録の最悪時間、表の記憶量は登録件数に比例する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -42,6 +29,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 
 //: SelfhostMonoDefId: monomorphize 対象の元 function 定義
 //:
@@ -166,8 +154,8 @@ pub struct SelfhostMonoInstanceCacheInternResult:
 pub fn selfhost_mono_def_id_new %fn i32 fn i32 SelfhostMonoDefId \module_index\function_index:
     SelfhostMonoDefId module_index function_index
 
-//: selfhost_mono_def_id_is_valid: 元 function 定義 ID が有効範囲か判定する
-pub fn selfhost_mono_def_id_is_valid %fn SelfhostMonoDefId bool \def:
+//: モジュール番号と関数番号がともに非負かを判定する。
+pub fn is_valid %fn SelfhostMonoDefId bool \def:
     and ge def.module_index 0 ge def.function_index 0
 
 //: selfhost_mono_type_arg_range_new: type argument table 範囲を作る
@@ -178,27 +166,33 @@ pub fn selfhost_mono_type_arg_range_new %fn i32 fn i32 SelfhostMonoTypeArgRange 
 pub fn selfhost_mono_type_arg_range_empty %fn void SelfhostMonoTypeArgRange \void:
     selfhost_mono_type_arg_range_new 0 0
 
-//: selfhost_mono_type_arg_range_is_valid: type argument table 範囲が有効か判定する
-pub fn selfhost_mono_type_arg_range_is_valid %fn SelfhostMonoTypeArgRange bool \range:
+//: 型引数表の開始位置と要素数がともに非負かを判定する。
+pub fn is_valid %fn SelfhostMonoTypeArgRange bool \range:
     and ge range.first_arg 0 ge range.arg_count 0
 
 //: selfhost_mono_instance_key_new: generic instance key を作る
 pub fn selfhost_mono_instance_key_new %fn SelfhostMonoDefId fn SelfhostMonoTypeArgRange SelfhostMonoInstanceKey \def\type_args:
     SelfhostMonoInstanceKey def type_args
 
-//: selfhost_mono_instance_key_is_valid: instance key が有効な index 範囲だけを持つか判定する
-pub fn selfhost_mono_instance_key_is_valid %fn SelfhostMonoInstanceKey bool \key:
-    and selfhost_mono_def_id_is_valid key.def selfhost_mono_type_arg_range_is_valid key.type_args
+//: 定義 ID と型引数の範囲を検査する。
+pub fn is_valid %fn SelfhostMonoInstanceKey bool \key:
+    and is_valid key.def is_valid key.type_args
 
-//: selfhost_mono_instance_key_eq: instance key の完全一致を判定する
-pub fn selfhost_mono_instance_key_eq %fn SelfhostMonoInstanceKey fn SelfhostMonoInstanceKey bool \a\b:
-    let a_def %SelfhostMonoDefId a.def
-    let b_def %SelfhostMonoDefId b.def
-    let a_args %SelfhostMonoTypeArgRange a.type_args
-    let b_args %SelfhostMonoTypeArgRange b.type_args
-    and:
-        and eq a_def.module_index b_def.module_index eq a_def.function_index b_def.function_index
-        and eq a_args.first_arg b_args.first_arg eq a_args.arg_count b_args.arg_count
+impl Eq for SelfhostMonoDefId:
+    fn eq %fn SelfhostMonoDefId fn SelfhostMonoDefId bool \a\b:
+        and eq a.module_index b.module_index eq a.function_index b.function_index
+
+impl Eq for SelfhostMonoTypeArgRange:
+    fn eq %fn SelfhostMonoTypeArgRange fn SelfhostMonoTypeArgRange bool \a\b:
+        and eq a.first_arg b.first_arg eq a.arg_count b.arg_count
+
+impl Eq for SelfhostMonoInstanceKey:
+    fn eq %fn SelfhostMonoInstanceKey fn SelfhostMonoInstanceKey bool \a\b:
+        and eq a.def b.def eq a.type_args b.type_args
+
+impl Eq for SelfhostMonoInstanceId:
+    fn eq %fn SelfhostMonoInstanceId fn SelfhostMonoInstanceId bool \a\b:
+        eq a.index b.index
 
 //: selfhost_mono_instance_id_new: instance table ID を作る
 pub fn selfhost_mono_instance_id_new %fn i32 SelfhostMonoInstanceId \index:
@@ -208,10 +202,7 @@ pub fn selfhost_mono_instance_id_new %fn i32 SelfhostMonoInstanceId \index:
 pub fn selfhost_mono_instance_id_index %fn SelfhostMonoInstanceId i32 \instance_id:
     instance_id.index
 
-//: selfhost_mono_instance_id_pending: instance がまだ割り当てられていない状態を返す
-//:
-//: [目的/もくてき]:
-//: - 未割り当てを `SelfhostMonoInstanceId(-1)` ではなく `Option::None` として表します。
+//: インスタンス ID の未割当を `Option::None` で表す。
 pub fn selfhost_mono_instance_id_pending %fn void Option SelfhostMonoInstanceId \void:
     none
 
@@ -230,13 +221,13 @@ pub fn selfhost_mono_instance_record_new %fn SelfhostMonoInstanceKey fn Selfhost
 pub fn selfhost_mono_instance_record_key %fn SelfhostMonoInstanceRecord SelfhostMonoInstanceKey \record:
     record.key
 
-//: selfhost_mono_instance_record_id: record の割り当て済み instance id を返す
-pub fn selfhost_mono_instance_record_id %fn SelfhostMonoInstanceRecord SelfhostMonoInstanceId \record:
+//: 登録済みのレコードからインスタンス ID を取得する。
+pub fn instance_id %fn SelfhostMonoInstanceRecord SelfhostMonoInstanceId \record:
     record.instance_id
 
 //: selfhost_mono_instance_record_matches_key: record が lookup key と一致するか判定する
 pub fn selfhost_mono_instance_record_matches_key %fn SelfhostMonoInstanceRecord fn SelfhostMonoInstanceKey bool \record\key:
-    selfhost_mono_instance_key_eq record.key key
+    eq record.key key
 
 //: selfhost_mono_instance_cache_new: 空の mono instance cache を作る
 pub fn selfhost_mono_instance_cache_new %impure fn void Result SelfhostMonoInstanceCache StdErrorKind \void:
@@ -247,21 +238,17 @@ pub fn selfhost_mono_instance_cache_new %impure fn void Result SelfhostMonoInsta
         Result::Err e:
             Result::Err e
 
-//: selfhost_mono_instance_cache_free: cache storage を解放する
-pub fn selfhost_mono_instance_cache_free %impure fn SelfhostMonoInstanceCache unit \cache:
+//: キャッシュが所有するレコード表を解放する。
+pub fn free %impure fn SelfhostMonoInstanceCache unit \cache:
     v::free field::get cache "records"
 
-//: selfhost_mono_instance_cache_len: cache 内の record 数を返す
-pub fn selfhost_mono_instance_cache_len %fn &SelfhostMonoInstanceCache i32 \cache:
+//: 登録済みのレコード数を返す。
+pub fn len %fn &SelfhostMonoInstanceCache i32 \cache:
     let records %&Vec SelfhostMonoInstanceRecord field::get_ref cache "records"
     v::len records
 
-//: selfhost_mono_instance_cache_record_at: instance id に対応する record を返す
-//:
-//: [目的/もくてき]:
-//: - 後続の name mangling / codegen が instance id から元 key を確認できるようにします。
-//: - 範囲外の id は `Option::None` とし、invalid id sentinel を作りません。
-pub fn selfhost_mono_instance_cache_record_at %fn &SelfhostMonoInstanceCache fn SelfhostMonoInstanceId Option SelfhostMonoInstanceRecord \cache\instance_id:
+//: ID に対応するレコードを定数時間で取得する。範囲外の ID には `Option::None` を返す。
+pub fn get %fn &SelfhostMonoInstanceCache fn SelfhostMonoInstanceId Option SelfhostMonoInstanceRecord \cache\instance_id:
     if:
         lt instance_id.index 0
         then:
@@ -273,14 +260,14 @@ pub fn selfhost_mono_instance_cache_record_at %fn &SelfhostMonoInstanceCache fn 
 //: selfhost_mono_instance_cache_lookup_loop: record table を先頭から探索する
 //:
 //: [実装/じっそう]:
-//: - seed bucket ではなく `selfhost_mono_instance_record_matches_key` による full key equality で一致を決めます。
+//: - `selfhost_mono_instance_record_matches_key` はキーの全項目を照合する。
 pub fn selfhost_mono_instance_cache_lookup_loop %fn &SelfhostMonoInstanceCache fn SelfhostMonoInstanceKey fn i32 fn i32 Option SelfhostMonoInstanceId \cache\key\idx\n:
     if:
         ge idx n
         then:
             none
         else:
-            match selfhost_mono_instance_cache_record_at cache selfhost_mono_instance_id_new idx:
+            match get cache selfhost_mono_instance_id_new idx:
                 Option::Some record:
                     if:
                         selfhost_mono_instance_record_matches_key record key
@@ -291,19 +278,16 @@ pub fn selfhost_mono_instance_cache_lookup_loop %fn &SelfhostMonoInstanceCache f
                 Option::None:
                     none
 
-//: selfhost_mono_instance_cache_lookup: key に対応する assigned instance id を探す
-pub fn selfhost_mono_instance_cache_lookup %fn &SelfhostMonoInstanceCache fn SelfhostMonoInstanceKey Option SelfhostMonoInstanceId \cache\key:
-    selfhost_mono_instance_cache_lookup_loop cache key 0 selfhost_mono_instance_cache_len cache
+//: キーが一致するレコードを先頭から探索し、割当済みの ID を返す。
+pub fn get %fn &SelfhostMonoInstanceCache fn SelfhostMonoInstanceKey Option SelfhostMonoInstanceId \cache\key:
+    selfhost_mono_instance_cache_lookup_loop cache key 0 len cache
 
 //: selfhost_mono_instance_cache_intern_result_new: intern result を作る
 pub fn selfhost_mono_instance_cache_intern_result_new %impure fn SelfhostMonoInstanceCache impure fn SelfhostMonoInstanceId SelfhostMonoInstanceCacheInternResult \cache\instance_id:
     SelfhostMonoInstanceCacheInternResult cache instance_id
 
-//: selfhost_mono_instance_cache_intern_result_id: intern result から instance id を読む
-//:
-//: [目的/もくてき]:
-//: - cache owner を動かさず、Copy な `SelfhostMonoInstanceId` だけを観測します。
-pub fn selfhost_mono_instance_cache_intern_result_id %fn &SelfhostMonoInstanceCacheInternResult SelfhostMonoInstanceId \result:
+//: 登録結果を借用し、キャッシュの所有権を保持したままインスタンス ID を取得する。
+pub fn instance_id %fn &SelfhostMonoInstanceCacheInternResult SelfhostMonoInstanceId \result:
     *field::get_ref result "instance_id"
 
 //: selfhost_mono_instance_cache_intern_result_into_cache: intern result から cache owner を取り出す
@@ -321,7 +305,7 @@ pub fn selfhost_mono_instance_cache_intern_error_storage %fn StdErrorKind Selfho
 //: selfhost_mono_instance_cache_intern: key を検証して cache に登録し、stable instance id を返す
 //:
 //: [目的/もくてき]:
-//: - invalid def / type argument range を含む key は cache storage へ入れず、`InvalidKey(key)` を返します。
+//: - 定義 ID または型引数の範囲が不正な場合は、キーを `InvalidKey` に格納して返す。
 //: - 既存 key なら既存 id を返し、未登録 key なら末尾に `SelfhostMonoInstanceRecord` を追加して新しい id を割り当てます。
 //: - 呼び出し側が key と id を別々に管理しないよう、storage 更新と id 返却を 1 つの API に集約します。
 //:
@@ -329,21 +313,21 @@ pub fn selfhost_mono_instance_cache_intern_error_storage %fn StdErrorKind Selfho
 //: - invalid key と `Vec::push` 失敗時は cache owner を解放して error を返します。abort する compilation pass の境界で使う最小 storage API です。
 pub fn selfhost_mono_instance_cache_intern %impure fn SelfhostMonoInstanceCache impure fn SelfhostMonoInstanceKey Result SelfhostMonoInstanceCacheInternResult SelfhostMonoInstanceCacheInternError \cache\key:
     if:
-        not selfhost_mono_instance_key_is_valid key
+        not is_valid key
         then:
-            selfhost_mono_instance_cache_free cache
+            free cache
             Result::Err selfhost_mono_instance_cache_intern_error_invalid_key key
         else:
-            match selfhost_mono_instance_cache_lookup &cache key:
+            match get &cache key:
                 Option::Some instance_id:
                     Result::Ok selfhost_mono_instance_cache_intern_result_new cache instance_id
                 Option::None:
-                    let instance_id %SelfhostMonoInstanceId selfhost_mono_instance_id_new selfhost_mono_instance_cache_len &cache
+                    let instance_id %SelfhostMonoInstanceId selfhost_mono_instance_id_new len &cache
                     let record %SelfhostMonoInstanceRecord selfhost_mono_instance_record_new key instance_id
                     let records %Vec SelfhostMonoInstanceRecord field::get cache "records"
                     match v::push records record:
                         Result::Ok next_records:
-                            Result::Ok selfhost_mono_instance_cache_intern_result_new (SelfhostMonoInstanceCache next_records) instance_id
+                            Result::Ok selfhost_mono_instance_cache_intern_result_new SelfhostMonoInstanceCache next_records instance_id
                         Result::Err e:
                             let error %StdErrorKind v::error_kind &e
                             v::free v::into_owner e
@@ -377,16 +361,16 @@ pub fn selfhost_mono_stage0 %impure fn void i32 \void:
     let def0 %SelfhostMonoDefId selfhost_mono_def_id_new 2 5
     let range0 %SelfhostMonoTypeArgRange selfhost_mono_type_arg_range_new 9 3
     let key0 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new def0 range0
-    let key1 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 2 5) (selfhost_mono_type_arg_range_new 9 3)
-    let key2 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 2 6) range0
+    let key1 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 2 5 selfhost_mono_type_arg_range_new 9 3
+    let key2 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 2 6 range0
     let seed0 %i32 selfhost_mono_instance_key_seed key0
     let seed1 %i32 selfhost_mono_instance_key_seed key1
     let seed2 %i32 selfhost_mono_instance_key_seed key2
-    let instance_id %SelfhostMonoInstanceId selfhost_mono_instance_id_new 7
-    let record %SelfhostMonoInstanceRecord selfhost_mono_instance_record_new key0 instance_id
+    let sample_id selfhost_mono_instance_id_new 7
+    let record %SelfhostMonoInstanceRecord selfhost_mono_instance_record_new key0 sample_id
     let pending %Option SelfhostMonoInstanceId selfhost_mono_instance_id_pending
-    let assigned %Option SelfhostMonoInstanceId selfhost_mono_instance_id_assigned instance_id
-    let record_id %SelfhostMonoInstanceId selfhost_mono_instance_record_id record
+    let assigned %Option SelfhostMonoInstanceId selfhost_mono_instance_id_assigned sample_id
+    let record_id instance_id record
     let assigned_ok %bool:
         match assigned:
             Option::Some assigned_id:
@@ -401,30 +385,30 @@ pub fn selfhost_mono_stage0 %impure fn void i32 \void:
         Result::Ok cache0:
             match selfhost_mono_instance_cache_intern cache0 key0:
                 Result::Ok intern0:
-                    let cached_id0 %SelfhostMonoInstanceId selfhost_mono_instance_cache_intern_result_id &intern0
+                    let cached_id0 instance_id &intern0
                     let cache1 %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern0
                     match selfhost_mono_instance_cache_intern cache1 key1:
                         Result::Ok intern1:
-                            let cached_id1 %SelfhostMonoInstanceId selfhost_mono_instance_cache_intern_result_id &intern1
+                            let cached_id1 instance_id &intern1
                             let cache2 %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern1
-                            let lookup1 %Option SelfhostMonoInstanceId selfhost_mono_instance_cache_lookup &cache2 key1
+                            let lookup1 get &cache2 key1
                             let cache_ok %bool:
                                 match lookup1:
                                     Option::Some lookup_id:
                                         and:
-                                            and eq 1 selfhost_mono_instance_cache_len &cache2 eq selfhost_mono_instance_id_index cached_id0 selfhost_mono_instance_id_index cached_id1
-                                            eq selfhost_mono_instance_id_index lookup_id selfhost_mono_instance_id_index cached_id0
+                                            and eq 1 len &cache2 eq cached_id0 cached_id1
+                                            eq lookup_id cached_id0
                                     Option::None:
                                         false
                             let ok %bool:
                                 and:
-                                    and selfhost_mono_instance_key_is_valid key0 selfhost_mono_instance_key_eq key0 key1
+                                    and is_valid key0 eq key0 key1
                                     and:
-                                        and not selfhost_mono_instance_key_eq key0 key2 eq seed0 seed1
+                                        and not eq key0 key2 eq seed0 seed1
                                         and:
                                             ne seed0 seed2
                                             and and is_none pending assigned_ok and record_ok cache_ok
-                            selfhost_mono_instance_cache_free cache2
+                            free cache2
                             if ok 0 1
                         Result::Err _e:
                             1

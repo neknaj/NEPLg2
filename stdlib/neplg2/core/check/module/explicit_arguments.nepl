@@ -1,0 +1,353 @@
+//: # 呼び出しと関数値の明示型引数
+//: 明示された型を一度だけ解決し、宣言順に型パラメータを束縛する。
+//: 仮引数と結果型を同時に具体化し、候補の選択は通常の前置式と同じ検査器に委ねる。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/project" as *
+#import "neplg2/core/resolve/type_resolver/resolved" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/call_candidate" as *
+#import "../expr/call_reduce" as { selfhost_call_reduce_error_from_candidate_collect }
+#import "../expr/candidate_collection" as *
+#import "../expr/generic_result" as { instantiate_result, type_determined }
+#import "../expr/model" as *
+#import "../expr/trait_bounds" as *
+#import "./signatures" as { resolve_type_argument }
+#import "./function_bindings" as { SelfhostFunctionBindings }
+#import "./captures" as { LocalReferences }
+#import "./conditional_check" as { CheckedClause, ClauseEvaluator, ClauseFailure }
+
+//: 明示型引数のある式だけが一時的な候補表を持つ。型は検査後も同じアリーナ上に残る。
+pub struct PreparedExplicit:
+    arena %SelfhostTypeArena
+    table %SelfhostCallableSignatureTable
+
+//: 具体化した型の所有権を検査器へ移し、候補表は検査の間だけ貸与する。
+//: 式の範囲と期待型を保持する。字下げした節には外側と同じ環境を渡し、検査件数と診断を返す。
+pub fn check_with_arguments <.Request, .Scope> %impure fn PreparedExplicit impure fn .Request impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &LocalReferences impure fn &.Scope impure fn &ClauseEvaluator .Scope impure fn impure fn .Request impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &LocalReferences impure fn SelfhostTypeArena impure fn &SelfhostCallableSignatureTable impure fn &.Scope impure fn &ClauseEvaluator .Scope Result CheckedClause ClauseFailure Result CheckedClause ClauseFailure \ready\request\tokens\constructors\prefix\bindings\trace\environment\evaluator\check:
+    let table ready.table
+    let result check request tokens constructors prefix bindings trace ready.arena &table environment evaluator
+    free table
+    result
+
+//: 同じ使用位置を条件式と分岐本体の双方から参照しても、一度だけ具体化する。
+fn pending %fn &SelfhostCallableSignatureTable fn SelfhostExprPrefixItem bool \table\item:
+    if explicit_arguments item:
+        then: not has_application table item.span
+        else: false
+
+//: 型引数のない式で表の複製を避ける。最初の未処理の項を見つけた時点で終了する。
+pub fn needs_arguments %fn &SelfhostExprPrefixList fn &SelfhostCallableSignatureTable bool \prefix\table:
+    let mut index 0
+    let mut found false
+    while and not found lt index selfhost_expr_prefix_list_len prefix:
+        do:
+            match selfhost_expr_prefix_list_get prefix index:
+                Option::None: unit
+                Option::Some item: set found pending table item
+            set index add index 1
+    found
+
+//: 一つの型式のすべての構成要素を同じ型アリーナに登録する。
+//: 未解決の型ラベルを具体型とみなした候補選択を防ぐ。
+fn argument_type %impure fn SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn &SelfhostCallableSignatureTable Result SelfhostTypeArenaAlloc SelfhostCallReduceErrorKind \arena\source\tokens\constructors\range\base:
+    match resolve_type_argument source tokens constructors range:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            match e:
+                StdErrorKind::OutOfMemory: Result::Err SelfhostCallReduceErrorKind::OutOfMemory
+                _: Result::Err SelfhostCallReduceErrorKind::InternalInvariant
+        Result::Ok resolved:
+            match resolved:
+                Option::None:
+                    selfhost_type_arena_free arena
+                    Result::Err SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+                Option::Some root:
+                    let projected project_expression_type arena source some constructors &root some visible_labels base
+                    selfhost_resolved_type_tree_root_free root
+                    match projected:
+                        Result::Err e:
+                            match e.kind:
+                                SelfhostTypeProjectErrorKind::OutOfMemory: Result::Err SelfhostCallReduceErrorKind::OutOfMemory
+                                SelfhostTypeProjectErrorKind::InternalInvariant: Result::Err SelfhostCallReduceErrorKind::InternalInvariant
+                                _: Result::Err SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+                        Result::Ok value:
+                            let ty selfhost_type_arena_alloc_type_id &value
+                            let next selfhost_type_arena_alloc_into_arena value
+                            if type_determined &next none ty:
+                                then: Result::Ok selfhost_type_arena_alloc_new next ty
+                                else:
+                                    selfhost_type_arena_free next
+                                    Result::Err SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+
+//: 一つの識別子に属する型引数の型 ID をソース上の順序で保持する。
+struct ArgumentTypes:
+    arena %SelfhostTypeArena
+    types %Vec SelfhostTypeId
+
+//: 型式を解決した後に型 ID を追加する。失敗時には両方の領域を解放する。
+fn append_type %impure fn ArgumentTypes impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn &SelfhostCallableSignatureTable Result ArgumentTypes SelfhostCallReduceErrorKind \state\source\tokens\constructors\range\base:
+    let types state.types
+    match argument_type state.arena source tokens constructors range base:
+        Result::Err e:
+            v::free types
+            Result::Err e
+        Result::Ok value:
+            let id selfhost_type_arena_alloc_type_id &value
+            let arena selfhost_type_arena_alloc_into_arena value
+            match v::push types id:
+                Result::Ok next: Result::Ok ArgumentTypes arena next
+                Result::Err error:
+                    v::free v::into_owner error
+                    selfhost_type_arena_free arena
+                    Result::Err SelfhostCallReduceErrorKind::OutOfMemory
+
+//: 最外のカンマと末尾の閉じ記号で型引数を分割する。各トークンを一度だけ走査する。
+fn arguments %impure fn SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn i32 impure fn i32 impure fn &SelfhostCallableSignatureTable Result ArgumentTypes SelfhostCallReduceErrorKind \arena\source\tokens\constructors\open\end\base:
+    let mut first add open 1
+    let mut index first
+    let mut depth 0
+    let mut state %Result ArgumentTypes SelfhostCallReduceErrorKind Result::Ok ArgumentTypes arena v::empty
+    while lt index end:
+        do:
+            let boundary match v::get tokens index:
+                Option::None: true
+                Option::Some token:
+                    match token.kind:
+                        TokenKind::LAngle:
+                            set depth add depth 1
+                            false
+                        TokenKind::RAngle:
+                            set depth sub depth 1
+                            lt depth 0
+                        TokenKind::Comma: eq depth 0
+                        _: false
+            if boundary:
+                then:
+                    let range selfhost_parser_syntax_range_from_indices tokens v::len tokens first index
+                    set state match state:
+                        Result::Err e: Result::Err e
+                        Result::Ok current: append_type current source tokens constructors range base
+                    set first add index 1
+                else: unit
+            set index add index 1
+    state
+
+//: 定義の各推論変数に対応する明示型引数を順に登録する。署名に現れない変数も束縛する。
+fn bind_arguments %impure fn &SelfhostTypeArena impure fn DeclaredParameters impure fn &Vec SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\params\types:
+    let mut state match selfhost_inference_binding_table_new:
+        Result::Ok table: Result::Ok table
+        Result::Err _: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+    let mut index 0
+    while lt index params.count:
+        do:
+            let variable SelfhostTypeId add params.first index
+            set state match state:
+                Result::Err e: Result::Err e
+                Result::Ok table:
+                    match v::get types index:
+                        Option::None:
+                            selfhost_inference_binding_table_free table
+                            Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                        Option::Some ty: selfhost_inference_match_types_result arena table variable ty
+            set index add index 1
+    state
+
+//: 内部の型 ID の不整合、未確定の型、確保失敗を区別する。
+fn inference_failure %fn SelfhostInferenceMatchErrorKind SelfhostCallReduceErrorKind \error:
+    match error:
+        SelfhostInferenceMatchErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+        SelfhostInferenceMatchErrorKind::InvalidTypeId: SelfhostCallReduceErrorKind::InternalInvariant
+        _: SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+
+//: 具体化した関数型に定義元の ID と effect を保持する。使用位置を別の呼び出しと共有しない。
+fn register_application %impure fn PreparedExplicit impure fn SelfhostCallableSignature impure fn &SelfhostInferenceBindingTable impure fn SelfhostSourceSpan Result PreparedExplicit SelfhostCallReduceErrorKind \state\signature\bindings\site:
+    let table state.table
+    match instantiate_result state.arena bindings signature.callable_type:
+        Result::Err e:
+            free table
+            Result::Err inference_failure e
+        Result::Ok value:
+            let ty selfhost_type_arena_alloc_type_id &value
+            let arena selfhost_type_arena_alloc_into_arena value
+            let origin some SignatureOrigin::Application site
+            let entry SelfhostCallableSignature signature.def_id ty signature.effect SelfhostGenericInferenceState::Unique signature.span signature.visibility origin
+            match selfhost_callable_signature_table_add table entry:
+                Result::Ok next: Result::Ok PreparedExplicit arena next
+                Result::Err _:
+                    selfhost_type_arena_free arena
+                    Result::Err SelfhostCallReduceErrorKind::OutOfMemory
+
+//: 型検査を継続できない場合には式だけが所有するアリーナと候補表を解放する。
+fn reject %impure fn PreparedExplicit impure fn SelfhostCallReduceErrorKind Result PreparedExplicit SelfhostCallReduceErrorKind \state\kind:
+    selfhost_type_arena_free state.arena
+    free state.table
+    Result::Err kind
+
+//: 型引数の個数が一致する候補ごとに trait 制約を照合する。条件を満たさない候補だけを除外する。
+//: 未解決の制約が残る場合は、残りの候補が一意であると断定しない。
+fn specialize %impure fn PreparedExplicit impure fn str impure fn &Vec SelfhostToken impure fn SelfhostCallableSignature impure fn DeclaredParameters impure fn &Vec SelfhostTypeId impure fn SelfhostSourceSpan Result PreparedExplicit SelfhostCallReduceErrorKind \state\source\tokens\signature\params\types\site:
+    match bind_arguments field::get_ref &state "arena" params types:
+        Result::Err e: reject state inference_failure e
+        Result::Ok bindings:
+            let status match params.bounds:
+                Option::None: BoundStatus::Satisfied
+                Option::Some bounds:
+                    let facts trait_facts field::get_ref &state "table"
+                    verify_bounds source tokens facts field::get_ref &state "arena" bounds some &bindings
+            let result match status:
+                BoundStatus::Satisfied: register_application state signature &bindings site
+                BoundStatus::Unsatisfied: Result::Ok state
+                _: reject state SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+            selfhost_inference_binding_table_free bindings
+            result
+
+//: 登録済みの関数宣言を参照し、宣言順と無関係にすべての適合候補を具体化する。
+//: 一つも適合しなければ、個数が合わない場合と制約が成立しない場合を区別する。
+fn specialize_all %impure fn PreparedExplicit impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn &Vec SelfhostTypeId impure fn SelfhostSourceSpan Result PreparedExplicit SelfhostCallReduceErrorKind \initial\source\tokens\base\candidates\types\site:
+    let mut index 0
+    let mut applicable false
+    let mut state %Result PreparedExplicit SelfhostCallReduceErrorKind Result::Ok initial
+    while lt index v::len candidates:
+        do:
+            let signature match v::get candidates index:
+                Option::None: none
+                Option::Some candidate: selfhost_callable_signature_table_find base candidate.def_id
+            set index add index 1
+            set state match state:
+                Result::Err e:
+                    set index v::len candidates
+                    Result::Err e
+                Result::Ok previous:
+                    match signature:
+                        Option::None: reject previous SelfhostCallReduceErrorKind::InternalInvariant
+                        Option::Some entry:
+                            match entry.origin:
+                                Option::None:
+                                    match entry.generic_state:
+                                        SelfhostGenericInferenceState::NoneRequired: Result::Ok previous
+                                        _: reject previous SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+                                Option::Some origin:
+                                    match declared_parameters origin:
+                                        Option::Some params:
+                                            if eq params.count v::len types:
+                                                then:
+                                                    set applicable true
+                                                    specialize previous source tokens entry params types site
+                                                else: Result::Ok previous
+                                        Option::None: Result::Ok previous
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok result:
+            if has_application field::get_ref &result "table" site:
+                then: Result::Ok result
+                else:
+                    let reason if applicable SelfhostCallReduceErrorKind::TraitBoundUnsatisfied SelfhostCallReduceErrorKind::OverloadTypeArgsMismatch
+                    reject result reason
+
+//: 明示参照は関数の自動適用を抑止する。変数と同じ名前の関数を再検索しない。
+fn argument_position %fn &Vec SelfhostToken fn SelfhostExprPrefixItem SelfhostCandidatePosition \tokens\head:
+    match v::get tokens sub head.token_index 1:
+        Option::None: SelfhostCandidatePosition::Application
+        Option::Some previous:
+            match previous.kind:
+                TokenKind::At: SelfhostCandidatePosition::Operand
+                _: SelfhostCandidatePosition::Application
+
+//: 関数値を保持する変数は一つの候補を持つ。通常の値は呼び出し先の候補を持たない。
+//: 同名の関数が選択された場合はその定義 ID を優先し、変数への型引数と区別する。
+fn variable_target %fn &SelfhostNameScope fn str fn SelfhostSourceSpan fn &Vec SelfhostCallableCandidate bool \scope\source\span\candidates:
+    let binding match v::get candidates 0:
+        Option::Some candidate: selfhost_name_scope_get scope candidate.def_id
+        Option::None: selfhost_name_scope_find scope span source
+    match binding:
+        Option::None: false
+        Option::Some target:
+            match target.kind:
+                SelfhostDefKind::Local: true
+                SelfhostDefKind::Param: true
+                _: false
+
+//: 同じ項のすべての候補に対して、型引数の構文と型 ID を共有する。
+fn prepare_item %impure fn PreparedExplicit impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem Result PreparedExplicit SelfhostCallReduceErrorKind \state\source\tokens\constructors\scope\base\head:
+    let name without_type_arguments tokens head
+    match collect_candidates source tokens name scope base argument_position tokens head:
+        Result::Err e:
+            let error selfhost_call_reduce_error_from_candidate_collect e
+            reject state error.kind
+        Result::Ok candidates:
+            let invalid if variable_target scope source head.span &candidates:
+                then: some SelfhostCallReduceErrorKind::VariableTypeArgsNotAllowed
+                else:
+                    if eq v::len &candidates 0:
+                        then:
+                            if external_candidates trait_facts base:
+                                then: some SelfhostCallReduceErrorKind::GenericInferenceUnsupported
+                                else: some SelfhostCallReduceErrorKind::UnknownOperand
+                        else: none
+            let result match invalid:
+                Option::Some reason: reject state reason
+                Option::None:
+                    let table state.table
+                    let open add name.token_index name.token_count
+                    let end add head.token_index head.token_count
+                    match arguments state.arena source tokens constructors open end base:
+                        Result::Err e:
+                            free table
+                            Result::Err e
+                        Result::Ok args:
+                            let types args.types
+                            let ready PreparedExplicit args.arena table
+                            let updated specialize_all ready source tokens base &candidates &types head.span
+                            v::free types
+                            updated
+            v::free candidates
+            result
+
+//: 明示型引数がある場合だけ署名表を複製する。構文列の順に候補を登録し、最初の失敗で停止する。
+//: 型引数を省略した同名の参照は、具体化前の署名を保持する。
+pub fn prepare_arguments %impure fn SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostExprPrefixList Result PreparedExplicit SelfhostCallReduceError \arena\source\tokens\constructors\scope\base\prefix:
+    match selfhost_callable_signature_table_fork base:
+        Result::Err _:
+            selfhost_type_arena_free arena
+            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory source_span_empty_unchecked 0 0
+        Result::Ok table:
+            let mut current %Result PreparedExplicit SelfhostCallReduceError Result::Ok PreparedExplicit arena table
+            let mut index 0
+            let count selfhost_expr_prefix_list_len prefix
+            while lt index count:
+                do:
+                    let item selfhost_expr_prefix_list_get prefix index
+                    set index add index 1
+                    set current match current:
+                        Result::Err e:
+                            set index count
+                            Result::Err e
+                        Result::Ok state:
+                            match item:
+                                Option::None:
+                                    selfhost_type_arena_free state.arena
+                                    free state.table
+                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant source_span_empty_unchecked 0 0
+                                Option::Some head:
+                                    if pending base head:
+                                        then:
+                                            match prepare_item state source tokens constructors scope base head:
+                                                Result::Ok next: Result::Ok next
+                                                Result::Err e: Result::Err selfhost_call_reduce_error_new e head.span
+                                        else: Result::Ok state
+            current

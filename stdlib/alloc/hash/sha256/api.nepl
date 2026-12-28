@@ -40,7 +40,7 @@ pub fn sha256_update %impure fn Sha256 impure fn i32 Result Sha256 Sha256UpdateE
         Result::Err e:
             let error %StdErrorKind error_kind &e
             let returned %Vec i32 into_owner e
-            Result::Err Sha256UpdateError (Sha256 returned) error
+            Result::Err Sha256UpdateError Sha256 returned error
         Result::Ok new_vec:
             Result::Ok Sha256 new_vec
 

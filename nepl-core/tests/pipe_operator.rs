@@ -8,9 +8,9 @@ fn pipe_basic_call() {
 #indent 4
 #target wasm
 
-fn id <(i32)->i32> (x): x
+fn id %fn i32 i32 \x: x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1 |> id
 "#;
     let v = run_main_i32(src);
@@ -25,7 +25,7 @@ fn pipe_basic_add() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1 |> add 2
 "#;
     let v = run_main_i32(src);
@@ -40,7 +40,7 @@ fn pipe_chain_2() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1 |> add 2 |> add 3
 "#;
     let v = run_main_i32(src);
@@ -55,7 +55,7 @@ fn pipe_chain_3() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1 |> add 2 |> add 3 |> add 4
 "#;
     let v = run_main_i32(src);
@@ -70,7 +70,7 @@ fn pipe_multiline_start() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1
     |> add 2
 "#;
@@ -86,7 +86,7 @@ fn pipe_multiline_chain() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     1
     |> add 2
     |> add 3
@@ -103,7 +103,7 @@ fn pipe_indent_handling() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let x:
         1
         |> add 2
@@ -121,7 +121,7 @@ fn pipe_arg_complex() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     6 |> sub add 2 3
 "#;
     let v = run_main_i32(src);
@@ -136,7 +136,7 @@ fn pipe_source_complex() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 2 |> add 3
 "#;
     let v = run_main_i32(src);
@@ -151,7 +151,7 @@ fn pipe_source_block() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     block 1 |> add 2
 "#;
     let v = run_main_i32(src);
@@ -166,8 +166,8 @@ fn pipe_annotated_step() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
-    1 |> <i32> add 2
+fn main %fn void i32 \void:
+    1 |> %i32 add 2
 "#;
     let v = run_main_i32(src);
     assert_eq!(v, 3);
@@ -181,9 +181,9 @@ fn pipe_tuple_source() {
 #target wasm
 #import "core/field" as *
 
-fn f <.T> <(.T)->i32> (t): 2
+fn f <.T> %fn .T i32 \t: 2
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     Tuple:
         1
         2
@@ -201,9 +201,9 @@ fn pipe_struct_source() {
 #target wasm
 
 struct S: v <i32>
-fn f <(S)->i32> (s): s.v
+fn f %fn S i32 \s: s.v
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     S 10 |> f
 "#;
     let v = run_main_i32(src);
@@ -219,8 +219,8 @@ fn pipe_into_constructor() {
 
 struct S: v <i32>
 
-fn main <()->i32> ():
-    let s <S> 10 |> S
+fn main %fn void i32 \void:
+    let s %S 10 |> S
     s.v
 "#;
     let v = run_main_i32(src);
@@ -237,8 +237,8 @@ fn pipe_into_variant() {
 
 enum E: V <i32>
 
-fn main <()->i32> ():
-    let e <E> 20 |> E::V
+fn main %fn void i32 \void:
+    let e %E 20 |> E::V
     match e:
         V v: v
 "#;
@@ -254,7 +254,7 @@ fn pipe_nested_pipes() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     add 1 |> add 2 3
 "#;
     let v = run_main_i32(src);
@@ -269,7 +269,7 @@ fn pipe_in_if() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if true 1 |> add 2 0
 "#;
     let v = run_main_i32(src);
@@ -287,7 +287,7 @@ fn pipe_in_match() {
 
 enum E: A
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     match E::A:
         A: 1 |> add 2
 "#;
@@ -303,7 +303,7 @@ fn pipe_string() {
 #target wasm
 #import "alloc/string" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     "abc" |> len
 "#;
     let v = run_main_i32(src);
@@ -318,7 +318,7 @@ fn pipe_bool() {
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let b true |> not
     if b 1 0
 "#;
@@ -335,11 +335,11 @@ fn pipe_target_nested_ascribed_call_argument() {
 #import "core/cast" as *
 #import "core/math" as *
 
-fn take_i64 <(i32, i64)->i32> (x, y):
-    add x <i32> cast y
+fn take_i64 %fn i32 fn i64 i32 \x\y:
+    add x %i32 cast y
 
-fn main <()->i32> ():
-    1 |> take_i64 <i64> cast 2
+fn main %fn void i32 \void:
+    1 |> take_i64 %i64 cast 2
 "#;
     let v = run_main_i32(src);
     assert_eq!(v, 3);
@@ -356,7 +356,7 @@ fn pipe_stream_writer_nested_ascribed_call_argument() {
 #import "std/iotarget" as *
 #import "std/streamio" as *
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     let sent:
         open WriteStream::Stdio
         |> writeln %i64 cast 2
@@ -383,11 +383,11 @@ fn pipe_complete_overloaded_source_call_into_target() {
 #import "core/field" as field
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let bs <BitSet>:
+fn main %impure fn void i32 \void:
+    let bs %BitSet:
         new 32
         |> unwrap_ok<BitSet, Diag>
-    let n <i32> *field::get_ref &bs "nbits"
+    let n %i32 *field::get_ref &bs "nbits"
     free bs
     n
 "#;
@@ -405,12 +405,12 @@ fn pipe_complete_nullary_source_call_into_target() {
 #import "alloc/diag/error" as *
 #import "core/result" as *
 
-fn main <()*>i32> ():
-    let hm <BTreeMap<i32, i32>>:
+fn main %impure fn void i32 \void:
+    let hm %BTreeMap i32 i32:
         unwrap_ok<BTreeMap<i32, i32>, Diag> new<i32, i32>
         |> insert 3 30 |> unwrap_ok<BTreeMap<i32, i32>, BTreeMapInsertError<i32, i32>>
         |> insert 7 70 |> unwrap_ok<BTreeMap<i32, i32>, BTreeMapInsertError<i32, i32>>
-    let n <i32> len &hm
+    let n %i32 len &hm
     free<i32, i32> hm
     n
 "#;

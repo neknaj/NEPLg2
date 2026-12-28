@@ -7,6 +7,8 @@
 //: 命令列を複製せずに `IrFunction` へ移す。検査に失敗した場合は命令列を解放する。
 
 #import "compiler/ir/model" as *
+#import "./verify/control" as control
+#import "./simplify" as pass
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 #import "core/field" as field
@@ -23,7 +25,7 @@ pub struct IrFunction:
 
 //: 各出力先が共有する引数の範囲を検査する。復元時は命令列を確保する前にも利用できる。
 pub fn valid %fn IrSignature bool \signature:
-    and (ge signature.arity 0) (le signature.arity 4)
+    and ge signature.arity 0 le signature.arity 4
 
 //: 宣言した引数の個数を定数時間で取得する。読み出す回数や使用する引数の最大添字には依存しない。
 pub fn arity %fn &IrFunction i32 \function:
@@ -38,12 +40,20 @@ pub fn get %fn &IrFunction fn i32 Option IrInstruction \function\index:
     let code %&Vec IrInstruction field::get_ref function "code"
     v::get code index
 
+//: 検証済みの関数を消費し、命令の位置と結果型を保って定数と比較を簡約する。
+//: 命令列を複製せず、入力の検証やバイナリの復元とは独立に適用できる。
+pub fn simplify %impure fn IrFunction IrFunction \function:
+    let code %&Vec IrInstruction field::get_ref &function "code"
+    pass::simplify code IrRange 0 v::len code
+    function
+
 //: 関数を消費し、所有する命令列の領域を解放する。
 pub fn free %impure fn IrFunction unit \function:
     v::free field::get function "code"
 
-//: 参照先が生成する値の型。返却命令は末尾にあるため、参照先にならない。
+//: 参照先が生成する値の型。制御だけを行う命令は値の参照先にできない。
 enum ValueType:
+    Missing
     Integer
     Boolean
 
@@ -52,6 +62,9 @@ fn result_type %fn IrOp ValueType \op:
     match op:
         IrOp::Input _: ValueType::Integer
         IrOp::Const _: ValueType::Integer
+        IrOp::Function _: ValueType::Missing
+        IrOp::Call _: ValueType::Missing
+        IrOp::Bool _: ValueType::Boolean
         IrOp::Select _: ValueType::Integer
         IrOp::Binary binary:
             match binary.kind:
@@ -62,76 +75,92 @@ fn result_type %fn IrOp ValueType \op:
                 IrBinaryOp::RemS: ValueType::Integer
                 IrBinaryOp::Eq: ValueType::Boolean
                 IrBinaryOp::LtS: ValueType::Boolean
-        IrOp::Return _:
-            #intrinsic "unreachable" <> ()
+        IrOp::If _: ValueType::Missing
+        IrOp::Else _: ValueType::Missing
+        IrOp::End _: ValueType::Integer
+        IrOp::Return _: ValueType::Missing
+
+//: 別の側の値や、合流後に直接参照した内部の値を、使用位置と有効範囲の末尾で診断する。
+fn accessible %fn &Vec i32 fn i32 fn IrValueId fn ValueType fn ValueType Option IrErrorKind \limits\index\id\expected\actual:
+    let last if v::is_empty limits index unwrap v::get limits id.index
+    if gt index last:
+        then: some IrErrorKind::OutOfScope IrScopeError id last
+        else:
+            match actual:
+                ValueType::Missing: some IrErrorKind::InvalidReference id
+                ValueType::Integer:
+                    match expected:
+                        ValueType::Integer: none
+                        _: some IrErrorKind::ExpectedBool id
+                ValueType::Boolean:
+                    match expected:
+                        ValueType::Boolean: none
+                        _: some IrErrorKind::ExpectedI32 id
 
 //: 先行する命令への参照と要求型を照合する。負の添字、自己参照、前方参照を拒否する。
-fn operand %fn &Vec IrInstruction fn i32 fn IrValueId fn ValueType Option IrErrorKind \code\index\id\expected:
-    if:
-        or lt id.index 0 ge id.index index
-        then:
-            some IrErrorKind::InvalidReference id
+fn operand %fn &Vec IrInstruction fn &Vec i32 fn i32 fn IrValueId fn ValueType Option IrErrorKind \code\limits\index\id\expected:
+    if or lt id.index 0 ge id.index index:
+        then: some IrErrorKind::InvalidReference id
         else:
             match v::get code id.index:
                 Option::None: some IrErrorKind::InvalidReference id
                 Option::Some definition:
-                    let actual result_type definition.op
-                    match expected:
-                        ValueType::Integer:
-                            match actual:
-                                ValueType::Integer: none
-                                ValueType::Boolean: some IrErrorKind::ExpectedI32 id
-                        ValueType::Boolean:
-                            match actual:
-                                ValueType::Integer: some IrErrorKind::ExpectedBool id
-                                ValueType::Boolean: none
+                    accessible limits index id expected result_type definition.op
 
 //: 左右の整数オペランドを順番に検査する。
-fn integers %fn &Vec IrInstruction fn i32 fn IrValueId fn IrValueId Option IrErrorKind \code\index\left\right:
-    match operand code index left ValueType::Integer:
+fn integers %fn &Vec IrInstruction fn &Vec i32 fn i32 fn IrValueId fn IrValueId Option IrErrorKind \code\limits\index\left\right:
+    match operand code limits index left ValueType::Integer:
         Option::Some error: some error
-        Option::None: operand code index right ValueType::Integer
+        Option::None: operand code limits index right ValueType::Integer
 
 //: 一つの命令に含まれる参照を、オペランドの順序で検査する。
-fn operands %fn &Vec IrInstruction fn i32 fn i32 fn IrOp Option IrErrorKind \code\parameters\index\op:
+fn operands %fn &Vec IrInstruction fn &Vec i32 fn i32 fn i32 fn IrOp Option IrErrorKind \code\limits\parameters\index\op:
     match op:
         IrOp::Input parameter:
-            if or (lt parameter 0) (ge parameter parameters):
+            if or lt parameter 0 ge parameter parameters:
                 then: some IrErrorKind::InvalidInput parameter
                 else: none
         IrOp::Const _: none
+        IrOp::Function _: some IrErrorKind::ModuleRequired
+        IrOp::Call _: some IrErrorKind::ModuleRequired
+        IrOp::Bool _: none
         IrOp::Binary binary:
-            integers code index binary.left binary.right
+            integers code limits index binary.left binary.right
         IrOp::Select choice:
-            match operand code index choice.condition ValueType::Boolean:
+            match operand code limits index choice.condition ValueType::Boolean:
                 Option::Some error: some error
                 Option::None:
-                    integers code index choice.when_true choice.when_false
+                    integers code limits index choice.when_true choice.when_false
+        IrOp::If branch: operand code limits index branch.condition ValueType::Boolean
+        IrOp::Else arm: operand code limits index arm.when_true ValueType::Integer
+        IrOp::End id: operand code limits index id ValueType::Integer
         IrOp::Return id:
             if:
                 ne index sub v::len code 1
                 then: some IrErrorKind::EarlyReturn
-                else: operand code index id ValueType::Integer
+                else: operand code limits index id ValueType::Integer
 
 //: ソース位置の範囲を先に確認し、EOF の診断には直前の命令の終了位置を使う。
-fn check %fn &Vec IrInstruction fn i32 Option IrError \code\parameters:
+fn check %impure fn &Vec IrInstruction impure fn i32 Option IrError \code\parameters:
     let count v::len code
+    let mut limit sub count 1
+    let mut limits %Vec i32 v::empty
     let mut i 0
     let mut error %Option IrError none
     let mut end IrSpan 0 0 0
     let mut returned false
-    if not (valid (IrSignature parameters)):
+    if not valid IrSignature parameters:
         then:
             let at match v::get code 0:
                 Option::None: end
                 Option::Some first: first.span
-            set error some IrError (IrErrorKind::InvalidArity parameters) 0 at
+            set error some IrError IrErrorKind::InvalidArity parameters 0 at
         else: unit
     while and lt i count is_none error:
         do:
             match v::get code i:
                 Option::None:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
                 Option::Some instruction:
                     let span instruction.span
                     set end IrSpan span.file_id span.end span.end
@@ -140,17 +169,33 @@ fn check %fn &Vec IrInstruction fn i32 Option IrError \code\parameters:
                         then:
                             set error some IrError IrErrorKind::InvalidSpan i span
                         else:
-                            match operands code parameters i instruction.op:
-                                Option::Some kind:
-                                    set error some IrError kind i span
+                            let invalid match control::check code i limit instruction.op:
+                                Option::Some reason: some reason
+                                Option::None: operands code &limits parameters i instruction.op
+                            match invalid:
+                                Option::Some kind: set error some IrError kind i span
                                 Option::None:
                                     match instruction.op:
+                                        IrOp::If _:
+                                            if v::is_empty &limits:
+                                                then:
+                                                    match v::filled count limit:
+                                                        Result::Err _: set error some IrError IrErrorKind::Storage i span
+                                                        Result::Ok bounds:
+                                                            v::free limits
+                                                            set limits bounds
+                                                else: unit
                                         IrOp::Return _: set returned true
                                         _: unit
+                                    if is_none error:
+                                        then: set limit control::advance &limits i limit instruction.op
+                                        else: unit
             set i add i 1
-    if and is_none error not returned (some IrError IrErrorKind::MissingReturn count end) error
+    v::free limits
+    if and is_none error not returned some IrError IrErrorKind::MissingReturn count end error
 
-//: 1 引数の関数として未検証の命令列を一度だけ走査する。命令数 n に対し時間 O(n)、追加の表は不要である。
+//: 1 引数の関数として検査する。命令数 n に対し時間 O(n) である。
+//: 最初の If に到達したときだけ、各値の有効範囲を保持する n 個の i32 を確保する。
 //:
 //: neplg2:test
 //: ret: 2
@@ -166,8 +211,8 @@ fn check %fn &Vec IrInstruction fn i32 Option IrError \code\parameters:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let input IrInstruction (IrOp::Input 0) span
-//:     let output IrInstruction (IrOp::Return (IrValueId 0)) span
+//:     let input IrInstruction IrOp::Input 0 span
+//:     let output IrInstruction IrOp::Return IrValueId 0 span
 //:     let code unwrap_ok v::push code input
 //:     let code unwrap_ok v::push code output
 //:     match verify code:
@@ -178,7 +223,7 @@ fn check %fn &Vec IrInstruction fn i32 Option IrError \code\parameters:
 //:             count
 //: ```
 pub fn verify %impure fn Vec IrInstruction Result IrFunction IrError \code:
-    verify (IrSignature 1) code
+    verify IrSignature 1 code
 
 //: 引数の個数を指定して検証する。失敗時には命令列を解放し、最初の違反の位置を返す。
 //: 0 個未満または 4 個を超える宣言は InvalidArity、範囲外の入力添字は InvalidInput とする。

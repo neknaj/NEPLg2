@@ -106,8 +106,8 @@ fn selfhost_module_directive_item_fact %fn SelfhostModuleItem SelfhostModuleDire
 //: - `#entry` / `#target` の singleton など、module directive の静的制約を proof transition に委譲します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_state)`: fact を受理し、次の directive proof state を返します。
-//: - `Err(refutation)`: 重複などの proof refutation を typed value として返します。表示文は diagnostic adapter が担当します。
+//: - `Result::Ok next_state`: fact を受理し、次の directive proof state を返します。
+//: - `Result::Err refutation`: 重複などの proof refutation を typed value として返します。表示文は diagnostic adapter が担当します。
 //:
 //: [計算量/けいさんりょう]:
 //: - proof transition 1 回なので O(1) です。
@@ -127,8 +127,8 @@ pub fn selfhost_module_check_directive_fact %fn SelfhostModuleDirectiveState fn 
 //: - item kind から directive kind への写像は `selfhost_module_directive_item_kind` に閉じます。checker は source spelling を再読しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_state)`: item を受理した次 state です。
-//: - `Err(refutation)`: singleton directive 重複などの typed proof refutation です。
+//: - `Result::Ok next_state`: item を受理した次 state です。
+//: - `Result::Err refutation`: singleton directive 重複などの typed proof refutation です。
 //:
 //: [計算量/けいさんりょう]:
 //: - fact 構築と proof transition 1 回なので O(1) です。
@@ -141,8 +141,8 @@ pub fn selfhost_module_check_item_directive_state %fn SelfhostModuleDirectiveSta
 //: - parser が保存した item span が source range として妥当であることを、module checker の早い段階で確認します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(unit)`: span は proof 層で妥当と判定されました。
-//: - `Err(refutation)`: invalid span を typed refutation として返します。
+//: - `Result::Ok unit`: span は proof 層で妥当と判定されました。
+//: - `Result::Err refutation`: invalid span を typed refutation として返します。
 //:
 //: [計算量/けいさんりょう]:
 //: - span proof 1 回なので O(1) です。
@@ -178,8 +178,8 @@ fn selfhost_module_declaration_item_fact %fn SelfhostModuleItem SelfhostModuleDe
 //: - checker が keyword 文字列を再読して declaration header を復元する退行を防ぎます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(unit)`: 非 declaration item、または header proof が成功した declaration item です。
-//: - `Err(refutation)`: declaration item なのに header が欠落または不整合です。
+//: - `Result::Ok unit`: 非 declaration item、または header proof が成功した declaration item です。
+//: - `Result::Err refutation`: declaration item なのに header が欠落または不整合です。
 //:
 //: [計算量/けいさんりょう]:
 //: - item kind 判定と proof 1 回なので O(1) です。

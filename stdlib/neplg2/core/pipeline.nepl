@@ -176,7 +176,7 @@ pub fn selfhost_pipeline_loaded_root_free %impure fn SelfhostPipelineLoadedRoot 
 //: コンパイル要求からルートのパスと設定を[取得/しゅとく]し、パスおよび既定のコンパイル先が保持されていれば 0 を[返/かえ]す。ファイルの読み込みは行わない。
 pub fn selfhost_pipeline_stage0 %fn void i32 \void:
     let request selfhost_compile_request_default "main.nepl"
-    let path_ok eq (selfhost_compile_request_root_path request) "main.nepl"
+    let path_ok eq selfhost_compile_request_root_path request "main.nepl"
     let options selfhost_compile_request_options request
-    let target_ok eq (resolve_option options none) SelfhostCompileTarget::Wasm
+    let target_ok eq resolve_option options none SelfhostCompileTarget::Wasm
     if and path_ok target_ok 0 1

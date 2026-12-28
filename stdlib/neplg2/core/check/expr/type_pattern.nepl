@@ -1,0 +1,195 @@
+#indent 4
+
+//: # 部分的な期待型の構成
+//:
+//: 同一の式に対する二つの型注釈を照合する。双方に未確定の部分がある場合にも、
+//: 対応する型変数を関連付けて同じ変数への制約を保存する。
+//: この表を使用するのは期待型を構成する間だけである。呼び出し候補の推論には具体型の束縛表を用いる。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/ty/effect" as *
+#import "neplg2/core/ty/ty" as *
+
+//: 一つの型変数と、他方の注釈でその位置にある型を対応付ける。
+pub struct PatternLink:
+    variable %SelfhostInferenceVariableId
+    source %SelfhostTypeId
+    target %SelfhostTypeId
+
+impl Clone for PatternLink:
+    fn clone %fn &PatternLink PatternLink \self:
+        *self
+
+impl Copy for PatternLink:
+    fn copy_mark %fn PatternLink PatternLink \self:
+        self
+
+//: 一つの型変数には高々一つの対応先がある。表にない変数は後続の検査で推論する。
+pub fn pattern_target %fn &Vec PatternLink fn SelfhostInferenceVariableId Option SelfhostTypeId \links\variable:
+    let mut i v::len links
+    let mut target %Option SelfhostTypeId none
+    while and gt i 0 is_none target:
+        do:
+            set i sub i 1
+            match v::get links i:
+                Option::None: set i 0
+                Option::Some link:
+                    if same_binding link.variable variable:
+                        then: set target some link.target
+                        else: unit
+    target
+
+//: 変数同士の対応をたどり、未束縛の変数または具体的な型の先頭を得る。
+fn representative %fn &SelfhostTypeArena fn &Vec PatternLink fn SelfhostTypeId SelfhostTypeId \arena\links\ty:
+    let mut current ty
+    let mut more true
+    while more:
+        do:
+            match selfhost_type_arena_inference_variable_id arena current:
+                Option::None: set more false
+                Option::Some variable:
+                    match pattern_target links variable:
+                        Option::None: set more false
+                        Option::Some next: set current next
+    current
+
+//: 対応する型の構成要素を数える。関数では最後の一つが戻り値である。
+pub fn child_count %fn SelfhostTypeRecord i32 \record:
+    match record:
+        SelfhostTypeRecord::Reference _: 1
+        SelfhostTypeRecord::Applied applied: selfhost_applied_type_arg_range_count applied.args
+        SelfhostTypeRecord::Function signature: add selfhost_function_type_arg_range_count signature.args 1
+        _: 0
+
+//: 構造の走査と循環の検査で、同じ順序の構成要素を参照する。
+pub fn child %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeRecord fn i32 Option SelfhostTypeId \arena\ty\record\index:
+    let entry match record:
+        SelfhostTypeRecord::Reference reference: some reference.target
+        SelfhostTypeRecord::Applied _: selfhost_type_arena_applied_arg arena ty index
+        SelfhostTypeRecord::Function signature:
+            if eq index selfhost_function_type_arg_range_count signature.args:
+                then: some signature.result
+                else: selfhost_type_arena_function_arg arena ty index
+        _: none
+    match entry:
+        Option::None: none
+        Option::Some id: if and ge id.index 0 lt id.index ty.index some id none
+
+//: 変数が与えられた型に現れるか検査する。循環の判定時は既存の対応先もたどる。
+fn occurs %fn &SelfhostTypeArena fn Option &Vec PatternLink fn SelfhostInferenceVariableId fn SelfhostTypeId bool \arena\links\variable\input:
+    let ty match links:
+        Option::None: input
+        Option::Some table: representative arena table input
+    match selfhost_type_arena_get_record arena ty:
+        Option::None: true
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::InferenceVariable other: same_binding variable other.variable_id
+                _:
+                    let count child_count record
+                    let mut i 0
+                    let mut found false
+                    while and lt i count not found:
+                        do:
+                            set found match child arena ty record i:
+                                Option::None: true
+                                Option::Some next: occurs arena links variable next
+                            set i add i 1
+                    found
+
+//: 一致しない注釈を棄却する。判定途中の制約は呼び出し側へ持ち越さない。
+fn conflict %impure fn Vec PatternLink Result Vec PatternLink SelfhostInferenceMatchErrorKind \links:
+    v::free links
+    Result::Err SelfhostInferenceMatchErrorKind::BindingConflict
+
+//: 変数の対応先を登録する。再出現時には登録済みの型を照合する。
+fn bind %impure fn &SelfhostTypeArena impure fn Vec PatternLink impure fn SelfhostInferenceVariableId impure fn SelfhostTypeId impure fn SelfhostTypeId Result Vec PatternLink SelfhostInferenceMatchErrorKind \arena\links\variable\source\target:
+    if occurs arena some &links variable target:
+        then: conflict links
+        else:
+            match v::push links PatternLink variable source target:
+                Result::Ok next: Result::Ok next
+                Result::Err e:
+                    v::free v::into_owner e
+                    Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+
+//: 型の構成要素を照合する前に、参照の可変性、型構築子、関数の effect を比較する。
+//: 構成要素を持たない型の一致は、構造比較の段階で確定する。
+fn compatible %fn SelfhostTypeRecord fn SelfhostTypeRecord bool \left\right:
+    match left:
+        SelfhostTypeRecord::Reference a:
+            match right:
+                SelfhostTypeRecord::Reference b: eq a.mutable b.mutable
+                _: false
+        SelfhostTypeRecord::Applied a:
+            match right:
+                SelfhostTypeRecord::Applied b: eq a.nominal_id b.nominal_id
+                _: false
+        SelfhostTypeRecord::Function a:
+            match right:
+                SelfhostTypeRecord::Function b: eq a.effect b.effect
+                _: false
+        _: false
+
+//: 構築子と引数の個数が一致する二つの型について、対応する構成要素に同一の制約を課す。
+fn pair_args %impure fn &SelfhostTypeArena impure fn Vec PatternLink impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeRecord impure fn SelfhostTypeRecord Result Vec PatternLink SelfhostInferenceMatchErrorKind \arena\initial\left\right\a\b:
+    let count child_count a
+    if and compatible a b eq count child_count b:
+        then:
+            let mut i 0
+            let mut state %Result Vec PatternLink SelfhostInferenceMatchErrorKind Result::Ok initial
+            while lt i count:
+                do:
+                    set state match state:
+                        Result::Err e:
+                            set i count
+                            Result::Err e
+                        Result::Ok links:
+                            match child arena left a i:
+                                Option::None: conflict links
+                                Option::Some x:
+                                    match child arena right b i:
+                                        Option::None: conflict links
+                                        Option::Some y: pair arena links x y
+                    set i add i 1
+            state
+        else: conflict initial
+
+//: 型変数の対応先をたどってから、どちらかが変数なら対応を追加し、両方が構造を持つ場合はそれぞれの構成要素を調べる。
+fn pair %impure fn &SelfhostTypeArena impure fn Vec PatternLink impure fn SelfhostTypeId impure fn SelfhostTypeId Result Vec PatternLink SelfhostInferenceMatchErrorKind \arena\links\first\second:
+    let left representative arena &links first
+    let right representative arena &links second
+    if selfhost_type_arena_types_equal arena left right:
+        then: Result::Ok links
+        else:
+            match selfhost_type_arena_get_record arena left:
+                Option::None: conflict links
+                Option::Some a:
+                    match a:
+                        SelfhostTypeRecord::InferenceVariable variable: bind arena links variable.variable_id left right
+                        _:
+                            match selfhost_type_arena_get_record arena right:
+                                Option::None: conflict links
+                                Option::Some b:
+                                    match b:
+                                        SelfhostTypeRecord::InferenceVariable variable: bind arena links variable.variable_id right left
+                                        _: pair_args arena links left right a b
+
+//: 独立した部分型の制約を結合する。成功時の表は、期待型を構成した後に解放する。
+pub fn pattern_links %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId Result Vec PatternLink SelfhostInferenceMatchErrorKind \arena\left\right:
+    pair arena v::empty left right
+
+//: 宣言の型に含まれる変数の対応先を取得する。注釈だけに現れる変数は総称関数の推論に登録しない。
+pub fn parameter_link %fn &SelfhostTypeArena fn &Vec PatternLink fn SelfhostTypeId fn i32 Option PatternLink \arena\links\formal\index:
+    match v::get links index:
+        Option::None: none
+        Option::Some link:
+            if occurs arena none link.variable formal:
+                then: some PatternLink link.variable link.source representative arena links link.target
+                else: none

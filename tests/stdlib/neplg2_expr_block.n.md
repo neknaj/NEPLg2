@@ -30,14 +30,14 @@ fn value_node %fn SelfhostTypeId fn SelfhostSourceSpan fn SelfhostCheckedArgumen
     selfhost_checked_expr_node_new ty span SelfhostCheckedExprNodeKind::Value kind
 
 fn rejected %impure fn SelfhostCheckedArgumentKind bool \kind:
-    let node value_node (selfhost_type_id_new 1) (source_span_new_unchecked 3 0 1) kind
+    let node value_node selfhost_type_id_new 1 source_span_new_unchecked 3 0 1 kind
     match selfhost_checked_expr_tree_add_node selfhost_checked_expr_tree_new node:
         Result::Err error:
             match error:
                 StdErrorKind::InvalidOperation: true
                 _: false
         Result::Ok alloc:
-            selfhost_checked_expr_tree_free into_tree alloc
+            free into_tree alloc
             false
 
 fn check_value %fn &SelfhostHirModule fn SelfhostHirChildRange fn i32 fn SelfhostTypeId fn SelfhostSourceSpan bool \hir\children\index\ty\span:
@@ -61,13 +61,13 @@ fn main %impure fn void i32 \void:
     let span source_span_new_unchecked 3 7 19
     let a unwrap_ok selfhost_checked_expr_tree_add_node selfhost_checked_expr_tree_new value_node unit_type first SelfhostCheckedArgumentKind::UnitValue
     let aid a.expr_id
-    let b unwrap_ok selfhost_checked_expr_tree_add_node (into_tree a) value_node integer last SelfhostCheckedArgumentKind::I32Literal 42
+    let b unwrap_ok selfhost_checked_expr_tree_add_node into_tree a value_node integer last SelfhostCheckedArgumentKind::I32Literal 42
     let bid b.expr_id
-    let items %Vec SelfhostCheckedExprId unwrap_ok v::push v::vec_empty aid
-    let root unwrap_ok selfhost_checked_expr_tree_add_block_sequence (into_tree b) integer span (unwrap_ok v::push items bid)
+    let items %Vec SelfhostCheckedExprId unwrap_ok v::push v::empty aid
+    let root unwrap_ok selfhost_checked_expr_tree_add_block_sequence into_tree b integer span unwrap_ok v::push items bid
     let id root.expr_id
     let tree into_tree root
-    let lowered unwrap_ok selfhost_hir_lower_checked_tree_expr (unwrap_ok selfhost_hir_module_new) &tree id span
+    let lowered unwrap_ok selfhost_hir_lower_checked_tree_expr unwrap_ok selfhost_hir_module_new &tree id span
     let expr_id selfhost_hir_module_expr_alloc_expr_id &lowered
     let hir selfhost_hir_module_expr_alloc_into_module lowered
     let ok match selfhost_hir_module_get_expr &hir expr_id:
@@ -79,7 +79,7 @@ fn main %impure fn void i32 \void:
                     and bounds and check_value &hir children 0 unit_type first check_value &hir children 1 integer last
                 _: false
     selfhost_hir_module_free hir
-    selfhost_checked_expr_tree_free tree
+    free tree
     let invalid rejected SelfhostCheckedArgumentKind::CheckedExpr aid
     if and ok and invalid rejected SelfhostCheckedArgumentKind::TypedExpression 0 1
 ```

@@ -63,8 +63,8 @@ fn main %impure fn void i32 \void:
     let n &data |> count by_ref
     assert_eq 0 count &data by_value
     assert_eq 3 n
-    assert all &data (%fn &i32 bool @positive)
-    assert not any &data (%fn i32 bool @positive)
+    assert all &data %fn &i32 bool @positive
+    assert not any &data %fn i32 bool @positive
     free data
     n
 ```
@@ -125,7 +125,7 @@ fn positive %fn Item bool \_:
     false
 
 fn positive %fn &Item bool \item:
-    gt (*field::get_ref item "rank") 0
+    gt *field::get_ref item "rank" 0
 
 fn main %impure fn void i32 \void:
     let empty %Vec Item unwrap_ok new
@@ -133,7 +133,7 @@ fn main %impure fn void i32 \void:
     assert not any &empty @positive
     assert all &empty @positive
     assert is_none find_index &empty @positive
-    let data empty |> push (Item 0) |> unwrap_ok |> push (Item 2) |> unwrap_ok
+    let data empty |> push Item 0 |> unwrap_ok |> push Item 2 |> unwrap_ok
     assert_eq 1 count &data @positive
     assert any &data @positive
     assert not all &data @positive
@@ -158,17 +158,19 @@ ret: 3
 #import "core/test" as *
 
 fn main %impure fn void i32 \void:
-    let empty %Vec i32 vec_empty
-    assert not contains &empty 5
-    let values empty |> push 5 |> unwrap_ok |> push 5 |> unwrap_ok
+    let initial %Vec i32 empty
+    assert not contains &initial 5
+    let values initial |> push 5 |> unwrap_ok |> push 5 |> unwrap_ok
     let keys %BTreeSet i32:
         unwrap_ok new
         |> insert 8 |> unwrap_ok
-    assert (&values |> contains 5)
+    let present &values |> contains 5
+    assert present
     assert not contains &values 8
     assert contains &keys 8
-    assert not (&keys |> contains 5)
-    let n add (len &values) (len &keys)
+    let absent &keys |> contains 5
+    assert not absent
+    let n add len &values len &keys
     free keys
     free values
     n
@@ -204,11 +206,11 @@ impl Eq for Entry:
 fn main %impure fn void i32 \void:
     let values %Vec Entry:
         unwrap_ok new
-        |> push (Entry 1 7) |> unwrap_ok
-        |> push (Entry 2 8) |> unwrap_ok
+        |> push Entry 1 7 |> unwrap_ok
+        |> push Entry 2 8 |> unwrap_ok
     let has %fn &Vec Entry fn Entry bool @contains
-    assert has &values (Entry 2 9)
-    assert not has &values (Entry 3 7)
+    assert has &values Entry 2 9
+    assert not has &values Entry 3 7
     let n len &values
     free values
     n

@@ -74,7 +74,7 @@ fn immutable_binding_points_to_mut_borrow_and_the_declaration() {
 fn field_assignment_labels_the_wrong_value_and_the_selected_field() {
     let src = program(
         "struct Cell:\n    value %i32",
-        "let mut c Cell 1\n    #intrinsic \"set_field\" <> (c,\"value\",true)\n    0",
+        "let mut c Cell 1\n    #intrinsic \"set_field\" c \"value\" true\n    0",
     );
     let diagnostics = errors(&src);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -117,7 +117,7 @@ struct Duo<.A, .B>:
 
 #[test]
 fn whitespace_separates_a_hole_from_the_expression() {
-    for ty in ["%Maybe .", "%Maybe (.)", "%Maybe .Item"] {
+    for ty in ["%Maybe .", "%Maybe .Item"] {
         let src = program(TYPES, &format!("let v {ty} Maybe::Some 9\n    match v:\n        Maybe::Some x: x\n        Maybe::None: 0"));
         assert_eq!(run_main_i32(&src), 9, "{ty}");
     }
@@ -301,14 +301,15 @@ mod nested_functions;
 mod type_arguments;
 
 #[test]
-fn grouped_type_arguments_report_the_exact_missing_or_extra_position() {
+fn field_type_arguments_report_the_exact_missing_or_extra_position() {
     for (annotation, offender, message) in [
-        ("%(Maybe)", ")", "needs 1 type argument, found 0"),
-        ("%(Duo i32)", ")", "needs 2 type arguments, found 1"),
-        ("%(Maybe i32 bool)", "bool", "unexpected input"),
-        ("%(Maybe i32 (Duo bool i32))", "(", "unexpected input"),
+        ("%Maybe", "", "needs 1 type argument, found 0"),
+        ("%Duo i32", "", "needs 2 type arguments, found 1"),
+        ("%Maybe i32 bool", "bool", "takes 1 type argument"),
+        ("%Duo bool i32 Other", "Other", "takes 2 type arguments"),
     ] {
-        let src = program(TYPES, &format!("let v {annotation} Maybe::None\n    0"));
+        let defs = format!("{TYPES}\nstruct Holder:\n    field {annotation}\n");
+        let src = program(&defs, "0");
         let ds = errors(&src);
         let d = ds
             .iter()

@@ -5,6 +5,7 @@
 ## point stream item collection contour edge reads checked point pairs
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_contour_edge_wraparound_and_bounds
 exit_code: 0
 stdout: ""
 ```neplg2

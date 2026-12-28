@@ -98,7 +98,7 @@ async function run() {
             source: `#entry main
 #indent 4
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     1
 `,
             checkSemantics(semResult) {
@@ -288,7 +288,7 @@ fn main %fn void Result \\void:
 #target wasm
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     let x 1;
     let x 2;
     add x 3
@@ -313,12 +313,12 @@ fn main <()->i32> ():
 #target wasm
 #import "core/math" as *
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \\x:
     add x 1
 
 fn plus @inc;
 
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     plus 41
 `,
             check(resolveResult) {
@@ -332,7 +332,7 @@ fn main <()->i32> ():
             source: `#entry main
 #indent 4
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     if cond true then 1 else 2
 `,
             checkParse(parseResult) {
@@ -350,7 +350,7 @@ fn main <()->i32> ():
             source: `#entry main
 #indent 4
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     if:
         cond:
             true
@@ -374,7 +374,7 @@ fn main <()->i32> ():
             source: `#entry main
 #indent 4
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     let mut i 0;
     while cond lt i 3 do set i add i 1;
     i
@@ -397,7 +397,7 @@ fn main <()->i32> ():
             source: `#entry main
 #indent 4
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     let mut i 0;
     while:
         cond lt i 3

@@ -1,0 +1,187 @@
+#indent 4
+
+//: # 二つの式を条件に応じて選択する
+//:
+//: 両側の式を独立に検査し、実行時には選択した式だけを評価する。
+//: 分岐の深さに比例する領域に、未確定の分岐先と各枝で使用可能な値の範囲を記録する。
+
+#import "./types" as *
+#import "./check" as check
+#import "./check" as { Slot }
+#import "./inline" as body
+#import "./inline" as { Buffers }
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/traits/copy" as *
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 真の枝の終端。合流点が確定したときに Else 命令へ書き込む。
+struct BranchSplit:
+    position %i32
+    value %IrValueId
+    span %IrSpan
+
+impl Clone for BranchSplit:
+    fn clone %fn &BranchSplit BranchSplit \self: *self
+
+impl Copy for BranchSplit:
+    fn copy_mark %fn BranchSplit BranchSplit \self: self
+
+//: base は分岐の外側から保持する値の個数。枝の内部ではそれらを消費できない。
+struct BranchFrame:
+    opening %i32
+    base %i32
+    domain %i32
+    split %Option BranchSplit
+    span %IrSpan
+
+impl Clone for BranchFrame:
+    fn clone %fn &BranchFrame BranchFrame \self: *self
+
+impl Copy for BranchFrame:
+    fn copy_mark %fn BranchFrame BranchFrame \self: self
+
+//: 最も内側の未完の分岐を取得する。関数直下では空になる。
+fn current %fn &Vec BranchFrame Option BranchFrame \frames:
+    v::get frames sub v::len frames 1
+
+//: この位置で実引数として参照できる最初の添字を返す。関数直下では枝の記録を読み出さない。
+fn frame_base %fn &Vec BranchFrame i32 \frames:
+    if v::is_empty frames:
+        then: 0
+        else:
+            let frame unwrap current frames
+            frame.base
+
+//: 区切りの命令は実引数に含めない。確保に失敗したら最初の診断を保存する。
+fn record %impure fn Result Vec IrInstruction ComposeError impure fn IrSpan impure fn IrOp Result Vec IrInstruction ComposeError \result\span\op:
+    match result:
+        Result::Err error: Result::Err error
+        Result::Ok code:
+            match v::push code IrInstruction op span:
+                Result::Ok next: Result::Ok next
+                Result::Err failure:
+                    let cause v::error_kind &failure
+                    v::free v::into_owner failure
+                    Result::Err ComposeError ComposeErrorKind::Storage cause span
+
+//: 制御命令の追加に失敗した場合、未消費の引数も破棄する。
+fn resume %impure fn Result Vec IrInstruction ComposeError impure fn Vec Slot Result Buffers ComposeError \result\stack:
+    match result:
+        Result::Ok next: Result::Ok Buffers next stack
+        Result::Err error:
+            v::free stack
+            Result::Err error
+
+//: 末尾の二値を一度だけ比較する。直後の If の分岐先は二つの枝が完成した時点で確定する。
+fn open_branch %impure fn Buffers impure fn BranchTest impure fn BranchFrame Result Buffers ComposeError \buffers\test\frame:
+    let code %Vec IrInstruction field::get buffers "code"
+    let stack %Vec Slot field::get buffers "stack"
+    let left unwrap v::get &stack frame.base
+    let right unwrap v::get &stack add frame.base 1
+    let kind match test:
+        BranchTest::Equal: IrBinaryOp::Eq
+        BranchTest::LessSigned: IrBinaryOp::LtS
+    let comparison IrBinary kind left.value right.value
+    let jump IrBranch IrValueId v::len &code 0 0
+    record Result::Ok code frame.span IrOp::Binary comparison
+    |> record frame.span IrOp::If jump
+    |> resume v::drop_last v::drop_last stack
+
+//: 末尾の二つの実引数を比較し、真の枝の構築を開始する。
+//: signature は比較する二値の型番号と、合流後の値の型番号を指定する。
+//: 各枝で一つずつ値を構築し、otherwise、end_branch の順に区切る。
+pub fn branch %impure fn Composition impure fn BranchTest impure fn IrContract impure fn IrSpan Composition \state\test\signature\span:
+    let outer state.signature
+    let origin state.span
+    let mut frames %Vec BranchFrame field::get state "branches"
+    let next match field::get state "buffers":
+        Result::Err error: Result::Err error
+        Result::Ok buffers:
+            let stack %&Vec Slot field::get_ref &buffers "stack"
+            match check::arguments stack frame_base &frames 2 signature span:
+                Option::Some kind:
+                    body::free buffers
+                    Result::Err ComposeError kind span
+                Option::None:
+                    let code %&Vec IrInstruction field::get_ref &buffers "code"
+                    let frame BranchFrame add v::len code 1 sub v::len stack 2 signature.result none span
+                    match v::push frames frame:
+                        Result::Err failure:
+                            let cause v::error_kind &failure
+                            set frames v::into_owner failure
+                            body::free buffers
+                            Result::Err ComposeError ComposeErrorKind::Storage cause span
+                        Result::Ok active:
+                            set frames active
+                            open_branch buffers test frame
+    Composition outer origin next frames
+
+//: 確定した二つの分岐先を記録し、End に合流する値だけを外側に公開する。
+fn merge_branch %impure fn Buffers impure fn BranchFrame impure fn BranchSplit impure fn IrValueId impure fn IrSpan Result Buffers ComposeError \buffers\frame\split\value\span:
+    let code %Vec IrInstruction field::get buffers "code"
+    let stack %Vec Slot field::get buffers "stack"
+    let end v::len &code
+    let jump IrBranch IrValueId sub frame.opening 1 split.position end
+    v::replace &code frame.opening IrInstruction IrOp::If jump frame.span
+    v::replace &code split.position IrInstruction IrOp::Else IrElse split.value end split.span
+    body::emit Buffers code v::drop_last stack IrInstruction IrOp::End value span frame.domain
+
+//: Else と End は最も内側の分岐に順に対応する。誤った順序では値を消費しない。
+fn expected_frame %fn &Vec BranchFrame fn bool fn IrSpan Result BranchFrame ComposeErrorKind \frames\complete\span:
+    if check::invalid span:
+        then: Result::Err ComposeErrorKind::InvalidSpan
+        else:
+            let failure if complete ComposeErrorKind::UnexpectedEnd ComposeErrorKind::UnexpectedElse
+            match current frames:
+                Option::None: Result::Err failure
+                Option::Some frame:
+                    if eq complete is_some frame.split:
+                        then: Result::Ok frame
+                        else: Result::Err failure
+
+//: 片側で生成した値の個数と型を照合する。真の枝の結果は偽の枝から参照できない。
+fn close_arm %impure fn Composition impure fn bool impure fn IrSpan Composition \state\complete\span:
+    let signature state.signature
+    let origin state.span
+    let mut frames %Vec BranchFrame field::get state "branches"
+    let next match field::get state "buffers":
+        Result::Err error: Result::Err error
+        Result::Ok buffers:
+            match expected_frame &frames complete span:
+                Result::Err kind:
+                    body::free buffers
+                    Result::Err ComposeError kind span
+                Result::Ok frame:
+                    let stack %&Vec Slot field::get_ref &buffers "stack"
+                    match output stack frame.base frame.domain:
+                        Result::Err kind:
+                            body::free buffers
+                            Result::Err ComposeError kind span
+                        Result::Ok value:
+                            match frame.split:
+                                Option::Some split:
+                                    set frames v::drop_last frames
+                                    merge_branch buffers frame split value span
+                                Option::None:
+                                    let code %Vec IrInstruction field::get buffers "code"
+                                    let values %Vec Slot field::get buffers "stack"
+                                    let split BranchSplit v::len &code value span
+                                    let active BranchFrame frame.opening frame.base frame.domain some split frame.span
+                                    v::replace &frames sub v::len &frames 1 active
+                                    record Result::Ok code span IrOp::Else IrElse value 0
+                                    |> resume v::drop_last values
+    Composition signature origin next frames
+
+//: 真の枝で計算する値を確定し、偽の枝の構築を開始する。
+pub fn otherwise %impure fn Composition impure fn IrSpan Composition \state\span:
+    close_arm state false span
+
+//: 偽の枝で計算する値を確定し、実行時に一方を選ぶ式を一つの値に合流させる。
+pub fn end_branch %impure fn Composition impure fn IrSpan Composition \state\span:
+    close_arm state true span

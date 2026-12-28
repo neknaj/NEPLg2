@@ -1,0 +1,114 @@
+//: # 前置式の実引数の範囲
+//: 条件式の条件と二つの分岐を、通常の式検査器に渡せるトークン範囲に分割する。
+//: 引数の個数が候補ごとに異なる名前は、型の情報がそろうまで境界を保留する。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/model" as *
+#import "neplg2/core/resolve/type_resolver/project" as *
+#import "neplg2/core/resolve/type_resolver/reduce/model" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/argument" as { ascription_error_span }
+#import "../expr/ascription" as *
+#import "../expr/call_candidate" as *
+#import "../expr/call_reduce" as { selfhost_call_reduce_error_from_candidate_collect }
+#import "../expr/candidate_collection" as *
+#import "../expr/model" as *
+#import "../expr/operand_shape" as *
+#import "../expr/value_evidence" as *
+#import "./function_bindings" as *
+
+//: 型注釈が不完全な場合と、検査のための領域を確保できない場合を区別する。
+pub fn ascription_failed %fn SelfhostExprAscriptionError SelfhostCallReduceErrorKind \error:
+    let fallback SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed
+    match error:
+        SelfhostExprAscriptionError::TypePrefixBuildFailed e:
+            match e.kind:
+                SelfhostTypePrefixBuildErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        SelfhostExprAscriptionError::TypeReduceFailed e:
+            match e.kind:
+                SelfhostTypeReduceErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        SelfhostExprAscriptionError::TypeProjectFailed e:
+            match e.kind:
+                SelfhostTypeProjectErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        _: fallback
+
+//: 先頭から一つの式を読み取った位置を保持する。複数トークンを占める名前も一項として数える。
+struct Operand:
+    range %SelfhostSyntaxRange
+    next %i32
+
+impl Clone for Operand:
+    fn clone %fn &Operand Operand \self: *self
+
+impl Copy for Operand:
+    fn copy_mark %fn Operand Operand \self: self
+
+//: 条件と二つの分岐を同じトークン列の部分範囲で表す。
+pub struct Conditional:
+    condition %SelfhostSyntaxRange
+    when_true %SelfhostSyntaxRange
+    when_false %SelfhostSyntaxRange
+
+impl Clone for Conditional:
+    fn clone %fn &Conditional Conditional \self: *self
+
+impl Copy for Conditional:
+    fn copy_mark %fn Conditional Conditional \self: self
+
+//: 条件式の各節に共通の前置式の終端を求め、元のトークンの範囲に戻す。
+fn operand %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn &SelfhostExprPrefixList impure fn i32 impure fn SelfhostSourceSpan Result Operand SelfhostCallReduceError \tokens\source\constructors\arena\bindings\signatures\prefix\start\span:
+    let count selfhost_expr_prefix_list_len prefix
+    match operand_end tokens source some constructors arena names bindings value_types bindings signatures prefix start count span:
+        Result::Ok index: Result::Ok Operand operand_range tokens prefix start index index
+        Result::Err error:
+            match error:
+                OperandBoundaryError::Resolution e: Result::Err selfhost_call_reduce_error_from_candidate_collect e
+                OperandBoundaryError::Annotation e: Result::Err selfhost_call_reduce_error_new ascription_failed e ascription_error_span e
+                OperandBoundaryError::VaryingArity at: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem at
+                OperandBoundaryError::Unsupported at: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem at
+
+//: 明記された節の開始記号だけを消費する。入れ子の条件式の記号は内側の検査時に解決する。
+fn clause_start %fn &SelfhostExprPrefixList fn i32 fn SelfhostExprPrefixItemKind i32 \prefix\index\marker:
+    match selfhost_expr_prefix_list_get prefix index:
+        Option::None: index
+        Option::Some item: if selfhost_expr_prefix_item_kind_eq item.kind marker add index 1 index
+
+//: 分岐の開始位置は直前の式の終端に一致する。余分な値は後続の式の先頭で報告する。
+pub fn conditional %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeArena impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn &SelfhostExprPrefixList impure fn SelfhostSourceSpan Result Conditional SelfhostCallReduceError \tokens\source\constructors\arena\bindings\signatures\prefix\span:
+    let condition clause_start prefix 1 SelfhostExprPrefixItemKind::CondMarker
+    match operand tokens source constructors arena bindings signatures prefix condition span:
+        Result::Err e: Result::Err e
+        Result::Ok test:
+            let left clause_start prefix test.next SelfhostExprPrefixItemKind::ThenMarker
+            match operand tokens source constructors arena bindings signatures prefix left span:
+                Result::Err e: Result::Err e
+                Result::Ok yes:
+                    let right clause_start prefix yes.next SelfhostExprPrefixItemKind::ElseMarker
+                    match operand tokens source constructors arena bindings signatures prefix right span:
+                        Result::Err e: Result::Err e
+                        Result::Ok no:
+                            match selfhost_expr_prefix_list_get prefix no.next:
+                                Option::None: Result::Ok Conditional test.range yes.range no.range
+                                Option::Some item:
+                                    let kind match item.kind:
+                                        SelfhostExprPrefixItemKind::PipeOperator: SelfhostCallReduceErrorKind::UnsupportedPrefixItem
+                                        _: SelfhostCallReduceErrorKind::ExtraValue
+                                    Result::Err selfhost_call_reduce_error_new kind item.span

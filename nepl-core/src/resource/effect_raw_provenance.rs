@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 use crate::{ast::Effect, types::TypeCtx};
 
 use super::effect_diagnostic::ResourceEffectBoundaryDiagnostic;
+use super::effect_identity::RawIdentitySource;
 use super::effect_return_escape::raw_identity_return_projection_is_escape;
 use super::effect_summary::RawIdentityReturnSummary;
 use super::model::{EffectOp, Place, PrivateCacheOp, ResourceFunction, ResourceId, ResourceOp};
@@ -36,10 +37,13 @@ pub(super) fn report_internal_alloc_escapes_from_summary(
             continue;
         };
         for origin in &projection.origins {
+            let RawIdentitySource::Operation(operation) = origin.source else {
+                continue;
+            };
             diagnostics.push(
                 ResourceEffectBoundaryDiagnostic::RawAddressEscapeFromInternalAlloc {
                     function: function.name.clone(),
-                    operation: origin.operation,
+                    operation,
                     place: place.clone(),
                     origin_span: origin.span,
                     span: projection.return_span,

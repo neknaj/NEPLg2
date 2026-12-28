@@ -84,11 +84,11 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
-        ()
+    fn drop %impure fn &Guard unit \self:
+        unit
 
-fn main <()->i32> ():
-    let g <Guard> Guard 1;
+fn main %fn void i32 \void:
+    let g %Guard Guard 1;
     0
 "#;
     let artifact = compile_drop_test(source).expect("drop trait should compile");
@@ -105,18 +105,18 @@ fn drop_capability_requires_method_named_drop() {
 
 trait DropLike:
     #capability drop
-    fn release <(&Self)*>()> (self):
-        ()
+    fn release %impure fn &Self unit \self:
+        unit
 
 struct Guard:
     id <i32>
 
 impl DropLike for Guard:
-    fn release <(&Guard)*>()> (self):
-        ()
+    fn release %impure fn &Guard unit \self:
+        unit
 
-fn main <()->i32> ():
-    let g <Guard> Guard 1;
+fn main %fn void i32 \void:
+    let g %Guard Guard 1;
     0
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::TraitDropMethodMissing);
@@ -132,32 +132,32 @@ fn drop_impl_rejects_copy_primitive_target() {
 
 trait Clone:
     #capability clone
-    fn clone <(&Self)->Self> (x):
+    fn clone %fn &Self Self \x:
         *x
 
 trait Copy:
     #capability copy
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 impl Clone for i32:
-    fn clone <(&i32)->i32> (x):
+    fn clone %fn &i32 i32 \x:
         *x
 
 impl Copy for i32:
-    fn copy_mark <(i32)->i32> (x):
+    fn copy_mark %fn i32 i32 \x:
         x
 
 impl Drop for i32:
-    fn drop <(&i32)*>()> (self):
-        ()
+    fn drop %impure fn &i32 unit \self:
+        unit
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::DropImplTargetCopy);
@@ -173,35 +173,35 @@ fn drop_impl_rejects_copy_impl_declared_before_drop() {
 
 trait Clone:
     #capability clone
-    fn clone <(&Self)->Self> (x):
+    fn clone %fn &Self Self \x:
         *x
 
 trait Copy:
     #capability copy
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 struct Guard:
     value <i32>
 
 impl Clone for Guard:
-    fn clone <(&Guard)->Guard> (x):
+    fn clone %fn &Guard Guard \x:
         *x
 
 impl Copy for Guard:
-    fn copy_mark <(Guard)->Guard> (x):
+    fn copy_mark %fn Guard Guard \x:
         x
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
-        ()
+    fn drop %impure fn &Guard unit \self:
+        unit
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::DropImplTargetCopy);
@@ -217,35 +217,35 @@ fn drop_impl_rejects_copy_impl_declared_after_drop() {
 
 trait Clone:
     #capability clone
-    fn clone <(&Self)->Self> (x):
+    fn clone %fn &Self Self \x:
         *x
 
 trait Copy:
     #capability copy
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 struct Guard:
     value <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
-        ()
+    fn drop %impure fn &Guard unit \self:
+        unit
 
 impl Clone for Guard:
-    fn clone <(&Guard)->Guard> (x):
+    fn clone %fn &Guard Guard \x:
         *x
 
 impl Copy for Guard:
-    fn copy_mark <(Guard)->Guard> (x):
+    fn copy_mark %fn Guard Guard \x:
         x
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::DropImplTargetCopy);
@@ -261,32 +261,32 @@ fn drop_impl_rejects_generic_target_overlapping_copy_impl() {
 
 trait Clone:
     #capability clone
-    fn clone <(&Self)->Self> (x):
+    fn clone %fn &Self Self \x:
         *x
 
 trait Copy:
     #capability copy
-    fn copy_mark <(Self)->Self> (x):
+    fn copy_mark %fn Self Self \x:
         x
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 impl Clone for i32:
-    fn clone <(&i32)->i32> (x):
+    fn clone %fn &i32 i32 \x:
         *x
 
 impl Copy for i32:
-    fn copy_mark <(i32)->i32> (x):
+    fn copy_mark %fn i32 i32 \x:
         x
 
 impl<.T> Drop for .T:
-    fn drop <(&.T)*>()> (self):
-        ()
+    fn drop %impure fn &.T unit \self:
+        unit
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     0
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::DropImplTargetCopy);
@@ -302,21 +302,21 @@ fn recursive_drop_capability_impl_does_not_prove_itself() {
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 struct Payload:
     value <i32>
 
 impl<.T: Drop> Drop for .T:
-    fn drop <(&.T)*>()> (self):
-        ()
+    fn drop %impure fn &.T unit \self:
+        unit
 
-fn requires_drop <.T: Drop> <(.T)->i32> (_value):
+fn requires_drop <.T: Drop> %fn .T i32 \_value:
     1
 
-fn main <()->i32> ():
-    let payload <Payload> Payload 1
+fn main %fn void i32 \void:
+    let payload %Payload Payload 1
     requires_drop payload
 "#;
     compile_drop_err_has_type_code(source, TypeDiagnosticCode::TraitBoundUnsatisfied);
@@ -330,18 +330,18 @@ fn auto_drop_runs_at_scope_end() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 7;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let g <Guard> Guard 0;
+fn main %fn void i32 \void:
+    let g %Guard Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![7]);
@@ -367,20 +367,20 @@ fn auto_drop_runs_for_function_parameters() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 11;
-        ()
+        unit
 
-fn consume <(Guard)*>()> (g):
-    ()
+fn consume %impure fn Guard unit \g:
+    unit
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     consume Guard 0;
     0
 "#;
@@ -395,18 +395,18 @@ fn explicit_drop_trait_call_runs_once_and_suppresses_auto_drop() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 13;
-        ()
+        unit
 
-fn main <()*>i32> ():
-    let g <Guard> Guard 0;
+fn main %impure fn void i32 \void:
+    let g %Guard Guard 0;
     Drop::drop &g;
     0
 "#;
@@ -421,21 +421,21 @@ fn moved_function_parameter_is_not_dropped_twice() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 12;
-        ()
+        unit
 
-fn forward <(Guard)*>Guard> (g):
+fn forward %impure fn Guard Guard \g:
     g
 
-fn main <()*>i32> ():
-    let kept <Guard> forward Guard 0;
+fn main %impure fn void i32 \void:
+    let kept %Guard forward Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![12]);
@@ -449,7 +449,7 @@ fn enum_payload_auto_drop_runs_for_active_variant() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -459,12 +459,12 @@ enum MaybeGuard:
     None
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 21;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let v <MaybeGuard> MaybeGuard::Some (Guard 0);
+fn main %fn void i32 \void:
+    let v %MaybeGuard MaybeGuard::Some Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![21]);
@@ -478,7 +478,7 @@ fn enum_payload_auto_drop_skips_inactive_variant() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -488,12 +488,12 @@ enum MaybeGuard:
     None
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 22;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let v <MaybeGuard> MaybeGuard::None;
+fn main %fn void i32 \void:
+    let v %MaybeGuard MaybeGuard::None;
     0
 "#;
     assert_eq!(run_drop_trace(source), Vec::<i32>::new());
@@ -507,7 +507,7 @@ fn struct_field_enum_payload_auto_drop_runs() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -520,12 +520,12 @@ struct Holder:
     item <MaybeGuard>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 25;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let h <Holder> Holder (MaybeGuard::Some (Guard 0));
+fn main %fn void i32 \void:
+    let h %Holder Holder MaybeGuard::Some Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![25]);
@@ -541,18 +541,18 @@ fn generic_result_enum_payload_auto_drop_uses_applied_type() {
 #import "core/traits/copy" as *
 #import "core/result" as *
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 23;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let r <Result<Guard, str>> Result::Ok (Guard 0);
+fn main %fn void i32 \void:
+    let r %Result Guard str Result::Ok Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![23]);
@@ -566,7 +566,7 @@ fn moved_enum_payload_is_not_auto_dropped_twice() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -576,13 +576,13 @@ enum MaybeGuard:
     None
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 24;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let v <MaybeGuard> MaybeGuard::Some (Guard 0);
-    let kept <Guard> match v:
+fn main %fn void i32 \void:
+    let v %MaybeGuard MaybeGuard::Some Guard 0;
+    let kept %Guard match v:
         MaybeGuard::Some g:
             g
         MaybeGuard::None:
@@ -600,7 +600,7 @@ fn auto_drop_uses_lifo_order_in_nested_scope() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct OuterGuard:
     dummy <i32>
@@ -610,26 +610,26 @@ struct InnerBGuard:
     dummy <i32>
 
 impl Drop for OuterGuard:
-    fn drop <(&OuterGuard)*>()> (self):
+    fn drop %impure fn &OuterGuard unit \self:
         tick 1;
-        ()
+        unit
 
 impl Drop for InnerAGuard:
-    fn drop <(&InnerAGuard)*>()> (self):
+    fn drop %impure fn &InnerAGuard unit \self:
         tick 2;
-        ()
+        unit
 
 impl Drop for InnerBGuard:
-    fn drop <(&InnerBGuard)*>()> (self):
+    fn drop %impure fn &InnerBGuard unit \self:
         tick 3;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let outer <OuterGuard> OuterGuard 0;
-    let _ <i32> if true:
+fn main %fn void i32 \void:
+    let outer %OuterGuard OuterGuard 0;
+    let _ %i32 if true:
         then:
-            let inner_a <InnerAGuard> InnerAGuard 0;
-            let inner_b <InnerBGuard> InnerBGuard 0;
+            let inner_a %InnerAGuard InnerAGuard 0;
+            let inner_b %InnerBGuard InnerBGuard 0;
             1
         else:
             0
@@ -646,7 +646,7 @@ fn auto_drop_plain_struct_drops_droppable_fields() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -654,12 +654,12 @@ struct PlainBox:
     guard <Guard>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 7;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let plain <PlainBox> PlainBox (Guard 0);
+fn main %fn void i32 \void:
+    let plain %PlainBox PlainBox Guard 0;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![7]);
@@ -674,7 +674,7 @@ fn auto_drop_partially_moved_struct_drops_remaining_fields() {
 #no_prelude
 #import "core/field" as field
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct GuardA:
     dummy <i32>
@@ -685,23 +685,23 @@ struct Pair:
     right <GuardB>
 
 impl Drop for GuardA:
-    fn drop <(&GuardA)*>()> (self):
+    fn drop %impure fn &GuardA unit \self:
         tick 1;
-        ()
+        unit
 
 impl Drop for GuardB:
-    fn drop <(&GuardB)*>()> (self):
+    fn drop %impure fn &GuardB unit \self:
         tick 2;
-        ()
+        unit
 
 impl Drop for Pair:
-    fn drop <(&Pair)*>()> (self):
+    fn drop %impure fn &Pair unit \self:
         tick 9;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let p <Pair> Pair (GuardA 0) (GuardB 0);
-    let left <GuardA> field::get p "left";
+fn main %fn void i32 \void:
+    let p %Pair Pair GuardA 0 GuardB 0;
+    let left %GuardA field::get p "left";
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![1, 2]);
@@ -716,7 +716,7 @@ fn assignment_overwrite_drops_remaining_fields_after_partial_move() {
 #no_prelude
 #import "core/field" as field
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct GuardA:
     dummy <i32>
@@ -727,19 +727,19 @@ struct Pair:
     right <GuardB>
 
 impl Drop for GuardA:
-    fn drop <(&GuardA)*>()> (self):
+    fn drop %impure fn &GuardA unit \self:
         tick 1;
-        ()
+        unit
 
 impl Drop for GuardB:
-    fn drop <(&GuardB)*>()> (self):
+    fn drop %impure fn &GuardB unit \self:
         tick 2;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let mut p <Pair> Pair (GuardA 0) (GuardB 0);
-    let left <GuardA> field::get p "left";
-    set p Pair (GuardA 1) (GuardB 1);
+fn main %fn void i32 \void:
+    let mut p %Pair Pair GuardA 0 GuardB 0;
+    let left %GuardA field::get p "left";
+    set p Pair GuardA 1 GuardB 1;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![2, 1, 1, 2]);
@@ -754,7 +754,7 @@ fn auto_drop_copy_field_read_keeps_struct_owner_alive() {
 #no_prelude
 #import "core/field" as field
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct Guard:
     dummy <i32>
@@ -763,13 +763,13 @@ struct Boxed:
     guard <Guard>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
+    fn drop %impure fn &Guard unit \self:
         tick 3;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let boxed <Boxed> Boxed 7 (Guard 0);
-    let count <i32> field::get boxed "count";
+fn main %fn void i32 \void:
+    let boxed %Boxed Boxed 7 Guard 0;
+    let count %i32 field::get boxed "count";
     count
 "#;
     assert_eq!(run_drop_trace(source), vec![3]);
@@ -783,7 +783,7 @@ fn auto_drop_only_runs_taken_branch_locals() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct TrueGuard:
     dummy <i32>
@@ -791,23 +791,23 @@ struct FalseGuard:
     dummy <i32>
 
 impl Drop for TrueGuard:
-    fn drop <(&TrueGuard)*>()> (self):
+    fn drop %impure fn &TrueGuard unit \self:
         tick 10;
-        ()
+        unit
 
 impl Drop for FalseGuard:
-    fn drop <(&FalseGuard)*>()> (self):
+    fn drop %impure fn &FalseGuard unit \self:
         tick 20;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let flag <bool> true;
-    let _ <i32> if flag:
+fn main %fn void i32 \void:
+    let flag %bool true;
+    let _ %i32 if flag:
         then:
-            let g <TrueGuard> TrueGuard 0;
+            let g %TrueGuard TrueGuard 0;
             1
         else:
-            let h <FalseGuard> FalseGuard 0;
+            let h %FalseGuard FalseGuard 0;
             2
     0
 "#;
@@ -822,7 +822,7 @@ fn auto_drop_handles_shadowing_as_distinct_bindings() {
 #entry main
 #no_prelude
 #import "core/traits/drop" as *
-#extern "env" "tick" fn tick <(i32)*>()>
+#extern "env" "tick" fn tick %impure fn i32 unit
 
 struct OuterGuard:
     dummy <i32>
@@ -830,20 +830,20 @@ struct InnerGuard:
     dummy <i32>
 
 impl Drop for OuterGuard:
-    fn drop <(&OuterGuard)*>()> (self):
+    fn drop %impure fn &OuterGuard unit \self:
         tick 1;
-        ()
+        unit
 
 impl Drop for InnerGuard:
-    fn drop <(&InnerGuard)*>()> (self):
+    fn drop %impure fn &InnerGuard unit \self:
         tick 2;
-        ()
+        unit
 
-fn main <()->i32> ():
-    let g <OuterGuard> OuterGuard 0;
-    let _ <i32> if true:
+fn main %fn void i32 \void:
+    let g %OuterGuard OuterGuard 0;
+    let _ %i32 if true:
         then:
-            let g <InnerGuard> InnerGuard 0;
+            let g %InnerGuard InnerGuard 0;
             1
         else:
             0
@@ -865,15 +865,15 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
-        ()
+    fn drop %impure fn &Guard unit \self:
+        unit
 
-fn consume <(Guard)*>()> (g):
-    ()
+fn consume %impure fn Guard unit \g:
+    unit
 
-fn main <()*>i32> ():
-    let flag <bool> true;
-    let g <Guard> Guard 1;
+fn main %impure fn void i32 \void:
+    let flag %bool true;
+    let g %Guard Guard 1;
     if flag:
         then:
             consume g;
@@ -898,11 +898,11 @@ struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (self):
-        ()
+    fn drop %impure fn &Guard unit \self:
+        unit
 
-fn main <()->i32> ():
-    let g <Guard> Guard 9;
+fn main %fn void i32 \void:
+    let g %Guard Guard 9;
     0
 "#;
     let artifact = compile_drop_test(source).expect("loader-based compile should resolve Drop");
@@ -974,8 +974,8 @@ fn consume %impure fn Container unit \input:
     unit
 
 fn main %impure fn void i32 \void:
-    consume (Container (State::Ready (Guard 0)));
-    consume (Container State::Empty);
+    consume Container State::Ready Guard 0;
+    consume Container State::Empty;
     0
 "#;
     assert_eq!(run_drop_trace(source), vec![23]);
@@ -1131,7 +1131,7 @@ fn main %impure fn void i32 \void:
         "let r &mut g\n    Drop::drop r;",
         "let r &g\n    let second r\n    second |> Drop::drop;",
         "let r &g\n    Drop::drop &*r;",
-        "Drop::drop &(Guard 5);",
+        "Drop::drop &Guard 5;",
     ] {
         let source = source.replace("BODY", body);
         let errors = compile_drop_test(&source).expect_err("the receiver must identify the owner");

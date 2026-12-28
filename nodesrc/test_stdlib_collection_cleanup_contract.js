@@ -459,7 +459,7 @@ assert.ok(
 for (const expected of [
     'stdlib/alloc/collections/vec/storage/api.nepl:new',
     'stdlib/alloc/collections/vec/storage/api.nepl:with_capacity',
-    'stdlib/alloc/collections/vec/storage/view.nepl:vec_empty',
+    'stdlib/alloc/collections/vec/storage/view.nepl:empty',
     'stdlib/alloc/collections/vec/access/data.nepl:data_mem_view',
     'stdlib/alloc/collections/vec/query/get.nepl:get',
     'stdlib/alloc/collections/vec/mutation/push.nepl:push',
@@ -487,7 +487,10 @@ for (const expected of [
 
 for (const expected of [
     'stdlib/alloc/collections/vec/mutation/push.nepl:vec_push_slot_store_initialized',
-    'stdlib/alloc/collections/vec/mutation/cleanup.nepl:release_prefix<Copy>',
+    'stdlib/alloc/collections/vec/mutation/pop.nepl:drop_initialized<Copy>',
+    'stdlib/alloc/collections/vec/mutation/pop.nepl:drop_initialized<Drop>',
+    'stdlib/alloc/collections/vec/mutation/replace.nepl:replace_initialized<Copy>',
+    'stdlib/alloc/collections/vec/mutation/replace.nepl:replace_initialized<Drop>',
     'stdlib/alloc/collections/vec/mutation/cleanup.nepl:release_prefix<Drop>',
     'stdlib/alloc/collections/vec/mutation/cleanup.nepl:vec_cleanup_release_storage',
 ]) {
@@ -499,7 +502,7 @@ for (const expected of [
 
 assert.deepEqual(
     emptyOwnerMetadataConstructorInspected,
-    ['stdlib/alloc/collections/vec/storage/view.nepl:vec_empty'],
+    ['stdlib/alloc/collections/vec/storage/view.nepl:empty'],
     'only structurally proven zero-allocation Empty owner constructors may omit Copy on owner-producing generic collection surfaces',
 );
 
@@ -1015,7 +1018,7 @@ function classifyEmptyOwnerMetadataConstructor(source, functionName, typeSignatu
         return null;
     }
 
-    const constructsEmptyOwnedBuffer = /\bVec\s+\(OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty\)/.test(section);
+    const constructsEmptyOwnedBuffer = /\bVec\s+OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty\b/.test(section);
     const touchesRuntimeStorage = /\b(?:alloc_region|alloc_region_bytes|dealloc_region|realloc_region|mem_ptr_wrap|field::get|field::get_ref|load|store)\b|VecStorage(?:<\.T>)?::Owned/.test(section);
     if (!constructsEmptyOwnedBuffer || touchesRuntimeStorage) {
         return null;
@@ -1030,9 +1033,9 @@ function isEmptyAllocationHelper(section) {
     }
     const body = section.slice(section.indexOf('):') + 2).trim().replace(/\s+/g, ' ');
     return body === [
-        'if: le requested_cap 0 then: Result::Ok view::vec_empty',
+        'if: le requested_cap 0 then: Result::Ok view::empty',
         'else: match %Result RegionToken .T str alloc_region requested_cap:',
-        'Result::Ok region: Result::Ok Vec (OwnedBuffer 0 0 requested_cap (VecStorage::Owned region))',
+        'Result::Ok region: Result::Ok Vec OwnedBuffer 0 0 requested_cap VecStorage::Owned region',
         'Result::Err _e: Result::Err StdErrorKind::OutOfMemory',
     ].join(' ');
 }
@@ -1138,11 +1141,11 @@ function classifyProofBackedReplaceDropOldSurface(source, section, functionType)
     if (!hasVecStorageInvariantProof(section, match[1])) {
         return null;
     }
-    const rejections = [...section.matchAll(/\bResult::Err\s+VecReplaceError\s+\(VecReplaceRejected\s+v\s+element\)\s+StdErrorKind::InvalidOperation\b/g)];
+    const rejections = [...section.matchAll(/\bResult::Err\s+VecReplaceError\s+VecReplaceRejected\s+v\s+element\s+StdErrorKind::InvalidOperation\b/g)];
     if (rejections.length !== 3 || !/\bResult::Ok\s+v\b/.test(section)) {
         return null;
     }
-    if (!/\bif\s+or\s+\(lt\s+idx\s+0\)\s+\(le\s+n\s+idx\)/.test(section)) {
+    if (!/\bif\s+or\s+lt\s+idx\s+0\s+le\s+n\s+idx\b/.test(section)) {
         return null;
     }
     const owned = section.match(/\bVecStorage::Owned\s+(\w+):\s+let\s+byte_off\s+mul\s+idx\s+size_of\s+%\.T\s+(\w+)\s+\1\s+byte_off\s+element\s+Result::Ok\s+v\b/);
@@ -1251,7 +1254,7 @@ function classifyProofBackedPopMoveOutSection(source, section, genericName, seen
     if (!hasVecStorageInvariantProof(section, genericName)) {
         return null;
     }
-    if (!/\bVecPop\s+\(Vec\b[\s\S]*\bnone\b[\s\S]*\bVecPop\s+\(Vec\b[\s\S]*\bsome\s+element/.test(section)) {
+    if (!/\bVecPop\s+Vec\b[\s\S]*\bnone\b[\s\S]*\bVecPop\s+Vec\b[\s\S]*\bsome\s+element/.test(section)) {
         return null;
     }
 
@@ -1327,7 +1330,7 @@ function classifyPrivateProofBackedOwnerUpdateHelper(source, functionName, typeS
     if (/\b(?:region_ptr|mem_ptr_addr|mem_ptr_add|store|load|mem_copy|mem_move)\b|#intrinsic\s+"collection_slot_/.test(section)) {
         return null;
     }
-    if (!/\bVecPushRejected\s+\(Vec\s+\(OwnedBuffer\b[^\n]*\)\)\s+element\b/.test(section)) {
+    if (!/\bVecPushRejected\s+Vec\s+OwnedBuffer\s+v_len\s+v_initialized_len\s+v_cap\s+v_storage\s+element\b/.test(section)) {
         return null;
     }
 
@@ -1433,13 +1436,13 @@ function classifyPrivateTransformRangeDrainHelper(source, functionName, typeSign
     if (!/\bDrop::drop\s+&loaded\b/.test(section)) {
         return null;
     }
-    if (!/#intrinsic\s+"collection_slot_transform_range"\s+<\.\w+>\s+\(&source,\s*src_initialized_len,\s*&output,\s*write_i\)/.test(section)) {
+    if (!/#intrinsic\s+"collection_slot_transform_range"\s+<\.\w+>\s+&source\s+src_initialized_len\s+&output\s+write_i\b/.test(section)) {
         return null;
     }
     if (!/\bvec_filter_release_storage\s+source\b/.test(section)) {
         return null;
     }
-    if (!/\bVec\s+\(OwnedBuffer\s+write_i\s+write_i\s+out_cap\s+\(VecStorage::Owned\s+output\)\)/.test(section)) {
+    if (!/\bVec\s+OwnedBuffer\s+write_i\s+write_i\s+out_cap\s+VecStorage::Owned\s+output\b/.test(section)) {
         return null;
     }
 
@@ -1532,14 +1535,14 @@ function classifyPrivateCollectionLifecycleProofHelper(source, functionName, bou
         return null;
     }
 
-    if (!markers.every((marker) => markerHasLocalRawLifecycleEvidence(section, marker))) {
+    if (!markers.every((marker) => markerHasLocalLifecycleEvidence(section, marker, bound))) {
         return null;
     }
 
     return { kind: 'private-collection-lifecycle-proof-helper' };
 }
 
-function markerHasLocalRawLifecycleEvidence(section, marker) {
+function markerHasLocalLifecycleEvidence(section, marker, bound) {
     switch (marker) {
         case 'collection_slot_initialize_empty':
             return /\bstore\b/.test(section);
@@ -1547,20 +1550,36 @@ function markerHasLocalRawLifecycleEvidence(section, marker) {
         case 'collection_slot_borrow_read':
             return /\bload\b/.test(section);
         case 'collection_slot_drop_initialized':
-            return /\bload\b/.test(section)
-                && (/\bload\b[\s\S]*\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
         case 'collection_slot_drop_traversal':
-            return /\bwhile\b[\s\S]*\bload\b/.test(section)
-                && (/\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
+        case 'collection_slot_replace_drop_old': {
+            // Copy の破棄には旧値を必要としない。Drop では読み出した値を 1 回だけ破棄する。
+            const replaces = marker === 'collection_slot_replace_drop_old';
+            const traverses = marker === 'collection_slot_drop_traversal';
+            if ((section.match(/#intrinsic\s+"collection_slot_/g)?.length ?? 0) !== 1) return false;
+            if ((section.match(/\bstore\b/g)?.length ?? 0) !== Number(replaces)) return false;
+            const body = section.slice(0, section.indexOf('#intrinsic'));
+            if (/\b(?:load_\w+|mem_copy|mem_move)\b/.test(section)) return false;
+            if (bound === 'Copy') {
+                if (traverses || /\b(?:load|Drop::drop|while)\b/.test(section)) return false;
+                return replaces ? /\bstore\s+\w+\s+\w+\s*$/.test(body)
+                    : !/\b(?:mem_ptr_add|mem_ptr_addr|region_ptr)\b/.test(section);
+            }
+            if (bound !== 'Drop' || section.match(/\bload\b/g)?.length !== 1
+                || section.match(/\bDrop::drop\b/g)?.length !== 1) return false;
+            const destroyed = /\blet\s+(\w+)\b[^\r\n]*\bload\s+(\w+)\s+Drop::drop\s+&\1\b/.exec(body);
+            if (!destroyed) return false;
+            if (replaces) {
+                const write = body.slice(destroyed.index + destroyed[0].length).match(/^\s*store\s+(\w+)\s+\w+\s*$/);
+                return write?.[1] === destroyed[2];
+            }
+            return !traverses || /\bwhile\b/.test(body.slice(0, destroyed.index));
+        }
         case 'collection_slot_storage_dealloc':
             return /\b(?:dealloc_region|dealloc_raw|allocator::dealloc_raw|allocator::dealloc_region)\b/.test(section);
         case 'collection_slot_storage_relocate':
             return /\b(?:realloc_region|realloc_raw|allocator::realloc_raw|allocator::realloc_region)\b/.test(section);
         case 'collection_slot_replace_return_old':
             return /\bload\b[\s\S]*\bstore\b/.test(section);
-        case 'collection_slot_replace_drop_old':
-            return /\bload\b[\s\S]*\bstore\b/.test(section)
-                && (/\bDrop::drop\b/.test(section) || /<\.\w+:\s*Copy>/.test(section));
         default:
             return false;
     }

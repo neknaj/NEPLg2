@@ -54,12 +54,12 @@ test("検索位置と文字境界を UTF-8 のバイト位置で照合する", (
         }
         for (let i = -1; i <= bytes.length + 1; ++i) {
             checks.push(`assert eq ${bytes[i] ?? -1} unwrap_or byte_at ${s} ${i} -1`);
-            checks.push(`assert eq ${bytes[i] ?? 256} (${s} |> byte_at_or ${i} 256)`);
+            checks.push(`${s} |> byte_at_or ${i} 256 |> eq ${bytes[i] ?? 256} |> assert`);
             checks.push(`assert eq ${boundaries.has(i)} is_char_boundary ${s} ${i}`);
         }
         for (const pat of ["", text, "あい", "いあ", "𠮷", "\0", "é", "aaab"]) {
             const index = bytes.indexOf(Buffer.from(pat));
-            checks.push(`assert eq ${index} (${s} |> find ${literal(pat)} |> unwrap_or -1)`);
+            checks.push(`${s} |> find ${literal(pat)} |> unwrap_or -1 |> eq ${index} |> assert`);
         }
     }
     assert.equal(run([...checks, String(checks.length)].map(line => "    " + line).join("\n")), checks.length);

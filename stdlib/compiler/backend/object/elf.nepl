@@ -69,7 +69,7 @@ fn attribute_name %fn Format str \abi:
 fn attribute_size %fn Format i32 \abi:
     match abi.machine:
         40: 28
-        243: add 20 (text::len abi.arch)
+        243: add 20 text::len abi.arch
         _: 0
 
 //: Armv8-M Mainline は Thumb のみを[使/つか]い、8 バイト[境界/きょうかい]を[維持/いじ]する。
@@ -80,7 +80,7 @@ fn attributes %fn Output fn Format Output \out\abi:
         then: out
         else:
             let vendor if eq abi.machine 40 "aeabi" "riscv"
-            let header out |> byte 65 |> word (sub n 1) |> string vendor |> byte 0 |> byte 1 |> word (sub n 11)
+            let header out |> byte 65 |> word sub n 1 |> string vendor |> byte 0 |> byte 1 |> word sub n 11
             if eq abi.machine 40:
                 then:
                     header
@@ -118,38 +118,38 @@ fn layout %fn Format fn i32 fn i32 Result Layout OutputError \abi\size\length:
     let header if abi.wide 64 52
     let section if abi.wide 64 40
     let symbol if abi.wide 24 16
-    let has_attr gt (attribute_size abi) 0
+    let has_attr gt attribute_size abi 0
     let sections if has_attr 7 6
     let local 2
     let symbols add header mul sections section
-    let after add symbols mul (add 1 local) symbol
+    let after add symbols mul add 1 local symbol
     let mask sub abi.alignment 1
-    let code and (add after mask) (sub 0 abi.alignment)
+    let code and add after mask sub 0 abi.alignment
     let delimiters 5
-    let strings if has_attr (add 50 (text::len (attribute_name abi))) 49
-    let fixed add code add delimiters add strings (attribute_size abi)
-    if gt length (sub (sub 2147483647 fixed) size):
+    let strings if has_attr add 50 text::len attribute_name abi 49
+    let fixed add code add delimiters add strings attribute_size abi
+    if gt length sub sub 2147483647 fixed size:
         then: Result::Err OutputError::TooLarge
         else:
             let names add code size
-            let keys add names (add delimiters length)
+            let keys add names add delimiters length
             let attributes add keys strings
-            let total add attributes (attribute_size abi)
+            let total add attributes attribute_size abi
             Result::Ok Layout header section sections symbol local symbols code names keys attributes total
 
 //: ELF64 の 8 バイト[欄/らん]は[上位/じょうい] 32 ビットを 0 にする。[全体/ぜんたい]の[長/なが]さは i32 に[収/おさ]まる。
 fn address %fn Output fn bool fn i32 Output \out\wide\value:
     let low word out value
-    if wide (word low 0) low
+    if wide word low 0 low
 
 //: [節/せつ]ヘッダは ELF ヘッダの[直後/ちょくご]から[始/はじ]まる。プログラムヘッダは[持/も]たない。Arm は EABI [第/だい] 5 [版/はん]を[使/つか]う。
 fn header %fn Output fn Format fn Layout Output \out\abi\plan:
     out
-    |> word 0x464C457F |> word (if abi.wide 0x00010102 0x00010101) |> zeros 8
-    |> word (or 1 (shl abi.machine 16)) |> word 1
+    |> word 0x464C457F |> word if abi.wide 0x00010102 0x00010101 |> zeros 8
+    |> word or 1 shl abi.machine 16 |> word 1
     |> address abi.wide 0 |> address abi.wide 0 |> address abi.wide plan.header
-    |> word (if eq abi.machine 40 0x05000000 0)
-    |> word plan.header |> word (shl plan.section 16) |> word (or 0x00050000 plan.sections)
+    |> word if eq abi.machine 40 0x05000000 0
+    |> word plan.header |> word shl plan.section 16 |> word or 0x00050000 plan.sections
 
 //: [節/せつ]ヘッダの[属性/ぞくせい]を[保持/ほじ]する。[仮想/かそう]アドレスはリンク[時/じ]に[決/き]まる。
 struct Section:
@@ -180,13 +180,13 @@ fn sections %fn Output fn Format fn Layout Output \out\abi\plan:
     let body:
         out
         |> zeros plan.section
-        |> section wide (Section 1 1 6 plan.text (sub plan.names plan.text) 0 0 abi.alignment 0)
-        |> section wide (Section 7 1 0 plan.names 0 0 0 1 0)
-        |> section wide (Section 23 2 0 plan.symbols (mul count plan.symbol) 4 plan.local (if wide 8 4) plan.symbol)
-        |> section wide (Section 31 3 0 plan.names (sub plan.strings plan.names) 0 0 1 0)
-        |> section wide (Section 39 3 0 plan.strings (sub plan.attributes plan.strings) 0 0 1 0)
+        |> section wide Section 1 1 6 plan.text sub plan.names plan.text 0 0 abi.alignment 0
+        |> section wide Section 7 1 0 plan.names 0 0 0 1 0
+        |> section wide Section 23 2 0 plan.symbols mul count plan.symbol 4 plan.local if wide 8 4 plan.symbol
+        |> section wide Section 31 3 0 plan.names sub plan.strings plan.names 0 0 1 0
+        |> section wide Section 39 3 0 plan.strings sub plan.attributes plan.strings 0 0 1 0
     if eq plan.sections 7:
-        then: section body wide (Section 49 0x70000003 0 plan.attributes (sub plan.total plan.attributes) 0 0 1 0)
+        then: section body wide Section 49 0x70000003 0 plan.attributes sub plan.total plan.attributes 0 0 1 0
         else: body
 
 //: ELF32 は[値/あたい]と[大/おお]きさを[属性/ぞくせい]の[前/まえ]に[置/お]き、ELF64 は[後/あと]に[置/お]く。st_shndx は .text の 1 である。
@@ -201,24 +201,24 @@ fn symbol %fn Output fn bool fn i32 fn i32 fn i32 fn i32 Output \out\wide\name\i
 fn symbols %fn Output fn Format fn Layout Output \out\abi\plan:
     let empty zeros out plan.symbol
     let entries if eq plan.local 2:
-        then: symbol empty abi.wide (sub (sub plan.strings plan.names) 3) 0 0 0
+        then: symbol empty abi.wide sub sub plan.strings plan.names 3 0 0 0
         else: empty
-    let end add plan.symbols mul (add plan.local 1) plan.symbol
+    let end add plan.symbols mul add plan.local 1 plan.symbol
     entries
-    |> symbol abi.wide 1 0x12 (if eq abi.machine 40 1 0) (sub plan.names plan.text)
-    |> zeros (sub plan.text end)
+    |> symbol abi.wide 1 0x12 if eq abi.machine 40 1 0 sub plan.names plan.text
+    |> zeros sub plan.text end
 
 //: [関数名/かんすうめい]の[位置/いち]は 1 である。[命令/めいれい]の[種類/しゅるい]を[示/しめ]すシンボルがあれば[続/つづ]けて[書/か]く。
 fn names %fn Output fn Format fn str Output \out\abi\name:
     let start out |> byte 0 |> string name |> byte 0
-    if eq (text::len abi.mapping) 0:
+    if eq text::len abi.mapping 0:
         then: start
         else: start |> string abi.mapping |> byte 0
 
 //: [節名/せつめい]の[位置/いち]は[順/じゅん]に 1、7、23、31、39、49 である。[属性/ぞくせい]の[節名/せつめい]は[必要/ひつよう]な[場合/ばあい]に[限/かぎ]り[追加/ついか]する。
 fn section_names %fn Output fn str Output \out\extra:
     let start out |> byte 0 |> string ".text\0.note.GNU-stack\0.symtab\0.strtab\0.shstrtab" |> byte 0
-    if eq (text::len extra) 0:
+    if eq text::len extra 0:
         then: start
         else: start |> string extra |> byte 0
 
@@ -240,31 +240,31 @@ pub fn build %fn ByteBuf fn X86Machine fn str Result ByteBuf OutputError \code\m
         X86Machine::I386: false
         X86Machine::AMD64: true
     let start if wide 496 336
-    let size io_bytebuf_len &code
+    let size len &code
     let length text::len name
-    if gt length (sub (sub 2147483647 (add start 51)) size):
+    if gt length sub sub 2147483647 add start 51 size:
         then:
-            io_bytebuf_free code
+            free code
             Result::Err OutputError::TooLarge
         else:
             let strings add start size
-            let keys add strings (add 2 length)
+            let keys add strings add 2 length
             let total add keys 49
-            let abi Format (if wide 62 3) wide 16 "" ""
+            let abi Format if wide 62 3 wide 16 "" ""
             let plan if wide:
                 then: Layout 64 64 6 24 1 448 496 strings keys total total
                 else: Layout 52 40 6 16 1 292 336 strings keys total total
-            finish (write code abi plan name "") total
+            finish write code abi plan name "" total
 
 //: [対象/たいしょう]の[配置/はいち]に[必要/ひつよう]なバイト[数/すう]を[確認/かくにん]してから[一度/いちど]に[確保/かくほ]する。
 //: [処理時間/しょりじかん]と[出力領域/しゅつりょくりょういき]は[名前/なまえ]と[命令列/めいれいれつ]の[合計/ごうけい]の[長/なが]さに[比例/ひれい]する。
 pub fn build %fn ByteBuf fn Machine fn str Result ByteBuf OutputError \code\machine\name:
     let abi format machine
-    match layout abi (io_bytebuf_len &code) (text::len name):
+    match layout abi len &code text::len name:
         Result::Err error:
-            io_bytebuf_free code
+            free code
             Result::Err error
         Result::Ok plan:
-            write code abi plan name (attribute_name abi)
+            write code abi plan name attribute_name abi
             |> attributes abi
             |> finish plan.total

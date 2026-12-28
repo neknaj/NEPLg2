@@ -28,6 +28,16 @@ Windows x64 では [呼び出し元が確保する 32 バイトの領域](https:
 
 Windows x64 で RSP を下げる関数には [プロローグとエピローグ、アンワインド情報](https://learn.microsoft.com/en-us/cpp/build/prolog-and-epilog?view=msvc-170) が必要となる。固定フレームが 1 ページ以上の場合は `__chkstk` による確認も必要となる。ここで返す命令列には関数テーブルやアンワインド情報を含めない。
 
+## 条件分岐
+
+Windows x64 で分岐を含む関数には共通の巡回配置を用いる。最大参照距離が 8 を超えた場合は、その距離と該当命令の位置を報告する。
+
+`IrOp::If` は条件に従って片方の節だけを実行し、`Else` または `End` でその値を合流先のスロットに格納する。`IrOp::Select` は両方の値を計算してから一方を選択する。
+
+[Intel の Jcc と JMP](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=659) の相対変位は分岐命令の直後を基準とする。`TEST EAX, EAX` の結果が 0 なら `JZ rel32` で偽の節に移る。真の節の末尾では `JMP rel32` を使う。いずれも変位は符号付き 32 ビットのバイト数であり、出力長の上限 2,147,483,647 バイトの範囲内に収まる。
+
+分岐を含む関数の生成時だけ、IR の命令数を n として 4n バイトの位置表を確保する。生成後と失敗時に位置表を解放するため、実行時のスタックには含めない。
+
 ## 除算と剰余の例外
 
 [Intel の IDIV 命令](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=608) に従い、`CDQ` で EAX を EDX:EAX に符号拡張してから `IDIV ECX` を実行する。商は EAX、剰余は EDX に入る。除数が −1 の剰余は常に 0 なので、その場合だけ除算を省く。
@@ -73,8 +83,8 @@ fn main %impure fn void i32 \void:
     match emitted:
         Result::Err _: -1
         Result::Ok bytes:
-            let length io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let length len &bytes
+            free bytes
             match windows:
                 Result::Err _: -2
                 Result::Ok size: if and eq size 0 gt length 0 sysv -3
@@ -105,7 +115,7 @@ fn main %impure fn void i32 \void:
     ir::free function
     match denied:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             -1
         Result::Err error:
             match error:
@@ -142,13 +152,13 @@ fn main %impure fn void i32 \void:
     match result:
         Result::Err _: 0
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             1
 ```
 
 ## 出力の所有権
 
-出力を所有したまま長さだけを返すと未解放の診断を受ける。利用後は `io_bytebuf_free` で解放するか、所有権を呼び出し元へ移す必要がある。
+出力を所有したまま長さだけを返すと未解放の診断を受ける。利用後は `free` で解放するか、所有権を呼び出し元へ移す必要がある。
 
 neplg2:test[compile_fail]
 diag_code: resource.owner.maybe_leak
@@ -176,7 +186,7 @@ fn main %impure fn void i32 \void:
     ir::free function
     match result:
         Result::Err _: 0
-        Result::Ok bytes: io_bytebuf_len &bytes
+        Result::Ok bytes: len &bytes
 ```
 
 ## 検査方法
@@ -192,3 +202,5 @@ node --test nodesrc/test_multilang_x86.cts
 ```
 
 `x86_emulator.py` は各規約に従って復帰先と引数を用意し、同じ機械語を二つの位置で実行する。AMD64 の 2 回目はコードとスタックを 4 GiB より上に置く。戻り値、停止位置と例外理由、スタック使用量、アクセス範囲、未初期化の領域の読み出し、復帰先、保存レジスタを調べる。ホスト上のネイティブ実行、OS のガードページ処理、例外伝搬とスタックの巻き戻しは検査範囲に含まれない。
+
+`node --test nodesrc/test_multilang_branch_limits.cts` では、位置表の添字と変位の上限を検査する。

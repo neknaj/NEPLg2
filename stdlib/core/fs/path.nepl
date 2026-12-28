@@ -1,0 +1,136 @@
+#indent 4
+
+//: # 相対パスの字句検査
+//: ファイルシステムに問い合わせずに、ルートを越える移動と受理できないバイトを検出する。
+//: 区切りには ASCII の `/` だけを使用し、ほかの文字の表記を変えない。
+//:
+//: 親への移動を含むパスの最終的な深さと走査中の最大の深さを区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/fs/path" as path
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let shape unwrap_ok path::inspect "dir/./x/.."
+//:     assert not shape.canonical
+//:     assert_eq 1 shape.depth
+//:     assert_eq 2 shape.peak
+//:     assert is_err path::inspect "dir/../.."
+//:     0
+//: ```
+
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/str" as text
+#import "core/result" as *
+#import "core/traits/copy/primitive" as *
+
+//: 不正なパスと、一時領域の確保や文字列の構築に伴う失敗を区別する。
+pub enum PathError:
+    InvalidPath
+    Storage %StdErrorKind
+
+impl Clone for PathError:
+    fn clone %fn &PathError PathError \error: *error
+
+impl Copy for PathError:
+    fn copy_mark %fn PathError PathError \error: error
+
+//: 正規形との一致、最終的な深さ、走査中の最大の深さを保持する。
+//: 深さはルートから数えた成分数である。ルート自体の深さは 0 とする。
+pub struct PathShape:
+    canonical %bool
+    depth %i32
+    peak %i32
+
+impl Clone for PathShape:
+    fn clone %fn &PathShape PathShape \self: *self
+
+impl Copy for PathShape:
+    fn copy_mark %fn PathShape PathShape \self: self
+
+//: NUL、逆斜線、コロンは成分内の位置にかかわらず拒否する。
+//: Windows のドライブ名、UNC パス、異なる区切り文字の混在を受け付けない。
+pub fn forbidden %fn i32 bool \byte:
+    or eq byte 0 or eq byte '\\' eq byte ':'
+
+//: 空文字と末尾の `/`、`/.`、`/..` はディレクトリの指定として扱う。
+//: 正規化前の入力の末尾だけを調べる。ルートと不正なパスの判定は呼び出し側が行う。
+//: 検査に要する時間と追加領域は一定である。
+//:
+//: 末尾と、同じ成分が途中にある場合を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/fs/path" as path
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     assert path::directory_spelling ""
+//:     assert path::directory_spelling "文書/"
+//:     assert path::directory_spelling "文書/."
+//:     assert path::directory_spelling "文書/節/.."
+//:     assert not path::directory_spelling "文書/../a"
+//:     assert not path::directory_spelling "文書/./a"
+//:     assert not path::directory_spelling "a."
+//:     assert not path::directory_spelling "a.."
+//:     0
+//: ```
+pub fn directory_spelling %fn str bool \path:
+    or eq text::len path 0 or text::ends_with path "/" or text::ends_with path "/." text::ends_with path "/.."
+
+//: 先頭の `/` と、ルート自体から親へ移動する `..` を拒否する。
+//: 空成分と `.` は深さに含めない。入力終端も成分の終端として処理する。
+//: 入力のバイト数に比例する時間と一定の追加領域で検査する。
+pub fn inspect %fn str Result PathShape PathError \path:
+    let size text::len path
+    let mut start 0
+    let mut i 0
+    let mut depth 0
+    let mut peak 0
+    let mut canonical true
+    let mut valid true
+    let mut done false
+    while and valid not done:
+        do:
+            let byte text::byte_at_or path i -1
+            if or forbidden byte and eq i 0 eq byte '/':
+                then: set valid false
+                else if or eq i size eq byte '/':
+                    then:
+                        if or eq start i text::range_eq path start i ".":
+                            then: set canonical false
+                            else if text::range_eq path start i "..":
+                                then:
+                                    set canonical false
+                                    if eq depth 0:
+                                        then: set valid false
+                                        else: set depth sub depth 1
+                                else:
+                                    set depth add depth 1
+                                    if gt depth peak:
+                                        then: set peak depth
+                                        else: unit
+                        if lt i size:
+                            then: set start add i 1
+                            else: unit
+                    else: unit
+            if eq i size:
+                then: set done true
+                else: set i add i 1
+    if valid:
+        then:
+            let unchanged or canonical text::eq path "."
+            Result::Ok PathShape unchanged depth peak
+        else: Result::Err PathError::InvalidPath

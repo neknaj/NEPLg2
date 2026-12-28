@@ -92,10 +92,10 @@ const requiredPhrases = [
     [builderTypesRelPath, builderTypesSrc, 'StringBuilder ByteBuilder owner contract', 'byte buffer \u306e free obligation \u306f `ByteBuilder` \u306b\u96c6\u7d04'],
     [sliceByteRelPath, sliceByteSrc, 'slice UTF-8 boundary contract', 'str_slice_result: UTF-8 \u5883\u754c\u306b\u63c3\u3063\u305f byte \u7bc4\u56f2\u3092\u65b0\u3057\u3044 str \u3068\u3057\u3066\u5207\u308a\u51fa\u3059'],
     [splitRelPath, splitSrc, 'split scanner byte-scan contract', 'str_split_next: allocation \u306a\u3057\u3067\u6b21\u306e split range \u3092\u8fd4\u3059'],
-    [integerParseRelPath, integerParseSrc, 'i32 parse error result', '空文字列、無効な桁、表現範囲を超える値には `Result::Err 1` を返す'],
+    [integerParseRelPath, integerParseSrc, 'i32 parse error result', '文字列全体と区間のどちらも、失敗時は同じ `IntegerParseError` を返す'],
     [integerParseRelPath, integerParseSrc, 'i32 parse overflow distinction', '正と負の桁あふれは別の種類とする'],
     [floatFormatRelPath, floatFormatSrc, 'f64 formatting contract', '`f64` の有限値を固定小数点表記に変換する'],
-    [floatParseRelPath, floatParseSrc, 'f64 parse clean-input contract', '\u672b\u5c3e\u306b\u672a\u6d88\u8cbb byte \u304c\u6b8b\u308b\u5165\u529b\u306f `Result::Err` \u3068\u3057\u307e\u3059'],
+    [floatParseRelPath, floatParseSrc, 'float parse clean-input contract', '末尾の未消費文字を拒否する'],
     [builderTypesRelPath, builderTypesSrc, 'allocation failure Result guidance', 'allocation failure \u3092\u6271\u3046\u51e6\u7406\u3067\u306f'],
 ];
 

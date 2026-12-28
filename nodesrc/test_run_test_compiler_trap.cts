@@ -5,7 +5,7 @@ const { tmpdir }: typeof import("node:os") = require("node:os");
 const fs: typeof import("node:fs") = require("node:fs");
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const { runSingle } = require("./run_test.js");
-const { loadCompilerFromDist } = require("./compiler_loader.js");
+const { loadCompilerFromDist, compilerIsInvalid, compilerSessionScope } = require("./compiler_loader.js");
 
 for (const stage of ["stats", "prewarm", "compile"]) {
     test(`${stage} のトラップを compile_fail の成功として扱わず、次の検査でインスタンスを更新する`, async t => {
@@ -56,3 +56,53 @@ for (const stage of ["stats", "prewarm", "compile"]) {
         assert.equal(same.api, loaded.api);
     });
 }
+
+for (const failure of [new RangeError("stack overflow"), new WebAssembly.RuntimeError("unreachable")]) {
+    test(failure.name + " の後は再入を避け、初発の例外を保持する", () => {
+        const calls: string[] = [];
+        const api = {
+            CompilerSession: class {
+                compile() {
+                    calls.push("compile");
+                    throw failure;
+                }
+                free() {
+                    calls.push("free");
+                    throw new Error("borrowed");
+                }
+            },
+        };
+        const scope = compilerSessionScope(api);
+        const original = (error: unknown) => error === failure;
+        assert.throws(() => {
+            try {
+                scope.invoke(() => scope.session.compile());
+            } finally {
+                scope.free();
+            }
+        }, original);
+        assert.equal(compilerIsInvalid(api), true);
+        assert.throws(() => scope.invoke(() => calls.push("next")), original);
+        assert.throws(scope.assertActive, original);
+        assert.deepEqual(calls, ["compile"]);
+    });
+}
+
+test("通常の診断と生成物のトラップではコンパイラを解放する", () => {
+    let released = 0;
+    const api = { CompilerSession: class { free() { released++; } } };
+    const scope = compilerSessionScope(api);
+    const diagnostic = new Error("type error");
+    const guest = new WebAssembly.RuntimeError("guest trap");
+    assert.throws(() => {
+        try {
+            assert.throws(() => scope.invoke(() => { throw diagnostic; }), (e: unknown) => e === diagnostic);
+            scope.assertActive();
+            throw guest;
+        } finally {
+            scope.free();
+        }
+    }, (e: unknown) => e === guest);
+    assert.equal(compilerIsInvalid(api), false);
+    assert.equal(released, 1);
+});

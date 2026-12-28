@@ -11,6 +11,7 @@ use super::env::{Binding, BindingKind};
 use super::generic_call_constraints::{
     resolve_generic_type_args_from_constraints, GenericCallConstraint,
 };
+use super::model::EntryOrigin;
 use super::overload_candidate::{
     CandidateTraitFailure, OverloadCandidate, OverloadCandidateRejection, OverloadCandidateStats,
 };
@@ -61,7 +62,7 @@ impl<'a> BlockChecker<'a> {
         explicit_type_args: &[TypeId],
         expected_ret: Option<TypeExpectation>,
         span: Span,
-    ) -> Option<(Binding, Option<TypeExpectation>)> {
+    ) -> Result<(Binding, Option<TypeExpectation>), EntryOrigin> {
         let use_expected = expected_ret.is_some() && bindings.len() > 1;
         if crate::log::is_verbose() && use_expected {
             if let Some(expectation) = expected_ret {
@@ -224,7 +225,7 @@ impl<'a> BlockChecker<'a> {
                         .then(|| self.ctx.checkpoint());
                     let actual = match self.char_literal_context_type(arg, *pty) {
                         Some(Ok(resolved)) => Some(resolved),
-                        Some(Err(())) => {
+                        Some(Err(_)) => {
                             if crate::log::is_verbose() {
                                 overload_selection_log!(
                                     "overload debug: skip '{}' candidate {} reason=char_context arg={} param={}",
@@ -373,7 +374,7 @@ impl<'a> BlockChecker<'a> {
                     None,
                     span,
                 );
-                if selected.is_some() {
+                if selected.is_ok() {
                     return selected;
                 }
                 self.diagnostics.truncate(mark);
@@ -409,11 +410,11 @@ impl<'a> BlockChecker<'a> {
                 &stats,
                 first_generic_conflict,
             ));
-            return None;
+            return Err(EntryOrigin::Implicit);
         }
 
         match narrow_overload_candidates(self.ctx, self.current_effect, name, candidates) {
-            Ok(candidate) => Some((candidate.binding.clone(), expected_ret)),
+            Ok(candidate) => Ok((candidate.binding.clone(), expected_ret)),
             Err(ambiguity) => {
                 if crate::log::is_verbose() {
                     overload_selection_log!(
@@ -430,7 +431,7 @@ impl<'a> BlockChecker<'a> {
                     expected: expected_ret,
                 };
                 self.diagnostics.push(site.ambiguous(&ambiguity));
-                None
+                Err(site.ambiguity_origin(&ambiguity))
             }
         }
     }

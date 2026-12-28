@@ -1,18 +1,18 @@
 # tuple_old_syntax
 
-旧タプル記法 `(a, b)` は廃止済みなので、コンパイルエラーになることを確認します。
+旧タプル記法の丸括弧を専用の診断で拒否する。要素の構築には `Tuple:` と字下げを使う。
 
 ## old_tuple_literal_call_is_rejected
 
 neplg2:test[compile_fail]
-diag_codes: parser.token.unexpected
+diag_codes: parser.parentheses_not_allowed
 ```neplg2
 
 #entry main
 #indent 4
 #target core
 
-fn take %fn i32,bool i32 \t:
+fn take <.T> %fn .T i32 \t:
     7
 
 fn main %fn void i32 \void:
@@ -22,7 +22,7 @@ fn main %fn void i32 \void:
 ## old_tuple_literal_construct_is_rejected
 
 neplg2:test[compile_fail]
-diag_codes: parser.token.unexpected
+diag_codes: parser.parentheses_not_allowed
 ```neplg2
 
 #entry main

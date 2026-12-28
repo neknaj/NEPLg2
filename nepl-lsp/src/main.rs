@@ -566,8 +566,9 @@ mod tests {
     #[test]
     fn inlay_hint_generation_emits_type_hints() {
         let analysis = nepl_language::analyze_semantics(
-            "#no_prelude\nfn main <()->i32> ():\n    if true 1 2\n",
+            "#no_prelude\nfn main %fn void i32 \\void:\n    if true 1 2\n",
         );
+        assert!(analysis.ok, "{:?}", analysis.diagnostics);
         let hints = build_inlay_hints(&analysis);
         assert!(hints.as_array().is_some_and(|items| !items.is_empty()));
     }

@@ -99,6 +99,7 @@ pub enum FsErrorKind:
     OutOfMemory
     InvalidOperation
     NotCapable
+    NameTooLong
 
 impl Clone for FsErrorKind:
     fn clone %fn &FsErrorKind FsErrorKind \kind:
@@ -134,10 +135,63 @@ impl Copy for FsError:
     fn copy_mark %fn FsError FsError \err:
         err
 
-//: fs_error_kind_from_errno: raw errno を typed kind へ[写/うつ]す
+//: WASI Preview 1 のホストが返した番号を表す。標準ライブラリの互換番号と区別する。
+//: [WASI の番号](https://github.com/nodejs/node/blob/v24.14.1/deps/uvwasi/include/wasi_types.h#L32-L108)では
+//: 12 は ECHILD、25 は EILSEQ、48 は ENOMEM である。
+pub struct WasiErrno:
+    code %i32
+
+impl Clone for WasiErrno:
+    fn clone %fn &WasiErrno WasiErrno \source:
+        *source
+
+impl Copy for WasiErrno:
+    fn copy_mark %fn WasiErrno WasiErrno \source:
+        source
+
+//: ホストが返した番号をそのまま保持し、既知の失敗だけを分類する。
+//: ローカルの領域確保失敗には fs_error_from_std_error を使用する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/error" as *
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let external fs_error_from_errno FsOperation::ReadFd WasiErrno 12
+//:     let local fs_error_from_std_error FsOperation::ReadFd StdErrorKind::OutOfMemory
+//:     assert_eq 12 unwrap fs_error_errno &external
+//:     assert is_none fs_error_std_error &external
+//:     assert is_none fs_error_errno &local
+//:     assert_eq 12 fs_error_to_errno local
+//:     match fs_error_kind &external:
+//:         FsErrorKind::HostErrno: 0
+//:         _: 1
+//: ```
+pub fn fs_error_from_errno %fn FsOperation fn WasiErrno FsError \operation\source:
+    let code source.code
+    let kind match code:
+        25: FsErrorKind::InvalidUtf8
+        28: FsErrorKind::InvalidOperation
+        37: FsErrorKind::NameTooLong
+        48: FsErrorKind::OutOfMemory
+        76: FsErrorKind::NotCapable
+        _: FsErrorKind::HostErrno
+    FsError operation kind some code none
+
+//: 内部処理の診断を呼び出し側が要求した操作に対応付ける。番号と標準ライブラリの原因は保持する。
+pub fn fs_error_with_operation %fn FsOperation fn FsError FsError \operation\cause:
+    FsError operation cause.kind cause.errno cause.std_error
+
+//: fs_error_kind_from_errno は旧 API の互換番号を解釈する。12 は領域確保失敗、84 は UTF-8 の変換失敗である。
 //:
 //: [契約/けいやく]:
-//: - UTF-8 / invalid operation / capability / allocation failure として stdlib が[知/し]っている errno は typed kind へ[写/うつ]します。
+//: - ホストが返した番号を分類する場合は fs_error_from_errno に WasiErrno を渡す。
 //: - host [固有/こゆう]の errno は `HostErrno` として[保持/ほじ]します。
 //:
 //: neplg2:test[skip]
@@ -198,7 +252,7 @@ pub fn fs_error_kind_from_std_error %fn StdErrorKind FsErrorKind \kind:
         StdErrorKind::Other:
             FsErrorKind::HostErrno
 
-//: fs_error_from_errno: host errno を `FsError` へ[包/つつ]む
+//: 旧 API から得た互換番号を `FsError` に変換する。WASI の番号は `WasiErrno` を使って区別する。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
@@ -277,6 +331,8 @@ pub fn fs_error_to_errno %fn FsError i32 \err:
                     fs_errno_inval
                 FsErrorKind::NotCapable:
                     fs_errno_notcapable
+                FsErrorKind::NameTooLong:
+                    37
 
 //: fs_error_to_std_error_kind: typed fs error を `std/io` facade 用の common kind へ[写/うつ]す
 //:
@@ -285,17 +341,16 @@ pub fn fs_error_to_errno %fn FsError i32 \err:
 //:| #import "std/fs/error" as *
 //: ```
 pub fn fs_error_to_std_error_kind %fn FsError StdErrorKind \err:
-    match fs_error_kind &err:
-        FsErrorKind::HostErrno:
-            StdErrorKind::IoError
-        FsErrorKind::InvalidUtf8:
-            StdErrorKind::InvalidUtf8
-        FsErrorKind::OutOfMemory:
-            StdErrorKind::OutOfMemory
-        FsErrorKind::InvalidOperation:
-            StdErrorKind::InvalidOperation
-        FsErrorKind::NotCapable:
-            StdErrorKind::InvalidOperation
+    match fs_error_std_error &err:
+        Option::Some kind: kind
+        Option::None:
+            match fs_error_kind &err:
+                FsErrorKind::HostErrno: StdErrorKind::IoError
+                FsErrorKind::InvalidUtf8: StdErrorKind::InvalidUtf8
+                FsErrorKind::OutOfMemory: StdErrorKind::OutOfMemory
+                FsErrorKind::InvalidOperation: StdErrorKind::InvalidOperation
+                FsErrorKind::NotCapable: StdErrorKind::InvalidOperation
+                FsErrorKind::NameTooLong: StdErrorKind::CapacityExceeded
 
 //: fs_operation_name: operation enum の stable [識別子/しきべつし]を[返/かえ]す
 //:
@@ -362,3 +417,5 @@ pub fn fs_error_kind_name %fn FsErrorKind str \kind:
             "InvalidOperation"
         FsErrorKind::NotCapable:
             "NotCapable"
+        FsErrorKind::NameTooLong:
+            "NameTooLong"

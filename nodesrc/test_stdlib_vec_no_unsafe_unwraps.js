@@ -234,7 +234,7 @@ assert.match(vecInvariantCode, /fn\s+storage_invariant\s+<\.T>\s+%fn\s+&Vec\s+\.
 assert.match(vecInvariantCode, /enum\s+VecCopyInvariantInvalid:[\s\S]*NegativeLength[\s\S]*InitializedLengthMismatch[\s\S]*LengthExceedsCapacity[\s\S]*EmptyStorageMetadataMismatch[\s\S]*OwnedStorageCapacityMismatch[\s\S]*OwnedStorageExtentMismatch/, 'Vec Copy raw-access invariant failure reasons must remain a typed enum instead of an opaque bool');
 assert.match(vecInvariantCode, /enum\s+VecCopyInvariant:[\s\S]*Valid[\s\S]*Invalid\s+%VecCopyInvariantInvalid/, 'Vec invariant result must be a typed proof enum with explicit invalid reason payload');
 assert.match(vecInvariantCode, /fn\s+vec_storage_invalid_to_copy_invalid\s+%fn\s+VecStorageInvariantInvalid\s+VecCopyInvariantInvalid[\s\S]*VecStorageInvariantInvalid::NegativeLength:[\s\S]*VecCopyInvariantInvalid::NegativeLength[\s\S]*VecStorageInvariantInvalid::OwnedStorageExtentMismatch:[\s\S]*VecCopyInvariantInvalid::OwnedStorageExtentMismatch/, 'Vec storage-to-Copy invariant adapter must map typed failure reasons through an exhaustive match');
-assert.match(vecBufferCopyInvariantSection, /fn\s+copy_invariant\s+<\.T:\s*Copy>\s+%fn\s+&OwnedBuffer\s+\.T\s+VecCopyInvariant[\s\S]*match\s+storage_invariant\s+buffer:[\s\S]*VecStorageInvariant::Valid:[\s\S]*VecCopyInvariant::Valid[\s\S]*VecStorageInvariant::Invalid\s+reason:[\s\S]*VecCopyInvariant::Invalid\s+\(vec_storage_invalid_to_copy_invalid\s+reason\)/, 'Vec Copy-only raw access invariant must delegate payload-independent metadata/extent proof to VecStorageInvariant');
+assert.match(vecBufferCopyInvariantSection, /fn\s+copy_invariant\s+<\.T:\s*Copy>\s+%fn\s+&OwnedBuffer\s+\.T\s+VecCopyInvariant[\s\S]*match\s+storage_invariant\s+buffer:[\s\S]*VecStorageInvariant::Valid:[\s\S]*VecCopyInvariant::Valid[\s\S]*VecStorageInvariant::Invalid\s+reason:[\s\S]*VecCopyInvariant::Invalid\s+vec_storage_invalid_to_copy_invalid\s+reason/, 'Vec Copy-only raw access invariant must delegate payload-independent metadata/extent proof to VecStorageInvariant');
 assert.doesNotMatch(vecBufferCopyInvariantSection, /\blet\s+len0\s+%i32|\blet\s+initialized_len0\s+%i32|\blet\s+cap0\s+%i32/, 'Vec Copy-only raw access invariant must not duplicate storage metadata proof logic after the storage invariant split');
 assert.match(vecInvariantCode, /fn\s+copy_invariant\s+<\.T:\s*Copy>\s+%fn\s+&Vec\s+\.T\s+VecCopyInvariant[\s\S]*copy_invariant/, 'Vec invariant helper must expose a Copy-only Vec facade proof observer for raw access boundaries');
 assert.doesNotMatch(vecInvariantCode, /fn\s+(?:copy|storage)_invariant\s+<\.T[^>]*>\s+%fn\s+&(?:Vec|OwnedBuffer)\s+\.T\s+bool\b/, 'Vec invariant helpers must not collapse proof evidence to bool');
@@ -257,7 +257,7 @@ for (const name of ['VecStorage', 'OwnedBuffer', 'Vec', 'VecPushRejected', 'VecP
     assert.doesNotMatch(vecRootCode, new RegExp(`(?:enum|struct)\\s+${name}\\b`), `Vec root must not own ${name}; it belongs in vec/types.nepl`);
     assert.match(vecTypesCode, new RegExp(`(?:enum|struct)\\s+${name}\\b`), `vec/types.nepl must own ${name}`);
 }
-for (const name of ['vec_empty', 'vec_alloc_empty', 'vec_free_storage', 'new', 'with_capacity', 'filled']) {
+for (const name of ['empty', 'vec_alloc_empty', 'vec_free_storage', 'new', 'with_capacity', 'filled']) {
     assert.match(vecStorageCode, new RegExp(`fn\\s+${name}\\b`), `vec/storage.nepl must own ${name}`);
 }
 for (const name of ['view', 'api', 'fill']) {
@@ -267,11 +267,11 @@ for (const name of ['alloc', 'cleanup', 'lifecycle']) {
     assert.doesNotMatch(vecStorageRootCode, new RegExp(`pub\\s+#import\\s+"\\.\\/storage\\/${name}"\\s+as\\s+@merge`), `vec/storage.nepl must not re-export internal storage/${name}.nepl`);
 }
 assert.doesNotMatch(vecStorageRootCode, /\b(?:fn|struct|enum|trait)\s+\w+\b/, 'vec/storage.nepl must be a pure facade without implementation bodies');
-for (const name of ['vec_empty']) {
+for (const name of ['empty']) {
     assert.match(vecStorageViewCode, new RegExp(`fn\\s+${name}\\b`), `vec/storage/view.nepl must own ${name}`);
 }
-assert.match(vecStorageViewCode, /pub\s+fn\s+vec_empty\s+<\.T>\s+%fn\s+void\s+Vec\s+\.T\b/, 'Vec.empty typed constructor may accept non-Copy payloads because it constructs only zero-allocation Empty storage');
-assert.match(vecStorageViewCode, /Vec\s+\(OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty\)/, 'Vec.empty must construct the exact zero-length Empty OwnedBuffer shape');
+assert.match(vecStorageViewCode, /pub\s+fn\s+empty\s+<\.T>\s+%fn\s+void\s+Vec\s+\.T\b/, 'Vec.empty typed constructor may accept non-Copy payloads because it constructs only zero-allocation Empty storage');
+assert.match(vecStorageViewCode, /Vec\s+OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty/, 'Vec.empty must construct the exact zero-length Empty OwnedBuffer shape');
 assert.doesNotMatch(vecStorageViewCode, /\b(?:alloc_region|alloc_region_bytes|dealloc_region|realloc_region|mem_ptr_wrap|field::get|field::get_ref|load|store)\b|VecStorage(?:<\.T>)?::Owned/, 'Vec.empty must not allocate, project, or touch runtime storage when non-Copy payloads are permitted');
 assert.doesNotMatch(vecStorageViewCode, /pub\s+fn\s+vec_empty_region\b/, 'Vec empty RegionToken sentinel helper must remain private to storage/view.nepl');
 assert.doesNotMatch(vecStorageViewCode, /\bfn\s+vec_storage_mem_ptr\b/, 'Vec storage MemPtr projection must not be exposed as a lower-level storage-state helper');
@@ -389,7 +389,7 @@ for (const name of ['clear', 'free']) {
     assert.match(vecMutationCleanupCode, new RegExp(`fn\\s+${name}\\b`), `vec/mutation/cleanup.nepl must own ${name}`);
 }
 assert.match(vecCode, /enum\s+VecStorage<\.T>:[\s\S]*Empty[\s\S]*Owned\s+<RegionToken<\.T>>/, 'Vec storage owner state must bind the owned RegionToken to the Owned enum variant');
-const rawBoundaryEvidencePattern = /\b(?:mem_ptr_wrap|mem_ptr_addr|mem_ptr_add|region_ptr|alloc_ptr|realloc_ptr|dealloc_ptr|alloc_region|alloc_region_bytes|dealloc_region|load<|store<|load_i32|store_i32|load_u8|store_u8|mem_copy|mem_move|alloc_raw|dealloc_raw|realloc_raw|mem_size|mem_grow|memset_u8|fill_u8|fill_i32|mem_fill)\b|#intrinsic\s+"(?:load|store|str_addr|str_from_addr_unchecked)"/;
+const rawBoundaryEvidencePattern = /\b(?:mem_ptr_wrap|mem_ptr_addr|mem_ptr_add|region_ptr|alloc_ptr|realloc_ptr|dealloc_ptr|alloc_region|alloc_region_bytes|dealloc_region|(?:load|store)(?:_i32|_u8)?|mem_copy|mem_move|alloc_raw|dealloc_raw|realloc_raw|mem_size|mem_grow|memset_u8|fill_u8|fill_i32|mem_fill)\b|#intrinsic\s+"(?:load|store|str_addr|str_from_addr_unchecked)"/;
 for (const relPath of [
     'stdlib/alloc/collections/vec.nepl',
     'stdlib/alloc/collections/vec/access.nepl',
@@ -398,6 +398,7 @@ for (const relPath of [
     'stdlib/alloc/collections/vec/storage/api.nepl',
     'stdlib/alloc/collections/vec/mutation.nepl',
     'stdlib/alloc/collections/vec/query.nepl',
+    'stdlib/alloc/collections/vec/query/get.nepl',
     'stdlib/alloc/collections/vec/query/aggregate.nepl',
     'stdlib/alloc/collections/vec/query/predicate.nepl',
     'stdlib/alloc/collections/vec/transform.nepl',
@@ -417,7 +418,6 @@ for (const relPath of [
     'stdlib/alloc/collections/vec/mutation/push.nepl',
     'stdlib/alloc/collections/vec/mutation/pop.nepl',
     'stdlib/alloc/collections/vec/mutation/replace.nepl',
-    'stdlib/alloc/collections/vec/query/get.nepl',
     'stdlib/alloc/collections/vec/storage/alloc.nepl',
     'stdlib/alloc/collections/vec/storage/cleanup.nepl',
     'stdlib/alloc/collections/vec/storage/fill.nepl',
@@ -438,10 +438,10 @@ for (const relPath of [
 assert.match(ownedBufferSection, /len\s+<i32>[\s\S]*initialized_len\s+<i32>[\s\S]*cap\s+<i32>[\s\S]*storage\s+<VecStorage<\.T>>/, 'OwnedBuffer must own len/initialized_len/cap/storage so live length, initialized prefix, and free obligation state are separated from the Vec facade');
 assert.match(vecStructSection, /buffer\s+<OwnedBuffer<\.T>>/, 'Vec must be a facade over OwnedBuffer instead of storing backing storage directly');
 assert.doesNotMatch(vecStructSection, /\b(?:len|initialized_len|cap|storage)\s+</, 'Vec facade must not reintroduce direct len/initialized_len/cap/storage fields');
-assert.match(vecCode, /pub\s+fn\s+vec_empty\s+<\.T>\s+%fn\s+void\s+Vec\s+\.T\s+\\void:\s+Vec\s+\(OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty\)/, 'Vec.empty must construct typed Empty storage through OwnedBuffer without a zero-length RegionToken sentinel');
+assert.match(vecCode, /pub\s+fn\s+empty\s+<\.T>\s+%fn\s+void\s+Vec\s+\.T\s+\\void:\s+Vec\s+OwnedBuffer\s+0\s+0\s+0\s+VecStorage::Empty/, 'Vec.empty must construct typed Empty storage through OwnedBuffer without a zero-length RegionToken sentinel');
 assert.doesNotMatch(vecCode, /OwnedBuffer(?:<\.[TU]>)?\s+(?:v_len\s+v_cap|next_len\s+v_cap|src_len\s+out_cap|keep_len\s+out_cap|left_len\s+left_cap|right_len\s+right_cap|0\s+0\s+VecStorage(?:<\.[TU]>)?::Empty|0\s+requested_cap|n\s+n\s+\(VecStorage)/, 'Vec implementation must not regress to the old three-field OwnedBuffer constructor shape');
-assert.match(vecStorageViewSource, /non-Copy[\s\S]*Empty[\s\S]*Resource IR proof/, 'Vec.empty documentation must explain the non-Copy Empty metadata boundary and keep payload lifecycle on Resource IR proof');
-assert.match(vecStorageAllocCode, /^fn\s+allocate\s+<\.T>\s+%fn\s+i32\s+Result\s+Vec\s+\.T\s+StdErrorKind\s+\\requested_cap:\s+if:\s+le\s+requested_cap\s+0\s+then:\s+Result::Ok\s+view::vec_empty\s+else:\s+match\s+%Result\s+RegionToken\s+\.T\s+str\s+alloc_region\s+requested_cap:\s+Result::Ok\s+region:\s+Result::Ok\s+Vec\s+\(OwnedBuffer\s+0\s+0\s+requested_cap\s+\(VecStorage::Owned\s+region\)\)\s+Result::Err\s+_\w*:\s+Result::Err\s+StdErrorKind::OutOfMemory/m, 'Vec allocation must keep the payload uninitialized and preserve the RegionToken');
+assert.match(vecStorageViewSource, /non-Copy[\s\S]*Empty[\s\S]*Resource IR の検査[\s\S]*破棄と領域の解放/, 'Vec.empty documentation must explain the non-Copy Empty metadata boundary and keep payload lifecycle on Resource IR proof');
+assert.match(vecStorageAllocCode, /^fn\s+allocate\s+<\.T>\s+%fn\s+i32\s+Result\s+Vec\s+\.T\s+StdErrorKind\s+\\requested_cap:\s+if:\s+le\s+requested_cap\s+0\s+then:\s+Result::Ok\s+view::empty\s+else:\s+match\s+%Result\s+RegionToken\s+\.T\s+str\s+alloc_region\s+requested_cap:\s+Result::Ok\s+region:\s+Result::Ok\s+Vec\s+OwnedBuffer\s+0\s+0\s+requested_cap\s+VecStorage::Owned\s+region\s+Result::Err\s+_\w*:\s+Result::Err\s+StdErrorKind::OutOfMemory/m, 'Vec allocation must keep the payload uninitialized and preserve the RegionToken');
 assert.match(vecStorageApiSource, /struct\s+DropPayload:[\s\S]*impl\s+Drop\s+for\s+DropPayload:[\s\S]*\bnew\b[\s\S]*\bwith_capacity\b/, 'Vec allocation constructor docs must cover Drop payload storage allocation through public API');
 assertVecConstructorRejectsPlainPayload('new');
 assertVecConstructorRejectsPlainPayload('with_capacity');
@@ -499,7 +499,7 @@ const checkedHeader = [
     ownedHeader[0], 'let v_invariant %VecStorageInvariant storage_invariant v_buffer_ref',
     ...ownedHeader.slice(1), 'match v_invariant:', 'VecStorageInvariant::Invalid _reason:',
 ];
-const rejectedPush = 'VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) element)';
+const rejectedPush = 'VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap v_storage element';
 const privatePushSection = mutationSection(vecMutationPushCode, 'fn vec_push_storage_checked <.T>');
 assertMutationOrder(privatePushSection, ...checkedHeader, rejectedPush + ' StdErrorKind::InvalidOperation',
     'VecStorageInvariant::Valid:', 'let next_len %i32 add v_len 1', 'le next_len 0',
@@ -507,15 +507,15 @@ assertMutationOrder(privatePushSection, ...checkedHeader, rejectedPush + ' StdEr
     'match next_capacity v_cap size_of %.T:', 'Result::Err grow_error:', rejectedPush + ' grow_error',
     'Result::Ok grown_cap:', 'match v_storage:', 'VecStorage::Empty:', 'alloc_region grown_cap',
     'vec_push_slot_store_initialized &grown_region byte_off element',
-    'OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region)',
-    'Result::Err VecPushError (VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty)) element) StdErrorKind::OutOfMemory',
+    'OwnedBuffer next_len next_len grown_cap VecStorage::Owned grown_region',
+    'Result::Err VecPushError VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Empty element StdErrorKind::OutOfMemory',
     'VecStorage::Owned v_region:', 'vec_realloc_region_or_keep v_region grown_cap',
     'vec_push_slot_store_initialized &grown_region byte_off element',
-    'OwnedBuffer next_len next_len grown_cap (VecStorage::Owned grown_region)',
+    'OwnedBuffer next_len next_len grown_cap VecStorage::Owned grown_region',
     'let old_region %RegionToken .T field::get e "region"',
-    'VecPushRejected (Vec (OwnedBuffer v_len v_initialized_len v_cap (VecStorage::Owned old_region))) element',
+    'VecPushRejected Vec OwnedBuffer v_len v_initialized_len v_cap VecStorage::Owned old_region element',
     'vec_push_slot_store_initialized &v_region byte_off element',
-    'OwnedBuffer next_len next_len v_cap (VecStorage::Owned v_region)');
+    'OwnedBuffer next_len next_len v_cap VecStorage::Owned v_region');
 assert.doesNotMatch(privatePushSection, rawAccess);
 assert.doesNotMatch(privatePushSection, copyOnlyProof);
 assert.equal(privatePushSection.match(/\badd v_len 1\b/g)?.length, 1);
@@ -525,21 +525,33 @@ assertMutationOrder(mutationSection(vecMutationPushCode, 'fn next_capacity %fn i
     'StdErrorKind::CapacityExceeded', 'gt cap0 half_limit', 'Result::Ok max_count', 'Result::Ok mul cap0 2');
 assertMutationOrder(mutationSection(vecMutationPushCode, 'fn vec_push_slot_store_initialized <.T>'),
     '%impure fn &RegionToken .T impure fn i32 impure fn .T unit', 'store raw element',
-    '#intrinsic "collection_slot_initialize_empty" <.T> (storage, byte_off)');
+    '#intrinsic "collection_slot_initialize_empty" <.T> storage byte_off');
 const checkedPop = mutationSection(vecMutationPopCode, 'fn vec_pop_storage_checked <.T>');
-assertMutationOrder(checkedPop, ...checkedHeader, 'VecPop (Vec (OwnedBuffer v_len v_initialized_len v_cap v_storage)) none',
+assertMutationOrder(checkedPop, ...checkedHeader, 'VecPop Vec OwnedBuffer v_len v_initialized_len v_cap v_storage none',
     'VecStorageInvariant::Valid:', 'let byte_off %i32 mul next_len size_of %.T',
     'vec_pop_move_out_initialized_slot &v_region byte_off', 'OwnedBuffer next_len next_len v_cap');
 assert.doesNotMatch(checkedPop, copyOnlyProof);
 assert.doesNotMatch(checkedPop, rawAccess);
 assertMutationOrder(mutationSection(vecMutationPopCode, 'fn vec_pop_move_out_initialized_slot <.T>'),
     '%impure fn &RegionToken .T impure fn i32 .T', 'load raw',
-    '#intrinsic "collection_slot_move_out" <.T> (storage, byte_off)', 'loaded');
+    '#intrinsic "collection_slot_move_out" <.T> storage byte_off', 'loaded');
+const copyPop = mutationSection(vecMutationPopCode, 'fn vec_pop_move_out_initialized_slot <.T: Copy>');
+assertMutationOrder(copyPop, '%impure fn Vec .T impure fn i32 VecPop .T',
+    'match query::get &v next_len:', 'Option::None: VecPop v none', 'Option::Some element:',
+    'field::get v "buffer"', 'field::get buffer "storage"', 'VecStorage::Owned region:',
+    'let storage &region', 'let byte_off mul next_len size_of %.T',
+    '#intrinsic "collection_slot_move_out" <.T> storage byte_off',
+    'OwnedBuffer next_len next_len capacity VecStorage::Owned region some element');
+assert.doesNotMatch(copyPop, /\b(?:load|store|region_ptr|mem_ptr_addr|mem_ptr_add|Drop::drop)\b/);
+assert.equal(copyPop.match(/#intrinsic "collection_slot_/g)?.length, 1);
 for (const bound of ['Copy', 'Drop']) {
     const constraint = '<.T: ' + bound + '>';
     for (const [code, name, signature, body] of [
         [vecMutationPushCode, 'push', '%impure fn Vec .T impure fn .T Result Vec .T VecPushError .T', 'vec_push_storage_checked v element'],
-        [vecMutationPopCode, 'pop', '%impure fn Vec .T VecPop .T', 'vec_pop_storage_checked v'],
+        [vecMutationPopCode, 'pop', '%impure fn Vec .T VecPop .T',
+            bound === 'Copy'
+                ? 'let current_len header::len &v if le current_len 0: then: VecPop v none else: vec_pop_move_out_initialized_slot v sub current_len 1'
+                : 'vec_pop_storage_checked v'],
         [vecMutationPopCode, 'drop_last', '%impure fn Vec .T Vec .T', 'drop_last_checked v'],
     ]) {
         const section = mutationSection(code, 'pub fn ' + name + ' ' + constraint);
@@ -554,38 +566,60 @@ for (const bound of ['Copy', 'Drop']) {
     assert.doesNotMatch(tail, copyOnlyProof);
     assert.doesNotMatch(tail, rawAccess);
     const drop = mutationSection(vecMutationPopCode, 'fn drop_initialized ' + constraint);
-    const release = mutationSection(vecMutationCleanupCode, 'fn release_prefix ' + constraint);
     const replace = mutationSection(vecMutationReplaceCode, 'fn replace_initialized ' + constraint);
-    const loadedDrop = bound === 'Drop' ? ['Drop::drop &loaded'] : [];
-    assertMutationOrder(drop, '%impure fn &RegionToken .T impure fn i32 unit', 'load raw', ...loadedDrop,
-        '#intrinsic "collection_slot_drop_initialized" <.T> (storage, byte_off)');
-    assertMutationOrder(release, '%impure fn &RegionToken .T impure fn i32 unit',
-        'while lt i initialized_len:', 'load raw', ...loadedDrop,
-        '#intrinsic "collection_slot_drop_traversal" <.T> (storage, initialized_len)');
+    const address = ['let data %MemPtr .T region_ptr storage', 'let slot %MemPtr .T mem_ptr_add data byte_off',
+        'let raw %i32 mem_ptr_addr slot'];
+    const drops = bound === 'Drop';
+    assertMutationOrder(drop, '%impure fn &RegionToken .T impure fn i32 unit',
+        ...(drops ? [...address, 'let loaded %.T load raw', 'Drop::drop &loaded'] : []),
+        '#intrinsic "collection_slot_drop_initialized" <.T> storage byte_off');
     assertMutationOrder(replace, '%impure fn &RegionToken .T impure fn i32 impure fn .T unit',
-        'load raw', ...(bound === 'Drop' ? ['Drop::drop &old'] : []), 'store raw element',
-        '#intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)');
-    if (bound === 'Copy') {
-        for (const section of [drop, release, replace]) assert.doesNotMatch(section, /\bDrop::drop\b/);
+        ...address, ...(drops ? ['let old %.T load raw', 'Drop::drop &old'] : []), 'store raw element',
+        '#intrinsic "collection_slot_replace_drop_old" <.T, .T> storage byte_off');
+    assert.equal(replace.match(/\bstore\b/g)?.length, 1);
+    assert.doesNotMatch(drop, /\bstore\b/);
+    if (!drops) assert.doesNotMatch(drop, rawBoundaryEvidencePattern);
+    for (const section of [drop, replace]) {
+        assert.equal(section.match(/\bload\b/g)?.length ?? 0, Number(drops));
+        assert.equal(section.match(/\bDrop::drop\b/g)?.length ?? 0, Number(drops));
+        assert.equal(section.match(/#intrinsic "collection_slot_/g)?.length, 1);
+        assert.doesNotMatch(section, /\b(?:mem_copy|mem_move|load_\w+)\b/);
     }
-    for (const [name, result, last] of [
-        ['clear', 'Vec .T', 'OwnedBuffer 0 0 v_cap (VecStorage::Owned region)'],
-        ['free', 'unit', 'vec_cleanup_release_storage region'],
+    for (const [name, result, empty, last] of [
+        ['clear', 'Vec .T', 'Vec OwnedBuffer 0 0 v_cap VecStorage::Empty', 'Vec OwnedBuffer 0 0 v_cap VecStorage::Owned region'],
+        ['free', 'unit', 'unit', 'vec_cleanup_release_storage region'],
     ]) {
         const section = mutationSection(vecMutationCleanupCode, 'pub fn ' + name + ' ' + constraint);
-        assertMutationOrder(section, '%impure fn Vec .T ' + result, ...ownedHeader, 'VecStorage::Owned region:',
-            'release_prefix &region v_initialized_len', last);
+        assertMutationOrder(section, '%impure fn Vec .T ' + result,
+            ...(drops ? [ownedHeader[0]] : []),
+            ...(name === 'clear' ? ['let v_cap %i32 *field::get_ref v_buffer_ref "cap"'] : []),
+            ...ownedHeader.slice(1), 'match v_storage:', 'VecStorage::Empty: ' + empty, 'VecStorage::Owned region:',
+            ...(drops ? ['release_prefix &region v_initialized_len'] : []), last);
+        assert.doesNotMatch(section, rawAccess);
+        assert.doesNotMatch(section, /\b(?:while|Drop::drop|mem_copy|mem_move)\b/);
+        assert.equal(section.match(/\brelease_prefix\b/g)?.length ?? 0, Number(drops));
+        assert.equal(section.match(/\bvec_cleanup_release_storage\b/g)?.length ?? 0, Number(name === 'free'));
     }
 }
+const releasePrefix = mutationSection(vecMutationCleanupCode, 'fn release_prefix <.T: Drop>');
+assert.equal(vecMutationCleanupCode.match(/\bfn\s+release_prefix\b/g)?.length, 1);
+assertMutationOrder(releasePrefix, '%impure fn &RegionToken .T impure fn i32 unit',
+    'let data %MemPtr .T region_ptr storage', 'let mut i %i32 0', 'while lt i initialized_len:',
+    'let byte_off %i32 mul i size_of %.T', 'let slot %MemPtr .T mem_ptr_add data byte_off',
+    'let raw %i32 mem_ptr_addr slot', 'let loaded %.T load raw', 'Drop::drop &loaded', 'set i add i 1',
+    '#intrinsic "collection_slot_drop_traversal" <.T> storage initialized_len');
+assert.equal(releasePrefix.match(/\bload\b/g)?.length, 1);
+assert.equal(releasePrefix.match(/\bDrop::drop\b/g)?.length, 1);
+assert.equal(releasePrefix.match(/#intrinsic "collection_slot_/g)?.length, 1);
 assert.doesNotMatch(vecMutationCode, /\bpub\s+fn\s+(?:release_prefix|drop_initialized|drop_last_checked|replace_initialized|vec_pop_move_out_initialized_slot|vec_push_slot_store_initialized|vec_cleanup_release_storage)\b/);
 assert.doesNotMatch(vecMutationCode, /\b\w+<\.T>(?!:)/, 'Vec mutation calls must infer the element type');
 assertMutationOrder(mutationSection(vecMutationCleanupCode, 'fn vec_cleanup_release_storage <.T>'),
     '%impure fn RegionToken .T unit', 'field::get region "raw"', 'field::get region "size"',
-    'allocator::dealloc_raw raw total_size', '#intrinsic "collection_slot_storage_dealloc" <.T> (&region)');
+    'allocator::dealloc_raw raw total_size', '#intrinsic "collection_slot_storage_dealloc" <.T> &region');
 assert.match(vecCode, /fn\s+into_owner\s+<\.T:\s*Copy>\s+<\(VecPop<\.T>\)->Vec<\.T>>/, 'Vec.pop Vec accessor must remain Copy-only because it discards the popped Option<T> payload');
 assert.match(vecCode, /fn\s+with_item\s+<\.T,\.R>\s+<\(VecPop<\.T>,\(Vec<\.T>,Option<\.T>\)\*>\.R\)\*>\.R>[\s\S]*let\s+vec\s+<Vec<\.T>>\s+field::get\s+p\s+"vec"[\s\S]*let\s+(\w+)\s+<Option<\.T>>\s+field::get\s+p\s+"item"[\s\S]*callback\s+vec\s+\1\b/, 'Vec.pop must expose a generic owner-preserving eliminator that returns the Vec and popped Option<T> owners together');
 assert.match(popSource, /struct\s+DropPayload:[\s\S]*impl\s+Drop\s+for\s+DropPayload:[\s\S]*\bpop\s+v1\b[\s\S]*\bwith_item\s+p\s+@finish\b/, 'Vec.pop docs must cover Drop payload move-out through the owner-preserving eliminator');
-assert.match(popSource, /diag_codes:\s*type\.trait_bound\.unsatisfied[\s\S]*struct\s+NonCopyPayload:[\s\S]*%Vec\s+NonCopyPayload\s+vec_empty\b[\s\S]*\bpop\s+v0\b/, 'Vec.pop must reject payloads with neither Copy nor Drop capability');
+assert.match(popSource, /diag_codes:\s*type\.trait_bound\.unsatisfied[\s\S]*struct\s+NonCopyPayload:[\s\S]*%Vec\s+NonCopyPayload\s+empty\b[\s\S]*\bpop\s+v0\b/, 'Vec.pop must reject payloads with neither Copy nor Drop capability');
 assertMutationOrder(mapSection,
     'match data_mem_view &out0:', 'VecDataView::Empty:', 'VecDataView::Invalid _reason:', 'VecDataView::Data out_data:',
     'let out_buffer %OwnedBuffer .U field::get out0 "buffer"', 'let out_storage %VecStorage .U field::get out_buffer "storage"');
@@ -611,13 +645,26 @@ assertMutationOrder(mutationSection(vecMutationPushCode, 'fn vec_realloc_region_
     '%impure fn RegionToken .T impure fn i32 Result RegionToken .T VecReallocRegionError .T',
     'le new_cap 0', 'max_alloc_payload_bytes', 'gt new_cap max_count',
     'match realloc_region_bytes_keep region new_bytes:', 'Result::Ok grown_region:', 'Result::Ok grown_region',
-    'Result::Err e:', 'VecReallocRegionError (region_realloc_error_region e) StdErrorKind::OutOfMemory');
+    'Result::Err e:', 'VecReallocRegionError region_realloc_error_region e StdErrorKind::OutOfMemory');
 assert.doesNotMatch(vecMutationPushCode, /fn\s+vec_realloc_region_or_keep\s+<\.T:\s*Copy>/, 'Vec storage-only grow helper must not require Copy because it never reads payload slots');
-assert.match(vecQueryGetCode, /if lt idx 0:[\s\S]*ge idx \(header::len v\):[\s\S]*match data_mem_view v:[\s\S]*VecDataView::Invalid _: none[\s\S]*VecDataView::Data data:[\s\S]*let element %\.T load mem_ptr_addr slot/, 'Vec.get must check bounds and match the checked storage view before loading');
-assert.equal(vecQueryGetCode.match(/\bdata_mem_view\b/g)?.length, 1);
-assert.doesNotMatch(vecQueryGetCode, /\bcopy_invariant\b/);
+const get = mutationSection(vecQueryGetCode, 'pub fn get <.T: Copy>');
+assertMutationOrder(get, '%fn &Vec .T fn i32 Option .T', 'if lt idx 0: then none',
+    'else if ge idx header::len v: then none', 'else:', 'let buffer %&OwnedBuffer .T field::get_ref v "buffer"',
+    'match storage_invariant buffer:', 'VecStorageInvariant::Invalid _: none', 'VecStorageInvariant::Valid:',
+    'let storage %&VecStorage .T field::get_ref buffer "storage"', 'match storage:', 'VecStorage::Empty: none',
+    'VecStorage::Owned region: some copy_slot region mul idx size_of %.T');
+assert.equal(get.match(/\bstorage_invariant\b/g)?.length, 1);
+assert.equal(get.match(/\bcopy_slot\b/g)?.length, 1);
+assert.doesNotMatch(get, rawAccess);
+assert.doesNotMatch(vecQueryGetCode, copyOnlyProof);
+assert.doesNotMatch(vecQueryGetCode, /\bpub\s+fn\s+copy_slot\b|#import\s+"core\/mem\/(?:raw|internal)"/);
+const copySlot = mutationSection(vecQueryGetCode, 'fn copy_slot <.T: Copy>');
+assertMutationOrder(copySlot, '%fn &RegionToken .T fn i32 .T', 'let element_ref %&.T:',
+    '#intrinsic "collection_slot_borrow_ref" <.T> storage offset', '*element_ref');
+assert.equal(copySlot.match(/\*element_ref\b/g)?.length, 1);
+assert.equal(vecQueryGetCode.match(/#intrinsic\s+"collection_slot_/g)?.length, 1);
 const writeIfPresent = mutationSection(vecMutationReplaceCode, 'fn write_if_present <.T: Copy>');
-const validIndex = ['VecStorageInvariant::Valid:', '*field::get_ref buffer "len"', 'if or (lt idx 0) (le n idx):'];
+const validIndex = ['VecStorageInvariant::Valid:', '*field::get_ref buffer "len"', 'if or lt idx 0 le n idx:'];
 assertMutationOrder(writeIfPresent, 'match storage_invariant buffer:', 'VecStorageInvariant::Invalid _: false',
     ...validIndex, 'then false', 'VecStorage::Empty: false', 'VecStorage::Owned region:',
     'replace_initialized region byte_off element', 'true');
@@ -625,7 +672,7 @@ const borrowedReplace = mutationSection(vecMutationReplaceCode, 'pub fn replace 
 assertMutationOrder(borrowedReplace, 'let _ write_if_present v idx element', 'unit');
 const replaceCopy = mutationSection(vecMutationReplaceCode, 'pub fn replace <.T: Copy> %impure fn Vec');
 const replaceDrop = mutationSection(vecMutationReplaceCode, 'pub fn replace <.T: Drop> %impure fn Vec');
-const replacementFailure = 'Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation';
+const replacementFailure = 'Result::Err VecReplaceError VecReplaceRejected v element StdErrorKind::InvalidOperation';
 const ownedResult = 'impure fn i32 impure fn .T Result Vec .T VecReplaceError .T';
 assertMutationOrder(replaceCopy, ownedResult, 'if write_if_present &v idx element:', 'then Result::Ok v', replacementFailure);
 assertMutationOrder(replaceDrop, ownedResult, 'match storage_invariant buffer:', 'VecStorageInvariant::Invalid _:',
@@ -646,7 +693,7 @@ assertMutationOrder(mapSection, '%impure fn Vec .T impure fn fn .T .U Result Vec
     ...copyProof, 'match %Result Vec .U StdErrorKind vec_storage::with_capacity src_len:', recoverInput,
     'let mut valid %bool le src_len out_cap', 'while and valid lt i src_len:', 'match vec_get::get &v i:',
     'let mapped %.U f element', 'store add mem_ptr_addr out_data mul i size_of %.U mapped',
-    'Option::None: set valid false', 'if: valid then: vec_cleanup::free v', 'Result::Ok Vec (OwnedBuffer src_len src_len out_cap out_storage)',
+    'Option::None: set valid false', 'if: valid then: vec_cleanup::free v', 'Result::Ok Vec OwnedBuffer src_len src_len out_cap out_storage',
     'else: vec_cleanup::free out0 Result::Err VecTransformError v StdErrorKind::InvalidOperation');
 assertMutationOrder(copyFilter, '%impure fn Vec .T impure fn fn .T bool Result Vec .T VecTransformError .T',
     ...copyProof, 'let keep_len %i32 vec_query::count &v p',
@@ -654,12 +701,12 @@ assertMutationOrder(copyFilter, '%impure fn Vec .T impure fn fn .T bool Result V
     'let mut valid %bool le keep_len out_cap', 'while and valid lt read_i src_len:', 'match vec_get::get &v read_i:',
     'lt write_i keep_len then: store add mem_ptr_addr out_data mul write_i size_of %.T element',
     'Option::None: set valid false', 'if: and valid eq write_i keep_len then: vec_cleanup::free v',
-    'Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)',
+    'Result::Ok Vec OwnedBuffer keep_len keep_len out_cap out_storage',
     'else: vec_cleanup::free out0 Result::Err VecTransformError v StdErrorKind::InvalidOperation');
 assertMutationOrder(partition, '%impure fn Vec .T impure fn fn .T bool Result VecPartition .T VecTransformError .T',
     ...copyProof, 'let left_len %i32 vec_query::count &v p', 'let right_len %i32 sub src_len left_len',
     'or eq left_len 0 eq right_len 0', 'match vec_prefix::try_clone &v:', recoverInput,
-    'Result::Ok copied: vec_cleanup::free v', 'Result::Ok VecPartition empty copied', 'Result::Ok VecPartition copied empty',
+    'Result::Ok copied: vec_cleanup::free v', 'Result::Ok VecPartition empty_side copied', 'Result::Ok VecPartition copied empty_side',
     'match %Result Vec .T StdErrorKind vec_storage::with_capacity left_len:', recoverInput,
     'match %Result Vec .T StdErrorKind vec_storage::with_capacity right_len:',
     'Result::Err e: vec_cleanup::free left0 Result::Err VecTransformError v e',
@@ -681,7 +728,7 @@ assertMutationOrder(borrowedCopy,
     'VecDataView::Empty:', 'eq keep_len 0', 'Result::Ok out0',
     'VecDataView::Invalid _reason: vec_cleanup::free out0 Result::Err StdErrorKind::InvalidOperation',
     'VecDataView::Data out_data:', 'write_range v out_data src_from keep_len',
-    'Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)',
+    'Result::Ok Vec OwnedBuffer keep_len keep_len out_cap out_storage',
     'else: vec_cleanup::free out0 Result::Err StdErrorKind::InvalidOperation');
 assert.equal((borrowedCopy.match(/\bwith_capacity\b/g) ?? []).length, 1);
 assert.doesNotMatch(borrowedCopy, /\bfree v\b/);

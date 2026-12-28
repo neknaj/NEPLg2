@@ -53,7 +53,7 @@ assert.match(code, /fn\s+stack_item_at\s+<\.T:\s*Copy>[\s\S]*vec_get::get\s+item
 assert.match(code, /fn\s+stack_store_slot\s+<\.T:\s*Copy>\s+<\(&Vec<Option<\.T>>,i32,Option<\.T>\)\*>unit>[\s\S]*vec_replace::replace\s+items\s+idx\s+item/, 'Stack must update slot state through the narrow Vec replace module');
 assert.match(code, /fn\s+stack_alloc_slots\s+<\.T:\s*Copy>[\s\S]*vec_fill::filled\s+cap\s+none/, 'Stack allocation must initialize every slot through the narrow Vec fill module');
 assert.match(code, /fn\s+push\s+<\.T:\s*Copy>\s+<\(Stack<\.T>,\.T\)\*>Result<Stack<\.T>,\s*StackPushError<\.T>>>/, 'Stack push must expose owner-preserving Result<Stack<T>, StackPushError<T>>');
-assert.match(code, /fn\s+push\s+<\.T:\s*Copy>[\s\S]*Result::Err\s+d:[\s\S]*Result::Err\s+StackPushError\s+\(Stack\s+len0\s+cap0\s+items\)\s+d/, 'Stack push grow failure must return the consumed stack owner in StackPushError');
+assert.match(code, /fn\s+push\s+<\.T:\s*Copy>[\s\S]*Result::Err\s+d:\s+Result::Err\s+StackPushError\s+Stack\s+len0\s+cap0\s+items\s+d\b/, 'Stack push grow failure must return the consumed stack owner in StackPushError');
 assert.doesNotMatch(code, /Result::Err\s+d:[\s\S]{0,120}(?:vec|vec_cleanup)::free\s+items[\s\S]{0,120}(?:err|Result::Err)(?:<Stack<\.T>,\s*Diag>)?\s+d/, 'Stack push grow failure must not destroy the consumed owner and return Diag only');
 assert.match(code, /fn\s+pop_top\s+<\.T:\s*Copy>\s+<\(Stack<\.T>\)\*>StackPop<\.T>>[\s\S]*stack_store_slot\s+&items\s+next_len\s+none[\s\S]*StackPop\s+next_st\s+item\b/, 'Stack pop_top must clear the consumed slot and return the updated owner');
 assert.match(code, /fn\s+stack_pop_item\s+<\.T:\s*Copy>\s+<\(&StackPop<\.T>\)->Option<\.T>>[\s\S]*field::get_ref\s+p\s+"item"/, 'StackPop item access must be a public borrowed accessor');
@@ -65,7 +65,7 @@ assert.match(code, /fn\s+get\s+<\.T:\s*Copy>\s+<\(&Stack<\.T>,i32\)->Option<\.T>
 assert.doesNotMatch(code, /fn\s+(?:len_ref|is_empty_ref|peek_ref|get_ref)\b/, 'Stack must not keep duplicate *_ref observer surfaces');
 assert.doesNotMatch(code, /fn\s+(?:len|is_empty|peek|get)\s+<[^>]+>\s+<\(Stack<\.T>\)/, 'Stack observers must not consume the owner');
 assert.match(code, /fn\s+free\s+<\.T:\s*Copy>\s+<\(Stack<\.T>\)\*>unit>[\s\S]*let\s+items\s+<Vec<Option<\.T>>>\s+field::get\s+stk\s+"items"[\s\S]*vec_cleanup::free\s+items/, 'Stack.free must move the Copy-only Vec<Option<T>> owner into a typed local and close it through the narrow impure Vec cleanup module');
-assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\brealloc_ptr\b|\bdealloc_raw\b|\bload_i32\b|\bstore_i32\b|\bmem_ptr_addr\b|dealloc_ptr/, 'Stack must not reintroduce raw header or raw element storage');
+assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\brealloc_ptr\b|\bdealloc_raw\b|\b(?:load|store)(?:_i32)?\b|\bmem_ptr_addr\b|dealloc_ptr/, 'Stack must not reintroduce raw header or raw element storage');
 
 for (const testPath of [
     'stdlib/tests/stack.n.md',

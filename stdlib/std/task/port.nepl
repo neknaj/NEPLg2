@@ -1,0 +1,14 @@
+//: # メッセージの送受信
+//: `%Option Receiver open` で受信側を、`%Option Sender open` で送信側を取得する。
+//: 接続先と各方向の取得可否はホストが決める。`Option::Some` で取得した端点は線型値であり、使用後に `close` で閉じる。
+//:
+//: `read receiver` は 1 件を取り出し、`write sender message` は 1 件を送る。
+//: 結果には `core/task/channel` と同じ `Read`、`Write`、`Transfer` を用いる。
+//: `Read::Empty` は未着、`Write::Full` は満杯を表す。再試行する場合は、戻り値に含まれる端点と未送信の値を使う。
+//: `Read::Closed` と `Write::Closed` は相手側の終了を示す。この場合も手元の端点は明示的に閉じる。
+//: すべての操作でホストと通信するため、呼び出し元の関数には `impure` の effect が必要である。
+
+#indent 4
+
+pub #import "core/task/channel" as { Read, Write, Transfer }
+pub #import "platforms/task/port" as { Receiver, Sender, open, read, write, close }

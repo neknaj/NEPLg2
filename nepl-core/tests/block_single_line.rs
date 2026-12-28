@@ -118,7 +118,9 @@ fn block_sl_arg_position_complex() {
 #import "core/math" as *
 
 fn main %fn void i32 \void:
-    add (block 1) (block 2)
+    let x block 1
+    let y block 2
+    add x y
 "#;
     let v = run_main_i32(src);
     assert_eq!(v, 3);
@@ -133,7 +135,9 @@ fn block_sl_if_branch() {
 #import "core/math" as *
 
 fn main %fn void i32 \void:
-    if true (block 1) else (block 2)
+    if true:
+        then: block 1
+        else: block 2
 "#;
     let v = run_main_i32(src);
     assert_eq!(v, 1);
@@ -372,8 +376,8 @@ fn extra_value_points_to_first_unused_operand() {
         ("1 -2", "-2"),
         ("let y 1 x; y", "x"),
         ("combine 1 2 x", "x"),
-        ("combine (1 x) 2", "x"),
-        ("(1 2)", "2"),
+        ("combine 1 x 2", "2"),
+        ("1 2", "2"),
         ("match 1 2:\n    _: 3", "2"),
         ("combine block 1 block 2", "block 2"),
     ] {
@@ -385,7 +389,7 @@ fn extra_value_points_to_first_unused_operand() {
 fn layout_marker_cannot_terminate_an_explicit_block() {
     assert_error("if true block 1 else block 2", "parser.token.unexpected", "else");
     assert_error("1 else", "parser.token.unexpected", "else");
-    assert_error("(1; 2)", "parser.token.unexpected", "2");
+    assert_error("(1; 2)", "parser.parentheses_not_allowed", "(");
 }
 
 #[test]
@@ -395,13 +399,13 @@ fn single_line_boundaries_preserve_each_statement_and_branch() {
         ("1;;; -2", -2),
         ("let x 3; x; 2", 2),
         ("block 1; 2", 2),
-        ("(block 1; 2)", 2),
-        ("combine (block 7; 8) (block 1; 2)", 2),
+        ("block block 1; 2", 2),
+        ("combine 8 block 1; 2", 2),
         ("if true: then: 16 else: 0", 16),
         ("if false: then: 16 else: 0", 0),
         ("if: cond: true then: 16 else: 0", 16),
         ("if true: then: combine 1 2 else: 0", 2),
-        ("if false (block 1) else block 2", 2),
+        ("if false: then: 1 else: block 2", 2),
         ("1 |> combine 2", 2),
     ] {
         let src = format!(

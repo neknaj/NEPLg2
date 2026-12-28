@@ -141,10 +141,10 @@ fn main %impure fn void i32 \void:
     let end_shared %SelfhostBorrowAccessFact selfhost_borrow_access_fact_new SelfhostBorrowRequestKind::EndShared span
     let checks0 checks_new
     let checks1 checks_push checks0 check_shared_one selfhost_proof_borrow_access SelfhostBorrowState::Unborrowed start_shared
-    let checks2 checks_push checks1 check_borrow_error (selfhost_proof_borrow_access (SelfhostBorrowState::Shared 1) start_mut) check_mutable_while_shared
-    let checks3 checks_push checks2 check_borrow_error (selfhost_proof_borrow_access SelfhostBorrowState::Mutable start_shared) check_shared_while_mutable
-    let checks4 checks_push checks3 check_unborrowed selfhost_proof_borrow_access (SelfhostBorrowState::Shared 1) end_shared
-    let checks5 checks_push checks4 check_borrow_error (selfhost_proof_borrow_access (SelfhostBorrowState::Shared 0) start_shared) check_invalid_shared_count
+    let checks2 checks_push checks1 check_borrow_error selfhost_proof_borrow_access SelfhostBorrowState::Shared 1 start_mut check_mutable_while_shared
+    let checks3 checks_push checks2 check_borrow_error selfhost_proof_borrow_access SelfhostBorrowState::Mutable start_shared check_shared_while_mutable
+    let checks4 checks_push checks3 check_unborrowed selfhost_proof_borrow_access SelfhostBorrowState::Shared 1 end_shared
+    let checks5 checks_push checks4 check_borrow_error selfhost_proof_borrow_access SelfhostBorrowState::Shared 0 start_shared check_invalid_shared_count
     let shown checks_print_report checks5
     checks_exit_code shown
 ```

@@ -36,7 +36,7 @@
 #import "neplg2/core/syntax/parser/body_segmenter" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
-#import "./expectation" as *
+pub #import "./expectation" as *
 #import "./call_candidate" as *
 #import "./candidate_collection" as *
 #import "./argument_payload" as *
@@ -54,7 +54,7 @@
 //: - display text は diagnostic projection 側へ移し、この module は機械的に検査できる payload だけを返します。
 //:
 //: [契約/けいやく]:
-//: - `AscriptionExpectedTypeConflict` は、明示 `%T` が要求した expected type と外側 context から来た expected type が同じ arena 内で同形でない場合に返します。
+//: - `AscriptionExpectedTypeConflict` は、明示した型注釈と外側の期待型が同時に成立しない場合に返す。
 //: - この error は通常の call reduction 失敗ではありません。内側 expression を縮約する前に期待型同士が矛盾しているため、candidate / arity / argument の診断へ潰さず、衝突した expectation の由来と span を残します。
 //: - `SelfhostTypeExpectation.expected_type` は arena-local なので、arena を解放したあとに返る error payload には直接入れません。型そのものの安定表示は canonical type key / diagnostic projection の後続 slice で接続します。
 pub enum SelfhostExpressionLineCheckError:
@@ -89,32 +89,9 @@ pub struct SelfhostExpressionLineCheckSuccessParts:
     checked_tree %SelfhostCheckedExprTree
     root_expr %SelfhostCheckedExprId
 
-//: SelfhostAscriptionExpectedTypeConflict: 明示 ascription と外側 expected type の衝突 evidence
-//:
-//: [目的/もくてき]:
-//: - `%T expr` の ascription 側 expectation と、外側 context 側 expectation が矛盾したことを diagnostic projection へ渡します。
-//: - TypeId は `SelfhostTypeArena` に閉じた index なので、この payload には含めません。arena が解放された後でも安全に読める source / span evidence だけを保持します。
-//:
-//: [契約/けいやく]:
-//: - `ascription_source` は通常 `ExplicitAscription` です。構造上は enum payload として保持し、後続の再利用や検査で決め打ち文字列に依存しません。
-//: - `outer_source` は `BlockResult` や `OuterConsumerArgument` など caller 側の期待型由来です。
-//: - 実際の型比較はこの payload を作る前に `selfhost_type_arena_types_equal` で済ませます。
-pub struct SelfhostAscriptionExpectedTypeConflict:
-    ascription_source %SelfhostTypeExpectationSource
-    ascription_span %SelfhostSourceSpan
-    outer_source %SelfhostTypeExpectationSource
-    outer_span %SelfhostSourceSpan
-
 //: selfhost_expression_line_check_success_new: owner 付き成功 payload を[作/つく]る
 pub fn selfhost_expression_line_check_success_new %impure fn SelfhostTypeArena impure fn SelfhostCallReduceResult impure fn Vec SelfhostCheckedArgument impure fn SelfhostCheckedExprTree impure fn SelfhostCheckedExprId SelfhostExpressionLineCheckSuccess \arena\result\checked_arguments\checked_tree\root_expr:
     SelfhostExpressionLineCheckSuccess arena result checked_arguments checked_tree root_expr
-
-//: selfhost_ascription_expected_type_conflict_new: expectation 衝突 evidence を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - arena-local TypeId を payload に残さず、diagnostic が必要とする由来と source span だけを抽出します。
-fn selfhost_ascription_expected_type_conflict_new %fn SelfhostTypeExpectation fn SelfhostTypeExpectation SelfhostAscriptionExpectedTypeConflict \ascription_expectation\outer_expectation:
-    SelfhostAscriptionExpectedTypeConflict ascription_expectation.source ascription_expectation.span outer_expectation.source outer_expectation.span
 
 //: selfhost_expression_line_check_success_result: call reduction result を borrow で[返/かえ]す
 pub fn selfhost_expression_line_check_success_result %fn &SelfhostExpressionLineCheckSuccess &SelfhostCallReduceResult \success:
@@ -147,14 +124,14 @@ pub fn selfhost_expression_line_check_success_into_parts %impure fn SelfhostExpr
 //: - この互換 helper は checked argument list と checked tree を解放して arena だけを返します。checked payload を後続へ渡す caller は専用の owner 分解 API を使ってください。
 pub fn selfhost_expression_line_check_success_into_arena %impure fn SelfhostExpressionLineCheckSuccess SelfhostTypeArena \success:
     v::free field::get success "checked_arguments"
-    selfhost_checked_expr_tree_free field::get success "checked_tree"
+    free field::get success "checked_tree"
     field::get success "arena"
 
 //: selfhost_expression_line_check_success_free: 成功 payload の arena owner を[解放/かいほう]する
 pub fn selfhost_expression_line_check_success_free %impure fn SelfhostExpressionLineCheckSuccess unit \success:
     selfhost_type_arena_free field::get success "arena"
     v::free field::get success "checked_arguments"
-    selfhost_checked_expr_tree_free field::get success "checked_tree"
+    free field::get success "checked_tree"
 
 //: `SelfhostExpressionLineCheckError` の値をそのまま複製する実装です。
 //:
@@ -171,14 +148,6 @@ impl Clone for SelfhostExpressionLineCheckError:
 //: - focused test や小さな checker 境界で、error payload を追加の owner 管理なしに分類できるようにします。
 impl Copy for SelfhostExpressionLineCheckError:
     fn copy_mark %fn SelfhostExpressionLineCheckError SelfhostExpressionLineCheckError \self:
-        self
-
-impl Clone for SelfhostAscriptionExpectedTypeConflict:
-    fn clone %fn &SelfhostAscriptionExpectedTypeConflict SelfhostAscriptionExpectedTypeConflict \self:
-        *self
-
-impl Copy for SelfhostAscriptionExpectedTypeConflict:
-    fn copy_mark %fn SelfhostAscriptionExpectedTypeConflict SelfhostAscriptionExpectedTypeConflict \self:
         self
 
 //: selfhost_expression_line_check_error_is_not_expression_line: non-expression segment error か[返/かえ]す
@@ -301,32 +270,6 @@ fn selfhost_check_expr_syntax_range_span %fn SelfhostSyntaxRange SelfhostSourceS
         SelfhostSyntaxRange::Empty:
             source_span_empty_unchecked 0 0
 
-//: selfhost_check_expr_head_starts_with_percent: expression head が `%` で[始/はじ]まるかを[調/しら]べる
-//:
-//: [目的/もくてき]:
-//: - expression line の先頭が explicit ascription `%T expr` かどうかを、token kind に基づいて判定します。
-//: - `%` で始まる場合だけ ascription projector へ進め、通常の prefix reducer に `%` item を直接渡さないようにします。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `true`: head range の先頭 token が `TokenKind::Percent` です。
-//: - `false`: head が empty、先頭 token が存在しない、または `%` ではありません。
-//:
-//: [計算量/けいさんりょう]:
-//: - token 1 個の取得と kind match だけなので O(1) です。
-fn selfhost_check_expr_head_starts_with_percent %fn &Vec SelfhostToken fn SelfhostSyntaxRange bool \tokens\head:
-    match head:
-        SelfhostSyntaxRange::Empty:
-            false
-        SelfhostSyntaxRange::Range range:
-            match v::get tokens range.first_token:
-                Option::Some token:
-                    match token.kind:
-                        TokenKind::Percent:
-                            true
-                        _:
-                            false
-                Option::None:
-                    false
 
 //: selfhost_check_expr_reduce_expression_line_prefix: expression head range を prefix list にして call reduction する
 //:
@@ -386,8 +329,8 @@ fn selfhost_check_expr_reduce_expression_line_prefix_with_arena %impure fn &Vec 
 //: [契約/けいやく]:
 //: - 必要な末尾 block argument は、source-backed reducer 内で単一式なら `BlockResult`、複数式なら `BlockSequence` checked tree node として検査されます。
 //: - block body が空、nested block、候補収集不能、または複数式 block の非末尾式に必要な `unit` 型を持たない場合は `TrailingBlockBody*` error として残し、`PartialApplicationRejected` や raw arity failure へ潰しません。
-fn selfhost_check_expr_reduce_block_intro_prefix_with_arena %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\arena\scope\value_types\signatures\candidates\expected:
-    match selfhost_expr_prefix_list_from_syntax_range tokens segment.head:
+fn selfhost_check_expr_reduce_block_intro_prefix_with_arena %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\head\arena\scope\value_types\signatures\candidates\expected:
+    match selfhost_expr_prefix_list_from_syntax_range tokens head:
         Result::Ok prefix:
             let block_span %SelfhostSourceSpan selfhost_check_expr_syntax_range_span segment.body
             let trailing %SelfhostTrailingBlockArgument selfhost_trailing_block_argument_new segment.body block_span
@@ -403,29 +346,6 @@ fn selfhost_check_expr_reduce_block_intro_prefix_with_arena %impure fn &Vec Self
             selfhost_type_arena_free arena
             Result::Err SelfhostExpressionLineCheckError::PrefixBuildFailed e
 
-//: selfhost_check_expr_validate_ascription_outer_expected: 明示 ascription と外側 expected type の整合性を[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - `%T expr` が内側 expression へ渡す expected type と、caller がこの expression 全体へ要求している expected type を同じ場所で照合します。
-//: - ここで矛盾を検出することで、`%i32 expr` が `bool` を要求する外側 call argument に現れた場合に、内側 call reduction の候補失敗へ誤分類しません。
-//:
-//: [契約/けいやく]:
-//: - `outer_expected` が `None` の場合は、明示 ascription だけが expected type authority になります。
-//: - `outer_expected` が `Some` の場合は、両方の `SelfhostTypeExpectation.expected_type` を同じ `SelfhostTypeArena` 内の structural equality で比較します。
-//: - 失敗時は ascription 側と outer 側の expectation から source / span evidence だけを抽出し、arena-local TypeId を error payload に残しません。
-fn selfhost_check_expr_validate_ascription_outer_expected %fn &SelfhostTypeArena fn SelfhostTypeExpectation fn Option SelfhostTypeExpectation Result unit SelfhostExpressionLineCheckError \arena\ascription_expectation\outer_expected:
-    match outer_expected:
-        Option::Some outer_expectation:
-            if:
-                selfhost_type_arena_types_equal arena ascription_expectation.expected_type outer_expectation.expected_type
-                then:
-                    Result::Ok unit
-                else:
-                    let conflict %SelfhostAscriptionExpectedTypeConflict selfhost_ascription_expected_type_conflict_new ascription_expectation outer_expectation
-                    Result::Err SelfhostExpressionLineCheckError::AscriptionExpectedTypeConflict conflict
-        Option::None:
-            Result::Ok unit
-
 //: selfhost_check_expr_reduce_body_segment: body segment を call reduction へ[接続/せつぞく]する
 //:
 //: [目的/もくてき]:
@@ -438,10 +358,10 @@ fn selfhost_check_expr_validate_ascription_outer_expected %fn &SelfhostTypeArena
 //: - `%T expr` ascription を[含/ふく]む line は、arena owner を[更新/こうしん]する必要があるため、この borrowed API ではなく `selfhost_check_expr_reduce_body_segment_with_arena` を使います。
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(DirectCall)`: expression line が direct named call として縮約できました。
-//: - `Err(NotExpressionLine)`: caller が `BlockIntro` など expression line 以外を渡しました。
-//: - `Err(PrefixBuildFailed)`: `head` range から prefix expression list を作れませんでした。
-//: - `Err(CallReduceFailed)`: prefix list は作れたが、call reduction が fail-closed で拒否しました。
+//: - `Result::Ok SelfhostCallReduceResult::DirectCall call`: expression line が direct named call として縮約できました。
+//: - `Result::Err SelfhostExpressionLineCheckError::NotExpressionLine span`: caller が `BlockIntro` など expression line 以外を渡しました。
+//: - `Result::Err SelfhostExpressionLineCheckError::PrefixBuildFailed reason`: `head` range から prefix expression list を作れませんでした。
+//: - `Result::Err SelfhostExpressionLineCheckError::CallReduceFailed reason`: prefix list は作れたが、call reduction が fail-closed で拒否しました。
 pub fn selfhost_check_expr_reduce_body_segment %impure fn &Vec SelfhostToken impure fn SelfhostBodySegment impure fn &SelfhostTypeArena impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostCallReduceResult SelfhostExpressionLineCheckError \tokens\segment\arena\candidates\expected:
     match segment.kind:
         SelfhostBodySegmentKind::ExpressionLine:
@@ -449,103 +369,64 @@ pub fn selfhost_check_expr_reduce_body_segment %impure fn &Vec SelfhostToken imp
         SelfhostBodySegmentKind::BlockIntro:
             Result::Err SelfhostExpressionLineCheckError::NotExpressionLine selfhost_check_expr_body_segment_head_span segment
 
-//: selfhost_check_expr_reduce_body_segment_with_projected_ascription: 投影済み `%T expr` を owner 付きで[縮約/しゅくやく]する
-//:
-//: [目的/もくてき]:
-//: - ascription projector が作った explicit expectation と inner expression range を使い、内側 expression だけを source-backed reducer へ渡します。
-//: - 外側 expected type がある場合は、内側 call reduction より前に明示 ascription と外側 expectation の矛盾を検出します。
-//:
-//: [契約/けいやく]:
-//: - `projection` はこの関数が消費し、arena owner を取り出して成功 payload または失敗 cleanup へ渡します。
-//: - ascription と outer expected type が衝突した場合は、arena owner をこの関数が解放し、`AscriptionExpectedTypeConflict` を返します。
-//: - 衝突がない場合、inner expression range は `selfhost_check_expr_reduce_expression_line_prefix_with_arena` に渡され、成功/失敗時の owner 契約は委譲先に従います。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Ok(success)`: explicit ascription expectation の下で inner expression が検査済みです。
-//: - `Err(AscriptionExpectedTypeConflict)`: 明示 ascription と外側 expectation が一致しません。
-//: - `Err(error)`: inner expression の prefix build または call reduction 失敗です。
-//:
-//: [計算量/けいさんりょう]:
-//: - outer expectation の照合は型同一性比較のコストに依存します。支配的コストは inner expression の prefix build と call reduction です。
-fn selfhost_check_expr_reduce_body_segment_with_projected_ascription %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostExprAscriptionProjection impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\projection\scope\value_types\signatures\candidates\outer_expected:
-    let tail %SelfhostSyntaxRange selfhost_expr_ascription_projection_tail &projection
-    let expectation %SelfhostTypeExpectation selfhost_expr_ascription_projection_expectation &projection
-    let arena %SelfhostTypeArena selfhost_expr_ascription_projection_into_arena projection
-    match selfhost_check_expr_validate_ascription_outer_expected &arena expectation outer_expected:
-        Result::Ok _unit:
-            let expected %Option SelfhostTypeExpectation some expectation
-            selfhost_check_expr_reduce_expression_line_prefix_with_arena tokens source tail arena scope value_types signatures candidates expected
+//: [目的/もくてき]　式行とブロック開始行の先頭にある型注釈を、同じ規則で解決する。
+//: [契約/けいやく]　`ascribed_expression` に型構築子の表、可視の型ラベル、外側の期待型を渡す。
+//: 矛盾の診断は二つの制約の由来と入力範囲を保持する。解放済みの型アリーナを参照する型 ID は含めない。
+//: [戻/もど]り[値/ち]　成功時は `AscribedExpression` を返す。型式の解決失敗は `AscriptionFailed`、
+//: 制約の矛盾は `AscriptionExpectedTypeConflict`、制約の結合に必要な領域の確保失敗は `CallReduceFailed` 内の `OutOfMemory` として返す。
+//: [計算量/けいさんりょう]　型注釈の解決に加わる診断変換の時間と領域は一定である。
+fn project_segment %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeExpectation impure fn &SelfhostCallableSignatureTable Result AscribedExpression SelfhostExpressionLineCheckError \tokens\source\constructors\arena\head\expected\signatures:
+    match ascribed_expression tokens source constructors arena head expected some visible_labels signatures:
+        Result::Ok target: Result::Ok target
         Result::Err e:
-            selfhost_type_arena_free arena
-            Result::Err e
+            match e:
+                AscriptionError::Projection error: Result::Err SelfhostExpressionLineCheckError::AscriptionFailed error
+                AscriptionError::Conflict conflict: Result::Err SelfhostExpressionLineCheckError::AscriptionExpectedTypeConflict conflict
+                AscriptionError::OutOfMemory span:
+                    Result::Err SelfhostExpressionLineCheckError::CallReduceFailed selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory span
 
-//: selfhost_check_expr_reduce_body_segment_with_arena: body segment を owner 付きで expression checker へ[接続/せつぞく]する
-//:
-//: [目的/もくてき]:
-//: - `%T expr` で始まる expression line を、ascription projection の後に内側 expression だけ call reduction へ渡します。
-//: - ascription でない expression line は従来と同じ prefix list 生成へ進め、arena owner は成功 payload へそのまま移します。
-//: - argument position の `NamedValue` は、この入口に渡された scope と value type evidence table でだけ検査します。nested named call は同じ scope と callable signature table で候補を集めます。binding や型証拠が無い場合は call reduction error として fail-closed になります。
-//:
-//: [契約/けいやく]:
-//: - `arena` は owner として受け取り、成功時は `SelfhostExpressionLineCheckSuccess` が保持します。
-//: - 失敗時はこの関数が arena owner を解放します。caller は失敗後に同じ arena を使えません。
-//: - この入口でも top-level candidate collection と value evidence collection は行いません。`candidates`、`scope`、`value_types`、`signatures` は caller が構築する責務を持ちます。
-//:
-//: [場合分/ばあいわ]け:
-//: - ascription がない expression line では、caller から渡された `expected` をそのまま call reduction へ渡します。
-//: - `%T expr` では、まず `%T` を `ExplicitAscription` expectation へ投影し、外側 `expected` があれば同じ arena 内で同形か確認します。
-//: - ascription と外側 expected type が衝突した場合は、内側 expression の call reduction へ進まず `AscriptionExpectedTypeConflict` を返します。
+//: [目的/もくてき]　式行の型注釈と外側の期待型を結合し、式本体の呼び出しを検査する。
+//: [契約/けいやく]　`ExpressionLine` では `project_segment` が返す `tail`、期待型と型アリーナをまとめて式の検査に渡す。
+//: 字下げした本体を伴う `BlockIntro` は専用の入口で扱い、この入口では型アリーナを解放して `NotExpressionLine` を返す。
+//: [戻/もど]り[値/ち]　成功時の `SelfhostExpressionLineCheckSuccess` は型アリーナと検査済みの式木を所有する。
+//: 失敗時は注釈、前置式の構築、呼び出しの検査の各段階を区別する。
+//: [計算量/けいさんりょう]　注釈の処理、残りのトークンからの前置式の構築、呼び出しの候補の検査に要する時間の和である。
+fn reduce_annotated_line %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\constructors\arena\scope\value_types\signatures\candidates\expected:
+    match segment.kind:
+        SelfhostBodySegmentKind::ExpressionLine:
+            match project_segment tokens source constructors arena segment.head expected signatures:
+                Result::Err e: Result::Err e
+                Result::Ok target:
+                    let tail target.tail
+                    let requirement target.expected
+                    selfhost_check_expr_reduce_expression_line_prefix_with_arena tokens source tail ascribed_arena target scope value_types signatures candidates requirement
+        SelfhostBodySegmentKind::BlockIntro:
+            selfhost_type_arena_free arena
+            Result::Err SelfhostExpressionLineCheckError::NotExpressionLine selfhost_check_expr_body_segment_head_span segment
+
+//: 式行の型注釈と本体を検査する。引数の名前は渡されたスコープと型の証拠から解決する。
+//: 成功時は結果がアリーナを所有し、失敗時は検査器が解放する。
 pub fn selfhost_check_expr_reduce_body_segment_with_arena %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\arena\scope\value_types\signatures\candidates\expected:
-    match segment.kind:
-        SelfhostBodySegmentKind::ExpressionLine:
-            if:
-                selfhost_check_expr_head_starts_with_percent tokens segment.head
-                then:
-                    match selfhost_expr_ascription_project_expectation tokens source arena segment.head:
-                        Result::Ok projection:
-                            selfhost_check_expr_reduce_body_segment_with_projected_ascription tokens source projection scope value_types signatures candidates expected
-                        Result::Err e:
-                            Result::Err SelfhostExpressionLineCheckError::AscriptionFailed e
-                else:
-                    selfhost_check_expr_reduce_expression_line_prefix_with_arena tokens source segment.head arena scope value_types signatures candidates expected
-        SelfhostBodySegmentKind::BlockIntro:
-            selfhost_type_arena_free arena
-            Result::Err SelfhostExpressionLineCheckError::NotExpressionLine selfhost_check_expr_body_segment_head_span segment
+    reduce_annotated_line tokens source segment some type_constructors signatures arena scope value_types signatures candidates expected
 
-//: selfhost_check_expr_reduce_body_segment_with_constructors_and_arena: named constructorを使う明示ascription付きexpressionを検査する
-//:
-//: [owner boundary]: constructorsは借用し、arenaだけを消費します。ascription以外は通常owner connectorと同じ経路です。
+//: 宣言済みの型構築子を参照して式行を検査する。構築子の表は借用し、型アリーナを消費する。
 pub fn selfhost_check_expr_reduce_body_segment_with_constructors_and_arena %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\constructors\arena\scope\value_types\signatures\candidates\expected:
-    match segment.kind:
-        SelfhostBodySegmentKind::ExpressionLine:
-            if:
-                selfhost_check_expr_head_starts_with_percent tokens segment.head
-                then:
-                    match selfhost_expr_ascription_project_expectation tokens source constructors arena segment.head:
-                        Result::Ok projection:
-                            selfhost_check_expr_reduce_body_segment_with_projected_ascription tokens source projection scope value_types signatures candidates expected
-                        Result::Err e:
-                            Result::Err SelfhostExpressionLineCheckError::AscriptionFailed e
-                else:
-                    selfhost_check_expr_reduce_expression_line_prefix_with_arena tokens source segment.head arena scope value_types signatures candidates expected
-        SelfhostBodySegmentKind::BlockIntro:
-            selfhost_type_arena_free arena
-            Result::Err SelfhostExpressionLineCheckError::NotExpressionLine selfhost_check_expr_body_segment_head_span segment
+    reduce_annotated_line tokens source segment some constructors arena scope value_types signatures candidates expected
 
-//: selfhost_check_expr_reduce_block_intro_with_arena: BlockIntro を trailing block argument 境界で[検査/けんさ]する
-//:
-//: [目的/もくてき]:
-//: - `BlockIntro` 専用の入口として、通常の `ExpressionLine` reducer と分けて公開します。
-//: - head prefix と nested body envelope を別々に扱い、body を flat prefix expression list に直接渡す退行を防ぎます。
-//:
-//: [契約/けいやく]:
-//: - `arena` は owner として受け取り、成功時は `SelfhostExpressionLineCheckSuccess` が保持します。
-//: - 失敗時はこの関数または reducer が arena owner を解放します。
-//: - `ExpressionLine` が渡された場合は caller bug として `NotBlockIntro` を返します。
+//: [目的/もくてき]　`BlockIntro` の開始行と、末尾の引数となる字下げした本体を検査する。
+//: [契約/けいやく]　開始行の型注釈を `project_segment` で解決する。開始行の残りを前置式として読み、本体の範囲は `SelfhostTrailingBlockArgument` に保持する。
+//: 成功時は結果に型アリーナの所有権を移す。失敗時は検査器が解放する。
+//: [戻/もど]り[値/ち]　成功時には検査済みの式木を含む `SelfhostExpressionLineCheckSuccess` を返す。通常の式行を渡すと `NotBlockIntro` を返す。
+//: [計算量/けいさんりょう]　開始行の注釈と前置式の処理に加え、関数候補の照合と末尾のブロックの検査に要する時間に依存する。
 pub fn selfhost_check_expr_reduce_block_intro_with_arena %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostBodySegment impure fn SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostExpressionLineCheckSuccess SelfhostExpressionLineCheckError \tokens\source\segment\arena\scope\value_types\signatures\candidates\expected:
     match segment.kind:
         SelfhostBodySegmentKind::BlockIntro:
-            selfhost_check_expr_reduce_block_intro_prefix_with_arena tokens source segment arena scope value_types signatures candidates expected
+            match project_segment tokens source some type_constructors signatures arena segment.head expected signatures:
+                Result::Err e: Result::Err e
+                Result::Ok target:
+                    let tail target.tail
+                    let requirement target.expected
+                    selfhost_check_expr_reduce_block_intro_prefix_with_arena tokens source segment tail ascribed_arena target scope value_types signatures candidates requirement
         SelfhostBodySegmentKind::ExpressionLine:
             selfhost_type_arena_free arena
             Result::Err SelfhostExpressionLineCheckError::NotBlockIntro selfhost_check_expr_body_segment_head_span segment

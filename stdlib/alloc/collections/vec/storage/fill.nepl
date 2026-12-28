@@ -107,7 +107,7 @@ fn vec_filled_slot_store_initialized <.T: Copy> %fn &RegionToken .T fn i32 fn .T
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
     store raw value
-    #intrinsic "collection_slot_initialize_empty" <.T> (storage, byte_off)
+    #intrinsic "collection_slot_initialize_empty" <.T> storage byte_off
 
 //: ## filled
 //: 同じ Copy 値で初期化済みの `Vec .T` を作る
@@ -153,7 +153,7 @@ pub fn filled <.T: Copy> %fn i32 fn .T Result Vec .T StdErrorKind \n\value:
     if:
         le n 0
         then:
-            Result::Ok view::vec_empty
+            Result::Ok view::empty
         else:
             match %Result RegionToken .T str alloc_region n:
                 Result::Ok region:
@@ -163,6 +163,6 @@ pub fn filled <.T: Copy> %fn i32 fn .T Result Vec .T StdErrorKind \n\value:
                             let write_off %i32 mul i size_of %.T
                             vec_filled_slot_store_initialized &region write_off value
                             set i add i 1
-                    Result::Ok Vec (OwnedBuffer n n n (VecStorage::Owned region))
+                    Result::Ok Vec OwnedBuffer n n n VecStorage::Owned region
                 Result::Err _e:
                     Result::Err StdErrorKind::OutOfMemory

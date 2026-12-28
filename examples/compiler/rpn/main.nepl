@@ -18,7 +18,8 @@ fn main %impure fn void i32 \void:
         Result::Ok source:
             match rpn::compile 0 source:
                 Result::Err error: report explain error.kind
-                Result::Ok function:
+                Result::Ok checked:
+                    let function ir::simplify checked
                     let result wasm::emit &function
                     ir::free function
                     match result:

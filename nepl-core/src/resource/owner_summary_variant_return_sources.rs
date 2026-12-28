@@ -6,8 +6,8 @@ use super::owner_alias::{aliased_owner_descendant_entries, resolve_owner_alias_p
 use super::owner_extent::summarize_owner_storage_extent_for_owner;
 use super::owner_state::OwnerTable;
 use super::owner_summary_record::{
-    owner_source_for_storage, record_conditional_inputs, record_projection_owner_return,
-    record_root_owner_return,
+    owner_source_for_storage, record_conditional_inputs, record_projection_maybe_owner_return,
+    record_projection_owner_return, record_root_owner_return,
     OwnerParameterConditionSource, OwnerParameterStorageSource, OwnerProjectionReturnRecorder,
     OwnerProjectionSourceRecorder,
 };
@@ -151,11 +151,14 @@ fn record_returned_owner_returns_under_root(
                         returned_sources,
                     );
                 }
+                // 経路ごとに領域が異なる場合も、戻り値が持ち得る解放義務は残す。
+                OwnerState::MaybeFreed { storage: None } => {
+                    record_projection_maybe_owner_return(projection_returns, suffix, entry.place.ty);
+                }
                 OwnerState::NoFreeObligation
                 | OwnerState::Reserved { .. }
                 | OwnerState::Moved
-                | OwnerState::Freed
-                | OwnerState::MaybeFreed { storage: None } => {}
+                | OwnerState::Freed => {}
             }
         }
     }
@@ -192,11 +195,70 @@ fn record_returned_owner_returns_under_root(
                     returned_sources,
                 );
             }
+            OwnerState::MaybeFreed { storage: None } => {
+                record_projection_maybe_owner_return(
+                    projection_returns,
+                    aliased.suffix,
+                    aliased.entry.place.ty,
+                );
+            }
             OwnerState::NoFreeObligation
             | OwnerState::Reserved { .. }
             | OwnerState::Moved
-            | OwnerState::Freed
-            | OwnerState::MaybeFreed { storage: None } => {}
+            | OwnerState::Freed => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+    use crate::resource::model::PlaceProjection;
+    use crate::resource::owner_summary_variant_return::record_variant_projection_returns;
+    use crate::resource::summary::OwnerProjectionReturnOwner;
+    use crate::types::{EnumVariantInfo, TypeCtx, TypeKind};
+
+    #[test]
+    fn an_uncertain_payload_does_not_disappear_when_the_storage_id_is_unknown() {
+        let mut types = TypeCtx::new();
+        let owner = types.box_ty(types.unit());
+        let result = types.register_named(
+            "Event".into(),
+            TypeKind::Enum {
+                is_linear: false,
+                name: "Event".into(),
+                type_params: Vec::new(),
+                variants: vec![
+                    EnumVariantInfo { name: "Data".into(), payload: Some(owner) },
+                    EnumVariantInfo { name: "Empty".into(), payload: None },
+                ],
+            },
+        );
+        let value = Place::local("event".into(), result);
+        let suffix = PlaceProjection::EnumPayload { variant: "Data".into() };
+        let payload = value.clone().with_projection(suffix.clone(), owner);
+        let mut owners = OwnerTable::default();
+        owners.set_state(&payload, OwnerState::MaybeFreed { storage: None });
+        let (projections, returned) = returned_owner_returns_for_value(
+            &owners,
+            &RawCellAddressAliases::default(),
+            &value,
+            &[],
+            &[],
+        );
+        assert!(returned.is_empty());
+        assert_eq!(projections.len(), 1);
+        assert!(projections[0].returns_maybe_owner);
+        assert!(!projections[0].returns_fresh_owner);
+        assert_eq!(projections[0].suffix, [suffix]);
+        let mut variants = Vec::new();
+        for name in ["Empty", "Data"] {
+            record_variant_projection_returns(&mut variants, &types, result, name, &projections, &[]);
+        }
+        assert_eq!(variants.len(), 1);
+        assert_eq!(variants[0].variant, "Data");
+        assert_eq!(variants[0].owner, OwnerProjectionReturnOwner::Maybe);
     }
 }

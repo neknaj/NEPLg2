@@ -1,0 +1,21 @@
+//: 塗り、影、線の検査で共通の直線命令を生成する。
+
+#indent 4
+#import "./frame" as @merge with tests
+#import "core/result" as *
+
+#test
+//: 指定した両端を持つ直線を移動命令と線分命令で表す。座標は画素位置の 2 倍とする。
+//: 辺の生成を始める前の所有者を返すため、影と線のどちらにも同じ命令列を渡せる。
+fn test_line_writer %impure fn i32 impure fn i32 impure fn i32 impure fn i32 GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterOwner \x0\y0\x1\y1:
+    let plan gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan 2 2 1 1 1 0 0 2 1 1
+    let sink unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_alloc &plan
+    let writer unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_start sink
+    let move_tag GuiSfntSimpleGlyphPathCommandTag::MoveTo
+    let line_tag GuiSfntSimpleGlyphPathCommandTag::LineTo
+    let start GuiSfntSimpleGlyphPathCommand::MoveTo gui_sfnt_simple_glyph_path_move_to 0 0 x0 y0
+    let end GuiSfntSimpleGlyphPathCommand::LineTo gui_sfnt_simple_glyph_path_line_to 0 0 x1 y1
+    let first gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_value 0 0 0 0 GuiSfntSimpleGlyphPathSinkEventSlot::First move_tag move_tag start
+    let second gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_value 1 0 0 0 GuiSfntSimpleGlyphPathSinkEventSlot::Second line_tag line_tag end
+    let prefix unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue writer first
+    unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue prefix second

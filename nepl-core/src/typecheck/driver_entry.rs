@@ -1,26 +1,23 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::ast::{Module, Stmt};
+use crate::ast::{Ident, Module, Stmt};
 use crate::compiler::{BuildProfile, CompileTarget};
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic_codes::ResolveDiagnosticCode;
-use crate::span::Span;
 
 use super::diagnostics::resolve_error;
-use super::env::{BindingKind, Env};
+use super::env::{Binding, BindingKind};
 
 pub(super) fn resolve_entry_function(
     module: &Module,
     target: CompileTarget,
     profile: BuildProfile,
     test_mode: bool,
-    env: &Env,
-    entry: Option<(String, Span)>,
+    entry: Option<(Ident, Vec<&Binding>)>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<String> {
-    if let Some((name, entry_span)) = entry {
-        let bindings = env.lookup_all_callables(&name);
+    if let Some((id, bindings)) = entry {
         let mut func_symbols = Vec::new();
         for b in bindings {
             if let BindingKind::Func { symbol, .. } = &b.kind {
@@ -29,14 +26,14 @@ pub(super) fn resolve_entry_function(
         }
         if func_symbols.len() == 1 {
             Some(func_symbols.remove(0))
-        } else if top_level_llvmir_defines_entry(module, target, profile, test_mode, name.as_str())
+        } else if top_level_llvmir_defines_entry(module, target, profile, test_mode, &id.name)
         {
             None
         } else {
             diagnostics.push(resolve_error(
                 ResolveDiagnosticCode::EntryFunctionMissingOrAmbiguous,
                 "entry function is missing or ambiguous",
-                entry_span,
+                id.span,
             ));
             None
         }
@@ -52,7 +49,7 @@ fn top_level_llvmir_defines_entry(
     test_mode: bool,
     entry: &str,
 ) -> bool {
-    if !matches!(target, CompileTarget::Llvm) {
+    if !target.is_llvm() {
         return false;
     }
     for idx in crate::target_precheck::active_stmt_indices_with_test_mode(

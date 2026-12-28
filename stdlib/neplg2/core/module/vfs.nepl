@@ -92,7 +92,7 @@ impl Copy for SelfhostVirtualFile:
 //:             if and eq lines 2 and eq file.file_id 7 and eq file.path "例.nepl" eq file.source "あ\nβ" 0 1
 //: ```
 pub fn virtual_file %fn &SelfhostSourceText SelfhostVirtualFile \text:
-    SelfhostVirtualFile (*field::get_ref text "file_id") (*field::get_ref text "path") (*field::get_ref text "source")
+    SelfhostVirtualFile *field::get_ref text "file_id" *field::get_ref text "path" *field::get_ref text "source"
 
 //: SelfhostVirtualFileSystem: core [層/そう]の in-memory source set
 //:
@@ -155,7 +155,7 @@ pub fn selfhost_vfs_find %fn &SelfhostVirtualFileSystem fn str Option SelfhostVi
     let n selfhost_vfs_len vfs
     let mut idx 0
     let mut found %Option SelfhostVirtualFile none
-    while and (is_none found) lt idx n:
+    while and is_none found lt idx n:
         do:
             match selfhost_vfs_get vfs idx:
                 Option::Some file:
@@ -176,7 +176,7 @@ pub fn selfhost_vfs_find_exact %fn &SelfhostVirtualFileSystem fn str Result Self
     let mut idx 0
     let mut found %Option SelfhostVirtualFile none
     let mut error %Option SelfhostVfsExactLookupErrorKind none
-    while and (is_none error) lt idx n:
+    while and is_none error lt idx n:
         do:
             match selfhost_vfs_get vfs idx:
                 Option::None:

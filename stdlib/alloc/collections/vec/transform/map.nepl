@@ -124,7 +124,7 @@ pub fn map <.T: Copy,.U: Copy> %impure fn Vec .T impure fn fn .T .U Result Vec .
                                     vec_cleanup::free v
                                     let out_buffer %OwnedBuffer .U field::get out0 "buffer"
                                     let out_storage %VecStorage .U field::get out_buffer "storage"
-                                    Result::Ok Vec (OwnedBuffer src_len src_len out_cap out_storage)
+                                    Result::Ok Vec OwnedBuffer src_len src_len out_cap out_storage
                                 else:
                                     vec_cleanup::free out0
                                     Result::Err VecTransformError v StdErrorKind::InvalidOperation

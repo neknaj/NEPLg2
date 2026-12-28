@@ -29,8 +29,8 @@ for (const rawImport of [
 for (const rawHelper of [
     /\balloc_raw\b/,
     /\bdealloc_raw\b/,
-    /\bload_i32\b/,
-    /\bstore_i32\b/,
+    /\bload(?:_i32)?\b/,
+    /\bstore(?:_i32)?\b/,
     /\bmem_ptr_addr\b/,
     /\bdata_mem_ptr\b/,
 ]) {
@@ -51,7 +51,7 @@ for (const name of ["prefix_build_i32", "prefix_range_sum_i32"]) {
 
 assert.match(
     implementation,
-    /pub\s+struct\s+PrefixI32:\s*\n\s+data\s+<Vec<i32>>/,
+    /pub\s+struct\s+PrefixI32:\s*\n\s+data\s+%Vec\s+i32\b/,
     "PrefixI32 must own a typed Vec<i32> prefix buffer instead of a raw pointer and length pair",
 );
 assert.doesNotMatch(
@@ -61,13 +61,13 @@ assert.doesNotMatch(
 );
 assert.match(
     implementation,
-    /pub\s+fn\s+prefix_build_vec_i32\s+<\(Vec<i32>\)\*>Result<PrefixI32,\s*Diag>>/,
-    "prefix_build_vec_i32 must return Result<PrefixI32, Diag>",
+    /pub\s+fn\s+new\s+%impure\s+fn\s+Vec\s+i32\s+Result\s+PrefixI32\s+Diag\b/,
+    "new must return Result<PrefixI32, Diag>",
 );
 assert.match(
     implementation,
-    /pub\s+fn\s+prefix_sum_i32\s+<\(&PrefixI32,i32,i32\)\*>Result<i32,\s*Diag>>/,
-    "prefix_sum_i32 must borrow PrefixI32 and return Result<i32, Diag>",
+    /pub\s+fn\s+sum_range\s+%impure\s+fn\s+&PrefixI32\s+impure\s+fn\s+i32\s+impure\s+fn\s+i32\s+Result\s+i32\s+Diag\b/,
+    "sum_range must borrow PrefixI32 and return Result<i32, Diag>",
 );
 
 console.log("kpprefix owner-boundary regression passed");

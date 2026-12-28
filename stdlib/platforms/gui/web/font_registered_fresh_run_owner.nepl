@@ -3,7 +3,7 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_next_command" as *
 #import "core/field" as field
 #import "platforms/gui/web/font_registered_begin_frame_retry_yield_scheduler" as *
 #import "platforms/gui/web/font_registered_run_next_command" as *

@@ -2,7 +2,7 @@ extern crate alloc;
 
 use alloc::string::String;
 
-use crate::hir::{FuncRef, HirExpr, HirExprKind};
+use crate::hir::{HirExpr, HirExprKind};
 use crate::intrinsic_kinds::FieldAccessorKind;
 use crate::resource_primitives::MemoryHelperPrimitive;
 use crate::runtime_helpers::helper_base_name;
@@ -16,6 +16,7 @@ use super::coverage_hir_projection_aggregate::{
 };
 use super::lower_raw_memory::raw_memory_op_from_intrinsic;
 use super::model::RawMemoryOp;
+use super::scalar_definition::ScalarDefinitions;
 
 pub(super) fn get_field_intrinsic_owner<'a>(
     name: &str,
@@ -72,20 +73,13 @@ pub(super) fn put_field_intrinsic<'a>(
 
 
 pub(super) fn callee_projects_reference_address(
-    callee: &FuncRef,
+    memory: Option<MemoryHelperPrimitive>,
     args: &[HirExpr],
     types: &TypeCtx,
 ) -> bool {
-    projects_reference_address(callee_base_name(callee), args, types)
-}
-
-pub(super) fn callee_projects_reference_field(
-    callee: &FuncRef,
-    args: &[HirExpr],
-    ref_ty: TypeId,
-    types: &TypeCtx,
-) -> bool {
-    projects_reference_field(callee_base_name(callee), args, ref_ty, types)
+    // 通常の二項演算は i32 か bool を受け取る。参照からフィールドへの
+    // 投影を表す加算は、コンパイラが生成した intrinsic に限る。
+    projects_reference_address(memory, None, args, types)
 }
 
 pub(super) fn intrinsic_projects_reference_address(
@@ -93,7 +87,12 @@ pub(super) fn intrinsic_projects_reference_address(
     args: &[HirExpr],
     types: &TypeCtx,
 ) -> bool {
-    projects_reference_address(Some(helper_base_name(name)), args, types)
+    projects_reference_address(
+        None,
+        AddressProjectionPrimitive::from_intrinsic(name),
+        args,
+        types,
+    )
 }
 
 pub(super) fn intrinsic_projects_reference_field(
@@ -102,36 +101,44 @@ pub(super) fn intrinsic_projects_reference_field(
     ref_ty: TypeId,
     types: &TypeCtx,
 ) -> bool {
-    projects_reference_field(Some(helper_base_name(name)), args, ref_ty, types)
+    projects_reference_field(
+        AddressProjectionPrimitive::from_intrinsic(name),
+        args,
+        ref_ty,
+        types,
+    )
 }
 
 pub(super) fn compiler_field_load_base_and_offset<'a>(
     name: &str,
     args: &'a [HirExpr],
     field_ty: TypeId,
+    scalars: &ScalarDefinitions<'_>,
     types: &TypeCtx,
 ) -> Option<(&'a HirExpr, usize)> {
     if !matches!(raw_memory_op_from_intrinsic(name), Some(RawMemoryOp::Load)) {
         return None;
     }
     let address = args.first()?;
-    let (base, offset) = compiler_field_address_base_and_offset(address)?;
+    let (base, offset) = compiler_field_address_base_and_offset(address, scalars, types)?;
     aggregate_field_exists(types, base.ty, offset, field_ty).then_some((base, offset))
 }
 
-fn projects_reference_address(name: Option<&str>, args: &[HirExpr], types: &TypeCtx) -> bool {
-    let projects_reference = match name {
-        Some(name) if AddressProjectionPrimitive::from_base_name(name).is_some() => true,
-        Some(name) => matches!(
-            MemoryHelperPrimitive::from_base_name(name),
-            Some(
-                MemoryHelperPrimitive::RegionPtr
-                    | MemoryHelperPrimitive::RegionPtrAt
-                    | MemoryHelperPrimitive::RegionTokenRawRef
-            )
-        ),
-        None => false,
-    };
+fn projects_reference_address(
+    memory: Option<MemoryHelperPrimitive>,
+    projection: Option<AddressProjectionPrimitive>,
+    args: &[HirExpr],
+    types: &TypeCtx,
+) -> bool {
+    let projects_reference = projection.is_some() || matches!(
+        memory,
+        Some(
+            MemoryHelperPrimitive::MemPtrAddr
+                | MemoryHelperPrimitive::RegionPtr
+                | MemoryHelperPrimitive::RegionPtrAt
+                | MemoryHelperPrimitive::RegionTokenRawRef
+        )
+    );
     projects_reference
         && args
             .first()
@@ -139,15 +146,12 @@ fn projects_reference_address(name: Option<&str>, args: &[HirExpr], types: &Type
 }
 
 fn projects_reference_field(
-    name: Option<&str>,
+    projection: Option<AddressProjectionPrimitive>,
     args: &[HirExpr],
     ref_ty: TypeId,
     types: &TypeCtx,
 ) -> bool {
-    if name.and_then(AddressProjectionPrimitive::from_base_name)
-        != Some(AddressProjectionPrimitive::Add)
-        || args.len() != 2
-    {
+    if projection != Some(AddressProjectionPrimitive::Add) || args.len() != 2 {
         return false;
     }
     let Some(owner) = args.first() else {
@@ -166,13 +170,6 @@ fn projects_reference_field(
         return false;
     }
     aggregate_field_exists(types, owner_ty, offset as usize, field_ty)
-}
-
-fn callee_base_name(callee: &FuncRef) -> Option<&str> {
-    match callee {
-        FuncRef::Builtin(name) | FuncRef::User(name, _, _) => Some(helper_base_name(name)),
-        FuncRef::Trait { .. } => None,
-    }
 }
 
 fn expr_is_reference(types: &TypeCtx, ty: TypeId) -> bool {

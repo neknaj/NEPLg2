@@ -1,5 +1,6 @@
 extern crate alloc;
 
+use crate::resource::{I32ArithmeticPrimitive, ResourceScalar};
 use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
 
 use crate::ast::Effect;
@@ -753,6 +754,8 @@ fn add_i32_op(left: Place, right: Place, output: Place, span: Span) -> ResourceO
         output,
         target: ResourceCallTarget::User {
             name: "add".to_string(),
+            scalar: Some(ResourceScalar::Arithmetic(I32ArithmeticPrimitive::Add)),
+            non_owning_address_view: false,
             type_args: Vec::new(),
         },
         args: vec![left, right],

@@ -40,10 +40,10 @@ fn main %fn void i32 \void:
     let combine %fn u8 fn u8 u8 @add
     let a %u8 cast 255
     let two %u8 cast 2
-    let n combine (mul a two) (sub two (cast 1))
+    let n combine mul a two sub two cast 1
     let q n |> div_u two
     let r n |> rem_u two
-    cast (add (mul q two) r)
+    cast add mul q two r
 ```
 
 ## 符号なし比較の上端と等号を検査する
@@ -62,11 +62,11 @@ ret: 1
 fn main %fn void i32 \void:
     let x %u8 cast 255
     let y %u8 cast 0
-    let same and (eq x x) (ne x y)
-    let strict and (lt_u y x) (gt_u x y)
-    let inclusive and (le_u x x) (ge_u y y)
-    let boundary and (not (lt_u x x)) (not (gt_u y y))
-    if and (and same strict) (and inclusive boundary) 1 0
+    let same and eq x x ne x y
+    let strict and lt_u y x gt_u x y
+    let inclusive and le_u x x ge_u y y
+    let boundary and not lt_u x x not gt_u y y
+    if and and same strict and inclusive boundary 1 0
 ```
 
 ## 異なる型の整数を暗黙に加算できない
@@ -106,19 +106,19 @@ ret: 65536
 fn check_pair %fn i32 fn i32 unit \x\y:
     let a %u8 cast x
     let b %u8 cast y
-    assert eq (rem_u (add x y) 256) (cast (add a b))
-    assert eq (rem_u (sub x y) 256) (cast (sub a b))
-    assert eq (rem_u (mul x y) 256) (cast (mul a b))
-    assert eq (eq x y) (eq a b)
-    assert eq (ne x y) (ne a b)
-    assert eq (lt_u x y) (lt_u a b)
-    assert eq (le_u x y) (le_u a b)
-    assert eq (gt_u x y) (gt_u a b)
-    assert eq (ge_u x y) (ge_u a b)
+    assert eq rem_u add x y 256 cast add a b
+    assert eq rem_u sub x y 256 cast sub a b
+    assert eq rem_u mul x y 256 cast mul a b
+    assert eq eq x y eq a b
+    assert eq ne x y ne a b
+    assert eq lt_u x y lt_u a b
+    assert eq le_u x y le_u a b
+    assert eq gt_u x y gt_u a b
+    assert eq ge_u x y ge_u a b
     if ne y 0:
         then:
-            assert eq (div_u x y) (cast (div_u a b))
-            assert eq (rem_u x y) (cast (rem_u a b))
+            assert eq div_u x y cast div_u a b
+            assert eq rem_u x y cast rem_u a b
         else:
             unit
 
@@ -126,7 +126,7 @@ fn main %fn void i32 \void:
     let mut i 0
     while lt i 65536:
         do:
-            check_pair (div_u i 256) (rem_u i 256)
+            check_pair div_u i 256 rem_u i 256
             set i add i 1
     i
 ```
@@ -143,7 +143,7 @@ neplg2:test[should_panic]
 
 fn main %fn void i32 \void:
     let zero %u8 cast 0
-    cast (div_u zero zero)
+    cast div_u zero zero
 ```
 
 ## u8 の剰余演算も除数が 0 の場合はトラップを生じる
@@ -158,5 +158,5 @@ neplg2:test[should_panic]
 
 fn main %fn void i32 \void:
     let one %u8 cast 1
-    cast (rem_u one (sub one one))
+    cast rem_u one sub one one
 ```

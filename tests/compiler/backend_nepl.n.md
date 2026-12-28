@@ -25,7 +25,7 @@ ret: 1
 #import "core/str" as text
 
 fn spelling %fn str fn IrSpan fn str bool \source\span\expected:
-    and (eq span.file_id 17) (text::range_eq source span.start span.end expected)
+    and eq span.file_id 17 text::range_eq source span.start span.end expected
 
 fn sample %impure fn void bool \void:
     let source "//: 日本語の文書\n#entry transform\n#target core\n#import \"core/math/i32\" as *\nfn transform %fn i32 i32 \\x: add mul x 3 1\n"
@@ -44,14 +44,14 @@ fn sample %impure fn void bool \void:
                 IrOp::Binary op:
                     match op.kind:
                         IrBinaryOp::Add:
-                            and (eq op.left.index 2) (spelling source sum.span "add")
+                            and eq op.left.index 2 spelling source sum.span "add"
                         _: false
                 _: false
-            let shape and (eq (len &function) 6) (and product_ok sum_ok)
+            let shape and eq len &function 6 and product_ok sum_ok
             let result evaluate &function 8
             free function
             match result:
-                Result::Ok value: and shape (eq value 25)
+                Result::Ok value: and shape eq value 25
                 Result::Err _: false
 
 fn computes %impure fn str impure fn i32 impure fn i32 bool \source\input\expected:
@@ -105,7 +105,7 @@ fn rejects %impure fn str impure fn str impure fn fn NeplLowerErrorKind bool boo
             free function
             false
         Result::Err error:
-            and (accept error.kind) (spelling source error.span marked)
+            and accept error.kind spelling source error.span marked
 
 fn main %impure fn void i32 \void:
     let nested sample
@@ -124,7 +124,7 @@ fn main %impure fn void i32 \void:
     let values and nested and pipe and shadow and constant signed
     let errors and missing and other and recursive target
     let limits and skipped and discarded and alias digit
-    if (and values (and errors limits)) 1 0
+    if and values and errors limits 1 0
 ```
 
 ## 複数の仮引数と未使用の位置
@@ -160,7 +160,7 @@ fn verify_input %impure fn &IrFunction impure fn str impure fn i32 impure fn i32
 fn main %impure fn void i32 \void:
     let source "#entry f\n#target core\n#import \"core/math/i32\" as *\n// 日本語のコメントの後の参照位置を調べる。\nfn f %fn i32 fn i32 fn i32 fn i32 i32 \\_\\minus\\plus\\base: add sub base minus plus\n"
     let f unwrap_ok nepl::compile 17 source
-    assert_eq 4 (ir::arity &f)
+    assert_eq 4 ir::arity &f
     verify_input &f source 0 3 "base"
     verify_input &f source 1 1 "minus"
     verify_input &f source 3 2 "plus"

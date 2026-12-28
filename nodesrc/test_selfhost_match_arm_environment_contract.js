@@ -27,9 +27,9 @@ for (const needle of [
 }
 
 for (const cleanup of [
-    /Result::Err e:\n\s+selfhost_name_scope_free scope0\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceFork e/,
-    /Result::Err e:\n\s+selfhost_value_type_evidence_table_free values0\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::ScopeAdd e/,
-    /Result::Err e:\n\s+selfhost_name_scope_free scope\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceAdd e/,
+    /Result::Err e:\n\s+free scope0\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceFork e/,
+    /Result::Err e:\n\s+free values0\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::ScopeAdd e/,
+    /Result::Err e:\n\s+free scope\n\s+Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceAdd e/,
 ]) {
     if (!cleanup.test(implementation)) {
         throw new Error(`match arm environment cleanup missing: ${cleanup}`);

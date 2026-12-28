@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use crate::layout::storage_size_bytes;
 use crate::types::{TypeCtx, TypeId};
 
-use super::cell_state::{raw_cell_suffix_after_address, CellTable};
+use super::cell_state::{exact_raw_cell_suffix_after_address, CellTable};
 use super::cell_state_raw_range_offset::NormalizedRawOffset;
 use super::i32_extent_proof::scalar_place_covers_count;
 use super::initialized_alias::RawCellAddressAliases;
@@ -22,7 +22,7 @@ impl CellTable {
         self.entries()
             .iter()
             .filter_map(|entry| {
-                let suffix = raw_cell_suffix_after_address(&entry.place, source)?;
+                let suffix = exact_raw_cell_suffix_after_address(&entry.place, source)?;
                 let CellState::Initialized(ty) = entry.state else {
                     return None;
                 };
@@ -30,7 +30,7 @@ impl CellTable {
                     return None;
                 }
                 if !raw_cell_suffix_is_covered_by_byte_count(
-                    &suffix,
+                    suffix,
                     entry.place.ty,
                     count,
                     raw_aliases,
@@ -39,7 +39,7 @@ impl CellTable {
                     return None;
                 }
                 Some(CellStateEntry {
-                    place: place_with_suffix(destination, &suffix, entry.place.ty),
+                    place: place_with_suffix(destination, suffix, entry.place.ty),
                     state: entry.state.clone(),
                 })
             })
@@ -47,7 +47,7 @@ impl CellTable {
     }
 }
 
-fn raw_cell_suffix_is_covered_by_byte_count(
+pub(super) fn raw_cell_suffix_is_covered_by_byte_count(
     suffix: &[PlaceProjection],
     cell_ty: TypeId,
     count: &Place,

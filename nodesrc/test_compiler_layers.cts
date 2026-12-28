@@ -1,11 +1,27 @@
 // コンパイラ基盤の各層は共通 IR を介して接続する。
-// 文書中の利用例は複数の層を組み合わせるため、実装の import だけを検査する。
+// 文書中の利用例は複数の層を組み合わせるため、実装の import と include だけを検査する。
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const { posix }: typeof import("node:path") = require("node:path");
 const { test }: typeof import("node:test") = require("node:test");
 const { compilerSources, rpnSources, mixedSources }: import("./compiler_sources.cts").CompilerSources = require("./compiler_sources.cts");
 
+function dependencyOf(file: string, line: string) {
+    const found = line.match(/^\s*(?:pub\s+)?#(?:import|include)\s+(?:"([^"]+)"|([^\s"]+))/);
+    const path = found?.[1] ?? found?.[2];
+    if (!path) return;
+    return posix.resolve(path.startsWith(".") ? posix.dirname(file) : "/stdlib",
+        path.endsWith(".nepl") ? path : path + ".nepl");
+}
+
 function allowed(owner: string, dependency: string) {
+    if (owner.startsWith("/stdlib/neplg2/")) {
+        if (owner.startsWith("/stdlib/neplg2/core/lower/")) {
+            return !dependency.startsWith("/stdlib/compiler/backend/")
+                && !dependency.startsWith("/stdlib/neplg2/core/codegen/");
+        }
+        // コマンドの診断と出力処理は Wasm の公開 API を使い、セクションや命令の実装に直接依存しない。
+        return !dependency.startsWith("/stdlib/compiler/backend/wasm/");
+    }
     if (/^\/stdlib\/(core|alloc)\//.test(dependency)) return true;
     const layer = owner.split("/")[3];
     const example = owner.startsWith("/examples/compiler/");
@@ -34,10 +50,8 @@ test("構文、共通 IR と出力先の実装が入力言語やホストに依�
         }
         for (const [i, line] of source.split("\n").entries()) {
             if (!example && /^\s*\/\/:\|\s*#import\s+"[^"]*examples\//.test(line)) problems.push(file);
-            const path = line.match(/^\s*(?:pub\s+)?#import\s+"([^"]+)"/)?.[1];
-            if (!path) continue;
-            const target = posix.resolve(path.startsWith(".") ? posix.dirname(file) : "/stdlib",
-                path.endsWith(".nepl") ? path : path + ".nepl");
+            const target = dependencyOf(file, line);
+            if (!target) continue;
             const unresolved = /^(?:\/stdlib|\/examples)\/compiler\//.test(target) && !Object.hasOwn(files, target);
             if (!allowed(file, target) || unresolved) problems.push(`${file}:${i+1} → ${target}`);
         }
@@ -62,4 +76,28 @@ test("フロントエンドと生成器の間の直接の依存、共通処理�
     assert.ok(!allowed(target, front) && !allowed(front, target) && !allowed(ir, front));
     assert.ok(!allowed(target, "/stdlib/neplg2/core/pipeline.nepl"));
     assert.ok(!allowed(ir, "/stdlib/std/fs.nepl"));
+});
+
+test("NEPL の IR 変換は出力先に依存せず、出力処理は Wasm の公開 API を使う", () => {
+    const files = compilerSources("neplg2/core/lower/", "neplg2/core/codegen/wasm/", "neplg2/cli/");
+    const problems: string[] = [];
+    for (const [file, source] of Object.entries(files)) {
+        if (!file.startsWith("/stdlib/neplg2/")) continue;
+        for (const [i, line] of source.split("\n").entries()) {
+            const target = dependencyOf(file, line);
+            if (target && !allowed(file, target)) problems.push(`${file}:${i+1} → ${target}`);
+        }
+    }
+    assert.deepEqual(problems, []);
+
+    const lower = "/stdlib/neplg2/core/lower/ir.nepl";
+    const bridge = "/stdlib/neplg2/core/codegen/wasm/binary.nepl";
+    const api = "/stdlib/compiler/backend/wasm.nepl";
+    assert.equal(dependencyOf(lower, 'pub #import "../codegen/wasm/binary" as wasm'), bridge);
+    assert.equal(dependencyOf(lower, '#include "../../../compiler/backend/wasm.nepl"'), api);
+    assert.equal(dependencyOf(lower, "#import compiler/backend/wasm as wasm"), api);
+    assert.equal(dependencyOf(lower, '//:| #import "compiler/backend/wasm" as wasm'), undefined);
+    assert.ok(allowed(lower, "/stdlib/compiler/ir/module.nepl"));
+    assert.ok(!allowed(lower, bridge) && !allowed(lower, api));
+    assert.ok(allowed(bridge, api) && !allowed(bridge, "/stdlib/compiler/backend/wasm/module.nepl"));
 });

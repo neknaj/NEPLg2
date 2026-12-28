@@ -6,15 +6,7 @@ use crate::resource_primitives::{compiler_memory_type_of_type, type_is_owner_tok
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
-use super::model::{RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
-
-fn owns_storage(policy: StructConstructorPolicy) -> bool {
-    matches!(
-        policy,
-        StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
-            | StructConstructorPolicy::RawMemoryBoundaryOnly(RestrictedStructConstructor::OwnerToken)
-    )
-}
+use super::model::{StructConstructorPolicy, StructInfo};
 
 /// 構造体の宣言元でのみ、別の構造体を一つの値として格納し、取り出せる。
 /// 外部の型情報を取り込んだ位置は、その構造体を宣言した位置として扱わない。
@@ -156,7 +148,8 @@ fn target_contains_owner_backed_aggregate_mapped(
         TypeKind::Struct { name, fields, .. } => {
             structs.get(name).is_some_and(|info| {
                 ctx.same_type(info.ty, resolved)
-                    && owns_storage(info.constructor_policy)
+                    && (info.constructor_policy == StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+                        || info.has_imported_owner_restriction())
             }) || fields.iter().any(|field| {
                 target_contains_owner_backed_aggregate_mapped(ctx, structs, *field, mapping, seen)
             })
@@ -207,7 +200,8 @@ fn target_apply_contains_owner_backed_aggregate(
         } => {
             if structs.get(name).is_some_and(|info| {
                 ctx.same_type(info.ty, resolved_base)
-                    && owns_storage(info.constructor_policy)
+                    && (info.constructor_policy == StructConstructorPolicy::OwnerBackedAggregateBoundaryOnly
+                        || info.has_imported_owner_restriction())
             }) {
                 return true;
             }

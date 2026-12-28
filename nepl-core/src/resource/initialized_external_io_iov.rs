@@ -17,14 +17,15 @@ impl ResourceCheckEngine<'_> {
         cells: &CellTable,
         raw_aliases: &RawCellAddressAliases,
         iovs: Option<&Place>,
+        iov_count: Option<&Place>,
         span: Span,
     ) -> bool {
-        let Some(iovs) = iovs else {
+        let (Some(iovs), Some(iov_count)) = (iovs, iov_count) else {
             return true;
         };
         let iovs = host_memory_address_place(self.types, raw_aliases, iovs);
         let mut available = true;
-        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, self.types.i32()) {
+        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, iov_count, self.types.i32()) {
             available &= self.ensure_raw_cell_available_through_aliases(
                 cells,
                 raw_aliases,
@@ -50,16 +51,16 @@ impl ResourceCheckEngine<'_> {
         cells: &CellTable,
         raw_aliases: &RawCellAddressAliases,
         iovs: Option<&Place>,
+        iov_count: Option<&Place>,
         span: Span,
     ) -> bool {
-        let Some(iovs) = iovs else {
+        let (Some(iovs), Some(iov_count)) = (iovs, iov_count) else {
             return true;
         };
         let iovs = host_memory_address_place(self.types, raw_aliases, iovs);
         let iov_aliases = raw_aliases.aliases_for(&iovs);
-        let mut available =
-            self.ensure_iov_descriptor_cells_available(cells, raw_aliases, Some(&iovs), span);
-        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, self.types.i32()) {
+        let mut available = true;
+        for buffer_cell in iov_buffer_pointer_cells(raw_aliases, &iovs, iov_count, self.types.i32()) {
             let length_cell = iov_length_cell(&buffer_cell, self.types.i32())
                 .map(|cell| raw_aliases.canonicalize(&cell));
             for buffer in raw_aliases.aliases_for(&buffer_cell) {

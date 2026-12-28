@@ -94,7 +94,7 @@ pub fn lower_bound <.T: Ord&Copy> %fn &Vec Option .T fn .T fn i32 fn i32 i32 \it
     let mut right high
     while lt left right:
         do:
-            let mid add left (div_s (sub right left) 2)
+            let mid add left div_s sub right left 2
             match slots::get items mid:
                 Option::Some saved:
                     if ord::lt saved key:
@@ -134,7 +134,7 @@ pub fn lower_bound <.T: Ord&Copy> %fn &Vec Option .T fn .T fn i32 fn i32 i32 \it
 //:     if present 1 0
 //: ```
 pub fn is_at <.T: Ord&Copy> %fn &Vec Option .T fn i32 fn i32 fn .T bool \items\len0\idx\key:
-    if and (ge idx 0) (lt idx len0):
+    if and ge idx 0 lt idx len0:
         then:
             match slots::get items idx:
                 Option::Some saved: equivalent saved key

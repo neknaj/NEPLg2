@@ -176,6 +176,16 @@ impl CollectionSlotStateTable {
         merge_released_storage(paths, &mut out);
         merge_initialized_ranges(paths, &mut out);
         if let Some((first, rest)) = paths.split_first() {
+            out.storage_inputs.extend(
+                first.storage_inputs.iter().filter(|entry| {
+                    paths.iter().all(|path| {
+                        path.storage_inputs.contains(entry)
+                            && !path.storage_inputs.iter().any(|(storage, origin)| {
+                                storage == &entry.0 && origin != &entry.1
+                            })
+                    })
+                }).cloned(),
+            );
             out.input_requirements.extend(
                 first
                     .input_requirements

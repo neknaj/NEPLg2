@@ -63,7 +63,7 @@ pub fn eq %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if ne (%i64 cast -1) (%i64 cast 0) 0 1
+//:     if ne %i64 cast -1 %i64 cast 0 0 1
 //: ```
 pub fn ne %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -91,7 +91,7 @@ pub fn ne %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if lt (%i64 cast -1) (%i64 cast 0) 0 1
+//:     if lt %i64 cast -1 %i64 cast 0 0 1
 //: ```
 pub fn lt %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -119,7 +119,7 @@ pub fn lt %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if lt_u (%i64 cast -1) (%i64 cast 0) 1 0
+//:     if lt_u %i64 cast -1 %i64 cast 0 1 0
 //: ```
 pub fn lt_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -147,7 +147,7 @@ pub fn lt_u %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if le (%i64 cast -1) (%i64 cast -1) 0 1
+//:     if le %i64 cast -1 %i64 cast -1 0 1
 //: ```
 pub fn le %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -175,7 +175,7 @@ pub fn le %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if le_u (%i64 cast -1) (%i64 cast 0) 1 0
+//:     if le_u %i64 cast -1 %i64 cast 0 1 0
 //: ```
 pub fn le_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -203,7 +203,7 @@ pub fn le_u %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if gt (%i64 cast -1) (%i64 cast 0) 1 0
+//:     if gt %i64 cast -1 %i64 cast 0 1 0
 //: ```
 pub fn gt %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -231,7 +231,7 @@ pub fn gt %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if gt_u (%i64 cast -1) (%i64 cast 0) 0 1
+//:     if gt_u %i64 cast -1 %i64 cast 0 0 1
 //: ```
 pub fn gt_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -259,7 +259,7 @@ pub fn gt_u %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if ge (%i64 cast -1) (%i64 cast -1) 0 1
+//:     if ge %i64 cast -1 %i64 cast -1 0 1
 //: ```
 pub fn ge %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -287,7 +287,7 @@ pub fn ge %fn i64 fn i64 bool \a\b:
 //:| #import "core/math/i64/compare" as *
 //:| #import "core/cast" as *
 //: fn main %fn void i32 \void:
-//:     if ge_u (%i64 cast 0) (%i64 cast -1) 1 0
+//:     if ge_u %i64 cast 0 %i64 cast -1 1 0
 //: ```
 pub fn ge_u %fn i64 fn i64 bool \a\b:
     #if[target=wasm]
@@ -318,7 +318,7 @@ pub fn ge_u %fn i64 fn i64 bool \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %i64 cast 7
 //:     let b %i64 cast -19
-//:     cast (min a b)
+//:     cast min a b
 //: ```
 pub fn min %fn i64 fn i64 i64 \a\b:
     if lt b a b a
@@ -337,7 +337,7 @@ pub fn min %fn i64 fn i64 i64 \a\b:
 //: fn main %fn void i32 \void:
 //:     let a %i64 cast 7
 //:     let b %i64 cast -19
-//:     cast (max a b)
+//:     cast max a b
 //: ```
 pub fn max %fn i64 fn i64 i64 \a\b:
     if lt a b b a

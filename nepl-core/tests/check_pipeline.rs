@@ -27,7 +27,7 @@ fn parse_module_with_file(file_id: FileId, source: &str) -> nepl_core::ast::Modu
 
 fn deep_identity_source(call_count: usize) -> String {
     let mut source = String::from(
-        "#entry main\n#indent 4\n#target core\n\nfn inc <(i32)->i32> (x):\n    x\n\nfn main <()->i32> ():\n    ",
+        "#entry main\n#indent 4\n#target core\n\nfn inc %fn i32 i32 \\x:\n    x\n\nfn main %fn void i32 \\void:\n    ",
     );
     for _ in 0..call_count {
         source.push_str("inc ");
@@ -119,20 +119,20 @@ fn prepare_codegen_exposes_checked_resource_drop_elaboration_plan() {
 
 trait Drop:
     #capability drop
-    fn drop <(&Self)*>()> (self):
-        ()
+    fn drop %impure fn &Self unit \self:
+        unit
 
 struct Guard:
     id <i32>
 
 impl Drop for Guard:
-    fn drop <(&Guard)*>()> (_self):
-        ()
+    fn drop %impure fn &Guard unit \_self:
+        unit
 
-fn ignore <.T> <(.T)->i32> (_value):
+fn ignore <.T> %fn .T i32 \_value:
     1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     ignore<Guard> Guard 7
 "#,
     );
@@ -248,7 +248,7 @@ fn resource_static_check_accepts_deep_prefix_chain_without_stack_overflow() {
 #[test]
 fn check_module_reports_type_errors() {
     let module = parse_module(
-        "#entry main\n#indent 4\n#target core\n\nfn main <()->i32> ():\n    unknown_symbol\n",
+        "#entry main\n#indent 4\n#target core\n\nfn main %fn void i32 \\void:\n    unknown_symbol\n",
     );
 
     let err = check_module(module, CompileOptions::default())
@@ -263,13 +263,13 @@ fn check_module_runs_resource_static_safety_gates() {
 #indent 4
 #target wasm
 
-fn raw_store <(i32,i32)->()> (p, v):
+fn raw_store %fn i32 fn i32 unit \p\v:
     #wasm:
         local.get p
         local.get v
         i32.store
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     raw_store 0 1
     0
 "#,

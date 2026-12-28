@@ -37,12 +37,15 @@ impl ResourceCheckEngine<'_> {
             .iter()
             .any(|alias| cells.raw_cell_is_untracked_external(alias));
         let loaded_from_untracked_source = loaded_from_untracked_external
-            || raw_memory_load_reads_zero_initialized_runtime_cell(cells, raw_aliases, &address);
+            || raw_memory_load_reads_zero_initialized_runtime_cell(
+                cells, raw_aliases, &address, cell_ty, self.types,
+            );
         let cell_available = loaded_from_untracked_source
             || cells.raw_cell_initialized_by_byte_range(&address, cell_ty, raw_aliases, self.types)
-            || self.ensure_available(
+            || self.ensure_available_with_aliases(
                 cells,
                 &cell,
+                Some(raw_aliases),
                 ResourceCheckOperation::RawMemoryLoadCell,
                 span,
             );
@@ -154,6 +157,8 @@ pub(super) fn raw_memory_load_reads_zero_initialized_runtime_cell(
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
     address: &Place,
+    ty: TypeId,
+    types: &crate::types::TypeCtx,
 ) -> bool {
     let aliases = raw_aliases.aliases_for(address);
     aliases
@@ -161,5 +166,5 @@ pub(super) fn raw_memory_load_reads_zero_initialized_runtime_cell(
         .any(|alias| raw_aliases.i32_value(alias).is_some_and(|value| value >= 0))
         && aliases
             .iter()
-            .all(|alias| !cells.raw_address_has_tracked_storage(alias))
+            .all(|alias| !cells.raw_access_has_tracked_storage(alias, ty, types))
 }

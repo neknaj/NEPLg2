@@ -8,7 +8,7 @@ use crate::diagnostic::Severity;
 use crate::loader::Loader;
 use crate::resource::{
     check_resource_owner_obligations, lower_hir_module, OwnerState, PlaceProjection,
-    ResourceOwnerDiagnostic, ResourceOwnerOperation,
+    ResourceFunction, ResourceOwnerDiagnostic, ResourceOwnerOperation,
 };
 use crate::{BuildProfile, CompileTarget};
 
@@ -24,6 +24,91 @@ fn stdlib_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("stdlib")
+}
+
+#[test]
+fn mutually_recursive_result_owners_reach_the_same_fixed_point_in_both_orders() {
+    let fixture =
+        include_str!("../../../tests/compiler/recursive_owner_summary.n.md").replace("\r\n", "\n");
+    let (_, block) = fixture.split_once("```neplg2\n").unwrap();
+    let (source, _) = block.split_once("```").unwrap();
+    let mut loader = Loader::new(stdlib_root());
+    let loaded = loader
+        .load_inline(
+            stdlib_root().join("recursive_owner_summary.nepl"),
+            source.to_string(),
+        )
+        .unwrap();
+    let checked = crate::typecheck::typecheck(
+        &loaded.module,
+        CompileTarget::Wasm,
+        BuildProfile::Release,
+        Some(&loaded.source_map),
+    );
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|diagnostic| !matches!(diagnostic.severity, Severity::Error)),
+        "{:#?}",
+        checked.diagnostics
+    );
+    let mut types = checked.types;
+    let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+    let mut helpers = lower_hir_module(&mono.module, &types);
+    // 再帰部分の外側を先に確定し、二つの関数の再計算だけを観測する。
+    let [evaluate, sequence] = ["evaluate_target", "check_sequence"].map(|name| {
+        let index = helpers
+            .functions
+            .iter()
+            .position(|function| function.origin_name == name)
+            .unwrap();
+        helpers.functions.remove(index)
+    });
+    helpers
+        .functions
+        .retain(|function| function.origin_name != "main");
+    helpers.entry = None;
+    let (baseline, _) =
+        compute_owner_return_summaries_with_recomputations(&helpers, &types, None).unwrap();
+    let solve = |order: [&ResourceFunction; 2]| {
+        let mut summaries = baseline.clone();
+        let mut names = SummaryNameIndex::from_entries(&summaries);
+        let mut seen = BTreeSet::new();
+        loop {
+            let mut changed = false;
+            for function in order {
+                let index = names.as_summary_index(&summaries);
+                let (summary, _, _) = function_owner_return_summary(function, &types, &index);
+                changed |=
+                    update_owner_return_summary_with_index(&mut summaries, &mut names, summary);
+            }
+            let pair = [&evaluate, &sequence]
+                .map(|function| names.position(&function.name).map(|i| summaries[i].clone()));
+            if !changed {
+                break pair.map(Option::unwrap);
+            }
+            // 同じ順序で一巡した後に以前の組が再現すれば、以後も同じ周期で変化する。
+            assert!(seen.insert(pair), "recursive owner summaries oscillated");
+        }
+    };
+    let result = solve([&evaluate, &sequence]);
+    assert_eq!(result, solve([&sequence, &evaluate]));
+    for summary in result {
+        assert!(
+            summary.variant_projection_returns.iter().any(|entry| {
+                entry.variant == "Ok" && entry.owner != OwnerProjectionReturnOwner::Maybe
+            }),
+            "{summary:#?}"
+        );
+        assert!(
+            summary
+                .variant_consumed_parameter_sources
+                .iter()
+                .any(|entry| entry.variant == "Err" && entry.source.parameter_index == 0),
+            "{summary:#?}"
+        );
+    }
 }
 
 #[test]
@@ -146,6 +231,103 @@ fn main %fn void i32 \void:
     }
 }
 
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+#[test]
+fn enum_return_replay_is_independent_of_parameter_variant_resolution() {
+    use super::super::owner_summary_variant_build::VARIANT_RETURN_REPLAYS;
+
+    let source = r#"
+#target core
+#entry main
+#no_prelude
+
+enum Slot:
+    Number %i32
+    Empty
+
+struct Envelope:
+    slot %Slot
+
+fn choose %fn bool Slot \flag:
+    if flag Slot::Number 4 Slot::Empty
+
+fn enclose %fn Slot Envelope \slot:
+    Envelope slot
+
+fn take_value %fn Slot i32 \slot:
+    match slot:
+        Slot::Number n:
+            n
+        Slot::Empty:
+            #intrinsic "unreachable"
+
+fn take_alias %fn Slot i32 \slot:
+    let alias slot
+    match alias:
+        Slot::Number n:
+            n
+        Slot::Empty:
+            #intrinsic "unreachable"
+
+fn fallback %fn Slot i32 \slot:
+    match slot:
+        Slot::Number n:
+            n
+        Slot::Empty:
+            0
+
+fn main %fn void i32 \void:
+    let _ enclose choose false
+    let _ take_alias choose true
+    let _ fallback choose false
+    take_value choose true
+"#;
+    let loaded = Loader::new(stdlib_root())
+        .load_inline(stdlib_root().join("owner_return_replay.nepl"), source.to_string())
+        .unwrap();
+    let checked = crate::typecheck::typecheck(
+        &loaded.module,
+        CompileTarget::Wasm,
+        BuildProfile::Release,
+        Some(&loaded.source_map),
+    );
+    assert!(
+        checked.diagnostics.iter().all(|d| d.severity != Severity::Error),
+        "{:#?}",
+        checked.diagnostics
+    );
+    let mut types = checked.types;
+    let mono = crate::monomorphize::monomorphize(&mut types, checked.module.unwrap());
+    let module = lower_hir_module(&mono.module, &types);
+    let index = SummaryNameIndex::from_entries::<super::super::summary::OwnerReturnSummary>(&[]);
+    let summarize = |name: &str, expected_replays: usize| {
+        let function = module.functions.iter().find(|f| f.origin_name == name).unwrap();
+        let before = VARIANT_RETURN_REPLAYS.with(|count| count.get());
+        let (summary, _, _) =
+            function_owner_return_summary(function, &types, &index.as_summary_index(&[]));
+        let after = VARIANT_RETURN_REPLAYS.with(|count| count.get());
+        assert_eq!(after - before, expected_replays, "{name}");
+        summary
+    };
+
+    summarize("choose", 1);
+    for name in ["take_value", "take_alias"] {
+        let summary = summarize(name, 0);
+        let [entry] = summary.resolved_parameter_variants.as_slice() else {
+            panic!("{name}: {summary:#?}");
+        };
+        assert_eq!(entry.parameter_index, 0);
+        assert_eq!(entry.variant, "Number");
+        if name == "take_value" {
+            assert!(entry.returns_payload);
+        }
+    }
+    for name in ["fallback", "enclose", "main"] {
+        let summary = summarize(name, 0);
+        assert!(summary.resolved_parameter_variants.is_empty(), "{name}: {summary:#?}");
+    }
+}
+
 #[test]
 fn variant_owner_moves_through_a_nested_constructor_and_an_unwrap_call() {
     let source = r#"
@@ -230,7 +412,7 @@ enum Probe:
     Ok <Payload>
     Err <RegionToken<u8>>
 
-fn zero_or_positive <(RegionToken<u8>,i32)->Probe> (region, value):
+fn zero_or_positive %fn RegionToken u8 fn i32 Probe \region\value:
     if eq value 0:
         Probe::Ok Payload value region
     else if gt value 0:
@@ -238,7 +420,7 @@ fn zero_or_positive <(RegionToken<u8>,i32)->Probe> (region, value):
     else:
         Probe::Err region
 
-fn zero_or_unknown <(RegionToken<u8>,i32,i32)->Probe> (region, value, unknown):
+fn zero_or_unknown %fn RegionToken u8 fn i32 fn i32 Probe \region\value\unknown:
     if eq value 0 then Probe::Ok Payload value region else Probe::Ok Payload unknown region
 "#;
     let root = stdlib_root();
@@ -354,57 +536,57 @@ struct LowerError:
     rejected_scalar <i32>
     storage_error <i32>
 
-fn free_outer <(OuterOwner)*>()> (owner):
-    let inner <InnerOwner> field::get owner "inner"
-    let leaf <LeafOwner> field::get inner "leaf"
+fn free_outer %impure fn OuterOwner unit \owner:
+    let inner %InnerOwner field::get owner "inner"
+    let leaf %LeafOwner field::get inner "leaf"
     match field::get leaf "state":
         LeafState::Ready region:
             match dealloc_region<u8> region:
                 Result::Ok _:
-                    ()
+                    unit
                 Result::Err _:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
         LeafState::Empty:
-            ()
+            unit
 
-fn free_writer <(WriterOwner)*>()> (owner):
+fn free_writer %impure fn WriterOwner unit \owner:
     free_outer field::get owner "path_sink_scalars"
     free_outer field::get owner "raster_mask_scalars"
 
-fn read_source <(&SourceOwner,bool)->Result<i32,i32>> (source, ok_path):
+fn read_source %fn &SourceOwner fn bool Result i32 i32 \source\ok_path:
     if ok_path then Result<i32,i32>::Ok 0 else Result<i32,i32>::Err 1
 
-fn lower_scalar <(WriterOwner,bool,i32)*>Result<LowerStep,LowerError>> (writer, ok_path, scalar):
+fn lower_scalar %impure fn WriterOwner impure fn bool impure fn i32 Result LowerStep LowerError \writer\ok_path\scalar:
     if:
         ok_path
         then Result<LowerStep,LowerError>::Ok LowerStep writer
         else Result<LowerStep,LowerError>::Err LowerError 1 writer scalar 0 scalar 0
 
-fn lower_push_three <(WriterOwner,bool,bool,bool)*>Result<LowerStep,LowerError>> (writer, first_ok, second_ok, third_ok):
+fn lower_push_three %impure fn WriterOwner impure fn bool impure fn bool impure fn bool Result LowerStep LowerError \writer\first_ok\second_ok\third_ok:
     match lower_scalar writer first_ok 0:
         Result::Err lower: Result::Err lower
         Result::Ok first:
-            let first_writer <WriterOwner> field::get first "writer"
+            let first_writer %WriterOwner field::get first "writer"
             match lower_scalar first_writer second_ok 1:
                 Result::Err lower: Result::Err lower
                 Result::Ok second:
-                    let second_writer <WriterOwner> field::get second "writer"
+                    let second_writer %WriterOwner field::get second "writer"
                     lower_scalar second_writer third_ok 2
 
-fn lower_push <(WriterOwner,bool,bool,bool,bool,bool)*>Result<LowerStep,LowerError>> (writer, first_ok, second_ok, third_ok, fourth_ok, fifth_ok):
+fn lower_push %impure fn WriterOwner impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result LowerStep LowerError \writer\first_ok\second_ok\third_ok\fourth_ok\fifth_ok:
     match lower_push_three writer first_ok second_ok third_ok:
         Result::Err lower: Result::Err lower
         Result::Ok third:
-            let third_writer <WriterOwner> field::get third "writer"
+            let third_writer %WriterOwner field::get third "writer"
             match lower_scalar third_writer fourth_ok 3:
                 Result::Err lower: Result::Err lower
                 Result::Ok fourth:
-                    let fourth_writer <WriterOwner> field::get fourth "writer"
+                    let fourth_writer %WriterOwner field::get fourth "writer"
                     lower_scalar fourth_writer fifth_ok 4
 
-fn route <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, read_ok, first_ok, second_ok, third_ok, fourth_ok, fifth_ok, direct_error, nested_error):
-    let source <SourceOwner> field::get owner "source"
-    let writer <WriterOwner> field::get owner "writer"
+fn route %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\read_ok\first_ok\second_ok\third_ok\fourth_ok\fifth_ok\direct_error\nested_error:
+    let source %SourceOwner field::get owner "source"
+    let writer %WriterOwner field::get owner "writer"
     match read_source &source read_ok:
         Result::Err read_kind:
             Result<Step,StepError>::Err StepError::ReadFailed ReadRetainedError OwnerPair source writer read_kind
@@ -419,29 +601,29 @@ fn route <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepE
                         Result<Step,StepError>::Err StepError::Nested NestedError OwnerPair source writer
                     else match lower_push writer first_ok second_ok third_ok fourth_ok fifth_ok:
                         Result::Ok lower:
-                            let next_writer <WriterOwner> field::get lower "writer"
+                            let next_writer %WriterOwner field::get lower "writer"
                             Result<Step,StepError>::Ok Step OwnerPair source next_writer
                         Result::Err lower:
-                            let lower_kind <i32> *field::get_ref &lower "kind"
-                            let rejected_value <i32> *field::get_ref &lower "rejected_value"
-                            let capacity_error <i32> *field::get_ref &lower "capacity_error"
-                            let rejected_scalar <i32> *field::get_ref &lower "rejected_scalar"
-                            let storage_error <i32> *field::get_ref &lower "storage_error"
-                            let failed_writer <WriterOwner> field::get lower "writer"
+                            let lower_kind %i32 *field::get_ref &lower "kind"
+                            let rejected_value %i32 *field::get_ref &lower "rejected_value"
+                            let capacity_error %i32 *field::get_ref &lower "capacity_error"
+                            let rejected_scalar %i32 *field::get_ref &lower "rejected_scalar"
+                            let storage_error %i32 *field::get_ref &lower "storage_error"
+                            let failed_writer %WriterOwner field::get lower "writer"
                             free_writer failed_writer
                             Result<Step,StepError>::Err StepError::SourceOnly source
 
-fn take_read_owner <(ReadRetainedError)->OwnerPair> (error):
+fn take_read_owner %fn ReadRetainedError OwnerPair \error:
     field::get error "retained"
 
-fn double_take_read_owner <(ReadRetainedError)*>OwnerPair> (error):
-    let _first <OwnerPair> take_read_owner error
+fn double_take_read_owner %impure fn ReadRetainedError OwnerPair \error:
+    let _first %OwnerPair take_read_owner error
     take_read_owner error
 
-fn retry_read <(StepError,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (error, first_ok, second_ok, third_ok, fourth_ok, fifth_ok, direct_error, nested_error):
+fn retry_read %impure fn StepError impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \error\first_ok\second_ok\third_ok\fourth_ok\fifth_ok\direct_error\nested_error:
     match error:
         StepError::ReadFailed read_error:
-            let owner <OwnerPair> take_read_owner read_error
+            let owner %OwnerPair take_read_owner read_error
             route owner true first_ok second_ok third_ok fourth_ok fifth_ok direct_error nested_error
         StepError::Direct owner:
             Result<Step,StepError>::Err StepError::Direct owner
@@ -450,17 +632,17 @@ fn retry_read <(StepError,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepE
         StepError::SourceOnly source:
             Result<Step,StepError>::Err StepError::SourceOnly source
 
-fn attempt <(OwnerPair,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, first_ok, second_ok, third_ok, fourth_ok, fifth_ok, direct_error, nested_error):
+fn attempt %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\first_ok\second_ok\third_ok\fourth_ok\fifth_ok\direct_error\nested_error:
     match route owner false first_ok second_ok third_ok fourth_ok fifth_ok direct_error nested_error:
         Result::Ok step:
             Result<Step,StepError>::Ok step
         Result::Err error:
             retry_read error first_ok second_ok third_ok fourth_ok fifth_ok direct_error nested_error
 
-fn probe <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, completed, exhausted, read_ok, first_ok, second_ok, third_ok, fourth_ok, fifth_ok, direct_error, nested_error):
+fn probe %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\completed\exhausted\read_ok\first_ok\second_ok\third_ok\fourth_ok\fifth_ok\direct_error\nested_error:
     budget owner completed exhausted read_ok first_ok second_ok third_ok fourth_ok fifth_ok direct_error nested_error
 
-fn budget <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result<Step,StepError>> (owner, completed, exhausted, read_ok, first_ok, second_ok, third_ok, fourth_ok, fifth_ok, direct_error, nested_error):
+fn budget %impure fn OwnerPair impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool impure fn bool Result Step StepError \owner\completed\exhausted\read_ok\first_ok\second_ok\third_ok\fourth_ok\fifth_ok\direct_error\nested_error:
     if:
         completed
         then:
@@ -1034,14 +1216,14 @@ fn budget <(OwnerPair,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool)*>Result
 fn copy_numeric_fields_nested_in_a_variant_preserve_integer_argument_semantics() {
     for (wrapper, construct) in [
         ("Error", "Error::Invalid pair"),
-        ("Error", "Error::Invalid (Pair index (add index 1))"),
-        ("Error", "Error::Invalid (Pair pair.start pair.end)"),
+        ("Error", "Error::Invalid Pair index add index 1"),
+        ("Error", "Error::Invalid Pair pair.start pair.end"),
         (
             "Error",
-            "if lt index 4 (Error::Invalid pair) (Error::Invalid pair)",
+            "if lt index 4 Error::Invalid pair Error::Invalid pair",
         ),
-        ("Option Error", "Option::Some (Error::Invalid pair)"),
-        ("Result Error i32", "Result::Ok (Error::Invalid pair)"),
+        ("Option Error", "Option::Some Error::Invalid pair"),
+        ("Result Error i32", "Result::Ok Error::Invalid pair"),
     ] {
         let source = alloc::format!(
             r#"
@@ -1067,7 +1249,7 @@ enum Error:
     Invalid %Pair
 
 fn scan %fn i32 {wrapper} \index:
-    let pair Pair index (add index 1)
+    let pair Pair index add index 1
     let _ Error::Invalid pair
     {construct}
 

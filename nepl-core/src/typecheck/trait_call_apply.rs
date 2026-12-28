@@ -2,13 +2,12 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use crate::ast::Effect;
-use crate::diagnostic_codes::{EffectDiagnosticCode, TypeDiagnosticCode};
+use crate::diagnostic_codes::TypeDiagnosticCode;
 use crate::hir::{FuncRef, HirExpr, HirExprKind, HirTraitApplication, HirTraitMethodId};
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
-use super::diagnostics::{effect_error, type_error};
+use super::diagnostics::type_error;
 use super::syntax_helpers::split_qualified_name;
 use super::trait_check::{TraitSelfTypeAmbiguity, TraitSelfTypeInference};
 use super::traits::{
@@ -30,7 +29,6 @@ pub(super) enum TraitMethodResolution {
     UnsatisfiedBound { application: TraitApplication },
     ConstraintConflict { conflict: TypeArgumentConflict },
     SelfTypeAmbiguous { ambiguity: TraitSelfTypeAmbiguity },
-    PureCallsImpure,
 }
 
 pub(super) struct TraitMethodCall {
@@ -64,7 +62,6 @@ impl<'a> BlockChecker<'a> {
             callee_name,
             user_params,
             result,
-            None,
             args,
             type_args,
             expected_ret,
@@ -77,7 +74,6 @@ impl<'a> BlockChecker<'a> {
         name: &str,
         params: &[TypeId],
         result: TypeId,
-        effect: Option<Effect>,
         args: &[StackEntry],
         type_args: &[TypeId],
         expected_ret: Option<TypeExpectation>,
@@ -144,15 +140,6 @@ impl<'a> BlockChecker<'a> {
 
         if !self.type_satisfies_trait_application(self_ty, &application) {
             return TraitMethodResolution::UnsatisfiedBound { application };
-        }
-
-        if effect
-            .map(|effect| {
-                matches!(self.current_effect, Effect::Pure) && matches!(effect, Effect::Impure)
-            })
-            .unwrap_or(false)
-        {
-            return TraitMethodResolution::PureCallsImpure;
         }
 
         if method_name == "drop" && trait_info.capabilities.contains(&TraitCapability::Drop) {
@@ -244,7 +231,6 @@ impl<'a> BlockChecker<'a> {
         name: &str,
         params: &[TypeId],
         result: TypeId,
-        effect: Effect,
         args: &[StackEntry],
         type_args: &[TypeId],
         expected_ret: Option<TypeExpectation>,
@@ -254,7 +240,6 @@ impl<'a> BlockChecker<'a> {
             name,
             params,
             result,
-            Some(effect),
             args,
             type_args,
             expected_ret,
@@ -293,14 +278,6 @@ impl<'a> BlockChecker<'a> {
                 self.diagnostics.push(type_error(
                     TypeDiagnosticCode::TraitSelfTypeAmbiguous,
                     ambiguity.diagnostic_message(self),
-                    span,
-                ));
-                return TraitMethodApplyResult::Handled(None);
-            }
-            TraitMethodResolution::PureCallsImpure => {
-                self.diagnostics.push(effect_error(
-                    EffectDiagnosticCode::PureCallsImpure,
-                    "pure context cannot call impure function",
                     span,
                 ));
                 return TraitMethodApplyResult::Handled(None);

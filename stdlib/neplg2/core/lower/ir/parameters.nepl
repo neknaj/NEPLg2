@@ -33,36 +33,36 @@ impl Copy for Parameters:
 //: 仮引数はバックスラッシュと識別子の組である。`\void` は単独で使い、0 引数を示す。
 fn count %fn &Vec SelfhostToken fn SelfhostSyntaxRangeItems Option IrSignature \tokens\range:
     let pairs div_s range.token_count 2
-    let mut valid and (gt pairs 0) (and (eq (mul pairs 2) range.token_count) (ir::valid (IrSignature pairs)))
+    let mut valid and gt pairs 0 and eq mul pairs 2 range.token_count ir::valid IrSignature pairs
     let mut arity pairs
     let mut i 0
-    while and valid (lt i pairs):
+    while and valid lt i pairs:
         do:
-            let cursor add range.first_token (mul 2 i)
+            let cursor add range.first_token mul 2 i
             match v::get tokens cursor:
                 Option::None: set valid false
                 Option::Some slash:
                     match slash.kind:
                         TokenKind::Backslash: unit
                         _: set valid false
-            match v::get tokens (add cursor 1):
+            match v::get tokens add cursor 1:
                 Option::None: set valid false
                 Option::Some token:
                     match token.kind:
                         TokenKind::Ident: unit
                         TokenKind::VoidMarker:
-                            set valid and valid (eq pairs 1)
+                            set valid and valid eq pairs 1
                             set arity 0
                         _: set valid false
             set i add i 1
-    if valid (some (IrSignature arity)) none
+    if valid some IrSignature arity none
 
 //: 名前の直後に型注釈を要求し、型引数を持つ宣言は対象外とする。
 pub fn signature %fn &Vec SelfhostToken fn SelfhostModuleDeclarationHeader Option IrSignature \tokens\header:
     let annotated match header.type_annotation:
         SelfhostSyntaxRange::Empty: false
         SelfhostSyntaxRange::Range annotation:
-            match v::get tokens (sub annotation.first_token 1):
+            match v::get tokens sub annotation.first_token 1:
                 Option::None: false
                 Option::Some previous:
                     match selfhost_named_declaration header:
@@ -95,9 +95,9 @@ pub fn identify %fn &Vec SelfhostToken fn str fn &SelfhostNameScope fn SelfhostS
             let mut d %Option SelfhostDefId none
             let mut valid true
             let mut i 0
-            while and valid (lt i ty.arity):
+            while and valid lt i ty.arity:
                 do:
-                    let cursor add (add range.first_token 1) (mul i 2)
+                    let cursor add add range.first_token 1 mul i 2
                     match v::get tokens cursor:
                         Option::None: set valid false
                         Option::Some token:
@@ -112,7 +112,7 @@ pub fn identify %fn &Vec SelfhostToken fn str fn &SelfhostNameScope fn SelfhostS
                                         2: set c id
                                         _: set d id
                     set i add i 1
-            if valid (some (Parameters ty a b c d)) none
+            if valid some Parameters ty a b c d none
 
 //: 名前を導入した位置の定義 ID だけを照合する。
 fn matches %fn Option SelfhostDefId fn SelfhostDefId bool \item\id:
@@ -127,4 +127,7 @@ pub fn index %fn Parameters fn SelfhostDefId Option i32 \parameters\id:
         else:
             if matches parameters.second id:
                 then: some 1
-                else: if (matches parameters.third id) (some 2) (if (matches parameters.fourth id) (some 3) none)
+                else:
+                    if matches parameters.third id:
+                        then: some 2
+                        else: if matches parameters.fourth id some 3 none

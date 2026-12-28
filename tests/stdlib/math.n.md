@@ -99,7 +99,7 @@ fn main %impure fn void i32 \void:
     let d %i128 sub c %i128 cast three64;
     let e %i128 mul d %i128 cast two64;
     let out64 %i64 cast e;
-    let actual %i32 %i32 cast out64
+    let actual %i32 cast out64
     let report:
         test_report_new "math_i128_overload_add_sub_mul"
         |> test_report_push assert_eq "i128 arithmetic cast result" 78 actual

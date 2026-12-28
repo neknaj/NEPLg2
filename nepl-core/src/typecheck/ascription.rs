@@ -1,7 +1,7 @@
 use alloc::format;
 
 use crate::diagnostic::type_display::type_name;
-use crate::diagnostic::{Label, Severity};
+use crate::diagnostic::{Diagnostic, Label, Severity};
 use crate::diagnostic_codes::{DiagnosticCode, TypeDiagnosticCode};
 use crate::hir::HirExprKind;
 use crate::span::Span;
@@ -60,27 +60,25 @@ impl<'a> BlockChecker<'a> {
             }
             let target = expectation.target();
             let span = expectation.diagnostic_span(top.expr.span);
-            let contextual_type = self.char_literal_context_type(top, target);
-            if matches!(top.origin, EntryOrigin::CharLiteral) {
-                top.origin = EntryOrigin::Implicit;
-            }
-            match contextual_type {
-                Some(Ok(resolved)) => {
-                    top.ty = resolved;
-                    top.expr.ty = resolved;
+            if expectation.is_anonymous_ascription() {
+                // `%.` は外側の期待型を内側の式に伝える。継承した型との照合と
+                // 診断は、その制約を導入した引数、注釈、ブロックが行う。
+                // 未解決のラベルだけを式の型で束縛し、文字の表現は固定しない。
+                let resolved = self.ctx.resolve_id(target);
+                if !matches!(self.ctx.get_ref(resolved), TypeKind::Var(_))
+                    || self.ctx.is_rigid_parameter(resolved)
+                {
                     return;
                 }
-                Some(Err(())) => {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::AnnotationMismatch,
-                        "char literal does not fit in u8",
-                        span,
-                    ));
+            } else {
+                if self.apply_char_literal_context(top, target) {
                     return;
                 }
-                None => {}
+                if matches!(top.origin, EntryOrigin::CharLiteral) {
+                    top.origin = EntryOrigin::Implicit;
+                }
             }
-            if self.ctx.unify(top.ty, target).is_err() {
+            if self.ctx.unify_expression(top.ty, target).is_err() {
                 // The enclosing block verifies its own result and can point
                 // to the signature that imposed the expected type.
                 if expectation.is_block_result() {
@@ -114,11 +112,37 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
+    /// 注釈または確定した引数型の下でリテラルを検査する。範囲外でも期待型を
+    /// 保持し、外側の式や別の分岐に同じ原因の型不一致を報告しない。
+    pub(super) fn apply_char_literal_context(
+        &mut self,
+        entry: &mut StackEntry,
+        target: TypeId,
+    ) -> bool {
+        let Some(result) = self.char_literal_context_type(entry, target) else {
+            return false;
+        };
+        let ty = result.unwrap_or_else(|value| {
+            self.diagnostics.push(char_byte_range_error(
+                TypeDiagnosticCode::LiteralCharOutOfRange,
+                entry.expr.span,
+                value,
+                None,
+            ));
+            self.ctx.resolve_id(target)
+        });
+        entry.ty = ty;
+        entry.expr.ty = ty;
+        entry.origin = EntryOrigin::Implicit;
+        true
+    }
+
+    /// 候補の照合では診断を確定せず、表現できない場合は文字コードを返す。
     pub(super) fn char_literal_context_type(
         &self,
         entry: &StackEntry,
         target: TypeId,
-    ) -> Option<Result<TypeId, ()>> {
+    ) -> Option<Result<TypeId, i32>> {
         let (EntryOrigin::CharLiteral, HirExprKind::LiteralI32(value)) =
             (&entry.origin, &entry.expr.kind)
         else {
@@ -129,9 +153,23 @@ impl<'a> BlockChecker<'a> {
             (0..=limit)
                 .contains(value)
                 .then(|| self.ctx.resolve_id(target))
-                .ok_or(()),
+                .ok_or(*value),
         )
     }
+}
+
+pub(super) fn char_byte_range_error(
+    code: TypeDiagnosticCode,
+    span: Span,
+    value: i32,
+    argument: Option<&str>,
+) -> Diagnostic {
+    let message = match argument {
+        Some(subject) => format!("the character U+{value:04X} in {subject} is outside the range of `u8`"),
+        None => format!("the character U+{value:04X} is outside the range of `u8`"),
+    };
+    type_error(code, message, span)
+        .with_help("use a character from U+0000 to U+00FF or choose a type of `char` or `i32`")
 }
 
 /// すべての対象型が U+0000 を表現できる。宣言の検査ではこの共通部分を用いる。

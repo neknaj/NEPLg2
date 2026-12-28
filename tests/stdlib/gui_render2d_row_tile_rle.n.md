@@ -136,12 +136,12 @@ fn fail_rle_step %fn GuiRgba8888RowTileRleStepError fn i32 i32 \error\code:
 
 fn color_eq %fn &Rgba8888 fn &Rgba8888 bool \left\right:
     and:
-        eq rgba8888_r left rgba8888_r right
+        eq r left r right
         and:
-            eq rgba8888_g left rgba8888_g right
+            eq g left g right
             and:
-                eq rgba8888_b left rgba8888_b right
-                eq rgba8888_a left rgba8888_a right
+                eq b left b right
+                eq a left a right
 
 fn run_eq %fn &GuiRgba8888RowTileRleRun fn i32 fn i32 fn &Rgba8888 bool \run\pixel_offset\pixel_count\color:
     let actual_color %Rgba8888 gui_rgba8888_row_tile_rle_run_color run

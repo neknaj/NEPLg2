@@ -1,0 +1,10 @@
+#indent 4
+
+//: # ブラウザの保存領域を受け取る
+//:
+//: 起動時にホストが指定した領域を使用する。取得できる権限の上限は接続時にホストが決める。
+//: `Result BrowserReader VfsError` は読み取り専用、`Result BrowserFs VfsError` は更新可能な所有者を要求する。
+//: 接続がない場合は PermissionDenied、非同期の呼び出しに対応しない場合は Unsupported を返す。
+//: 通常の入出力処理は std/fs/browser から読み込み、必要な権限を引数で受け取る。
+
+pub #import "platforms/web/fs" as { directory }

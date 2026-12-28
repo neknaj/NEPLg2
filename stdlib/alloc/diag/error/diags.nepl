@@ -42,23 +42,13 @@
 #import "alloc/diag/error/types" as *
 #import "alloc/diag/error/diag" as *
 #import "core/field" as *
-//: diag_empty_diag_vec: [空/から]の `Vec Diag` を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - `Diags` [構築/こうちく]で allocation failure が[起/お]きても trap せず、[空/から]の[診断群/しんだんぐん]へ[丸/まる]めます。
-pub fn diag_empty_diag_vec %fn void Vec Diag \void:
-    vec_view::vec_empty
 
-//: diags_new: [空/から]の `Diags` を[作/つく]る
+//: 空の診断列を返す。初期領域の確保に失敗した場合は、要素数と容量が 0 の列を返す。
 pub fn diags_new %impure fn void Diags \void:
-    let mut items %Vec Diag diag_empty_diag_vec;
-    let created %Result Vec Diag StdErrorKind vec_alloc::new;
+    let created %Result Vec Diag StdErrorKind vec_alloc::new
     match created:
-        Result::Ok items0:
-            set items items0
-        Result::Err _e:
-            unit
-    Diags items
+        Result::Ok items: Diags items
+        Result::Err _: Diags vec_view::empty
 
 //: diags_one: `Diag` 1 [件/けん]から `Diags` を[作/つく]る
 pub fn diags_one %impure fn Diag Diags \d:
@@ -70,9 +60,9 @@ pub fn diags_one %impure fn Diag Diags \d:
                     Diags pushed_items
                 Result::Err e:
                     vec_cleanup::free vec_push::into_owner e
-                    Diags diag_empty_diag_vec
+                    Diags vec_view::empty
         Result::Err _e:
-            Diags diag_empty_diag_vec
+            Diags vec_view::empty
 
 //: diags_push: `Diags` に `Diag` を 1 [件/けん][追加/ついか]する
 pub fn diags_push %impure fn Diags impure fn Diag Diags \ds\d:
@@ -82,7 +72,7 @@ pub fn diags_push %impure fn Diags impure fn Diag Diags \ds\d:
             Diags updated_items
         Result::Err e:
             vec_cleanup::free vec_push::into_owner e
-            Diags diag_empty_diag_vec
+            Diags vec_view::empty
 
 //: diags_len: [診断/しんだん][件数/けんすう]を[返/かえ]す
 pub fn diags_len %fn &Diags i32 \ds:

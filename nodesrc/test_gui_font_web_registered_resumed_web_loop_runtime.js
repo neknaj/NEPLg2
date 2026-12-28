@@ -15,7 +15,7 @@ async function run() {
 #import "platforms/gui/web/font_registered_resumed_web_loop_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    gui_font_web_registered_resumed_web_loop_test_runtime_contract unit
+    gui_font_web_registered_resumed_web_loop_test_runtime_contract
 `,
         file: path.resolve(__dirname, "..", "tests", "gui_font_web_registered_resumed_web_loop.nepl"),
         distHint: path.resolve(__dirname, "..", "web", "dist"),

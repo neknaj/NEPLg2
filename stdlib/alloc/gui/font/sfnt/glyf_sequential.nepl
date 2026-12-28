@@ -367,7 +367,7 @@ fn gui_sfnt_simple_glyph_sequential_read_u8 %fn &ByteBuf fn &GuiSfntTableRecord 
         then:
             Result::Err gui_sfnt_simple_glyph_sequential_malformed glyf offset
         else:
-            match io_bytebuf_byte_at bytes add gui_sfnt_table_record_offset glyf offset:
+            match byte_at bytes add gui_sfnt_table_record_offset glyf offset:
                 Option::None:
                     Result::Err gui_sfnt_simple_glyph_sequential_malformed glyf offset
                 Option::Some byte:
@@ -411,11 +411,11 @@ fn gui_sfnt_simple_glyph_sequential_read_endpoint %fn &ByteBuf fn &GuiSfntTableR
                 then:
                     Result::Err gui_sfnt_simple_glyph_sequential_malformed glyf endpoint_offset
                 else:
-                    match io_bytebuf_byte_at bytes add gui_sfnt_table_record_offset glyf endpoint_offset:
+                    match byte_at bytes add gui_sfnt_table_record_offset glyf endpoint_offset:
                         Option::None:
                             Result::Err gui_sfnt_simple_glyph_sequential_malformed glyf endpoint_offset
                         Option::Some hi:
-                            match io_bytebuf_byte_at bytes add add gui_sfnt_table_record_offset glyf endpoint_offset 1:
+                            match byte_at bytes add add gui_sfnt_table_record_offset glyf endpoint_offset 1:
                                 Option::None:
                                     Result::Err gui_sfnt_simple_glyph_sequential_malformed glyf add endpoint_offset 1
                                 Option::Some lo:

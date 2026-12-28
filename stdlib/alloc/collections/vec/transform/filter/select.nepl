@@ -54,7 +54,7 @@
 //: 参照の有効範囲を呼び出し中に限定し、選別前の要素の所有権を保持する。
 fn vec_filter_borrow_slot_predicate <.T> %fn &RegionToken .T fn i32 fn fn &.T bool bool \storage\byte_off\predicate:
     let slot_ref %&.T:
-        #intrinsic "collection_slot_borrow_ref" <.T> (storage, byte_off)
+        #intrinsic "collection_slot_borrow_ref" <.T> storage byte_off
     predicate slot_ref
 
 //: ## vec_filter_drain_to_output
@@ -84,9 +84,9 @@ fn vec_filter_drain_to_output <.T: Drop> %impure fn RegionToken .T impure fn Reg
                 else:
                     Drop::drop &loaded
             set read_i add read_i 1
-    #intrinsic "collection_slot_transform_range" <.T> (&source, src_initialized_len, &output, write_i)
+    #intrinsic "collection_slot_transform_range" <.T> &source src_initialized_len &output write_i
     vec_filter_release_storage source
-    Vec (OwnedBuffer write_i write_i out_cap (VecStorage::Owned output))
+    Vec OwnedBuffer write_i write_i out_cap VecStorage::Owned output
 
 //: ## vec_filter_release_storage
 //: すべての入力要素を移動または破棄した後で入力領域を解放する。
@@ -95,7 +95,7 @@ fn vec_filter_release_storage <.T> %impure fn RegionToken .T unit \region:
     let raw %i32 field::get region "raw"
     let total_size %i32 field::get region "size"
     allocator::dealloc_raw raw total_size
-    #intrinsic "collection_slot_storage_dealloc" <.T> (&region)
+    #intrinsic "collection_slot_storage_dealloc" <.T> &region
 
 //: ## filter
 //: `Copy` 型の要素を値渡しで選別する。
@@ -202,7 +202,7 @@ pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T Ve
                                     vec_cleanup::free v
                                     let out_buffer %OwnedBuffer .T field::get out0 "buffer"
                                     let out_storage %VecStorage .T field::get out_buffer "storage"
-                                    Result::Ok Vec (OwnedBuffer keep_len keep_len out_cap out_storage)
+                                    Result::Ok Vec OwnedBuffer keep_len keep_len out_cap out_storage
                                 else:
                                     vec_cleanup::free out0
                                     Result::Err VecTransformError v StdErrorKind::InvalidOperation
@@ -235,13 +235,13 @@ pub fn filter <.T: Copy> %impure fn Vec .T impure fn fn .T bool Result Vec .T Ve
 //:     fn drop %impure fn &Item unit \self:
 //:         *field::get_ref self "value" |> print
 //: fn positive %fn &Item bool \it:
-//:     gt (*field::get_ref it "value") 0
+//:     gt *field::get_ref it "value" 0
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 2) |> unwrap_ok
-//:         |> push (Item 0) |> unwrap_ok
-//:         |> push (Item 4) |> unwrap_ok
+//:         |> push Item 2 |> unwrap_ok
+//:         |> push Item 0 |> unwrap_ok
+//:         |> push Item 4 |> unwrap_ok
 //:     let kept unwrap_ok filter v @positive
 //:     assert_eq 2 len &kept
 //:     print "|"
@@ -261,11 +261,11 @@ pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T V
             let v_storage %VecStorage .T field::get v_buffer "storage"
             match v_storage:
                 VecStorage::Empty:
-                    Result::Ok Vec (OwnedBuffer 0 0 0 VecStorage::Empty)
+                    Result::Ok Vec OwnedBuffer 0 0 0 VecStorage::Empty
                 VecStorage::Owned v_region:
                     match %Result Vec .T StdErrorKind vec_storage::with_capacity src_len:
                         Result::Err e:
-                            Result::Err VecTransformError (Vec (OwnedBuffer src_len src_initialized_len src_cap (VecStorage::Owned v_region))) e
+                            Result::Err VecTransformError Vec OwnedBuffer src_len src_initialized_len src_cap VecStorage::Owned v_region e
                         Result::Ok out0:
                             let out_buffer_ref %&OwnedBuffer .T field::get_ref &out0 "buffer"
                             let out_cap %i32 *field::get_ref out_buffer_ref "cap"
@@ -276,9 +276,9 @@ pub fn filter <.T: Drop> %impure fn Vec .T impure fn fn &.T bool Result Vec .T V
                                     if:
                                         eq src_len 0
                                         then:
-                                            Result::Ok Vec (OwnedBuffer 0 0 src_cap (VecStorage::Owned v_region))
+                                            Result::Ok Vec OwnedBuffer 0 0 src_cap VecStorage::Owned v_region
                                         else:
-                                            Result::Err VecTransformError (Vec (OwnedBuffer src_len src_initialized_len src_cap (VecStorage::Owned v_region))) StdErrorKind::InvalidOperation
+                                            Result::Err VecTransformError Vec OwnedBuffer src_len src_initialized_len src_cap VecStorage::Owned v_region StdErrorKind::InvalidOperation
                                 VecStorage::Owned out_region:
                                     let out_vec %Vec .T vec_filter_drain_to_output v_region out_region src_initialized_len out_cap p
                                     Result::Ok out_vec

@@ -188,7 +188,6 @@ stdout: "test_report name=\"test_type_annot_complex_expr\" count=1 failed=0\nass
 
 fn main %impure fn void i32 \void:
     // 複雑な式の中での型注釈
-    // add (mul %i32 2 3) (%i32 4)
 
     let left %i32 mul %i32 2 %i32 3
     let v %i32 add left %i32 4
@@ -302,9 +301,7 @@ stdout: "test_report name=\"test_type_annot_deeply_nested\" count=1 failed=0\nas
 #import "std/test" as test
 
 fn main %impure fn void i32 \void:
-    // 深くネストされた関数呼び出しと型注釈
-    // add( add( %i321, %i322 ), %i323 )
-
+    // 中間結果と各引数に i32 型を指定する。
     let ab %i32 add %i32 1 %i32 2
     let v %i32 add ab %i32 3
     let report:

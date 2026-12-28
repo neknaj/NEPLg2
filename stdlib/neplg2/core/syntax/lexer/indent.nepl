@@ -3,6 +3,7 @@
 //: # lexer/indent
 //: offside rule と indent stack の helper を[定義/ていぎ]します。
 
+#import "core/ascii" as { is_ascii_digit }
 #import "alloc/collections/vec" as *
 #import "core/str" as string
 #import "core/math" as *
@@ -74,7 +75,8 @@ pub fn lex_line_is_blank_or_comment %fn str fn i32 fn i32 bool \source\n\content
                 _:
                     false
 
-//: lex_directive_boundary: `#indent` の後続 byte が directive 境界か[返/かえ]す
+//: 指令名の直後に空白、コロン、行末、入力末端、または丸括弧があるかを判定する。
+//: 丸括弧は構文解析で禁止位置を報告できるよう、直前の指令名と分離する。
 pub fn lex_directive_boundary %fn str fn i32 fn i32 bool \source\n\idx:
     if:
         ge idx n
@@ -93,6 +95,10 @@ pub fn lex_directive_boundary %fn str fn i32 fn i32 bool \source\n\idx:
                     true
                 ':':
                     true
+                '(':
+                    true
+                ')':
+                    true
                 _:
                     false
 
@@ -106,9 +112,9 @@ pub fn lex_starts_with_indent_directive %fn str fn i32 fn i32 bool \source\n\sta
 fn lex_parse_indent_digits %fn str fn i32 fn i32 i32 \source\n\start:
     let mut value 0
     let mut pos start
-    while and lt pos n lex_is_digit lex_byte_or_end source pos:
+    while and lt pos n is_ascii_digit lex_byte_or_end source pos:
         do:
-            let digit sub (lex_byte_or_end source pos) '0'
+            let digit sub lex_byte_or_end source pos '0'
             if:
                 or gt value 214748364 and eq value 214748364 gt digit 7
                 then:

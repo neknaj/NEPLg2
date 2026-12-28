@@ -271,10 +271,78 @@ fn initialized_prefix_groups(states: &[ResourceCheckState]) -> Option<Vec<usize>
     (offsets.len() == count && groups.len() > 1).then_some(indices)
 }
 
+/// 同じ列挙子を返す経路でも、直前に末尾を削除したかどうかで追加先が異なる。
+/// 定数と記号のどちらで添字を表す場合も、初期化済みの要素と列挙子が一致する
+/// 経路を同一の群とし、経路数の上限内で各群の要素数と所有者の対応を保つ。
+fn live_slot_groups(
+    states: &[ResourceCheckState],
+    result: Option<&Place>,
+) -> Option<Vec<usize>> {
+    use super::model::{PlaceProjection, ResourceOffset};
+    // 列挙子がないときは、定数添字の連続区間と領域の有無を
+    // initialized_prefix_groups が区別する。先に生存要素だけで合流させない。
+    let include_known = result.is_some_and(|result| {
+        states.iter().any(|state| state.variant_initializations.concrete_variant(result).is_some())
+    });
+    if !states.iter().any(|state| {
+        state.collection_slots.entries().iter().any(|entry| {
+            entry.slot.projections.iter().any(|p| match p {
+                PlaceProjection::StorageOffset(ResourceOffset::Known(_)) => include_known,
+                PlaceProjection::StorageOffset(
+                    ResourceOffset::Symbolic { .. }
+                    | ResourceOffset::ScaledSymbolic { .. }
+                    | ResourceOffset::Offset { .. }
+                    | ResourceOffset::ScaledOffset { .. },
+                ) => true,
+                _ => false,
+            })
+        })
+    }) {
+        return None;
+    }
+    fn live_slots(
+        state: &ResourceCheckState,
+    ) -> impl Iterator<Item = &super::collection_slot_state_table::CollectionSlotStateEntry> {
+        use super::collection_slot_lifecycle::CollectionSlotState;
+        state.collection_slots.entries().iter().filter(|entry| {
+            matches!(entry.state, CollectionSlotState::Initialized(_))
+        })
+    }
+    let mut representatives: Vec<&ResourceCheckState> = Vec::new();
+    let mut indices = Vec::with_capacity(states.len());
+    for state in states {
+        let group = representatives.iter().position(|first| {
+            live_slots(first).eq(live_slots(state))
+                && result.is_none_or(|result| {
+                    first.variant_initializations.concrete_variant(result)
+                        == state.variant_initializations.concrete_variant(result)
+                })
+        });
+        match group {
+            Some(index) => indices.push(index),
+            None if representatives.len() < MAX_PATH_SENSITIVE_ALTERNATIVES => {
+                indices.push(representatives.len());
+                representatives.push(state);
+            }
+            None => return None,
+        }
+    }
+    (representatives.len() > 1).then_some(indices)
+}
+
 fn merge_by_initialized_prefix(states: Vec<ResourceCheckState>) -> Vec<ResourceCheckState> {
-    let Some(indices) = initialized_prefix_groups(&states) else {
+    let Some(indices) = initialized_prefix_groups(&states)
+        .or_else(|| live_slot_groups(&states, None))
+    else {
         return vec![merge_resource_check_states(&states)];
     };
+    merge_slot_groups(states, indices)
+}
+
+fn merge_slot_groups(
+    states: Vec<ResourceCheckState>,
+    indices: Vec<usize>,
+) -> Vec<ResourceCheckState> {
     let mut groups: Vec<Vec<ResourceCheckState>> = Vec::new();
     for (index, state) in indices.into_iter().zip(states) {
         if index == groups.len() {
@@ -340,6 +408,9 @@ impl ResourcePathAlternatives {
     ) -> Self {
         if states.len() <= MAX_PATH_SENSITIVE_ALTERNATIVES {
             return Self::from_states(states);
+        }
+        if let Some(indices) = live_slot_groups(&states, Some(result)) {
+            return Self::Feasible(merge_slot_groups(states, indices));
         }
         let mut groups: Vec<(Option<alloc::string::String>, Vec<ResourceCheckState>)> = Vec::new();
         for state in states {

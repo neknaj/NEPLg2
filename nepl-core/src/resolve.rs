@@ -13,6 +13,7 @@ use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::string::ToString;
+#[cfg(test)]
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -68,8 +69,12 @@ impl LocalTypeNames {
 
 pub type UnqualifiedImportVisibilityMap = BTreeMap<u32, BTreeMap<u32, UnqualifiedImportVisibility>>;
 
+/// 参照元ファイルと記述された名前から、選択 import で異なる綴りを持つ宣言を引く。
+type ImportAliases = BTreeMap<u32, BTreeMap<String, Vec<String>>>;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportResolution {
+    aliases: ImportAliases,
     qualified_targets: QualifiedImportTargets,
     unqualified_visibility: UnqualifiedImportVisibilityMap,
     merge_anchors: BTreeMap<u32, BTreeSet<u32>>,
@@ -80,10 +85,14 @@ impl ImportResolution {
         module: &crate::ast::Module,
         source_map: Option<&SourceMap>,
     ) -> ImportResolution {
-        let (unqualified_visibility, merge_anchors) =
-            unqualified_import_data(module, source_map);
+        let Some(source_map) = source_map else {
+            return Self::default();
+        };
+        let graph = ImportGraph::new(module, source_map);
+        let (unqualified_visibility, merge_anchors) = unqualified_import_data(&graph);
         ImportResolution {
-            qualified_targets: build_qualified_import_targets(module, source_map),
+            aliases: unqualified_aliases(&unqualified_visibility),
+            qualified_targets: qualified_import_targets(&graph),
             unqualified_visibility,
             merge_anchors,
         }
@@ -191,25 +200,35 @@ impl ImportResolution {
         by_file
     }
 
+    /// 名前を参照する前の候補の絞り込みに使う。選択 import や修飾名も対象に含める。
+    /// インポート情報がない場合は個別の可視性検査に委ねる。
+    pub(crate) fn may_import_from(&self, file: u32, owner: u32) -> bool {
+        self.unqualified_visibility.get(&file).is_none_or(|targets| targets.contains_key(&owner))
+            || self.qualified_targets.get(&file)
+                .is_some_and(|aliases| aliases.values().any(|targets| targets.contains_key(&owner)))
+    }
+
     pub fn has_qualified_targets(&self) -> bool {
         !self.qualified_targets.is_empty()
     }
 
     pub fn unqualified_lookup_names(&self, source_file: u32, name: &str) -> Vec<String> {
-        let mut names = Vec::new();
-        names.push(name.to_string());
-        if let Some(imports) = self.unqualified_visibility.get(&source_file) {
-            for visibility in imports.values() {
-                if let UnqualifiedImportVisibility::Selected(selected) = visibility {
-                    if let Some(source_name) = selected.get(name) {
-                        if !names.iter().any(|existing| existing == source_name) {
-                            names.push(source_name.clone());
-                        }
-                    }
-                }
-            }
-        }
-        names
+        self.iter_unqualified_lookup_names(source_file, name)
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// 入力の名前を先頭に、参照元から見える別名の参照先をファイル番号順で返す。
+    pub(crate) fn iter_unqualified_lookup_names<'a>(
+        &'a self,
+        source_file: u32,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a str> + Clone + 'a {
+        let alternatives = self.aliases
+            .get(&source_file)
+            .and_then(|names| names.get(name))
+            .map_or(&[][..], Vec::as_slice);
+        core::iter::once(name).chain(alternatives.iter().map(String::as_str))
     }
 
     pub fn binding_is_visible_unqualified(
@@ -333,29 +352,29 @@ fn default_import_alias(path: &str) -> Option<String> {
     }
 }
 
-fn merge_unqualified_import_visibility(
+fn merge_import_visibility(
     current: &mut UnqualifiedImportVisibility,
     next: UnqualifiedImportVisibility,
-) -> bool {
-    let before = current.clone();
-    match next {
-        UnqualifiedImportVisibility::Hidden => {}
-        UnqualifiedImportVisibility::All => {
-            if !matches!(&*current, UnqualifiedImportVisibility::All) {
-                *current = UnqualifiedImportVisibility::All;
-            }
-        }
-        UnqualifiedImportVisibility::Selected(next) => match current {
-            UnqualifiedImportVisibility::Hidden => {
-                *current = UnqualifiedImportVisibility::Selected(next);
-            }
-            UnqualifiedImportVisibility::Selected(current) => {
-                current.extend(next);
-            }
-            UnqualifiedImportVisibility::All => {}
-        },
+) {
+    use UnqualifiedImportVisibility::{All, Hidden, Selected};
+    match (current, next) {
+        (All, _) | (_, Hidden) => {}
+        (Selected(current), Selected(next)) => current.extend(next),
+        (slot, next) => *slot = next,
     }
-    *current != before
+}
+
+fn insert_import_target(
+    targets: &mut QualifiedImportVisibilityMap,
+    target_file: u32,
+    visibility: &UnqualifiedImportVisibility,
+) {
+    match targets.entry(target_file) {
+        Entry::Occupied(mut entry) => merge_import_visibility(entry.get_mut(), visibility.clone()),
+        Entry::Vacant(entry) => {
+            entry.insert(visibility.clone());
+        }
+    }
 }
 
 fn insert_unqualified_import_visibility(
@@ -369,12 +388,7 @@ fn insert_unqualified_import_visibility(
     }
     let source_visibility = out.entry(source_file).or_insert_with(BTreeMap::new);
     for target_file in target_files {
-        source_visibility
-            .entry(target_file)
-            .and_modify(|current| {
-                let _ = merge_unqualified_import_visibility(current, visibility.clone());
-            })
-            .or_insert_with(|| visibility.clone());
+        insert_import_target(source_visibility, target_file, &visibility);
     }
 }
 
@@ -409,114 +423,112 @@ fn compose_unqualified_import_visibility(
     }
 }
 
-fn expand_unqualified_import_visibility(out: &mut UnqualifiedImportVisibilityMap) {
+/// 同じ段階の参照はすべて更新前の表から引く。公開範囲の計算では公開 import 同士を合成し、
+/// 各ファイルの解決では確定した公開表だけを経由する。直接の非公開 import は他に伝播しない。
+fn expand_unqualified_import_visibility(
+    out: &mut UnqualifiedImportVisibilityMap,
+    public_exports: Option<&UnqualifiedImportVisibilityMap>,
+) {
+    use UnqualifiedImportVisibility::{All, Hidden};
+
+    let mut updates = Vec::new();
     loop {
-        let snapshot = out.clone();
-        let mut changed_any = false;
-        for (source_file, targets) in &snapshot {
-            for (middle_file, outer_visibility) in targets {
-                if *outer_visibility == UnqualifiedImportVisibility::Hidden {
+        let exports = public_exports.unwrap_or(out);
+        for (&source, targets) in out.iter() {
+            let mut changes = BTreeMap::new();
+            for (middle, outer) in targets {
+                if *outer == Hidden {
                     continue;
                 }
-                let Some(middle_targets) = snapshot.get(middle_file) else {
+                let Some(reexports) = exports.get(middle) else {
                     continue;
                 };
-                for (target_file, inner_visibility) in middle_targets {
-                    if source_file == target_file {
+                for (&target, inner) in reexports {
+                    if source == target || *inner == Hidden || targets.get(&target) == Some(&All) {
                         continue;
                     }
-                    let composed =
-                        compose_unqualified_import_visibility(outer_visibility, inner_visibility);
-                    if composed == UnqualifiedImportVisibility::Hidden {
+                    let composed = compose_unqualified_import_visibility(outer, inner);
+                    if composed == Hidden {
                         continue;
                     }
-                    let source_visibility = out.entry(*source_file).or_insert_with(BTreeMap::new);
-                    let changed = match source_visibility.entry(*target_file) {
-                        Entry::Occupied(mut entry) => {
-                            merge_unqualified_import_visibility(entry.get_mut(), composed)
-                        }
-                        Entry::Vacant(entry) => {
-                            entry.insert(composed);
-                            true
-                        }
-                    };
-                    changed_any = changed_any || changed;
+                    // 同一の参照先に至る複数の別名は、経由するファイル番号順で統合する。
+                    let current = changes
+                        .entry(target)
+                        .or_insert_with(|| targets.get(&target).cloned().unwrap_or(Hidden));
+                    merge_import_visibility(current, composed);
+                }
+            }
+            for (target, next) in changes {
+                if targets.get(&target) != Some(&next) {
+                    updates.push((source, target, next));
                 }
             }
         }
-        if !changed_any {
+        if updates.is_empty() {
             break;
+        }
+        for (source, target, next) in updates.drain(..) {
+            out.entry(source).or_default().insert(target, next);
         }
     }
 }
 
-fn expand_unqualified_import_visibility_through_public_exports(
-    out: &mut UnqualifiedImportVisibilityMap,
-    public_exports: &UnqualifiedImportVisibilityMap,
-) {
-    loop {
-        let snapshot = out.clone();
-        let mut changed_any = false;
-        for (source_file, targets) in &snapshot {
-            for (middle_file, outer_visibility) in targets {
-                if *outer_visibility == UnqualifiedImportVisibility::Hidden {
-                    continue;
-                }
-                let Some(middle_targets) = public_exports.get(middle_file) else {
-                    continue;
-                };
-                for (target_file, inner_visibility) in middle_targets {
-                    if source_file == target_file {
-                        continue;
+/// 修飾名と非修飾名の解決で、結合先と公開された再エクスポートの計算を共有する。
+struct ImportGraph<'a> {
+    source_map: &'a SourceMap,
+    directives: Vec<&'a Directive>,
+    merges: BTreeMap<u32, BTreeSet<u32>>,
+    public_reexports: UnqualifiedImportVisibilityMap,
+}
+
+impl<'a> ImportGraph<'a> {
+    fn new(module: &'a crate::ast::Module, source_map: &'a SourceMap) -> Self {
+        let mut directives: Vec<&Directive> = module.directives.iter().collect();
+        for item in &module.root.items {
+            if let crate::ast::Stmt::Directive(d) = item {
+                directives.push(d);
+            }
+        }
+        let merges = build_merge_import_targets(&directives, source_map);
+        let public_reexports = build_public_reexport_visibility(&directives, source_map, &merges);
+        Self { source_map, directives, merges, public_reexports }
+    }
+}
+
+fn unqualified_aliases(visibility: &UnqualifiedImportVisibilityMap) -> ImportAliases {
+    let mut aliases = ImportAliases::new();
+    for (&file, imports) in visibility {
+        for target in imports.values() {
+            let UnqualifiedImportVisibility::Selected(selected) = target else {
+                continue;
+            };
+            for (name, original) in selected {
+                if name != original {
+                    let names = aliases.entry(file).or_default().entry(name.clone()).or_default();
+                    if !names.contains(original) {
+                        names.push(original.clone());
                     }
-                    let composed =
-                        compose_unqualified_import_visibility(outer_visibility, inner_visibility);
-                    if composed == UnqualifiedImportVisibility::Hidden {
-                        continue;
-                    }
-                    let source_visibility = out.entry(*source_file).or_insert_with(BTreeMap::new);
-                    let changed = match source_visibility.entry(*target_file) {
-                        Entry::Occupied(mut entry) => {
-                            merge_unqualified_import_visibility(entry.get_mut(), composed)
-                        }
-                        Entry::Vacant(entry) => {
-                            entry.insert(composed);
-                            true
-                        }
-                    };
-                    changed_any = changed_any || changed;
                 }
             }
         }
-        if !changed_any {
-            break;
-        }
     }
+    aliases
 }
 
 pub fn build_unqualified_import_visibility(
     module: &crate::ast::Module,
     source_map: Option<&SourceMap>,
 ) -> UnqualifiedImportVisibilityMap {
-    unqualified_import_data(module, source_map).0
+    let Some(source_map) = source_map else {
+        return BTreeMap::new();
+    };
+    unqualified_import_data(&ImportGraph::new(module, source_map)).0
 }
 
 fn unqualified_import_data(
-    module: &crate::ast::Module,
-    source_map: Option<&SourceMap>,
+    graph: &ImportGraph<'_>,
 ) -> (UnqualifiedImportVisibilityMap, BTreeMap<u32, BTreeSet<u32>>) {
-    let Some(source_map) = source_map else {
-        return (BTreeMap::new(), BTreeMap::new());
-    };
-    let mut directives: Vec<&Directive> = module.directives.iter().collect();
-    for item in &module.root.items {
-        if let crate::ast::Stmt::Directive(d) = item {
-            directives.push(d);
-        }
-    }
-    let merge_import_targets = build_merge_import_targets(&directives, source_map);
-    let public_reexports =
-        build_public_reexport_visibility(&directives, source_map, &merge_import_targets);
+    let source_map = graph.source_map;
     let mut out = BTreeMap::new();
     for (file_id, _) in source_map.iter_paths() {
         out.entry(file_id.0).or_insert_with(BTreeMap::new);
@@ -524,7 +536,7 @@ fn unqualified_import_data(
     let root_file = source_map.iter_paths().next().map(|(file_id, _)| file_id.0);
     let mut root_has_no_prelude = false;
     let mut root_has_explicit_prelude = false;
-    for directive in directives {
+    for &directive in &graph.directives {
         match directive {
             Directive::Import {
                 path, clause, span, ..
@@ -534,7 +546,7 @@ fn unqualified_import_data(
                     span.file_id.0,
                     expand_files_through_merge_imports(
                         import_target_files(source_map, span.file_id.0, path),
-                        &merge_import_targets,
+                        &graph.merges,
                     ),
                     import_clause_unqualified_visibility(clause),
                 );
@@ -545,7 +557,7 @@ fn unqualified_import_data(
                     span.file_id.0,
                     expand_files_through_merge_imports(
                         import_target_files(source_map, span.file_id.0, path),
-                        &merge_import_targets,
+                        &graph.merges,
                     ),
                     UnqualifiedImportVisibility::All,
                 );
@@ -559,7 +571,7 @@ fn unqualified_import_data(
                     span.file_id.0,
                     expand_files_through_merge_imports(
                         import_target_files(source_map, span.file_id.0, path),
-                        &merge_import_targets,
+                        &graph.merges,
                     ),
                     UnqualifiedImportVisibility::All,
                 );
@@ -579,16 +591,16 @@ fn unqualified_import_data(
                 root_file,
                 expand_files_through_merge_imports(
                     import_target_files(source_map, root_file, "std/prelude_base"),
-                    &merge_import_targets,
+                    &graph.merges,
                 ),
                 UnqualifiedImportVisibility::All,
             );
         }
     }
-    expand_unqualified_import_visibility_through_public_exports(&mut out, &public_reexports);
+    expand_unqualified_import_visibility(&mut out, Some(&graph.public_reexports));
     let mut anchors = BTreeMap::<u32, BTreeSet<u32>>::new();
-    for &root in merge_import_targets.keys() {
-        for file in expand_files_through_merge_imports(BTreeSet::from([root]), &merge_import_targets) {
+    for &root in graph.merges.keys() {
+        for file in expand_files_through_merge_imports(BTreeSet::from([root]), &graph.merges) {
             anchors.entry(file).or_default().insert(root);
         }
     }
@@ -602,75 +614,45 @@ pub fn build_qualified_import_targets(
     let Some(source_map) = source_map else {
         return BTreeMap::new();
     };
-    let mut directives: Vec<&Directive> = module.directives.iter().collect();
-    for item in &module.root.items {
-        if let crate::ast::Stmt::Directive(d) = item {
-            directives.push(d);
-        }
-    }
-    let merge_import_targets = build_merge_import_targets(&directives, source_map);
-    let public_reexports =
-        build_public_reexport_visibility(&directives, source_map, &merge_import_targets);
+    qualified_import_targets(&ImportGraph::new(module, source_map))
+}
+
+fn qualified_import_targets(graph: &ImportGraph<'_>) -> QualifiedImportTargets {
     let mut out: QualifiedImportTargets = BTreeMap::new();
-    for directive in directives {
+    for &directive in &graph.directives {
         let Directive::Import {
             path, clause, span, ..
         } = directive
         else {
             continue;
         };
-        let aliases: Vec<String> = match clause {
-            ImportClause::DefaultAlias => default_import_alias(path)
-                .map(|alias| vec![alias])
-                .unwrap_or_default(),
-            ImportClause::Alias(alias) => vec![alias.clone()],
-            _ => Vec::new(),
+        let alias = match clause {
+            ImportClause::DefaultAlias => default_import_alias(path),
+            ImportClause::Alias(alias) => Some(alias.clone()),
+            _ => None,
         };
-        if aliases.is_empty() {
+        let Some(alias) = alias else {
             continue;
-        }
+        };
         let target_files = expand_files_through_merge_imports(
-            import_target_files(source_map, span.file_id.0, path),
-            &merge_import_targets,
+            import_target_files(graph.source_map, span.file_id.0, path),
+            &graph.merges,
         );
         if target_files.is_empty() {
             continue;
         }
-        let file_aliases = out.entry(span.file_id.0).or_default();
-        for alias in aliases {
-            let alias_targets = file_aliases.entry(alias).or_default();
-            for target_file in &target_files {
-                merge_qualified_import_visibility(
-                    alias_targets,
-                    *target_file,
-                    UnqualifiedImportVisibility::All,
-                );
-                if let Some(reexports) = public_reexports.get(target_file) {
-                    for (reexport_file, visibility) in reexports {
-                        merge_qualified_import_visibility(
-                            alias_targets,
-                            *reexport_file,
-                            visibility.clone(),
-                        );
-                    }
+        let aliases = out.entry(span.file_id.0).or_default();
+        let targets = aliases.entry(alias).or_default();
+        for target in target_files {
+            insert_import_target(targets, target, &UnqualifiedImportVisibility::All);
+            if let Some(reexports) = graph.public_reexports.get(&target) {
+                for (&file, visibility) in reexports {
+                    insert_import_target(targets, file, visibility);
                 }
             }
         }
     }
     out
-}
-
-fn merge_qualified_import_visibility(
-    targets: &mut QualifiedImportVisibilityMap,
-    target_file: u32,
-    visibility: UnqualifiedImportVisibility,
-) {
-    targets
-        .entry(target_file)
-        .and_modify(|current| {
-            let _ = merge_unqualified_import_visibility(current, visibility.clone());
-        })
-        .or_insert(visibility);
 }
 
 fn build_public_reexport_visibility(
@@ -706,7 +688,7 @@ fn build_public_reexport_visibility(
             import_clause_unqualified_visibility(clause),
         );
     }
-    expand_unqualified_import_visibility(&mut out);
+    expand_unqualified_import_visibility(&mut out, None);
     out
 }
 
@@ -739,18 +721,149 @@ fn expand_files_through_merge_imports(
     merge_import_targets: &BTreeMap<u32, BTreeSet<u32>>,
 ) -> BTreeSet<u32> {
     let mut expanded = target_files;
-    let mut stack = expanded.iter().copied().collect::<Vec<_>>();
-    while let Some(file_id) = stack.pop() {
-        let Some(merged_files) = merge_import_targets.get(&file_id) else {
-            continue;
-        };
-        for merged_file in merged_files {
-            if expanded.insert(*merged_file) {
-                stack.push(*merged_file);
+    let mut stack = expanded
+        .iter()
+        .filter_map(|id| merge_import_targets.get(id))
+        .collect::<Vec<_>>();
+    while let Some(merged_files) = stack.pop() {
+        for &file in merged_files {
+            if expanded.insert(file) {
+                if let Some(children) = merge_import_targets.get(&file) {
+                    stack.push(children);
+                }
             }
         }
     }
     expanded
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    fn selected(names: &[(&str, &str)]) -> UnqualifiedImportVisibility {
+        UnqualifiedImportVisibility::Selected(
+            names
+                .iter()
+                .map(|&(visible, original)| (visible.into(), original.into()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn public_paths_compose_distinct_aliases_without_reexporting_private_imports() {
+        use UnqualifiedImportVisibility::{All, Hidden};
+        let mut public = BTreeMap::from([
+            (1, BTreeMap::from([(2, All), (3, All)])),
+            (2, BTreeMap::from([(4, selected(&[("left", "a")]))])),
+            (3, BTreeMap::from([(4, selected(&[("right", "b")]))])),
+            (4, BTreeMap::from([(5, selected(&[("a", "alpha"), ("b", "beta")]))])),
+        ]);
+        expand_unqualified_import_visibility(&mut public, None);
+        assert_eq!(public[&1][&5], selected(&[("left", "alpha"), ("right", "beta")]));
+
+        let mut visible = BTreeMap::from([
+            (0, BTreeMap::from([(1, selected(&[("pick", "right")])), (4, Hidden)])),
+            (1, BTreeMap::from([(6, All)])),
+        ]);
+        expand_unqualified_import_visibility(&mut visible, Some(&public));
+        assert_eq!(visible[&0][&4], selected(&[("pick", "b")]));
+        assert_eq!(visible[&0][&5], selected(&[("pick", "beta")]));
+        assert!(!visible[&0].contains_key(&6));
+        assert_eq!(visible[&1][&6], All);
+    }
+
+    #[test]
+    fn import_cycles_preserve_open_visibility_and_distinct_merge_roots() {
+        use UnqualifiedImportVisibility::{All, Hidden};
+        let mut public = BTreeMap::from([
+            (0, BTreeMap::from([(1, All), (2, All), (3, Hidden)])),
+            (1, BTreeMap::from([(2, selected(&[("alias", "name")]))])),
+            (2, BTreeMap::from([(0, All)])),
+        ]);
+        expand_unqualified_import_visibility(&mut public, None);
+        assert_eq!(public[&0][&2], All);
+        assert_eq!(public[&0][&3], Hidden);
+        assert_eq!(public[&1][&0], selected(&[("alias", "name")]));
+        assert!(!public[&1].contains_key(&3));
+        for (file, row) in &public {
+            assert!(!row.contains_key(file));
+        }
+
+        let merges = BTreeMap::from([
+            (0, BTreeSet::from([1, 2])),
+            (1, BTreeSet::from([2, 3])),
+            (2, BTreeSet::from([0])),
+            (4, BTreeSet::from([3])),
+        ]);
+        assert_eq!(
+            expand_files_through_merge_imports(BTreeSet::from([0, 7]), &merges),
+            BTreeSet::from([0, 1, 2, 3, 7])
+        );
+    }
+
+    #[test]
+    fn alias_lookup_preserves_target_order_visibility_and_qualification() {
+        let mut sources = SourceMap::new();
+        let main = sources.add(
+            "main.nepl",
+            String::from(concat!(
+                "#no_prelude\n",
+                "#import \"facade\" as f\n",
+                "#import \"facade\" as *\n",
+                "#import \"b\" as { beta as pick }\n",
+                "#import \"c\" as { alpha as pick }\n",
+            )),
+        );
+        let facade = sources.add(
+            "facade.nepl",
+            String::from(concat!(
+                "#import pub \"a\" as { alpha as pick }\n",
+                "#import \"internal\" as { hidden as pick }\n",
+            )),
+        );
+        let a = sources.add("a.nepl", String::new());
+        let b = sources.add("b.nepl", String::new());
+        let c = sources.add("c.nepl", String::new());
+        let internal = sources.add("internal.nepl", String::new());
+        for (file, name) in [
+            (main, "facade"), (main, "b"), (main, "c"),
+            (facade, "a"), (facade, "internal"),
+        ] {
+            sources.record_import(file, name, alloc::format!("{name}.nepl"));
+        }
+        let parse = |file| {
+            let lex = crate::lexer::lex(file, sources.get(file).unwrap());
+            let parsed = crate::parser::parse_tokens(file, lex);
+            assert!(parsed.diagnostics.is_empty());
+            parsed.module.unwrap()
+        };
+        let mut module = parse(main);
+        module.directives.extend(parse(facade).directives);
+        let imports = ImportResolution::from_module(&module, Some(&sources));
+        let names = imports.iter_unqualified_lookup_names(main.0, "pick");
+        assert_eq!(names.clone().collect::<Vec<_>>(), ["pick", "alpha", "beta"]);
+        assert_eq!(names.collect::<Vec<_>>(), ["pick", "alpha", "beta"]);
+        assert_eq!(imports.unqualified_lookup_names(main.0, "other"), ["other"]);
+        assert_eq!(
+            imports.qualified_lookup_names(main.0, "f", "pick"),
+            Some(vec![(facade.0, String::from("pick")), (a.0, String::from("alpha"))])
+        );
+        assert!(imports.binding_is_visible_unqualified(main.0, "pick", a.0, "alpha"));
+        assert!(imports.binding_is_visible_unqualified(main.0, "pick", b.0, "beta"));
+        assert!(imports.binding_is_visible_unqualified(main.0, "pick", c.0, "alpha"));
+        assert!(!imports.binding_is_visible_unqualified(main.0, "pick", internal.0, "hidden"));
+        assert!(imports.binding_is_visible_unqualified(facade.0, "pick", internal.0, "hidden"));
+        assert_eq!(
+            imports.unqualified_visibility,
+            build_unqualified_import_visibility(&module, Some(&sources))
+        );
+        assert_eq!(
+            imports.qualified_targets,
+            build_qualified_import_targets(&module, Some(&sources))
+        );
+        assert_eq!(ImportResolution::from_module(&module, None), ImportResolution::default());
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

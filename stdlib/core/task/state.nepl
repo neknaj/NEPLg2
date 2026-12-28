@@ -1,0 +1,478 @@
+//: # 協調実行するタスクの状態
+//: 各タスクの状態は利用側が `i64` で保持する。すべての操作は純粋関数であり、
+//: 実行時間と追加領域は一定である。タスク本体、局所変数、時計の管理は利用側が担う。
+//: 同じ枠の更新は直列に行い、各操作の結果を次の操作に渡す。
+//:
+//: 一つの executor では各枠を一度だけ `new` で初期化する。同じ枠の次のタスクは
+//: 直前の状態に `spawn` を適用して登録する。通知先は枠番号と世代番号を含み、
+//: 同じ executor の中でのみ有効である。古い状態に戻すと過去の通知先が再び有効になる。
+//: 通知先には通知を登録した時点の `token` を保存し、配送時に再取得しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 0
+//:     let id task::token initial
+//:     let first task::begin initial id
+//:     let paused task::pending first id
+//:     let resumed task::begin task::wake paused id id
+//:     if task::completed task::complete resumed id 1 0
+//: ```
+
+#indent 4
+
+#import "core/math/bool" as *
+#import "core/math/convert/width" as *
+#import "core/math/i32/bitwise" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i64" as *
+
+//: 下位 3 ビットを状態、続く 5 ビットを枠番号、続く 55 ビットを世代番号とする。
+//: 0 は未登録、1 は実行可能、2 は待機、3 は実行中、4 は実行中に通知済み、
+//: 5 は取消要求中、6 は完了、7 は取消済みである。負の値は無効な枠を表す。
+//: 範囲外の枠を登録しようとしても、実行可能な状態には移行しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let invalid task::new -1
+//:     if task::ready task::spawn invalid 0 1
+//: ```
+fn phase %fn i64 i32 \state:
+    if lt state extend_u 0 -1 and wrap state 7
+
+//: 世代と枠番号を保ち、状態だけを更新する。
+//: 待機と再開の前後で同じ通知先が同じ枠を指すことを確認する。
+//:
+//: neplg2:test
+//: ret: 12
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 12
+//:     let id task::token initial
+//:     let paused task::pending task::begin initial id id
+//:     let resumed task::wake paused id
+//:     if task::ready resumed task::destination task::token resumed 0
+//: ```
+fn with_phase %fn i64 fn i32 i64 \state\value:
+    or and state extend_s -8 extend_u value
+
+//: 一つの実行可能集合で区別できる枠の数を返す。
+//: 最終枠番号は容量より一つ小さい。容量と同じ番号は無効である。
+//:
+//: neplg2:test
+//: ret: 31
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/math/i32/arith" as *
+//: fn main %fn void i32 \void:
+//:     let upper task::capacity
+//:     let last task::new sub upper 1
+//:     if task::can_spawn task::new upper 0 task::slot last
+//: ```
+pub fn capacity %fn void i32 \void:
+    32
+
+//: 0 以上 `capacity` 未満の枠を未登録にする。範囲外では無効値を返す。
+//: 未登録の状態では登録だけが可能で、タスク本体の開始には登録を要する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let idle task::new 5
+//:     if task::can_spawn idle:
+//:         then: if task::ready idle 0 1
+//:         else: 0
+//: ```
+pub fn new %fn i32 i64 \index:
+    if lt_u index capacity extend_u shl index 3 extend_s -1
+
+//: 未登録や完了後も枠番号を保持する。無効な枠では −1 を返す。
+//: 完了後に通知先が無効になっても、同じ枠番号を実行可能集合の更新に使える。
+//:
+//: neplg2:test
+//: ret: 29
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 29
+//:     let id task::token initial
+//:     let done task::complete task::begin initial id id
+//:     task::slot done
+//: ```
+pub fn slot %fn i64 i32 \state:
+    if lt state extend_u 0 -1 and shr_u wrap state 3 31
+
+//: 登録できるのは未登録、完了、取消済みの枠である。
+//: 各枠に登録できる回数は 2 の 55 乗から 1 を引いた値であり、世代番号は循環しない。
+//: 本体が制御を保持している間、取消要求だけでは再登録できない。制御の返却後に登録できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 1
+//:     let id task::token initial
+//:     let stopping task::cancel task::begin initial id id
+//:     if task::can_spawn stopping:
+//:         then: 0
+//:         else: if task::can_spawn task::pending stopping id 1 0
+//: ```
+pub fn can_spawn %fn i64 bool \state:
+    let current phase state
+    let vacant or eq current 0 ge current 6
+    let generation shr_u state extend_u 8
+    let limit shr_u extend_s -1 extend_u 9
+    and vacant lt generation limit
+
+//: 世代を一つ進めて実行可能にする。使用中、無効、世代上限の枠は変更しない。
+//: 呼出側は登録前に `can_spawn` で成否を判定できる。
+//: 使用中の枠に登録を繰り返しても、最初に取得した通知先で開始できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let first task::spawn task::new 4
+//:     let id task::token first
+//:     let repeated task::spawn first
+//:     if task::running task::begin repeated id 1 0
+//: ```
+pub fn spawn %fn i64 i64 \state:
+    if can_spawn state add with_phase state 1 extend_u 256 state
+
+//: 現在のタスクへの通知先を返す。未登録、完了、取消済み、無効のときは 0 を返す。
+//: 取消要求中の通知先は実行中の本体が制御を返すために保持する。
+//: 完了時に通知先は無効になる。以前の通知先を使って完了済みのタスクを再開できない。
+//:
+//: neplg2:test
+//: ret: -1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 8
+//:     let id task::token initial
+//:     let done task::complete task::begin initial id id
+//:     let ignored task::wake done id
+//:     if task::completed ignored task::destination task::token ignored 0
+//: ```
+pub fn token %fn i64 i64 \state:
+    let current phase state
+    if and ge current 1 le current 5 shr_u state extend_u 3 extend_u 0
+
+//: 通知の配送先となる枠番号を返す。形式が不正な通知先では −1 を返す。
+//: 配送先の世代は `wake` 等で照合する。
+//: 通知先から集合内の最終枠を復元する。登録前に取得した無効な通知先は拒否する。
+//:
+//: neplg2:test
+//: ret: 31
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//:| #import "core/math/i32/compare" as *
+//: fn main %fn void i32 \void:
+//:     let idle task::new 31
+//:     let invalid task::destination task::token idle
+//:     let id task::token task::spawn idle
+//:     if eq invalid -1 task::destination id 0
+//: ```
+pub fn destination %fn i64 i32 \id:
+    let upper shl extend_u 1 extend_u 60
+    if and ge id extend_u 32 lt id upper and wrap id 31 -1
+
+//: 有効な通知先に限り、世代と枠番号の両方を照合する。
+//: 同じ枠を再利用しても、前の世代宛ての通知では待機を解除しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let first task::spawn task::new 9
+//:     let old task::token first
+//:     let next task::spawn task::cancel first old
+//:     let current task::token next
+//:     let paused task::pending task::begin next current current
+//:     if task::waiting task::wake paused old 1 0
+//: ```
+fn matches %fn i64 fn i64 bool \state\id:
+    and gt id extend_u 0 eq token state id
+
+//: 次の実行対象として選択可能か判定する。
+//: 登録直後のタスクは選択できる。本体が開始した後は次の選択対象から外れる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 0
+//:     let active task::begin initial task::token initial
+//:     if task::ready initial:
+//:         then: if task::ready active 0 1
+//:         else: 0
+//: ```
+pub fn ready %fn i64 bool \state:
+    eq phase state 1
+
+//: タスクが通知を待っているか判定する。
+//: 実行中に再通知がなければ、制御を返した時点で待機する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 7
+//:     let id task::token initial
+//:     let paused task::pending task::begin initial id id
+//:     if task::waiting paused 1 0
+//: ```
+pub fn waiting %fn i64 bool \state:
+    eq phase state 2
+
+//: 本体が制御を保持しているか判定する。実行中の通知と取消要求を含む。
+//: 実行中の取消要求を受けた本体には、制御を返すまで使用中の領域を保持する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 6
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let requested task::cancel active id
+//:     if task::running requested:
+//:         then: if task::running task::complete requested id 0 1
+//:         else: 0
+//: ```
+pub fn running %fn i64 bool \state:
+    let current phase state
+    and ge current 3 le current 5
+
+//: 本体が正常に完了したか判定する。
+//: 開始前の完了報告は受理しない。開始後の同じ通知先による報告を受理する。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 2
+//:     let id task::token initial
+//:     let early task::complete initial id
+//:     let done task::complete task::begin early id id
+//:     if task::completed early 0 if task::completed done 1 0
+//: ```
+pub fn completed %fn i64 bool \state:
+    eq phase state 6
+
+//: 取消処理が完了し、本体が制御を返したことを判定する。
+//: 待機中の取消は直ちに確定し、後続の通知を受理しない。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 1
+//:     let id task::token initial
+//:     let paused task::pending task::begin initial id id
+//:     let stopped task::cancel paused id
+//:     if task::cancelled task::wake stopped id 1 0
+//: ```
+pub fn cancelled %fn i64 bool \state:
+    eq phase state 7
+
+//: 現在の世代が実行可能な場合に限り、一回分の処理を開始する。
+//: 本体は `ready` を確認してから呼び、制御を返す際に `pending` または `complete` を使う。
+//: 同じ世代番号でも枠番号の異なる通知先による開始を拒否する。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let a task::spawn task::new 2
+//:     let b task::spawn task::new 3
+//:     let after task::begin a task::token b
+//:     if task::ready after task::slot after 0
+//: ```
+pub fn begin %fn i64 fn i64 i64 \state\id:
+    if and ready state matches state id with_phase state 3 state
+
+//: 待機中なら実行可能にし、実行中なら次回の実行を予約する。
+//: 同じ実行機会に対する複数の通知は一回にまとめる。取消要求後の通知は破棄する。
+//: 実行中の重複通知は、次に制御を返す際に一度だけ受理される。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 3
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let twice task::wake task::wake active id id
+//:     let again task::pending twice id
+//:     let later task::pending task::begin again id id
+//:     if task::ready again:
+//:         then: if task::waiting later 1 0
+//:         else: 0
+//: ```
+pub fn wake %fn i64 fn i64 i64 \state\id:
+    if matches state id:
+        then:
+            if waiting state:
+                then: with_phase state 1
+                else: if eq phase state 3 with_phase state 4 state
+        else: state
+
+//: 実行中の取消は本体が制御を返すまで確定を延期し、その間の再登録を防ぐ。
+//: 実行可能または待機中なら直ちに取消済みとする。別の世代には作用しない。
+//: 実行可能な状態からの取消には本体の制御返却を要しない。同じ枠を直ちに再利用できる。
+//:
+//: neplg2:test
+//: ret: 11
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 11
+//:     let stopped task::cancel initial task::token initial
+//:     if task::cancelled stopped task::slot task::spawn stopped 0
+//: ```
+pub fn cancel %fn i64 fn i64 i64 \state\id:
+    if matches state id:
+        then: with_phase state if running state 5 7
+        else: state
+
+//: 実行中の本体からの返却だけを受理する。取消要求は返却結果より優先する。
+//: 実行中の本体に対する別の枠からの完了報告を無視し、正しい報告を待つ。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let first task::spawn task::new 4
+//:     let other task::spawn task::new 5
+//:     let id task::token first
+//:     let active task::begin first id
+//:     let kept task::complete active task::token other
+//:     if task::running kept:
+//:         then: if task::completed task::complete kept id 1 0
+//:         else: 0
+//: ```
+fn finish %fn i64 fn i64 fn i32 i64 \state\id\outcome:
+    if and running state matches state id:
+        then: with_phase state if eq phase state 5 7 outcome
+        else: state
+
+//: 実行中に通知があれば次回も実行可能とし、それ以外の場合は通知を待つ。
+//: 実行中に受けた通知は次の実行機会を予約する。制御を返した直後から再開できる。
+//:
+//: neplg2:test
+//: ret: 1
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 10
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let again task::pending task::wake active id id
+//:     if task::running task::begin again id 1 0
+//: ```
+pub fn pending %fn i64 fn i64 i64 \state\id:
+    finish state id if eq phase state 4 1 2
+
+//: 正常完了を記録し、実行中に受けた再通知を破棄する。
+//: 正常な完了報告は、実行中に予約した再実行に優先する。
+//:
+//: neplg2:test
+//: ret: 18
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/task/state" as task
+//: fn main %fn void i32 \void:
+//:     let initial task::spawn task::new 18
+//:     let id task::token initial
+//:     let active task::begin initial id
+//:     let done task::complete task::wake active id id
+//:     if task::completed done task::slot done 0
+//: ```
+pub fn complete %fn i64 fn i64 i64 \state\id:
+    finish state id 6

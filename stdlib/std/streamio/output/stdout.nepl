@@ -1,6 +1,27 @@
 //: # [標準出力/ひょうじゅんしゅつりょく]への[書/か]き[込/こ]み
-//: `write` は `ByteBuf` と `str` を[引数型/ひきすうがた]で[区別/くべつ]する。
+//: `write` は `ByteBuf`、`str`、`i32` を引数型で区別する。整数は十進表記で出力する。
 //: [成功/せいこう][時/じ]にはストリームを[返/かえ]す。[失敗/しっぱい][時/じ]は `std/stdio` のエラーを[伝播/でんぱ]する。
+//:
+//: バイト列と文字列を標準出力に続けて出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "A雪"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/stdout" as *
+//:| #import "std/streamio/output/types" as { StdoutStream }
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "A"
+//:     let first unwrap_ok write StdoutStream unit data
+//:     let _ unwrap_ok write first "雪"
+//:     0
+//: ```
 
 #indent 4
 
@@ -8,6 +29,7 @@
 #import "alloc/io" as *
 pub #import "alloc/io/traits" as *
 #import "core/result" as *
+#import "std/io/write" as io
 #import "std/stdio" as *
 #import "std/streamio/output/types" as *
 
@@ -15,7 +37,7 @@ pub #import "alloc/io/traits" as *
 //: `StdoutStream` にバイト[列/れつ]を[出力/しゅつりょく]する。[成否/せいひ]にかかわらずバッファを[解放/かいほう]する。
 impl ByteWriter for StdoutStream:
     fn write %impure fn StdoutStream impure fn ByteBuf Result StdoutStream StdErrorKind \stream\bytes:
-        match stdio_write_bytes_result bytes:
+        match write_stdout bytes:
             Result::Ok _:
                 Result::Ok stream
             Result::Err e:
@@ -25,11 +47,82 @@ impl ByteWriter for StdoutStream:
 //: `StdoutStream` に UTF-8 [文字列/もじれつ]を[出力/しゅつりょく]する。
 impl TextWriter for StdoutStream:
     fn write %impure fn StdoutStream impure fn str Result StdoutStream StdErrorKind \stream\text:
-        match stdio_write_str_result text:
+        match write_stdout text:
             Result::Ok _:
                 Result::Ok stream
             Result::Err e:
                 Result::Err e
+
+//: 十進表記と任意の LF をまとめて標準出力に送る。部分書き込みの処理は `write_decimal` が担当する。
+//:
+//: 改行の指定が異なる 2 回の数値出力を同じストリームに送る。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "-21474836480\n"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/stdout" as *
+//:| #import "std/streamio/output/types" as { StdoutStream }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok write StdoutStream unit -2147483648
+//:     let _ unwrap_ok writeln first 0
+//:     0
+//: ```
+fn send_decimal %impure fn StdoutStream impure fn i32 impure fn bool Result StdoutStream StdErrorKind \stream\value\newline:
+    match io::write_decimal 1 value newline:
+        Result::Ok _: Result::Ok stream
+        Result::Err e: Result::Err io::error_kind e
+
+//: 整数を十進表記で標準出力へ書き込む。改行は付加しない。
+//:
+//: 整数の十進表記に続けて区切り文字を出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "65,"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/stdout" as *
+//:| #import "std/streamio/output/types" as { StdoutStream }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok write StdoutStream unit 65
+//:     let _ unwrap_ok write first ","
+//:     0
+//: ```
+pub fn write %impure fn StdoutStream impure fn i32 Result StdoutStream StdErrorKind \stream\value:
+    send_decimal stream value false
+
+//: 整数の十進表記と LF を標準出力へ書き込む。ホストが全量を受理すれば書き込みは 1 回である。
+//:
+//: 連続して送った整数の末尾に LF が 1 個ずつ含まれることを確認する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "0\n1\n"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/output/stdout" as *
+//:| #import "std/streamio/output/types" as { StdoutStream }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok writeln StdoutStream unit 0
+//:     let _ unwrap_ok writeln first 1
+//:     0
+//: ```
+pub fn writeln %impure fn StdoutStream impure fn i32 Result StdoutStream StdErrorKind \stream\value:
+    send_decimal stream value true
 
 //: ## flush
 //: [出力/しゅつりょく]を[保留/ほりゅう]しないため、[同/おな]じストリームを[返/かえ]す。

@@ -13,7 +13,7 @@
 //:| #import "core/math/convert/width" as *
 //: fn main %fn void i32 \void:
 //:     let number %f64 convert_s 11
-//:     wrap (trunc_s number)
+//:     wrap trunc_s number
 //: ```
 
 #indent 4
@@ -104,8 +104,8 @@ pub fn trunc_u %fn f32 i64 \a:
 //:| #import "core/math/f32/binary" as *
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_sat_s (div 1.0 0.0)
-//:     wrap (shr_u value (extend_s 32))
+//:     let value %i64 trunc_sat_s div 1.0 0.0
+//:     wrap shr_u value extend_s 32
 //: ```
 pub fn trunc_sat_s %fn f32 i64 \a:
     #if[target=wasm]
@@ -133,7 +133,7 @@ pub fn trunc_sat_s %fn f32 i64 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_sat_u (div 0.0 0.0)
+//:     let value %i64 trunc_sat_u div 0.0 0.0
 //:     wrap value
 //: ```
 pub fn trunc_sat_u %fn f32 i64 \a:
@@ -161,7 +161,7 @@ pub fn trunc_sat_u %fn f32 i64 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_s (promote -3.75)
+//:     let value %i64 trunc_s promote -3.75
 //:     wrap value
 //: ```
 pub fn trunc_s %fn f64 i64 \a:
@@ -198,7 +198,7 @@ pub fn trunc_s %fn f64 i64 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_u (promote -0.75)
+//:     let value %i64 trunc_u promote -0.75
 //:     wrap value
 //: ```
 pub fn trunc_u %fn f64 i64 \a:
@@ -236,8 +236,8 @@ pub fn trunc_u %fn f64 i64 \a:
 //:| #import "core/math/f32/binary" as *
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_sat_s (promote (div 1.0 0.0))
-//:     wrap (shr_u value (extend_s 32))
+//:     let value %i64 trunc_sat_s promote div 1.0 0.0
+//:     wrap shr_u value extend_s 32
 //: ```
 pub fn trunc_sat_s %fn f64 i64 \a:
     #if[target=wasm]
@@ -265,7 +265,7 @@ pub fn trunc_sat_s %fn f64 i64 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/f32/binary" as *
 //: fn main %fn void i32 \void:
-//:     let value %i64 trunc_sat_u (promote (div 1.0 0.0))
+//:     let value %i64 trunc_sat_u promote div 1.0 0.0
 //:     wrap value
 //: ```
 pub fn trunc_sat_u %fn f64 i64 \a:

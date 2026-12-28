@@ -1,0 +1,157 @@
+//: # 前置式の引数に置いた条件式
+//: 演算ごとの期待型で分岐の型を決定する。式の検査中だけ予約語を呼び出し候補に加える。
+//: 各節を検査した後、解決済みの式木で cond、then、else の位置を照合する。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as { SelfhostToken }
+#import "neplg2/core/ty/ty" as *
+#import "../expr/argument_payload" as *
+#import "../expr/call_candidate" as *
+#import "../expr/call_reduce" as *
+#import "../expr/candidate_collection" as *
+#import "../expr/checked_tree" as *
+#import "../expr/checked_tree_id" as *
+#import "../expr/expectation" as *
+#import "../expr/model" as *
+#import "./conditional_operators" as control
+#import "./conditional_operators" as { BranchTypes, Keywords }
+#import "./function_bindings" as *
+
+//: 予約語を含まない通常の呼び出しでは、スコープと候補表をそのまま参照する。
+fn first_marker %fn &SelfhostExprPrefixList Option SelfhostSourceSpan \prefix:
+    let n selfhost_expr_prefix_list_len prefix
+    let mut i 0
+    let mut found %Option SelfhostSourceSpan none
+    while and lt i n is_none found:
+        do:
+            let item unwrap selfhost_expr_prefix_list_get prefix i
+            if control::marker item.kind:
+                then: set found some item.span
+                else: unit
+            set i add i 1
+    found
+
+//: 同じ予約語の各出現位置を一つの定義 ID に対応付ける。
+fn register %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn &SelfhostExprPrefixList impure fn BranchTypes Result SelfhostFunctionBindings StdErrorKind \initial\arena\source\prefix\types:
+    let n selfhost_expr_prefix_list_len prefix
+    let mut i 0
+    let mut state %Result SelfhostFunctionBindings StdErrorKind Result::Ok initial
+    while lt i n:
+        do:
+            let item unwrap selfhost_expr_prefix_list_get prefix i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok bindings:
+                    match control::operator types item.kind:
+                        Option::None: Result::Ok bindings
+                        Option::Some ty:
+                            match selfhost_name_scope_find names &bindings item.span source:
+                                Option::Some _: Result::Ok bindings
+                                Option::None: control::bind_builtin bindings arena source item.span ty
+    state
+
+//: ラベルに対応する条件式の引数位置を検査する。通常の呼び出しと式の先頭にはラベルを許可しない。
+fn misplaced %fn &SelfhostCheckedExprTree fn Keywords fn SelfhostCheckedExprId fn i32 Option SelfhostSourceSpan \tree\labels\id\position:
+    match selfhost_checked_expr_tree_get_node tree id:
+        Option::None: none
+        Option::Some node:
+            match node.kind:
+                SelfhostCheckedExprNodeKind::DirectCall call:
+                    let target call.candidate.def_id
+                    let guard and ne position 0 control::matches labels.condition target
+                    let yes and ne position 1 control::matches labels.when_true target
+                    let no and ne position 2 control::matches labels.when_false target
+                    if or guard or yes no some call.callee_span none
+                _: none
+
+//: 親の呼び出しと引数の順序が確定してからラベルを照合する。
+fn arguments %fn &SelfhostCheckedExprTree fn Keywords fn SelfhostCheckedArgumentRange fn bool Option SelfhostSourceSpan \tree\labels\range\branch:
+    let n selfhost_checked_argument_range_count range
+    let mut i 0
+    let mut invalid %Option SelfhostSourceSpan none
+    while and lt i n is_none invalid:
+        do:
+            match selfhost_checked_expr_tree_get_argument tree range i:
+                Option::None: unit
+                Option::Some argument:
+                    match argument.kind:
+                        SelfhostCheckedArgumentKind::CheckedExpr id: set invalid misplaced tree labels id if branch i -1
+                        _: unit
+            set i add i 1
+    invalid
+
+//: 各ノードと各引数を一度調べる。ラベルを省略した式の検査には再走査を要しない。
+fn validate %fn &SelfhostCheckedExprTree fn Keywords fn SelfhostCheckedExprId Option SelfhostSourceSpan \tree\labels\root:
+    let has_labels or is_some labels.condition or is_some labels.when_true is_some labels.when_false
+    let n if has_labels selfhost_checked_expr_tree_node_len tree 0
+    let mut invalid %Option SelfhostSourceSpan if has_labels misplaced tree labels root -1 none
+    let mut i 0
+    while and lt i n is_none invalid:
+        do:
+            let node unwrap selfhost_checked_expr_tree_get_node tree SelfhostCheckedExprId i
+            set i add i 1
+            match node.kind:
+                SelfhostCheckedExprNodeKind::DirectCall call:
+                    let branch control::matches labels.branch call.candidate.def_id
+                    set invalid arguments tree labels call.arguments branch
+                SelfhostCheckedExprNodeKind::IndirectCall call:
+                    set invalid match misplaced tree labels call.callee -1:
+                        Option::Some span: some span
+                        Option::None: arguments tree labels call.arguments false
+                _: unit
+    invalid
+
+//: 署名や定義の登録に成功した後の呼び出しは、通常の前置式と同じ検査器へ渡す。
+fn check %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn SelfhostFunctionBindings impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\prefix\bindings\candidates\expected:
+    let scope names &bindings
+    let labels control::prepare prefix scope source
+    let result selfhost_call_reduce_prefix_with_source tokens source arena prefix scope value_types &bindings callables &bindings candidates expected
+    free bindings
+    match result:
+        Result::Err e: Result::Err e
+        Result::Ok owned:
+            let root selfhost_call_reduce_owned_result_root_expr &owned
+            match validate selfhost_call_reduce_owned_result_checked_tree &owned labels root:
+                Option::None: Result::Ok owned
+                Option::Some span:
+                    selfhost_type_arena_free selfhost_call_reduce_owned_result_into_arena owned
+                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnexpectedBranch span
+
+//: 予約語の登録時に発生した失敗を、元の式の位置に対応付ける。
+fn failure %fn StdErrorKind fn SelfhostSourceSpan SelfhostCallReduceError \error\span:
+    let kind match error:
+        StdErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+        _: SelfhostCallReduceErrorKind::InternalInvariant
+    selfhost_call_reduce_error_new kind span
+
+//: 明示型引数の具体化と局所束縛は、条件式を含む場合も呼び出し元の検査結果を使う。
+pub fn reduce %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostFunctionBindings impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\prefix\bindings\signatures\candidates\expected:
+    match first_marker prefix:
+        Option::None:
+            selfhost_call_reduce_prefix_with_source tokens source arena prefix names bindings value_types bindings signatures candidates expected
+        Option::Some span:
+            match control::allocate arena:
+                Result::Err e: Result::Err failure e span
+                Result::Ok allocated:
+                    let types allocated.types
+                    let next field::get allocated "arena"
+                    let initial match fork_bindings signatures bindings enclosing_effect bindings:
+                        Result::Err e: Result::Err e
+                        Result::Ok local: register local &next source prefix types
+                    match initial:
+                        Result::Err e:
+                            selfhost_type_arena_free next
+                            Result::Err failure e span
+                        Result::Ok named: check tokens source next prefix named candidates expected

@@ -1,0 +1,42 @@
+#indent 4
+
+//: # 検査済みモジュールの前置記法
+//:
+//: module に公開する定義の番号、署名数、定義数を続ける。署名、宣言、本体はそれぞれ番号順に置く。
+//: 全宣言を本体より先に読み取るため、後続の定義と再帰呼び出しにも同じ番号を使える。
+//: call に続く二つの整数は、呼び出す定義の番号と実引数の個数である。実引数は左から順に評価する。
+//:
+//: parse はファイル番号とテキストを、decode は借用したバイト列を受け取り、モジュール全体を検査する。
+//: 成功時は呼び出し側がモジュールを所有し、使用後に compiler/ir/module の free で解放する。
+//: format と encode は検査済みのモジュールを借用し、呼び出し側が所有する ByteBuf を返す。
+//: テキストは再解析した入力中の位置を、バイナリは元の宣言と命令のソース位置を保持する。
+//: 整数、真偽値と直接呼び出しは引き続き第 6 版で保存する。関数型、関数値の生成、
+//: 間接呼び出しを使うモジュールだけ第 7 版拡張案で保存する。第 6 版を指定するには module/v6 を使う。
+//: fn の後は署名番号、function の後は定義番号である。call_indirect は署名番号と実引数数、
+//: 関数値を得る式、各実引数の式を順に取る。署名番号の一致と effect は全定義で検査する。
+//:
+//: 次の例は一つの署名を二つの定義で共有し、後続の定義を二回呼び出す。
+//:
+//: neplg2:test
+//: ret: 42
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "compiler/ir/prefix/module" as prefix
+//:| #import "compiler/ir/module" as ir
+//:| #import "compiler/ir/module/interpreter" as run
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "module 0 1 2 sig pure 1 i32 i32 def 0 def 0 body return call 1 1 call 1 1 arg 0 body return add arg 0 i32 1"
+//:     let program unwrap_ok prefix::parse 7 source
+//:     let value run::evaluate &program 40
+//:     ir::free program
+//:     unwrap_ok value
+//: ```
+
+pub #import "./module/types" as { PrefixModuleError, ModulePoint }
+pub #import "./types" as { PrefixIrError }
+pub #import "./module/text" as { parse, format }
+pub #import "./module/binary/encode" as { encode }
+pub #import "./module/binary/decode" as { decode }

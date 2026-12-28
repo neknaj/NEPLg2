@@ -21,7 +21,7 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let path %str "tmp/selfhost_file_io_read_root.nepl"
-    match fs_write_to_string path "fn main %fn void i32 \\void:\n    0\n":
+    match fs_write path "fn main %fn void i32 \\void:\n    0\n":
         Result::Err _e:
             1
         Result::Ok _:
@@ -92,11 +92,11 @@ stdout: mlstr:
 
 fn main %impure fn void i32 \void:
     let path %str "tmp/selfhost_file_io_text_artifact.txt"
-    match selfhost_cli_file_io_write_text_artifact path "artifact text\n":
+    match selfhost_cli_file_io_write_artifact path "artifact text\n":
         Result::Err _diag:
             1
         Result::Ok _:
-            match fs_read_to_string_checked path:
+            match fs_read_checked path:
                 Result::Err _e:
                     2
                 Result::Ok text:
@@ -131,11 +131,11 @@ fn main %impure fn void i32 \void:
         Result::Err _e:
             1
         Result::Ok bytes:
-            match selfhost_cli_file_io_write_binary_artifact path bytes:
+            match selfhost_cli_file_io_write_artifact path bytes:
                 Result::Err _diag:
                     2
                 Result::Ok _:
-                    match fs_read_to_bytes path:
+                    match %Result ByteBuf FsError fs_read path:
                         Result::Err _e:
                             3
                         Result::Ok read_buf:

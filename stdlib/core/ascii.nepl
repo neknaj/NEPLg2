@@ -1,0 +1,314 @@
+//: # ASCII の文字種判定
+//: 文字を表す `char` と、文字列の 1 バイトや読取結果を表す `i32` を引数の型で区別する。
+//: 整数を 8 ビットに切り詰めずに比較する。入力終端を示す -1 や 128 以上の値は常に拒否する。
+//: すべての判定は定数時間で完了し、メモリの確保を伴わない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text "A9"
+//:     let first %char 'A'
+//:     assert is_ascii_alpha first
+//:     assert is_ascii_alpha byte_at_or text 0 -1
+//:     assert is_ascii_digit byte_at_or text 1 -1
+//:     assert_eq false is_ascii byte_at_or text 2 -1
+//:     0
+//: ```
+
+#indent 4
+
+#import "core/cast/char" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+
+//: 0 から 127 までの整数を受理する。制御文字の NUL と DEL もこの範囲に含まれる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert is_ascii 0
+//:     assert is_ascii 127
+//:     assert_eq false is_ascii -1
+//:     assert_eq false is_ascii 128
+//:     0
+//: ```
+pub fn is_ascii %fn i32 bool \code:
+    le_u code 127
+
+//: 文字の Unicode スカラー値が ASCII の範囲に含まれるかを判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let tab %char '\t'
+//:     let mark %char '。'
+//:     assert is_ascii tab
+//:     assert_eq false is_ascii mark
+//:     0
+//: ```
+pub fn is_ascii %fn char bool \c:
+    is_ascii cast c
+
+//: 数字 `0` から `9` までの符号位置を受理する。数字を表すバイト値と数値を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq false is_ascii_digit 7
+//:     assert is_ascii_digit 55
+//:     assert_eq false is_ascii_digit 311
+//:     0
+//: ```
+pub fn is_ascii_digit %fn i32 bool \code:
+    and ge code '0' le code '9'
+
+//: 文字が ASCII の十進数字かを判定する。全角数字を含めた分類が必要な場合は別途判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let digit %char '4'
+//:     let wide %char '４'
+//:     assert is_ascii_digit digit
+//:     assert_eq false is_ascii_digit wide
+//:     0
+//: ```
+pub fn is_ascii_digit %fn char bool \c:
+    is_ascii_digit cast c
+
+//: 英大文字 `A` から `Z` までの符号位置を受理する。直前と直後の記号を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq false is_ascii_upper 64
+//:     assert is_ascii_upper 65
+//:     assert is_ascii_upper 90
+//:     assert_eq false is_ascii_upper 91
+//:     0
+//: ```
+pub fn is_ascii_upper %fn i32 bool \code:
+    and ge code 'A' le code 'Z'
+
+//: 英大文字かを判定する。アクセント記号を持つ文字は受理しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let latin %char 'E'
+//:     let accented %char 'É'
+//:     assert is_ascii_upper latin
+//:     assert_eq false is_ascii_upper accented
+//:     0
+//: ```
+pub fn is_ascii_upper %fn char bool \c:
+    is_ascii_upper cast c
+
+//: 英小文字 `a` から `z` までの符号位置を受理する。直前と直後の記号を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq false is_ascii_lower 96
+//:     assert is_ascii_lower 97
+//:     assert is_ascii_lower 122
+//:     assert_eq false is_ascii_lower 123
+//:     0
+//: ```
+pub fn is_ascii_lower %fn i32 bool \code:
+    and ge code 'a' le code 'z'
+
+//: 英小文字かを判定する。大文字と小文字の変換は行わない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let lower %char 'n'
+//:     let upper %char 'N'
+//:     assert is_ascii_lower lower
+//:     assert_eq false is_ascii_lower upper
+//:     0
+//: ```
+pub fn is_ascii_lower %fn char bool \c:
+    is_ascii_lower cast c
+
+//: 英大文字または英小文字の符号位置を受理する。両区間の間にある記号を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let name "A_z"
+//:     assert is_ascii_alpha byte_at_or name 0 -1
+//:     assert_eq false is_ascii_alpha byte_at_or name 1 -1
+//:     assert is_ascii_alpha byte_at_or name 2 -1
+//:     0
+//: ```
+pub fn is_ascii_alpha %fn i32 bool \code:
+    or is_ascii_upper code is_ascii_lower code
+
+//: 文字が 52 文字の英字集合に含まれるかを判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let greek %char 'Α'
+//:     let latin %char 'A'
+//:     assert_eq false is_ascii_alpha greek
+//:     assert is_ascii_alpha latin
+//:     0
+//: ```
+pub fn is_ascii_alpha %fn char bool \c:
+    is_ascii_alpha cast c
+
+//: 英字または十進数字の符号位置を受理する。識別子の規則で許可する記号は呼び出し側で判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert is_ascii_alnum 48
+//:     assert_eq false is_ascii_alnum 58
+//:     assert is_ascii_alnum 120
+//:     0
+//: ```
+pub fn is_ascii_alnum %fn i32 bool \code:
+    or is_ascii_alpha code is_ascii_digit code
+
+//: 文字が ASCII の英数字かを判定する。空白や記号を含めない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let separator %char '-'
+//:     let suffix %char '2'
+//:     assert_eq false is_ascii_alnum separator
+//:     assert is_ascii_alnum suffix
+//:     0
+//: ```
+pub fn is_ascii_alnum %fn char bool \c:
+    is_ascii_alnum cast c
+
+//: 十進数字と `A` から `F`、`a` から `f` の符号位置を受理する。
+//: 整数リテラルの接頭辞に含まれる `x` は十六進数字に含まれない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert is_ascii_hex_digit 70
+//:     assert_eq false is_ascii_hex_digit 71
+//:     assert is_ascii_hex_digit 102
+//:     assert_eq false is_ascii_hex_digit 103
+//:     assert_eq false is_ascii_hex_digit 120
+//:     0
+//: ```
+pub fn is_ascii_hex_digit %fn i32 bool \code:
+    let lower and ge code 'a' le code 'f'
+    let upper and ge code 'A' le code 'F'
+    or is_ascii_digit code or lower upper
+
+//: 文字が十六進数字かを判定する。英字の大文字と小文字をともに受理する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/ascii" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let high %char 'B'
+//:     let low %char 'e'
+//:     let fullwidth %char 'Ｆ'
+//:     assert is_ascii_hex_digit high
+//:     assert is_ascii_hex_digit low
+//:     assert_eq false is_ascii_hex_digit fullwidth
+//:     0
+//: ```
+pub fn is_ascii_hex_digit %fn char bool \c:
+    is_ascii_hex_digit cast c

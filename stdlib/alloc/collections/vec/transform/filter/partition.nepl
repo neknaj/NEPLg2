@@ -25,10 +25,10 @@
 //:     let parts unwrap_ok partition v @odd
 //:     assert_eq 2 len matched &parts
 //:     assert_eq 2 len rest &parts
-//:     assert_eq 7 unwrap get (matched &parts) 0
-//:     assert_eq 5 unwrap get (matched &parts) 1
-//:     assert_eq 2 unwrap get (rest &parts) 0
-//:     let last unwrap get (rest &parts) 1
+//:     assert_eq 7 unwrap get matched &parts 0
+//:     assert_eq 5 unwrap get matched &parts 1
+//:     assert_eq 2 unwrap get rest &parts 0
+//:     let last unwrap get rest &parts 1
 //:     free parts
 //:     last
 //: ```

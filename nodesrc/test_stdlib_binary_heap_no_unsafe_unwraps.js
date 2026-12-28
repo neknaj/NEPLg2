@@ -82,7 +82,7 @@ assert.match(orderCode, /fn\s+heap_sift_down\s+<\.T:\s*Ord&Copy>/, 'BinaryHeap o
 assert.match(apiCreateCode, /fn\s+new\s+<\.T:\s*Copy>\s+<\(\)\*>Result<BinaryHeap<\.T>,\s*Diag>>/, 'BinaryHeap.new must expose allocation as an impure Result<BinaryHeap<T>, Diag>');
 assert.match(apiCreateCode, /fn\s+with_capacity\s+<\.T:\s*Copy>\s+<\(i32\)\*>Result<BinaryHeap<\.T>,\s*Diag>>[\s\S]*heap_normalize_capacity\s+cap[\s\S]*heap_alloc_slots\s+cap0/, 'BinaryHeap.with_capacity must own initial allocation');
 assert.match(apiPushCode, /fn\s+push\s+<\.T:\s*Ord&Copy>\s+<\(BinaryHeap<\.T>,\.T\)\*>Result<BinaryHeap<\.T>,\s*BinaryHeapPushError<\.T>>>/, 'BinaryHeap.push must expose heap mutation as an owner-preserving Result<BinaryHeap<T>, BinaryHeapPushError<T>>');
-assert.match(apiPushCode, /match\s+heap_alloc_slots\s+grown_cap:[\s\S]*Result::Err\s+e:[\s\S]*Result::Err\s+BinaryHeapPushError\s+\(BinaryHeap\s+len0\s+cap0\s+items\)\s+e/, 'BinaryHeap.push grow failure must return the consumed heap owner in BinaryHeapPushError');
+assert.match(apiPushCode, /match\s+heap_alloc_slots\s+grown_cap:[\s\S]*Result::Err\s+e:[\s\S]*Result::Err\s+BinaryHeapPushError\s+BinaryHeap\s+len0\s+cap0\s+items\s+e/, 'BinaryHeap.push grow failure must return the consumed heap owner in BinaryHeapPushError');
 assert.doesNotMatch(apiPushCode, /Result::Err\s+e:[\s\S]{0,120}vec::free\s+items[\s\S]{0,120}(?:err|Result::Err)(?:<BinaryHeap<\.T>,\s*Diag>)?\s+e/, 'BinaryHeap.push must not destroy the consumed heap owner and return Diag only on grow failure');
 assert.match(apiObserverCode, /fn\s+len\s+<\.T>\s+<\(&BinaryHeap<\.T>\)->i32>\s+\(hp\):/, 'BinaryHeap.len must borrow the owner and not require Copy for metadata-only observation');
 assert.match(apiObserverCode, /#import\s+"core\/math"\s+as\s+\*/, 'BinaryHeap observer module must own the math operators used by is_empty and peek');
@@ -96,7 +96,7 @@ assert.match(apiPopCode, /fn\s+binary_heap_pop_item\s+<\.T:\s*Copy>\s+<\(&Binary
 assert.match(apiPopCode, /fn\s+binary_heap_pop_heap\s+<\.T:\s*Copy>\s+<\(BinaryHeapPop<\.T>\)->BinaryHeap<\.T>>[\s\S]*field::get\s+p\s+"heap"/, 'BinaryHeapPop heap extraction must be a public consuming accessor');
 assert.match(apiPopCode, /fn\s+pop\s+<\.T:\s*Ord&Copy>\s+<\(BinaryHeap<\.T>\)\*>Option<\.T>>[\s\S]*binary_heap_pop_item\s+&p[\s\S]*free\s+binary_heap_pop_heap\s+p/, 'BinaryHeap.pop must clean up the updated heap owner through the public accessor');
 assert.match(apiCleanupCode, /fn\s+free\s+<\.T:\s*Copy>\s+<\(BinaryHeap<\.T>\)\*>(?:\(\)|unit)>[\s\S]*vec::free\s+field::get\s+hp\s+"items"/, 'BinaryHeap.free must close the Copy-only Vec<Option<T>> owner through an impure owner-consuming boundary');
-assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\brealloc_ptr\b|\bdealloc_raw\b|\bload_i32\b|\bstore_i32\b|\bmem_ptr_addr\b|dealloc_ptr/, 'BinaryHeap must not reintroduce raw header or raw element storage');
+assert.doesNotMatch(code, /\bMemPtr\b|\balloc_ptr\b|\balloc_raw\b|\brealloc_ptr\b|\bdealloc_raw\b|\b(?:load|store)(?:_i32)?\b|\bmem_ptr_addr\b|dealloc_ptr/, 'BinaryHeap must not reintroduce raw header or raw element storage');
 
 const binaryHeapStdlibTests = fs.readFileSync(path.join(repoRoot, 'stdlib/tests/binary_heap.n.md'), 'utf8');
 assert.match(binaryHeapStdlibTests, /\bbinary_heap_pop_item\s+&(?:popped|p[0-9])\b/, 'stdlib/tests/binary_heap.n.md must exercise BinaryHeapPop item accessor');

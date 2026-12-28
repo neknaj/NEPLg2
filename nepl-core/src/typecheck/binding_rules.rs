@@ -3,13 +3,13 @@ use alloc::vec::Vec;
 
 use crate::ast::{FnBody, FnDef, Ident, PrefixExpr, PrefixItem, Stmt, Symbol};
 use crate::diagnostic::Diagnostic;
-use crate::diagnostic_codes::ResolveDiagnosticCode;
+use crate::diagnostic_codes::{ResolveDiagnosticCode, TypeDiagnosticCode};
 use crate::resolve::ImportResolution;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::ascription::char_literal_limit;
-use super::diagnostics::{resolve_error, resolve_warning};
+use super::diagnostics::{resolve_error, resolve_warning, type_error};
 use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
 use super::{BoundEnv, FieldAccessorKind};
 
@@ -34,6 +34,10 @@ pub(super) fn check_shadow(
 ) -> bool {
     let names = imports.unqualified_lookup_names(id.span.file_id.0, &id.name);
     let mut outer = None;
+    let value_precedes = |binding: &Binding| matches!(
+        (&declaration, &binding.kind),
+        (Declaration::Function { .. }, BindingKind::Var(_))
+    );
     for (depth, scope) in env.scopes.iter().rev().enumerate() {
         for binding in scope.shadow_candidates(&names) {
             if !binding.defined
@@ -55,10 +59,11 @@ pub(super) fn check_shadow(
                 let (code, message) = if binding.no_shadow {
                     (
                         ResolveDiagnosticCode::ShadowNoShadowViolation,
-                        format!(
-                            "cannot hide `{}` because its declaration uses `noshadow`",
-                            id.name
-                        ),
+                        if value_precedes(binding) {
+                            format!("the `noshadow` binding reserves the name `{}`", id.name)
+                        } else {
+                            format!("cannot hide `{}` because its declaration uses `noshadow`", id.name)
+                        },
                     )
                 } else {
                     (
@@ -101,12 +106,13 @@ pub(super) fn check_shadow(
         } else {
             "an imported"
         };
+        let message = if value_precedes(binding) {
+            format!("{origin} binding named `{}` takes precedence over this function", id.name)
+        } else {
+            format!("this {kind} `{}` shadows {origin} {hidden}", id.name)
+        };
         diagnostics.push(
-            resolve_warning(
-                ResolveDiagnosticCode::ShadowOuterDefinition,
-                format!("this {kind} `{}` shadows {origin} {hidden}", id.name),
-                id.span,
-            )
+            resolve_warning(ResolveDiagnosticCode::ShadowOuterDefinition, message, id.span)
             .with_secondary_label(
                 binding.span,
                 Some(format!("`{}` is defined here", binding.name)),
@@ -116,7 +122,82 @@ pub(super) fn check_shadow(
     true
 }
 
-pub(super) fn find_same_signature_func_in_file<'a>(
+/// 同じスコープの同名候補だけを照合する。外側の関数は遮蔽の検査には
+/// 使うが、内側の宣言を登録する際に書き換えない。
+pub(super) fn prepare_function(
+    diagnostics: &mut Vec<Diagnostic>,
+    env: &mut Env,
+    imports: &ImportResolution,
+    ctx: &mut TypeCtx,
+    name: &Ident,
+    no_shadow: bool,
+    arity: usize,
+    ty: TypeId,
+    bounds: &BoundEnv,
+) -> bool {
+    if let Some(value) = env.lookup_current_value(&name.name).filter(|v| v.defined) {
+        diagnostics.push(
+            resolve_error(
+                ResolveDiagnosticCode::ItemNameConflict,
+                format!("a value named `{}` is already defined in this scope", name.name),
+                name.span,
+            )
+            .with_secondary_label(value.span, Some("the value is declared here".into())),
+        );
+        return false;
+    }
+    if let Some(prev) = find_same_signature_func_in_file(
+        env, &name.name, ty, bounds, name.span, ctx,
+    ) {
+        diagnostics.push(
+            resolve_warning(
+                ResolveDiagnosticCode::ShadowSameSignatureCallable,
+                format!("this declaration of `{}` replaces a function with the same signature", name.name),
+                name.span,
+            )
+            .with_secondary_label(
+                prev.span,
+                Some("previous definition with the same signature".into()),
+            ),
+        );
+    }
+    if let Some((prev, other)) = find_invalid_same_file_overload(
+        env, &name.name, arity, ty, name.span, ctx,
+    ) {
+        diagnostics.push(
+            type_error(
+                TypeDiagnosticCode::OverloadAmbiguous,
+                format!(
+                    "cannot tell where a call to `{}` ends because its {}-argument and {}-argument forms accept the same leading arguments",
+                    name.name, other, arity
+                ),
+                name.span,
+            )
+            .with_secondary_label(
+                prev.span,
+                Some(format!("the {other}-argument form is declared here")),
+            )
+            .with_help(
+                "use distinct argument types before the shorter call ends, or give the operations different names",
+            ),
+        );
+        return false;
+    }
+    if !check_shadow(
+        diagnostics,
+        env,
+        imports,
+        name,
+        Declaration::Function { ty, bounds, types: ctx },
+        no_shadow,
+    ) {
+        return false;
+    }
+    env.remove_duplicate_func_in_file(&name.name, ty, bounds, name.span, ctx);
+    true
+}
+
+fn find_same_signature_func_in_file<'a>(
     env: &'a Env,
     name: &str,
     ty: TypeId,
@@ -124,15 +205,15 @@ pub(super) fn find_same_signature_func_in_file<'a>(
     span: Span,
     ctx: &TypeCtx,
 ) -> Option<&'a Binding> {
-    env.lookup_all_callables(name).into_iter().find(|b| {
-        b.span != span
+    env.scopes.last()?.callables_named(name).find(|b| {
+        b.defined && b.span != span
             && b.span.file_id == span.file_id
             && matches!(b.kind, BindingKind::Func { .. })
             && same_callable_signature_and_bounds(ctx, b, ty, type_param_bounds)
     })
 }
 
-pub(super) fn find_invalid_same_file_overload<'a>(
+fn find_invalid_same_file_overload<'a>(
     env: &'a Env,
     name: &str,
     arity: usize,
@@ -140,8 +221,8 @@ pub(super) fn find_invalid_same_file_overload<'a>(
     span: Span,
     ctx: &mut TypeCtx,
 ) -> Option<(&'a Binding, usize)> {
-    env.lookup_all_callables(name).into_iter().find_map(|b| {
-        if b.span.file_id != span.file_id {
+    env.scopes.last()?.callables_named(name).find_map(|b| {
+        if !b.defined || b.span.file_id != span.file_id {
             return None;
         }
         let BindingKind::Func {

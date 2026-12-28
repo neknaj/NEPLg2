@@ -106,5 +106,5 @@ diag_code: type.intrinsic.unknown
 #indent 4
 
 fn main %fn void i32 \void:
-    #intrinsic "i32_add" <> (1, 2)
+    #intrinsic "i32_add" 1 2
 ```

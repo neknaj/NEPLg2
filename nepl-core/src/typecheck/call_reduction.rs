@@ -51,6 +51,59 @@ impl<'a> BlockChecker<'a> {
         entry.auto_call && matches!(self.ctx.get(rty), TypeKind::Function { .. })
     }
 
+    /// 式の終端で、外側の引数を計算するための呼び出しに不足があれば、その位置を示す。
+    /// 関数そのものを渡せる引数と、独立した余分な値はこの診断の対象外である。
+    pub(super) fn diagnose_incomplete_argument_call(
+        &mut self,
+        stack: &[StackEntry],
+        first: usize,
+    ) -> Option<StackEntry> {
+        let inner = (first + 1..stack.len())
+            .rev()
+            .find(|&pos| self.stack_entry_is_open_call(&stack[pos]))?;
+        let entry = &stack[inner];
+        if self.is_unresolved_overloaded_callable_entry(entry) {
+            return None;
+        }
+        let outer = self.pending_consumer(stack, inner, first)?;
+        let consumer = &stack[outer];
+        if self.is_unresolved_overloaded_callable_entry(consumer) {
+            return None;
+        }
+        let TypeKind::Function { params, .. } = self.ctx.get_ref(self.ctx.resolve_id(consumer.ty))
+        else {
+            return None;
+        };
+        let parameter = *params.get(inner - outer - 1)?;
+        if matches!(self.ctx.get_ref(self.ctx.resolve_id(parameter)), TypeKind::Function { .. }) {
+            return None;
+        }
+        let TypeKind::Function { params, .. } = self.ctx.get_ref(self.ctx.resolve_id(entry.ty))
+        else {
+            return None;
+        };
+        let expected = params.len();
+        let supplied = stack.len() - inner - 1;
+        if supplied >= expected {
+            return None;
+        }
+        let span = entry.expr.span;
+        let noun = if expected == 1 { "argument" } else { "arguments" };
+        self.diagnostics.push(
+            type_error(
+                TypeDiagnosticCode::ArgumentArityMismatch,
+                format!("this function needs {expected} {noun}, but received {supplied}"),
+                span,
+            )
+            .with_secondary_label(
+                consumer.expr.span,
+                Some(format!("argument {} requires the result of this call", inner - outer)),
+            )
+            .with_help("supply the missing arguments after the function name"),
+        );
+        Some(self.failed_call_result(span))
+    }
+
     pub(super) fn rebuild_open_calls(
         &mut self,
         stack: &[StackEntry],
@@ -78,7 +131,12 @@ impl<'a> BlockChecker<'a> {
         while cursor > 0 {
             cursor -= 1;
             let i = open_calls[cursor];
-            if i < min_func_pos || i >= stack.len() || !self.stack_entry_is_open_call(&stack[i]) {
+            // 型注釈の内側だけを簡約する間も、外側の呼び出しは引数を待っている。
+            // 位置は昇順なので、境界より外側の記録を保持して探索を終える。
+            if i < min_func_pos {
+                break;
+            }
+            if i >= stack.len() || !self.stack_entry_is_open_call(&stack[i]) {
                 open_calls.remove(cursor);
                 continue;
             }
@@ -224,28 +282,60 @@ impl<'a> BlockChecker<'a> {
             let expected_ret = expected.and_then(|expectation| {
                 expectation.call_result_expectation_after_args(stack.len(), args_to_take)
             });
-            let from_following = if expected_ret.is_none()
-                && !following.is_empty()
+            // 注釈の時点で関数値と呼び出しを区別できなかった場合も、
+            // ここでは引数式の終端が確定し、後続引数の制約を利用できる。
+            let partial = expected_ret.filter(|e| {
+                e.ends_before_pipe()
+                    && super::hir_finalize::type_contains_unbound_var_outside(
+                        self.ctx, e.target(), &[],
+                    )
+            });
+            // 未確定の型注釈は簡約の境界を定める。注釈の型変数は、その式を
+            // 受け取る外側の呼び出しの実引数と仮引数にも従う。
+            let (consumer_base, consumer_result) = if partial.is_some() {
+                (0, None)
+            } else {
+                (min_func_pos, expected)
+            };
+            let (from_following, context) = if (expected_ret.is_none() || partial.is_some())
+                && func_pos > 0
                 && stack.len() == func_pos + 1 + args_to_take
                 && (self.is_unresolved_overloaded_callable_entry(&stack[func_pos])
                     || super::hir_finalize::type_contains_unbound_var_outside(
                         self.ctx, result, &[],
                     ))
             {
-                self.following_argument_expectation(
-                    stack, func_pos, min_func_pos, expected, following,
+                self.following_argument_constraints(
+                    stack, func_pos, consumer_base, consumer_result, following,
                 )
             } else {
-                None
+                (None, None)
             };
+            if let (Some(annotation), Some(ty)) = (partial, from_following) {
+                self.constrain_from_known_argument(annotation.target(), ty);
+            }
             let outer_expected = from_following
                 .or_else(|| {
-                    self.infer_expected_from_outer_consumer(
-                        stack, func_pos, min_func_pos, args_to_take, expected,
-                    )
+                    self.infer_expected_from_outer_consumer(stack, func_pos, min_func_pos, expected)
                 })
                 .map(|target| TypeExpectation::outer_consumer_argument(target, 0));
+            // 返却した関数に後続の引数を適用するとき、式の期待型は最後の呼び出しに属する。
+            // 関数型を要求する外側の引数は、返却した関数をそのまま受け取る。
+            let direct_result = expected_ret.is_some() && partial.is_none();
             let expected_ret = expected_ret.or(outer_expected);
+            let apply_result = !following.is_empty()
+                && self.produces_function(
+                    &stack[func_pos],
+                    result,
+                    &stack[func_pos + 1..func_pos + 1 + needed_args],
+                )
+                && expected_ret.is_none_or(|expectation| {
+                    !matches!(
+                        self.ctx.get_ref(self.ctx.resolve_id(expectation.target())),
+                        TypeKind::Function { .. } | TypeKind::Var(_)
+                    )
+                });
+            let expected_ret = expected_ret.filter(|_| !apply_result);
 
             let before_len = stack.len();
             let drained = stack
@@ -256,6 +346,34 @@ impl<'a> BlockChecker<'a> {
                 break;
             };
             let args = drained.collect::<Vec<_>>();
+            let expected_ret = if !direct_result
+                && !apply_result
+                && func_pos > consumer_base
+                && self.is_unresolved_overloaded_callable_entry(&func_entry)
+                && expected_ret.is_none_or(|e| {
+                    super::hir_finalize::type_contains_unbound_var_outside(self.ctx, e.target(), &[])
+                })
+            {
+                let projection = self.nested_result_expectation(
+                    &stack[..func_pos],
+                    consumer_base,
+                    consumer_result,
+                    &mut func_entry,
+                    &args[..needed_args],
+                    expected_ret.map(|e| e.target()),
+                    context,
+                );
+                if let (Some(annotation), Some(target)) = (partial, projection) {
+                    self.constrain_from_known_argument(annotation.target(), target);
+                    expected_ret
+                } else {
+                    projection
+                        .map(|target| TypeExpectation::outer_consumer_argument(target, 0))
+                        .or(expected_ret)
+                }
+            } else {
+                expected_ret
+            };
             func_entry.ty = inst_ty;
             func_entry.expr.ty = inst_ty;
             let explicit_type_args = func_entry.type_args.clone();
@@ -287,9 +405,25 @@ impl<'a> BlockChecker<'a> {
                 expected_ret,
             );
 
-            if let Some(val) = applied {
+            if let Some(mut val) = applied {
+                // memo_call は専用の記憶領域を持つ関数値であり、直後の実引数を受理しない。
+                if apply_result && matches!(val.expr.kind, HirExprKind::MemoizedFunctionValue(_)) {
+                    self.diagnostics.push(type_error(
+                        TypeDiagnosticCode::MemoCallBoundaryRestricted,
+                        "bind the result of `memo_call` to a function value before calling it",
+                        val.expr.span,
+                    ));
+                    break;
+                }
                 if crate::log::is_verbose() && label == "reduce_calls_guarded" {
                     call_reduction_log!("      guarded result {}", self.ctx.type_to_string(val.ty));
+                }
+                // 関数型の引数や注釈を満たした時点で、一つの値が完成する。
+                // 以後の引数は外側の呼び出しに属する。
+                if expected_ret.is_some_and(|e| matches!(
+                    self.ctx.get_ref(self.ctx.resolve_id(e.target())), TypeKind::Function { .. }
+                )) {
+                    val.auto_call = false;
                 }
                 stack.insert(func_pos, val);
                 self.update_open_calls_after_reduction(stack, open_calls, func_pos, args_to_take);

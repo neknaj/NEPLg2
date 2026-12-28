@@ -1,8 +1,16 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::OnceLock;
 
-use js_sys::{Function, Reflect, Uint8Array};
+mod compiled_output;
+use compiled_output::{CompiledOutputCache, Files, OutputKey, Overlay, Transfers, WebText};
+
+#[cfg(target_arch = "wasm32")]
+use js_sys::Function;
+use js_sys::{Reflect, Uint8Array};
 use nepl_core::ast::{
     Block, Directive, FnBody, FnDef, PrefixExpr, PrefixItem, Stmt,
     TraitRef, TypeExpr, TypeParam,
@@ -10,9 +18,8 @@ use nepl_core::ast::{
 use nepl_core::compiler::{
     check_module_with_typed_hir, parse_target_name,
     compile_nepl_meta_artifact_with_source_identity,
-    compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_and_neplproof,
-    compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_neplproof_and_stage_timings,
-    CompileStageTimings,
+    compile_module_in_session, SessionCaches,
+    CompileStageTimings, TypedHirCompileOptions,
     PublicInterfaceArtifactInputs,
 };
 use nepl_core::diagnostic::{render_diagnostic, Diagnostic, DiagnosticStyle, Severity};
@@ -26,7 +33,8 @@ use nepl_core::artifact::{
 };
 use nepl_core::lexer::{lex, Token, TokenKind};
 use nepl_core::loader::{
-    Loader, LoaderError, LoaderSessionCache, NeplMetaDependencyEdgePreTypecheckProbe, SourceMap,
+    BundledEdits, EditMode, Loader, LoaderError, LoaderSessionCache, OverlayText,
+    NeplMetaDependencyEdgePreTypecheckProbe, SourceMap,
 };
 use nepl_core::parser::parse_tokens;
 use nepl_core::resource::{ResourceSummaryProofArtifact, ResourceSummaryValueCache};
@@ -35,7 +43,6 @@ use nepl_core::semantic_trace::{
     build_token_semantics, collect_semantic_expr_from_line, token_is_path_namespace_segment,
     SemanticExprTrace, SemanticTokenTrace,
 };
-use nepl_core::source_cache_key::compiled_source_cache_key_part;
 use nepl_core::span::{FileId, Span};
 use nepl_core::typecheck::MaterializedPublicSurfaceInput;
 use nepl_core::{
@@ -44,7 +51,9 @@ use nepl_core::{
     ResourceSummaryValueCacheActivation,
 };
 use wasmprinter::print_bytes;
-use wasm_bindgen::{prelude::*, JsCast};
+use wasm_bindgen::prelude::*;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
 
 #[wasm_bindgen(start)]
 pub fn wasm_start() {
@@ -833,11 +842,6 @@ fn prefix_item_to_js(source: &str, item: &PrefixItem) -> JsValue {
             }
             let _ = Reflect::set(&obj, &JsValue::from_str("items"), &arr);
         }
-        PrefixItem::Group(expr, span) => {
-            let _ = Reflect::set(&obj, &JsValue::from_str("kind"), &JsValue::from_str("Group"));
-            let _ = Reflect::set(&obj, &JsValue::from_str("span"), &span_to_js(source, *span));
-            let _ = Reflect::set(&obj, &JsValue::from_str("expr"), &expr_to_js(source, expr));
-        }
         PrefixItem::Intrinsic(expr, span) => {
             let _ = Reflect::set(
                 &obj,
@@ -1539,9 +1543,6 @@ fn collect_prefix_expr_syntax_ranges(out: &mut Vec<SyntaxRangeTrace>, expr: &Pre
                 for item in items {
                     collect_prefix_expr_syntax_ranges(out, item);
                 }
-            }
-            PrefixItem::Group(inner, _) => {
-                collect_prefix_expr_syntax_ranges(out, inner);
             }
             PrefixItem::Intrinsic(intrinsic, _) => {
                 for ty in &intrinsic.type_args {
@@ -2266,14 +2267,14 @@ pub fn analyze_name_resolution_with_vfs(
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
 
-    let stdlib_root = PathBuf::from("/stdlib");
-    let bundled_sources = stdlib_sources(&stdlib_root);
+    let stdlib_root = PathBuf::from(STDLIB_ROOT);
+    let bundled_sources = stdlib_sources();
     let mut overlay_sources = BTreeMap::new();
     merge_vfs_sources(&mut overlay_sources, Some(vfs));
 
     let mut loader = stdlib_loader(&stdlib_root, None);
     let mut provider = |path: &PathBuf| {
-        lookup_web_source(&bundled_sources, &overlay_sources, path).ok_or_else(|| {
+        lookup_web_source(bundled_sources, &overlay_sources, path).ok_or_else(|| {
             nepl_core::loader::LoaderError::Io(format!("missing source: {}", path.display()))
         })
     };
@@ -2370,7 +2371,7 @@ fn check_semantics(
     target: CompileTarget,
     source_map: Option<&SourceMap>,
     diagnostics: &mut Vec<Diagnostic>,
-    prepare: Option<&js_sys::Object>,
+    prepare: Option<(&js_sys::Object, TypedHirCompileOptions<'_>)>,
 ) -> Option<(Vec<SemanticExprTrace>, js_sys::Array)> {
     let mut analyzed = None;
     let inspect = |hir_module: &nepl_core::hir::HirModule, types: &nepl_core::types::TypeCtx| {
@@ -2398,12 +2399,13 @@ fn check_semantics(
         }
         analyzed = Some((exprs, functions));
     };
-    let checked = if let (Some(out), Some(map)) = (prepare, source_map) {
-        nepl_core::compiler::compile_module_with_typed_hir(module, map, inspect).map(|(ds, artifact)| {
-            let bytes = Uint8Array::from(artifact.wasm.as_slice());
-            let _ = Reflect::set(out, &JsValue::from_str("prepared_wasm"), &bytes);
-            ds
-        })
+    let checked = if let (Some((out, options)), Some(map)) = (prepare, source_map) {
+        nepl_core::compiler::compile_module_with_typed_hir_and_options(module, map, options, inspect)
+            .map(|(ds, artifact)| {
+                let bytes = Uint8Array::from(artifact.wasm.as_slice());
+                let _ = Reflect::set(out, &JsValue::from_str("prepared_wasm"), &bytes);
+                ds
+            })
     } else {
         check_module_with_typed_hir(module, target, BuildProfile::Debug, source_map, inspect)
     };
@@ -2439,7 +2441,7 @@ pub fn analyze_semantics(source: &str) -> JsValue {
     );
     let _ = Reflect::set(&out, &JsValue::from_str("tokens"), &token_arr);
 
-    let mut all_diags = parse_result.diagnostics.clone();
+    let mut all_diags = parse_result.diagnostics;
     let mut has_error = all_diags
         .iter()
         .any(|d| matches!(d.severity, Severity::Error));
@@ -2455,12 +2457,6 @@ pub fn analyze_semantics(source: &str) -> JsValue {
             &JsValue::from_str("syntax_ranges"),
             &syntax_ranges_to_js(source, None, &syntax_ranges),
         );
-        let _ = Reflect::set(
-            &out,
-            &JsValue::from_str("token_classifications"),
-            &token_classifications_to_js(source, None, &token_classifications),
-        );
-
         let (target, mut target_diags) = resolve_target_for_analysis(module);
         has_error |= target_diags
             .iter()
@@ -2489,11 +2485,6 @@ pub fn analyze_semantics(source: &str) -> JsValue {
                 &resolve_trace,
                 &mut token_classifications,
             );
-            let _ = Reflect::set(
-                &out,
-                &JsValue::from_str("token_classifications"),
-                &token_classifications_to_js(source, None, &token_classifications),
-            );
             let (token_res_arr, token_hint_arr) =
                 build_token_metadata_to_js(source, None, &token_semantics, &resolve_trace);
 
@@ -2517,6 +2508,11 @@ pub fn analyze_semantics(source: &str) -> JsValue {
             let _ = Reflect::set(&out, &JsValue::from_str("name_resolution"), &resolve_payload);
             let _ = Reflect::set(&out, &JsValue::from_str("token_resolution"), &js_sys::Array::new());
         }
+        let _ = Reflect::set(
+            &out,
+            &JsValue::from_str("token_classifications"),
+            &token_classifications_to_js(source, None, &token_classifications),
+        );
     } else {
         let token_classifications = build_lexical_token_classifications(&tokens);
         let diagnostics = diagnostics_to_js(source, &all_diags);
@@ -2544,6 +2540,11 @@ pub fn analyze_semantics(source: &str) -> JsValue {
 }
 
 const STDLIB_ANALYSIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.analysis"));
+const STDLIB_CHECKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.checks"));
+
+fn bundled_check_source(path: &str) -> Option<&'static str> {
+    stdlib_sources().get(std::path::Path::new(path)).copied()
+}
 
 fn stdlib_loader(root: &PathBuf, cache: Option<&LoaderSessionCache>) -> Loader {
     let loader = Loader::new(root.clone());
@@ -2558,35 +2559,60 @@ fn stdlib_loader(root: &PathBuf, cache: Option<&LoaderSessionCache>) -> Loader {
 /// resolved_definition / candidate_definitions を返す。
 #[wasm_bindgen]
 pub fn analyze_semantics_with_vfs(entry_path: &str, source: &str, vfs: JsValue) -> JsValue {
-    let stdlib_root = PathBuf::from("/stdlib");
-    let bundled_sources = stdlib_sources(&stdlib_root);
-    analyze_vfs(entry_path, source, vfs, &stdlib_root, &bundled_sources, None)
+    let stdlib_root = PathBuf::from(STDLIB_ROOT);
+    let bundled_sources = stdlib_sources();
+    let files = Files::new(Some(vfs), None, None);
+    analyze_vfs(entry_path, source, files, &stdlib_root, bundled_sources, None)
+}
+
+/// 解析ごとの計時と状態を保持する。読み込みと Resource IR 検査は通常のコンパイルと共有する。
+struct EditorSession<'a> {
+    loader: &'a mut LoaderSessionCache,
+    resources: &'a mut ResourceSummaryValueCache,
+    code: &'a mut nepl_core::codegen_wasm::WasmCodeCache,
+    prepare_wasm: bool,
+    timings: CompileStageTimings,
+    status: &'static str,
 }
 
 fn analyze_vfs(
     entry_path: &str,
     source: &str,
-    vfs: JsValue,
+    files: Files,
     stdlib_root: &PathBuf,
-    bundled_sources: &BTreeMap<PathBuf, &'static str>,
-    mut session: Option<&mut LoaderSessionCache>,
+    bundled_sources: &'static BTreeMap<PathBuf, &'static str>,
+    session: Option<(&mut EditorSession<'_>, &mut BundledEdits<WebText>)>,
 ) -> JsValue {
-    let mut overlay_sources = BTreeMap::new();
-    merge_vfs_sources(&mut overlay_sources, Some(vfs));
+    let overlay_sources = files.overlay();
 
-    let mut loader = stdlib_loader(stdlib_root, session.as_deref());
+    let mut loader = stdlib_loader(stdlib_root, session.as_ref().map(|(s, _)| &*s.loader));
+    let missing = |path: &PathBuf| LoaderError::Io(format!("missing source: {}", path.display()));
     let mut provider = |path: &PathBuf| {
-        lookup_web_source(bundled_sources, &overlay_sources, path)
-            .ok_or_else(|| nepl_core::loader::LoaderError::Io(format!("missing source: {}", path.display())))
+        read_overlay(bundled_sources, &overlay_sources, path).ok_or_else(|| missing(path))
     };
 
     let entry = PathBuf::from(entry_path);
-    let overrides = overlay_sources.keys().any(|path| path.starts_with(stdlib_root));
-    let loaded = match session.as_deref_mut() {
-        Some(cache) if !overrides => loader.load_inline_with_provider_and_cache(
-            entry, source.to_string(), &mut provider, cache,
-        ),
-        _ => loader.load_inline_with_provider(entry, source.to_string(), &mut provider),
+    let overrides = entry.starts_with(stdlib_root)
+        || overlay_sources.keys().any(|path| path.starts_with(stdlib_root));
+    let (loaded, mut session) = match session {
+        Some((s, previous)) => {
+            let start = compile_stage_now_ms();
+            let result = previous.load_with_overlay(
+                &mut loader, s.loader, bundled_sources, &overlay_sources, entry, source,
+                EditMode {
+                    profile: BuildProfile::default_source_profile(),
+                    test_mode: false,
+                    include_wat_comments: false,
+                },
+                &missing,
+            );
+            s.timings.record("web_loader_load", compile_stage_now_ms() - start);
+            (result, Some(s))
+        }
+        None => {
+            let result = loader.load_inline_with_provider(entry, source.to_string(), &mut provider);
+            (result.map(Cow::Owned), None)
+        }
     };
     let out = js_sys::Object::new();
     let _ = Reflect::set(
@@ -2597,14 +2623,14 @@ fn analyze_vfs(
 
     let file_id = FileId(0);
     let lex_result = lex(file_id, source);
-    let tokens = lex_result.tokens.clone();
+    let tokens = lex_result.tokens;
     let token_arr = js_sys::Array::new();
     for token in &tokens {
         token_arr.push(&token_to_js(source, token));
     }
     let _ = Reflect::set(&out, &JsValue::from_str("tokens"), &token_arr);
 
-    let mut all_diags = lex_result.diagnostics.clone();
+    let mut all_diags = lex_result.diagnostics;
     let mut has_error = all_diags
         .iter()
         .any(|d| matches!(d.severity, Severity::Error));
@@ -2641,51 +2667,78 @@ fn analyze_vfs(
         }
     };
 
-    let module = loaded.module;
-    let source_map = loaded.source_map;
+    let module = &loaded.module;
+    let source_map = &loaded.source_map;
 
-    let resolve_trace = NameResolutionTrace::analyze(&module, Some(&source_map), true);
-    let resolve_payload = name_resolution_payload_to_js(source, Some(&source_map), &resolve_trace);
-    let syntax_ranges = collect_syntax_ranges(&module);
+    let resolution_start = session.as_ref().map(|_| compile_stage_now_ms());
+    let resolve_trace = NameResolutionTrace::analyze(module, Some(source_map), true);
+    let resolve_payload = name_resolution_payload_to_js(source, Some(source_map), &resolve_trace);
+    let syntax_ranges = collect_syntax_ranges(module);
     let mut token_classifications =
         build_token_classifications(&tokens, &syntax_ranges, &resolve_trace);
     let _ = Reflect::set(
         &out,
         &JsValue::from_str("syntax_ranges"),
-        &syntax_ranges_to_js(source, Some(&source_map), &syntax_ranges),
+        &syntax_ranges_to_js(source, Some(source_map), &syntax_ranges),
     );
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("token_classifications"),
-        &token_classifications_to_js(source, Some(&source_map), &token_classifications),
-    );
-
-    let (target, mut target_diags) = resolve_target_for_analysis(&module);
+    let (target, mut target_diags) = resolve_target_for_analysis(module);
     has_error |= target_diags
         .iter()
         .any(|d| matches!(d.severity, Severity::Error));
     all_diags.append(&mut target_diags);
 
     // 実行対象が明示された文書だけを準備する。ライブラリの編集中は診断と補完を返す。
-    let prepare = session.is_some() && !has_error && !matches!(target, CompileTarget::Llvm)
+    let prepare = session.as_ref().is_some_and(|s| s.prepare_wasm)
+        && !has_error && !matches!(target, CompileTarget::Llvm)
         && module.directives.iter().any(|d| matches!(d, Directive::Entry { .. }));
+    if let (Some(s), Some(start)) = (session.as_deref_mut(), resolution_start) {
+        s.timings.record("web_editor_name_resolution", compile_stage_now_ms() - start);
+    }
+    let preparation = session.as_deref_mut().filter(|_| prepare).map(|s| {
+        let mut options = TypedHirCompileOptions::default();
+        // 依存先を確定できない場合も、現在のソースからすべての検査を行う。
+        if !overrides {
+            let start = compile_stage_now_ms();
+            let hash = loader.root_dependency_aggregate_public_surface_hash_for_source_with_cache(
+                PathBuf::from(entry_path), source, &mut provider, s.loader,
+            );
+            s.timings.record("web_dependency_public_surface_hash", compile_stage_now_ms() - start);
+            if let Ok(hash) = hash {
+                options.dependency_public_surface_hash = Some(hash);
+                options.stdlib_content_hash = bundled_stdlib_hash_u64();
+                options.resource_summary_value_cache = Some(&mut *s.resources);
+                options.code_cache = Some(&mut *s.code);
+            } else {
+                s.resources.discard_resource_generation();
+            }
+        } else {
+            s.resources.discard_resource_generation();
+        }
+        options.stage_timings = Some((&mut s.timings, compile_stage_now_ms));
+        (&out, options)
+    });
     let analyzed = check_semantics(
-        source, &module, target, Some(&source_map), &mut all_diags, prepare.then_some(&out),
+        source, module, target, Some(source_map), &mut all_diags, preparation,
     );
     has_error |= all_diags.iter().any(|d| matches!(d.severity, Severity::Error));
-    let diagnostics = diagnostics_to_js_with_map(source, Some(&source_map), &all_diags);
+    if !has_error && analyzed.is_some() {
+        if let Some(s) = session {
+            s.status = if prepare { "prepared" } else { "analyzed" };
+        }
+    }
+    let diagnostics = diagnostics_to_js_with_map(source, Some(source_map), &all_diags);
     let _ = Reflect::set(&out, &JsValue::from_str("diagnostics"), &diagnostics);
 
     if let Some((exprs, function_arr)) = analyzed {
         let expr_arr = js_sys::Array::new();
         for ex in &exprs {
-            expr_arr.push(&semantic_expr_to_js(source, Some(&source_map), ex));
+            expr_arr.push(&semantic_expr_to_js(source, Some(source_map), ex));
         }
 
         let token_semantics = build_token_semantics(&tokens, &exprs, &resolve_trace);
         let token_sem_arr = js_sys::Array::new();
         for ts in &token_semantics {
-            token_sem_arr.push(&semantic_token_to_js(source, Some(&source_map), ts));
+            token_sem_arr.push(&semantic_token_to_js(source, Some(source_map), ts));
         }
         add_typed_callee_token_classifications(
             &tokens,
@@ -2693,13 +2746,8 @@ fn analyze_vfs(
             &resolve_trace,
             &mut token_classifications,
         );
-        let _ = Reflect::set(
-            &out,
-            &JsValue::from_str("token_classifications"),
-            &token_classifications_to_js(source, Some(&source_map), &token_classifications),
-        );
         let (token_res_arr, token_hint_arr) =
-            build_token_metadata_to_js(source, Some(&source_map), &token_semantics, &resolve_trace);
+            build_token_metadata_to_js(source, Some(source_map), &token_semantics, &resolve_trace);
 
         let _ = Reflect::set(&out, &JsValue::from_str("ok"), &JsValue::from_bool(!has_error));
         let _ = Reflect::set(&out, &JsValue::from_str("expressions"), &expr_arr);
@@ -2721,6 +2769,11 @@ fn analyze_vfs(
         let _ = Reflect::set(&out, &JsValue::from_str("name_resolution"), &resolve_payload);
         let _ = Reflect::set(&out, &JsValue::from_str("token_resolution"), &js_sys::Array::new());
     }
+    let _ = Reflect::set(
+        &out,
+        &JsValue::from_str("token_classifications"),
+        &token_classifications_to_js(source, Some(source_map), &token_classifications),
+    );
 
     out.into()
 }
@@ -2732,13 +2785,13 @@ fn compile_outputs_impl(
     emit: JsValue,
     attach_source: bool,
 ) -> Result<JsValue, JsValue> {
-    let stdlib_root = PathBuf::from("/stdlib");
-    let bundled_sources = stdlib_sources(&stdlib_root);
+    let stdlib_root = PathBuf::from(STDLIB_ROOT);
+    let bundled_sources = stdlib_sources();
     compile_outputs_with_bundled_sources(
         entry_path,
         source,
         &stdlib_root,
-        &bundled_sources,
+        bundled_sources,
         vfs,
         emit,
         attach_source,
@@ -2783,11 +2836,11 @@ fn compile_outputs_with_bundled_sources_and_cache(
         source,
         stdlib_root,
         bundled_sources,
-        vfs,
-        None,
+        Files::new(vfs, None, None).overlay(),
         None,
         include_wat_comments,
         false,
+        None,
         loader_cache,
         None,
         None,
@@ -2963,12 +3016,11 @@ pub fn compile_test(name: &str) -> Result<Vec<u8>, JsValue> {
         .map_err(|msg| JsValue::from_str(&msg))
 }
 
-#[derive(Clone)]
 struct CompiledWasm {
     wasm: Vec<u8>,
     wat_comments: String,
-    nepl_meta_artifact: NeplMetaArtifact,
-    resource_summary_proof_artifact: Option<ResourceSummaryProofArtifact>,
+    nepl_meta_artifact: Rc<NeplMetaArtifact>,
+    resource_summary_proof_artifact: Option<Rc<ResourceSummaryProofArtifact>>,
     resource_summary_proof_preseed_report: Option<ResourceSummaryProofArtifactPreseedReport>,
     stdlib_overlay_used: bool,
 }
@@ -3017,6 +3069,17 @@ fn merge_vfs_sources(
     }
 }
 
+fn read_overlay(
+    bundled_sources: &BTreeMap<PathBuf, &'static str>,
+    overlay_sources: &Overlay<'_>,
+    path: &PathBuf,
+) -> Option<String> {
+    overlay_sources
+        .get(path.as_path())
+        .map(|file| file.source())
+        .or_else(|| bundled_sources.get(path).map(|source| (*source).to_string()))
+}
+
 fn lookup_web_source(
     bundled_sources: &BTreeMap<PathBuf, &'static str>,
     overlay_sources: &BTreeMap<PathBuf, String>,
@@ -3037,13 +3100,13 @@ fn compile_wasm_with_entry_and_profile_and_stdlib(
     include_wat_comments: bool,
     test_mode: bool,
 ) -> Result<CompiledWasm, String> {
-    let stdlib_root = PathBuf::from("/stdlib");
-    let bundled_sources = stdlib_sources(&stdlib_root);
+    let stdlib_root = PathBuf::from(STDLIB_ROOT);
+    let bundled_sources = stdlib_sources();
     compile_wasm_with_bundled_sources(
         entry_path,
         source,
         &stdlib_root,
-        &bundled_sources,
+        bundled_sources,
         vfs,
         stdlib_vfs,
         profile,
@@ -3068,11 +3131,11 @@ fn compile_wasm_with_bundled_sources(
         source,
         stdlib_root,
         bundled_sources,
-        vfs,
-        stdlib_vfs,
+        Files::new(vfs, stdlib_vfs, None).overlay(),
         profile,
         include_wat_comments,
         test_mode,
+        None,
         None,
         None,
         None,
@@ -3198,7 +3261,7 @@ mod object_session;
 use object_session::ObjectSession;
 
 fn compile_loaded_module_with_public_interface_artifacts(
-    module: nepl_core::ast::Module,
+    module: &nepl_core::ast::Module,
     source_map: &SourceMap,
     options: CompileOptions,
     artifact_options: CompilationArtifactOptions,
@@ -3208,6 +3271,7 @@ fn compile_loaded_module_with_public_interface_artifacts(
     neplobj_direct_call_fragments: &[NeplObjDirectCallFragmentArtifact],
     neplobj_direct_call_export_requests: &[NeplObjDirectCallFragmentExportRequest],
     resource_summary_value_cache: Option<&mut ResourceSummaryValueCache>,
+    code: Option<&mut nepl_core::codegen_wasm::WasmCodeCache>,
     resource_summary_proof_options: ResourceSummaryProofArtifactCacheOptions<'_>,
     stage_timings: Option<&mut CompileStageTimings>,
 ) -> Result<CompilationArtifact, CoreError> {
@@ -3219,29 +3283,19 @@ fn compile_loaded_module_with_public_interface_artifacts(
             neplobj_direct_call_fragments,
             neplobj_direct_call_export_requests,
         );
-    if let Some(stage_timings) = stage_timings {
-        compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_neplproof_and_stage_timings(
-            module,
-            Some(source_map),
-            options,
-            artifact_options,
-            public_interface_artifacts,
-            resource_summary_value_cache,
-            resource_summary_proof_options,
-            stage_timings,
-            compile_stage_now_ms,
-        )
-    } else {
-        compile_module_with_source_map_artifact_options_public_interface_artifacts_resource_summary_value_cache_and_neplproof(
-            module,
-            Some(source_map),
-            options,
-            artifact_options,
-            public_interface_artifacts,
-            resource_summary_value_cache,
-            resource_summary_proof_options,
-        )
-    }
+    compile_module_in_session(
+        module,
+        Some(source_map),
+        options,
+        artifact_options,
+        public_interface_artifacts,
+        resource_summary_proof_options,
+        SessionCaches {
+            resources: resource_summary_value_cache,
+            wasm: code,
+            timings: stage_timings.map(|timings| (timings, compile_stage_now_ms as _)),
+        },
+    )
 }
 
 /// `.neplmeta` materialized dependency compile attempt の結果分類。
@@ -3494,19 +3548,27 @@ impl NeplMetaBodyMissingSkipSet {
     }
 }
 
+// 永続化した記録は現在の型検査結果が確定するまで復号しない。
+enum ProofCandidate<'a> {
+    Memory(&'a ResourceSummaryProofArtifact),
+    Bytes(&'a [u8]),
+}
+
+const MAX_CHECKPOINT_BYTES: usize = 8 * 1024 * 1024;
+
 fn compile_wasm_with_bundled_sources_and_cache(
     entry_path: &str,
     source: &str,
     stdlib_root: &PathBuf,
     bundled_sources: &BTreeMap<PathBuf, &'static str>,
-    vfs: Option<JsValue>,
-    stdlib_vfs: Option<JsValue>,
+    overlay_sources: Overlay<'_>,
     profile: Option<BuildProfile>,
     include_wat_comments: bool,
     test_mode: bool,
+    mut edits: Option<&mut BundledEdits<WebText>>,
     loader_cache: Option<&mut LoaderSessionCache>,
     resource_summary_value_cache: Option<&mut ResourceSummaryValueCache>,
-    preseed_resource_summary_proof_artifact: Option<&ResourceSummaryProofArtifact>,
+    proof_candidate: Option<ProofCandidate<'_>>,
     mut resource_summary_proof_preseed_report_out:
         Option<&mut Option<ResourceSummaryProofArtifactPreseedReport>>,
     stage_timings: Option<&mut CompileStageTimings>,
@@ -3520,28 +3582,24 @@ fn compile_wasm_with_bundled_sources_and_cache(
     if let Some(skip_set) = nepl_meta_body_missing_skip_set.as_deref_mut() {
         skip_set.reset_last();
     }
-    let mut overlay_sources = BTreeMap::new();
-    // stdlib 差し替えが指定された場合は、先に上書きで適用する
-    merge_vfs_sources(&mut overlay_sources, stdlib_vfs);
-    // 呼び出し元 VFS は最後に適用する
-    merge_vfs_sources(&mut overlay_sources, vfs);
-    let overlay_overrides_stdlib = overlay_sources
-        .keys()
-        .any(|path| path.starts_with(stdlib_root));
-    let mut loader_cache = if overlay_overrides_stdlib {
-        if let Some(cache) = loader_cache {
-            cache.record_stdlib_override_bypass();
+    let overlay_overrides_stdlib = PathBuf::from(entry_path).starts_with(stdlib_root)
+        || overlay_sources.keys().any(|path| path.starts_with(stdlib_root));
+    // 同梱物の利用設定は読み込みの方針である。セッションの照合結果を利用できない
+    // オーバーレイにも同じ設定を適用し、今回の解析件数だけを記録する。
+    let mut loader = stdlib_loader(stdlib_root, loader_cache.as_deref());
+    let (mut loader_cache, override_stats) = if overlay_overrides_stdlib {
+        (None, loader_cache)
+    } else {
+        (loader_cache, None)
+    };
+    let mut resource_summary_value_cache = resource_summary_value_cache.and_then(|cache| {
+        if overlay_overrides_stdlib {
+            cache.discard_resource_generation();
+            None
+        } else {
+            Some(cache)
         }
-        None
-    } else {
-        loader_cache
-    };
-    let mut resource_summary_value_cache = resource_summary_value_cache;
-    let preseed_resource_summary_proof_artifact = if overlay_overrides_stdlib {
-        None
-    } else {
-        preseed_resource_summary_proof_artifact
-    };
+    });
 
     let active_profile = profile.unwrap_or(BuildProfile::default_source_profile());
     let stdlib_content_hash = if overlay_overrides_stdlib {
@@ -3549,22 +3607,34 @@ fn compile_wasm_with_bundled_sources_and_cache(
     } else {
         bundled_stdlib_hash_u64()
     };
-    let mut loader = stdlib_loader(stdlib_root, loader_cache.as_deref());
+    let missing = |path: &PathBuf| {
+        LoaderError::Io(format!(
+            "missing source: {}. Available sources: {:?}",
+            path.display(),
+            overlay_sources.keys().collect::<Vec<_>>()
+        ))
+    };
     let mut provider = |path: &PathBuf| {
-        lookup_web_source(&bundled_sources, &overlay_sources, path).ok_or_else(|| {
-            let msg = format!(
-                "missing source: {}. Available sources: {:?}",
-                path.display(),
-                overlay_sources.keys().collect::<Vec<_>>()
-            );
-            nepl_core::loader::LoaderError::Io(msg)
-        })
+        read_overlay(bundled_sources, &overlay_sources, path).ok_or_else(|| missing(path))
     };
     let mut stage_timings = stage_timings;
     let stage_start = compile_stage_now_ms();
+    // 依存辺の復元対象は標準ライブラリだけである。入口の成果物は読み込み後の
+    // 照合に用いるため、編集時の構文木の再利用とは独立に保持する。
+    let has_dependency_artifacts = nepl_meta_artifact_store.as_deref().is_some_and(|store| {
+        stdlib_root.to_str().map_or_else(|| !store.is_empty(), |root| store.has_module_below(root))
+    });
+    if loader_cache.is_none()
+        || has_dependency_artifacts
+        || !core::ptr::eq(bundled_sources, stdlib_sources())
+    {
+        if let Some(previous) = edits.take() {
+            previous.discard();
+        }
+    }
     let loaded = if let Some(cache) = loader_cache.as_deref_mut() {
         match nepl_meta_artifact_store.as_deref_mut() {
-            Some(store) if !store.is_empty() => {
+            Some(store) if has_dependency_artifacts => {
                 let mut edge_materializer =
                     |probe: &NeplMetaDependencyEdgePreTypecheckProbe| {
                         if let Some(skip_set) = nepl_meta_body_missing_skip_set.as_deref_mut() {
@@ -3591,17 +3661,35 @@ fn compile_wasm_with_bundled_sources_and_cache(
                     &mut provider,
                     cache,
                     &mut edge_materializer,
-                )
+                ).map(Cow::Owned)
             }
-            _ => loader.load_inline_with_provider_and_cache(
-                PathBuf::from(entry_path),
-                source.to_string(),
-                &mut provider,
-                cache,
-            ),
+            _ => match edits {
+                Some(previous) => previous.load_with_overlay(
+                    &mut loader,
+                    cache,
+                    stdlib_sources(),
+                    &overlay_sources,
+                    PathBuf::from(entry_path),
+                    source,
+                    EditMode { profile: active_profile, test_mode, include_wat_comments },
+                    &missing,
+                ),
+                None => loader.load_inline_with_provider_and_cache(
+                    PathBuf::from(entry_path),
+                    source.to_string(),
+                    &mut provider,
+                    cache,
+                ).map(Cow::Owned),
+            },
         }
     } else {
-        loader.load_inline_with_provider(PathBuf::from(entry_path), source.to_string(), &mut provider)
+        let result = loader.load_inline_with_provider(
+            PathBuf::from(entry_path), source.to_string(), &mut provider,
+        );
+        if let Some(cache) = override_stats {
+            cache.record_stdlib_override_load(loader.bundled_analysis_stats());
+        }
+        result.map(Cow::Owned)
     }
     .map_err(|e| render_loader_error(e, loader.source_map()))?;
     record_web_compile_stage(&mut stage_timings, "web_loader_load", stage_start);
@@ -3636,10 +3724,10 @@ fn compile_wasm_with_bundled_sources_and_cache(
     let artifact_options = CompilationArtifactOptions {
         include_wat_comments,
     };
-    let module_surface = loaded.module_surface.clone();
+    let module_surface = loaded.module_surface.as_ref();
     if let (Some(store), Some(surface)) = (
         nepl_meta_artifact_store.as_deref_mut(),
-        module_surface.as_ref(),
+        module_surface,
     ) {
         if !store.is_empty() {
             let stage_start = compile_stage_now_ms();
@@ -3668,9 +3756,15 @@ fn compile_wasm_with_bundled_sources_and_cache(
     }
     let proof_artifact_enabled =
         resource_summary_value_cache.is_some() && stdlib_content_hash.is_some();
-    let loaded_source_map = loaded.source_map;
-    let loaded_nepl_meta_edge_probes = loaded.nepl_meta_edge_probes;
-    let loaded_materialized_public_surfaces = loaded.materialized_public_surfaces;
+    let (preseed_artifact, preseed_artifact_bytes) =
+        match proof_candidate.filter(|_| proof_artifact_enabled) {
+            Some(ProofCandidate::Memory(artifact)) => (Some(artifact), None),
+            Some(ProofCandidate::Bytes(bytes)) => (None, Some(bytes)),
+            None => (None, None),
+        };
+    let loaded_source_map = &loaded.source_map;
+    let loaded_nepl_meta_edge_probes = &loaded.nepl_meta_edge_probes;
+    let loaded_materialized_public_surfaces = &loaded.materialized_public_surfaces;
     if !loaded_materialized_public_surfaces.is_empty() {
         if let Some(stats) = nepl_meta_materialized_compile_stats.as_deref_mut() {
             stats.record_attempt(loaded_materialized_public_surfaces.len());
@@ -3680,8 +3774,8 @@ fn compile_wasm_with_bundled_sources_and_cache(
     let neplobj_direct_call_fragments =
         if let Some(store) = nepl_obj_direct_call_fragment_store.as_deref_mut() {
             store.lookup(
-                &loaded_nepl_meta_edge_probes,
-                &loaded_materialized_public_surfaces,
+                loaded_nepl_meta_edge_probes,
+                loaded_materialized_public_surfaces,
                 active_profile,
                 stdlib_content_hash,
             )
@@ -3695,23 +3789,23 @@ fn compile_wasm_with_bundled_sources_and_cache(
     );
     let stage_start = compile_stage_now_ms();
     let artifact_attempt = compile_loaded_module_with_public_interface_artifacts(
-        loaded.module,
-        &loaded_source_map,
+        &loaded.module,
+        loaded_source_map,
         options,
         artifact_options,
         dependency_public_surface_hash,
-        module_surface.as_ref(),
-        &loaded_materialized_public_surfaces,
+        module_surface,
+        loaded_materialized_public_surfaces,
         &neplobj_direct_call_fragments,
         &[],
         resource_summary_value_cache.as_deref_mut(),
+        nepl_obj_direct_call_fragment_store
+            .as_deref_mut()
+            .filter(|_| !overlay_overrides_stdlib && dependency_public_surface_hash.is_some())
+            .map(|store| &mut store.code),
         ResourceSummaryProofArtifactCacheOptions {
-            preseed_artifact: if proof_artifact_enabled {
-                preseed_resource_summary_proof_artifact
-            } else {
-                None
-            },
-            preseed_artifact_bytes: None,
+            preseed_artifact,
+            preseed_artifact_bytes,
             stdlib_content_hash,
             preseed_report_out: resource_summary_proof_preseed_report_out.as_deref_mut(),
             value_cache_activation: ResourceSummaryValueCacheActivation::Always,
@@ -3719,21 +3813,21 @@ fn compile_wasm_with_bundled_sources_and_cache(
         stage_timings.as_deref_mut(),
     );
     record_web_compile_stage(&mut stage_timings, "web_core_compile_attempt", stage_start);
-    let (artifact, nepl_meta_edge_probes) = match artifact_attempt {
-        Ok(artifact) => (artifact, loaded_nepl_meta_edge_probes),
+    let artifact = match artifact_attempt {
+        Ok(artifact) => artifact,
         Err(err) if !loaded_materialized_public_surfaces.is_empty() => {
             let fallback_reason = NeplMetaMaterializedCompileFallbackReason::from_core_error(&err);
             let fallback_primary_diagnostic =
                 NeplMetaMaterializedCompilePrimaryDiagnostic::from_core_error(
                     &err,
-                    &loaded_source_map,
+                    loaded_source_map,
                 );
             if fallback_reason == NeplMetaMaterializedCompileFallbackReason::MaterializedFunctionBodyMissing
             {
                 if let Some(skip_set) = nepl_meta_body_missing_skip_set.as_deref_mut() {
                     skip_set.remember_attempted_surfaces(
-                        &loaded_nepl_meta_edge_probes,
-                        &loaded_materialized_public_surfaces,
+                        loaded_nepl_meta_edge_probes,
+                        loaded_materialized_public_surfaces,
                     );
                 }
             }
@@ -3769,14 +3863,14 @@ fn compile_wasm_with_bundled_sources_and_cache(
                 .map(|store| {
                     store.export_requests(
                         &fallback_nepl_meta_edge_probes,
-                        &loaded_materialized_public_surfaces,
+                        loaded_materialized_public_surfaces,
                         stdlib_content_hash,
                     )
                 })
                 .unwrap_or_default();
             let stage_start = compile_stage_now_ms();
             let fallback_artifact = compile_loaded_module_with_public_interface_artifacts(
-                fallback_loaded.module,
+                &fallback_loaded.module,
                 &fallback_source_map,
                 options,
                 artifact_options,
@@ -3786,13 +3880,10 @@ fn compile_wasm_with_bundled_sources_and_cache(
                 &[],
                 &fallback_neplobj_direct_call_export_requests,
                 resource_summary_value_cache.as_deref_mut(),
+                None,
                 ResourceSummaryProofArtifactCacheOptions {
-                    preseed_artifact: if proof_artifact_enabled {
-                        preseed_resource_summary_proof_artifact
-                    } else {
-                        None
-                    },
-                    preseed_artifact_bytes: None,
+                    preseed_artifact,
+                    preseed_artifact_bytes,
                     stdlib_content_hash,
                     preseed_report_out: resource_summary_proof_preseed_report_out.as_deref_mut(),
                     value_cache_activation: ResourceSummaryValueCacheActivation::Always,
@@ -3824,9 +3915,9 @@ fn compile_wasm_with_bundled_sources_and_cache(
                     return Err(render_core_error(err, &fallback_source_map));
                 }
             };
-            (artifact, fallback_nepl_meta_edge_probes)
+            artifact
         }
-        Err(err) => return Err(render_core_error(err, &loaded_source_map)),
+        Err(err) => return Err(render_core_error(err, loaded_source_map)),
     };
     let resource_summary_proof_artifact = if proof_artifact_enabled {
         if let (Some(header), Some(cache)) = (
@@ -3847,7 +3938,6 @@ fn compile_wasm_with_bundled_sources_and_cache(
     // 走らせない。RPN cold base ではここで stdlib dependency を再ロード・再型検査する
     // 固定費が compile 本体を上回っていたため、compile path は既存 artifact の消費だけを
     // 行い、新規作成は `preseed_nepl_meta_artifacts_for_source*` に限定する。
-    let _ = nepl_meta_edge_probes;
     let neplobj_direct_call_fragments = artifact.neplobj_direct_call_fragments.clone();
     if !overlay_overrides_stdlib {
         if let Some(store) = nepl_obj_direct_call_fragment_store.as_deref_mut() {
@@ -3865,13 +3955,20 @@ fn compile_wasm_with_bundled_sources_and_cache(
     Ok(CompiledWasm {
         wasm: artifact.wasm,
         wat_comments: artifact.wat_comments,
-        nepl_meta_artifact: artifact.nepl_meta_artifact,
-        resource_summary_proof_artifact,
+        nepl_meta_artifact: Rc::new(artifact.nepl_meta_artifact),
+        resource_summary_proof_artifact: resource_summary_proof_artifact.map(Rc::new),
         resource_summary_proof_preseed_report: artifact.resource_summary_proof_preseed_report,
         stdlib_overlay_used: overlay_overrides_stdlib,
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn compile_stage_now_ms() -> f64 {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+#[cfg(target_arch = "wasm32")]
 fn compile_stage_now_ms() -> f64 {
     let global = js_sys::global();
     if let Ok(performance) = Reflect::get(&global, &JsValue::from_str("performance")) {
@@ -3899,26 +3996,22 @@ fn record_web_compile_stage(
     }
 }
 
-/// WASM instance 内で再利用するコンパイラセッション。
-///
-/// このセッションは、bundled stdlib の source table を保持し、compile 呼び出しごとの
-/// table 再構築を避ける。parse/typecheck/Resource IR の query cache は次段階で追加するが、
-/// 公開 API は最初から session 単位にしておくことで、Node runner や Web playground が
-/// 後続の cache 改良を API 変更なしに受け取れるようにする。
+/// 同梱する標準ライブラリの読み取り専用索引は同じ Wasm インスタンスで共有する。
+/// 読み込みと型検査の再利用情報、出力と利用統計はセッションごとに保持する。
 #[wasm_bindgen]
 pub struct CompilerSession {
     stdlib_root: PathBuf,
-    bundled_sources: BTreeMap<PathBuf, &'static str>,
+    bundled_sources: &'static BTreeMap<PathBuf, &'static str>,
     loader_cache: RefCell<LoaderSessionCache>,
+    bundled_edits: RefCell<BundledEdits<WebText>>,
+    vfs_transfers: Rc<Transfers>,
     resource_summary_value_cache: RefCell<ResourceSummaryValueCache>,
-    nepl_meta_artifact: RefCell<Option<NeplMetaArtifact>>,
+    nepl_meta_artifact: RefCell<Option<Rc<NeplMetaArtifact>>>,
     nepl_meta_artifact_store: RefCell<NeplMetaArtifactStore>,
     nepl_obj_direct_call_fragment_store: RefCell<ObjectSession>,
-    resource_summary_proof_artifact: RefCell<Option<ResourceSummaryProofArtifact>>,
-    compiled_output_cache: RefCell<Vec<CompiledOutputCacheEntry>>,
+    resource_summary_proof_artifact: RefCell<Option<Rc<ResourceSummaryProofArtifact>>>,
+    compiled_output_cache: RefCell<CompiledOutputCache>,
     prewarmed_import_surfaces: RefCell<BTreeMap<u64, usize>>,
-    compiled_output_cache_hits: RefCell<usize>,
-    compiled_output_cache_stores: RefCell<usize>,
     resource_summary_proof_artifact_preseed_candidates: RefCell<usize>,
     resource_summary_proof_artifact_stores: RefCell<usize>,
     resource_summary_proof_artifact_preseed_accepted_entries: RefCell<usize>,
@@ -3953,14 +4046,6 @@ pub struct CompilerSession {
     last_compile_stage_timing_status: RefCell<&'static str>,
     last_compile_stage_timings: RefCell<Option<String>>,
 }
-
-#[derive(Clone)]
-struct CompiledOutputCacheEntry {
-    key: String,
-    compiled: CompiledWasm,
-}
-
-const COMPILED_OUTPUT_CACHE_LIMIT: usize = 8;
 
 fn resource_summary_proof_preseed_reject_tag(
     reject: Option<nepl_core::resource::ResourceSummaryProofArtifactCompatibilityReject>,
@@ -3997,17 +4082,45 @@ fn resource_summary_proof_preseed_reject_tag(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl CompilerSession {
+    /// ブラウザと同じ標準ライブラリとセッションを使い、メモリ上の入口をコンパイルする。
+    pub fn compile_in_memory(
+        &self,
+        entry_path: &str,
+        source: &str,
+        profile: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.compile_in_session(entry_path, source, None, profile, false, None)
+    }
+}
+
 #[wasm_bindgen]
 impl CompilerSession {
     #[wasm_bindgen(constructor)]
     pub fn new() -> CompilerSession {
-        let stdlib_root = PathBuf::from("/stdlib");
-        let bundled_sources = stdlib_sources(&stdlib_root);
-        let mut resource_summary_value_cache = ResourceSummaryValueCache::new();
-        resource_summary_value_cache.disable_stable_entry_collection();
+        let mut cache = ResourceSummaryValueCache::new();
+        cache.disable_stable_entry_collection();
+        if !STDLIB_ANALYSIS.is_empty() {
+            cache.install_bundled_initialized_checks(STDLIB_CHECKS, bundled_check_source);
+        }
+        Self::with_resource_cache(cache)
+    }
+
+    /// 作業終了時に保存するため、プロセスをまたいで照合可能な検査結果を収集する。
+    /// 通常の編集セッションには、この処理と保存用の領域を要求しない。
+    pub fn with_proof_cache() -> CompilerSession {
+        Self::with_resource_cache(ResourceSummaryValueCache::new())
+    }
+
+    fn with_resource_cache(resource_summary_value_cache: ResourceSummaryValueCache) -> CompilerSession {
+        let stdlib_root = PathBuf::from(STDLIB_ROOT);
+        let bundled_sources = stdlib_sources();
         CompilerSession {
             stdlib_root,
             bundled_sources,
+            bundled_edits: RefCell::new(BundledEdits::default()),
+            vfs_transfers: Rc::default(),
             loader_cache: RefCell::new(LoaderSessionCache::new_content_addressed_stdlib(
                 stdlib_hash(),
             )),
@@ -4018,10 +4131,8 @@ impl CompilerSession {
                 ObjectSession::default(),
             ),
             resource_summary_proof_artifact: RefCell::new(None),
-            compiled_output_cache: RefCell::new(Vec::new()),
+            compiled_output_cache: RefCell::new(CompiledOutputCache::default()),
             prewarmed_import_surfaces: RefCell::new(BTreeMap::new()),
-            compiled_output_cache_hits: RefCell::new(0),
-            compiled_output_cache_stores: RefCell::new(0),
             resource_summary_proof_artifact_preseed_candidates: RefCell::new(0),
             resource_summary_proof_artifact_stores: RefCell::new(0),
             resource_summary_proof_artifact_preseed_accepted_entries: RefCell::new(0),
@@ -4092,6 +4203,7 @@ impl CompilerSession {
     /// `FileId` 再投影によって担保する。
     pub fn loader_cache_stats_json(&self) -> String {
         let stats = self.loader_cache.borrow().stats();
+        let outputs = self.compiled_output_cache.borrow();
         let resource_stats = self.resource_summary_value_cache.borrow().stats();
         let nepl_meta_artifact = self.nepl_meta_artifact.borrow();
         let nepl_meta_artifact_store = self.nepl_meta_artifact_store.borrow();
@@ -4129,8 +4241,8 @@ impl CompilerSession {
             stats.dependency_aggregate_public_surface_hash_stores,
             stats.dependency_aggregate_public_surface_hash_bypasses,
             stats.stdlib_override_bypasses,
-            *self.compiled_output_cache_hits.borrow(),
-            *self.compiled_output_cache_stores.borrow(),
+            outputs.hits,
+            outputs.stores,
             *self.prewarm_surface_hits.borrow(),
             *self.prewarm_surface_stores.borrow(),
             resource_stats.resource_raw_alias_summary_recomputations,
@@ -4250,12 +4362,46 @@ impl CompilerSession {
         );
         out.pop();
         out.push_str(&format!(
+            ",\"resource_initialized_bundled_functions\":{},\"resource_initialized_bundled_ops\":{},\"bundled_check_bytes\":{}",
+            resource_stats.resource_initialized_bundled_functions,
+            resource_stats.resource_initialized_bundled_ops,
+            STDLIB_CHECKS.len(),
+        ));
+        out.push_str(&format!(
             ",\"bundled_analysis\":{{\"enabled\":{},\"bytes\":{},\"outlines\":{},\"modules\":{},\"parsed\":{}}}",
             self.loader_cache.borrow().bundled_analysis_enabled() && !STDLIB_ANALYSIS.is_empty(),
             STDLIB_ANALYSIS.len(),
             stats.bundled_analysis.outlines,
             stats.bundled_analysis.modules,
             stats.bundled_analysis.parsed,
+        ));
+        out.push_str(&format!(
+            ",\"vfs_path_utf8_bytes\":{},\"vfs_source_utf8_bytes\":{},\"vfs_source_transfers\":{}",
+            self.vfs_transfers.path_bytes.get(), self.vfs_transfers.source_bytes.get(),
+            self.vfs_transfers.source_reads.get(),
+        ));
+        let edits = self.bundled_edits.borrow();
+        out.push_str(&format!(
+            ",\"loader_entry_edit_hits\":{},\"loader_entry_edit_stores\":{},\"loader_entry_edit_retained_files\":{},\"loader_entry_edit_retained_overlay_files\":{}",
+            edits.hits(), edits.stores(), edits.retained_files(), edits.retained_overlay_files(),
+        ));
+        let bodies = self.resource_summary_value_cache.borrow().body_prefix_stats();
+        out.push_str(&format!(
+            ",\"typecheck_body_hits\":{},\"typecheck_body_stores\":{},\"typecheck_body_checked_functions\":{},\"typecheck_body_reused_functions\":{},\"typecheck_body_retained_functions\":{},\"typecheck_body_retained_items\":{}",
+            bodies.hits, bodies.stores, bodies.checked_functions, bodies.reused_functions,
+            bodies.retained_functions, bodies.retained_items,
+        ));
+        // この値にはコンパイラ全体とアロケータが確保した未使用領域も含まれる。
+        #[cfg(target_arch = "wasm32")]
+        out.push_str(&format!(
+            ",\"compiler_linear_memory_bytes\":{}",
+            core::arch::wasm32::memory_size(0) as u64 * 65_536,
+        ));
+        let generation = self.resource_summary_value_cache.borrow().resource_generation_stats();
+        out.push_str(&format!(
+            ",\"resource_generation\":{{\"cold\":{},\"hits\":{},\"misses\":{},\"checks\":{},\"stores\":{},\"bypasses\":{},\"failures\":{},\"invalidations\":{}}}",
+            generation.cold, generation.hits, generation.misses, generation.checks,
+            generation.stores, generation.bypasses, generation.failures, generation.invalidations,
         ));
         out.push_str(",\"resource_static_function_count\":");
         out.push_str(&resource_stats.resource_static_function_count.to_string());
@@ -4489,6 +4635,15 @@ impl CompilerSession {
         out.push_str(&nepl_meta_artifact_store_stats.compatibility_rejects.to_string());
         out.push_str(",\"nepl_meta_artifact_store_projection_rejects\":");
         out.push_str(&nepl_meta_artifact_store_stats.projection_rejects.to_string());
+        let code = nepl_obj_direct_call_fragment_store.code.stats();
+        out.push_str(",\"wasm_code_builds\":");
+        out.push_str(&code.builds.to_string());
+        out.push_str(",\"wasm_code_reused_functions\":");
+        out.push_str(&code.reused.to_string());
+        out.push_str(",\"wasm_code_emitted_functions\":");
+        out.push_str(&code.emitted.to_string());
+        out.push_str(",\"wasm_code_reused_bytes\":");
+        out.push_str(&code.reused_bytes.to_string());
         out.push_str(",\"nepl_obj_direct_call_fragment_store_entries\":");
         out.push_str(&nepl_obj_direct_call_fragment_store_entries.to_string());
         out.push_str(",\"nepl_obj_direct_call_fragment_store_stores\":");
@@ -4903,11 +5058,17 @@ impl CompilerSession {
         } else {
             "false"
         });
+        out.push_str(",\"compiled_output_cache_exact_hits\":");
+        out.push_str(&outputs.exact_hits.to_string());
+        out.push_str(",\"compiled_output_cache_key_lexed_sources\":");
+        out.push_str(&outputs.lexed_sources.to_string());
         out.push_str(",\"compile_stage_timing_status\":\"");
         out.push_str(*self.last_compile_stage_timing_status.borrow());
         out.push('"');
         out.push_str(",\"compile_stage_timings\":");
-        if let Some(stage_timings) = self.last_compile_stage_timings.borrow().as_deref() {
+        if *self.last_compile_stage_timing_status.borrow() == "cache_hit" {
+            out.push_str("[]");
+        } else if let Some(stage_timings) = self.last_compile_stage_timings.borrow().as_deref() {
             out.push_str(stage_timings);
         } else {
             out.push_str("null");
@@ -5095,6 +5256,9 @@ impl CompilerSession {
         if self.loader_cache.borrow().bundled_analysis_enabled() != enabled {
             self.clear_loader_cache();
             self.loader_cache.borrow_mut().set_bundled_analysis_enabled(enabled);
+            let bytes = if enabled && !STDLIB_ANALYSIS.is_empty() { STDLIB_CHECKS } else { &[] };
+            self.resource_summary_value_cache.borrow_mut()
+                .install_bundled_initialized_checks(bytes, bundled_check_source);
         }
     }
 
@@ -5105,16 +5269,16 @@ impl CompilerSession {
     /// 固定したいため、cache の寿命を観測可能にしておく。
     pub fn clear_loader_cache(&self) {
         self.loader_cache.borrow_mut().clear();
+        *self.bundled_edits.borrow_mut() = BundledEdits::default();
+        self.vfs_transfers.clear();
         self.resource_summary_value_cache.borrow_mut().clear();
         *self.nepl_meta_artifact.borrow_mut() = None;
         self.nepl_meta_artifact_store.borrow_mut().clear();
         self.nepl_obj_direct_call_fragment_store.borrow_mut().clear();
         self.nepl_meta_body_missing_skip_set.borrow_mut().clear();
         *self.resource_summary_proof_artifact.borrow_mut() = None;
-        self.compiled_output_cache.borrow_mut().clear();
+        *self.compiled_output_cache.borrow_mut() = CompiledOutputCache::default();
         self.prewarmed_import_surfaces.borrow_mut().clear();
-        *self.compiled_output_cache_hits.borrow_mut() = 0;
-        *self.compiled_output_cache_stores.borrow_mut() = 0;
         *self
             .resource_summary_proof_artifact_preseed_candidates
             .borrow_mut() = 0;
@@ -5174,7 +5338,7 @@ impl CompilerSession {
         source: &str,
     ) -> Result<usize, JsValue> {
         let mut cache = self.loader_cache.borrow_mut();
-        let loader = stdlib_loader(&self.stdlib_root, Some(&self.loader_cache.borrow()));
+        let loader = stdlib_loader(&self.stdlib_root, Some(&cache));
         let (surface_hash, roots) = loader.root_prewarm_surface_for_source_with_cache(
             PathBuf::from(entry_path),
             source,
@@ -5282,7 +5446,7 @@ impl CompilerSession {
                 profile,
                 stdlib_content_hash,
                 &self.stdlib_root,
-                &self.bundled_sources,
+                self.bundled_sources,
                 &BTreeMap::new(),
                 Some(&mut cache),
                 &loaded.nepl_meta_edge_probes,
@@ -5292,6 +5456,16 @@ impl CompilerSession {
         Ok(after.saturating_sub(before))
     }
 
+    /// 読み込み済みの依存先を再利用し、エディタ用の情報と診断だけを取得する。
+    pub fn analyze_semantics_with_vfs(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+    ) -> JsValue {
+        self.analyze_document(entry_path, source, vfs, false)
+    }
+
     /// 未保存の入力を含む文書を解析し、実行可能な場合に限り同じ入力の Wasm を返す。
     pub fn analyze_and_prepare_with_vfs(
         &self,
@@ -5299,14 +5473,42 @@ impl CompilerSession {
         source: &str,
         vfs: JsValue,
     ) -> JsValue {
-        analyze_vfs(
+        self.analyze_document(entry_path, source, vfs, true)
+    }
+
+    fn analyze_document(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+        prepare_wasm: bool,
+    ) -> JsValue {
+        self.compiled_output_cache.borrow_mut().detach_generation();
+        self.reset_last_nepl_meta_materialized_compile_stats();
+        self.record_resource_summary_proof_preseed_report(None);
+        let files = Files::new(Some(vfs), None, Some(&self.vfs_transfers));
+        let mut session = EditorSession {
+            loader: &mut self.loader_cache.borrow_mut(),
+            resources: &mut self.resource_summary_value_cache.borrow_mut(),
+            code: &mut self.nepl_obj_direct_call_fragment_store.borrow_mut().code,
+            prepare_wasm,
+            timings: CompileStageTimings::new(),
+            status: "failed",
+        };
+        let result = analyze_vfs(
             entry_path,
             source,
-            vfs,
+            files,
             &self.stdlib_root,
-            &self.bundled_sources,
-            Some(&mut self.loader_cache.borrow_mut()),
-        )
+            self.bundled_sources,
+            Some((&mut session, &mut *self.bundled_edits.borrow_mut())),
+        );
+        *self.last_compile_stage_timing_status.borrow_mut() = session.status;
+        *self.last_compile_stage_timings.borrow_mut() = Some(session.timings.to_json_array());
+        if session.status != "prepared" {
+            session.resources.discard_resource_generation();
+        }
+        result
     }
 
     pub fn compile_source_with_vfs_and_profile(
@@ -5327,32 +5529,94 @@ impl CompilerSession {
         profile: &str,
         test_mode: bool,
     ) -> Result<Vec<u8>, JsValue> {
+        self.compile_source_candidate(entry_path, source, vfs, profile, test_mode, None)
+    }
+
+    /// 終了時に指定した入力と完全に一致する成功分だけを CLI と同じ形式で返す。
+    /// 検査の失敗、標準ライブラリの上書き、保存対象がない場合は空の配列を返す。
+    pub fn export_neplproof_for_source(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+        profile: &str,
+    ) -> Vec<u8> {
+        let Some(profile) = parse_profile(profile) else {
+            return Vec::new();
+        };
+        let files = Files::new(Some(vfs), None, None);
+        let key = OutputKey::new(entry_path, source, files, profile, false, false);
+        self.compiled_output_cache
+            .borrow()
+            .exact(&key)
+            .and_then(|compiled| compiled.resource_summary_proof_artifact.as_ref())
+            .filter(|artifact| artifact.counts().total_entries() > 0)
+            .and_then(|artifact| artifact.to_neplproof_bytes().ok())
+            .filter(|bytes| bytes.len() <= MAX_CHECKPOINT_BYTES)
+            .unwrap_or_default()
+    }
+
+    /// 初回のコンパイルに .neplproof を渡す。型検査後に CLI と共通の互換性検査を行う。
+    /// 形式や条件が一致しない場合は、通常の Resource IR 検査を実施する。
+    pub fn compile_source_with_vfs_and_neplproof(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+        profile: &str,
+        bytes: &[u8],
+    ) -> Result<Vec<u8>, JsValue> {
+        let candidate = (!bytes.is_empty() && bytes.len() <= MAX_CHECKPOINT_BYTES).then_some(bytes);
+        self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
+        self.compile_source_candidate(entry_path, source, vfs, profile, false, candidate)
+    }
+
+    fn compile_source_candidate(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: JsValue,
+        profile: &str,
+        test_mode: bool,
+        proof: Option<&[u8]>,
+    ) -> Result<Vec<u8>, JsValue> {
+        self.compile_in_session(entry_path, source, Some(vfs), profile, test_mode, proof)
+            .map_err(|message| JsValue::from_str(&message))
+    }
+
+    fn compile_in_session(
+        &self,
+        entry_path: &str,
+        source: &str,
+        vfs: Option<JsValue>,
+        profile: &str,
+        test_mode: bool,
+        proof: Option<&[u8]>,
+    ) -> Result<Vec<u8>, String> {
         *self.last_compile_stage_timing_status.borrow_mut() = "not_started";
         *self.last_compile_stage_timings.borrow_mut() = None;
         self.reset_last_nepl_meta_materialized_compile_stats();
         self.record_resource_summary_proof_preseed_report(None);
-        let parsed = parse_profile(profile)
-            .ok_or_else(|| JsValue::from_str("invalid profile (expected 'debug' or 'release')"))?;
-        let key = compiled_output_cache_key(entry_path, source, &vfs, false, profile, test_mode);
-        if let Some(compiled) = self
-            .compiled_output_cache
-            .borrow()
-            .iter()
-            .find(|entry| entry.key == key)
-            .map(|entry| entry.compiled.clone())
-        {
-            self.remember_nepl_meta_artifact(compiled.nepl_meta_artifact.clone(), false);
-            if let Some(artifact) = compiled.resource_summary_proof_artifact.clone() {
-                *self.resource_summary_proof_artifact.borrow_mut() = Some(artifact);
+        let parsed = parse_profile(profile).ok_or_else(|| {
+            self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
+            "invalid profile (expected 'debug' or 'release')".to_owned()
+        })?;
+        let files = Files::new(vfs, None, Some(&self.vfs_transfers));
+        let input = OutputKey::new(entry_path, source, files, parsed, test_mode, false);
+        let lookup = self.compiled_output_cache.borrow_mut().lookup(input);
+        let key = match lookup {
+            Ok((compiled, current)) => {
+                self.remember_output_hit(&compiled, current);
+                return Ok(compiled.wasm.clone());
             }
-            *self.compiled_output_cache_hits.borrow_mut() += 1;
-            *self.last_compile_stage_timing_status.borrow_mut() = "cache_hit";
-            *self.last_compile_stage_timings.borrow_mut() = Some(String::from("[]"));
-            self.record_resource_summary_proof_preseed_report(None);
-            return Ok(compiled.wasm);
-        }
+            Err(key) => key,
+        };
         let preseed_artifact = self.resource_summary_proof_artifact.borrow().clone();
-        if preseed_artifact.is_some() {
+        let candidate = preseed_artifact
+            .as_deref()
+            .map(ProofCandidate::Memory)
+            .or_else(|| proof.map(ProofCandidate::Bytes));
+        if candidate.is_some() {
             *self
                 .resource_summary_proof_artifact_preseed_candidates
                 .borrow_mut() += 1;
@@ -5372,15 +5636,15 @@ impl CompilerSession {
                 entry_path,
                 source,
                 &self.stdlib_root,
-                &self.bundled_sources,
-                Some(vfs),
-                None,
+                self.bundled_sources,
+                key.overlay(),
                 Some(parsed),
                 false,
                 test_mode,
+                Some(&mut *self.bundled_edits.borrow_mut()),
                 Some(&mut cache),
                 Some(&mut resource_summary_value_cache),
-                preseed_artifact.as_ref(),
+                candidate,
                 Some(&mut proof_preseed_report),
                 Some(&mut stage_timings),
                 Some(&mut nepl_meta_artifact_store),
@@ -5390,12 +5654,13 @@ impl CompilerSession {
             ) {
                 Ok(compiled) => compiled,
                 Err(msg) => {
+                    resource_summary_value_cache.discard_resource_generation();
                     self.record_nepl_meta_materialized_compile_stats(materialized_compile_stats);
                     *self.last_compile_stage_timing_status.borrow_mut() = "failed";
                     *self.last_compile_stage_timings.borrow_mut() =
                         Some(stage_timings.to_json_array());
                     self.record_resource_summary_proof_preseed_report(proof_preseed_report);
-                    return Err(JsValue::from_str(&msg));
+                    return Err(msg);
                 }
             }
         };
@@ -5413,8 +5678,8 @@ impl CompilerSession {
         );
         *self.last_compile_stage_timing_status.borrow_mut() = "compiled";
         *self.last_compile_stage_timings.borrow_mut() = Some(stage_timings.to_json_array());
-        self.store_compiled_output_cache_entry(key, compiled.clone());
-        Ok(compiled.wasm)
+        let compiled = self.compiled_output_cache.borrow_mut().store(key, compiled);
+        Ok(compiled.wasm.clone())
     }
 
     pub fn compile_source_with_vfs_stdlib_and_profile(
@@ -5448,6 +5713,8 @@ impl CompilerSession {
         *self.last_compile_stage_timings.borrow_mut() = None;
         self.reset_last_nepl_meta_materialized_compile_stats();
         self.record_resource_summary_proof_preseed_report(None);
+        self.compiled_output_cache.borrow_mut().detach_generation();
+        self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
         let parsed = parse_profile(profile)
             .ok_or_else(|| JsValue::from_str("invalid profile (expected 'debug' or 'release')"))?;
         self.nepl_meta_artifact_store.borrow_mut().clear();
@@ -5460,12 +5727,12 @@ impl CompilerSession {
                 entry_path,
                 source,
                 &self.stdlib_root,
-                &self.bundled_sources,
-                Some(vfs),
-                Some(stdlib_vfs),
+                self.bundled_sources,
+                Files::new(Some(vfs), Some(stdlib_vfs), Some(&self.vfs_transfers)).overlay(),
                 Some(parsed),
                 false,
                 test_mode,
+                Some(&mut *self.bundled_edits.borrow_mut()),
                 Some(&mut loader_cache),
                 Some(&mut resource_summary_value_cache),
                 None,
@@ -5478,6 +5745,7 @@ impl CompilerSession {
             ) {
                 Ok(compiled) => compiled,
                 Err(msg) => {
+                    resource_summary_value_cache.discard_resource_generation();
                     *self.last_compile_stage_timing_status.borrow_mut() = "failed";
                     *self.last_compile_stage_timings.borrow_mut() =
                         Some(stage_timings.to_json_array());
@@ -5487,16 +5755,14 @@ impl CompilerSession {
         };
         *self.last_compile_stage_timing_status.borrow_mut() = "compiled";
         *self.last_compile_stage_timings.borrow_mut() = Some(stage_timings.to_json_array());
-        self.remember_nepl_meta_artifact(compiled.nepl_meta_artifact.clone(), false);
+        self.remember_nepl_meta_artifact(compiled.nepl_meta_artifact, false);
         Ok(compiled.wasm)
     }
 
     /// bundled stdlib を保持したまま、複数 emit の compiler output を生成する。
     ///
     /// Web playground worker は編集可能な source overlay だけを `vfs` に渡し、
-    /// read-only stdlib はこの session 内の `bundled_sources` を再利用する。
-    /// これにより compile ごとの stdlib table 再構築と巨大 overlay 転送を避け、
-    /// 後続の parse/typecheck query cache を同じ API 境界へ追加できる。
+    /// 読み取り専用の標準ライブラリは共有索引を参照し、VFS には編集したソースだけを渡せる。
     pub fn compile_outputs_with_vfs(
         &self,
         entry_path: &str,
@@ -5508,33 +5774,27 @@ impl CompilerSession {
         *self.last_compile_stage_timing_status.borrow_mut() = "not_started";
         *self.last_compile_stage_timings.borrow_mut() = None;
         self.reset_last_nepl_meta_materialized_compile_stats();
-        let emit_list = parse_emit_list(emit)?;
+        let emit_list = parse_emit_list(emit).map_err(|error| {
+            self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
+            error
+        })?;
         let include_wat_comments = emit_list.iter().any(|kind| kind == "wat");
-        let key =
-            compiled_output_cache_key(entry_path, source, &vfs, include_wat_comments, "debug", false);
-        if let Some(compiled) = self
-            .compiled_output_cache
-            .borrow()
-            .iter()
-            .find(|entry| entry.key == key)
-            .map(|entry| entry.compiled.clone())
-        {
-            self.remember_nepl_meta_artifact(compiled.nepl_meta_artifact.clone(), false);
-            if let Some(artifact) = compiled.resource_summary_proof_artifact.clone() {
-                *self.resource_summary_proof_artifact.borrow_mut() = Some(artifact);
+        let profile = BuildProfile::default_source_profile();
+        let files = Files::new(Some(vfs), None, Some(&self.vfs_transfers));
+        let input = OutputKey::new(entry_path, source, files, profile, false, include_wat_comments);
+        let lookup = self.compiled_output_cache.borrow_mut().lookup(input);
+        let key = match lookup {
+            Ok((compiled, current)) => {
+                self.remember_output_hit(&compiled, current);
+                return compile_outputs_from_compiled(
+                    &compiled, entry_path, source, emit_list, attach_source,
+                ).map_err(|error| {
+                    self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
+                    error
+                });
             }
-            *self.compiled_output_cache_hits.borrow_mut() += 1;
-            *self.last_compile_stage_timing_status.borrow_mut() = "cache_hit";
-            *self.last_compile_stage_timings.borrow_mut() = Some(String::from("[]"));
-            self.record_resource_summary_proof_preseed_report(None);
-            return compile_outputs_from_compiled(
-                &compiled,
-                entry_path,
-                source,
-                emit_list,
-                attach_source,
-            );
-        }
+            Err(key) => key,
+        };
         let preseed_artifact = self.resource_summary_proof_artifact.borrow().clone();
         if preseed_artifact.is_some() {
             *self
@@ -5556,15 +5816,15 @@ impl CompilerSession {
                 entry_path,
                 source,
                 &self.stdlib_root,
-                &self.bundled_sources,
-                Some(vfs),
-                None,
-                Some(BuildProfile::default_source_profile()),
+                self.bundled_sources,
+                key.overlay(),
+                Some(profile),
                 include_wat_comments,
                 false,
+                Some(&mut *self.bundled_edits.borrow_mut()),
                 Some(&mut loader_cache),
                 Some(&mut resource_summary_value_cache),
-                preseed_artifact.as_ref(),
+                preseed_artifact.as_deref().map(ProofCandidate::Memory),
                 Some(&mut proof_preseed_report),
                 Some(&mut stage_timings),
                 Some(&mut nepl_meta_artifact_store),
@@ -5574,6 +5834,7 @@ impl CompilerSession {
             ) {
                 Ok(compiled) => compiled,
                 Err(msg) => {
+                    resource_summary_value_cache.discard_resource_generation();
                     self.record_nepl_meta_materialized_compile_stats(materialized_compile_stats);
                     *self.last_compile_stage_timing_status.borrow_mut() = "failed";
                     *self.last_compile_stage_timings.borrow_mut() =
@@ -5597,17 +5858,24 @@ impl CompilerSession {
         );
         *self.last_compile_stage_timing_status.borrow_mut() = "compiled";
         *self.last_compile_stage_timings.borrow_mut() = Some(stage_timings.to_json_array());
-        self.store_compiled_output_cache_entry(key, compiled.clone());
+        let compiled = self.compiled_output_cache.borrow_mut().store(key, compiled);
         compile_outputs_from_compiled(&compiled, entry_path, source, emit_list, attach_source)
+            .map_err(|error| {
+                self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
+                error
+            })
     }
 
-    fn store_compiled_output_cache_entry(&self, key: String, compiled: CompiledWasm) {
-        let mut cache = self.compiled_output_cache.borrow_mut();
-        if cache.len() >= COMPILED_OUTPUT_CACHE_LIMIT {
-            cache.remove(0);
+    fn remember_output_hit(&self, compiled: &CompiledWasm, current: bool) {
+        if !current {
+            self.resource_summary_value_cache.borrow_mut().discard_resource_generation();
         }
-        cache.push(CompiledOutputCacheEntry { key, compiled });
-        *self.compiled_output_cache_stores.borrow_mut() += 1;
+        self.remember_nepl_meta_artifact(Rc::clone(&compiled.nepl_meta_artifact), false);
+        if let Some(artifact) = &compiled.resource_summary_proof_artifact {
+            *self.resource_summary_proof_artifact.borrow_mut() = Some(Rc::clone(artifact));
+        }
+        *self.last_compile_stage_timing_status.borrow_mut() = "cache_hit";
+        self.record_resource_summary_proof_preseed_report(None);
     }
 
     /// 最後に生成または再利用した `.neplmeta` artifact を session に記録する。
@@ -5616,9 +5884,9 @@ impl CompilerSession {
     /// 新しい compile artifact ではないため、store 統計を増やさず last artifact だけ更新する。
     /// stdlib override compile では将来の import materializer が通常 stdlib と取り違えないよう、
     /// store を clear してから last artifact だけ更新する。
-    fn remember_nepl_meta_artifact(&self, artifact: NeplMetaArtifact, store: bool) {
+    fn remember_nepl_meta_artifact(&self, artifact: Rc<NeplMetaArtifact>, store: bool) {
         if store {
-            let _ = self.nepl_meta_artifact_store.borrow_mut().store(artifact.clone());
+            let _ = self.nepl_meta_artifact_store.borrow_mut().store((*artifact).clone());
         } else if artifact
             .module_surface()
             .is_some_and(|surface| surface.canonical_module_path.starts_with("/stdlib"))
@@ -5627,49 +5895,6 @@ impl CompilerSession {
         }
         *self.nepl_meta_artifact.borrow_mut() = Some(artifact);
     }
-}
-
-fn compiled_output_cache_key(
-    entry_path: &str,
-    source: &str,
-    vfs: &JsValue,
-    include_wat_comments: bool,
-    profile: &str,
-    test_mode: bool,
-) -> String {
-    let mut key = String::new();
-    push_cache_key_part(&mut key, entry_path);
-    push_cache_key_part(&mut key, profile);
-    push_cache_key_part(&mut key, if test_mode { "test" } else { "normal" });
-    push_cache_key_part(&mut key, if include_wat_comments { "wat" } else { "wasm" });
-    push_cache_key_part(&mut key, &compiled_source_cache_key_part(source));
-    if vfs.is_object() {
-        let mut entries = js_sys::Object::entries(&vfs.clone().into())
-            .iter()
-            .filter_map(|entry| {
-                let pair = js_sys::Array::from(&entry);
-                let path = pair.get(0).as_string().unwrap_or_default();
-                if path.is_empty() {
-                    return None;
-                }
-                let content = pair.get(1).as_string().unwrap_or_default();
-                Some((path, content))
-            })
-            .collect::<Vec<_>>();
-        entries.sort_by(|left, right| left.0.cmp(&right.0));
-        for (path, content) in entries {
-            push_cache_key_part(&mut key, &path);
-            push_cache_key_part(&mut key, &compiled_source_cache_key_part(&content));
-        }
-    }
-    key
-}
-
-fn push_cache_key_part(key: &mut String, value: &str) {
-    key.push_str(&value.len().to_string());
-    key.push(':');
-    key.push_str(value);
-    key.push('\n');
 }
 
 #[wasm_bindgen]
@@ -5823,12 +6048,15 @@ fn render_diagnostics(diags: &[Diagnostic], sm: &SourceMap) -> String {
     out
 }
 
-fn stdlib_sources(root: &PathBuf) -> BTreeMap<PathBuf, &'static str> {
-    let mut map = BTreeMap::new();
-    for (path, src) in stdlib_entries() {
-        map.insert(root.join(path), *src);
-    }
-    map
+const STDLIB_ROOT: &str = "/stdlib";
+
+/// 同梱ソースのパスだけを一度構築する。各呼び出しの VFS はこの索引に含めない。
+fn stdlib_sources() -> &'static BTreeMap<PathBuf, &'static str> {
+    static SOURCES: OnceLock<BTreeMap<PathBuf, &'static str>> = OnceLock::new();
+    SOURCES.get_or_init(|| {
+        let root = PathBuf::from(STDLIB_ROOT);
+        stdlib_entries().iter().map(|(path, src)| (root.join(path), *src)).collect()
+    })
 }
 
 include!(concat!(env!("OUT_DIR"), "/stdlib_entries.rs"));

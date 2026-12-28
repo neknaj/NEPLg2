@@ -1,41 +1,23 @@
-//: # std/fs/write/path
-//: path-based file write helper
-//:
-//: ### 目的
-//: - path open/close と fd write helper の組み合わせを、fd write loop から分離します。
-//: - `str` から `ByteBuf` への複製と binary write API の関係を同じ場所で確認できるようにします。
-//:
-//: ### 注意
-//: - `fs_write_to_bytes` は open 失敗時も含めて入力 `ByteBuf` を消費します。
+//: # ファイルへの書き込み
+//: `fs_write path data` は第 2 引数の型に従い、`ByteBuf` または `str` をファイルに保存する。
+//: ファイルが存在しなければ作成し、存在する場合は長さを 0 にしてから書き込む。
+//: 失敗した操作と原因を取得する場合は `fs_write`、エラー番号だけを取得する場合は `fs_write_errno` を使う。
 
 #indent 4
 
 #import "alloc/io" as *
 #import "core/result" as *
-#import "std/fs/bytes" as *
 #import "std/fs/error" as *
 #import "std/fs/fd" as *
-#import "std/fs/read" as *
 #import "std/fs/write/fd" as *
 
-//: fs_write_to_bytes: path へ `ByteBuf` を create/truncate して書き込む
-//:
-//: 目的:
-//: - path に binary artifact を保存します。
-//:
-//: 実装(アルゴリズム):
-//: - `fs_open_write` → `fs_write_fd_bytes` → `fs_close_raw_errno` の順に処理します。
-//:
-//: 注意(重要):
-//: - 入力 `ByteBuf` は open 失敗時も含めてこの関数が解放します。
-//: - write 成功後に close が失敗した場合は `FsOperation::CloseAfterWrite` を持つ `FsError` を返します。
-//:
-//: 計算量:
-//: - 書き込み byte 数 n に対して O(n)
-pub fn fs_write_to_bytes %impure fn str impure fn ByteBuf Result unit FsError \path\bytes:
+//: `ByteBuf` を消費し、NUL を含む任意のバイト列を変換せずに書き込む。ファイルを開けない場合もバッファを解放する。
+//: 書き込みの失敗を優先し、終了処理だけが失敗した場合は `FsOperation::CloseAfterWrite` を返す。
+//: 処理時間は書き込むバイト数に比例する。
+pub fn fs_write %impure fn str impure fn ByteBuf Result unit FsError \path\bytes:
     match fs_open_write path:
         Result::Err e:
-            io_bytebuf_free bytes
+            free bytes
             Result::Err e
         Result::Ok fd:
             match fs_write_fd_bytes fd bytes:
@@ -44,7 +26,7 @@ pub fn fs_write_to_bytes %impure fn str impure fn ByteBuf Result unit FsError \p
                         Result::Ok _:
                             Result::Ok unit
                         Result::Err close_errno:
-                            Result::Err fs_error_from_errno FsOperation::CloseAfterWrite close_errno
+                            Result::Err fs_error_from_errno FsOperation::CloseAfterWrite WasiErrno close_errno
                 Result::Err write_error:
                     match fs_close_raw_errno fd:
                         Result::Ok _:
@@ -53,80 +35,38 @@ pub fn fs_write_to_bytes %impure fn str impure fn ByteBuf Result unit FsError \p
                             unit
                     Result::Err write_error
 
-//: fs_write_to_bytes_errno: binary write error を errno 互換値へ[写/うつ]す legacy wrapper
-//:
-//: [注意/ちゅうい]:
-//: - 新規実装は `fs_write_to_bytes` の `FsError` を match してください。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/fs/write" as *
-//: ```
-pub fn fs_write_to_bytes_errno %impure fn str impure fn ByteBuf Result unit i32 \path\bytes:
-    match fs_write_to_bytes path bytes:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err e:
-            Result::Err fs_error_to_errno e
-
-//: fs_write_to_string: path へ str を create/truncate して書き込む
-//:
-//: 目的:
-//: - text artifact を file として保存します。
-//:
-//: 実装(アルゴリズム):
-//: - `from_str` で byte buffer へ複製し、`fs_write_to_bytes` に委譲します。
-//:
-//: 注意(重要):
-//: - UTF-8 検証や改行変換は行わず、str の byte 表現をそのまま保存します。
-//:
-//: 計算量:
-//: - 入力長 n に対して O(n)
-//: fs_write_to_string: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `fs_write_to_string` で作ったファイルを `fs_read_to_string` で読み戻せることを確認します。
+//: `str` を `ByteBuf` に複製し、UTF-8 のバイト列を改行変換せずに書き込む。処理時間と追加領域はバイト数に比例する。
+//: 複製に失敗した場合はファイルを開かず、`FsOperation::BuildWriteBuffer` を返す。
 //:
 //: neplg2:test
 //: ret: 0
 //: ```neplg2
 //:| #entry main
-//:| #indent 4
 //:| #target std
 //:| #import "std/fs/write" as *
 //:| #import "std/fs/read" as *
-//:| #import "alloc/string" as *
+//:| #import "core/str" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match fs_write_to_string "tmp/fs_write_to_string_doctest.txt" "fs write":
-//:         Result::Err _e:
-//:             1
+//:     let path "tmp/fs_write_text_doctest.txt"
+//:     match fs_write path "fs write":
+//:         Result::Err _: 1
 //:         Result::Ok _:
-//:             match fs_read_to_string "tmp/fs_write_to_string_doctest.txt":
-//:                 Result::Ok text:
-//:                     if eq text "fs write" 0 2
-//:                 Result::Err _e:
-//:                     3
+//:             match %Result str FsError fs_read path:
+//:                 Result::Ok text: if eq text "fs write" 0 2
+//:                 Result::Err _: 3
 //: ```
-pub fn fs_write_to_string %impure fn str impure fn str Result unit FsError \path\text:
+pub fn fs_write %impure fn str impure fn str Result unit FsError \path\text:
     match from_str text:
         Result::Ok bytes:
-            fs_write_to_bytes path bytes
+            fs_write path bytes
         Result::Err e:
             Result::Err fs_error_from_std_error FsOperation::BuildWriteBuffer e
 
-//: fs_write_to_string_errno: text write error を errno 互換値へ[写/うつ]す legacy wrapper
-//:
-//: [注意/ちゅうい]:
-//: - 新規実装は `fs_write_to_string` の `FsError` を match してください。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/fs/write" as *
-//: ```
-pub fn fs_write_to_string_errno %impure fn str impure fn str Result unit i32 \path\text:
-    match fs_write_to_string path text:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err e:
-            Result::Err fs_error_to_errno e
+//: `ByteBuf` の所有権を `fs_write` に渡し、失敗した場合だけ `FsError` を `errno` に変換する。
+pub fn fs_write_errno %impure fn str impure fn ByteBuf Result unit i32 \path\bytes:
+    map_err fs_write path bytes fs_error_to_errno
+
+//: 文字列を `fs_write` で書き込み、失敗した場合だけ `FsError` を `errno` に変換する。
+pub fn fs_write_errno %impure fn str impure fn str Result unit i32 \path\text:
+    map_err fs_write path text fs_error_to_errno

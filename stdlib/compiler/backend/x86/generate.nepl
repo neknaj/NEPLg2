@@ -9,13 +9,14 @@
 #import "./home" as home
 #import "compiler/backend/common/output" as output
 #import "compiler/ir/model" as *
+#import "compiler/backend/common/branches" as branches
+#import "compiler/backend/common/branches" as { Context }
 #import "compiler/backend/common/frame" as frame
 #import "compiler/backend/common/frame" as { Frame }
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/verify" as { IrFunction }
 #import "alloc/io/bytebuf" as *
-#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, byte, word }
-#import "alloc/io/bytebuilder" as { byte_builder_free }
+#import "compiler/backend/common/output" as { Output, OutputError, active, reject, finish, byte, word }
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/option" as *
@@ -39,7 +40,7 @@ fn home_table %fn &IrFunction fn bool Result ByteBuf X86Error \function\write:
                         Result::Err error: Result::Err diagnostic function error
                         Result::Ok length:
                             if eq count length:
-                                then: Result::Ok io_bytebuf_empty
+                                then: Result::Ok empty
                                 else: Result::Err X86Error::LengthMismatch
 
 //: 参照距離が 8 以下なら共通の巡回配置で十分である。
@@ -48,9 +49,12 @@ fn layout %fn &IrFunction fn X86Target fn Frame fn bool Result ByteBuf X86Error 
     match target:
         X86Target::WindowsX64:
             if gt info.slots 8:
-                then: home_table function write
-                else: Result::Ok io_bytebuf_empty
-        _: Result::Ok io_bytebuf_empty
+                then:
+                    if info.has_branches:
+                        then: Result::Err X86Error::StackLimit X86StackLimit info.distance 8 info.span
+                        else: home_table function write
+                else: Result::Ok empty
+        _: Result::Ok empty
 
 //: ## stack_size
 //:
@@ -58,6 +62,7 @@ fn layout %fn &IrFunction fn X86Target fn Frame fn bool Result ByteBuf X86Error 
 //: [関数/かんすう]の[入口/いりぐち]からスタックポインターを[下/さ]げるバイト[数/すう]を[返/かえ]す。[戻/もど]り[先/さき]と
 //: [呼/よ]び[出/だ]し[元/もと]が[用意/ようい]する[引数/ひきすう]の[領域/りょういき]、[例外処理/れいがいしょり]の[領域/りょういき]は[含/ふく]まない。
 //: Windows x64 の直線的な命令列では、同時に必要な値が 8 個以下なら 0 を返す。上限を超えると StackLimit を返す。
+//: 分岐がある場合は、参照距離が 8 を超えると StackLimit を返す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
 //: System V では[引数/ひきすう]か[定数/ていすう]を[直接/ちょくせつ][返/かえ]す[場合/ばあい]は 0、それ[以外/いがい]は[最大/さいだい]の[参照距離/さんしょうきょり]に
@@ -95,7 +100,7 @@ pub fn stack_size %fn &IrFunction fn X86Target Result i32 X86Error \function\tar
                     match layout function target info false:
                         Result::Err reason: Result::Err reason
                         Result::Ok table:
-                            io_bytebuf_free table
+                            free table
                             Result::Ok 0
                 _: Result::Ok info.bytes
 
@@ -263,32 +268,38 @@ fn direct %fn Output fn X86Target fn i32 Output \out\target\parameter:
                     out |> byte 0x44 |> byte 0x89 |> byte reg
 
 //: [全/すべ]ての[参照先/さんしょうさき]を[読/よ]んだ[後/あと]に[限/かぎ]り、[使/つか]い[終/お]えたスロットを[上書/うわが]きする。
-fn instruction %fn Output fn X86Target fn &Frame fn i32 fn IrOp Output \out\target\info\index\op:
+fn instruction %fn Output fn &Context X86Target fn i32 fn IrOp fn i32 Output \out\context\index\op\delta:
+    let info %&Frame field::get_ref context "frame"
+    let target %X86Target *field::get_ref context "target"
     let offset displacement target info index
     match op:
         IrOp::Input parameter:
             let size %i32 *field::get_ref info "bytes"
             input out target size offset parameter
         IrOp::Const value: out |> byte 0xB8 |> word value |> memory 0x89 0 offset
+        IrOp::Bool flag: out |> byte 0xB8 |> word if flag 1 0 |> memory 0x89 0 offset
         IrOp::Binary pair:
             out
             |> read target info 0 pair.left
             |> read target info 1 pair.right
             |> binary pair.kind offset
         IrOp::Select choice: out |> choose target info choice |> memory 0x89 1 offset
+        IrOp::If branch:
+            // TEST EAX,EAX と JZ rel32。次の命令の先頭が変位の基点になる。
+            out |> read target info 0 branch.condition |> byte 0x85 |> byte 0xC0 |> byte 0x0F |> byte 0x84 |> word delta
+        IrOp::Else arm:
+            let dest displacement target info arm.merge
+            out |> read target info 0 arm.when_true |> memory 0x89 0 dest |> byte 0xE9 |> word delta
+        IrOp::End id: out |> read target info 0 id |> memory 0x89 0 offset
+        IrOp::Function _: reject out index
+        IrOp::Call _: reject out index
         IrOp::Return id: read out target info 0 id
 
 //: [検証済/けんしょうず]みの[命令/めいれい]を[記述順/きじゅつじゅん]に[変換/へんかん]する。
 fn stacked %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\info\target:
-    let mut current out |> preserve target ir::arity function |> reserve target info.bytes
-    let count ir::len function
-    let mut i 0
-    while and lt i count active &current:
-        do:
-            match ir::get function i:
-                Option::Some item: set current instruction current target &info i item.op
-                Option::None: set current reject current i
-            set i add i 1
+    let start out |> preserve target ir::arity function |> reserve target info.bytes
+    let context Context info target
+    let current branches::instructions start function &context info.has_branches @instruction
     restore current target info.bytes
 
 //: 結果が未使用でも除算と剰余は元の順序で評価し、0 除算と商のあふれを保持する。
@@ -308,6 +319,7 @@ fn discard %fn Output fn &Frame fn &ByteBuf fn IrOp Output \out\info\table\op:
 //: 割り当て表を計測と出力で共有し、定義と参照を同じスロット番号へ写す。
 fn compact %fn Output fn &IrFunction fn Frame fn &ByteBuf Output \out\function\info\table:
     let mut current preserve out X86Target::WindowsX64 ir::arity function
+    let context Context info X86Target::WindowsX64
     let count ir::len function
     let mut i 0
     while and lt i count active &current:
@@ -322,7 +334,7 @@ fn compact %fn Output fn &IrFunction fn Frame fn &ByteBuf Output \out\function\i
                             if lt slot 8:
                                 then:
                                     let op home::remap table item.op
-                                    set current instruction current X86Target::WindowsX64 &info slot op
+                                    set current instruction current &context slot op 0
                                 else: set current discard current &info table item.op
             set i add i 1
     restore current X86Target::WindowsX64 info.bytes
@@ -340,29 +352,25 @@ fn body %fn Output fn &IrFunction fn Frame fn X86Target Output \out\function\inf
                         IrOp::Const value: out |> byte 0xB8 |> word value |> byte 0xC3
                         _: reject out 0
 
-//: 出力用の補助表が空のときは、共通のフレーム配置に従う。
-fn encode %fn Output fn &IrFunction fn Frame fn X86Target fn &ByteBuf Output \out\function\info\target\table:
-    if eq io_bytebuf_len table 0:
-        then: body out function info target
-        else: compact out function info table
+//: 計数と書き込みの間、同じフレーム配置とレジスタ割り当て表を保持する。
+struct Encoding:
+    frame %Frame
+    target %X86Target
+    table %ByteBuf
 
-//: 命令長を先に計算し、出力先を一度だけ確保する。
-fn generate %fn &IrFunction fn Frame fn X86Target fn &ByteBuf Result ByteBuf X86Error \function\info\target\table:
-    match encode Output::Count 0 function info target table:
-        Output::Failed error: Result::Err diagnostic function error
-        Output::Write builder:
-            byte_builder_free builder
-            Result::Err X86Error::LengthMismatch
-        Output::Count count:
-            match finish encode reserve count function info target table count:
-                Result::Err error: Result::Err diagnostic function error
-                Result::Ok bytes: Result::Ok bytes
+//: 出力用の補助表が空のときは、共通のフレーム配置に従う。
+fn encode %fn Output fn &IrFunction fn &Encoding Output \out\function\context:
+    let info %Frame *field::get_ref context "frame"
+    let table %&ByteBuf field::get_ref context "table"
+    if eq len table 0:
+        then: body out function info *field::get_ref context "target"
+        else: compact out function info table
 
 //: ## emit
 //:
 //: ### [契約/けいやく]
 //: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[位置/いち]に[依存/いぞん]しない[機械語/きかいご]を[返/かえ]す。
-//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に io_bytebuf_free で[解放/かいほう]する。
+//: [成功時/せいこうじ]の ByteBuf は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]し、[利用後/りようご]に free で[解放/かいほう]する。
 //: [実行時/じっこうじ]の 0 [除算/じょざん]と −2147483648 ÷ −1 の[商/しょう]は IDIV ECX で #DE を[起/お]こす。
 //: [停止時/ていしじ]に ECX が 0 なら 0 [除算/じょざん]、−1 で EAX が[最小値/さいしょうち]なら[商/しょう]のあふれである。
 //: [実行環境/じっこうかんきょう]が[呼/よ]び[出/だ]しを[中断/ちゅうだん]する。[除数/じょすう]が −1 の[剰余/じょうよ]は 0 である。
@@ -405,8 +413,8 @@ fn generate %fn &IrFunction fn Frame fn X86Target fn &ByteBuf Result ByteBuf X86
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn emit %fn &IrFunction fn X86Target Result ByteBuf X86Error \function\target:
@@ -416,6 +424,9 @@ pub fn emit %fn &IrFunction fn X86Target Result ByteBuf X86Error \function\targe
             match layout function target info true:
                 Result::Err reason: Result::Err reason
                 Result::Ok table:
-                    let result generate function info target &table
-                    io_bytebuf_free table
-                    result
+                    let context Encoding info target table
+                    let result output::encode function &context @encode
+                    free field::get context "table"
+                    match result:
+                        Result::Err error: Result::Err diagnostic function error
+                        Result::Ok bytes: Result::Ok bytes

@@ -2,7 +2,7 @@
 
 //: # 共通 IR の参照実行器
 //:
-//: 検証済みの命令を定義順に評価し、値を命令の添字に対応する領域に格納する。
+//: 検証済みの命令を実行経路に沿って評価し、値を命令の添字に対応する領域に格納する。
 //: `bool` の表現は偽を 0、真を 1 とする。実行器は入力言語にもコード生成先にも依存しない。
 //: 算術トラップを検出した時点で命令の位置を記録し、後続の命令を実行しない。
 
@@ -19,31 +19,8 @@
 #import "core/option" as *
 #import "core/result" as *
 
-//: 関数が要求する引数の個数と、呼び出し側が渡した個数を示す。
-pub struct IrArgumentCount:
-    expected %i32
-    actual %i32
-
-impl Clone for IrArgumentCount:
-    fn clone %fn &IrArgumentCount IrArgumentCount \self: *self
-
-impl Copy for IrArgumentCount:
-    fn copy_mark %fn IrArgumentCount IrArgumentCount \self: self
-
-//: 実行に失敗した理由。`Storage` は作業領域を確保できなかったことを表す。
-pub enum IrRuntimeErrorKind:
-    DivisionByZero
-    Overflow
-    Storage
-    ArgumentCount %IrArgumentCount
-
-impl Clone for IrRuntimeErrorKind:
-    fn clone %fn &IrRuntimeErrorKind IrRuntimeErrorKind \self:
-        *self
-
-impl Copy for IrRuntimeErrorKind:
-    fn copy_mark %fn IrRuntimeErrorKind IrRuntimeErrorKind \self:
-        self
+#import "./interpreter/step" as step
+pub #import "./interpreter/step" as { IrArgumentCount, IrRuntimeErrorKind }
 
 //: 失敗した命令の位置。引数の個数が異なるときと作業領域の確保に失敗したときは最初の命令を指す。
 pub struct IrRuntimeError:
@@ -58,34 +35,6 @@ impl Clone for IrRuntimeError:
 impl Copy for IrRuntimeError:
     fn copy_mark %fn IrRuntimeError IrRuntimeError \self:
         self
-
-//: 検証器が参照先を先行命令に限定するため、読み出す値はすでに計算済みである。
-fn read %fn &Vec i32 fn IrValueId i32 \values\id:
-    unwrap v::get values id.index
-
-//: 整数演算の境界条件を明示する。最小値を -1 で割る場合、商は i32 の範囲外だが剰余は 0 である。
-fn binary %fn IrBinaryOp fn i32 fn i32 Result i32 IrRuntimeErrorKind \kind\a\b:
-    match kind:
-        IrBinaryOp::Add: Result::Ok add a b
-        IrBinaryOp::Sub: Result::Ok sub a b
-        IrBinaryOp::Mul: Result::Ok mul a b
-        IrBinaryOp::Eq: Result::Ok if eq a b 1 0
-        IrBinaryOp::LtS: Result::Ok if lt a b 1 0
-        IrBinaryOp::DivS:
-            if:
-                eq b 0
-                then:
-                    Result::Err IrRuntimeErrorKind::DivisionByZero
-                else:
-                    if:
-                        and eq a -2147483648 eq b -1
-                        then: Result::Err IrRuntimeErrorKind::Overflow
-                        else: Result::Ok div_s a b
-        IrBinaryOp::RemS:
-            if:
-                eq b 0
-                then: Result::Err IrRuntimeErrorKind::DivisionByZero
-                else: Result::Ok rem_s a b
 
 //: 引数は最大 4 個なので固定長の領域に保持する。引数用の動的な確保は不要である。
 struct Inputs:
@@ -102,21 +51,16 @@ fn parameter %fn &Inputs fn i32 i32 \inputs\index:
         2: *field::get_ref inputs "third"
         3: *field::get_ref inputs "fourth"
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-//: 命令に必要な値だけを参照する。各命令の処理時間は O(1) である。
-fn step %fn &Vec i32 fn &Inputs fn IrOp Result i32 IrRuntimeErrorKind \values\input\op:
+//: Input は固定長の引数列を参照する。関数値、関数の呼び出しと真偽値の定数は
+//: 単一の関数の検証時に ModuleRequired として拒否される。
+fn resolve %fn &Inputs fn IrOp IrOp \input\op:
     match op:
-        IrOp::Input index: Result::Ok parameter input index
-        IrOp::Const value: Result::Ok value
-        IrOp::Binary pair:
-            binary pair.kind (read values pair.left) (read values pair.right)
-        IrOp::Select choice:
-            let id if ne read values choice.condition 0 choice.when_true choice.when_false
-            Result::Ok read values id
-        IrOp::Return id: Result::Ok read values id
+        IrOp::Input index: IrOp::Const parameter input index
+        _: op
 
-//: 作業領域を借用して評価する。返却命令は必ず末尾にある。
+//: 各命令の値と分岐先はモジュールの参照実行器と同じ手順で求める。
 fn execute %impure fn &IrFunction impure fn &Vec i32 impure fn &Inputs Result i32 IrRuntimeError \function\values\input:
     let mut i 0
     let count ir::len function
@@ -125,13 +69,16 @@ fn execute %impure fn &IrFunction impure fn &Vec i32 impure fn &Inputs Result i3
     while and lt i count is_none failure:
         do:
             let instruction unwrap ir::get function i
-            match step values input instruction.op:
+            let op resolve input instruction.op
+            match step::value values 0 op:
                 Result::Ok value:
-                    v::replace values i value
-                    set last value
+                    match op:
+                        IrOp::Return _:
+                            set last value
+                            set i count
+                        _: set i step::advance values 0 i op value
                 Result::Err kind:
                     set failure some IrRuntimeError kind i instruction.span
-            set i add i 1
     match failure:
         Option::Some error: Result::Err error
         Option::None: Result::Ok last
@@ -142,10 +89,10 @@ fn run %impure fn &IrFunction impure fn i32 impure fn &Inputs Result i32 IrRunti
     if ne actual expected:
         then:
             let first unwrap ir::get function 0
-            let kind IrRuntimeErrorKind::ArgumentCount (IrArgumentCount expected actual)
+            let kind IrRuntimeErrorKind::ArgumentCount IrArgumentCount expected actual
             Result::Err IrRuntimeError kind 0 first.span
         else:
-            match v::filled (ir::len function) 0:
+            match v::filled ir::len function 0:
                 Result::Err _:
                     let first unwrap ir::get function 0
                     Result::Err IrRuntimeError IrRuntimeErrorKind::Storage 0 first.span
@@ -172,11 +119,11 @@ fn run %impure fn &IrFunction impure fn i32 impure fn &Inputs Result i32 IrRunti
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 4
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
-//:     let pair IrBinary IrBinaryOp::Mul (IrValueId 0) (IrValueId 1)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const 2 span
+//:     let pair IrBinary IrBinaryOp::Mul IrValueId 0 IrValueId 1
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Binary pair span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 span
 //:     let function unwrap_ok verify code
 //:     let value unwrap_ok evaluate &function 21
 //:     free function
@@ -195,5 +142,5 @@ fn argument %fn &Vec i32 fn i32 i32 \inputs\index:
 //: 引数の列と検証済みの関数を借用する。宣言と個数が異なる場合は ArgumentCount を返す。
 //: 引数の個数は 0 個から 4 個までであり、命令数 n に対して時間と作業領域は O(n) である。
 pub fn evaluate %impure fn &IrFunction impure fn &Vec i32 Result i32 IrRuntimeError \function\arguments:
-    let inputs Inputs (argument arguments 0) (argument arguments 1) (argument arguments 2) (argument arguments 3)
-    run function (v::len arguments) &inputs
+    let inputs Inputs argument arguments 0 argument arguments 1 argument arguments 2 argument arguments 3
+    run function v::len arguments &inputs

@@ -1,12 +1,7 @@
-//: # std/fs/read
-//: `std/fs` の file read helper public facade
-//:
-//: ### 目的
-//: - fd read loop と path-based read API を、既存 `std/fs/read` import path から公開します。
-//: - fd scratch buffer cleanup は `std/fs/read/fd`、path open/close と text conversion は `std/fs/read/path` に分けます。
-//:
-//: ### 注意
-//: - text として読む場合は `fs_read_to_string_checked` を使うと UTF-8 検証境界が明示されます。
+//: # ファイルとファイル記述子からの読み込み
+//: `fs_read path` は結果の期待型からバイト列と UTF-8 文字列を区別する。
+//: `fs_read_checked path` は文字列への変換の失敗を `FsOperation::BytesToUtf8String` として記録する。
+//: ファイル記述子を既に取得している場合は `fs_read_fd_bytes` で読み込む。
 //:
 //: neplg2:test
 //: ret: 0
@@ -15,10 +10,10 @@
 //:| #indent 4
 //:| #target std
 //:| #import "std/fs/read" as *
-//:| #import "alloc/string" as *
+//:| #import "core/str" as *
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
-//:     match fs_read_to_string "tests/fixtures/fs/read_sample.txt":
+//:     match fs_read_checked "tests/fixtures/fs/read_sample.txt":
 //:         Result::Ok text:
 //:             if:
 //:                 eq text "fs fixture text\n"

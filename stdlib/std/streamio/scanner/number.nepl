@@ -1,13 +1,34 @@
 //: # streamio/scanner/number
-//: `StreamScanner` の数値 token parser facade
+//: `StreamScanner` の数値読み取りを `read` と `read_result` で公開する。
+//: `number/int` は符号付き・符号なしの 32 ビット整数と 64 ビット整数を、
+//: `number/float` は `f32` と `f64` を扱う。戻り値の期待型が読み取る型を決める。
+//: 例として `let n %i64 read &sc` は整数を読み取る。
+//: `let n %Result i64 StreamScannerError read_result &sc` は失敗の原因も保持する。
 //:
-//: ### [目的/もくてき]
-//: - 整数 parser と浮動小数点 parser を責務別 module に分け、scanner root からは同じ数値 parser API を公開します。
-//: - facade 自体には cursor 走査や数値変換 loop を置きません。
+//: 整数と浮動小数点数を同じ入力から順に読む。受け取る型に応じて変換を選ぶ。
 //:
-//: ### [構成/こうせい]
-//: - `number/int` は `i32` / `u32` / `u64` / `i64` token parser を所有します。
-//: - `number/float` は `f64` / `f32` token parser を所有します。
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok open ReadStream::Text "-7 +8 1.25e1"
+//:     let first %i32 read &source
+//:     let second %u32 unwrap_ok read_result &source
+//:     let last %f32 read &source
+//:     close source
+//:     assert_eq -7 first
+//:     assert_eq 8 %i32 cast second
+//:     assert_eq 12.5 last
+//:     0
+//: ```
 
 #indent 4
 

@@ -24,7 +24,6 @@ pub(super) fn call_head_symbol(item: &PrefixItem) -> Option<&str> {
         | PrefixItem::Block(_, _)
         | PrefixItem::Match(_, _)
         | PrefixItem::Tuple(_, _)
-        | PrefixItem::Group(_, _)
         | PrefixItem::TypeAnnotation(_, _)
         | PrefixItem::Pipe(_)
         | PrefixItem::Intrinsic(_, _) => None,
@@ -55,7 +54,6 @@ fn prefix_item_allows_following_call_head(item: &PrefixItem) -> bool {
         | PrefixItem::Block(_, _)
         | PrefixItem::Match(_, _)
         | PrefixItem::Tuple(_, _)
-        | PrefixItem::Group(_, _)
         | PrefixItem::Intrinsic(_, _) => false,
     }
 }

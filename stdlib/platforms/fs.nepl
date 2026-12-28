@@ -1,0 +1,50 @@
+#indent 4
+
+//: # ホストがあらかじめ開いた作業ディレクトリ
+//:
+//: WASI の作業ディレクトリはホストが記述子 3 に割り当てる。Linux では実行時の作業ディレクトリを用いる。
+//: 読み取りと更新の許可を別々の値で保持する。読み取り専用の値に更新の許可を格納しない。
+//: 記述子やパスを任意指定する生成関数は公開しない。実際の操作にはホスト側の許可も必要である。
+
+#import "core/field" as field
+
+//: 作業ディレクトリの読み取りを表す。ホストが開いた記述子の解放はホストが担当する。
+enum ReadGrant:
+    Preopened
+
+//: 作業ディレクトリの更新を表す。読み取りの許可とは型を分ける。
+enum UpdateGrant:
+    Preopened
+
+//: ファイルの読み取り、存在確認、属性照会、列挙だけを提供する。
+pub struct ReadOnlyDir:
+    grant %ReadGrant
+
+//: 更新時には所有者を移動する。読み取り専用に渡す際には reader だけを公開する。
+pub struct OsFs:
+    reader %ReadOnlyDir
+    update %UpdateGrant
+
+//: 起動時にホストが指定したディレクトリに接続する。新しい記述子は開かない。
+//: この入口の使用は起動処理に限る。接続先を受け取る処理は std/fs/os の操作を使用する。
+pub fn directory %impure fn void OsFs \void:
+    OsFs ReadOnlyDir ReadGrant::Preopened UpdateGrant::Preopened
+
+//: 更新権限を所有者に残し、読み取り専用の部分だけを借用する。
+pub fn read_only %fn &OsFs &ReadOnlyDir \fs:
+    field::get_ref fs "reader"
+
+//: 読み取り専用の所有者へ移行する。更新権限はこの時点で消費する。
+pub fn into_read_only %fn OsFs ReadOnlyDir \fs:
+    let reader field::get fs "reader"
+    match field::get fs "update":
+        UpdateGrant::Preopened: reader
+
+//: 読み取り専用の値の使用を終了する。ホストが管理する記述子は閉じない。
+pub fn free %impure fn ReadOnlyDir unit \fs:
+    match field::get fs "grant":
+        ReadGrant::Preopened: unit
+
+//: 読み取りと更新の権限を一度に消費する。
+pub fn free %impure fn OsFs unit \fs:
+    free into_read_only fs

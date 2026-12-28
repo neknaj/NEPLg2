@@ -4,10 +4,33 @@
 //: ### [目的/もくてき]
 //: - scanner の BOM / 空白 skip と ASCII byte classifier を token parser / numeric parser から分離します。
 //: - parser 本体は cursor storage を直接走査せず、この module の境界 helper を通して読み取り開始位置を整えます。
+//:
+//: 先頭で読み飛ばす NUL と、トークンを区切る空白を区別する。数字と指数記号も別々に判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert stream_scanner_is_leading_skip_byte 0
+//:     assert not stream_scanner_is_token_separator 0
+//:     assert stream_scanner_is_token_separator '\t'
+//:     assert stream_scanner_is_ascii_digit '0'
+//:     assert_eq 9 stream_scanner_digit_value '9'
+//:     assert stream_scanner_is_exponent_marker 'E'
+//:     assert not stream_scanner_is_exponent_marker 'F'
+//:     0
+//: ```
 
 #indent 4
 
 #import "alloc/io" as *
+#import "core/ascii" as { is_ascii_digit }
 #import "core/result" as *
 #import "std/streamio/scanner/error" as *
 #import "std/streamio/scanner/state" as *
@@ -18,6 +41,25 @@
 //:
 //: [目的/もくてき]:
 //: - BOM 後の NUL と ASCII 空白を、decimal code ではなく文字として明示します。
+//:
+//: 先頭では改行と NUL を読み飛ばす。正負の記号は残す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert stream_scanner_is_leading_skip_byte '\n'
+//:     assert stream_scanner_is_leading_skip_byte 0
+//:     assert not stream_scanner_is_leading_skip_byte '+'
+//:     assert not stream_scanner_is_leading_skip_byte '-'
+//:     0
+//: ```
 pub fn stream_scanner_is_leading_skip_byte %fn i32 bool \byte:
     match byte:
         '\0':
@@ -34,6 +76,25 @@ pub fn stream_scanner_is_leading_skip_byte %fn i32 bool \byte:
             false
 
 //: stream_scanner_is_token_separator: token を区切る ASCII 空白か判定する
+//:
+//: 空白と改行をトークンの境界にする。句読点はトークンに含める。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert stream_scanner_is_token_separator ' '
+//:     assert stream_scanner_is_token_separator '\r'
+//:     assert not stream_scanner_is_token_separator ','
+//:     assert not stream_scanner_is_token_separator '.'
+//:     0
+//: ```
 pub fn stream_scanner_is_token_separator %fn i32 bool \byte:
     match byte:
         ' ':
@@ -48,14 +109,71 @@ pub fn stream_scanner_is_token_separator %fn i32 bool \byte:
             false
 
 //: stream_scanner_is_ascii_digit: ASCII digit か判定する
+//:
+//: 数字の直前と直後の ASCII 記号を除外する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert not stream_scanner_is_ascii_digit '/'
+//:     assert stream_scanner_is_ascii_digit '0'
+//:     assert stream_scanner_is_ascii_digit '9'
+//:     assert not stream_scanner_is_ascii_digit ':'
+//:     0
+//: ```
 pub fn stream_scanner_is_ascii_digit %fn i32 bool \byte:
-    and ge byte '0' le byte '9'
+    is_ascii_digit byte
 
 //: stream_scanner_digit_value: ASCII digit byte を 0..9 の値へ変換する
+//:
+//: 数値の桁を個別に変換し、十の位と一の位を合成する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//:| #import "core/math/i32/arith" as *
+//: fn main %impure fn void i32 \void:
+//:     let tens stream_scanner_digit_value '4'
+//:     let ones stream_scanner_digit_value '2'
+//:     assert_eq 42 add mul tens 10 ones
+//:     0
+//: ```
 pub fn stream_scanner_digit_value %fn i32 i32 \byte:
     sub byte '0'
 
 //: stream_scanner_is_exponent_marker: 浮動小数点 token の指数 marker か判定する
+//:
+//: 十進の指数記号だけを許可する。十六進の指数に用いる文字を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     assert stream_scanner_is_exponent_marker 'e'
+//:     assert stream_scanner_is_exponent_marker 'E'
+//:     assert not stream_scanner_is_exponent_marker 'p'
+//:     assert not stream_scanner_is_exponent_marker 'P'
+//:     0
+//: ```
 pub fn stream_scanner_is_exponent_marker %fn i32 bool \byte:
     match byte:
         'e':
@@ -191,6 +309,33 @@ pub fn stream_scanner_skip_ws_result %impure fn &StreamScanner Result unit Strea
                 else:
                     stream_scanner_store_pos_result sc p
 
+//: 入力の先頭にある BOM と空白を読み飛ばす。失敗の理由が必要な場合は `stream_scanner_skip_ws_result` を使う。
+//:
+//: 同じ位置で二度呼び出しても、次のトークンを消費しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/scanner/cursor" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/scanner" as *
+//:| #import "std/streamio/scanner/state" as { stream_scanner_load_pos_result }
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let stream unwrap_ok open ReadStream::Text " \t7"
+//:     stream_scanner_skip_ws_state &stream
+//:     stream_scanner_skip_ws_state &stream
+//:     assert_eq 2 unwrap_ok stream_scanner_load_pos_result &stream
+//:     let value %i32 read &stream
+//:     close stream
+//:     assert_eq 7 value
+//:     0
+//: ```
 pub fn stream_scanner_skip_ws_state %impure fn &StreamScanner unit \sc:
     match stream_scanner_skip_ws_result sc:
         Result::Ok _:

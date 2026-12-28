@@ -25,7 +25,7 @@
 //:     let nan_value %f64 div %f64 cast 0 %f64 cast 0
 //:     let nan_text %str format nan_value
 //:     let f32_source %f64 div %f64 cast 5 %f64 cast 4
-//:     let f32_value %f32 %f32 cast f32_source
+//:     let f32_value %f32 cast f32_source
 //:     let f32_text %str format f32_value
 //:     let report:
 //:         test_report_new "alloc_string_float_format_module_doc"
@@ -63,12 +63,12 @@
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (unwrap_ok (format_fixed false "0" 6 0 1 2 3 4 5)) "0.012345" 1 0
+//:     if eq unwrap_ok format_fixed false "0" 6 0 1 2 3 4 5 "0.012345" 1 0
 //: ```
 fn pack_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\d5:
-    let first add (mul (add (mul d0 10) d1) 10) d2
-    let last add (mul (add (mul d3 10) d4) 10) d5
-    add (mul first 1000) last
+    let first add mul add mul d0 10 d1 10 d2
+    let last add mul add mul d3 10 d4 10 d5
+    add mul first 1000 last
 
 //: 6 桁分を保持する[整数/せいすう]の下位から 0 を除く。0 の場合は 6 回で停止し、桁数 0 を[返/かえ]す。
 //:
@@ -89,7 +89,7 @@ fn pack_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\
 fn trimmed_width %fn i32 i32 \digits:
     let mut value digits
     let mut width 6
-    while and gt width 0 eq (rem_s value 10) 0:
+    while and gt width 0 eq rem_s value 10 0:
         do:
             set value div_s value 10
             set width sub width 1
@@ -109,14 +109,14 @@ fn trimmed_width %fn i32 i32 \digits:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (unwrap_ok (format_fixed true "1" 2 0 7 8 9 1 2)) "-1.07" 1 0
+//:     if eq unwrap_ok format_fixed true "1" 2 0 7 8 9 1 2 "-1.07" 1 0
 //: ```
 fn emit_fraction %fn i32 fn i32 fn i32 unit \start\digits\width:
     let mut scale 100000
     let mut i 0
     while lt i width:
         do:
-            store_u8 (add start i) (add '0' (rem_s (div_s digits scale) 10))
+            store_u8 add start i add '0' rem_s div_s digits scale 10
             set scale div_s scale 10
             set i add i 1
 
@@ -148,7 +148,7 @@ fn emit_fraction %fn i32 fn i32 fn i32 unit \start\digits\width:
 //:     test_report_exit_code shown
 //: ```
 pub fn fraction_length %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\d3\d4\d5:
-    trimmed_width (pack_fraction d0 d1 d2 d3 d4 d5)
+    trimmed_width pack_fraction d0 d1 d2 d3 d4 d5
 
 //: 桁数と各桁を[出力/しゅつりょく][領域/りょういき]の[確保/かくほ]前に[検査/けんさ]する。符号なし[比較/ひかく]では負の[整数/せいすう]も 9 より大きい[値/あたい]に対応する。
 //:
@@ -164,7 +164,7 @@ pub fn fraction_length %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \d0\d1\d2\
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if is_err (format_fixed false "0" 6 1 2 10 4 5 6) 1 0
+//:     if is_err format_fixed false "0" 6 1 2 10 4 5 6 1 0
 //: ```
 fn checked_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result i32 str \trim\d0\d1\d2\d3\d4\d5:
     if or lt trim 0 gt trim 6:
@@ -173,7 +173,7 @@ fn checked_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result i32
             let first and le_u d0 9 and le_u d1 9 le_u d2 9
             let last and le_u d3 9 and le_u d4 9 le_u d5 9
             if and first last:
-                then: Result::Ok (pack_fraction d0 d1 d2 d3 d4 d5)
+                then: Result::Ok pack_fraction d0 d1 d2 d3 d4 d5
                 else: Result::Err "string.float invalid fraction digit"
 
 //: ## write_fraction
@@ -209,7 +209,7 @@ pub fn write_fraction %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 f
     match checked_fraction trim d0 d1 d2 d3 d4 d5:
         Result::Err e: Result::Err e
         Result::Ok digits:
-            emit_fraction (add base_raw start) digits trim
+            emit_fraction add base_raw start digits trim
             Result::Ok unit
 
 //: ## format_fixed
@@ -253,27 +253,27 @@ pub fn format_fixed %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn
         Result::Err e: Result::Err e
         Result::Ok digits:
             let sign if negative 1 0
-            let extra add sign (if gt trim 0 (add trim 1) 0)
-            if gt (len int_s) (sub 2147483643 extra):
+            let extra add sign if gt trim 0 add trim 1 0
+            if gt len int_s sub 2147483643 extra:
                 then: Result::Err "string.float invalid length"
                 else:
-                    let total add (len int_s) extra
+                    let total add len int_s extra
                     match string_alloc_region total:
                         Result::Err e: Result::Err e
                         Result::Ok region:
-                            let start mem_ptr_addr (string_region_data_ptr &region)
+                            let start mem_ptr_addr string_region_data_ptr &region
                             if negative:
                                 then: store_u8 start '-'
                                 else: unit
                             let integer add start sign
-                            mem_copy integer (mem_ptr_addr (string_data_ptr int_s)) (len int_s)
+                            mem_copy integer mem_ptr_addr string_data_ptr int_s len int_s
                             if gt trim 0:
                                 then:
-                                    let point add integer (len int_s)
+                                    let point add integer len int_s
                                     store_u8 point '.'
-                                    emit_fraction (add point 1) digits trim
+                                    emit_fraction add point 1 digits trim
                                 else: unit
-                            Result::Ok (string_finish region total)
+                            Result::Ok string_finish region total
 
 //: [整数/せいすう]部 `m × 2^shift` の桁数の上限を求める。`shift = 0` の場合は十進の桁数を数える。
 //: `shift > 0` の場合は `2^52 ≤ m < 2^53` と `log10(2) < 30103/100000` から上限を求める。
@@ -291,12 +291,12 @@ pub fn format_fixed %fn bool fn str fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     let x bitcast (shl (%i64 cast 1086) (%i64 cast 52))
-//:     len (format x)
+//:     let x bitcast shl %i64 cast 1086 %i64 cast 52
+//:     len format x
 //: ```
 fn whole_width %fn i64 fn i32 i32 \m\shift:
     if gt shift 0:
-        then: add 1 (div_s (mul (add shift 53) 30103) 100000)
+        then: add 1 div_s mul add shift 53 30103 100000
         else:
             let ten %i64 cast 10
             let mut rest m
@@ -323,8 +323,8 @@ fn whole_width %fn i64 fn i32 i32 \m\shift:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     let x bitcast (shl (%i64 cast 1151) (%i64 cast 52))
-//:     if eq (format x) "340282366920938463463374607431768211456" 1 0
+//:     let x bitcast shl %i64 cast 1151 %i64 cast 52
+//:     if eq format x "340282366920938463463374607431768211456" 1 0
 //: ```
 fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
     let zero %i64 cast 0
@@ -333,25 +333,25 @@ fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
     let mut first width
     while or eq first width gt value zero:
         do:
-            let digit %i32 cast (rem_s value ten)
+            let digit %i32 cast rem_s value ten
             set first sub first 1
-            store_u8 (add start first) (add '0' digit)
+            store_u8 add start first add '0' digit
             set value div_s value ten
     let mut rest shift
     while gt rest 0:
         do:
             let step min rest 59
-            let factor shl (%i64 cast 1) (%i64 cast step)
+            let factor shl %i64 cast 1 %i64 cast step
             let mut carry zero
             let mut pos width
             while or gt pos first gt carry zero:
                 do:
                     set pos sub pos 1
                     let addr add start pos
-                    let digit if lt pos first 0 (sub (load_u8 addr) '0')
-                    let product add (mul (%i64 cast digit) factor) carry
-                    let next %i32 cast (rem_s product ten)
-                    store_u8 addr (add '0' next)
+                    let digit if lt pos first 0 sub load_u8 addr '0'
+                    let product add mul %i64 cast digit factor carry
+                    let next %i32 cast rem_s product ten
+                    store_u8 addr add '0' next
                     set carry div_s product ten
             set first pos
             set rest sub rest step
@@ -361,7 +361,7 @@ fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
             let mut i 0
             while lt i used:
                 do:
-                    store_u8 (add start i) (load_u8 (add (add start first) i))
+                    store_u8 add start i load_u8 add add start first i
                     set i add i 1
         else: unit
     used
@@ -381,17 +381,17 @@ fn emit_whole %fn i32 fn i32 fn i64 fn i32 i32 \start\width\m\shift:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (format (%f32 -12.5)) "-12.5" 1 0
+//:     if eq format %f32 -12.5 "-12.5" 1 0
 //: ```
 fn format_finite %fn bool fn i64 fn i32 fn i32 Result str StdErrorKind \negative\m\shift\digits:
     let sign if negative 1 0
     let width whole_width m shift
     let trim trimmed_width digits
-    let extra add sign (if gt trim 0 (add trim 1) 0)
-    match string_alloc_region (add width extra):
+    let extra add sign if gt trim 0 add trim 1 0
+    match string_alloc_region add width extra:
         Result::Err _: Result::Err StdErrorKind::OutOfMemory
         Result::Ok region:
-            let start mem_ptr_addr (string_region_data_ptr &region)
+            let start mem_ptr_addr string_region_data_ptr &region
             if negative:
                 then: store_u8 start '-'
                 else: unit
@@ -401,9 +401,9 @@ fn format_finite %fn bool fn i64 fn i32 fn i32 Result str StdErrorKind \negative
                 then:
                     let point add integer used
                     store_u8 point '.'
-                    emit_fraction (add point 1) digits trim
+                    emit_fraction add point 1 digits trim
                 else: unit
-            Result::Ok (string_finish region (add used extra))
+            Result::Ok string_finish region add used extra
 
 //: 絶対[値/あたい]が 2^63 未満なら[整数/せいすう]部を `i64` に[変換/へんかん]できる。残りの小数部を上位から順に 6 桁だけ[取得/しゅとく]する。
 //:
@@ -419,19 +419,19 @@ fn format_finite %fn bool fn i64 fn i32 fn i32 Result str StdErrorKind \negative
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (format (div (%f64 cast 1) (%f64 cast 128))) "0.007812" 1 0
+//:     if eq format div %f64 cast 1 %f64 cast 128 "0.007812" 1 0
 //: ```
 fn format_small %fn bool fn f64 Result str StdErrorKind \negative\magnitude:
     let m %i64 cast magnitude
-    let mut fraction sub magnitude (%f64 cast m)
+    let mut fraction sub magnitude %f64 cast m
     let mut digits 0
     let mut count 0
     while lt count 6:
         do:
-            let scaled mul fraction (%f64 cast 10)
+            let scaled mul fraction %f64 cast 10
             let digit %i32 cast scaled
-            set digits add (mul digits 10) digit
-            set fraction sub scaled (%f64 cast digit)
+            set digits add mul digits 10 digit
+            set fraction sub scaled %f64 cast digit
             set count add count 1
     format_finite negative m 0 digits
 
@@ -491,17 +491,17 @@ pub fn try_format %fn f64 Result str StdErrorKind \x:
                 then: Result::Ok "0"
                 else:
                     let negative lt x zero
-                    let magnitude if negative (sub zero x) x
+                    let magnitude if negative sub zero x x
                     let bits bitcast magnitude
-                    let hidden shl (%i64 cast 1) (%i64 cast 52)
-                    let exponent %i32 cast (div_s bits hidden)
+                    let hidden shl %i64 cast 1 %i64 cast 52
+                    let exponent %i32 cast div_s bits hidden
                     if eq exponent 2047:
-                        then: Result::Ok (if negative "-inf" "inf")
+                        then: Result::Ok if negative "-inf" "inf"
                         else:
                             if ge exponent 1086:
                                 then:
-                                    let m add (rem_s bits hidden) hidden
-                                    format_finite negative m (sub exponent 1075) 0
+                                    let m add rem_s bits hidden hidden
+                                    format_finite negative m sub exponent 1075 0
                                 else: format_small negative magnitude
 
 //: ## format
@@ -520,7 +520,7 @@ pub fn try_format %fn f64 Result str StdErrorKind \x:
 //:| #import "core/math" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let one %f64 %f64 cast 1
+//:     let one %f64 cast 1
 //:     let one_sixty_fourth %f64 div %f64 cast 1 %f64 cast 64
 //:     let nan_value %f64 div %f64 cast 0 %f64 cast 0
 //:     let one_text %str format one
@@ -558,7 +558,7 @@ pub fn format %fn f64 str \x:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let value64 %f64 div %f64 cast 5 %f64 cast 4
-//:     let value32 %f32 %f32 cast value64
+//:     let value32 %f32 cast value64
 //:     let text %str format value32
 //:     let report:
 //:         test_report_new "alloc_string_float_from_f32_doc"
@@ -567,7 +567,7 @@ pub fn format %fn f64 str \x:
 //:     test_report_exit_code shown
 //: ```
 pub fn format %fn f32 str \x:
-    format (%f64 cast x)
+    format %f64 cast x
 
 //: ## try_format
 //: `f32` の[値/あたい]を正確に表現できる `f64` に拡張し、同じ書式を用いる。
@@ -589,4 +589,4 @@ pub fn format %fn f32 str \x:
 //:         Result::Err _: 0
 //: ```
 pub fn try_format %fn f32 Result str StdErrorKind \value:
-    try_format (%f64 cast value)
+    try_format %f64 cast value

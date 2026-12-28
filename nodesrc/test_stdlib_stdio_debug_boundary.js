@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { collectNeplDocumentation } = require('./nepl_documentation');
 const {
     stripNeplComments,
     fnSignaturePattern,
@@ -22,6 +23,28 @@ const rootCode = stripNeplComments(rootSrc);
 const debugCode = stripNeplComments(debugSrc);
 const enabledCode = stripNeplComments(enabledSrc);
 const disabledCode = stripNeplComments(disabledSrc);
+
+// 条件の前後に文書を記述できる。各宣言では対応する profile のみを指定する。
+function assertProfileDocs(source, profile) {
+    const lines = source.split(/\r?\n/);
+    const blocks = collectNeplDocumentation(lines);
+    const names = ['debug', 'debug_color', 'debugln', 'debugln_color'];
+    const guard = `#if[profile=${profile}]`;
+    assert.deepEqual(lines.filter(line => line.startsWith('#if[')), Array(names.length).fill(guard));
+    for (const name of names) {
+        const declaration = lines.findIndex(line => line.startsWith(`pub fn ${name} `));
+        const block = blocks.find(candidate => candidate.declaration === declaration);
+        assert.ok(block, `${profile} must attach documentation to ${name}`);
+        assert.ok(block.sourceLines.includes('//: neplg2:test'), `${profile} must attach a doctest to ${name}`);
+        assert.ok(block.sourceLines.some(line => line.startsWith('//:     ' + name + ' ')),
+            `${profile} doctest must call ${name}`);
+        const preceding = lines.slice(0, declaration).filter(line => line.trim() && !line.trimStart().startsWith('//'));
+        assert.equal(preceding.at(-1), guard, `${profile} must guard ${name}`);
+    }
+}
+
+assertProfileDocs(enabledSrc, 'debug');
+assertProfileDocs(disabledSrc, 'release');
 
 assert.match(
     rootCode,

@@ -29,6 +29,7 @@ fn context(edge: &Edge) -> Option<Context> {
 
 #[derive(Debug, Default)]
 pub(super) struct ObjectSession {
+    pub(super) code: nepl_core::codegen_wasm::WasmCodeCache,
     pub(super) fragments: NeplObjDirectCallFragmentStore,
     // 再公開元を読み込むだけでは定義元の edge は得られない。ソースから全体を
     // 読み込んだ際の情報を、同一の読み出し専用の標準ライブラリに限って使う。

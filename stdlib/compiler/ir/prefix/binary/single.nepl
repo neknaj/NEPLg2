@@ -1,0 +1,95 @@
+#indent 4
+
+//: # 単一の関数を NIR 第 6 版の定義として扱う
+//: 真偽値リテラルを含む関数には、第 6 版の定義と署名を一つずつ付ける。
+//: 純粋な関数の仮引数と戻り値はすべて i32 である。宣言の位置は単一関数に
+//: 存在しないため、空の位置を記録する。命令の位置は元の値をそのまま記録する。
+
+#import "../module/binary/format" as wire
+#import "../module/binary/inspect" as check
+#import "../module/types" as { PrefixModuleError }
+#import "../types" as { PrefixIrError }
+#import "compiler/ir/binary/io" as io
+#import "compiler/ir/binary/io" as { Writer }
+#import "compiler/ir/binary/types" as { CacheError }
+#import "compiler/ir/model" as { IrSignature }
+#import "compiler/ir/verify" as ir
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or }
+#import "alloc/io/bytebuilder" as { ByteBuilder }
+#import "alloc/io/endian/little" as little
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 語列と位置表の開始位置を示す。両方とも保存したバイト列の先頭から数える。
+pub struct Body:
+    signature %IrSignature
+    count %i32
+    start %i32
+    table %i32
+
+//: 第 4・5 版に対し、ヘッダが 4 バイト増え、署名に 6 バイトと仮引数の個数、
+//: 定義に 16 バイト、本体の命令数と語列長に 8 バイトを要する。
+//: neplg2:example tests/compiler/ir_prefix_bool.n.md#ir_prefix_bool_module
+pub fn extra %fn i32 i32 \arity:
+    add 34 arity
+
+//: 語列の先頭までを出力する。署名の型と effect のタグ、公開定義番号、署名番号はすべて 0 である。
+//: neplg2:example tests/compiler/ir_prefix_bool.n.md#ir_prefix_bool_module
+pub fn begin %fn ByteBuilder fn i32 fn i32 fn i32 Result Writer CacheError \buffer\size\arity\count:
+    let bytes sub sub sub size 20 extra arity mul count 12
+    let mut out:
+        io::begin buffer
+        |> io::word wire::marker
+        |> io::word sub size 24
+        |> io::word 0
+        |> io::word 1
+        |> io::word 1
+        |> io::byte 0
+        |> io::word arity
+    let mut i 0
+    while and le i arity io::active &out:
+        do:
+            set out io::byte out 0
+            set i add i 1
+    out
+    |> io::word 0
+    |> io::word 0
+    |> io::word 0
+    |> io::word 0
+    |> io::word count
+    |> io::word bytes
+
+//: モジュールとして長さ、位置表、検査値を照合する。単一関数が表現できない情報を捨てないように、
+//: 型、effect、宣言位置、定義の個数を調べてから本体の範囲を返す。
+//: neplg2:example tests/compiler/ir_prefix_bool.n.md#ir_prefix_bool_module
+pub fn inspect %fn &ByteBuf Result Body PrefixIrError \data:
+    match check::inspect data:
+        Result::Err error:
+            match error:
+                PrefixModuleError::Prefix cause: Result::Err cause
+                _: Result::Err PrefixIrError::Malformed 0
+        Result::Ok layout:
+            let signature IrSignature layout.counts.parameters
+            if ne unwrap little::read data 8 0:
+                then: Result::Err PrefixIrError::Malformed 8
+                else if ne layout.counts.signatures 1:
+                    then: Result::Err PrefixIrError::Malformed 12
+                    else if ne layout.counts.definitions 1:
+                        then: Result::Err PrefixIrError::Malformed 16
+                        else if ne byte_at_or data 20 -1 0:
+                            then: Result::Err PrefixIrError::Malformed 20
+                            else if not ir::valid signature:
+                                then: Result::Err PrefixIrError::InvalidArity signature.arity
+                                else:
+                                    let mut pos 25
+                                    while and lt pos layout.bodies eq byte_at_or data pos -1 0:
+                                        do: set pos add pos 1
+                                    if lt pos layout.bodies:
+                                        then: Result::Err PrefixIrError::Malformed pos
+                                        else:
+                                            let count unwrap little::read data pos
+                                            let size unwrap little::read data add pos 4
+                                            let start add pos 8
+                                            Result::Ok Body signature count start add start size

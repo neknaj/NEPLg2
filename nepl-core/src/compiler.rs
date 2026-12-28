@@ -24,20 +24,44 @@ use crate::span::Span;
 use crate::typecheck;
 use wasmparser::{Imports, Parser, Payload, TypeRef, Validator};
 
+mod function_values;
+mod resource_read_extent;
+use function_values::{Bindings as KnownFunctionValueBindings, KnownValue};
+
+pub(crate) mod resource_generation;
+pub use resource_generation::ResourceGenerationStats;
+
 /// コンパイル対象プラットフォーム。
 ///
 /// - `Wasm`: 素の wasm 実行環境を想定
 /// - `Wasi`: WASI 実行環境を想定（`wasm` の上位互換として扱う）
-/// - `Llvm`: LLVM IR 出力向けのネイティブ経路（`nepl-cli` 側で処理）
+/// - `Llvm`: Linux 向けの LLVM IR
+/// - `LlvmWindows`: Windows x64 向けの LLVM IR
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompileTarget {
     Wasm,
     Wasi,
     Wasix,
     Llvm,
+    LlvmWindows,
 }
 
 impl CompileTarget {
+    /// メタデータとキャッシュの識別子。ソースで指定できる対象名は parse_target_name に従う。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Wasm => "wasm",
+            Self::Wasi => "wasi",
+            Self::Wasix => "wasix",
+            Self::Llvm => "llvm",
+            Self::LlvmWindows => "llvm-windows",
+        }
+    }
+
+    pub const fn is_llvm(self) -> bool {
+        matches!(self, Self::Llvm | Self::LlvmWindows)
+    }
+
     pub fn allows(&self, gate: &str) -> bool {
         crate::target_gate::target_gate_allows_expr(gate, *self)
     }
@@ -468,6 +492,17 @@ impl<'a> CompileStageRecorder<'a> {
         };
         timings.record(stage, now_ms() - start_ms);
     }
+
+    /// 連続する下位段階では終了時刻を次の開始時刻として使う。
+    fn checkpoint(&mut self, stage: &'static str, start_ms: &mut Option<f64>) {
+        let (Some(clock), Some(timings)) = (self.now_ms, self.timings.as_deref_mut()) else {
+            return;
+        };
+        let end_ms = clock();
+        if let Some(start) = start_ms.replace(end_ms) {
+            timings.record(stage, end_ms - start);
+        }
+    }
 }
 
 /// 解析済みモジュールを最終成果物へ変換する。
@@ -555,13 +590,14 @@ pub fn compile_module_with_source_map_artifact_options_and_dependency_public_sur
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::disabled();
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, None, &[]),
         resource_summary_value_cache,
         ResourceSummaryProofArtifactCacheOptions::none(),
+        None,
         &mut stage_recorder,
     )
 }
@@ -582,13 +618,14 @@ pub fn compile_module_with_source_map_artifact_options_and_dependency_public_sur
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::disabled();
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, None, &[]),
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
@@ -605,13 +642,14 @@ pub fn compile_module_with_source_map_artifact_options_dependency_public_surface
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::disabled();
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, module_surface, &[]),
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
@@ -633,13 +671,14 @@ pub fn compile_module_with_source_map_artifact_options_public_interface_artifact
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::disabled();
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         public_interface_artifacts,
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
@@ -662,13 +701,14 @@ pub fn compile_module_with_source_map_artifact_options_public_interface_artifact
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::enabled(stage_timings, now_ms);
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         public_interface_artifacts,
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
@@ -690,13 +730,14 @@ pub fn compile_module_with_source_map_artifact_options_and_dependency_public_sur
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::enabled(stage_timings, now_ms);
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, None, &[]),
         resource_summary_value_cache,
         ResourceSummaryProofArtifactCacheOptions::none(),
+        None,
         &mut stage_recorder,
     )
 }
@@ -719,13 +760,14 @@ pub fn compile_module_with_source_map_artifact_options_and_dependency_public_sur
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::enabled(stage_timings, now_ms);
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, None, &[]),
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
@@ -744,25 +786,64 @@ pub fn compile_module_with_source_map_artifact_options_dependency_public_surface
 ) -> Result<CompilationArtifact, CoreError> {
     let mut stage_recorder = CompileStageRecorder::enabled(stage_timings, now_ms);
     compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
+        &module,
         source_map,
         options,
         artifact_options,
         PublicInterfaceArtifactInputs::new(dependency_public_surface_hash, module_surface, &[]),
         resource_summary_value_cache,
         resource_summary_proof_options,
+        None,
         &mut stage_recorder,
     )
 }
 
+/// コンパイル中だけ借用するセッションの状態。検査、コード生成、計時を個別に選択できる。
+#[derive(Default)]
+pub struct SessionCaches<'a> {
+    pub resources: Option<&'a mut crate::resource::ResourceSummaryValueCache>,
+    pub wasm: Option<&'a mut codegen_wasm::WasmCodeCache>,
+    pub timings: Option<(&'a mut CompileStageTimings, CompileStageNow)>,
+}
+
+/// 通常のコンパイルと同じ検査を行い、検証に成功した関数本体を次回の生成に利用する。
+pub fn compile_module_in_session(
+    module: impl core::borrow::Borrow<ast::Module>,
+    source_map: Option<&SourceMap>,
+    options: CompileOptions,
+    artifact_options: CompilationArtifactOptions,
+    interfaces: PublicInterfaceArtifactInputs<'_>,
+    proof_options: ResourceSummaryProofArtifactCacheOptions<'_>,
+    caches: SessionCaches<'_>,
+) -> Result<CompilationArtifact, CoreError> {
+    let mut stages = match caches.timings {
+        Some((timings, now)) => CompileStageRecorder::enabled(timings, now),
+        None => CompileStageRecorder::disabled(),
+    };
+    resource_generation::in_session(caches.resources, |resources| {
+        compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
+            module.borrow(),
+            source_map,
+            options,
+            artifact_options,
+            interfaces,
+            resources,
+            proof_options,
+            caches.wasm,
+            &mut stages,
+        )
+    })
+}
+
 fn compile_module_with_source_map_artifact_options_and_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-    module: ast::Module,
+    module: &ast::Module,
     source_map: Option<&SourceMap>,
     options: CompileOptions,
     artifact_options: CompilationArtifactOptions,
     public_interface_artifacts: PublicInterfaceArtifactInputs<'_>,
     resource_summary_value_cache: Option<&mut crate::resource::ResourceSummaryValueCache>,
     resource_summary_proof_options: ResourceSummaryProofArtifactCacheOptions<'_>,
+    code_cache: Option<&mut codegen_wasm::WasmCodeCache>,
     stage_recorder: &mut CompileStageRecorder<'_>,
 ) -> Result<CompilationArtifact, CoreError> {
     // loader が計算した dependency public surface hash を artifact pipeline へ渡す。
@@ -770,7 +851,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     // へは入れない。通常の CLI / test compile と、session-backed bundled stdlib compile
     // で必要な cache invalidation 境界が異なるためである。
     crate::log::set_verbose(options.verbose);
-    let target = resolve_wasm_target(&module, options)?;
+    let target = resolve_wasm_target(module, options)?;
     let profile = options
         .profile
         .unwrap_or(BuildProfile::default_source_profile());
@@ -778,7 +859,7 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     let resource_summary_proof_stdlib_content_hash =
         resource_summary_proof_options.stdlib_content_hash;
     let prepared = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        &module,
+        module,
         target,
         profile,
         test_mode,
@@ -791,13 +872,15 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
     )?;
     emit_checked_wasm(
         prepared,
-        &module,
+        module,
         source_map,
         target,
         profile,
         artifact_options,
         public_interface_artifacts,
         resource_summary_proof_stdlib_content_hash,
+        test_mode,
+        code_cache,
         stage_recorder,
     )
 }
@@ -807,37 +890,68 @@ fn compile_module_with_source_map_artifact_options_and_dependency_public_surface
 pub fn compile_module_with_typed_hir(
     module: &ast::Module,
     source_map: &SourceMap,
+    inspect: impl FnMut(&crate::hir::HirModule, &crate::types::TypeCtx),
+) -> Result<(Vec<Diagnostic>, CompilationArtifact), CoreError> {
+    compile_module_with_typed_hir_and_options(module, source_map, TypedHirCompileOptions::default(), inspect)
+}
+
+/// 編集時に通常のコンパイルと共有する依存情報、検査結果、計時器。
+/// 補完と診断に使う型と位置は現在の入力から取得する。
+#[derive(Default)]
+pub struct TypedHirCompileOptions<'a> {
+    pub dependency_public_surface_hash: Option<u64>,
+    pub stdlib_content_hash: Option<u64>,
+    pub resource_summary_value_cache: Option<&'a mut crate::resource::ResourceSummaryValueCache>,
+    pub code_cache: Option<&'a mut codegen_wasm::WasmCodeCache>,
+    pub stage_timings: Option<(&'a mut CompileStageTimings, CompileStageNow)>,
+}
+
+/// 型検査直後に HIR を参照し、同じセッションの Resource IR 検査結果を利用する。
+pub fn compile_module_with_typed_hir_and_options(
+    module: &ast::Module,
+    source_map: &SourceMap,
+    options: TypedHirCompileOptions<'_>,
     mut inspect: impl FnMut(&crate::hir::HirModule, &crate::types::TypeCtx),
 ) -> Result<(Vec<Diagnostic>, CompilationArtifact), CoreError> {
-    let target = resolve_wasm_target(module, CompileOptions::default())?;
-    let profile = BuildProfile::Debug;
-    let mut stages = CompileStageRecorder::disabled();
-    let interfaces = PublicInterfaceArtifactInputs::new(None, None, &[]);
-    let prepared = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
-        module,
-        target,
-        profile,
-        false,
-        Some(source_map),
-        interfaces,
-        None,
-        ResourceSummaryProofArtifactCacheOptions::none(),
-        &mut stages,
-        Some(&mut inspect),
-    )?;
-    let diagnostics = prepared.diagnostics.clone();
-    let artifact = emit_checked_wasm(
-        prepared,
-        module,
-        Some(source_map),
-        target,
-        profile,
-        CompilationArtifactOptions { include_wat_comments: false },
-        interfaces,
-        None,
-        &mut stages,
-    )?;
-    Ok((diagnostics, artifact))
+    resource_generation::in_session(options.resource_summary_value_cache, |resources| {
+        let target = resolve_wasm_target(module, CompileOptions::default())?;
+        let profile = BuildProfile::Debug;
+        let mut stages = match options.stage_timings {
+            Some((timings, now)) => CompileStageRecorder::enabled(timings, now),
+            None => CompileStageRecorder::disabled(),
+        };
+        let interfaces = PublicInterfaceArtifactInputs::new(options.dependency_public_surface_hash, None, &[]);
+        let prepared = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache_internal(
+            module,
+            target,
+            profile,
+            false,
+            Some(source_map),
+            interfaces,
+            resources,
+            ResourceSummaryProofArtifactCacheOptions {
+                stdlib_content_hash: options.stdlib_content_hash,
+                ..ResourceSummaryProofArtifactCacheOptions::none()
+            },
+            &mut stages,
+            Some(&mut inspect),
+        )?;
+        let diagnostics = prepared.diagnostics.clone();
+        let artifact = emit_checked_wasm(
+            prepared,
+            module,
+            Some(source_map),
+            target,
+            profile,
+            CompilationArtifactOptions { include_wat_comments: false },
+            interfaces,
+            options.stdlib_content_hash,
+            false,
+            options.code_cache,
+            &mut stages,
+        )?;
+        Ok((diagnostics, artifact))
+    })
 }
 
 fn emit_checked_wasm(
@@ -849,13 +963,15 @@ fn emit_checked_wasm(
     artifact_options: CompilationArtifactOptions,
     public_interface_artifacts: PublicInterfaceArtifactInputs<'_>,
     resource_summary_proof_stdlib_content_hash: Option<u64>,
+    test_mode: bool,
+    code_cache: Option<&mut codegen_wasm::WasmCodeCache>,
     stage_recorder: &mut CompileStageRecorder<'_>,
 ) -> Result<CompilationArtifact, CoreError> {
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
     let pre_codegen_diags =
-        passes::codegen_precheck::precheck_wasm_codegen(&prepared.types, &prepared.hir_module);
+        passes::codegen_precheck::precheck_wasm_definitions(&prepared.types, &prepared.hir_module);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("codegen_precheck", stage_start);
     stage_recorder.finish("codegen_precheck", stage_start_ms);
@@ -868,7 +984,14 @@ fn emit_checked_wasm(
         return Err(CoreError::from_diagnostics(diagnostics));
     }
 
-    emit_wasm(
+    let mut emission = code_cache
+        .filter(|_| {
+            public_interface_artifacts.materialized_public_surfaces.is_empty()
+                && public_interface_artifacts.neplobj_direct_call_fragments.is_empty()
+                && public_interface_artifacts.neplobj_direct_call_export_requests.is_empty()
+        })
+        .map(|cache| cache.begin(codegen_wasm::session::Mode { target, profile, test_mode }));
+    let artifact = emit_wasm(
         &prepared.types,
         &prepared.hir_module,
         module,
@@ -883,8 +1006,13 @@ fn emit_checked_wasm(
         public_interface_artifacts.neplobj_direct_call_fragments,
         public_interface_artifacts.neplobj_direct_call_export_requests,
         resource_summary_proof_stdlib_content_hash,
+        emission.as_mut(),
         stage_recorder,
-    )
+    )?;
+    if let Some(emission) = emission {
+        emission.publish(prepared.types, prepared.hir_module);
+    }
+    Ok(artifact)
 }
 
 /// 解析済みモジュールを診断目的で検証する。
@@ -984,7 +1112,7 @@ pub fn compile_nepl_meta_artifact_with_source_identity(
 ) -> Result<crate::artifact::NeplMetaArtifact, CoreError> {
     crate::log::set_verbose(options.verbose);
     let target = resolve_target(&module, options)?;
-    if matches!(target, CompileTarget::Llvm) {
+    if target.is_llvm() {
         let mut diags = Vec::new();
         diags.push(Diagnostic::error_with_code(
             DiagnosticCode::Backend(BackendDiagnosticCode::TargetRequiresCli),
@@ -1006,7 +1134,7 @@ pub fn compile_nepl_meta_artifact_with_source_identity(
     {
         return Err(CoreError::from_diagnostics(precheck_diags));
     }
-    let typed = run_typecheck(&module, target, profile, test_mode, source_map, &[])?;
+    let typed = run_typecheck(&module, target, profile, test_mode, source_map, &[], None)?;
     Ok(
         crate::artifact::NeplMetaArtifact::from_public_surface_and_module_surface_with_source_identity(
             target,
@@ -1161,7 +1289,7 @@ const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summar
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v11"
+    ":resource-summary-proof-v12"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 
@@ -1174,7 +1302,7 @@ fn resource_summary_cache_namespace_hash(
 ) -> u64 {
     let mut hash = 0xcbf29ce484222325;
     resource_summary_cache_hash_str(&mut hash, RESOURCE_SUMMARY_CACHE_NAMESPACE_KEY_VERSION);
-    resource_summary_cache_hash_str(&mut hash, resource_summary_cache_target_tag(target));
+    resource_summary_cache_hash_str(&mut hash, target.as_str());
     resource_summary_cache_hash_str(&mut hash, resource_summary_cache_profile_tag(profile));
     resource_summary_cache_hash_u8(&mut hash, u8::from(test_mode));
     resource_summary_cache_hash_u64(&mut hash, typed_public_signature_hash);
@@ -1186,15 +1314,6 @@ fn resource_summary_cache_namespace_hash(
         None => resource_summary_cache_hash_u8(&mut hash, 0),
     }
     hash
-}
-
-fn resource_summary_cache_target_tag(target: CompileTarget) -> &'static str {
-    match target {
-        CompileTarget::Wasm => "wasm",
-        CompileTarget::Wasi => "wasi",
-        CompileTarget::Wasix => "wasix",
-        CompileTarget::Llvm => "llvm",
-    }
 }
 
 fn resource_summary_cache_profile_tag(profile: BuildProfile) -> &'static str {
@@ -1229,7 +1348,7 @@ pub fn resource_summary_proof_compiler_identity_hash() -> u64 {
 }
 
 pub fn resource_summary_proof_target_hash(target: CompileTarget) -> u64 {
-    resource_summary_proof_hash_tag("target", resource_summary_cache_target_tag(target))
+    resource_summary_proof_hash_tag("target", target.as_str())
 }
 
 pub fn resource_summary_proof_profile_hash(profile: BuildProfile) -> u64 {
@@ -1290,27 +1409,6 @@ fn resource_summary_proof_hash_tag(domain: &str, value: &str) -> u64 {
     hash
 }
 
-fn resource_summary_value_cache_context(
-    namespace_key: &ResourceSummaryCacheNamespaceKey,
-    source_map: Option<&SourceMap>,
-) -> Option<crate::resource::ResourceSummaryValueCacheContext> {
-    let source_map = source_map?;
-    let mut context =
-        crate::resource::ResourceSummaryValueCacheContext::new(namespace_key.stable_hash);
-    for (file_id, path) in source_map.iter_paths() {
-        let policy_hash = source_map.source_capability_policy_hash_for_file(file_id)?;
-        context.insert_source_policy_hash(file_id, policy_hash);
-        let source = source_map.get(file_id)?;
-        context.insert_source_policy_file(
-            file_id,
-            path.as_str(),
-            source,
-            source_map.capabilities(file_id),
-        );
-    }
-    Some(context)
-}
-
 fn run_typecheck(
     module: &ast::Module,
     target: CompileTarget,
@@ -1318,14 +1416,16 @@ fn run_typecheck(
     test_mode: bool,
     source_map: Option<&SourceMap>,
     materialized_public_surfaces: &[crate::typecheck::MaterializedPublicSurfaceInput],
+    body_session: Option<typecheck::BodySession<'_>>,
 ) -> Result<TypedProgram, CoreError> {
-    let tc = typecheck::typecheck_with_materialized_public_surfaces_and_test_mode(
+    let tc = typecheck::typecheck_in_session(
         module,
         target,
         profile,
         test_mode,
         source_map,
         materialized_public_surfaces,
+        body_session,
     );
     match tc.module {
         Some(m) => Ok(TypedProgram {
@@ -1568,9 +1668,8 @@ fn run_resource_static_check(
     diagnostics: &mut Vec<Diagnostic>,
     source_map: Option<&SourceMap>,
     mut resource_summary_value_cache: Option<&mut crate::resource::ResourceSummaryValueCache>,
-    resource_summary_value_cache_context: Option<
-        &crate::resource::ResourceSummaryValueCacheContext,
-    >,
+    namespace: &ResourceSummaryCacheNamespaceKey,
+    scope: Option<resource_generation::Scope<'_>>,
     stage_recorder: &mut CompileStageRecorder<'_>,
 ) -> Result<crate::resource::ResourceDropElaborationPlan, CoreError> {
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
@@ -1583,39 +1682,96 @@ fn run_resource_static_check(
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let resource = crate::resource::lower_hir_module(hir_module, types);
+    let definitions = crate::resource::HirDefinitionIndex::new(hir_module, types);
+    let resource = crate::resource::lower_hir_with_index(&definitions);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_lowering", stage_start);
     stage_recorder.finish("resource_static_lowering", stage_start_ms);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let lowering_coverage =
-        crate::resource::compare_hir_resource_lowering_typed(hir_module, &resource, types);
+    let lowering_coverage = crate::resource::compare_hir_resource_with_index(definitions, &resource);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_lowering_coverage", stage_start);
     stage_recorder.finish("resource_static_lowering_coverage", stage_start_ms);
     run_resource_lowering_coverage_gate(&lowering_coverage, diagnostics)?;
+    if let Some(cache) = resource_summary_value_cache.as_deref_mut().filter(|c| c.generation.preparing()) {
+        let start = stage_recorder.start();
+        let previous = cache.generation.lookup(scope, &resource, types);
+        stage_recorder.finish("resource_generation_lookup", start);
+        if let Some(gates) = previous {
+            // 線型使用と破棄計画は同じ命令と型表から確定済みである。
+            // effect の許可は今回の HIR と権限を使って判定する。
+            let start = stage_recorder.start();
+            if !gates.cells.is_empty() {
+                return Err(resource_cell_errors(
+                    &gates.cells, &gates.owners, types, diagnostics,
+                ));
+            }
+            run_resource_borrow_lifetime_gate(&gates.borrows, diagnostics)?;
+            run_resource_effect_boundary_gate(
+                &gates.effects, diagnostics, source_map, hir_module, &resource, types,
+            )?;
+            run_resource_owner_obligation_gate(&gates.owners, diagnostics)?;
+            let plan = gates.drops.clone();
+            stage_recorder.finish("resource_generation_replay", start);
+            return Ok(plan);
+        }
+    }
+    // 直前の検査結果を再利用する経路では、依存先を SourceMap 上で直接照合済みである。
+    let resource_summary_value_cache_context = if resource_summary_value_cache.is_some() {
+        let start = stage_recorder.start();
+        let mut context = source_map.and_then(|sources| {
+            crate::resource::ResourceSummaryValueCacheContext::from_source_map(
+                namespace.stable_hash,
+                sources,
+            )
+        });
+        stage_recorder.finish("resource_summary_cache_context", start);
+        if let (Some(scope), Some(cache), Some(context)) =
+            (scope, resource_summary_value_cache.as_deref(), context.as_mut())
+        {
+            if cache.has_bundled_initialized_checks() {
+                let start = stage_recorder.start();
+                cache.match_bundled_initialized_checks(
+                    context, scope.sources, scope.root, scope.header, namespace, &resource, types,
+                );
+                stage_recorder.finish("resource_initialized_bundled_lookup", start);
+            }
+        }
+        context
+    } else {
+        None
+    };
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let initialized_moves = match (
+    let mut check_inputs = crate::resource::ResourceCheckInputs::new(
+        &resource,
+        types,
+        resource_summary_value_cache_context.as_ref(),
+    );
+    let mut part_start = stage_start_ms;
+    let mut checkpoint = |stage| stage_recorder.checkpoint(stage, &mut part_start);
+    checkpoint("resource_initialized_dependency_graph");
+    let initialized_moves = check_inputs.initialized_with_stages(
         resource_summary_value_cache.as_deref_mut(),
-        resource_summary_value_cache_context,
-    ) {
-        (Some(cache), Some(context)) => {
-            crate::resource::check_resource_initialized_moves_with_summary_cache(
-                &resource, types, cache, context,
-            )
-        }
-        (Some(_), None) | (None, _) => {
-            crate::resource::check_resource_initialized_moves(&resource, types)
-        }
-    };
+        &mut checkpoint,
+    );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_initialized_moves", stage_start);
     stage_recorder.finish("resource_static_initialized_moves", stage_start_ms);
-    run_resource_cell_gate(&initialized_moves, types, diagnostics)?;
+    if !initialized_moves.diagnostics.is_empty() {
+        let cells = &initialized_moves.diagnostics;
+        // 読み出しに必要な範囲が確保量を超えると、その範囲の初期化も証明できない。
+        // 該当する失敗時だけ独立の所有権検査を実行し、確定した必要量と確保量を示す。
+        let owners = if cells.iter().any(resource_read_extent::is_uninitialized_read) {
+            check_inputs.owners(resource_summary_value_cache.as_deref_mut()).diagnostics
+        } else {
+            Vec::new()
+        };
+        return Err(resource_cell_errors(cells, &owners, types, diagnostics));
+    }
     if types.has_linear_declarations() {
         let stage_start_ms = stage_recorder.start();
         let errors = crate::resource::check_linear_uses(&resource, types);
@@ -1642,36 +1798,52 @@ fn run_resource_static_check(
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_borrow_lifetimes", stage_start);
     stage_recorder.finish("resource_static_borrow_lifetimes", stage_start_ms);
-    run_resource_borrow_lifetime_gate(&borrow_lifetimes, diagnostics)?;
+    run_resource_borrow_lifetime_gate(&borrow_lifetimes.diagnostics, diagnostics)?;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let effect_boundaries =
-        crate::resource::check_resource_effect_boundaries_typed(&resource, types);
+    let effect_boundaries = check_inputs.effects();
+    let effect_result = run_resource_effect_boundary_gate(
+        &effect_boundaries.diagnostics,
+        diagnostics,
+        source_map,
+        hir_module,
+        &resource,
+        types,
+    );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_effect_boundaries", stage_start);
     stage_recorder.finish("resource_static_effect_boundaries", stage_start_ms);
-    run_resource_effect_boundary_gate(&effect_boundaries, diagnostics, source_map)?;
+    effect_result?;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let owner_obligations = match (
-        resource_summary_value_cache.as_deref_mut(),
-        resource_summary_value_cache_context,
-    ) {
-        (Some(cache), Some(context)) => {
-            crate::resource::check_resource_owner_obligations_with_summary_cache(
-                &resource, types, cache, context,
-            )
-        }
-        (Some(_), None) | (None, _) => {
-            crate::resource::check_resource_owner_obligations(&resource, types)
-        }
-    };
+    let owner_obligations = check_inputs.owners(resource_summary_value_cache.as_deref_mut());
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_owner_obligations", stage_start);
     stage_recorder.finish("resource_static_owner_obligations", stage_start_ms);
-    run_resource_owner_obligation_gate(&owner_obligations, diagnostics)?;
+    run_resource_owner_obligation_gate(&owner_obligations.diagnostics, diagnostics)?;
+
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+    if let (Some(cache), Some(sources), Some(context)) = (
+        resource_summary_value_cache.as_deref_mut(), source_map, resource_summary_value_cache_context.as_ref(),
+    ) {
+        cache.capture_bundled_initialized_checks(context, sources, &resource, types, &initialized_moves);
+    }
+
+    if let (Some(cache), Some(scope), Some(context)) = (
+        resource_summary_value_cache, scope, resource_summary_value_cache_context,
+    ) {
+        let start = stage_recorder.start();
+        cache.generation.stage(scope, context, resource, types, resource_generation::Gates {
+            cells: initialized_moves.diagnostics,
+            drops: drop_elaboration_plan.clone(),
+            borrows: borrow_lifetimes.diagnostics,
+            effects: effect_boundaries.diagnostics,
+            owners: owner_obligations.diagnostics,
+        });
+        stage_recorder.finish("resource_generation_store", start);
+    }
 
     Ok(drop_elaboration_plan)
 }
@@ -1892,20 +2064,29 @@ fn resource_coverage_diagnostic_to_error(
     }
 }
 
-fn run_resource_cell_gate(
-    report: &crate::resource::ResourceCheckReport,
+fn resource_cell_errors(
+    cells: &[crate::resource::ResourceCheckDiagnostic],
+    owners: &[crate::resource::ResourceOwnerDiagnostic],
     types: &crate::types::TypeCtx,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<(), CoreError> {
-    let mut cell_errors = Vec::new();
-    for diagnostic in &report.diagnostics {
-        cell_errors.push(resource_cell_diagnostic_to_error(diagnostic, types));
+) -> CoreError {
+    let start = diagnostics.len();
+    for cell in cells {
+        let mut exceeds = false;
+        for owner in owners {
+            if resource_read_extent::same_read_extent(cell, owner) {
+                exceeds = true;
+                let error = resource_owner_diagnostic_to_error(owner);
+                if !diagnostics[start..].contains(&error) {
+                    diagnostics.push(error);
+                }
+            }
+        }
+        if !exceeds {
+            diagnostics.push(resource_cell_diagnostic_to_error(cell, types));
+        }
     }
-    if cell_errors.is_empty() {
-        return Ok(());
-    }
-    diagnostics.extend(cell_errors);
-    Err(CoreError::from_diagnostics(diagnostics.clone()))
+    CoreError::from_diagnostics(diagnostics.clone())
 }
 
 fn resource_cell_diagnostic_to_error(
@@ -1916,11 +2097,11 @@ fn resource_cell_diagnostic_to_error(
 }
 
 fn run_resource_owner_obligation_gate(
-    report: &crate::resource::ResourceOwnerCheckReport,
+    owners: &[crate::resource::ResourceOwnerDiagnostic],
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<(), CoreError> {
     let mut owner_errors = Vec::new();
-    for diagnostic in &report.diagnostics {
+    for diagnostic in owners {
         // 同一の式から生じる複数の所有経路が、同じ診断に対応することがある。
         let message = resource_owner_diagnostic_to_error(diagnostic);
         if !owner_errors.contains(&message) {
@@ -1941,11 +2122,11 @@ fn resource_owner_diagnostic_to_error(
 }
 
 fn run_resource_borrow_lifetime_gate(
-    report: &crate::resource::ResourceBorrowCheckReport,
+    borrows: &[crate::resource::ResourceBorrowDiagnostic],
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<(), CoreError> {
     let mut borrow_errors = Vec::new();
-    for diagnostic in &report.diagnostics {
+    for diagnostic in borrows {
         borrow_errors.push(resource_borrow_diagnostic_to_error(diagnostic));
     }
     if borrow_errors.is_empty() {
@@ -1963,6 +2144,8 @@ fn resource_borrow_diagnostic_to_error(
 
 #[cfg(test)]
 mod tests {
+    mod aggregate_callbacks;
+
     use super::*;
     use crate::diagnostic_codes::EffectDiagnosticCode;
     use crate::effects::{PrivateEffectRegion, PrivateEffectRegionId};
@@ -2261,6 +2444,7 @@ mod tests {
             );
             assert!(!reachable.is_conservative_all);
             assert_eq!(reachable.names, BTreeSet::from([String::from("main")]));
+            assert_eq!(reachable.imports, BTreeSet::from([String::from("helper")]));
             assert_eq!(
                 crate::wasm_shared::collect_reachable_wasm_functions(&types, &module),
                 reachable.names,
@@ -4206,13 +4390,21 @@ mod tests {
 }
 
 fn run_resource_effect_boundary_gate(
-    report: &crate::resource::ResourceEffectBoundaryReport,
+    effects: &[crate::resource::ResourceEffectBoundaryDiagnostic],
     diagnostics: &mut Vec<Diagnostic>,
     source_map: Option<&SourceMap>,
+    hir_module: &crate::hir::HirModule,
+    resource: &crate::resource::ResourceModule,
+    types: &crate::types::TypeCtx,
 ) -> Result<(), CoreError> {
+    let memory_calls = crate::resource::effect_memory_call::VerifiedCalls::collect(
+        effects, hir_module, resource, types, source_map,
+    );
     let mut effect_errors = Vec::new();
-    for diagnostic in &report.diagnostics {
-        if resource_effect_boundary_diagnostic_is_raw_boundary_allowed(diagnostic, source_map) {
+    for diagnostic in effects {
+        if resource_effect_boundary_diagnostic_is_raw_boundary_allowed(diagnostic, source_map)
+            || memory_calls.allows(diagnostic)
+        {
             continue;
         }
         effect_errors.push(resource_effect_boundary_diagnostic_to_error(diagnostic));
@@ -4842,6 +5034,12 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
+    let body_session = resource_summary_value_cache.as_deref_mut().and_then(|cache| {
+        cache.generation.body_session(
+            module.root.span.file_id, source_map?, target, profile, test_mode,
+            &public_interface_artifacts, &resource_summary_proof_options, stage_recorder,
+        )
+    });
     let resource_tc = run_typecheck(
         module,
         target,
@@ -4849,13 +5047,16 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
         test_mode,
         source_map,
         public_interface_artifacts.materialized_public_surfaces,
+        body_session,
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_typecheck", stage_start);
     stage_recorder.finish("resource_typecheck", stage_start_ms);
     let resource_tc = resource_tc?;
     if let Some(inspect) = inspect {
+        let start_ms = stage_recorder.start();
         inspect(&resource_tc.module, &resource_tc.types);
+        stage_recorder.finish("typed_hir_inspect", start_ms);
     }
     let mut diagnostics = resource_tc.diagnostics;
     let mut types = resource_tc.types;
@@ -4945,11 +5146,6 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     {
         resource_summary_value_cache = None;
     }
-    let resource_summary_value_cache_context = if resource_summary_value_cache.is_some() {
-        resource_summary_value_cache_context(&resource_summary_cache_namespace_key, source_map)
-    } else {
-        None
-    };
     if let Some(fragment) = public_interface_artifacts
         .neplobj_direct_call_fragments
         .iter()
@@ -4998,8 +5194,10 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
             return Err(CoreError::from_diagnostics(diagnostics));
         }
     }
+    let retention = resource_summary_value_cache.as_deref_mut()
+        .and_then(|cache| cache.generation.body_retention_target());
     let (resource_monomorphize, drop_callees) =
-        monomorphize::monomorphize_for_resource(&mut types, typed_module);
+        monomorphize::monomorphize_for_resource(&mut types, typed_module, retention);
     let mut hir_module = resource_monomorphize.module;
     let constructor_errors =
         resource_tc.constructor_checks.check(&mut hir_module, &types, source_map);
@@ -5018,13 +5216,52 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
+    if !target.is_llvm() {
+        let errors = passes::codegen_precheck::precheck_wasm_imports(&types, &hir_module);
+        if !errors.is_empty() {
+            diagnostics.extend(errors);
+            return Err(CoreError::from_diagnostics(diagnostics));
+        }
+    }
     let prune_result = prune_hir_module_to_entry_reachable(
         module, &mut hir_module, &types, target, &drop_callees,
+        public_interface_artifacts.neplobj_direct_call_fragments.is_empty(),
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("resource_reachable_prune", stage_start);
     stage_recorder.finish("resource_reachable_prune", stage_start_ms);
     prune_result?;
+    // ファイルからの proof の復元と外部の検査結果の取り込みは、通常の検査経路を通す。
+    // 同梱した検査結果とセッションの照合には、依存先と権限が確定したヘッダを用いる。
+    // 単発のコンパイルは照合だけを行い、次の世代へ渡す HIR や検査結果を保持しない。
+    let scope = source_map.filter(|sources| {
+        resource_summary_value_cache.as_ref().is_some_and(|cache| {
+            cache.generation.preparing() || cache.has_bundled_initialized_checks()
+        })
+            && resource_summary_proof_header.source_capability_policy_set_hash.is_some()
+            && sources.path(module.root.span.file_id).is_some()
+            && resource_summary_proof_options.value_cache_activation == ResourceSummaryValueCacheActivation::Always
+            && resource_summary_proof_options.preseed_artifact_bytes.is_none()
+            && resource_summary_proof_options.preseed_artifact
+                .is_none_or(|artifact| {
+                    artifact.counts().total_entries() == 0
+                        && resource_summary_proof_preseed_report.is_some_and(|report| {
+                            report.compatibility_reject.is_none() && report.codec_error.is_none()
+                                && report.rejected_conflict_entries == 0 && !report.has_usable_entries()
+                        })
+                })
+            && resource_summary_proof_options.stdlib_content_hash.is_some()
+            && public_interface_artifacts.dependency_public_surface_hash.is_some()
+            && public_interface_artifacts.materialized_public_surfaces.is_empty()
+            && public_interface_artifacts.neplobj_direct_call_fragments.is_empty()
+            && public_interface_artifacts.neplobj_direct_call_export_requests.is_empty()
+    }).map(|sources| resource_generation::Scope {
+        namespace: &resource_summary_cache_namespace_key,
+        header: resource_summary_proof_header,
+        signatures: &public_signatures,
+        root: module.root.span.file_id,
+        sources,
+    });
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
@@ -5035,7 +5272,8 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
             &mut diagnostics,
             source_map,
             resource_summary_value_cache,
-            resource_summary_value_cache_context.as_ref(),
+            &resource_summary_cache_namespace_key,
+            scope,
             stage_recorder,
         )
     });
@@ -5071,7 +5309,7 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
     let codegen_monomorphize = monomorphize::monomorphize(&mut types, hir_module);
-    let hir_module = codegen_monomorphize.module;
+    let mut hir_module = codegen_monomorphize.module;
     let unresolved_trait_calls = codegen_monomorphize.unresolved_trait_calls;
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("codegen_monomorphize", stage_start);
@@ -5093,6 +5331,9 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
             diagnostics.extend(materialized_codegen_diags);
             return Err(CoreError::from_diagnostics(diagnostics));
         }
+    }
+    if profile == BuildProfile::Release {
+        crate::resource::simplify_index_guards(&types, &mut hir_module);
     }
     Ok(PreparedProgram {
         types,
@@ -5232,6 +5473,7 @@ fn prune_hir_module_to_entry_reachable(
     types: &crate::types::TypeCtx,
     target: CompileTarget,
     drop_callees: &monomorphize::DropCallees,
+    all_calls_in_hir: bool,
 ) -> Result<(), CoreError> {
     // 実行可能 program では、entry から到達できる関数だけが後段の安全性検査と codegen の対象になる。
     // 標準ライブラリの未使用関数を同じ固定点へ入れると、純粋な検査結果を毎回再計算することになるため、
@@ -5265,6 +5507,10 @@ fn prune_hir_module_to_entry_reachable(
     hir_module
         .functions
         .retain(|function| reachable.names.contains(&function.name));
+    // 外部関数も到達集合に含める。既存のオブジェクトに残る再配置先は HIR だけでは列挙できない。
+    if all_calls_in_hir && !target.is_llvm() {
+        hir_module.externs.retain(|ext| reachable.imports.contains(&ext.local_name));
+    }
     hir_module.entry = Some(resolved_entry);
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     if crate::log::is_verbose() || std::env::var_os("NEPL_COMPILE_STAGE_TIMING").is_some() {
@@ -5321,30 +5567,8 @@ fn find_mangled_signature_separator(name: &str) -> Option<usize> {
 
 struct ReachableFunctionSet {
     names: BTreeSet<String>,
+    imports: BTreeSet<String>,
     is_conservative_all: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
-struct KnownFunctionValueBindings {
-    values: BTreeMap<String, BTreeSet<String>>,
-}
-
-impl KnownFunctionValueBindings {
-    fn insert(&mut self, name: String, targets: BTreeSet<String>) {
-        if targets.is_empty() {
-            self.values.remove(&name);
-        } else {
-            self.values.insert(name, targets);
-        }
-    }
-
-    fn remove(&mut self, name: &str) {
-        self.values.remove(name);
-    }
-
-    fn get(&self, name: &str) -> Option<&BTreeSet<String>> {
-        self.values.get(name)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -5354,7 +5578,9 @@ struct ReachableFunctionContext {
 }
 
 struct ReachabilityWorklist<'a> {
+    lookup: function_values::Lookup<'a>,
     pending: Vec<ReachableFunctionContext>,
+    imports: BTreeSet<String>,
     allocation: crate::runtime_helpers::ImplicitAllocation<'a>,
 }
 
@@ -5378,7 +5604,9 @@ fn collect_reachable_function_set_with_drops(
     let mut visited_contexts: BTreeSet<ReachableFunctionContext> = BTreeSet::new();
     let mut visited: BTreeSet<String> = BTreeSet::new();
     let mut stack = ReachabilityWorklist {
+        lookup: function_values::Lookup { types, strings: &module.string_literals },
         pending: Vec::new(),
+        imports: BTreeSet::new(),
         allocation: crate::runtime_helpers::ImplicitAllocation::new(types, module, target),
     };
     let mut requires_conservative_all = false;
@@ -5391,6 +5619,10 @@ fn collect_reachable_function_set_with_drops(
     while let Some(context) = stack.pending.pop() {
         let func = match function_map.resolve(&context.name) {
             FunctionRef::Local(function) => function,
+            FunctionRef::Import => {
+                stack.imports.insert(context.name);
+                continue;
+            }
             FunctionRef::Missing => continue,
             FunctionRef::Ambiguous => {
                 requires_conservative_all = true;
@@ -5425,11 +5657,13 @@ fn collect_reachable_function_set_with_drops(
     if requires_conservative_all {
         return ReachableFunctionSet {
             names: function_map.names(),
+            imports: module.externs.iter().map(|ext| ext.local_name.clone()).collect(),
             is_conservative_all: true,
         };
     }
     ReachableFunctionSet {
         names: visited,
+        imports: stack.imports,
         is_conservative_all: false,
     }
 }
@@ -5451,7 +5685,7 @@ fn collect_called_functions_from_body(
         ),
         crate::hir::HirBody::Wasm(block) => {
             for line in &block.lines {
-                if wasm_raw_body_line_contains_direct_call(line) {
+                if wasm_raw_body_line_contains_call(line) {
                     *requires_conservative_all = true;
                 }
             }
@@ -5464,7 +5698,7 @@ fn collect_called_functions_from_body(
     }
 }
 
-fn wasm_raw_body_line_contains_direct_call(line: &str) -> bool {
+fn wasm_raw_body_line_contains_call(line: &str) -> bool {
     let semi = line.find(";;");
     let slash = line.find("//");
     let code = match (semi, slash) {
@@ -5472,7 +5706,7 @@ fn wasm_raw_body_line_contains_direct_call(line: &str) -> bool {
         (Some(a), None) | (None, Some(a)) => &line[..a],
         (None, None) => line,
     };
-    code.trim_start().starts_with("call ")
+    matches!(code.split_whitespace().next(), Some("call" | "call_indirect"))
 }
 
 fn collect_called_functions_from_block(
@@ -5500,7 +5734,7 @@ fn collect_called_functions_from_expr(
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
 ) {
-    if let Some(name) = stack.allocation.take_for(expr) {
+    for name in stack.allocation.take_for(expr) {
         stack.pending.push(ReachableFunctionContext {
             name: String::from(name),
             known_function_values: KnownFunctionValueBindings::default(),
@@ -5508,60 +5742,48 @@ fn collect_called_functions_from_expr(
     }
     match &expr.kind {
         crate::hir::HirExprKind::Call { callee, args } => {
-            if let crate::hir::FuncRef::User(name, _, _) = callee {
-                push_reachable_function_context(
-                    name,
-                    args,
+            let target = match callee {
+                crate::hir::FuncRef::User(name, _, _) => Some(name.as_str()),
+                _ => None,
+            };
+            collect_call_with_arguments(
+                target,
+                args,
+                function_map,
+                known_function_values,
+                stack,
+                requires_conservative_all,
+            );
+        }
+        crate::hir::HirExprKind::CallIndirect { callee, args, .. } => {
+            let target = match known_function_values.value(callee, &stack.lookup) {
+                Some(KnownValue::Function(name)) => Some(name),
+                _ => {
+                    *requires_conservative_all = true;
+                    None
+                }
+            };
+            if !matches!(
+                callee.kind,
+                crate::hir::HirExprKind::FnValue(_)
+                    | crate::hir::HirExprKind::MemoizedFunctionValue(_)
+            ) {
+                collect_child_expr_with_known_function_values(
+                    callee,
                     function_map,
                     known_function_values,
                     stack,
                     requires_conservative_all,
                 );
             }
-            for arg in args {
-                let mut arg_function_values = known_function_values.clone();
-                collect_called_functions_from_expr(
-                    arg,
-                    function_map,
-                    &mut arg_function_values,
-                    stack,
-                    requires_conservative_all,
-                );
-            }
-        }
-        crate::hir::HirExprKind::CallIndirect { callee, args, .. } => {
-            if let Some(targets) = known_function_targets_for_expr(callee, known_function_values) {
-                for target in targets {
-                    push_reachable_function_context(
-                        target.as_str(),
-                        args,
-                        function_map,
-                        known_function_values,
-                        stack,
-                        requires_conservative_all,
-                    );
-                }
-            } else {
-                *requires_conservative_all = true;
-            }
-            let mut callee_function_values = known_function_values.clone();
-            collect_called_functions_from_expr(
-                callee,
+            collect_call_with_arguments(
+                target.as_deref(),
+                args,
                 function_map,
-                &mut callee_function_values,
+                known_function_values,
                 stack,
                 requires_conservative_all,
             );
-            for arg in args {
-                let mut arg_function_values = known_function_values.clone();
-                collect_called_functions_from_expr(
-                    arg,
-                    function_map,
-                    &mut arg_function_values,
-                    stack,
-                    requires_conservative_all,
-                );
-            }
         }
         crate::hir::HirExprKind::If {
             cond,
@@ -5615,10 +5837,14 @@ fn collect_called_functions_from_expr(
                 requires_conservative_all,
             );
             for arm in arms {
-                collect_child_expr_with_known_function_values(
+                let mut local = known_function_values.clone();
+                if let Some(name) = &arm.bind_local {
+                    local.remove(name);
+                }
+                collect_called_functions_from_expr(
                     &arm.body,
                     function_map,
-                    known_function_values,
+                    &mut local,
                     stack,
                     requires_conservative_all,
                 );
@@ -5670,15 +5896,12 @@ fn collect_called_functions_from_expr(
                 stack,
                 requires_conservative_all,
             );
-            if *mutable {
-                known_function_values.remove(name);
-            } else if let Some(targets) =
-                known_function_targets_for_expr(value, known_function_values)
-            {
-                known_function_values.insert(name.clone(), targets);
+            let known = if *mutable {
+                None
             } else {
-                known_function_values.remove(name);
-            }
+                known_function_values.value(value, &stack.lookup)
+            };
+            known_function_values.bind(name, known);
         }
         crate::hir::HirExprKind::Set { name, value } => {
             collect_child_expr_with_known_function_values(
@@ -5715,7 +5938,7 @@ fn collect_called_functions_from_expr(
                 known_function_values,
                 stack,
                 requires_conservative_all,
-            )
+            );
         }
     }
 }
@@ -5737,61 +5960,61 @@ fn collect_child_expr_with_known_function_values(
     );
 }
 
-fn known_function_targets_for_expr(
-    expr: &crate::hir::HirExpr,
-    known_function_values: &KnownFunctionValueBindings,
-) -> Option<BTreeSet<String>> {
-    match &expr.kind {
-        crate::hir::HirExprKind::FnValue(identity)
-        | crate::hir::HirExprKind::MemoizedFunctionValue(identity) => {
-            let mut targets = BTreeSet::new();
-            targets.insert(identity.symbol.clone());
-            Some(targets)
+fn collect_call_with_arguments(
+    name: Option<&str>,
+    args: &[crate::hir::HirExpr],
+    function_map: &FunctionIndex<'_>,
+    known: &KnownFunctionValueBindings,
+    stack: &mut ReachabilityWorklist<'_>,
+    conservative: &mut bool,
+) {
+    let local = name.and_then(|name| {
+        push_reachable_function_context(name, args, function_map, known, stack, conservative)
+    });
+    for (index, arg) in args.iter().enumerate() {
+        if matches!(
+            arg.kind,
+            crate::hir::HirExprKind::FnValue(_) | crate::hir::HirExprKind::MemoizedFunctionValue(_)
+        ) && local.is_some_and(|function| function_values::only_invoked(function, index)) {
+            continue;
         }
-        crate::hir::HirExprKind::Var(name) => known_function_values.get(name).cloned(),
-        _ => None,
+        collect_child_expr_with_known_function_values(
+            arg,
+            function_map,
+            known,
+            stack,
+            conservative,
+        );
     }
 }
 
-fn push_reachable_function_context(
+fn push_reachable_function_context<'a>(
     name: &str,
     args: &[crate::hir::HirExpr],
-    function_map: &FunctionIndex<'_>,
+    function_map: &FunctionIndex<'a>,
     caller_known_function_values: &KnownFunctionValueBindings,
     stack: &mut ReachabilityWorklist<'_>,
     requires_conservative_all: &mut bool,
-) {
+) -> Option<&'a crate::hir::HirFunction> {
     match function_map.resolve(name) {
         FunctionRef::Local(function) => {
             let known_function_values =
-                known_function_bindings_for_call(function, args, caller_known_function_values);
+                caller_known_function_values.for_call(function, args, &stack.lookup);
             stack.pending.push(ReachableFunctionContext {
                 name: function.name.clone(),
                 known_function_values,
             });
+            return Some(function);
+        }
+        FunctionRef::Import => {
+            stack.imports.insert(String::from(name));
         }
         FunctionRef::Missing => {}
         FunctionRef::Ambiguous => {
             *requires_conservative_all = true;
         }
     }
-}
-
-fn known_function_bindings_for_call(
-    function: &crate::hir::HirFunction,
-    args: &[crate::hir::HirExpr],
-    caller_known_function_values: &KnownFunctionValueBindings,
-) -> KnownFunctionValueBindings {
-    let mut known_function_values = KnownFunctionValueBindings::default();
-    for (param, arg) in function.params.iter().zip(args.iter()) {
-        if param.mutable {
-            continue;
-        }
-        if let Some(targets) = known_function_targets_for_expr(arg, caller_known_function_values) {
-            known_function_values.insert(param.name.clone(), targets);
-        }
-    }
-    known_function_values
+    None
 }
 
 fn emit_wasm(
@@ -5809,16 +6032,18 @@ fn emit_wasm(
     neplobj_direct_call_fragments: &[crate::artifact::NeplObjDirectCallFragmentArtifact],
     neplobj_direct_call_export_requests: &[crate::artifact::NeplObjDirectCallFragmentExportRequest],
     stdlib_content_hash: Option<u64>,
+    emission: Option<&mut codegen_wasm::session::Emission<'_>>,
     stage_recorder: &mut CompileStageRecorder<'_>,
 ) -> Result<CompilationArtifact, CoreError> {
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     let stage_start = std::time::Instant::now();
     let stage_start_ms = stage_recorder.start();
-    let cg = codegen_wasm::generate_wasm_for_target(
+    let cg = codegen_wasm::generate_wasm_in_session(
         types,
         hir_module,
         neplobj_direct_call_fragments,
         target,
+        emission,
     );
     #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
     log_compile_stage_timing("wasm_codegen", stage_start);
@@ -6113,7 +6338,7 @@ fn resolve_wasm_target(
     options: CompileOptions,
 ) -> Result<CompileTarget, CoreError> {
     let target = resolve_target(module, options)?;
-    if matches!(target, CompileTarget::Llvm) {
+    if target.is_llvm() {
         let mut diags = Vec::new();
         diags.push(Diagnostic::error_with_code(
             DiagnosticCode::Backend(BackendDiagnosticCode::TargetRequiresCli),

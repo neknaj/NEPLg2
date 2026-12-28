@@ -1,0 +1,967 @@
+//: # alloc/fs/memory
+//: メモリ[上/じょう]でファイルとディレクトリを[管理/かんり]する。ルートは `.` である。
+//: [参照/さんしょう]には `&MemoryFs` を[渡/わた]し、[更新/こうしん]には `MemoryFs` の[所有権/しょゆうけん]を[渡/わた]す。
+//: [失敗時/しっぱいじ]は `error_kind &e` で[原因/げんいん]を[調/しら]べ、`into_owner e` で[元/もと]の FS を[回収/かいしゅう]する。
+//: [本文/ほんぶん]はバイト[列/れつ]として[保持/ほじ]し、`str` として[読/よ]むときに UTF-8 を[検査/けんさ]する。
+//:
+//: 本文の上限を超える更新は失敗する。所有者を回収してから、保存済みの内容を読み直す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok new MemoryLimits 1 8 3
+//:     let saved unwrap_ok write initial "メモ" "あ"
+//:     let rejected unwrap_err write saved "メモ" "ABCD"
+//:     match error_kind &rejected:
+//:         VfsErrorKind::LimitExceeded: unit
+//:         _: test_fail "本文の上限を検出できなかった"
+//:     let fs into_owner rejected
+//:     let text %str unwrap_ok read &fs "./メモ"
+//:     assert_eq "あ" text
+//:     assert_eq 3 data_len &fs
+//:     free fs
+//:     0
+//: ```
+
+#indent 4
+
+pub #import "./error" as *
+pub #import "./memory/types" as { MemoryLimits, MemoryEntry }
+#import "./memory/types" as { MemoryChange }
+#import "./memory/index" as index
+#import "./memory/change" as change
+#import "./memory/body" as body
+#import "./memory/body" as { MemoryInput, MemoryRange }
+#import "alloc/collections/vec/types" as { Vec }
+#import "alloc/collections/vec/storage/view" as view
+#import "alloc/collections/vec/access/header" as header
+#import "alloc/collections/vec/query/get" as items
+#import "alloc/collections/vec/mutation/push" as append
+#import "alloc/collections/vec/mutation/cleanup" as cleanup
+#import "alloc/io/bytebuf" as buf
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/io/bytebuilder" as builder
+#import "alloc/io/bytebuilder" as { ByteBuilder, ByteBuilderError }
+#import "alloc/io/bytebuilder/range" as range
+#import "core/field" as field
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/str" as text
+#import "core/option" as *
+#import "core/result" as *
+
+//: [索引/さくいん]と[本文/ほんぶん]の[領域/りょういき]を[所有/しょゆう]する。[初回/しょかい]の[追加/ついか]まで[領域/りょういき]を[確保/かくほ]しない。
+//:
+//: 個別に作成したファイルシステムは、同じ相対パスでも異なる内容を保持できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let bound MemoryLimits 1 4 8
+//:     let left unwrap_ok write unwrap_ok new bound "main" "one"
+//:     let right unwrap_ok write unwrap_ok new bound "main" "two"
+//:     assert_eq "one" unwrap_ok %Result str VfsError read &left "main"
+//:     free left
+//:     assert_eq "two" unwrap_ok %Result str VfsError read &right "main"
+//:     free right
+//:     0
+//: ```
+pub struct MemoryFs:
+    bound %MemoryLimits
+    entries %Vec MemoryEntry
+    data %ByteBuilder
+
+//: ## new
+//: [空/から]の FS を[作成/さくせい]する。[負/ふ]の[上限/じょうげん]は `InvalidOperation` となる。[計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     match new MemoryLimits 0 0 0:
+//:         Result::Err _: 1
+//:         Result::Ok fs:
+//:             let root match is_dir &fs ".":
+//:                 Result::Err _: false
+//:                 Result::Ok found: found
+//:             let ok and root and eq len &fs 0 eq data_len &fs 0
+//:             free fs
+//:             if ok 0 2
+//: ```
+pub fn new %fn MemoryLimits Result MemoryFs VfsError \bound:
+    if or lt bound.entries 0 or lt bound.path_bytes 0 lt bound.data_bytes 0:
+        then: Result::Err error VfsOperation::New VfsErrorKind::InvalidOperation
+        else: Result::Ok MemoryFs bound view::empty builder::byte_builder_empty
+
+//: ルートを[除/のぞ]くファイルとディレクトリの[合計/ごうけい][数/すう]を O(1) で[返/かえ]す。
+//:
+//: ディレクトリと空ファイルは各 1 件として数える。ルートと同名ファイルの置換では件数が増えない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 2 4 8
+//:     assert_eq 0 len &empty
+//:     let folder unwrap_ok create_dir empty "a"
+//:     let named unwrap_ok write folder "a/x" ""
+//:     assert_eq 2 len &named
+//:     let saved unwrap_ok write named "a/x" "1"
+//:     assert_eq 2 len &saved
+//:     free saved
+//:     0
+//: ```
+pub fn len %fn &MemoryFs i32 \fs:
+    header::len field::get_ref fs "entries"
+
+//: [全/ぜん]ファイルの[本文/ほんぶん]の[合計/ごうけい]バイト[数/すう]を O(1) で[返/かえ]す。
+//:
+//: 本文の長さは UTF-8 のバイト数の総和であり、名前の長さを含まない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 2 16 8
+//:     let first unwrap_ok write empty "本文" "A\x00あ"
+//:     let both unwrap_ok write first "注記" "XY"
+//:     assert_eq 7 data_len &both
+//:     let short unwrap_ok write both "本文" ""
+//:     assert_eq 2 data_len &short
+//:     free short
+//:     0
+//: ```
+pub fn data_len %fn &MemoryFs i32 \fs:
+    builder::len field::get_ref fs "data"
+
+//: [作成時/さくせいじ]に[指定/してい]した[上限/じょうげん]を O(1) で[返/かえ]す。
+//:
+//: 現在の使用量が増えても作成時の各上限を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok write unwrap_ok new MemoryLimits 2 16 64 "a" "xyz"
+//:     let configured limits &fs
+//:     free fs
+//:     assert_eq 2 configured.entries
+//:     assert_eq 16 configured.path_bytes
+//:     assert_eq 64 configured.data_bytes
+//:     0
+//: ```
+pub fn limits %fn &MemoryFs MemoryLimits \fs:
+    *field::get_ref fs "bound"
+
+//: [索引/さくいん]と[本文/ほんぶん]を[解放/かいほう]する。[読/よ]み[出/だ]した `ByteBuf` と[列挙/れっきょ][結果/けっか]は[呼/よ]び[出/だ]し[側/がわ]が[解放/かいほう]する。
+//:
+//: 列挙結果の配列は元のファイルシステムの解放後も有効である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok write unwrap_ok new MemoryLimits 1 8 4 "note" "a"
+//:     let names unwrap_ok read_dir &source "."
+//:     free source
+//:     assert_eq "note" unwrap v::get &names 0
+//:     v::free names
+//:     0
+//: ```
+pub fn free %impure fn MemoryFs unit \fs:
+    cleanup::free fs.entries
+    builder::free fs.data
+
+//: [相対/そうたい]パスの[存在/そんざい]を[検索/けんさく]する。[不正/ふせい]なパスにはエラーを[返/かえ]す。
+//:
+//: 親が未登録のパスと、ルートの外を指すパスを区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok new MemoryLimits 2 8 8
+//:     assert not unwrap_ok exists &fs "lib/a"
+//:     assert is_err exists &fs "../a"
+//:     assert unwrap_ok exists &fs "lib/.."
+//:     free fs
+//:     0
+//: ```
+pub fn exists %impure fn &MemoryFs impure fn str Result bool VfsError \fs\path:
+    index::query field::get_ref fs "entries" limits fs path VfsOperation::Exists
+
+//: [通常/つうじょう]ファイルなら true、ディレクトリまたは[未登録/みとうろく]なら false を[返/かえ]す。
+//:
+//: 長さ 0 のファイルでもファイルとして認識する。ルートと未登録名は false になる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok write unwrap_ok new MemoryLimits 1 8 0 "empty" ""
+//:     assert unwrap_ok is_file &fs "empty"
+//:     assert not unwrap_ok is_file &fs "."
+//:     assert not unwrap_ok is_file &fs "missing"
+//:     free fs
+//:     0
+//: ```
+pub fn is_file %impure fn &MemoryFs impure fn str Result bool VfsError \fs\path:
+    index::query field::get_ref fs "entries" limits fs path VfsOperation::IsFile
+
+//: ルートまたは[登録済/とうろくず]みのディレクトリなら true を[返/かえ]す。
+//:
+//: 作成した空ディレクトリを末尾の区切りを含む表記から取得する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let folder unwrap_ok create_dir unwrap_ok new MemoryLimits 2 8 0 "d"
+//:     let fs unwrap_ok write folder "d/a" ""
+//:     assert unwrap_ok is_dir &fs "d/./"
+//:     assert not unwrap_ok is_dir &fs "d/a"
+//:     assert unwrap_ok is_dir &fs "d/a/.."
+//:     free fs
+//:     0
+//: ```
+pub fn is_dir %impure fn &MemoryFs impure fn str Result bool VfsError \fs\path:
+    index::query field::get_ref fs "entries" limits fs path VfsOperation::IsDir
+
+//: [直下/ちょっか]の[名前/なまえ]だけを UTF-8 バイトの[辞書順/じしょじゅん]で[返/かえ]す。`.` と `..` は[含/ふく]めない。
+//: [空/から]のディレクトリには[空/から]の[配列/はいれつ]を[返/かえ]す。[配列/はいれつ]の[所有権/しょゆうけん]は[呼/よ]び[出/だ]し[側/がわ]に[移/うつ]る。
+//:
+//: 深い階層のファイルを含めず、登録順とは独立に直下の名前を整列する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 4 16 8
+//:     let folder unwrap_ok create_dir empty "本"
+//:     let child unwrap_ok write folder "本/a" "A"
+//:     let last unwrap_ok write child "z" "Z"
+//:     let fs unwrap_ok write last "A" ""
+//:     let names unwrap_ok read_dir &fs "."
+//:     assert_eq 3 v::len &names
+//:     assert_eq "A" unwrap v::get &names 0
+//:     assert_eq "z" unwrap v::get &names 1
+//:     assert_eq "本" unwrap v::get &names 2
+//:     v::free names
+//:     free fs
+//:     0
+//: ```
+pub fn read_dir %impure fn &MemoryFs impure fn str Result Vec str VfsError \fs\path:
+    let entries %&Vec MemoryEntry field::get_ref fs "entries"
+    match index::lookup entries limits fs path VfsOperation::ReadDir:
+        Result::Err e: Result::Err e
+        Result::Ok item:
+            if item.directory:
+                then: index::names entries item.path
+                else: Result::Err error VfsOperation::ReadDir VfsErrorKind::NotDirectory
+
+//: [本文/ほんぶん]を[参照/さんしょう]する[前/まえ]にパスと[種別/しゅべつ]を[検査/けんさ]する。
+//:
+//: ディレクトリと未登録名の本文を要求したとき、原因を識別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok new MemoryLimits 1 8 8
+//:     let folder unwrap_err %Result str VfsError read &fs "."
+//:     let missing unwrap_err %Result str VfsError read &fs "log"
+//:     free fs
+//:     match error_kind &folder:
+//:         VfsErrorKind::IsDirectory: unit
+//:         _: test_fail "ディレクトリをファイルとして扱った"
+//:     match error_kind &missing:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "未登録のファイルを識別できなかった"
+//:     0
+//: ```
+fn file %impure fn &MemoryFs impure fn str Result MemoryEntry VfsError \fs\path:
+    match index::lookup field::get_ref fs "entries" limits fs path VfsOperation::Read:
+        Result::Err e: Result::Err e
+        Result::Ok item:
+            if item.directory:
+                then: Result::Err error VfsOperation::Read VfsErrorKind::IsDirectory
+                else: Result::Ok item
+
+//: ## read
+//: [指定/してい]したファイルだけを[独立/どくりつ]した `ByteBuf` に[複製/ふくせい]する。FS の[更新後/こうしんご]にも[使用/しよう]できる。
+//: [空/から]ファイルでは[長/なが]さ 0、[未登録/みとうろく]のパスでは `NotFound` を[返/かえ]す。
+//:
+//: 読み出したバイト列には元のファイルを置換した後も以前の値が残る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok write unwrap_ok new MemoryLimits 1 8 8 "file" "first"
+//:     let copy unwrap_ok %Result ByteBuf VfsError read &initial "file"
+//:     let changed unwrap_ok write initial "file" "after"
+//:     free changed
+//:     assert buf::eq &copy "first"
+//:     buf::free copy
+//:     0
+//: ```
+pub fn read %impure fn &MemoryFs impure fn str Result ByteBuf VfsError \fs\path:
+    match file fs path:
+        Result::Err e: Result::Err e
+        Result::Ok item:
+            match %Result ByteBuf StdErrorKind range::slice field::get_ref fs "data" item.start item.end:
+                Result::Err e: Result::Err error VfsOperation::Read e
+                Result::Ok data: Result::Ok data
+
+//: ## read
+//: [指定/してい]したファイルの[範囲/はんい]だけを UTF-8 として[検査/けんさ]し、[文字列/もじれつ]を[生成/せいせい]する。
+//: `InvalidUtf8` の[後/あと]も[同/おな]じファイルをバイナリとして[読/よ]める。
+//:
+//: UTF-8 の途中で切れたバイト列を文字列として拒否し、元のバイト列を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "alloc/io/bytebuf" as { ByteBuf }
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok buf::from_str "あ"
+//:     let empty unwrap_ok new MemoryLimits 1 4 4
+//:     let fs unwrap_ok write_slice empty "bin" &source 0 1
+//:     buf::free source
+//:     let invalid unwrap_err %Result str VfsError read &fs "bin"
+//:     match error_kind &invalid:
+//:         VfsErrorKind::InvalidUtf8: unit
+//:         _: test_fail "不完全な文字を受理した"
+//:     let raw unwrap_ok %Result ByteBuf VfsError read &fs "bin"
+//:     assert_eq 227 buf::byte_at_or &raw 0 -1
+//:     buf::free raw
+//:     free fs
+//:     0
+//: ```
+pub fn read %impure fn &MemoryFs impure fn str Result str VfsError \fs\path:
+    match file fs path:
+        Result::Err e: Result::Err e
+        Result::Ok item:
+            match %Result str StdErrorKind range::slice field::get_ref fs "data" item.start item.end:
+                Result::Err e: Result::Err error VfsOperation::Read e
+                Result::Ok value: Result::Ok value
+
+//: ## entry_at
+//: ルートを[除/のぞ]く[登録順/とうろくじゅん]で[項目/こうもく]を O(1) で[取得/しゅとく]する。[親/おや]は[子/こ]より[先/さき]にある。
+//: [更新後/こうしんご]には[添字/そえじ]や[本文/ほんぶん]の[位置/いち]が[変化/へんか]するため、[再取得/さいしゅとく]する。
+//:
+//: 添字は登録順に割り当てる。削除後は新しい索引から項目を再取得する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial unwrap_ok write unwrap_ok new MemoryLimits 2 4 4 "z" "0"
+//:     let both unwrap_ok write initial "a" "1"
+//:     let item unwrap_ok entry_at &both 0
+//:     assert_eq "z" item.path
+//:     let remaining unwrap_ok remove both "z"
+//:     let first unwrap_ok entry_at &remaining 0
+//:     assert_eq "a" first.path
+//:     assert is_err entry_at &remaining 1
+//:     assert is_err entry_at &remaining -1
+//:     free remaining
+//:     0
+//: ```
+pub fn entry_at %fn &MemoryFs fn i32 Result MemoryEntry VfsError \fs\position:
+    match items::get field::get_ref fs "entries" position:
+        Option::None: Result::Err error VfsOperation::ReadDir StdErrorKind::IndexOutOfBounds
+        Option::Some item: Result::Ok item
+
+//: ## append_at
+//: [登録順/とうろくじゅん]の[添字/そえじ]でファイルを[指定/してい]し、[本文/ほんぶん]を[出力先/しゅつりょくさき]へ[直接/ちょくせつ][追記/ついき]する。
+//: ディレクトリと[範囲外/はんいがい]の[添字/そえじ]を[拒否/きょひ]する。[失敗時/しっぱいじ]のエラーは[出力先/しゅつりょくさき]を[所有/しょゆう]する。
+//:
+//: ディレクトリの追記を拒否した後、出力先を回収して子ファイルだけを追記する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuilder" as builder
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let folder unwrap_ok create_dir unwrap_ok new MemoryLimits 2 8 8 "d"
+//:     let fs unwrap_ok write folder "d/a" "ABC"
+//:     let prefix unwrap_ok builder::push builder::byte_builder_empty ">"
+//:     let rejected unwrap_err append_at &fs 0 prefix
+//:     let next unwrap_ok append_at &fs 1 builder::byte_builder_error_builder rejected
+//:     let packet unwrap_ok builder::finish next
+//:     free fs
+//:     assert buf::eq &packet ">ABC"
+//:     buf::free packet
+//:     0
+//: ```
+pub fn append_at %fn &MemoryFs fn i32 fn ByteBuilder Result ByteBuilder ByteBuilderError \fs\position\output:
+    match entry_at fs position:
+        Result::Err _: Result::Err ByteBuilderError output StdErrorKind::IndexOutOfBounds
+        Result::Ok item:
+            if item.directory:
+                then: Result::Err ByteBuilderError output StdErrorKind::InvalidOperation
+                else:
+                    let source %&ByteBuilder field::get_ref fs "data"
+                    builder::push_slice output source item.start item.end
+
+//: [最後/さいご]のファイルの[本文/ほんぶん]を[除去/じょきょ]した[場合/ばあい]は[確保済/かくほず]みの[容量/ようりょう]も[解放/かいほう]する。
+//:
+//: すべての本文がなくなった後で、同じ容量まで再び書き込む。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let source unwrap_ok write unwrap_ok new MemoryLimits 1 8 4 "a" "1234"
+//:     let empty unwrap_ok remove_file source "a"
+//:     assert_eq 0 data_len &empty
+//:     let other unwrap_ok write empty "b" "5678"
+//:     assert_eq "5678" unwrap_ok %Result str VfsError read &other "b"
+//:     free other
+//:     0
+//: ```
+fn release_empty %fn ByteBuilder ByteBuilder \data:
+    if eq builder::len &data 0:
+        then:
+            builder::free data
+            builder::byte_builder_empty
+        else: data
+
+//: 作業領域を使用した場合は旧本文をそのまま回収する。余剰領域への追記は長さを戻せば取り消せる。
+//: 索引の準備に失敗しても、呼び出し前と同じ本文の容量を保持する。
+fn rollback %fn MemoryLimits fn Vec MemoryEntry fn ByteBuilder fn MemoryChange fn Option ByteBuilder fn VfsError Result MemoryFs UpdateError MemoryFs \bound\entries\data\plan\previous\cause:
+    let original match previous:
+        Option::None: builder::byte_builder_with_len data plan.old_size
+        Option::Some old:
+            builder::free data
+            old
+    Result::Err failure MemoryFs bound entries original cause
+
+//: 作業領域に更新後の本文を構築した場合は、索引の準備が完了した時点で旧本文を解放する。
+//: 既存の余剰領域に追記した場合と削除の場合はこの時点で旧本文の対象範囲を除去する。
+//: 除去の検査はバイト列を移動する前に完了する。
+//:
+//: 中央のファイルを削除すると、前後の本文を維持したまま空いた領域を除去する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_ok write unwrap_ok new MemoryLimits 3 4 8 "a" "xy"
+//:     let b unwrap_ok write a "b" "123"
+//:     let c unwrap_ok write b "c" "Z"
+//:     let fs unwrap_ok remove_file c "b"
+//:     assert_eq 3 data_len &fs
+//:     assert_eq "xy" unwrap_ok %Result str VfsError read &fs "a"
+//:     assert_eq "Z" unwrap_ok %Result str VfsError read &fs "c"
+//:     free fs
+//:     0
+//: ```
+fn commit_data %fn ByteBuilder fn MemoryChange fn Option ByteBuilder Result ByteBuilder ByteBuilderError \data\plan\previous:
+    match previous:
+        Option::Some old:
+            builder::free old
+            Result::Ok data
+        Option::None:
+            if plan.existing:
+                then:
+                    let old plan.before
+                    builder::remove_range data old.start old.end
+                else: Result::Ok data
+
+//: 新規追加では、倍増しても項目数の上限に収まる場合に既存の配列を再利用する。
+//: 置換と削除では旧索引を保持したまま新しい位置を計算し、本文と索引を一度に確定する。
+//:
+//: 項目数の上限が 2 の累乗でなくても、上限ちょうどの登録と削除後の再登録を許可する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_ok create_dir unwrap_ok new MemoryLimits 3 8 0 "a"
+//:     let b unwrap_ok create_dir a "b"
+//:     let c unwrap_ok create_dir b "c"
+//:     let denied unwrap_err create_dir c "d"
+//:     let removed unwrap_ok remove_dir into_owner denied "b"
+//:     let fs unwrap_ok create_dir removed "d"
+//:     assert_eq 3 len &fs
+//:     assert unwrap_ok exists &fs "d"
+//:     free fs
+//:     0
+//: ```
+fn publish %impure fn MemoryLimits impure fn Vec MemoryEntry impure fn ByteBuilder impure fn MemoryChange impure fn Option ByteBuilder Result MemoryFs UpdateError MemoryFs \bound\entries\data\plan\previous:
+    if and not plan.existing not change::bounded_growth &entries bound.entries:
+        then:
+            match append::push entries plan.after:
+                Result::Ok next:
+                    match previous:
+                        Option::Some old: builder::free old
+                        Option::None: unit
+                    Result::Ok MemoryFs bound next data
+                Result::Err e:
+                    let cause error plan.operation append::error_kind &e
+                    rollback bound append::into_owner e data plan previous cause
+        else:
+            match change::rebuild &entries plan bound.entries:
+                Result::Err e: rollback bound entries data plan previous e
+                Result::Ok next:
+                    match commit_data data plan previous:
+                        Result::Err e:
+                            cleanup::free next
+                            let cause error plan.operation builder::error_kind &e
+                            rollback bound entries builder::byte_builder_error_builder e plan none cause
+                        Result::Ok compact:
+                            cleanup::free entries
+                            Result::Ok MemoryFs bound next release_empty compact
+
+//: 同じ長さの本文に置換する場合は、書き込み位置だけを対象の先頭へ移す。
+//: 対象の末尾まで領域を確保してあるため、再確保は発生しない。
+//: 範囲と領域の検査は複製前に完了する。後続の初期化済みバイトは成功時も失敗時も維持する。
+//:
+//: 同じ長さで先頭のファイルを置き換えたときは、後続のファイルの範囲を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_ok write unwrap_ok new MemoryLimits 2 4 5 "a" "abc"
+//:     let b unwrap_ok write a "b" "de"
+//:     let updated unwrap_ok write b "a" "字"
+//:     let last unwrap_ok entry_at &updated 1
+//:     assert_eq 3 last.start
+//:     assert_eq 5 last.end
+//:     assert_eq "de" unwrap_ok %Result str VfsError read &updated "b"
+//:     assert_eq "字" unwrap_ok %Result str VfsError read &updated "a"
+//:     free updated
+//:     0
+//: ```
+fn overwrite %fn ByteBuilder fn MemoryChange fn MemoryInput Result ByteBuilder ByteBuilderError \data\plan\input:
+    let old plan.before
+    let prefix builder::byte_builder_with_len data old.start
+    match body::append prefix input:
+        Result::Ok next: Result::Ok builder::byte_builder_with_len next plan.old_size
+        Result::Err e:
+            let cause builder::error_kind &e
+            let original builder::byte_builder_error_builder e
+            Result::Err ByteBuilderError builder::byte_builder_with_len original plan.old_size cause
+
+//: 同じ長さの置換では本文と索引の再確保を省く。追記が余剰領域に収まらないときは、
+//: 新しい本文を別領域に構築し、旧本文を索引の確定まで保持する。
+//:
+//: 確保済みの本文が上限を占めても、旧本文を除いた長さまでの置換を許可する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let a unwrap_ok write unwrap_ok new MemoryLimits 2 4 6 "a" "1234"
+//:     let b unwrap_ok write a "b" "xy"
+//:     let short unwrap_ok write b "a" "Z"
+//:     let restored unwrap_ok write short "a" "abcd"
+//:     assert_eq 6 data_len &restored
+//:     assert_eq "xy" unwrap_ok %Result str VfsError read &restored "b"
+//:     free restored
+//:     0
+//: ```
+fn store %impure fn MemoryFs impure fn MemoryChange impure fn MemoryInput Result MemoryFs UpdateError MemoryFs \fs\plan\input:
+    let bound limits &fs
+    let old plan.before
+    let item plan.after
+    let size sub item.end item.start
+    let inplace and plan.existing eq size sub old.end old.start
+    let available sub builder::cap field::get_ref &fs "data" plan.old_size
+    if and not inplace gt size available:
+        then:
+            match body::stage field::get_ref &fs "data" plan input bound.data_bytes:
+                Result::Err cause: Result::Err failure fs error plan.operation cause
+                Result::Ok data: publish bound fs.entries data plan some fs.data
+        else:
+            let outcome if inplace then overwrite fs.data plan input else body::append fs.data input
+            match outcome:
+                Result::Err e:
+                    let cause error plan.operation builder::error_kind &e
+                    Result::Err failure MemoryFs bound fs.entries builder::byte_builder_error_builder e cause
+                Result::Ok data:
+                    if inplace:
+                        then: Result::Ok MemoryFs bound fs.entries data
+                        else: publish bound fs.entries data plan none
+
+//: ## write_slice
+//: [入力/にゅうりょく]の[半開区間/はんかいくかん]を[借用/しゃくよう]し、ファイル[全体/ぜんたい]をそのバイト[列/れつ]に[置換/ちかん]する。
+//: [入力側/にゅうりょくがわ]の[範囲/はんい]はバイト[単位/たんい]で、UTF-8 の[文字/もじ][境界/きょうかい]を[要求/ようきゅう]しない。
+//:
+//: 終了位置が範囲外の場合は更新を拒否する。所有者を回収し、有効な半開区間で再試行する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "abcd"
+//:     let initial unwrap_ok new MemoryLimits 1 8 2
+//:     let failed unwrap_err write_slice initial "x" &input 1 5
+//:     let reason error &failed
+//:     assert_eq StdErrorKind::IndexOutOfBounds unwrap reason.detail
+//:     let fs unwrap_ok write_slice into_owner failed "x" &input 1 3
+//:     assert_eq "bc" unwrap_ok %Result str VfsError read &fs "x"
+//:     free fs
+//:     buf::free input
+//:     0
+//: ```
+pub fn write_slice %impure fn MemoryFs impure fn str impure fn &ByteBuf impure fn i32 impure fn i32 Result MemoryFs UpdateError MemoryFs \fs\path\source\start\end:
+    if or lt start 0 or lt end start gt end buf::len source:
+        then: Result::Err failure fs error VfsOperation::Write StdErrorKind::IndexOutOfBounds
+        else:
+            let bound limits &fs
+            match change::put field::get_ref &fs "entries" bound path data_len &fs sub end start false:
+                Result::Err e: Result::Err failure fs e
+                Result::Ok plan: store fs plan MemoryInput::Slice MemoryRange source start end
+
+//: ## write
+//: バイナリの[入力/にゅうりょく]を[借用/しゃくよう]する。[成功/せいこう]と[失敗/しっぱい]の[両方/りょうほう]で[入力/にゅうりょく]を[再利用/さいりよう]できる。
+//: [親/おや]が[存在/そんざい]するときだけファイルを[作成/さくせい]する。
+//:
+//: 入力を一度だけ確保し、別々のパスへ複製する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let input unwrap_ok buf::from_str "abc"
+//:     let one unwrap_ok write unwrap_ok new MemoryLimits 2 4 6 "a" &input
+//:     let both unwrap_ok write one "b" &input
+//:     buf::free input
+//:     assert_eq 6 data_len &both
+//:     assert_eq "abc" unwrap_ok %Result str VfsError read &both "b"
+//:     free both
+//:     0
+//: ```
+pub fn write %impure fn MemoryFs impure fn str impure fn &ByteBuf Result MemoryFs UpdateError MemoryFs \fs\path\source:
+    write_slice fs path source 0 buf::len source
+
+//: ## write
+//: [文字列/もじれつ]の UTF-8 バイト[列/れつ]を[直接/ちょくせつ][格納/かくのう]する。NUL も 1 バイトとして[保存/ほぞん]する。
+//: [新規/しんき][追加/ついか]では[容量/ようりょう]を[拡張/かくちょう]するときだけ[既存/きそん]の[本文/ほんぶん]を[再配置/さいはいち]する。
+//:
+//: 文字列中の NUL とその後の文字も書き込む。終端用のバイトは追加しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let value "A\x00字"
+//:     let fs unwrap_ok write unwrap_ok new MemoryLimits 1 4 5 "x" value
+//:     assert_eq 5 data_len &fs
+//:     assert_eq value unwrap_ok %Result str VfsError read &fs "x"
+//:     free fs
+//:     0
+//: ```
+pub fn write %impure fn MemoryFs impure fn str impure fn str Result MemoryFs UpdateError MemoryFs \fs\path\source:
+    let bound limits &fs
+    match change::put field::get_ref &fs "entries" bound path data_len &fs text::len source false:
+        Result::Err e: Result::Err failure fs e
+        Result::Ok plan: store fs plan MemoryInput::Text source
+
+//: [直上/ちょくじょう]のディレクトリに[空/から]のディレクトリを[作成/さくせい]する。[同名/どうめい]の[項目/こうもく]があるときは `AlreadyExists` を[返/かえ]す。
+//:
+//: 既存の名前を別の相対表記で再登録すると、作成済みであることを返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok create_dir unwrap_ok new MemoryLimits 2 8 0 "tmp"
+//:     let duplicate unwrap_err create_dir first "./tmp/"
+//:     match error_kind &duplicate:
+//:         VfsErrorKind::AlreadyExists: unit
+//:         _: test_fail "同じ名前を別の項目として追加した"
+//:     let fs into_owner duplicate
+//:     assert_eq 1 len &fs
+//:     free fs
+//:     0
+//: ```
+pub fn create_dir %impure fn MemoryFs impure fn str Result MemoryFs UpdateError MemoryFs \fs\path:
+    let bound limits &fs
+    match change::put field::get_ref &fs "entries" bound path data_len &fs 0 true:
+        Result::Err e: Result::Err failure fs e
+        Result::Ok plan: publish bound fs.entries fs.data plan none
+
+//: [操作/そうさ]に[応/おう]じた[種別/しゅべつ]の[確認/かくにん]と[索引/さくいん]の[更新/こうしん]を[共有/きょうゆう]する。
+//:
+//: 削除を要求した操作は、対象が存在しないときも記録される。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok new MemoryLimits 1 8 0
+//:     let failed unwrap_err remove_file fs "none"
+//:     let cause error &failed
+//:     match cause.operation:
+//:         VfsOperation::RemoveFile: unit
+//:         _: test_fail "削除した対象の種別が失われた"
+//:     free into_owner failed
+//:     0
+//: ```
+fn delete_entry %impure fn MemoryFs impure fn str impure fn VfsOperation Result MemoryFs UpdateError MemoryFs \fs\path\op:
+    let bound limits &fs
+    match change::deletion field::get_ref &fs "entries" bound path data_len &fs op:
+        Result::Err e: Result::Err failure fs e
+        Result::Ok plan: publish bound fs.entries fs.data plan none
+
+//: ファイルまたは[空/から]のディレクトリを[削除/さくじょ]する。ルートを[削除/さくじょ]することはできない。
+//:
+//: ファイルとその親を順に削除する。ルートの削除は拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let parent unwrap_ok create_dir unwrap_ok new MemoryLimits 2 8 8 "p"
+//:     let child unwrap_ok write parent "p/c" "x"
+//:     let without_file unwrap_ok remove child "p/c"
+//:     let empty unwrap_ok remove without_file "p"
+//:     let denied unwrap_err remove empty "p/.."
+//:     let root into_owner denied
+//:     assert_eq 0 len &root
+//:     assert unwrap_ok is_dir &root "."
+//:     free root
+//:     0
+//: ```
+pub fn remove %impure fn MemoryFs impure fn str Result MemoryFs UpdateError MemoryFs \fs\path:
+    delete_entry fs path VfsOperation::Remove
+
+//: ファイルを[削除/さくじょ]する。ディレクトリには `IsDirectory` を[返/かえ]す。
+//:
+//: 空ディレクトリもファイルとしては削除できない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fs unwrap_ok create_dir unwrap_ok new MemoryLimits 1 8 0 "d"
+//:     let failed unwrap_err remove_file fs "d"
+//:     match error_kind &failed:
+//:         VfsErrorKind::IsDirectory: unit
+//:         _: test_fail "ディレクトリをファイルとして削除した"
+//:     let kept into_owner failed
+//:     assert unwrap_ok is_dir &kept "d"
+//:     free kept
+//:     0
+//: ```
+pub fn remove_file %impure fn MemoryFs impure fn str Result MemoryFs UpdateError MemoryFs \fs\path:
+    delete_entry fs path VfsOperation::RemoveFile
+
+//: [空/から]のディレクトリだけを[削除/さくじょ]する。[子/こ]があるときは `DirectoryNotEmpty` を[返/かえ]す。
+//:
+//: 子が残るディレクトリの削除を拒否する。失敗後も子の内容を取得できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let folder unwrap_ok create_dir unwrap_ok new MemoryLimits 2 8 4 "d"
+//:     let fs unwrap_ok write folder "d/a" "abc"
+//:     let failed unwrap_err remove_dir fs "d"
+//:     match error_kind &failed:
+//:         VfsErrorKind::DirectoryNotEmpty: unit
+//:         _: test_fail "空でないディレクトリを削除した"
+//:     let kept into_owner failed
+//:     assert_eq "abc" unwrap_ok %Result str VfsError read &kept "d/a"
+//:     free kept
+//:     0
+//: ```
+pub fn remove_dir %impure fn MemoryFs impure fn str Result MemoryFs UpdateError MemoryFs \fs\path:
+    delete_entry fs path VfsOperation::RemoveDir

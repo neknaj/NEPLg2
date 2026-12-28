@@ -43,15 +43,14 @@
 #import "core/field" as *
 
 //: ## replace_initialized
-//: `Copy` 型の初期化済み要素を読み出し、同じ位置に `element` を格納する。
+//: `Copy` 型の初期化済み要素を `element` で上書きする。旧値の読み出しは不要である。
 //: `collection_slot_replace_drop_old` により、Resource IR は置換後も同じ位置を初期化済みとして扱う。
 fn replace_initialized <.T: Copy> %impure fn &RegionToken .T impure fn i32 impure fn .T unit \storage\byte_off\element:
     let data %MemPtr .T region_ptr storage
     let slot %MemPtr .T mem_ptr_add data byte_off
     let raw %i32 mem_ptr_addr slot
-    let _old %.T load raw
     store raw element
-    #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
+    #intrinsic "collection_slot_replace_drop_old" <.T, .T> storage byte_off
 
 //: ## replace_initialized
 //: `Drop` 型の初期化済み要素を読み出し、`Drop::drop` を 1 回呼び出してから `element` を格納する。
@@ -63,7 +62,7 @@ fn replace_initialized <.T: Drop> %impure fn &RegionToken .T impure fn i32 impur
     let old %.T load raw
     Drop::drop &old
     store raw element
-    #intrinsic "collection_slot_replace_drop_old" <.T, .T> (storage, byte_off)
+    #intrinsic "collection_slot_replace_drop_old" <.T, .T> storage byte_off
 
 //: `Copy` [型/がた]の[要素/ようそ]を[更新/こうしん]したときだけ `true` を[返/かえ]す。[借用/しゃくよう]と[所有/しょゆう]の[両方/りょうほう]の `replace` で[使用/しよう]する。
 fn write_if_present <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T bool \v\idx\element:
@@ -72,7 +71,7 @@ fn write_if_present <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T boo
         VecStorageInvariant::Invalid _: false
         VecStorageInvariant::Valid:
             let n *field::get_ref buffer "len"
-            if or (lt idx 0) (le n idx):
+            if or lt idx 0 le n idx:
                 then false
                 else:
                     let storage %&VecStorage .T field::get_ref buffer "storage"
@@ -148,7 +147,7 @@ pub fn replace <.T: Copy> %impure fn &Vec .T impure fn i32 impure fn .T unit \v\
 pub fn replace <.T: Copy> %impure fn Vec .T impure fn i32 impure fn .T Result Vec .T VecReplaceError .T \v\idx\element:
     if write_if_present &v idx element:
         then Result::Ok v
-        else Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+        else Result::Err VecReplaceError VecReplaceRejected v element StdErrorKind::InvalidOperation
 
 //: ## replace
 //: `Drop` [型/がた]の[要素/ようそ]は[置換/ちかん]の[直前/ちょくぜん]に `Drop::drop` で 1 [回/かい]だけ[破棄/はき]する。
@@ -178,9 +177,9 @@ pub fn replace <.T: Copy> %impure fn Vec .T impure fn i32 impure fn .T Result Ve
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 1) |> unwrap_ok
-//:         |> push (Item 2) |> unwrap_ok
-//:     let next v |> replace 0 (Item 3) |> unwrap_ok
+//:         |> push Item 1 |> unwrap_ok
+//:         |> push Item 2 |> unwrap_ok
+//:     let next v |> replace 0 Item 3 |> unwrap_ok
 //:     print "|"
 //:     free next
 //:     0
@@ -189,16 +188,16 @@ pub fn replace <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T Result Ve
     let buffer %&OwnedBuffer .T field::get_ref &v "buffer"
     match storage_invariant buffer:
         VecStorageInvariant::Invalid _:
-            Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+            Result::Err VecReplaceError VecReplaceRejected v element StdErrorKind::InvalidOperation
         VecStorageInvariant::Valid:
             let n *field::get_ref buffer "len"
-            if or (lt idx 0) (le n idx):
-                then Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+            if or lt idx 0 le n idx:
+                then Result::Err VecReplaceError VecReplaceRejected v element StdErrorKind::InvalidOperation
                 else:
                     let storage %&VecStorage .T field::get_ref buffer "storage"
                     match storage:
                         VecStorage::Empty:
-                            Result::Err VecReplaceError (VecReplaceRejected v element) StdErrorKind::InvalidOperation
+                            Result::Err VecReplaceError VecReplaceRejected v element StdErrorKind::InvalidOperation
                         VecStorage::Owned region:
                             let byte_off mul idx size_of %.T
                             replace_initialized region byte_off element
@@ -237,13 +236,13 @@ pub fn replace <.T: Drop> %impure fn Vec .T impure fn i32 impure fn .T Result Ve
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 6) |> unwrap_ok
-//:     let failure unwrap_err replace v -1 (Item 9)
+//:         |> push Item 6 |> unwrap_ok
+//:     let failure unwrap_err replace v -1 Item 9
 //:     let invalid match error_kind &failure:
 //:         StdErrorKind::InvalidOperation: true
 //:         _: false
 //:     assert invalid
-//:     with_rejected (into_rejected failure) @recover
+//:     with_rejected into_rejected failure @recover
 //: ```
 pub fn error_kind <.T> %fn &VecReplaceError .T StdErrorKind \e:
     *field::get_ref e "error"
@@ -281,8 +280,8 @@ pub fn error_kind <.T> %fn &VecReplaceError .T StdErrorKind \e:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 6) |> unwrap_ok
-//:     let failure unwrap_err replace v 1 (Item 9)
+//:         |> push Item 6 |> unwrap_ok
+//:     let failure unwrap_err replace v 1 Item 9
 //:     let both %VecReplaceRejected Item into_rejected failure
 //:     print "|"
 //:     with_rejected both @recover
@@ -319,8 +318,8 @@ pub fn into_rejected <.T> %fn VecReplaceError .T VecReplaceRejected .T \e:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 5) |> unwrap_ok
-//:     let e unwrap_err replace v 4 (Item 7)
+//:         |> push Item 5 |> unwrap_ok
+//:     let e unwrap_err replace v 4 Item 7
 //:     let updated e |> into_rejected |> with_rejected @append_item
 //:     assert_eq 2 len &updated
 //:     free updated

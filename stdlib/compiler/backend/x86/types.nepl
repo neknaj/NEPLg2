@@ -23,6 +23,7 @@ impl Copy for X86Target:
     fn copy_mark %fn X86Target X86Target \self: self
 
 //: 末尾から走査して初めて上限を超えたときの必要数、利用可能なスロット数、該当命令の位置。
+//: 分岐がある場合は、最大参照距離とその位置を使う。
 pub struct X86StackLimit:
     required %i32
     capacity %i32

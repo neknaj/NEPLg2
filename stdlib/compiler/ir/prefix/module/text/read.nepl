@@ -1,0 +1,306 @@
+#indent 4
+
+//: # モジュールの宣言と関数本体の読み取り
+//: 仮引数と本体の語を実際に読んで件数を確定し、必要な領域をまとめて確保する。
+//: 二回の走査で同じ文法を使う。各件数は読み終えた項目の数であり、入力のバイト数を超えない。
+
+#import "../types" as *
+#import "../storage" as storage
+#import "../../types" as { PrefixIrError }
+#import "../../text/word" as lex
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/traits/copy" as *
+
+//: 公開定義の番号とその位置、署名と定義の件数、ヘッダ末尾のバイト位置を保持する。
+struct Header:
+    entry %IrFunctionId
+    span %IrSpan
+    signatures %i32
+    definitions %i32
+    end %i32
+
+impl Clone for Header:
+    fn clone %fn &Header Header \self: *self
+
+impl Copy for Header:
+    fn copy_mark %fn Header Header \self: self
+
+//: 入力の読み取り位置と、次の項目を格納する添字を区別する。
+struct Cursor:
+    offset %i32
+    index %i32
+
+//: 語の不足には入力終端の空範囲、未知語にはその UTF-8 バイト範囲を返す。
+fn missing %fn IrSpan PrefixIrError \span:
+    if eq span.start span.end:
+        then: PrefixIrError::Truncated span
+        else: PrefixIrError::UnknownToken span
+
+//: 空白で区切られた一項目を、部分文字列を確保せずに比較する。
+fn matches %fn str fn IrSpan fn str bool \source\span\name:
+    text::range_eq source span.start span.end name
+
+//: 署名表と定義表にはそれぞれ少なくとも一つの項目が必要である。
+fn positive %fn str fn IrSpan Result i32 PrefixIrError \source\span:
+    match lex::integer source span false:
+        Result::Err reason: Result::Err reason
+        Result::Ok count:
+            if eq count 0:
+                then: Result::Err PrefixIrError::InvalidInteger span
+                else: Result::Ok count
+
+//: 宣言数はこの段階で領域の確保に使用しない。公開定義の参照先は検証器が検査する。
+fn header %fn i32 fn str Result Header PrefixIrError \file\source:
+    let head lex::token source file 0
+    if not matches source head "module":
+        then: Result::Err missing head
+        else:
+            let entry lex::token source file head.end
+            let signatures lex::token source file entry.end
+            let definitions lex::token source file signatures.end
+            match lex::integer source entry false:
+                Result::Err reason: Result::Err reason
+                Result::Ok id:
+                    match positive source signatures:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok types:
+                            match positive source definitions:
+                                Result::Err reason: Result::Err reason
+                                Result::Ok count:
+                                    Result::Ok Header IrFunctionId id entry types count definitions.end
+
+//: 仮引数と結果に共通の型を読む。関数型の署名番号は先行する署名だけを参照できる。
+fn value_type %fn str fn IrSpan Result TypeToken PrefixIrError \source\span:
+    if matches source span "i32":
+        then: Result::Ok TypeToken IrType::I32 span.end
+        else if matches source span "bool":
+            then: Result::Ok TypeToken IrType::Bool span.end
+            else if matches source span "fn":
+                then:
+                    let id lex::token source span.file_id span.end
+                    match lex::integer source id false:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok index: Result::Ok TypeToken IrType::Function IrSignatureId index id.end
+                else: Result::Err missing span
+
+//: 仮引数の個数はこの位置で確定する。入力の残りを読むまで、この個数から領域を確保しない。
+struct SignatureHead:
+    pure %bool
+    arity %i32
+    end %i32
+
+//: 署名の先頭、effect、仮引数の個数を出現順に検査する。
+fn signature_head %fn str fn IrSpan Result SignatureHead PrefixIrError \source\head:
+    if not matches source head "sig":
+        then: Result::Err missing head
+        else:
+            let effect lex::token source head.file_id head.end
+            let is_pure matches source effect "pure"
+            if not or is_pure matches source effect "impure":
+                then: Result::Err missing effect
+                else:
+                    let count lex::token source head.file_id effect.end
+                    match lex::integer source count false:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok arity: Result::Ok SignatureHead is_pure arity count.end
+
+//: 仮引数の型を順に読み、直後の型を戻り値として区別する。
+//: 仮引数が 0 個の場合も戻り値の型を一つ読む。未読の件数を添字に加算しない。
+fn signature %impure fn str impure fn IrSpan impure fn i32 impure fn i32 impure fn &ModuleInput impure fn bool Result Cursor PrefixIrError \source\head\index\base\input\fill:
+    match signature_head source head:
+        Result::Err reason: Result::Err reason
+        Result::Ok info:
+            let mut offset info.end
+            let mut next base
+            let mut error %Option PrefixIrError none
+            while and lt sub next base info.arity is_none error:
+                do:
+                    let span lex::token source head.file_id offset
+                    match value_type source span:
+                        Result::Err reason: set error some reason
+                        Result::Ok parameter:
+                            if fill:
+                                then: v::replace storage::parameters input next parameter.kind
+                                else: unit
+                            set next add next 1
+                            set offset parameter.end
+            match error:
+                Option::Some reason: Result::Err reason
+                Option::None:
+                    let span lex::token source head.file_id offset
+                    match value_type source span:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok result:
+                            if fill:
+                                then:
+                                    let item IrFunctionType IrRange base info.arity result.kind info.pure
+                                    v::replace storage::signatures input index item
+                                else: unit
+                            Result::Ok Cursor result.end next
+
+//: `def` と署名番号の範囲を保存する。本体の語の範囲は宣言列を読み終えた後で確定する。
+fn declaration %fn str fn IrSpan Result PrefixBody PrefixIrError \source\head:
+    if not matches source head "def":
+        then: Result::Err missing head
+        else:
+            let id lex::token source head.file_id head.end
+            match lex::integer source id false:
+                Result::Err reason: Result::Err reason
+                Result::Ok index:
+                    let span IrSpan head.file_id head.start id.end
+                    let end IrSpan head.file_id id.end id.end
+                    Result::Ok PrefixBody IrSignatureId index IrRange 0 0 span end
+
+//: call と call_indirect は二つの即値を持つ。間接呼び出しは最初の子から関数値を得る。
+//: 実引数の個数と宣言の照合は、前方参照を含む全定義がそろった段階で行う。
+fn expression %fn str fn IrSpan Result ModuleWord PrefixIrError \source\head:
+    let indirect matches source head "call_indirect"
+    if or indirect matches source head "call":
+        then:
+            let id lex::token source head.file_id head.end
+            let arity lex::token source head.file_id id.end
+            match lex::integer source id false:
+                Result::Err reason: Result::Err reason
+                Result::Ok index:
+                    match lex::integer source arity false:
+                        Result::Err reason: Result::Err reason
+                        Result::Ok count:
+                            let span IrSpan head.file_id head.start arity.end
+                            let op if indirect:
+                                then: ModuleOp::Indirect IndirectCall IrSignatureId index count
+                                else: ModuleOp::Call DirectCall IrFunctionId index count
+                            Result::Ok ModuleWord op span span
+        else if matches source head "function":
+            then:
+                let id lex::token source head.file_id head.end
+                match lex::integer source id false:
+                    Result::Err reason: Result::Err reason
+                    Result::Ok index:
+                        let span IrSpan head.file_id head.start id.end
+                        Result::Ok ModuleWord ModuleOp::Function IrFunctionId index span span
+            else if matches source head "true":
+                then: Result::Ok ModuleWord ModuleOp::Bool true head head
+                else if matches source head "false":
+                    then: Result::Ok ModuleWord ModuleOp::Bool false head head
+                    else:
+                        match lex::word source head:
+                            Result::Err reason: Result::Err reason
+                            Result::Ok part:
+                                Result::Ok ModuleWord ModuleOp::Common part.op part.span part.span
+
+//: 次の `body` または入力終端までを一つの本体とする。
+//: 式が不足する場合の診断位置には、空白を読み終えた位置を記録する。
+fn body %impure fn str impure fn IrSpan impure fn i32 impure fn i32 impure fn &ModuleInput impure fn bool Result Cursor PrefixIrError \source\head\index\base\input\fill:
+    if not matches source head "body":
+        then: Result::Err missing head
+        else:
+            let mut item lex::token source head.file_id head.end
+            let mut next base
+            let mut error %Option PrefixIrError none
+            while and is_none error and lt item.start item.end not matches source item "body":
+                do:
+                    match expression source item:
+                        Result::Err reason: set error some reason
+                        Result::Ok part:
+                            if fill:
+                                then: v::replace storage::words input next part
+                                else: unit
+                            let span part.span
+                            set next add next 1
+                            set item lex::token source head.file_id span.end
+            match error:
+                Option::Some reason: Result::Err reason
+                Option::None:
+                    if fill:
+                        then:
+                            let declared unwrap v::get storage::definitions input index
+                            let words IrRange base sub next base
+                            let eof IrSpan head.file_id item.start item.start
+                            let definition PrefixBody declared.signature words declared.span eof
+                            v::replace storage::definitions input index definition
+                        else: unit
+                    Result::Ok Cursor item.start next
+
+//: 署名、宣言、本体はそれぞれ宣言順に読む。初回は列を参照せず、読み取った件数だけを返す。
+//: 同じ文字列に対する二回目の走査では、確保済みの各列に初回と同じ順序で書き込む。
+fn scan %impure fn str impure fn Header impure fn &ModuleInput impure fn bool Result ModuleCounts PrefixIrError \source\info\input\fill:
+    let position info.span
+    let file position.file_id
+    let mut offset info.end
+    let mut parameters 0
+    let mut words 0
+    let mut error %Option PrefixIrError none
+    let mut i 0
+    while and is_none error lt i info.signatures:
+        do:
+            let head lex::token source file offset
+            match signature source head i parameters input fill:
+                Result::Err reason: set error some reason
+                Result::Ok next:
+                    set offset next.offset
+                    set parameters next.index
+            set i add i 1
+    set i 0
+    while and is_none error lt i info.definitions:
+        do:
+            let head lex::token source file offset
+            match declaration source head:
+                Result::Err reason: set error some reason
+                Result::Ok item:
+                    let span item.span
+                    set offset span.end
+                    if fill:
+                        then: v::replace storage::definitions input i item
+                        else: unit
+            set i add i 1
+    set i 0
+    while and is_none error lt i info.definitions:
+        do:
+            let head lex::token source file offset
+            match body source head i words input fill:
+                Result::Err reason: set error some reason
+                Result::Ok next:
+                    set offset next.offset
+                    set words next.index
+            set i add i 1
+    match error:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            if lt offset text::len source:
+                then: Result::Err PrefixIrError::Unexpected lex::token source file offset
+                else: Result::Ok ModuleCounts parameters info.signatures info.definitions words
+
+//: 計数用の空の列を解放してから、実際の入力で必要な数の要素を確保する。
+//: 読み取りに失敗した場合は、表の所有権を検証器に移す前にここで回収する。
+fn collect %impure fn str impure fn Header Result ModuleInput PrefixModuleError \source\info:
+    let empty storage::empty
+    let counts scan source info &empty false
+    storage::free empty
+    match counts:
+        Result::Err reason: Result::Err PrefixModuleError::Prefix reason
+        Result::Ok sizes:
+            match storage::allocate sizes info.entry info.span:
+                Result::Err reason: Result::Err reason
+                Result::Ok input:
+                    match scan source info &input true:
+                        Result::Err reason:
+                            storage::free input
+                            Result::Err PrefixModuleError::Prefix reason
+                        Result::Ok _: Result::Ok input
+
+//: 入力の長さに比例する時間で宣言と本体の語を読み取る。
+//: 負のファイル番号を拒否する。成功時は呼び出し側が各列の所有権を引き受ける。
+pub fn read %impure fn i32 impure fn str Result ModuleInput PrefixModuleError \file\source:
+    if lt file 0:
+        then: Result::Err PrefixModuleError::Prefix PrefixIrError::InvalidSpan IrSpan file 0 0
+        else:
+            match header file source:
+                Result::Err reason: Result::Err PrefixModuleError::Prefix reason
+                Result::Ok info: collect source info

@@ -340,7 +340,7 @@ pub fn selfhost_memo_trait_aggregate_proof_known_new %fn SelfhostTypeId fn i32 f
 //: selfhost_memo_trait_evidence_produce_result_is_accept: producer result が成功か[返/かえ]す
 //:
 //: [目的/もくてき]:
-//: - doctest や gate caller が `Result SelfhostMemoTraitEvidenceRecord ...` の成功だけを確認したい場合に使います。拒否理由が必要な場所では `Err(kind)` を match します。
+//: - doctest や gate caller が `Result SelfhostMemoTraitEvidenceRecord ...` の成功だけを確認したい場合に使います。拒否理由が必要な場所では `Result::Err kind` を match します。
 pub fn selfhost_memo_trait_evidence_produce_result_is_accept %fn Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind bool \result:
     match result:
         Result::Ok _record:
@@ -351,7 +351,7 @@ pub fn selfhost_memo_trait_evidence_produce_result_is_accept %fn Result Selfhost
 //: selfhost_memo_trait_produced_key_result_or_missing: producer 結果から key 側 payload を[取/と]り[出/だ]す
 //:
 //: [目的/もくてき]:
-//: - stage0 が producer の `Ok(record)` と key 側の `Result` を分けて検査できるようにします。
+//: - stage0 が producer の `Result::Ok record` と key 側の `Result` を分けて検査できるようにします。
 //: - producer が record を作れなかった場合は、consumer 側に渡せる record が無いことを `MissingTypeRecord` として明示します。
 fn selfhost_memo_trait_produced_key_result_or_missing %fn Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind Result unit SelfhostMemoTraitRejectKind \result:
     match result:
@@ -363,7 +363,7 @@ fn selfhost_memo_trait_produced_key_result_or_missing %fn Result SelfhostMemoTra
 //: selfhost_memo_trait_produced_value_result_or_missing: producer 結果から value 側 payload を[取/と]り[出/だ]す
 //:
 //: [目的/もくてき]:
-//: - stage0 が producer の `Ok(record)` と value 側の `Result` を分けて検査できるようにします。
+//: - stage0 が producer の `Result::Ok record` と value 側の `Result` を分けて検査できるようにします。
 //: - producer が record を作れなかった場合は、consumer 側に渡せる record が無いことを `MissingTypeRecord` として明示します。
 fn selfhost_memo_trait_produced_value_result_or_missing %fn Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind Result unit SelfhostMemoTraitRejectKind \result:
     match result:
@@ -564,13 +564,13 @@ fn selfhost_memo_trait_aggregate_record_reject %fn SelfhostMemoTraitAggregatePro
 //:
 //: [契約/けいやく]:
 //: - `Named` と `Applied` だけが evidence record の候補です。
-//: - 候補であっても field layout summary が不完全な場合は `Err(kind)` を返します。
-//: - primitive、function、parameter、missing record は `Err(kind)` です。これにより producer 側でも non-aggregate proof を evidence table へ入れる通常経路を作りません。
+//: - 候補であっても field layout summary が不完全な場合は `Result::Err kind` を返します。
+//: - primitive、function、parameter、missing record は `Result::Err kind` です。これにより producer 側でも non-aggregate proof を evidence table へ入れる通常経路を作りません。
 //: - key/value result は入力 predicate result を保持したうえで、operation proof と hazard の要求を片側ごとに合成します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(record)`: aggregate proof を session-local evidence record として使えます。record の key/value payload はそれぞれ `Ok` または typed `Err` を持ちます。
-//: - `Err(kind)`: 対象 type は aggregate evidence producer の対象ではありません。
+//: - `Result::Ok record`: aggregate proof を session-local evidence record として使えます。record の key/value payload はそれぞれ `Ok` または typed `Err` を持ちます。
+//: - `Result::Err kind`: 対象 type は aggregate evidence producer の対象ではありません。
 //:
 //: [計算量/けいさんりょう]:
 //: - arena record lookup と enum match だけなので O(1) です。
@@ -647,8 +647,8 @@ fn selfhost_memo_trait_evidence_producer_stage0_finish %impure fn SelfhostTypeAr
 //: - producer が作った record を consumer table に入れると、evidence-aware predicate が同じ Result payload を返すことを確認します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(summary)`: producer result と consumer result の代表値を返します。
-//: - `Err(error)`: smoke 用 arena / table の確保に失敗しました。
+//: - `Result::Ok summary`: producer result と consumer result の代表値を返します。
+//: - `Result::Err error`: smoke 用 arena / table の確保に失敗しました。
 pub fn selfhost_memo_trait_evidence_producer_stage0 %impure fn void Result SelfhostMemoTraitEvidenceProducerStage0Summary StdErrorKind \void:
     match selfhost_type_arena_new:
         Result::Ok arena0:
@@ -660,21 +660,21 @@ pub fn selfhost_memo_trait_evidence_producer_stage0 %impure fn void Result Selfh
                         Result::Ok allocated_f32:
                             let f32_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated_f32
                             let arena2 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated_f32
-                            match selfhost_memo_trait_evidence_producer_stage0_add_single_applied arena2 (selfhost_named_type_id_new 11) f32_id:
+                            match selfhost_memo_trait_evidence_producer_stage0_add_single_applied arena2 selfhost_named_type_id_new 11 f32_id:
                                 Result::Ok allocated_applied:
                                     let applied_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated_applied
                                     let arena3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated_applied
                                     let missing_id %SelfhostTypeId selfhost_type_id_new 9999
-                                    let named_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new named_id 0 0 (Result::Ok unit) (Result::Ok unit)
-                                    let applied_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new applied_id 0 1 (Result::Ok unit) (Result::Err SelfhostMemoTraitRejectKind::StrUnsupported)
-                                    let primitive_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new f32_id 0 0 (Result::Ok unit) (Result::Ok unit)
-                                    let missing_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new missing_id 0 0 (Result::Ok unit) (Result::Ok unit)
-                                    let missing_layout_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id SelfhostMemoTraitAggregateFieldEvidence::MissingLayout SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
+                                    let named_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new named_id 0 0 Result::Ok unit Result::Ok unit
+                                    let applied_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new applied_id 0 1 Result::Ok unit Result::Err SelfhostMemoTraitRejectKind::StrUnsupported
+                                    let primitive_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new f32_id 0 0 Result::Ok unit Result::Ok unit
+                                    let missing_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_known_new missing_id 0 0 Result::Ok unit Result::Ok unit
+                                    let missing_layout_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id SelfhostMemoTraitAggregateFieldEvidence::MissingLayout SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
                                     let invalid_fields %SelfhostMemoTraitAggregateFieldEvidence selfhost_memo_trait_aggregate_field_evidence_known -1 0
                                     let hazard_fields %SelfhostMemoTraitAggregateFieldEvidence selfhost_memo_trait_aggregate_field_evidence_known 0 0
-                                    let invalid_range_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id invalid_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
-                                    let hash_unknown_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id hazard_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Unknown SelfhostMemoTraitAggregateHazardEvidence::NoHazard (Result::Ok unit) (Result::Ok unit)
-                                    let hazard_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id hazard_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::ExternalHandle (Result::Ok unit) (Result::Ok unit)
+                                    let invalid_range_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id invalid_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
+                                    let hash_unknown_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id hazard_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Unknown SelfhostMemoTraitAggregateHazardEvidence::NoHazard Result::Ok unit Result::Ok unit
+                                    let hazard_proof %SelfhostMemoTraitAggregateProof selfhost_memo_trait_aggregate_proof_new named_id hazard_fields SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateProofStatus::Proven SelfhostMemoTraitAggregateHazardEvidence::ExternalHandle Result::Ok unit Result::Ok unit
                                     let named_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind selfhost_memo_trait_aggregate_proof_to_record &arena3 named_proof
                                     let applied_produced %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind selfhost_memo_trait_aggregate_proof_to_record &arena3 applied_proof
                                     let primitive_rejected %Result SelfhostMemoTraitEvidenceRecord SelfhostMemoTraitEvidenceProduceRejectKind selfhost_memo_trait_aggregate_proof_to_record &arena3 primitive_proof

@@ -58,14 +58,14 @@ impl Drop for Item:
         unit
 
 fn is_first %fn &Item bool \item:
-    eq (*field::get_ref item "rank") 3
+    eq *field::get_ref item "rank" 3
 
 fn verify %impure fn Vec Item impure fn Option Item i32 \v\last:
     assert_eq 1 len &v
     assert all &v @is_first
     let removed drop_last v
     assert is_empty &removed
-    let cleared removed |> push (Item 5) |> unwrap_ok |> clear
+    let cleared removed |> push Item 5 |> unwrap_ok |> clear
     assert is_empty &cleared
     free cleared
     match last:
@@ -76,9 +76,9 @@ fn verify %impure fn Vec Item impure fn Option Item i32 \v\last:
 
 fn main %impure fn void i32 \void:
     let empty %Vec Item unwrap_ok with_capacity 0
-    let data empty |> push (Item 3) |> unwrap_ok |> push (Item 7) |> unwrap_ok
+    let data empty |> push Item 3 |> unwrap_ok |> push Item 7 |> unwrap_ok
     assert any &data @is_first
-    let updated data |> replace 1 (Item 42) |> unwrap_ok
+    let updated data |> replace 1 Item 42 |> unwrap_ok
     pop updated |> with_item @verify
 ```
 

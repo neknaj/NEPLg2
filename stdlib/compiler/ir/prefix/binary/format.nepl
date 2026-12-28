@@ -1,6 +1,6 @@
 #indent 4
 
-//: # 前置記法の NIR 第 4 版
+//: # 前置記法の共通語と NIR 第 4 版、第 5 版の識別子
 //:
 //: 語は演算、即値、左から順に並ぶ子の順で格納する。各語を読むときに
 //: 必要な即値の幅は先頭のタグで決まる。ソース位置は式の後の表にまとめる。
@@ -12,15 +12,17 @@
 #import "core/math/i32" as *
 #import "core/option" as *
 
-//: 先頭 4 バイトを N、I、R、4 とする。複数バイトの整数は下位から記録する。
-pub fn marker %fn void i32 \void:
-    0x0452494E
+//: 先頭は N、I、R と版番号の 4 バイトである。直線的な関数は第 4 版、
+//: 分岐を含む関数は第 5 版で保存する。複数バイトの整数は下位から記録する。
+pub fn marker %fn bool i32 \branches:
+    if branches 0x0552494E 0x0452494E
 
 //: 命令の種類に応じた固定のタグを返す。14〜22 は従来の制御構造やモジュール用に予約する。
 pub fn tag %fn PrefixOp i32 \op:
     match op:
         PrefixOp::Arg index: if eq index 0 0 add index 10
         PrefixOp::I32 _: 1
+        PrefixOp::Bool flag: if flag 30 29
         PrefixOp::Binary kind:
             match kind:
                 IrBinaryOp::Add: 2
@@ -34,6 +36,17 @@ pub fn tag %fn PrefixOp i32 \op:
         PrefixOp::Return: 10
         PrefixOp::Bind _: 23
         PrefixOp::Use _: 24
+        PrefixOp::If: 25
+        PrefixOp::Yield: 26
+
+//: 分岐に用いる二つのタグには即値がない。位置表に If、Else、End の各位置を保存する。
+pub fn control %fn i32 bool \kind:
+    or eq kind 25 eq kind 26
+
+//: 真偽値リテラルは第 6 版で定義した即値なしの語である。
+//: neplg2:example tests/compiler/ir_prefix_bool.n.md#ir_prefix_bool_module
+pub fn boolean %fn i32 bool \kind:
+    or eq kind 29 eq kind 30
 
 //: 復元時は同じ版で定めた語だけを受理する。番号と即値の範囲は組み立て時に照合する。
 pub fn operation %fn i32 fn i32 Option PrefixOp \kind\value:
@@ -54,6 +67,10 @@ pub fn operation %fn i32 fn i32 Option PrefixOp \kind\value:
         13: some PrefixOp::Arg 3
         23: some PrefixOp::Bind value
         24: some PrefixOp::Use value
+        25: some PrefixOp::If
+        26: some PrefixOp::Yield
+        29: some PrefixOp::Bool false
+        30: some PrefixOp::Bool true
         _: none
 
 //: 先頭のタグを含むバイト数を返す。整数と共有する値の番号だけが 4 バイトの即値を持つ。

@@ -21,7 +21,7 @@ exit_code: 0
 #target std
 
 #import "platforms/gui/terminal/input" as *
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/gui" as *
 #import "core/math" as *
 #import "core/option" as *
@@ -73,7 +73,7 @@ fn text_value_is %fn TerminalInputEvents fn i32 bool \events\expected:
     match terminal_input_events_text_input &events:
         Option::Some text:
             let value %char terminal_text_input_event_value &text
-            eq expected char_to_i32 value
+            eq expected cast value
         Option::None:
             false
 

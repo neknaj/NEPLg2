@@ -161,11 +161,11 @@ fn reject %impure fn PrefixIrError i32 \error:
 
 fn transmit %impure fn i32 impure fn ByteBuf unit \stream\data:
     let mut i 0
-    while lt i io_bytebuf_len &data:
+    while lt i len &data:
         do:
-            emit stream unwrap io_bytebuf_byte_at &data i
+            emit stream unwrap byte_at &data i
             set i add i 1
-    io_bytebuf_free data
+    free data
 
 fn inspect %impure fn &IrFunction unit \f:
     transmit 1 unwrap_ok p::format f
@@ -201,11 +201,11 @@ fn load_bytes %impure fn i32 Result IrFunction PrefixIrError \size:
     let mut i 0
     while lt i size:
         do:
-            set out unwrap_ok byte_builder_push_u8 out read i
+            set out unwrap_ok push out read i
             set i add i 1
-    let data unwrap_ok byte_builder_finish out
+    let data unwrap_ok finish out
     let result p::decode &data
-    io_bytebuf_free data
+    free data
     result
 
 fn main %impure fn i32 i32 \input:
@@ -394,7 +394,7 @@ fn attempt %impure fn &IrFunction i32 \function:
                 _: -2
         Result::Ok bytes:
             let decoded p::decode &bytes
-            io_bytebuf_free bytes
+            free bytes
             let restored unwrap_ok decoded
             let result run::evaluate &restored ${shared.args[0]}
             ir::free restored

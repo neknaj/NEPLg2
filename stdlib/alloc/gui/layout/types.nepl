@@ -274,7 +274,7 @@ pub fn layout_place_at %fn MeasuredNode fn GuiPoint LayoutNode \node\origin:
     layout_node:
         id
         gui_rect_new:
-            gui_point_x &origin
-            gui_point_y &origin
+            x &origin
+            y &origin
             width
             height

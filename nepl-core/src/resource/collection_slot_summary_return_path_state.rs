@@ -29,19 +29,62 @@ pub(super) fn return_path_states_after_ops(
 ) -> Vec<ReturnPathBuildState> {
     let mut paths = vec![start];
     for op in ops {
-        let mut next = Vec::new();
-        for path in paths {
-            next.extend(return_path_states_after_op(engine, params, path, op));
+        match op {
+            ResourceOp::Expr { .. }
+            | ResourceOp::DeclareLocal { .. }
+            | ResourceOp::Read { .. }
+            | ResourceOp::Assign { .. }
+            | ResourceOp::Borrow { .. }
+            | ResourceOp::Move { .. }
+            | ResourceOp::Drop { .. }
+            | ResourceOp::EndScope { .. }
+            | ResourceOp::CallEffect { .. }
+            | ResourceOp::FunctionValue { .. }
+            | ResourceOp::RawMemory { .. }
+            | ResourceOp::RawAddressAlias { .. }
+            | ResourceOp::RawAddressView { .. }
+            | ResourceOp::StorageOrigin { .. }
+            | ResourceOp::CollectionSlotLifecycle { .. }
+            | ResourceOp::CollectionStorageRelocate { .. }
+            | ResourceOp::CollectionSlotDropTraversal { .. }
+            | ResourceOp::CollectionSlotTransformRange { .. }
+            | ResourceOp::Construct { .. } => {
+                // 経路を分けない命令には、それぞれの経路が所有する状態表を直接渡す。
+                // 命令の入力に依存する操作を先に記録し、検査後に証明の有効期間を更新する。
+                for path in &mut paths {
+                    collect_summary_ops_from_op(
+                        &mut path.ops,
+                        engine,
+                        &path.state,
+                        params,
+                        engine.collection_slot_summaries,
+                        op,
+                    );
+                    let alternatives = advance_checked_state(engine, &mut path.state, op);
+                    debug_assert!(alternatives.is_none());
+                    update_return_path_certificates(engine, &mut path.state, op);
+                }
+            }
+            ResourceOp::Branch { .. }
+            | ResourceOp::Match { .. }
+            | ResourceOp::Call { .. }
+            | ResourceOp::IndirectCall { .. }
+            | ResourceOp::Loop { .. } => {
+                let mut next = Vec::new();
+                for path in paths {
+                    next.extend(split_return_paths(engine, params, path, op));
+                }
+                paths = next;
+            }
         }
-        paths = next;
     }
     paths
 }
 
-fn return_path_states_after_op(
+fn split_return_paths(
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    path: ReturnPathBuildState,
+    mut path: ReturnPathBuildState,
     op: &ResourceOp,
 ) -> Vec<ReturnPathBuildState> {
     if let Some(paths) = direct_call_return_paths(engine, params, &path, op) {
@@ -86,58 +129,13 @@ fn return_path_states_after_op(
             arms,
             *span,
         ),
-        ResourceOp::Loop { .. } => {
-            let mut summary_ops = Vec::new();
-            collect_summary_ops_from_op(
-                &mut summary_ops,
-                engine,
-                &path.state,
-                params,
-                engine.collection_slot_summaries,
+        _ => {
+            debug_assert!(matches!(
                 op,
-            );
-            let mut advanced = checked_summary_states_after_op(engine, &path.state, op);
-            if advanced.is_empty() {
-                advanced.push(path.state.clone());
-            }
-            advanced
-                .into_iter()
-                .map(|state| {
-                    let mut ops = path.ops.clone();
-                    ops.extend(summary_ops.clone());
-                    ReturnPathBuildState {
-                        state,
-                        transfers: path.transfers.clone(),
-                        preconditions: path.preconditions.clone(),
-                        ops,
-                    }
-                })
-                .collect()
-        }
-        ResourceOp::Expr { .. }
-        | ResourceOp::DeclareLocal { .. }
-        | ResourceOp::Read { .. }
-        | ResourceOp::Assign { .. }
-        | ResourceOp::Borrow { .. }
-        | ResourceOp::Move { .. }
-        | ResourceOp::Drop { .. }
-        | ResourceOp::EndScope { .. }
-        | ResourceOp::CallEffect { .. }
-        | ResourceOp::FunctionValue { .. }
-        | ResourceOp::Call { .. }
-        | ResourceOp::IndirectCall { .. }
-        | ResourceOp::RawMemory { .. }
-        | ResourceOp::RawAddressAlias { .. }
-        | ResourceOp::RawAddressView { .. }
-        | ResourceOp::StorageOrigin { .. }
-        | ResourceOp::CollectionSlotLifecycle { .. }
-        | ResourceOp::CollectionStorageRelocate { .. }
-        | ResourceOp::CollectionSlotDropTraversal { .. }
-        | ResourceOp::CollectionSlotTransformRange { .. }
-        | ResourceOp::Construct { .. } => {
-            let mut summary_ops = Vec::new();
+                ResourceOp::Loop { .. } | ResourceOp::Call { .. } | ResourceOp::IndirectCall { .. }
+            ));
             collect_summary_ops_from_op(
-                &mut summary_ops,
+                &mut path.ops,
                 engine,
                 &path.state,
                 params,
@@ -145,22 +143,23 @@ fn return_path_states_after_op(
                 op,
             );
             let mut states = checked_summary_states_after_op(engine, &path.state, op);
-            if states.is_empty() {
-                states.push(path.state.clone());
+            // 検査に後続状態がない場合は従来どおり入力を保つ。複数の経路がある場合に
+            // 限り共通の前提条件と記録済み操作を複製し、最後の経路に元の領域を渡す。
+            let Some(last) = states.pop() else {
+                return vec![path];
+            };
+            let mut result = Vec::with_capacity(states.len() + 1);
+            for state in states {
+                result.push(ReturnPathBuildState {
+                    state,
+                    transfers: path.transfers.clone(),
+                    preconditions: path.preconditions.clone(),
+                    ops: path.ops.clone(),
+                });
             }
-            states
-                .into_iter()
-                .map(|state| {
-                    let mut ops = path.ops.clone();
-                    ops.extend(summary_ops.clone());
-                    ReturnPathBuildState {
-                        state,
-                        transfers: path.transfers.clone(),
-                        preconditions: path.preconditions.clone(),
-                        ops,
-                    }
-                })
-                .collect()
+            path.state = last;
+            result.push(path);
+            result
         }
     }
 }
@@ -216,7 +215,7 @@ fn direct_call_return_paths(
             engine,
             args,
             params,
-            &path.state.raw_aliases,
+            &path.state,
             &callee_path.ops,
         );
         translated.push(ops);
@@ -270,15 +269,20 @@ fn checked_summary_states_after_op(
     state: &CollectionSlotSummaryBuildState,
     op: &ResourceOp,
 ) -> Vec<CollectionSlotSummaryBuildState> {
-    let mut pending_range_certificates =
+    let pending_range_certificates =
         loop_drop_traversal_certificates_after_op(engine, state, op);
-    let mut pending_transform_range_certificates =
+    let pending_transform_range_certificates =
         loop_transform_range_certificates_after_op(engine, state, op);
-    let mut states = checked_states_after_op(engine, state, op);
+    let mut checked = state.clone();
+    let mut states = match advance_checked_state(engine, &mut checked, op) {
+        Some(alternatives) => alternatives
+            .into_iter()
+            .map(summary_state_from_check_state)
+            .collect(),
+        None => vec![checked],
+    };
     for state in &mut states {
-        apply_return_path_transform_range_state(engine, state, op);
-        state.retain_drop_traversal_range_certificates_after_op(engine.types, op);
-        state.retain_transform_range_certificates_after_op(engine.types, op);
+        update_return_path_certificates(engine, state, op);
         state
             .drop_traversal_range_certificates
             .extend(pending_range_certificates.iter().cloned());
@@ -286,9 +290,17 @@ fn checked_summary_states_after_op(
             .transform_range_certificates
             .extend(pending_transform_range_certificates.iter().cloned());
     }
-    pending_range_certificates.clear();
-    pending_transform_range_certificates.clear();
     states
+}
+
+fn update_return_path_certificates(
+    engine: &ResourceCheckEngine<'_>,
+    state: &mut CollectionSlotSummaryBuildState,
+    op: &ResourceOp,
+) {
+    apply_return_path_transform_range_state(engine, state, op);
+    state.retain_drop_traversal_range_certificates_after_op(engine.types, op);
+    state.retain_transform_range_certificates_after_op(engine.types, op);
 }
 
 fn loop_drop_traversal_certificates_after_op(
@@ -380,13 +392,12 @@ fn apply_return_path_transform_range_state(
     );
 }
 
-pub(super) fn checked_states_after_op(
+fn advance_checked_state(
     engine: &ResourceCheckEngine<'_>,
-    state: &CollectionSlotSummaryBuildState,
+    checked: &mut CollectionSlotSummaryBuildState,
     op: &ResourceOp,
-) -> Vec<CollectionSlotSummaryBuildState> {
+) -> Option<Vec<ResourceCheckState>> {
     let mut path_engine = summary_check_engine(engine);
-    let mut checked = state.clone();
     path_engine.check_op(
         &mut checked.cells,
         &mut checked.collection_slots,
@@ -400,13 +411,7 @@ pub(super) fn checked_states_after_op(
             steps: Vec::new(),
         },
     );
-    match core::mem::take(&mut path_engine.path_alternatives).into_feasible_states() {
-        Some(alternatives) => alternatives
-            .into_iter()
-            .map(summary_state_from_check_state)
-            .collect(),
-        None => vec![checked],
-    }
+    path_engine.path_alternatives.into_feasible_states()
 }
 
 fn summary_state_from_check_state(state: ResourceCheckState) -> CollectionSlotSummaryBuildState {

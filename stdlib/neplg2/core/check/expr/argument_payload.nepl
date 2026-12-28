@@ -9,7 +9,7 @@
 //:
 //: [契約/けいやく]:
 //: - この module は HIR record を生成しません。HIR への変換は `neplg2/core/lower/hir` が担当します。
-//: - `FunctionValue` は、`@ident` argument が expected function type と照合済みで、monomorphic candidate として一意に解決されたことを表します。
+//: - `FunctionValue` は、期待する関数型に適合する定義と具体型を保持する。
 //: - `UnitValue` は、値 payload を持たずに HIR `Unit` へ下ろせる `unit` literal argument を表します。
 //: - `BoolLiteral`、`I32Literal`、`F32Literal`、`CharLiteral` は、source-backed checker が token lexeme を一度だけ解析して得た意味値を保持します。lowering は source text を再読しません。
 //: - `StrLiteral` は、source-backed checker が quote 除去と対応済み escape decode を行って得た意味値を保持します。この payload に raw quoted lexeme を入れてはいけません。
@@ -71,7 +71,7 @@ pub fn selfhost_checked_value_identity_new %fn str fn SelfhostDefId fn SelfhostD
 //: [分類/ぶんるい]:
 //: - `UnitValue`、`BoolLiteral`、`I32Literal`、`F32Literal`、`CharLiteral`、`StrLiteral` は、source-backed checker が確定した literal argument payload です。
 //: - `NamedValue` は、scope lookup と value type evidence によって DefId-linked value identity が確定した argument です。
-//: - `FunctionValue` は、明示 `@ident` が expected function type と照合され、一意の callable candidate として確定した argument です。
+//: - `FunctionValue` は、`ident` または `@ident` が期待型と一致し、関数値として一意に確定した引数である。
 //: - `TypedExpression` は、型照合は済んでいるが、現 checkpoint で HIR child を source 再読なしに構築する payload がまだない expression です。
 //: - `CheckedExpr` は、argument が `SelfhostCheckedExprTree` 内の expression node として保存済みであることを示します。
 //: - `NestedDirectCall` と `BlockResult` は、argument が単一 item ではないことを示す旧 summary 分類です。source 再読なし HIR lowering に必要な child payload は `SelfhostCheckedExprTree` 側へ保存します。
@@ -149,6 +149,11 @@ impl Copy for SelfhostCheckedArgument:
 //: - 構築は O(1) です。
 pub fn selfhost_checked_argument_new %fn SelfhostCheckedArgumentKind fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan SelfhostCheckedArgument \kind\start_index\next_index\value_type\span:
     SelfhostCheckedArgument kind start_index next_index value_type span
+
+//: 連続する型注釈を含む引数の開始位置を、最初の % に戻す。
+//: 改行の検査には消費した全項目を使い、値の診断と命令の位置には値自体の範囲を使う。
+pub fn include_ascription %fn SelfhostCheckedArgument fn i32 SelfhostCheckedArgument \argument\first:
+    selfhost_checked_argument_new argument.kind first argument.next_index argument.value_type argument.span
 
 //: selfhost_checked_argument_typed_expression: 通常の typed expression argument を[作/つく]る
 //:
@@ -263,7 +268,7 @@ pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn Sel
 pub fn selfhost_checked_argument_named_value %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn SelfhostCheckedValueIdentity SelfhostCheckedArgument \start_index\next_index\value_type\span\identity:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::NamedValue identity start_index next_index value_type span
 
-//: selfhost_checked_argument_function_value: 明示 `@ident` function value argument を[作/つく]る
+//: selfhost_checked_argument_function_value: 選択した定義を関数値の引数として記録する。
 //:
 //: [目的/もくてき]:
 //: - callable candidate の DefId / type / effect evidence を保持し、後続の HIR `FnValue` lowering が同じ関数を参照できるようにします。
@@ -349,7 +354,7 @@ pub fn selfhost_checked_argument_is_function_value %fn &SelfhostCheckedArgument 
 //: selfhost_checked_argument_function_value_candidate: function value candidate を[取/と]り[出/だ]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(candidate)`: argument は明示 function value で、DefId-linked candidate evidence を持ちます。
+//: - `Option::Some candidate` は関数値の定義 ID と具体型を持つ。
 //: - `None`: argument は通常式、nested call、または block result です。
 pub fn selfhost_checked_argument_function_value_candidate %fn &SelfhostCheckedArgument Option SelfhostCallableCandidate \argument:
     match *field::get_ref argument "kind":

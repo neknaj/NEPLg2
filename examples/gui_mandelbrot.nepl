@@ -159,12 +159,7 @@ fn mandelbrot_min_sample_extent %fn void i32 \void:
     2
 
 fn mandelbrot_clamp_sample_extent %fn i32 i32 \value:
-    if:
-        lt value mandelbrot_min_sample_extent
-        then:
-            mandelbrot_min_sample_extent
-        else:
-            value
+    max value mandelbrot_min_sample_extent
 
 fn mandelbrot_responsive_sample_height %fn i32 i32 \surface_height:
     let content_height %i32 sub surface_height mandelbrot_control_height
@@ -309,13 +304,13 @@ fn mandelbrot_video_memory_model %fn void MandelbrotModel \void:
     mandelbrot_model_new 32 18 1 24 MandelbrotMode::Preview
 
 fn mandelbrot_push_rgba_byte %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
-    byte_builder_push_u8 builder value
+    push builder value
 
 fn mandelbrot_video_memory_push_pixel %fn ByteBuilder fn Rgba8888 Result ByteBuilder ByteBuilderError \builder\color:
-    let red %i32 cast rgba8888_r &color
-    let green %i32 cast rgba8888_g &color
-    let blue %i32 cast rgba8888_b &color
-    let alpha %i32 cast rgba8888_a &color
+    let red %i32 cast r &color
+    let green %i32 cast g &color
+    let blue %i32 cast b &color
+    let alpha %i32 cast a &color
     match mandelbrot_push_rgba_byte builder red:
         Result::Ok b1:
             match mandelbrot_push_rgba_byte b1 green:
@@ -348,7 +343,7 @@ fn mandelbrot_video_memory_push_row_pixels %fn ByteBuilder fn i32 fn i32 fn Mand
                     Result::Err err
 
 fn mandelbrot_video_memory_builder_error %fn ByteBuilderError GuiError \error:
-    byte_builder_error_free error
+    free error
     GuiError::ResourceExhausted
 
 fn mandelbrot_video_memory_build_row %fn i32 fn MandelbrotModel Result ByteBuf GuiError \y\model:
@@ -360,21 +355,21 @@ fn mandelbrot_video_memory_build_row %fn i32 fn MandelbrotModel Result ByteBuf G
                 Result::Err error:
                     Result::Err mandelbrot_video_memory_builder_error error
                 Result::Ok filled:
-                    match byte_builder_finish filled:
+                    match finish filled:
                         Result::Ok bytes:
                             Result::Ok bytes
                         Result::Err error:
                             Result::Err mandelbrot_video_memory_builder_error error
 
 fn mandelbrot_video_memory_write_row_bytes %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn i32 impure fn ByteBuf Result unit GuiError \surface\frame\width\y\bytes:
-    match io_bytebuf_ptr_ref &bytes:
-        Option::Some ptr:
+    match ptr &bytes:
+        Option::Some row_ptr:
             let origin %GuiPoint gui_point_new 0 y
-            let write_result %Result unit GuiError gui_web_video_memory_write_rgba8888_row surface frame origin width ptr
-            io_bytebuf_free bytes
+            let write_result %Result unit GuiError gui_web_video_memory_write_rgba8888_row surface frame origin width row_ptr
+            free bytes
             write_result
         Option::None:
-            io_bytebuf_free bytes
+            free bytes
             Result::Err GuiError::ResourceExhausted
 
 fn mandelbrot_video_memory_write_row %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn MandelbrotModel Result unit GuiError \surface\frame\y\model:
@@ -398,14 +393,6 @@ fn mandelbrot_video_memory_write_rows %impure fn &GuiWebVideoMemorySurface impur
                     mandelbrot_video_memory_write_rows surface frame next_y model
                 Result::Err error:
                     Result::Err error
-
-fn mandelbrot_min_i32 %fn i32 fn i32 i32 \a\b:
-    if:
-        lt a b
-        then:
-            a
-        else:
-            b
 
 fn mandelbrot_video_memory_progressive_batch_height %fn void i32 \void:
     4
@@ -507,7 +494,7 @@ fn mandelbrot_video_memory_render_progressive_rows %impure fn &GuiWebVideoMemory
             Result::Ok unit
         else:
             let next_y_unclamped %i32 add start_y mandelbrot_video_memory_progressive_batch_height
-            let end_y %i32 mandelbrot_min_i32 next_y_unclamped height
+            let end_y %i32 min next_y_unclamped height
             match mandelbrot_video_memory_render_batch_present surface model start_y end_y:
                 Result::Ok _:
                     mandelbrot_video_memory_render_progressive_rows surface model end_y
@@ -672,7 +659,7 @@ fn mandelbrot_video_memory_progressive_event_requests_close %fn &GuiWebEvent boo
 fn mandelbrot_video_memory_progressive_next_y %fn MandelbrotModel fn i32 i32 \model\start_y:
     let height %i32 mandelbrot_model_sample_height &model
     let next_y_unclamped %i32 add start_y mandelbrot_video_memory_progressive_batch_height
-    mandelbrot_min_i32 next_y_unclamped height
+    min next_y_unclamped height
 
 fn mandelbrot_video_memory_event_loop_with_limit %impure fn MandelbrotModel impure fn i32 Result unit GuiError \initial_model\max_wait_count:
     match mandelbrot_video_memory_open_rendered_surface initial_model:
@@ -982,8 +969,8 @@ fn mandelbrot_update_window %fn MandelbrotModel fn WindowEvent MandelbrotModel \
     match window_event_kind &window:
         WindowEventKind::Resized:
             let size %GuiSize window_event_size &window
-            let width %i32 gui_size_width &size
-            let height %i32 gui_size_height &size
+            let width %i32 width &size
+            let height %i32 height &size
             mandelbrot_model_for_surface width height
         WindowEventKind::Focused:
             model

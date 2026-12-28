@@ -45,16 +45,17 @@ pub(super) fn owner_alias_place_has_raw_projection(place: &Place, base: &Place) 
     })
 }
 
+/// ポインタ自身に加えた変位だけが、その指す位置を決める。
+/// 最後の間接参照より前の変位は、ポインタを格納したセルの位置である。
 fn canonical_place_projection_rank(place: &Place) -> u8 {
-    if place
-        .projections
-        .iter()
-        .any(|projection| matches!(projection, PlaceProjection::StorageOffset(_)))
-    {
-        0
-    } else {
-        1
+    for projection in place.projections.iter().rev() {
+        match projection {
+            PlaceProjection::StorageOffset(_) => return 0,
+            PlaceProjection::Deref => return 2,
+            _ => {}
+        }
     }
+    1
 }
 
 fn owner_cell_projection_rank(place: &Place) -> u8 {

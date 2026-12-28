@@ -44,7 +44,7 @@ pub struct RegionToken<.T>:
 //: region_token_size_ref: [領域/りょういき]のバイト[数/すう]を[格納/かくのう]したフィールドを[借用/しゃくよう]する。
 //: [先頭/せんとう]アドレスにフィールドのオフセットを[加/くわ]える。[計算量/けいさんりょう]は O(1) である。
 pub fn region_token_size_ref <.T> %fn &RegionToken .T &i32 \token:
-    #intrinsic "get_field_ref" <> (token,"size")
+    #intrinsic "get_field_ref" token "size"
 
 //: region_size: [参照/さんしょう]から[領域/りょういき]のバイト[数/すう]を[読/よ]み[取/と]る。[計算量/けいさんりょう]は O(1) である。
 pub fn region_size <.T> %fn &RegionToken .T i32 \token:

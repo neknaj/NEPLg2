@@ -173,10 +173,10 @@ fn read_write_case %fn void bool \void:
                         Result::Err _:
                             false
                         Result::Ok got:
-                            let got_r %i32 cast rgba8888_r &got
-                            let got_g %i32 cast rgba8888_g &got
-                            let got_b %i32 cast rgba8888_b &got
-                            let got_a %i32 cast rgba8888_a &got
+                            let got_r %i32 cast r &got
+                            let got_g %i32 cast g &got
+                            let got_b %i32 cast b &got
+                            let got_a %i32 cast a &got
                             let channel_rg %bool and eq got_r 10 eq got_g 20
                             let channel_ba %bool and eq got_b 30 eq got_a 40
                             and channel_rg channel_ba

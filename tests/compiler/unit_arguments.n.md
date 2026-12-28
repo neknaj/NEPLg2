@@ -20,8 +20,8 @@ fn middle %fn unit fn i32 fn unit i32 \first\x\last:
 
 fn main %impure fn void i32 \void:
     let call %fn unit fn i32 fn unit i32 @middle
-    let x middle (print "A") 42 (print "B")
-    call (print "C") x (print "D")
+    let x middle print "A" 42 print "B"
+    call print "C" x print "D"
 ```
 
 ## 総称関数に unit を渡し、戻り値を再利用する
@@ -40,5 +40,5 @@ fn consume %fn unit i32 \item:
 
 fn main %fn void i32 \void:
     let call %fn unit unit @identity
-    consume (identity (call unit))
+    consume identity call unit
 ```

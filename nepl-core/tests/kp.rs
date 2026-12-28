@@ -17,11 +17,11 @@ fn kpread_to_stdio_stdout_i32() {
 #import "std/stdio" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let sc <StreamScanner> ReadStream::Stdio |> open |> unwrap_ok;
-    let a <i32> read &sc;
-    let b <i32> read &sc;
-    let c <i32> read &sc;
+fn main %impure fn void unit \void:
+    let sc %StreamScanner ReadStream::Stdio |> open |> unwrap_ok;
+    let a %i32 read &sc;
+    let b %i32 read &sc;
+    let c %i32 read &sc;
     close sc;
     println a;
     println b;
@@ -43,8 +43,8 @@ fn stdio_stdin_to_kpwrite_stdout() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let line <str> read_line;
+fn main %impure fn void unit \void:
+    let line %str read_line;
     let w0 open WriteStream::Stdio;
     let w1 write w0 line;
     let w2 flush w1;
@@ -69,44 +69,44 @@ fn kpread_to_kpwrite_prefixsum_i32() {
 #import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 
-fn main <()*>()> ():
-    let sc <StreamScanner> unwrap_ok open ReadStream::Stdio;
-    let n <i32> read &sc;
-    let q <i32> read &sc;
+fn main %impure fn void unit \void:
+    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let n %i32 read &sc;
+    let q %i32 read &sc;
 
-    let pref_len <i32> add n 1;
-    let pref <Vec<i32>> unwrap_ok filled<i32> pref_len 0;
+    let pref_len %i32 add n 1;
+    let pref %Vec i32 unwrap_ok filled<i32> pref_len 0;
 
-    let mut i <i32> 1;
+    let mut i %i32 1;
     while le i n:
         do:
-            let a <i32> read &sc;
-            let im1 <i32> sub i 1;
-            let prev <i32> if and ge im1 0 lt im1 pref_len:
+            let a %i32 read &sc;
+            let im1 %i32 sub i 1;
+            let prev %i32 if and ge im1 0 lt im1 pref_len:
                 then:
                     match get<i32> &pref im1:
                         Option::Some v:
                             v
                         Option::None:
-                            #intrinsic "unreachable" <> ()
+                            #intrinsic "unreachable"
                 else:
-                    #intrinsic "unreachable" <> ()
-            let cur <i32> add prev a;
+                    #intrinsic "unreachable"
+            let cur %i32 add prev a;
             if and ge i 0 lt i pref_len:
                 then:
                     replace<i32> &pref i cur
                 else:
-                    #intrinsic "unreachable" <> ()
+                    #intrinsic "unreachable"
             set i add i 1;
 
     let mut w open WriteStream::Stdio;
-    let mut k <i32> 0;
+    let mut k %i32 0;
     while lt k q:
         do:
-            let l1 <i32> read &sc;
-            let r1 <i32> read &sc;
-            let l <i32> sub l1 1;
-            let diff <i32> if and and ge l 0 lt l pref_len and ge r1 0 lt r1 pref_len:
+            let l1 %i32 read &sc;
+            let r1 %i32 read &sc;
+            let l %i32 sub l1 1;
+            let diff %i32 if and and ge l 0 lt l pref_len and ge r1 0 lt r1 pref_len:
                 then:
                     match get<i32> &pref l:
                         Option::Some left:
@@ -145,25 +145,25 @@ fn kpread_to_kpwrite_i64_dp() {
 #import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/iotarget" as *
 
-fn ways <(i32)*>i64> (n):
+fn ways %impure fn i32 i64 \n:
     if le n 1:
-        then <i64> cast 1
+        then %i64 cast 1
         else:
-            let mut a <i64> cast 1;
-            let mut b <i64> cast 1;
-            let mut i <i32> 2;
+            let mut a %i64 cast 1;
+            let mut b %i64 cast 1;
+            let mut i %i32 2;
             while le i n:
                 do:
-                    let c <i64> add a b;
+                    let c %i64 add a b;
                     set a b;
                     set b c;
                     set i add i 1;
             b
 
-fn main <()*>()> ():
-    let sc <StreamScanner> unwrap_ok open ReadStream::Stdio;
-    let n <i32> read &sc;
-    let ans <i64> ways n;
+fn main %impure fn void unit \void:
+    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let n %i32 read &sc;
+    let ans %i64 ways n;
     close sc;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 ans;
@@ -186,8 +186,8 @@ fn kpwrite_i64_stdout_no_input() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let v <i64> cast 13;
+fn main %impure fn void unit \void:
+    let v %i64 cast 13;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 v;
     let w2 flush w1;
@@ -208,7 +208,7 @@ fn kpwrite_i32_lines_no_input() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
+fn main %impure fn void unit \void:
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 6;
     let w2 writeln w1 14;
@@ -232,8 +232,8 @@ fn kpwrite_f64_stdout_no_input() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let v <f64> cast 1;
+fn main %impure fn void unit \void:
+    let v %f64 cast 1;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 v;
     let w2 flush w1;
@@ -255,8 +255,8 @@ fn kpwrite_f32_stdout_no_input() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let v <f32> cast 1;
+fn main %impure fn void unit \void:
+    let v %f32 cast 1;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 v;
     let w2 flush w1;
@@ -278,11 +278,11 @@ fn kpread_scanner_functional() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let sc <StreamScanner> unwrap_ok open ReadStream::Stdio;
-    let a <i32> read &sc;
-    let b <i32> read &sc;
-    let c <i32> read &sc;
+fn main %impure fn void unit \void:
+    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let a %i32 read &sc;
+    let b %i32 read &sc;
+    let c %i32 read &sc;
     close sc;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 a;
@@ -308,12 +308,12 @@ fn kpread_scanner_read_bytes() {
 #import "std/iotarget" as *
 #import "core/result" as *
 
-fn main <()*>()> ():
-    let sc <StreamScanner> unwrap_ok open ReadStream::Stdio;
-    let a <i32> read &sc;
-    let b <i32> read &sc;
+fn main %impure fn void unit \void:
+    let sc %StreamScanner unwrap_ok open ReadStream::Stdio;
+    let a %i32 read &sc;
+    let b %i32 read &sc;
     close sc;
-    let sum <i32> add a b;
+    let sum %i32 add a b;
     let w0 open WriteStream::Stdio;
     let w1 writeln w0 sum;
     let w2 flush w1;
@@ -337,31 +337,31 @@ fn wasi_fd_read_raw_iovec_debug() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn main <()*>i32> ():
-    let cap <i32> 64;
-    let buf <i32> alloc_raw cap;
-    let iov <i32> alloc_raw 8;
-    let nread <i32> alloc_raw 4;
+fn main %impure fn void i32 \void:
+    let cap %i32 64;
+    let buf %i32 alloc_raw cap;
+    let iov %i32 alloc_raw 8;
+    let nread %i32 alloc_raw 4;
 
     store_i32 iov add buf 0;
     store_i32 add iov 4 cap;
     store_i32 nread 0;
 
-    let errno <i32> fd_read 0 iov 1 nread;
-    let n <i32> load_i32 nread;
-    let i0 <i32> id 0;
-    let i1 <i32> id 1;
-    let i2 <i32> id 2;
-    let b0 <i32> if and ge i0 0 lt i0 n load_u8 add buf i0 -1;
-    let b1 <i32> if and ge i1 0 lt i1 n load_u8 add buf i1 -1;
-    let b2 <i32> if and ge i2 0 lt i2 n load_u8 add buf i2 -1;
-    let ok_errno <bool> eq errno 0;
-    let ok_n <bool> gt n 0;
-    let ok_bytes <bool> and and eq b0 49 eq b1 48 eq b2 32;
-    let raw_read_ok <bool> and and ok_errno ok_n ok_bytes;
+    let errno %i32 fd_read 0 iov 1 nread;
+    let n %i32 load_i32 nread;
+    let i0 %i32 id 0;
+    let i1 %i32 id 1;
+    let i2 %i32 id 2;
+    let b0 %i32 if and ge i0 0 lt i0 n load_u8 add buf i0 -1;
+    let b1 %i32 if and ge i1 0 lt i1 n load_u8 add buf i1 -1;
+    let b2 %i32 if and ge i2 0 lt i2 n load_u8 add buf i2 -1;
+    let ok_errno %bool eq errno 0;
+    let ok_n %bool gt n 0;
+    let ok_bytes %bool and and eq b0 49 eq b1 48 eq b2 32;
+    let raw_read_ok %bool and and ok_errno ok_n ok_bytes;
     dealloc_raw buf cap;
     dealloc_raw iov 8;
     dealloc_raw nread 4;
@@ -389,31 +389,31 @@ fn wasi_fd_read_raw_iovec_with_dealloc_debug() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn main <()*>i32> ():
-    let cap <i32> 64;
-    let buf <i32> alloc_raw cap;
-    let iov <i32> alloc_raw 8;
-    let nread <i32> alloc_raw 4;
+fn main %impure fn void i32 \void:
+    let cap %i32 64;
+    let buf %i32 alloc_raw cap;
+    let iov %i32 alloc_raw 8;
+    let nread %i32 alloc_raw 4;
 
     store_i32 iov add buf 0;
     store_i32 add iov 4 cap;
     store_i32 nread 0;
 
-    let errno <i32> fd_read 0 iov 1 nread;
-    let n <i32> load_i32 nread;
-    let i0 <i32> id 0;
-    let i1 <i32> id 1;
-    let i2 <i32> id 2;
-    let b0 <i32> if and ge i0 0 lt i0 n load_u8 add buf i0 -1;
-    let b1 <i32> if and ge i1 0 lt i1 n load_u8 add buf i1 -1;
-    let b2 <i32> if and ge i2 0 lt i2 n load_u8 add buf i2 -1;
-    let ok_errno <bool> eq errno 0;
-    let ok_n <bool> gt n 0;
-    let ok_bytes <bool> and and eq b0 49 eq b1 48 eq b2 32;
-    let raw_read_ok <bool> and and ok_errno ok_n ok_bytes;
+    let errno %i32 fd_read 0 iov 1 nread;
+    let n %i32 load_i32 nread;
+    let i0 %i32 id 0;
+    let i1 %i32 id 1;
+    let i2 %i32 id 2;
+    let b0 %i32 if and ge i0 0 lt i0 n load_u8 add buf i0 -1;
+    let b1 %i32 if and ge i1 0 lt i1 n load_u8 add buf i1 -1;
+    let b2 %i32 if and ge i2 0 lt i2 n load_u8 add buf i2 -1;
+    let ok_errno %bool eq errno 0;
+    let ok_n %bool gt n 0;
+    let ok_bytes %bool and and eq b0 49 eq b1 48 eq b2 32;
+    let raw_read_ok %bool and and ok_errno ok_n ok_bytes;
     dealloc_raw buf cap;
     dealloc_raw iov 8;
     dealloc_raw nread 4;
@@ -441,38 +441,38 @@ fn wasi_fd_read_then_alloc_header_debug() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn main <()*>i32> ():
-    let cap <i32> 64;
-    let buf <i32> alloc_raw cap;
-    let iov <i32> alloc_raw 8;
-    let nread <i32> alloc_raw 4;
+fn main %impure fn void i32 \void:
+    let cap %i32 64;
+    let buf %i32 alloc_raw cap;
+    let iov %i32 alloc_raw 8;
+    let nread %i32 alloc_raw 4;
 
     store_i32 iov add buf 0;
     store_i32 add iov 4 cap;
     store_i32 nread 0;
-    let errno <i32> fd_read 0 iov 1 nread;
-    let n <i32> load_i32 nread;
-    let zero <i32> id 0;
+    let errno %i32 fd_read 0 iov 1 nread;
+    let n %i32 load_i32 nread;
+    let zero %i32 id 0;
 
-    let sc <i32> alloc_raw 12;
+    let sc %i32 alloc_raw 12;
     store_i32 sc add buf 0;
     store_i32 add sc 4 n;
     store_i32 add sc 8 0;
 
-    let header_buf <i32> load_i32 sc;
-    let header_len <i32> load_i32 add sc 4;
-    let header_pos <i32> load_i32 add sc 8;
-    let ok_errno <bool> eq errno 0;
-    let ok_n <bool> gt n zero;
-    let ok_sc <bool> gt sc zero;
-    let ok_buf <bool> eq header_buf buf;
-    let ok_len <bool> eq header_len n;
-    let ok_pos <bool> eq header_pos zero;
-    let ok_left <bool> and and ok_errno ok_n ok_sc;
-    let ok_right <bool> and and ok_buf ok_len ok_pos;
+    let header_buf %i32 load_i32 sc;
+    let header_len %i32 load_i32 add sc 4;
+    let header_pos %i32 load_i32 add sc 8;
+    let ok_errno %bool eq errno 0;
+    let ok_n %bool gt n zero;
+    let ok_sc %bool gt sc zero;
+    let ok_buf %bool eq header_buf buf;
+    let ok_len %bool eq header_len n;
+    let ok_pos %bool eq header_pos zero;
+    let ok_left %bool and and ok_errno ok_n ok_sc;
+    let ok_right %bool and and ok_buf ok_len ok_pos;
     dealloc_raw iov 8;
     dealloc_raw nread 4;
     dealloc_raw sc 12;
@@ -503,37 +503,37 @@ fn local_scanner_new_logic_debug() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn scanner_new_local <()*>i32> ():
-    let mut cap <i32> 64;
-    let mut buf <i32> alloc_raw cap;
-    let iov <i32> alloc_raw 8;
-    let nread_ptr <i32> alloc_raw 4;
+fn scanner_new_local %impure fn void i32 \void:
+    let mut cap %i32 64;
+    let mut buf %i32 alloc_raw cap;
+    let iov %i32 alloc_raw 8;
+    let nread_ptr %i32 alloc_raw 4;
     store_i32 iov add buf 0;
     store_i32 add iov 4 cap;
     store_i32 nread_ptr 0;
-    let errno <i32> fd_read 0 iov 1 nread_ptr;
-    let len <i32> load_i32 nread_ptr;
+    let errno %i32 fd_read 0 iov 1 nread_ptr;
+    let len %i32 load_i32 nread_ptr;
 
     dealloc_raw iov 8;
     dealloc_raw nread_ptr 4;
 
-    let sc <i32> alloc_raw 16;
+    let sc %i32 alloc_raw 16;
     store_i32 sc add buf 0;
     store_i32 add sc 4 len;
     store_i32 add sc 8 0;
     store_i32 add sc 12 cap;
-    let header_buf <i32> load_i32 sc;
-    let header_len <i32> load_i32 add sc 4;
-    let header_pos <i32> load_i32 add sc 8;
-    let header_cap <i32> load_i32 add sc 12;
-    let ok_errno <bool> eq errno 0;
-    let ok_len <bool> gt len 0;
-    let ok_sc <bool> gt sc 0;
-    let ok_header <bool> and and eq header_buf buf eq header_len len and eq header_pos 0 eq header_cap cap;
-    let scanner_ok <bool> and and ok_errno ok_len and ok_sc ok_header;
+    let header_buf %i32 load_i32 sc;
+    let header_len %i32 load_i32 add sc 4;
+    let header_pos %i32 load_i32 add sc 8;
+    let header_cap %i32 load_i32 add sc 12;
+    let ok_errno %bool eq errno 0;
+    let ok_len %bool gt len 0;
+    let ok_sc %bool gt sc 0;
+    let ok_header %bool and and eq header_buf buf eq header_len len and eq header_pos 0 eq header_cap cap;
+    let scanner_ok %bool and and ok_errno ok_len and ok_sc ok_header;
     dealloc_raw buf cap;
     dealloc_raw sc 16;
     if scanner_ok:
@@ -542,7 +542,7 @@ fn scanner_new_local <()*>i32> ():
         else:
             0
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     scanner_new_local
 "#;
     let status = run_main_wasi_i32_with_stdin_raw_memory_boundary(src, b"10 20 30\n");
@@ -565,23 +565,23 @@ fn local_scanner_grow_loop_returns_header_range() {
 
 #extern "wasi_snapshot_preview1" "fd_read" fn fd_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn id <(i32)->i32> (x):
+fn id %fn i32 i32 \x:
     x
 
-fn scanner_read_all <()*>i32> ():
-    let mut cap <i32> 4;
-    let mut buf <i32> alloc_raw cap;
+fn scanner_read_all %impure fn void i32 \void:
+    let mut cap %i32 4;
+    let mut buf %i32 alloc_raw cap;
     memset_u8 buf cap 0;
-    let iov <i32> alloc_raw 8;
-    let nread_ptr <i32> alloc_raw 4;
-    let mut len <i32> 0;
-    let mut done <bool> false;
+    let iov %i32 alloc_raw 8;
+    let nread_ptr %i32 alloc_raw 4;
+    let mut len %i32 0;
+    let mut done %bool false;
     while not done:
         do:
             if le cap len:
                 then:
-                    let next_cap <i32> mul cap 2;
-                    let grown <i32> realloc_raw buf cap next_cap;
+                    let next_cap %i32 mul cap 2;
+                    let grown %i32 realloc_raw buf cap next_cap;
                     if eq grown 0:
                         then:
                             set done true
@@ -592,8 +592,8 @@ fn scanner_read_all <()*>i32> ():
                             store_i32 iov add buf len
                             store_i32 add iov 4 sub cap len
                             store_i32 nread_ptr 0
-                            let errno <i32> fd_read 0 iov 1 nread_ptr;
-                            let got <i32> load_i32 nread_ptr;
+                            let errno %i32 fd_read 0 iov 1 nread_ptr;
+                            let got %i32 load_i32 nread_ptr;
                             if or ne errno 0 eq got 0:
                                 then:
                                     set done true
@@ -603,8 +603,8 @@ fn scanner_read_all <()*>i32> ():
                     store_i32 iov add buf len
                     store_i32 add iov 4 sub cap len
                     store_i32 nread_ptr 0
-                    let errno <i32> fd_read 0 iov 1 nread_ptr;
-                    let got <i32> load_i32 nread_ptr;
+                    let errno %i32 fd_read 0 iov 1 nread_ptr;
+                    let got %i32 load_i32 nread_ptr;
                     if or ne errno 0 eq got 0:
                         then:
                             set done true
@@ -612,27 +612,27 @@ fn scanner_read_all <()*>i32> ():
                             set len add len got
     dealloc_raw iov 8;
     dealloc_raw nread_ptr 4;
-    let sc <i32> alloc_raw 16;
+    let sc %i32 alloc_raw 16;
     store_i32 sc buf;
     store_i32 add sc 4 len;
     store_i32 add sc 8 0;
     store_i32 add sc 12 cap;
     sc
 
-fn main <()*>i32> ():
-    let sc <i32> scanner_read_all;
-    let data <i32> load_i32 sc;
-    let len <i32> load_i32 add sc 4;
-    let cap <i32> load_i32 add sc 12;
-    let i0 <i32> id 0;
-    let i4 <i32> id 4;
-    let i8 <i32> id 8;
-    let b0 <i32> if and and ge i0 0 lt i0 len lt i0 cap load_u8 add data i0 -1;
-    let b4 <i32> if and and ge i4 0 lt i4 len lt i4 cap load_u8 add data i4 -1;
-    let b8 <i32> if and and ge i8 0 lt i8 len lt i8 cap load_u8 add data i8 -1;
-    let ok_shape <bool> and eq len 10 ge cap 16;
-    let ok_bytes <bool> and and eq b0 97 eq b4 101 eq b8 105;
-    let scanner_ok <bool> and ok_shape ok_bytes;
+fn main %impure fn void i32 \void:
+    let sc %i32 scanner_read_all;
+    let data %i32 load_i32 sc;
+    let len %i32 load_i32 add sc 4;
+    let cap %i32 load_i32 add sc 12;
+    let i0 %i32 id 0;
+    let i4 %i32 id 4;
+    let i8 %i32 id 8;
+    let b0 %i32 if and and ge i0 0 lt i0 len lt i0 cap load_u8 add data i0 -1;
+    let b4 %i32 if and and ge i4 0 lt i4 len lt i4 cap load_u8 add data i4 -1;
+    let b8 %i32 if and and ge i8 0 lt i8 len lt i8 cap load_u8 add data i8 -1;
+    let ok_shape %bool and eq len 10 ge cap 16;
+    let ok_bytes %bool and and eq b0 97 eq b4 101 eq b8 105;
+    let scanner_ok %bool and ok_shape ok_bytes;
     dealloc_raw data cap;
     dealloc_raw sc 16;
     if scanner_ok:

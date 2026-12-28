@@ -201,9 +201,6 @@ fn gui_rgba8888_row_batch_cursor_checked_add_nonnegative_delta %fn i32 fn i32 fn
                 then Result::Err overflow_kind
                 else Result::Ok add base delta
 
-fn gui_rgba8888_row_batch_cursor_i32_min %fn i32 fn i32 i32 \left\right:
-    if lt left right left right
-
 fn gui_rgba8888_row_batch_cursor_validate_plan %fn &GuiRgba8888RowBatchPlanOwner Result unit GuiRgba8888RowBatchCursorErrorKind \plan:
     match gui_rgba8888_row_batch_plan_validate_invariants plan:
         Result::Err invariant_kind:
@@ -237,7 +234,7 @@ fn gui_rgba8888_row_batch_cursor_descriptor_from_plan %fn &GuiRgba8888RowBatchPl
                         then Result::Err GuiRgba8888RowBatchCursorErrorKind::BatchBoundsInvalid
                         else:
                             let remaining %i32 sub plan_row_count local_offset
-                            let batch_row_count %i32 gui_rgba8888_row_batch_cursor_i32_min max_rows_per_batch remaining
+                            let batch_row_count %i32 min max_rows_per_batch remaining
                             if le batch_row_count 0:
                                 then Result::Err GuiRgba8888RowBatchCursorErrorKind::BatchBoundsInvalid
                                 else:

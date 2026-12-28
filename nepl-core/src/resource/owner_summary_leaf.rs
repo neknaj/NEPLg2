@@ -30,16 +30,37 @@ pub(super) fn type_is_copy_owner_view(types: &TypeCtx, ty: TypeId) -> bool {
             .any(|leaf| leaf.suffix.is_empty() && leaf.ty == ty)
 }
 
-pub(super) fn cached_owner_leaf_places(
-    types: &TypeCtx,
-    cache: &mut BTreeMap<TypeId, Vec<OwnerLeafProjection>>,
-    base: &Place,
-) -> Vec<OwnerLeafPlace> {
-    let projections = cache
-        .entry(base.ty)
-        .or_insert_with(|| owner_leaf_projections(types, base.ty))
-        .clone();
-    owner_leaf_places_from_projections(base, projections)
+/// 同一の不変な TypeCtx で、根からの完全な射影だけを索引化する。
+/// 再帰中の部分射影は型引数の対応と訪問中の型に依存する。
+#[derive(Default)]
+pub(super) struct OwnerLeafProjectionCache {
+    roots: BTreeMap<TypeId, Vec<OwnerLeafProjection>>,
+}
+
+impl OwnerLeafProjectionCache {
+    fn leaves(&mut self, types: &TypeCtx, root: TypeId) -> &[OwnerLeafProjection] {
+        self.roots.entry(root).or_insert_with(|| {
+            let mut leaves = owner_leaf_projections(types, root);
+            leaves.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
+            leaves
+        })
+    }
+
+    pub(super) fn has_owner(&mut self, types: &TypeCtx, root: TypeId) -> bool {
+        !self.leaves(types, root).is_empty()
+    }
+
+    pub(super) fn contains(
+        &mut self,
+        types: &TypeCtx,
+        root: TypeId,
+        suffix: &[PlaceProjection],
+        ty: TypeId,
+    ) -> bool {
+        self.leaves(types, root)
+            .binary_search_by(|leaf| leaf.key().cmp(&(suffix, ty)))
+            .is_ok()
+    }
 }
 
 fn owner_leaf_places_from_projections(
@@ -59,6 +80,12 @@ fn owner_leaf_places_from_projections(
 pub(super) struct OwnerLeafProjection {
     pub(super) suffix: Vec<PlaceProjection>,
     pub(super) ty: TypeId,
+}
+
+impl OwnerLeafProjection {
+    fn key(&self) -> (&[PlaceProjection], TypeId) {
+        (&self.suffix, self.ty)
+    }
 }
 
 fn owner_leaf_projections(types: &TypeCtx, ty: TypeId) -> Vec<OwnerLeafProjection> {
@@ -134,7 +161,7 @@ pub(super) fn owner_leaf_projections_mapped(
 }
 
 pub(super) fn type_has_owner_leaf_projection(types: &TypeCtx, ty: TypeId) -> bool {
-    !owner_leaf_projections_mapped(types, ty, &BTreeMap::new(), &mut BTreeSet::new()).is_empty()
+    !owner_leaf_projections(types, ty).is_empty()
 }
 
 #[derive(Clone, Copy)]
@@ -245,7 +272,6 @@ fn apply_owner_leaf_projections(
 
 #[cfg(test)]
 mod tests {
-    use alloc::collections::BTreeMap;
     use alloc::string::ToString;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -255,7 +281,7 @@ mod tests {
     use crate::types::{TypeCtx, TypeKind};
 
     use super::super::model::{Place, PlaceProjection};
-    use super::{cached_owner_leaf_places, owner_leaf_places, owner_leaf_projections};
+    use super::{owner_leaf_places, owner_leaf_projections, OwnerLeafProjectionCache};
 
     #[test]
     fn named_scalars_do_not_carry_ownership_without_copy_impls() {
@@ -325,17 +351,59 @@ mod tests {
             },
         );
         let base = Place::local("owner".to_string(), owner_ty);
-        let mut cache = BTreeMap::new();
+        let mut cache = OwnerLeafProjectionCache::default();
+        let leaves = owner_leaf_places(&types, &base);
+        assert_eq!(leaves.len(), 1);
+        let suffix = &leaves[0].suffix;
+        assert_eq!(leaves[0].place.ty, str_ty);
+        assert!(cache.contains(&types, owner_ty, suffix, str_ty));
+        assert!(!cache.contains(&types, owner_ty, suffix, i32_ty));
+        assert!(!cache.contains(&types, owner_ty, &[], str_ty));
+        assert!(cache.contains(&types, owner_ty, suffix, str_ty));
+        assert_eq!(cache.roots.len(), 1);
+    }
 
-        let first = cached_owner_leaf_places(&types, &mut cache, &base);
-        let second = cached_owner_leaf_places(&types, &mut cache, &base);
+    #[test]
+    fn owner_index_distinguishes_instantiations_offsets_and_projection_kinds() {
+        let mut types = TypeCtx::new();
+        let param = types.fresh_var(Some("T".to_string()));
+        let i32_ty = types.i32();
+        let str_ty = types.str();
+        let record = types.register_named(
+            "Payload".to_string(),
+            TypeKind::Struct {
+                name: "Payload".to_string(),
+                type_params: vec![param],
+                fields: vec![param],
+                field_names: vec!["value".to_string()],
+            },
+        );
+        let scalar = types.apply(record, vec![i32_ty]);
+        let text = types.apply(record, vec![str_ty]);
+        let tuple = types.tuple(vec![str_ty, text, str_ty]);
+        let mut cache = OwnerLeafProjectionCache::default();
+        let field = [PlaceProjection::Field {
+            index: 0,
+            offset_bytes: 0,
+        }];
+        assert!(!cache.has_owner(&types, scalar));
+        assert!(cache.contains(&types, text, &field, str_ty));
+        assert!(!cache.contains(&types, scalar, &field, str_ty));
+        assert!(!cache.contains(&types, tuple, &field, str_ty));
+        let shifted = [PlaceProjection::Field {
+            index: 0,
+            offset_bytes: 4,
+        }];
+        assert!(!cache.contains(&types, text, &shifted, str_ty));
 
-        assert_eq!(cache.len(), 1);
-        assert_eq!(first.len(), 1);
-        assert_eq!(second.len(), 1);
-        assert_eq!(first[0].suffix, second[0].suffix);
-        assert_eq!(first[0].place.ty, second[0].place.ty);
-        assert_ne!(first[0].place.ty, i32_ty);
+        let base = Place::local("nested".to_string(), tuple);
+        let leaves = owner_leaf_places(&types, &base);
+        assert_eq!(leaves.len(), 3);
+        for leaf in leaves.iter().rev() {
+            assert!(cache.contains(&types, tuple, &leaf.suffix, leaf.place.ty));
+            assert!(!cache.contains(&types, tuple, &leaf.suffix, i32_ty));
+        }
+        assert_eq!(cache.roots.len(), 3);
     }
 }
 

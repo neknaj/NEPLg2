@@ -18,7 +18,7 @@
 //: fn main %impure fn void i32 \void:
 //:     match byte_builder_new:
 //:         Result::Ok b:
-//:             byte_builder_free b
+//:             free b
 //:             1
 //:         Result::Err _:
 //:             0

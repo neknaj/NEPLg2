@@ -1,0 +1,88 @@
+#indent 4
+
+//: # NIR 第 6 版と第 7 版拡張案の語と型
+//:
+//: 署名と全宣言の後に、定義番号順の本体を置く。
+//: 各語はタグと固定幅の即値からなる。子の個数は署名表を参照せずに決まる。
+//: 第 4 版と第 5 版に共通するタグは同じ表を参照し、14 から 22 は予約する。
+
+#import "../../binary/format" as base
+#import "../../types" as { PrefixOp, PrefixIrError }
+#import "../types" as { ModuleOp, DirectCall, IndirectCall, PrefixModuleError }
+#import "compiler/ir/model" as { IrType, IrFunctionId, IrSignatureId }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+
+//: 下位バイトから順に N、I、R、版番号となる。
+pub fn marker %fn void i32 \void:
+    0x0652494E
+
+//: 関数型、関数値の生成、間接呼び出しのいずれかを含む場合は第 7 版の拡張案を使う。
+pub fn function_marker %fn void i32 \void:
+    0x0752494E
+
+//: 関数型はタグの直後に 4 バイトの署名番号を置く。
+pub fn function_type %fn void i32 \void:
+    2
+
+//: 形式上の不整合はバイナリ先頭からのバイト位置で示す。
+pub fn malformed %fn i32 PrefixModuleError \offset:
+    PrefixModuleError::Prefix PrefixIrError::Malformed offset
+
+//: 1 バイトで完結する型は第 6 版と同じ表現を使う。
+pub fn type_tag %fn IrType Option i32 \kind:
+    match kind:
+        IrType::I32: some 0
+        IrType::Bool: some 1
+        IrType::Function _: none
+
+//: 即値を持たない型を復元する。
+pub fn type_of %fn i32 Option IrType \code:
+    match code:
+        0: some IrType::I32
+        1: some IrType::Bool
+        _: none
+
+//: 最初の四つの引数には短いタグを使う。直接呼び出しのタグの後には
+//: 呼び出し先の定義番号、実引数数を記録する。署名番号は宣言から復元する。
+pub fn tag %fn ModuleOp i32 \op:
+    match op:
+        ModuleOp::Common item:
+            match item:
+                PrefixOp::Arg index: if ge index 4 28 base::tag item
+                _: base::tag item
+        ModuleOp::Call _: 27
+        ModuleOp::Bool value: if value 30 29
+        ModuleOp::Function _: 31
+        ModuleOp::Indirect _: 32
+
+//: 型表を参照せずに語の版と即値の個数を判別する。
+pub fn extended %fn i32 bool \code:
+    or eq code 31 eq code 32
+
+//: 二つの即値を持つ呼び出しを判別する。
+pub fn call %fn i32 bool \code:
+    or eq code 27 eq code 32
+
+//: タグと即値を合わせたバイト数を返す。未定義のタグは 0 とする。
+pub fn width %fn i32 i32 \code:
+    match code:
+        27: 9
+        28: 5
+        29: 1
+        30: 1
+        31: 5
+        32: 9
+        _: if is_none base::operation code 0 0 base::width code
+
+//: 幅と即値の範囲を確認した語を復元する。短い引数の番号はタグから決める。
+pub fn operation %fn i32 fn i32 fn i32 ModuleOp \code\first\second:
+    match code:
+        27: ModuleOp::Call DirectCall IrFunctionId first second
+        28: ModuleOp::Common PrefixOp::Arg first
+        29: ModuleOp::Bool false
+        30: ModuleOp::Bool true
+        31: ModuleOp::Function IrFunctionId first
+        32: ModuleOp::Indirect IndirectCall IrSignatureId first second
+        _: ModuleOp::Common unwrap base::operation code first

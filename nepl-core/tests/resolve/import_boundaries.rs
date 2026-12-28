@@ -362,7 +362,7 @@ fn a_missing_qualifier_never_selects_an_unqualified_binding() {
         ("apply @Other::Open", "Other::Open"),
         ("Other::read 2", "Other::read"),
         ("Other::zero", "Other::zero"),
-        ("read (Other::read 2)", "Other::read"),
+        ("read Other::read 2", "Other::read"),
         ("let n %i32 Other::read 2\n    n", "Other::read"),
         ("Other::value", "Other::value"),
         ("Other::Ticket::Open 2 |> finish", "Other::Ticket::Open"),

@@ -117,7 +117,7 @@ fn main %impure fn void i32 \void:
     let mut i 0
     while lt i initial:
         do:
-            set data unwrap_ok insert data (sub initial i) i
+            set data unwrap_ok insert data sub initial i i
             set i add i 1
     assert_eq initial len &data
     let updated data |> insert 1 911 |> unwrap_ok
@@ -125,8 +125,8 @@ fn main %impure fn void i32 \void:
     assert_eq initial *field::get_ref &updated "cap"
     assert_eq 911 unwrap get &updated 1
     let grown updated |> insert 0 300 |> unwrap_ok
-    assert_eq (add initial 1) len &grown
-    assert_eq (mul initial 2) *field::get_ref &grown "cap"
+    assert_eq add initial 1 len &grown
+    assert_eq mul initial 2 *field::get_ref &grown "cap"
     assert contains &grown 0
     assert contains &grown initial
     assert_eq 911 unwrap get &grown 1
@@ -163,15 +163,15 @@ fn main %impure fn void i32 \void:
     let mut i 0
     while lt i initial:
         do:
-            set data unwrap_ok insert data (sub initial i)
+            set data unwrap_ok insert data sub initial i
             set i add i 1
     assert_eq initial len &data
     let updated data |> insert 1 |> unwrap_ok
     assert_eq initial len &updated
     assert_eq initial *field::get_ref &updated "cap"
     let grown updated |> insert 0 |> unwrap_ok
-    assert_eq (add initial 1) len &grown
-    assert_eq (mul initial 2) *field::get_ref &grown "cap"
+    assert_eq add initial 1 len &grown
+    assert_eq mul initial 2 *field::get_ref &grown "cap"
     assert contains &grown 0
     assert contains &grown initial
     let removed remove grown 1
@@ -221,9 +221,9 @@ impl Copy for Entry:
 
 impl Ord for Entry:
     fn lt %fn Entry fn Entry bool \a\b:
-        gt (field::get a "rank") (field::get b "rank")
+        gt field::get a "rank" field::get b "rank"
     fn le %fn Entry fn Entry bool \a\b:
-        ge (field::get a "rank") (field::get b "rank")
+        ge field::get a "rank" field::get b "rank"
 
 fn main %impure fn void i32 \void:
     let a Entry 3 1
@@ -333,9 +333,9 @@ impl Copy for Item:
 
 impl Ord for Item:
     fn lt %fn Item fn Item bool \a\b:
-        and (eq (field::get a "group") (field::get b "group")) (lt (field::get a "rank") (field::get b "rank"))
+        and eq field::get a "group" field::get b "group" lt field::get a "rank" field::get b "rank"
     fn le %fn Item fn Item bool \a\b:
-        and (eq (field::get a "group") (field::get b "group")) (le (field::get a "rank") (field::get b "rank"))
+        and eq field::get a "group" field::get b "group" le field::get a "rank" field::get b "rank"
 
 fn main %impure fn void i32 \void:
     let first Item 1 2
@@ -348,7 +348,7 @@ fn main %impure fn void i32 \void:
     let recovered into_owner rejected
     assert_eq 1 len &recovered
     assert contains &recovered first
-    let extended unwrap_ok insert recovered (Item 1 1)
+    let extended unwrap_ok insert recovered Item 1 1
     assert_eq 2 len &extended
     free extended
     37

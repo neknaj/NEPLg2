@@ -29,6 +29,26 @@ impl HostPayloadOwner {
         comparable_owner_extent(&self.owner, self.extent.clone())
     }
 
+    /// 要素幅との積や開始位置との和が i32 に収まらない場合も、
+    /// 必要なバイト数と確保済みのバイト数は u64 で比較できる。
+    pub(super) fn known_extent_mismatch(
+        &self,
+        raw_aliases: &RawCellAddressAliases,
+        bytes: u64,
+    ) -> Option<super::report::OwnerExtentMismatch> {
+        let HostPayloadAddressOffset::Known(offset) =
+            storage_offset_between(&self.address_base, &self.address)?
+        else {
+            return None;
+        };
+        let required = u64::try_from(offset).ok()?.checked_add(bytes)?;
+        super::owner_extent_coverage::known_byte_extent_mismatch(
+            raw_aliases,
+            &self.comparable_extent(),
+            required,
+        )
+    }
+
     pub(super) fn required_extent_for_address(
         &self,
         raw_aliases: &RawCellAddressAliases,
@@ -130,7 +150,18 @@ impl ResourceOwnerCheckEngine<'_> {
                 );
                 Some(false)
             }
-            None => None,
+            None => {
+                let bytes = u64::try_from(raw_aliases.i32_value(length)?).ok()?;
+                let mismatch = candidate.known_extent_mismatch(raw_aliases, bytes)?;
+                self.push_unavailable_with_extent(
+                    operation,
+                    &candidate.owner,
+                    candidate.state,
+                    Some(mismatch),
+                    span,
+                );
+                Some(false)
+            }
         }
     }
 

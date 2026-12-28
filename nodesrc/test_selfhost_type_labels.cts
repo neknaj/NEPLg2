@@ -60,8 +60,8 @@ fn describe %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\id:
             match selfhost_type_arena_function_result arena id:
                 Option::None: -5
                 Option::Some ret:
-                    let distinct add (mul (kind arena arg) 10) (kind arena ret)
-                    if (eq arg ret) (add 100 distinct) distinct
+                    let distinct add mul kind arena arg 10 kind arena ret
+                    if eq arg ret add 100 distinct distinct
 
 fn project %impure fn bool impure fn &SelfhostTypeConstructorTable impure fn &str impure fn &SelfhostResolvedTypeTreeRoot i32 \simple\constructors\text\root:
     match selfhost_type_arena_new:
@@ -138,7 +138,7 @@ fn check_parameter %impure fn &SelfhostTypeConstructorTable impure fn i32 i32 \c
                                     selfhost_type_parameter_env_free selfhost_type_parameter_env_add_result_into_env twice
                                     -12
                         else:
-                            let summary check_annotation (or (eq mode 10) (eq mode 11)) constructors &params annotation mode
+                            let summary check_annotation or eq mode 10 eq mode 11 constructors &params annotation mode
                             selfhost_type_parameter_env_free params
                             summary
 
@@ -185,7 +185,7 @@ fn check_ascription %impure fn &SelfhostTypeConstructorTable impure fn i32 i32 \
                                     let first selfhost_expr_ascription_head_projection_expression_first_token &projection
                                     let expected selfhost_expr_ascription_head_projection_expectation &projection
                                     selfhost_expr_ascription_head_projection_free projection
-                                    add (mul 100 first) expected.span.end
+                                    add mul 100 first expected.span.end
                         else:
                             let result if:
                                 lt mode 40
@@ -199,7 +199,7 @@ fn check_ascription %impure fn &SelfhostTypeConstructorTable impure fn i32 i32 \
                                     let expected selfhost_expr_ascription_projection_expectation &projection
                                     selfhost_expr_ascription_projection_free projection
                                     match tail:
-                                        SelfhostSyntaxRange::Range range: add (mul 100 range.first_token) expected.span.end
+                                        SelfhostSyntaxRange::Range range: add mul 100 range.first_token expected.span.end
                                         SelfhostSyntaxRange::Empty: -2
 
 fn main %impure fn i32 i32 \mode:

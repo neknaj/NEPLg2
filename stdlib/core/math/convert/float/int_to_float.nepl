@@ -82,7 +82,7 @@ pub fn convert_u %fn i32 f32 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     let value %f32 convert_s (extend_s -16777217)
+//:     let value %f32 convert_s extend_s -16777217
 //:     trunc_s value
 //: ```
 pub fn convert_s %fn i64 f32 \a:
@@ -110,7 +110,7 @@ pub fn convert_s %fn i64 f32 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     let value %f32 convert_u (extend_s -1)
+//:     let value %f32 convert_u extend_s -1
 //:     bitcast value
 //: ```
 pub fn convert_u %fn i64 f32 \a:
@@ -194,7 +194,7 @@ pub fn convert_u %fn i32 f64 \a:
 //:| #no_prelude
 //:| #import "core/math/convert" as *
 //: fn main %fn void i32 \void:
-//:     let value %f64 convert_s (extend_s -16777217)
+//:     let value %f64 convert_s extend_s -16777217
 //:     trunc_s value
 //: ```
 pub fn convert_s %fn i64 f64 \a:
@@ -223,9 +223,9 @@ pub fn convert_s %fn i64 f64 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
-//:     let value %f64 convert_u (extend_s -1)
+//:     let value %f64 convert_u extend_s -1
 //:     let bits %i64 bitcast value
-//:     wrap (shr_u bits (extend_s 32))
+//:     wrap shr_u bits extend_s 32
 //: ```
 pub fn convert_u %fn i64 f64 \a:
     #if[target=wasm]

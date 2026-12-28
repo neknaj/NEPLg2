@@ -10546,7 +10546,6 @@ fn selfhost_memo_call_backend_private_cache_actual_walker_operation_table_get %f
     let records %&Vec SelfhostMemoCallBackendPrivateCacheActualWalkerOperationRecord field::get_ref table "records"
     v::get records idx
 
-//: (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new): 空のoperation span ownerを作る
 //: selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_runtime_stage0: 18 variant payloadのlossless分類を検査する
 //:
 //: neplg2:test
@@ -10589,7 +10588,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_error_match
 
 //: 式の情報を[格納/かくのう]する表を試験番号に応じて構成する。欠落、余分な登録、[識別子/しきべつし]、[出力/しゅつりょく]先、[結果/けっか][型/かた]、レイアウトを[取得/しゅとく]する[型/かた]の誤りを個別に再現する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_negative_inventory_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\key\graph_id:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads0:
             if:
                 eq mode 0
@@ -11072,7 +11071,7 @@ fn selfhost_memo_call_backend_private_cache_actual_traversal_producer_source_voc
                     if:
                         eq vocabulary.accepted_source_count 0
                         Result::Err SelfhostMemoCallBackendPrivateCacheActualTraversalProducerSourceVocabularyEligibilityErrorKind::AcceptedSourceMissing
-                        Result::Ok ()
+                        Result::Ok unit
 
 //: selfhost_memo_call_backend_private_cache_actual_traversal_producer_source_vocabulary_eligibility_authority_result: accepted-only vocabulary を same-body authority へ[進/すす]める
 //:

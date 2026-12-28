@@ -1,6 +1,29 @@
 //: # streamio/writer/append
 //: [文字列/もじれつ]、バイト[列/れつ]、[数値/すうち]を[追記/ついき]する `append` の[定義/ていぎ]をまとめる。
 //: [型/かた]ごとの[処理/しょり]は[各/かく]モジュールで[行/おこな]う。すべての[操作/そうさ]は[出力先/しゅつりょくさき]を[第/だい] 1 [引数/ひきすう]に[取/と]る。
+//:
+//: 入力の型に応じて同じ名前で整数、文字列、浮動小数点数を追記する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "4:0.250000"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/streamio/writer" as *
+//:| #import "std/iotarget" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/streamio/writer/append" as ops
+//: fn main %impure fn void i32 \void:
+//:     let writer unwrap_ok open WriteStream::Stdio
+//:     let first unwrap_ok ops::append writer 4
+//:     let next unwrap_ok ops::append first ":"
+//:     unwrap_ok close ops::append next 0.25
+//:     0
+//: ```
 
 #indent 4
 

@@ -1,6 +1,7 @@
 use crate::types::TypeId;
 
-use super::cell_state::{place_suffix_after_address_prefix, CellTable};
+use super::cell_state::CellTable;
+use super::cell_state_raw_access::exact_address_suffix;
 use super::cell_state_raw_range::InitializedRawRangeUnit;
 use super::cell_state_raw_range_model::InitializedRawByteRange;
 use super::initialized_alias::RawCellAddressAliases;
@@ -14,13 +15,26 @@ impl CellTable {
         ty: TypeId,
         raw_aliases: &RawCellAddressAliases,
     ) -> bool {
-        let address = raw_aliases.canonicalize(address);
-        let count = raw_aliases.canonicalize_scalar(count);
+        // 要素数の別名は、同じ型と開始位置を持つ範囲を見つけた時点で一度だけ求める。
+        let mut base = None;
+        let mut requested = None;
         self.initialized_raw_byte_ranges.iter().any(|range| {
-            range.ty == ty
-                && place_suffix_after_address_prefix(&address, range.address())
-                    .is_some_and(|suffix| suffix.is_empty())
-                && initialized_range_count_covers(range, &count, raw_aliases)
+            if range.ty != ty {
+                return false;
+            }
+            let base = base.get_or_insert_with(|| raw_aliases.canonicalize(address));
+            // 集約値の移動では範囲の起点が移動先に移る。両方の経路を同じ代表に揃え、
+            // フィールドと変位がすべて一致する場合だけ長さを照合する。
+            let same_start = |start: &Place| {
+                exact_address_suffix(base, start).is_some_and(|suffix| suffix.is_empty())
+            };
+            if !same_start(range.address()) && !same_start(&raw_aliases.canonicalize(range.address())) {
+                return crate::resource::cell_state_raw_range_cover::initialized_subrange(
+                    range, base, count, raw_aliases,
+                );
+            }
+            let count = requested.get_or_insert_with(|| raw_aliases.canonicalize_scalar(count));
+            initialized_range_count_covers(range, count, raw_aliases)
         })
     }
 }

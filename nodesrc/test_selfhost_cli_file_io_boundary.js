@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { fnSignaturePattern, stripNeplComments } = require('./source_policy/nepl_source_view');
+
 const repoRoot = path.resolve(__dirname, '..');
 const fileIoRel = 'stdlib/neplg2/cli/file_io.nepl';
 const driverRel = 'stdlib/neplg2/cli/driver.nepl';
@@ -22,14 +24,16 @@ assert.match(
     'file_io must build the core VFS model rather than parsing files directly',
 );
 
-for (const symbol of [
-    'fs_read_to_string_checked',
-    'fs_write_to_string',
-    'fs_write_to_bytes',
-    'selfhost_vfs_add',
-]) {
-    assert.match(fileIoSrc, new RegExp(`\\b${symbol}\\b`), `file_io must use ${symbol}`);
+const fileIoCode = stripNeplComments(fileIoSrc);
+assert.match(fileIoCode, /\bfs_read_checked\s+path\b/);
+assert.match(fileIoCode, /\bselfhost_vfs_add\b/);
+assert.doesNotMatch(fileIoCode, /\bfs_(?:read|write)_to_(?:string|bytes)\w*\b/);
+for (const [type, input] of [['str', 'text'], ['ByteBuf', 'bytes']]) {
+    const signature = fnSignaturePattern('selfhost_cli_file_io_write_artifact', ['str', type], 'Result unit SelfhostDiagnostic', { public: true, effect: 'impure' });
+    const body = new RegExp(signature + String.raw`\s+\\path\\${input}:\s+artifact_result\s+path\s+fs_write\s+path\s+${input}\b`);
+    assert.match(fileIoCode, body, `the ${type} artifact must use the corresponding fs_write overload`);
 }
+assert.match(fileIoCode, /selfhost_cli_file_io_write_failed_diag\s+path\s+err\b/);
 
 assert.doesNotMatch(
     fileIoSrc,

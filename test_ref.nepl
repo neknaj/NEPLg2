@@ -1,8 +1,9 @@
+#entry main
 #target wasi
 #indent 4
 
-fn main <()*>()>():
-    let x 42;
-    let r &x;
-    let val *r;
-    ()
+fn main %impure fn void unit \void:
+    let x 42
+    let r &x
+    let _ *r
+    unit

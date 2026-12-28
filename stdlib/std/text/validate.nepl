@@ -28,14 +28,14 @@
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok buf:
-//:             let data %MemPtr u8 io_bytebuf_data_ptr_ref &buf
-//:             let byte_len %i32 io_bytebuf_len_ref &buf
+//:             let data %MemPtr u8 data_ptr &buf
+//:             let byte_len %i32 len &buf
 //:             let ok %bool match text_utf8_validate_mem data byte_len:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             io_bytebuf_free buf
+//:             free buf
 //:             ok
 //:     let report:
 //:         test_report_new "std_text_validate_module_doc"
@@ -142,14 +142,14 @@ pub fn text_utf8_lead_kind %fn i32 TextUtf8LeadKind \b:
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok buf:
-//:             let data %MemPtr u8 io_bytebuf_data_ptr_ref &buf
-//:             let byte_len %i32 io_bytebuf_len_ref &buf
+//:             let data %MemPtr u8 data_ptr &buf
+//:             let byte_len %i32 len &buf
 //:             let ok %bool match text_utf8_byte_at_checked data byte_len 1:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok b:
 //:                     eq b 101
-//:             io_bytebuf_free buf
+//:             free buf
 //:             ok
 //:     let report:
 //:         test_report_new "std_text_validate_byte_at_doc"
@@ -164,7 +164,7 @@ pub fn text_utf8_byte_at_checked %fn MemPtr u8 fn i32 fn i32 Result i32 StdError
             Result::Err StdErrorKind::IndexOutOfBounds
         else:
             let ptr %MemPtr u8 mem_ptr_add data idx
-            match load_u8 ptr:
+            match load ptr:
                 Option::Some b:
                     Result::Ok b
                 Option::None:
@@ -288,14 +288,14 @@ fn text_utf8_validate_four %fn MemPtr u8 fn i32 fn i32 fn i32 Result unit StdErr
 //:         Result::Err _e:
 //:             false
 //:         Result::Ok buf:
-//:             let data %MemPtr u8 io_bytebuf_data_ptr_ref &buf
-//:             let byte_len %i32 io_bytebuf_len_ref &buf
+//:             let data %MemPtr u8 data_ptr &buf
+//:             let byte_len %i32 len &buf
 //:             let ok %bool match text_utf8_validate_mem data byte_len:
 //:                 Result::Err _e:
 //:                     false
 //:                 Result::Ok _:
 //:                     true
-//:             io_bytebuf_free buf
+//:             free buf
 //:             ok
 //:     let report:
 //:         test_report_new "std_text_validate_mem_doc"

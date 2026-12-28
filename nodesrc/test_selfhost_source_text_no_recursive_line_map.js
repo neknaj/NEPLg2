@@ -80,7 +80,7 @@ assert.match(
 );
 assert.doesNotMatch(
     pushLineStart,
-    /Result::Err[\s\S]*SourceTextLineStartPush\s+SourceTextLineStartPushState::Err\s+v::vec_empty<i32>/,
+    /Result::Err[\s\S]*SourceTextLineStartPush\s+SourceTextLineStartPushState::Err\s+v::(?:vec_empty|empty)\b/,
     'source_text_push_line_start must not hide the failed input owner behind a fresh empty Vec'
 );
 assert.match(

@@ -63,7 +63,7 @@ assert.match(topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_syntax_
 assert.match(topLevelBlock(source, "fn", "type_prefix_for_expression"), /collect_type_prefix tokens syntax_range true/);
 assert.match(
     topLevelBlock(source, "fn", "selfhost_type_prefix_list_from_range_loop"),
-    /label_span tokens pos end token\.span[\s\S]*borrow_marker_span tokens pos end token\.span[\s\S]*MutableBorrowMarker[\s\S]*SelfhostTypePrefixItem item_kind token_index \(sub pos token_index\) span/,
+    /label_span tokens pos end token\.span[\s\S]*borrow_marker_span tokens pos end token\.span[\s\S]*MutableBorrowMarker[\s\S]*SelfhostTypePrefixItem item_kind token_index sub pos token_index span/,
     "type labels and mutable borrows must keep their original combined width",
 );
 assert.match(
@@ -80,7 +80,7 @@ assert.match(
 const reducePrefix = topLevelBlock(source, "fn", "reduce_prefix");
 assert.match(
     reducePrefix,
-    /reduce_plan \(prepare_plan &source Option::None Option::None list\) false/,
+    /reduce_plan prepare_plan &source Option::None Option::None list false 0/,
     "prefix reducer must share the same validate/build path as full reduction",
 );
 assert.doesNotMatch(

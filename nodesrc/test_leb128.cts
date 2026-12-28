@@ -22,27 +22,27 @@ const source = String.raw`#entry main
 #extern "sample" "byte" fn send %impure fn i32 unit
 
 fn collect %impure fn ByteBuilder unit \builder:
-    let bytes unwrap_ok byte_builder_finish builder
-    let count io_bytebuf_len &bytes
+    let bytes unwrap_ok finish builder
+    let count len &bytes
     let mut index 0
     while lt index count:
         do:
-            send unwrap io_bytebuf_byte_at &bytes index
+            send unwrap byte_at &bytes index
             set index add index 1
-    io_bytebuf_free bytes
+    free bytes
 
 fn main %impure fn i32 i32 \value:
     let start unwrap_ok byte_builder_with_capacity 2
-    let prefix unwrap_ok byte_builder_push_u8 start 42
+    let prefix unwrap_ok push start 42
     let pattern %u32 cast value
-    let expected if unsigned (leb::len pattern) (leb::len value)
-    let result if unsigned (leb::append prefix pattern) (leb::append prefix value)
+    let expected if unsigned leb::len pattern leb::len value
+    let result if unsigned leb::append prefix pattern leb::append prefix value
     match result:
         Result::Ok builder:
             collect builder
             expected
         Result::Err error:
-            let kind byte_builder_error_kind &error
+            let kind error_kind &error
             collect byte_builder_error_builder error
             match kind:
                 StdErrorKind::OutOfMemory: -1

@@ -1,0 +1,83 @@
+#indent 4
+
+//: 複数の関数で共有する型、命令、引数の表を一括して所有する。
+//: 個々の定義には配列内の範囲のみを置き、関数ごとに領域を確保する必要をなくす。
+
+#import "compiler/ir/model" as *
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/option" as *
+
+pub struct IrTables:
+    parameters %Vec IrType
+    signatures %Vec IrFunctionType
+    definitions %Vec IrDefinition
+    instructions %Vec IrInstruction
+    arguments %Vec IrValueId
+    entry %IrFunctionId
+
+//: 入力の所有権をまとめて受け取る。各列の検査はモジュールを構築する際に行う。
+pub fn tables %fn Vec IrType fn Vec IrFunctionType fn Vec IrDefinition fn Vec IrInstruction fn Vec IrValueId fn IrFunctionId IrTables \parameters\signatures\definitions\instructions\arguments\entry:
+    IrTables parameters signatures definitions instructions arguments entry
+
+//: 成功時と不整合の検出時に、同じ順序で全ての領域を解放する。
+pub fn free %impure fn IrTables unit \data:
+    v::free field::get data "parameters"
+    v::free field::get data "signatures"
+    v::free field::get data "definitions"
+    v::free field::get data "instructions"
+    v::free field::get data "arguments"
+
+//: 公開する関数の定義番号を返す。表の検査時に範囲と型を調べる。
+pub fn entry %fn &IrTables IrFunctionId \data:
+    *field::get_ref data "entry"
+
+//: 引数型の総数を O(1) で取得する。
+pub fn parameter_count %fn &IrTables i32 \data:
+    v::len field::get_ref data "parameters"
+
+//: 範囲を確認した後、引数型を O(1) で取得する。
+pub fn parameter %fn &IrTables fn i32 IrType \data\index:
+    let items %&Vec IrType field::get_ref data "parameters"
+    unwrap v::get items index
+
+//: 署名の総数を O(1) で取得する。
+pub fn signature_count %fn &IrTables i32 \data:
+    v::len field::get_ref data "signatures"
+
+//: 範囲を確認した後、署名を O(1) で取得する。
+pub fn signature %fn &IrTables fn i32 IrFunctionType \data\index:
+    let items %&Vec IrFunctionType field::get_ref data "signatures"
+    unwrap v::get items index
+
+//: 関数定義の総数を O(1) で取得する。
+pub fn definition_count %fn &IrTables i32 \data:
+    v::len field::get_ref data "definitions"
+
+//: 範囲を確認した後、関数定義を O(1) で取得する。
+pub fn definition %fn &IrTables fn i32 IrDefinition \data\index:
+    let items %&Vec IrDefinition field::get_ref data "definitions"
+    unwrap v::get items index
+
+//: 命令の総数を O(1) で取得する。
+pub fn instruction_count %fn &IrTables i32 \data:
+    v::len field::get_ref data "instructions"
+
+//: 範囲を確認した後、命令を O(1) で取得する。
+pub fn instruction %fn &IrTables fn i32 IrInstruction \data\index:
+    let items %&Vec IrInstruction field::get_ref data "instructions"
+    unwrap v::get items index
+
+//: 実引数の総数を O(1) で取得する。
+pub fn argument_count %fn &IrTables i32 \data:
+    v::len field::get_ref data "arguments"
+
+//: 範囲を確認した後、実引数を O(1) で取得する。
+pub fn argument %fn &IrTables fn i32 IrValueId \data\index:
+    let items %&Vec IrValueId field::get_ref data "arguments"
+    unwrap v::get items index
+
+//: 構造化分岐の照合に命令列を貸し出す。命令自体は複製しない。
+pub fn code %fn &IrTables &Vec IrInstruction \data:
+    field::get_ref data "instructions"

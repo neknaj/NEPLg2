@@ -151,7 +151,7 @@ impl ResourceProofCacheProbe {
         test_mode: bool,
     ) -> Option<PathBuf> {
         let mut hash = fnv1a64(NEPL_PROOF_CACHE_SCHEMA.as_bytes());
-        proof_cache_hash_str(&mut hash, target_cache_tag(target));
+        proof_cache_hash_str(&mut hash, target.as_str());
         proof_cache_hash_str(&mut hash, profile_cache_tag(profile));
         proof_cache_hash_u64(&mut hash, if test_mode { 1 } else { 0 });
         proof_cache_hash_current_executable(&mut hash)?;
@@ -234,15 +234,6 @@ fn proof_cache_hash_system_time(hash: &mut u64, time: SystemTime) -> Option<()> 
     Some(())
 }
 
-fn target_cache_tag(target: CompileTarget) -> &'static str {
-    match target {
-        CompileTarget::Wasm => "wasm",
-        CompileTarget::Wasi => "wasi",
-        CompileTarget::Wasix => "wasix",
-        CompileTarget::Llvm => "llvm",
-    }
-}
-
 fn profile_cache_tag(profile: BuildProfile) -> &'static str {
     match profile {
         BuildProfile::Debug => "debug",
@@ -274,6 +265,21 @@ fn fnv1a64_with_seed(mut hash: u64, bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proof_cache_paths_separate_llvm_operating_systems() {
+        let path = |target| {
+            ResourceProofCacheProbe::path_for_input(
+                Path::new("main.nepl"),
+                Path::new("stdlib"),
+                target,
+                BuildProfile::Release,
+                false,
+            )
+            .unwrap()
+        };
+        assert_ne!(path(CompileTarget::Llvm), path(CompileTarget::LlvmWindows));
+    }
 
     fn probe_with_preseed(preseeded: bool) -> ResourceProofCacheProbe {
         ResourceProofCacheProbe {

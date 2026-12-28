@@ -589,7 +589,7 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/cli/args/emit.nepl", "selfhost_cli_emit_set_new", ["purpose", "contract", "complexity"]),
     requirement("stdlib/neplg2/cli/args/emit.nepl", "selfhost_cli_emit_set_empty", ["purpose", "contract", "complexity"]),
     requirement("stdlib/neplg2/cli/args/emit.nepl", "selfhost_cli_emit_set_all", ["purpose", "contract", "complexity"]),
-    requirement("stdlib/neplg2/cli/args/emit.nepl", "selfhost_cli_emit_set_add", ["purpose", "contract", "complexity"]),
+    requirement("stdlib/neplg2/cli/args/emit.nepl", "insert", ["purpose", "contract", "complexity"]),
     typeConstructorRequirement("SelfhostTypeConstructor", ["purpose", "contract", "complexity", "authorityBoundary", "typeBoundary"], [
         requiredPattern("named type identity", /\bSelfhostNamedTypeId\b/),
         requiredPattern("checked constructor kind", /\bSelfhostTypeConstructorKind\b/),
@@ -1443,10 +1443,25 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_range_from_prefix", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_find_prefix_item_by_token_loop", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_find_prefix_item_by_token", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_validate_ascription_expected", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_span_from_ascription_error", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_ascribed_with_projection", ["purpose", "contract", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_ascribed_at_with_source", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "ascription_error_span", ["purpose", "contract", "returns", "complexity"], {
+        requiredPatterns: [
+            requiredPattern("missing operand location", /\bMissingExpressionTail\b/),
+            requiredPattern("inner diagnostic span", /\bTypeProjectFailed\b.*\bspan\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "ascribed_operand", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("shared expression ascription", /\bascribed_expression\b/),
+            requiredPattern("incompatible expectation", /\bAscriptionExpectedTypeConflict\b/),
+            requiredPattern("invalid annotation", /\bAscriptionProjectionFailed\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_ascribed_at_with_source", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("outer parameter type", /\bOuterConsumerArgument\b/),
+            requiredPattern("ordinary operand matching", /\bselfhost_expr_argument_match_at_with_source\b/),
+        ],
+    }),
     requirement("stdlib/neplg2/core/check/expr/argument.nepl", "selfhost_expr_argument_match_at_with_source", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "SelfhostExprAscriptionError", ["purpose", "contract"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "SelfhostExprAscriptionProjection", ["purpose", "contract", "complexity"]),
@@ -1462,6 +1477,23 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_head_projection_free", ["purpose", "contract", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "reduce_annotation", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "project_annotation", ["purpose", "contract", "returns", "complexity", "ownerBoundary"]),
+    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "combine_ascription", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("inferred type", /%\./),
+            requiredPattern("partial type unification", /\bmerge_patterns\b/),
+            requiredPattern("incompatible expectations", /\bAscriptionError::Conflict\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "ascribed_statement", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("prefix annotation marker", /\bTokenKind::Percent\b/),
+            requiredPattern("accumulated constraints", /\bcombine_ascription\b/),
+            requiredPattern("remaining input", /\btail\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "ascribed_expression", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [requiredPattern("shared statement rules", /\bascribed_statement\b/)],
+    }),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_type_prefix_list_from_range", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_type_span_from_range", ["purpose", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/ascription.nepl", "selfhost_expr_ascription_tail_span_from_tokens", ["purpose", "returns", "complexity"]),
@@ -1488,8 +1520,27 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/block_body.nepl", "selfhost_block_body_result_from_single_segment", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/block_body.nepl", "selfhost_block_body_result_from_segment_list", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "selfhost_check_expr_syntax_range_span", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "selfhost_check_expr_head_starts_with_percent", ["purpose", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "selfhost_check_expr_reduce_body_segment_with_projected_ascription", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "project_segment", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("shared expression ascription", /\bascribed_expression\b/),
+            requiredPattern("invalid type", /\bAscriptionFailed\b/),
+            requiredPattern("conflicting expectations", /\bAscriptionExpectedTypeConflict\b/),
+            requiredPattern("allocation failure", /\bOutOfMemory\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "reduce_annotated_line", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("annotation projection", /\bproject_segment\b/),
+            requiredPattern("block introducer rejection", /\bNotExpressionLine\b/),
+        ],
+    }),
+    requirement("stdlib/neplg2/core/check/expr/body_line.nepl", "selfhost_check_expr_reduce_block_intro_with_arena", ["purpose", "contract", "returns", "complexity", "ownerBoundary"], {
+        requiredPatterns: [
+            requiredPattern("annotation projection", /\bproject_segment\b/),
+            requiredPattern("separate trailing argument", /\bSelfhostTrailingBlockArgument\b/),
+            requiredPattern("expression line rejection", /\bNotBlockIntro\b/),
+        ],
+    }),
     requirement("stdlib/neplg2/core/check/expr/stage0.nepl", "selfhost_check_expr_stage0_make_prefix", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage0.nepl", "selfhost_check_expr_stage0_make_prefix_with_first_arg", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage0.nepl", "selfhost_check_expr_stage0_make_prefix_with_ascribed_first_arg", ["purpose", "contract", "returns", "complexity"]),
@@ -1538,7 +1589,21 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "check_segment", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "check_input", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "check_expression", ["purpose", "contract", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "selfhost_check_expr_stage1_ascription_body_line", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "selfhost_check_expr_stage1_ascription_body_line", ["purpose", "contract", "returns", "complexity", "doctest"], {
+        requiredPatterns: [
+            requiredPattern("consecutive annotations", /%i32 %\./),
+            requiredPattern("conflicting result type", /\bAscriptionExpectedTypeConflict\b/),
+        ],
+        doctestScenarios: [{
+            name: "expression and operand constraints",
+            label: /^\/\/:\s*neplg2:test[ \t]*\n\/\/:\s*ret:\s*0\s*$/m,
+            requiredPatterns: [
+                requiredPattern("expression and trailing block", /^\s*assert_eq 0 selfhost_check_expr_stage1_ascription_body_line\s*$/m),
+                requiredPattern("argument annotation", /^\s*assert_eq 0 selfhost_check_expr_stage1_ascribed_argument_body_line\s*$/m),
+                requiredPattern("nested call boundary", /^\s*assert_eq 0 selfhost_check_expr_stage1_nested_call_argument_body_line\s*$/m),
+            ],
+        }],
+    }),
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "selfhost_check_expr_stage1_ascribed_argument_body_line", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "selfhost_check_expr_stage1_named_argument_body_line", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/stage1.nepl", "selfhost_check_expr_stage1_nested_call_argument_body_line", ["purpose", "contract", "returns", "complexity"]),
@@ -1559,9 +1624,6 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_free_existing_error", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_free_argument_error", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "SelfhostCallReduceArgumentCheckState", ["purpose", "contract", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_check_state_new", ["purpose", "contract", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_check_state_free", ["purpose", "contract", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_check_state_into_arena", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_free_argument_state_error", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_push_checked_argument", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_error_from_candidate_collect", ["purpose", "returns", "complexity"]),
@@ -1569,7 +1631,7 @@ const DOC_SECTION_REQUIREMENTS = [
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_generic_state_error", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_expected_result", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_match_direct_with_source", ["purpose", "contract", "returns", "complexity"]),
-    requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_consume_loop_with_source", ["purpose", "contract", "returns", "complexity"]),
+    requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "check_application", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_nested_single_named_candidate_with_source", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_nested_named_candidates_with_source", ["purpose", "contract", "returns", "complexity"]),
     requirement("stdlib/neplg2/core/check/expr/call_reduce.nepl", "selfhost_call_reduce_argument_match_at_with_source_or_nested", ["purpose", "contract", "returns", "complexity"]),

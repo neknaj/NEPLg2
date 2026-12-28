@@ -20,9 +20,9 @@ fn main %impure fn i32 i32 \mode:
 const fixture = String.raw`
 
 fn definition_for_test %fn i32 fn bool SelfhostResolvedEnumDefinition \id\right:
-    let declaration if right (source_span_new_unchecked 7 17 35) (source_span_new_unchecked 7 0 17)
-    let name if right (source_span_new_unchecked 7 22 27) (source_span_new_unchecked 7 5 9)
-    SelfhostResolvedEnumDefinition SelfhostResolvedNominalDeclarationKind::Enum (selfhost_named_type_id_new id) declaration name none 0 0 0
+    let declaration if right source_span_new_unchecked 7 17 35 source_span_new_unchecked 7 0 17
+    let name if right source_span_new_unchecked 7 22 27 source_span_new_unchecked 7 5 9
+    SelfhostResolvedEnumDefinition SelfhostResolvedNominalDeclarationKind::Enum selfhost_named_type_id_new id declaration name none 0 0 0
 
 fn lookup_outcome %fn Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind i32 \result:
     match result:
@@ -35,29 +35,29 @@ fn lookup_outcome %fn Result i32 SelfhostResolvedEnumDefinitionLookupErrorKind i
 
 pub fn check_definition_lookup %impure fn i32 i32 \mode:
     let n if gt mode 0 mode 2
-    let tokens %Vec SelfhostToken v::vec_empty
-    let variants %Vec SelfhostResolvedEnumVariantHeader v::vec_empty
+    let tokens %Vec SelfhostToken v::empty
+    let variants %Vec SelfhostResolvedEnumVariantHeader v::empty
     let constructors unwrap_ok selfhost_type_constructor_table_new
     let mut definitions %Vec SelfhostResolvedEnumDefinition unwrap_ok v::with_capacity n
     let mut i 0
     while lt i n:
         do:
             let id if eq mode -1 0 i
-            let right or (eq mode -2) (eq i (sub n 1))
-            set definitions unwrap_ok v::push definitions (definition_for_test id right)
+            let right or eq mode -2 eq i sub n 1
+            set definitions unwrap_ok v::push definitions definition_for_test id right
             set i add i 1
     let session SelfhostResolvedEnumSession "enum Left:\n    A\nenum Right:\n    B\n" tokens constructors definitions variants false
-    let target if eq mode -1 0 (sub n 1)
-    let nominal lookup_outcome selfhost_resolved_enum_session_definition_index_result &session (selfhost_named_type_id_new target)
+    let target if eq mode -1 0 sub n 1
+    let nominal lookup_outcome selfhost_resolved_enum_session_definition_index_result &session selfhost_named_type_id_new target
     let name source_span_new_unchecked 7 22 27
     let located lookup_outcome selfhost_resolved_enum_session_definition_index_result &session name "Right"
-    let unknown lookup_outcome selfhost_resolved_enum_session_definition_index_result &session (selfhost_named_type_id_new n)
-    let different_file lookup_outcome selfhost_resolved_enum_session_definition_index_result &session (source_span_new_unchecked 8 22 27) "Right"
+    let unknown lookup_outcome selfhost_resolved_enum_session_definition_index_result &session selfhost_named_type_id_new n
+    let different_file lookup_outcome selfhost_resolved_enum_session_definition_index_result &session source_span_new_unchecked 8 22 27 "Right"
     let different_name lookup_outcome selfhost_resolved_enum_session_definition_index_result &session name "Left"
     selfhost_resolved_enum_session_free session
-    let by_id eq nominal (if eq mode -1 -2 (sub n 1))
-    let by_name eq located (if eq mode -2 -2 (sub n 1))
-    let missing and (eq unknown -1) and (eq different_file -1) (eq different_name -1)
+    let by_id eq nominal if eq mode -1 -2 sub n 1
+    let by_name eq located if eq mode -2 -2 sub n 1
+    let missing and eq unknown -1 and eq different_file -1 eq different_name -1
     if and by_id and by_name missing 1 0
 `;
 

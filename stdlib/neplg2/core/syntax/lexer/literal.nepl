@@ -3,6 +3,7 @@
 //: [引用符/いんようふ]とエスケープの[誤/あやま]りは[字句解析/じくかいせき]で[検出/けんしゅつ]し、[数値/すうち]の[範囲/はんい]は[型検査/かたけんさ]で[検証/けんしょう]する。
 #indent 4
 
+#import "core/ascii" as { is_ascii_digit }
 #import "core/math" as *
 #import "core/result" as *
 #import "neplg2/core/infra/diag" as *
@@ -27,7 +28,7 @@
 //:
 //: [計算量/けいさんりょう]
 //: - 1 バイトの[判定/はんてい]が O(1) のとき、[数字/すうじ] k [桁/けた]に[対/たい]し[時間/じかん] O(k)、[追加/ついか][領域/りょういき] O(1) である。
-pub fn lex_digits_end %fn str fn i32 fn i32 fn (fn i32 bool) i32 \source\n\start\accept:
+pub fn lex_digits_end %fn str fn i32 fn i32 fn fn i32 bool i32 \source\n\start\accept:
     let mut pos start
     let mut scanning true
     while and scanning lt pos n:
@@ -39,11 +40,11 @@ pub fn lex_digits_end %fn str fn i32 fn i32 fn (fn i32 bool) i32 \source\n\start
 //: 10 [進数/しんすう]では[整数/せいすう][部/ぶ]の[直後/ちょくご]に `.` がある[場合/ばあい]だけ[小数/しょうすう][部/ぶ]を[走査/そうさ]する。
 //: [小数点/しょうすうてん]を[検索/けんさく]するための[再走査/さいそうさ]を[行/おこな]わずにトークンの[種類/しゅるい]を[決定/けってい]する。
 fn decimal_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
-    let whole lex_digits_end source n (add start 1) @lex_is_digit
+    let whole lex_digits_end source n add start 1 is_ascii_digit
     if:
-        and lt whole n eq (lex_byte_or_end source whole) '.'
+        and lt whole n eq lex_byte_or_end source whole '.'
         then:
-            let end lex_digits_end source n (add whole 1) @lex_is_digit
+            let end lex_digits_end source n add whole 1 is_ascii_digit
             selfhost_token_new TokenKind::FloatLiteral file_id start end
         else:
             selfhost_token_new TokenKind::IntLiteral file_id start whole
@@ -52,7 +53,7 @@ fn decimal_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\st
 //: `0x`、`0b`、`0o` と[各/かく][大文字/おおもじ][表記/ひょうき]は[数字/すうじ][列/れつ]と[同/おな]じトークンに[含/ふく]める。
 pub fn lex_number_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\file_id\start:
     let next add start 1
-    let marker if (and lt next n eq (lex_byte_or_end source start) '0') (lex_byte_or_end source next) -1
+    let marker if and lt next n eq lex_byte_or_end source start '0' lex_byte_or_end source next -1
     let prefixed match marker:
         'x':
             true
@@ -71,7 +72,7 @@ pub fn lex_number_token %fn str fn i32 fn i32 fn i32 SelfhostToken \source\n\fil
     if:
         prefixed
         then:
-            let end lex_digits_end source n (add next 1) @lex_is_ident_continue
+            let end lex_digits_end source n add next 1 @lex_is_ident_continue
             selfhost_token_new TokenKind::IntLiteral file_id start end
         else:
             decimal_token source n file_id start
@@ -110,7 +111,7 @@ pub fn lex_string_token %fn str fn i32 fn i32 fn i32 Result SelfhostToken LexDia
             Result::Err lex_diag_new SelfhostLexerDiagnosticCode::StringInvalidEscape span "invalid escape in string literal"
         else:
             if:
-                eq (literal_byte source pos n) '"'
+                eq literal_byte source pos n '"'
                 then:
                     Result::Ok selfhost_token_new TokenKind::StringLiteral file_id start add pos 1
                 else:
@@ -146,14 +147,14 @@ pub fn lex_char_token %fn str fn i32 fn i32 fn i32 Result SelfhostToken LexDiagn
         -1:
             invalid_char file_id start pos "unterminated char literal"
         '\'':
-            invalid_char file_id pos (add pos 1) "empty char literal"
+            invalid_char file_id pos add pos 1 "empty char literal"
         '\\':
             match decode_escape source pos n EscapeSyntax::Char:
                 Result::Err e:
                     invalid_char file_id pos e.next char_escape_message e.kind
                 Result::Ok decoded:
                     if:
-                        eq (literal_byte source decoded.next n) '\''
+                        eq literal_byte source decoded.next n '\''
                         then:
                             Result::Ok selfhost_token_new TokenKind::CharLiteral file_id start add decoded.next 1
                         else:
@@ -166,4 +167,4 @@ pub fn lex_char_token %fn str fn i32 fn i32 fn i32 Result SelfhostToken LexDiagn
                 '\'':
                     Result::Ok selfhost_token_new TokenKind::CharLiteral file_id start add next 1
                 _:
-                    invalid_char file_id next (scalar_end source next n) "char literal must contain one character"
+                    invalid_char file_id next scalar_end source next n "char literal must contain one character"

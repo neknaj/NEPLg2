@@ -3,9 +3,12 @@ extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
 
+#[cfg(test)]
 use super::model::ResourceModule;
+#[cfg(test)]
 use super::summary_dependency::build_function_summary_dependencies;
 
+#[cfg(test)]
 pub(super) fn initial_summary_order(module: &ResourceModule) -> Vec<usize> {
     let dependencies = build_function_summary_dependencies(module);
     summary_order_from_dependencies(module.functions.len(), &dependencies)

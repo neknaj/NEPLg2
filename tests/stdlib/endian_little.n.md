@@ -19,23 +19,23 @@ ret: 1
 #import "core/math" as *
 
 fn main %fn void i32 \void:
-    let out unwrap_ok byte_builder_push_u8 byte_builder_empty 255
+    let out unwrap_ok push byte_builder_empty 255
     let out unwrap_ok little::append out -2147483648
     let out unwrap_ok little::append out 2147483647
-    let bytes unwrap_ok byte_builder_finish out
+    let bytes unwrap_ok finish out
     let minimum unwrap little::read &bytes 1
     let maximum unwrap little::read &bytes 5
-    let first unwrap io_bytebuf_byte_at &bytes 0
-    let high unwrap io_bytebuf_byte_at &bytes 4
-    let low unwrap io_bytebuf_byte_at &bytes 5
-    let last unwrap io_bytebuf_byte_at &bytes 8
+    let first unwrap byte_at &bytes 0
+    let high unwrap byte_at &bytes 4
+    let low unwrap byte_at &bytes 5
+    let last unwrap byte_at &bytes 8
     let negative is_none little::read &bytes -1
     let short is_none little::read &bytes 6
     let overflow is_none little::read &bytes 2147483647
-    io_bytebuf_free bytes
-    let values and (eq minimum -2147483648) (eq maximum 2147483647)
-    let raw and (and (eq first 255) (eq high 128)) (and (eq low 255) (eq last 127))
-    if and (and values raw) (and negative (and short overflow)) 1 0
+    free bytes
+    let values and eq minimum -2147483648 eq maximum 2147483647
+    let raw and and eq first 255 eq high 128 and eq low 255 eq last 127
+    if and and values raw and negative and short overflow 1 0
 ```
 
 ## 31 ビットに制限した保存形式
@@ -58,9 +58,9 @@ ret: 2147483647
 fn main %impure fn void i32 \void:
     let summary unwrap_ok selfhost_memo_trait_artifact_word_codec_stage0
     let roundtrip selfhost_memo_trait_artifact_word_codec_read_word_result_is_ok_value summary.roundtrip_word 66051
-    let short selfhost_memo_trait_artifact_word_codec_read_error_kind_eq (unwrap_err summary.unexpected_end) SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-    let signed selfhost_memo_trait_artifact_word_codec_read_error_kind_eq (unwrap_err summary.high_bit_word) SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
-    let negative selfhost_memo_trait_artifact_word_codec_write_error_kind_eq (unwrap_err summary.negative_write) SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported
+    let short selfhost_memo_trait_artifact_word_codec_read_error_kind_eq unwrap_err summary.unexpected_end SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
+    let signed selfhost_memo_trait_artifact_word_codec_read_error_kind_eq unwrap_err summary.high_bit_word SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
+    let negative selfhost_memo_trait_artifact_word_codec_write_error_kind_eq unwrap_err summary.negative_write SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported
     let bytes %Vec u8 unwrap_ok v::new
     let bytes unwrap_ok selfhost_memo_trait_artifact_word_codec_push_word_result bytes 2147483647
     let upper unwrap_ok selfhost_memo_trait_artifact_word_codec_word_at_index_result &bytes 0
@@ -68,6 +68,6 @@ fn main %impure fn void i32 \void:
     let offset unwrap_err selfhost_memo_trait_artifact_word_codec_word_at_byte_result &bytes 2147483647
     v::free bytes
     let past selfhost_memo_trait_artifact_word_codec_read_error_kind_eq overflow SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-    let same and past (selfhost_memo_trait_artifact_word_codec_read_error_kind_eq overflow offset)
-    if and (and roundtrip short) (and signed (and negative same)) upper 0
+    let same and past selfhost_memo_trait_artifact_word_codec_read_error_kind_eq overflow offset
+    if and and roundtrip short and signed and negative same upper 0
 ```

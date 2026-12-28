@@ -5,6 +5,7 @@
 ## outline region cursor validates storage boundaries
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_scalar_region_cursor_and_bounds
 exit_code: 0
 stdout: ""
 ```neplg2

@@ -3,6 +3,8 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { collectNeplDocumentation } = require("./nepl_documentation");
+const { parseNeplDocumentation } = require("./parser");
 
 const ROOT = path.resolve(__dirname, "..");
 const STDLIB_ROOTS = [
@@ -48,45 +50,8 @@ function toRepoPath(filePath) {
     return path.relative(ROOT, filePath).split(path.sep).join("/");
 }
 
-function hasDoctest(docLines) {
-    return docLines.some((line) => /\bneplg2:test\b/.test(line));
-}
-
-function moduleDocLines(lines) {
-    for (let index = 0; index < Math.min(lines.length, 40); index += 1) {
-        if (declarationAt(lines[index])) {
-            return [];
-        }
-        if (!lines[index].trimStart().startsWith("//:")) {
-            continue;
-        }
-        const doc = [];
-        for (let cursor = index; cursor < lines.length; cursor += 1) {
-            if (!lines[cursor].trimStart().startsWith("//:")) {
-                break;
-            }
-            doc.push(lines[cursor]);
-        }
-        return doc;
-    }
-    return [];
-}
-
-function precedingDocLines(lines, index) {
-    let cursor = index - 1;
-    while (cursor >= 0 && lines[cursor].trim() === "") {
-        cursor -= 1;
-    }
-    const doc = [];
-    while (cursor >= 0 && lines[cursor].trimStart().startsWith("//:")) {
-        doc.push(lines[cursor]);
-        cursor -= 1;
-    }
-    return doc.reverse();
-}
-
 function declarationAt(line) {
-    return line.match(/^\s*(?:pub\s+)?(fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
+    return line.match(/^\s*(?:pub\s+)?(?:linear\s+(?=enum\s))?(fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)\b/);
 }
 
 function indentOf(line) {
@@ -107,6 +72,7 @@ const stats = {
     declarationNoDoctest: 0,
     publicDeclarationNoDoctest: 0,
     privateDeclarationNoDoctest: 0,
+    declarationsWithCheckedExamples: 0,
 };
 const samples = [];
 
@@ -120,11 +86,16 @@ for (const filePath of STDLIB_ROOTS.flatMap(walkNeplFiles).sort()) {
     stats.files += 1;
     const text = fs.readFileSync(filePath, "utf8").replace(/\r\n/g, "\n");
     const lines = text.split("\n");
-    const moduleDoc = moduleDocLines(lines);
-    if (moduleDoc.length === 0) {
+    const blocks = collectNeplDocumentation(lines);
+    const { registered, runnable } = parseNeplDocumentation(text, blocks);
+    const moduleDoc = blocks.find(block => block.kind === "module");
+    const declarationDocs = new Map(blocks
+        .filter(block => block.declaration !== null)
+        .map(block => [block.declaration, block]));
+    if (!moduleDoc) {
         stats.moduleNoDoc += 1;
         sample(`${toRepoPath(filePath)}: module doc is missing`);
-    } else if (!hasDoctest(moduleDoc)) {
+    } else if (!registered.has(moduleDoc)) {
         stats.moduleNoDoctest += 1;
     }
 
@@ -169,13 +140,14 @@ for (const filePath of STDLIB_ROOTS.flatMap(walkNeplFiles).sort()) {
             continue;
         }
         stats.declarations += 1;
-        const doc = precedingDocLines(lines, index);
-        if (doc.length === 0) {
+        const doc = declarationDocs.get(index);
+        if (runnable.has(doc)) stats.declarationsWithCheckedExamples += 1;
+        if (!doc) {
             stats.declarationNoDoc += 1;
             sample(
                 `${toRepoPath(filePath)}:${index + 1}: ${declaration[1]} ${declaration[2]} doc is missing`,
             );
-        } else if (!hasDoctest(doc)) {
+        } else if (!registered.has(doc)) {
             stats.declarationNoDoctest += 1;
             if (line.trimStart().startsWith("pub ")) {
                 stats.publicDeclarationNoDoctest += 1;

@@ -70,7 +70,7 @@ fn lex_dedents %impure fn Vec SelfhostToken impure fn i32 impure fn i32 impure f
 
 //: EOF で[残/のこ]りの[階層/かいそう]を[閉/と]じる。スタック[先頭/せんとう]の[幅/はば] 0 は[階層数/かいそうすう]から[除/のぞ]く。
 fn lex_finish_eof %impure fn Vec SelfhostToken impure fn Vec i32 impure fn i32 impure fn i32 Result Vec SelfhostToken LexDiagnostic \tokens\stack\file_id\offset:
-    let dedents sub (len &stack) 1
+    let dedents sub len &stack 1
     free stack
     match lex_dedents tokens file_id offset dedents:
         Result::Err diag:

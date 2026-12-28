@@ -1,0 +1,59 @@
+//: # 代入先の型と右辺の範囲
+//: 変数の定義 ID から右辺の期待型を求める。代入式の結果型は unit である。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
+#import "neplg2/core/syntax/token" as *
+#import "../expr/expectation" as *
+#import "../expr/model" as *
+#import "./function_bindings" as *
+
+//: 名前の出現位置を保存し、代入先の型エラーと外側の式の型エラーを区別する。
+pub struct Assignment:
+    id %SelfhostDefId
+    expected %SelfhostTypeExpectation
+    value %SelfhostSyntaxRange
+
+//: 先頭の set と名前を除く範囲を一つの式として返す。未解決の値は検査を保留する。
+pub fn assignment %fn &Vec SelfhostToken fn str fn &SelfhostFunctionBindings fn SelfhostSyntaxRange Result Option Assignment SelfhostCallReduceError \tokens\source\bindings\range:
+    match range:
+        SelfhostSyntaxRange::Empty: Result::Ok none
+        SelfhostSyntaxRange::Range items:
+            let first items.first_token
+            let present match v::get tokens first:
+                Option::None: false
+                Option::Some head:
+                    match head.kind:
+                        TokenKind::KwSet: true
+                        _: false
+            if present:
+                then:
+                    let pending selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem items.span
+                    if lt items.token_count 3:
+                        then: Result::Err pending
+                        else:
+                            match v::get tokens add first 1:
+                                Option::None: Result::Err pending
+                                Option::Some name:
+                                    match name.kind:
+                                        TokenKind::Ident:
+                                            match local_value bindings source name.span:
+                                                Option::None: Result::Err pending
+                                                Option::Some slot:
+                                                    if slot.mutable:
+                                                        then:
+                                                            let value selfhost_parser_syntax_range_from_indices tokens v::len tokens add first 2 add first items.token_count
+                                                            let expected selfhost_type_expectation_new slot.value_type SelfhostTypeExpectationSource::OuterConsumerArgument name.span
+                                                            Result::Ok some Assignment slot.def_id expected value
+                                                        else: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::MutationImmutable name.span
+                                        _: Result::Err pending
+                else: Result::Ok none

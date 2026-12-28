@@ -38,7 +38,7 @@
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 #import "core/result" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
 #import "core/str" as *
 #import "alloc/string/storage" as *
 

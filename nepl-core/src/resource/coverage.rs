@@ -16,6 +16,7 @@ use super::coverage_hir_scope::HirCoverageModuleIndex;
 use super::coverage_kind::ResourceCoverageKind;
 use super::coverage_operation::ResourceCoveragePlaceOperation;
 use super::coverage_resource::resource_function_coverage;
+use super::hir_definition_index::HirDefinitionIndex;
 use super::model::{Place, ResourceModule};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,11 +95,21 @@ pub fn compare_hir_resource_lowering_typed(
     resource: &ResourceModule,
     types: &TypeCtx,
 ) -> ResourceLoweringCoverage {
+    compare_hir_resource_with_index(HirDefinitionIndex::new(module, types), resource)
+}
+
+/// HIR と Resource IR の操作を別々に数える。定義の照合に使う索引はここで消費する。
+pub(crate) fn compare_hir_resource_with_index(
+    index: HirDefinitionIndex<'_>,
+    resource: &ResourceModule,
+) -> ResourceLoweringCoverage {
+    let module = index.module;
+    let types = index.types;
     let mut resource_functions = BTreeMap::new();
     for function in &resource.functions {
         resource_functions.insert(function.name.as_str(), function);
     }
-    let hir_module_index = HirCoverageModuleIndex::new(module);
+    let hir_module_index = HirCoverageModuleIndex::new(&index);
 
     let mut functions = Vec::new();
     let mut diagnostics = Vec::new();

@@ -1,0 +1,122 @@
+#indent 4
+
+//: 複数の関数を一組として検査する。型表と本体を所有するのは検査済みのモジュールである。
+//: 読み出しでは項目の値だけを返し、検査後に書き換え可能な列を公開しない。
+
+#import "compiler/ir/model" as *
+#import "./module/tables" as t
+#import "./module/tables" as { IrTables }
+#import "./module/declarations" as decl
+#import "./module/verify" as body
+#import "./simplify" as pass
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/option" as *
+#import "core/result" as *
+
+pub struct IrModule:
+    data %IrTables
+
+//: 署名を先に検査する。参照先が確定してから全ての本体を調べる。
+//: エラーがあれば未検査の表を外部に渡さず、五つの列を全て解放する。
+pub fn verify %impure fn Vec IrType impure fn Vec IrFunctionType impure fn Vec IrDefinition impure fn Vec IrInstruction impure fn Vec IrValueId impure fn IrFunctionId Result IrModule IrModuleError \params\signatures\definitions\instructions\arguments\entry:
+    let data t::tables params signatures definitions instructions arguments entry
+    let invalid match decl::check &data:
+        Option::Some error: some error
+        Option::None: body::check &data
+    match invalid:
+        Option::Some error:
+            t::free data
+            Result::Err error
+        Option::None: Result::Ok IrModule data
+
+//: 定義順に命令範囲が重ならず並ぶことを、最初の書き換えに先立って確認する。
+//: 一部を共有する範囲では、同じ命令でも参照先の基準位置が異なり得る。
+fn disjoint %fn &IrTables bool \data:
+    let mut i 0
+    let mut end 0
+    let mut valid true
+    while and valid lt i t::definition_count data:
+        do:
+            let item t::definition data i
+            let code item.code
+            set valid ge code.start end
+            set end add code.start code.count
+            set i add i 1
+    valid
+
+//: 互いに独立した検証済みの本体を関数単位で簡約する。
+//: 定義順で非重複を確認できない場合は、元のモジュールを維持する。
+pub fn simplify %impure fn IrModule IrModule \program:
+    let data %&IrTables field::get_ref &program "data"
+    if disjoint data:
+        then:
+            let mut i 0
+            while lt i t::definition_count data:
+                do:
+                    let item t::definition data i
+                    pass::simplify t::code data item.code
+                    set i add i 1
+        else: unit
+    program
+
+//: 借用が全て終了してからモジュールの所有領域を一度だけ解放する。
+pub fn free %impure fn IrModule unit \program:
+    t::free field::get program "data"
+
+//: 公開する定義の番号を返す。
+pub fn entry %fn &IrModule IrFunctionId \program:
+    t::entry field::get_ref program "data"
+
+//: 引数型の総数を O(1) で取得する。
+pub fn parameter_count %fn &IrModule i32 \program:
+    t::parameter_count field::get_ref program "data"
+
+//: 添字の範囲内なら引数型を O(1) で取得する。範囲外は None を返す。
+pub fn parameter %fn &IrModule fn i32 Option IrType \program\index:
+    if decl::contains parameter_count program index:
+        then: some t::parameter field::get_ref program "data" index
+        else: none
+
+//: 署名の総数を O(1) で取得する。
+pub fn signature_count %fn &IrModule i32 \program:
+    t::signature_count field::get_ref program "data"
+
+//: 添字の範囲内なら署名を O(1) で取得する。範囲外は None を返す。
+pub fn signature %fn &IrModule fn i32 Option IrFunctionType \program\index:
+    if decl::contains signature_count program index:
+        then: some t::signature field::get_ref program "data" index
+        else: none
+
+//: 関数定義の総数を O(1) で取得する。
+pub fn definition_count %fn &IrModule i32 \program:
+    t::definition_count field::get_ref program "data"
+
+//: 添字の範囲内なら関数定義を O(1) で取得する。範囲外は None を返す。
+pub fn definition %fn &IrModule fn i32 Option IrDefinition \program\index:
+    if decl::contains definition_count program index:
+        then: some t::definition field::get_ref program "data" index
+        else: none
+
+//: 命令の総数を O(1) で取得する。
+pub fn instruction_count %fn &IrModule i32 \program:
+    t::instruction_count field::get_ref program "data"
+
+//: 添字の範囲内なら命令を O(1) で取得する。範囲外は None を返す。
+pub fn instruction %fn &IrModule fn i32 Option IrInstruction \program\index:
+    if decl::contains instruction_count program index:
+        then: some t::instruction field::get_ref program "data" index
+        else: none
+
+//: 実引数の総数を O(1) で取得する。
+pub fn argument_count %fn &IrModule i32 \program:
+    t::argument_count field::get_ref program "data"
+
+//: 添字の範囲内なら実引数を O(1) で取得する。範囲外は None を返す。
+pub fn argument %fn &IrModule fn i32 Option IrValueId \program\index:
+    if decl::contains argument_count program index:
+        then: some t::argument field::get_ref program "data" index
+        else: none

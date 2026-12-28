@@ -41,9 +41,9 @@
 //:     match selfhost_memo_trait_artifact_word_codec_stage0:
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_artifact_word_codec_read_word_result_is_ok_value summary.roundtrip_word 66051
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_artifact_word_codec_read_error_kind_eq (unwrap_err summary.unexpected_end) SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_artifact_word_codec_read_error_kind_eq (unwrap_err summary.high_bit_word) SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_artifact_word_codec_write_error_kind_eq (unwrap_err summary.negative_write) SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_artifact_word_codec_read_error_kind_eq unwrap_err summary.unexpected_end SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_artifact_word_codec_read_error_kind_eq unwrap_err summary.high_bit_word SelfhostMemoTraitArtifactWordReadErrorKind::WordHighBitUnsupported
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_artifact_word_codec_write_error_kind_eq unwrap_err summary.negative_write SelfhostMemoTraitArtifactWordWriteErrorKind::NegativeWordUnsupported
 //:             let shown checks_print_report checks4
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -130,7 +130,7 @@ pub fn selfhost_memo_trait_artifact_word_codec_word_at_byte_result %fn &Vec u8 f
 //: - `word_index` は 4 バイト[単位/たんい]の[添字/そえじ]である。[乗算/じょうざん]の[前/まえ]に、バイト[位置/いち]を i32 で[表/あらわ]せるか[調/しら]べる。
 pub fn selfhost_memo_trait_artifact_word_codec_word_at_index_result %fn &Vec u8 fn i32 Result i32 SelfhostMemoTraitArtifactWordReadErrorKind \bytes\word_index:
     if:
-        or (lt word_index 0) (gt word_index 536870911)
+        or lt word_index 0 gt word_index 536870911
         then:
             Result::Err SelfhostMemoTraitArtifactWordReadErrorKind::UnexpectedEnd
         else:

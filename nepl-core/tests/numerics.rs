@@ -8,7 +8,7 @@ fn test_i32_literals_decimal() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let a 123;
     let b -45;
     add a b
@@ -24,7 +24,7 @@ fn test_i32_literals_hex() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let a 0x10;      // 16
     let b 0xFF;      // 255
     let c 0x0;       // 0
@@ -42,12 +42,12 @@ fn test_f32_literals() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let a 1.5;
     let b -0.5;
     let c 10.0;
     // (1.5 + (-0.5)) * 10.0 = 1.0 * 10.0 = 10.0
-    let res <f32> mul (add a b) c;
+    let res %f32 mul add a b c;
     cast res
 "#;
     let v = run_main_i32(src);
@@ -62,11 +62,11 @@ fn test_u8_literals_and_wrapping_add() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let a <u8> cast 255;
-    let b <u8> cast 1;
+fn main %fn void i32 \void:
+    let a %u8 cast 255;
+    let b %u8 cast 1;
     // 255 + 1 should wrap to 0 for u8
-    let c <u8> add a b;
+    let c %u8 add a b;
     cast c
 "#;
     let v = run_main_i32(src);
@@ -81,11 +81,11 @@ fn test_u8_wrapping_sub() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let a <u8> cast 0;
-    let b <u8> cast 1;
+fn main %fn void i32 \void:
+    let a %u8 cast 0;
+    let b %u8 cast 1;
     // 0 - 1 should wrap to 255 for u8
-    let c <u8> sub a b;
+    let c %u8 sub a b;
     cast c
 "#;
     let v = run_main_i32(src);
@@ -100,11 +100,11 @@ fn test_u8_wrapping_mul() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let a <u8> cast 16;
-    let b <u8> cast 17;
+fn main %fn void i32 \void:
+    let a %u8 cast 16;
+    let b %u8 cast 17;
     // 16 * 17 = 272. 272 % 256 = 16
-    let c <u8> mul a b;
+    let c %u8 mul a b;
     cast c
 "#;
     let v = run_main_i32(src);
@@ -119,12 +119,12 @@ fn test_u8_division_and_remainder() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let a <u8> cast 200;
-    let b <u8> cast 20;
-    let div_res <u8> div_u a b; // 10
-    let rem_res <u8> rem_u a b; // 0
-    add (cast div_res) (cast rem_res)
+fn main %fn void i32 \void:
+    let a %u8 cast 200;
+    let b %u8 cast 20;
+    let div_res %u8 div_u a b; // 10
+    let rem_res %u8 rem_u a b; // 0
+    add cast div_res cast rem_res
 "#;
     let v = run_main_i32(src);
     assert_eq!(v, 10);
@@ -138,17 +138,17 @@ fn test_u8_comparisons() {
 #import "core/math" as *
 #import "core/cast" as *
 
-fn main <()->i32> ():
-    let a <u8> cast 10;
-    let b <u8> cast 20;
-    let c <u8> cast 10;
+fn main %fn void i32 \void:
+    let a %u8 cast 10;
+    let b %u8 cast 20;
+    let c %u8 cast 10;
     let mut score 0;
-    if lt_u a b set score add score 1 ();
-    if le_u a c set score add score 1 ();
-    if gt_u b a set score add score 1 ();
-    if ge_u b c set score add score 1 ();
-    if eq a c   set score add score 1 ();
-    if ne a b   set score add score 1 ();
+    if lt_u a b set score add score 1 unit;
+    if le_u a c set score add score 1 unit;
+    if gt_u b a set score add score 1 unit;
+    if ge_u b c set score add score 1 unit;
+    if eq a c   set score add score 1 unit;
+    if ne a b   set score add score 1 unit;
     score
 "#;
     let v = run_main_i32(src);
@@ -162,7 +162,7 @@ fn test_bitwise_operations() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let a 0xC; // 12
     let b 0xA; // 10
     // and: 1000 (8)
@@ -185,7 +185,7 @@ fn test_shift_operations() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let a 8;
     let b -16;
     // shl 8 1 -> 16
@@ -208,14 +208,14 @@ fn test_f32_comparisons() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let mut score 0;
-    if lt 1.0 2.0 set score add score 1 ();
-    if le 2.0 2.0 set score add score 1 ();
-    if gt 3.0 2.0 set score add score 1 ();
-    if ge 3.0 3.0 set score add score 1 ();
-    if eq 4.0 4.0 set score add score 1 ();
-    if ne 4.0 5.0 set score add score 1 ();
+    if lt 1.0 2.0 set score add score 1 unit;
+    if le 2.0 2.0 set score add score 1 unit;
+    if gt 3.0 2.0 set score add score 1 unit;
+    if ge 3.0 3.0 set score add score 1 unit;
+    if eq 4.0 4.0 set score add score 1 unit;
+    if ne 4.0 5.0 set score add score 1 unit;
     score
 "#;
     let v = run_main_i32(src);

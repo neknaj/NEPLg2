@@ -3,11 +3,11 @@
 
 #indent 4
 
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_host_action_failure_recovery" as *
 #import "platforms/gui/web/font_registered_run_next_command" as { GuiFontWebRegisteredRunNextCommandPhaseRunOwner }
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_host_request" as *
-#import "alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_retry_policy" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_host_request" as *
+#import "std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_run_schedule" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/gui/error" as *
@@ -32,6 +32,7 @@
 #import "std/gui/compositor_tile_present_virtual_drain" as *
 #import "std/gui/host" as *
 
+#test
 fn gui_font_web_registered_run_executor_test_provenance %fn Option GuiError fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionFailureRecoveryDiagnostic fn GuiFontRegisteredFaceSimpleGlyphIndexedStrokeCompositorTileRleBeginFrameHostActionRetryBudget i32 \category\diagnostic\budget:
     let category_evidence %i32 match category:
         Option::Some value:
@@ -50,6 +51,7 @@ fn gui_font_web_registered_run_executor_test_provenance %fn Option GuiError fn G
         _: 0
     add add category_evidence diagnostic_evidence budget_evidence
 
+#test
 fn gui_font_web_registered_run_executor_test_state_evidence %fn &GuiRgba8888CompositorTileRlePresentDispatchLoopState i32 \state:
     let dispatch %GuiRgba8888CompositorTileRlePresentDispatchState gui_rgba8888_compositor_tile_rle_present_dispatch_loop_state_dispatch state
     let schedule %GuiRgba8888CompositorTileRlePresentScheduleState gui_rgba8888_compositor_tile_rle_present_dispatch_state_schedule &dispatch
@@ -59,8 +61,9 @@ fn gui_font_web_registered_run_executor_test_state_evidence %fn &GuiRgba8888Comp
     let evidence3 %i32 add evidence2 if eq gui_rgba8888_compositor_tile_rle_present_virtual_drain_seen_run_count &drain 1 then 64 else 0
     add evidence3 if eq gui_rgba8888_compositor_tile_rle_present_virtual_drain_seen_pixel_count &drain 16 then 128 else 0
 
-pub fn gui_font_web_registered_run_executor_test_success_owner %impure fn unit impure fn i32 impure fn i32 Result GuiFontWebRegisteredRunExecutionSuccess i32 \_unit\command_budget\pixel_budget:
-    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+#test
+pub fn gui_font_web_registered_run_executor_test_success_owner %impure fn i32 impure fn i32 Result GuiFontWebRegisteredRunExecutionSuccess i32 \command_budget\pixel_budget:
+    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: Result::Err evidence
         Result::Ok yield_owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide yield_owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::ResumeSlice:
@@ -81,13 +84,14 @@ pub fn gui_font_web_registered_run_executor_test_success_owner %impure fn unit i
                                         Result::Err _: Result::Err sub 0 1
                                         Result::Ok _: Result::Err 0
                                 Result::Ok policy:
-                                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                                     match gui_font_web_registered_retry_yield_next_command_execute_run &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen next:
                                         Result::Ok success: Result::Ok success
                                         Result::Err error: Result::Err gui_font_web_registered_run_executor_test_error_evidence error
 
-pub fn gui_font_web_registered_run_executor_test_fresh_run_owner %impure fn unit Result GuiFontWebRegisteredRunNextCommandPhaseRunOwner i32 \_unit:
-    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+#test
+pub fn gui_font_web_registered_run_executor_test_fresh_run_owner %impure fn void Result GuiFontWebRegisteredRunNextCommandPhaseRunOwner i32 \void:
+    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: Result::Err evidence
         Result::Ok yield_owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide yield_owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::ResumeSlice:
@@ -107,8 +111,8 @@ pub fn gui_font_web_registered_run_executor_test_fresh_run_owner %impure fn unit
                                     Result::Err 0
 
 #test
-pub fn gui_font_web_registered_run_executor_test_success_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+pub fn gui_font_web_registered_run_executor_test_success_contract %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: evidence
         Result::Ok yield_owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide yield_owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::ResumeSlice:
@@ -129,7 +133,7 @@ pub fn gui_font_web_registered_run_executor_test_success_contract %impure fn uni
                                         Result::Err _: sub 0 1
                                         Result::Ok _: 0
                                 Result::Ok policy:
-                                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                                     match gui_font_web_registered_retry_yield_next_command_execute_run &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen next:
                                         Result::Err error:
                                             gui_font_web_registered_run_executor_test_error_evidence error
@@ -152,6 +156,7 @@ pub fn gui_font_web_registered_run_executor_test_success_contract %impure fn uni
                                                 Result::Err _: sub 0 1
                                                 Result::Ok _: add add add 256 command_evidence provenance phase_evidence
 
+#test
 fn gui_font_web_registered_run_executor_test_failure_evidence %fn GuiFontWebRegisteredRunExecutionCompleteError i32 \error:
     let category_evidence %i32 match gui_font_web_registered_run_execution_complete_error_category_value &error:
         Option::Some value:
@@ -178,6 +183,7 @@ fn gui_font_web_registered_run_executor_test_failure_evidence %fn GuiFontWebRegi
         Result::Err _: sub 0 1
         Result::Ok _: if eq provenance 7 then add 8 add category_evidence lower_evidence else 0
 
+#test
 fn gui_font_web_registered_run_executor_test_error_evidence %fn GuiFontWebRegisteredRunExecutionError i32 \error:
     match error:
         GuiFontWebRegisteredRunExecutionError::CompletionFailed payload:
@@ -197,8 +203,8 @@ fn gui_font_web_registered_run_executor_test_error_evidence %fn GuiFontWebRegist
 
 //: actual Web Run failureがpre-Run rollback authorityをowner-bearing handoffで返すことを検証する
 #test
-pub fn gui_font_web_registered_run_executor_test_failure_contract %impure fn unit i32 \_unit:
-    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner _unit:
+pub fn gui_font_web_registered_run_executor_test_failure_contract %impure fn void i32 \void:
+    match fixture::gui_font_web_registered_begin_frame_retry_yield_scheduler_test_owner:
         Result::Err evidence: evidence
         Result::Ok yield_owner:
             match gui_font_web_registered_begin_frame_retry_yield_scheduler_decide yield_owner GuiFontWebRegisteredBeginFrameRetryYieldSchedulerDecision::ResumeSlice:
@@ -219,7 +225,7 @@ pub fn gui_font_web_registered_run_executor_test_failure_contract %impure fn uni
                                         Result::Err _: sub 0 1
                                         Result::Ok _: 0
                                 Result::Ok policy:
-                                    let host %GuiHost gui_host_new (gui_capabilities_offscreen_pixel 64 64) none
+                                    let host %GuiHost gui_host_new gui_capabilities_offscreen_pixel 64 64 none
                                     match gui_font_web_registered_retry_yield_next_command_execute_run &host &policy GuiRgba8888CompositorTileRlePresentHostExecutorSupport::Offscreen next:
                                         Result::Ok success:
                                             match gui_font_web_registered_run_execution_success_free success:

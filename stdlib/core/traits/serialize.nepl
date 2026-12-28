@@ -46,7 +46,7 @@
 //:     fn serialize %fn Label str \value:
 //:         value.text
 //: fn main %fn void i32 \void:
-//:     if eq (serialize (Label "東")) "東" 1 0
+//:     if eq serialize Label "東" "東" 1 0
 //: ```
 trait Serialize:
     //: [値/あたい]を 1 個の[文字列/もじれつ]で表す。
@@ -65,7 +65,7 @@ trait Serialize:
 //:| #import "core/traits/serialize" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (serialize true) "true" 1 0
+//:     if eq serialize true "true" 1 0
 //: ```
 pub fn serialize <.T: Serialize> %fn .T str \x:
     Serialize::serialize x

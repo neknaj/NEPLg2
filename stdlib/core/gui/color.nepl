@@ -1,16 +1,12 @@
 //: # core/gui/color
-//: GUI/TUI [共通/きょうつう] substrate の[色/いろ] value
+//: GUI と TUI の描画命令で共有する色の表現を定義する。
 //:
-//: ### [目的/もくてき]
-//: - backend が[扱/あつか]う color format と、render command に[載/の]せる[軽量/けいりょう] color value を no_alloc で[定義/ていぎ]します。
-//: - terminal、embedded、pixel framebuffer、command surface の[差異/さい]を enum と struct で[表/あらわ]し、数値 sentinel を public API に[出/だ]しません。
+//: `r`、`g`、`b` は `Rgb888` と `Rgba8888` の各色成分を読み出す。
+//: `a` は `Rgba8888` のアルファ成分を読み出す。各成分は 0 以上 255 以下の `u8` である。
+//: `Rgb565` のように成分のビット幅が異なる形式は個別に扱う。
 //:
-//: ### [注意/ちゅうい]
-//: - channel は `u8` を[使/つか]い、0..255 の[範囲/はんい]を[型/かた]で[表/あらわ]します。
-//: - 色名、theme、CSS color、terminal palette [変換/へんかん]は alloc/std/platform [層/そう]で[扱/あつか]います。
-//:
-//: ### [計算量/けいさんりょう]
-//: - constructor と accessor はすべて O(1) です。
+//: 色名、テーマ、CSS の色指定、端末のパレットとの変換は `alloc`、`std`、`platforms` が担う。
+//: 色の構築と成分の読み出しに要する時間は一定であり、ヒープの確保を伴わない。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
@@ -146,16 +142,16 @@ pub fn rgb565_raw %fn &Rgb565 i32 \c:
 pub fn rgb888_new %fn u8 fn u8 fn u8 Rgb888 \r\g\b:
     Rgb888 r g b
 
-//: rgb888_r: red channel を[読/よ]む
-pub fn rgb888_r %fn &Rgb888 u8 \c:
+//: `Rgb888` を借用し、赤成分を返す。
+pub fn r %fn &Rgb888 u8 \c:
     *field::get_ref c "r"
 
-//: rgb888_g: green channel を[読/よ]む
-pub fn rgb888_g %fn &Rgb888 u8 \c:
+//: `Rgb888` を借用し、緑成分を返す。
+pub fn g %fn &Rgb888 u8 \c:
     *field::get_ref c "g"
 
-//: rgb888_b: blue channel を[読/よ]む
-pub fn rgb888_b %fn &Rgb888 u8 \c:
+//: `Rgb888` を借用し、青成分を返す。
+pub fn b %fn &Rgb888 u8 \c:
     *field::get_ref c "b"
 
 //: rgba8888_new: RGBA value を[作/つく]る
@@ -165,25 +161,25 @@ pub fn rgba8888_new %fn u8 fn u8 fn u8 fn u8 Rgba8888 \r\g\b\a:
 //: rgba8888_from_rgb: RGB value に alpha を[加/くわ]える
 pub fn rgba8888_from_rgb %fn Rgb888 fn u8 Rgba8888 \rgb\a:
     Rgba8888:
-        rgb888_r &rgb
-        rgb888_g &rgb
-        rgb888_b &rgb
+        r &rgb
+        g &rgb
+        b &rgb
         a
 
-//: rgba8888_r: red channel を[読/よ]む
-pub fn rgba8888_r %fn &Rgba8888 u8 \c:
+//: `Rgba8888` を借用し、赤成分を返す。
+pub fn r %fn &Rgba8888 u8 \c:
     *field::get_ref c "r"
 
-//: rgba8888_g: green channel を[読/よ]む
-pub fn rgba8888_g %fn &Rgba8888 u8 \c:
+//: `Rgba8888` を借用し、緑成分を返す。
+pub fn g %fn &Rgba8888 u8 \c:
     *field::get_ref c "g"
 
-//: rgba8888_b: blue channel を[読/よ]む
-pub fn rgba8888_b %fn &Rgba8888 u8 \c:
+//: `Rgba8888` を借用し、青成分を返す。
+pub fn b %fn &Rgba8888 u8 \c:
     *field::get_ref c "b"
 
-//: rgba8888_a: alpha channel を[読/よ]む
-pub fn rgba8888_a %fn &Rgba8888 u8 \c:
+//: `Rgba8888` を借用し、アルファ成分を返す。
+pub fn a %fn &Rgba8888 u8 \c:
     *field::get_ref c "a"
 
 //: gui_color_rgba8888: RGBA value を tagged color に[包/つつ]む

@@ -3,13 +3,14 @@ use alloc::vec::Vec;
 
 use super::effect_check::ResourceEffectBoundaryEngine;
 use super::effect_counts::ResourceEffectCounts;
-use super::effect_identity::{push_unique_origins, RawIdentityTable};
+use super::effect_identity::{push_unique_origins, RawIdentityOrigin, RawIdentitySource, RawIdentityTable};
 use super::effect_pointer_alias::RawPointerAliasTable;
 use super::effect_raw_memory_identity::RawMemoryIdentityTable;
+use super::effect_region_input::may_return_region;
 use super::effect_return_summary_filter::raw_identity_return_projection_requires_summary;
 use super::effect_summary::{
     ParameterReturn, RawIdentityReturnProjection, RawIdentityReturnSummary,
-    RawIdentityReturnSummaryIndex, RawPointerReturnSummary, RawPointerReturnSummaryIndex,
+    RawIdentityReturnSummaryIndex, RawPointerReturnSummaryIndex,
 };
 use super::effect_summary_identity_seed::{
     parameter_identity_summary_seed_places, summary_seed_can_carry_raw_identity,
@@ -17,9 +18,11 @@ use super::effect_summary_identity_seed::{
 use super::effect_summary_projection::summary_projection_is_valid;
 use super::function_alias::FunctionAliasTable;
 use super::model::{Place, RawMemoryOp, ResourceFunction, ResourceModule, ResourceTerminator};
+use super::owner_summary_owner_token_type::type_contains_owner_token;
 use super::place_utils::place_suffix_after_prefix;
 use super::private_cache_mask::PrivateCacheMaskProofIndex;
 use super::private_cache_taint::PrivateCacheRegionTaintTable;
+use super::summary_dependency::ResourceSummaryDependencyGraph;
 use super::summary_index::SummaryNameIndex;
 use super::summary_limit::{ResourceSummaryKind, ResourceSummaryLimit};
 use super::summary_worklist::SummaryWorklist;
@@ -28,21 +31,33 @@ use crate::types::TypeCtx;
 
 pub(super) fn compute_raw_identity_return_summaries(
     module: &ResourceModule,
-    pointer_summaries: &[RawPointerReturnSummary],
+    pointer_summary_index: &RawPointerReturnSummaryIndex<'_>,
     types: Option<&TypeCtx>,
+    graph: &ResourceSummaryDependencyGraph,
 ) -> Result<Vec<RawIdentityReturnSummary>, ResourceSummaryLimit> {
-    let relevant_functions = raw_identity_return_summary_relevant_functions(module, types);
-    let mut worklist = SummaryWorklist::new_filtered(module, relevant_functions.clone());
+    let scopes: Vec<_> = module
+        .functions
+        .iter()
+        .map(|f| identity_summary_scope(f, types))
+        .collect();
+    let relevant_functions: Vec<_> = scopes.iter().map(Option::is_some).collect();
+    let mut worklist =
+        SummaryWorklist::new_filtered_with_dependency_graph(module, relevant_functions, graph);
     let mut summaries = Vec::new();
-    let pointer_summary_index = RawPointerReturnSummaryIndex::new(pointer_summaries);
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    while let Some(function_index) = worklist.pop_for(module, ResourceSummaryKind::IdentityReturn)? {
+    while let Some(function_index) =
+        worklist.pop_for(module, ResourceSummaryKind::IdentityReturn)?
+    {
+        let Some(scope) = scopes[function_index] else {
+            continue;
+        };
         let summary = {
             let summary_index = summary_name_index.as_summary_index(&summaries);
             function_raw_identity_return_summary(
                 &module.functions[function_index],
+                scope,
                 &summary_index,
-                &pointer_summary_index,
+                pointer_summary_index,
                 types,
             )
         };
@@ -59,58 +74,45 @@ pub(super) fn compute_raw_identity_return_summaries(
         );
         std::eprintln!(
             "[compile-stage] resource_raw_identity_summary_relevant_functions={}",
-            relevant_functions
-                .iter()
-                .filter(|is_relevant| **is_relevant)
-                .count()
+            worklist.relevant_count()
         );
     }
     Ok(summaries)
 }
 
-fn raw_identity_return_summary_relevant_functions(
-    module: &ResourceModule,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IdentitySummaryScope {
+    Raw,
+    WholeOwner,
+}
+
+/// 所有者を含む構造体は、入力と戻り値が同じ型のときに限り、値全体の移動を追跡する。
+/// 構造体の内部表現を外部へ公開する射影や、新たな確保の事実は推定しない。
+fn identity_summary_scope(
+    function: &ResourceFunction,
     types: Option<&TypeCtx>,
-) -> Vec<bool> {
-    let Some(types) = types else {
-        return vec![true; module.functions.len()];
-    };
-    module
-        .functions
+) -> Option<IdentitySummaryScope> {
+    let returned = Place::temporary(super::model::ResourceId(usize::MAX), function.result);
+    if raw_identity_return_projection_requires_summary(types, &returned, &[], function.result) {
+        return Some(IdentitySummaryScope::Raw);
+    }
+    let types = types?;
+    (function
+        .params
         .iter()
-        .map(|function| {
-            let returned = Place::temporary(super::model::ResourceId(usize::MAX), function.result);
-            raw_identity_return_projection_requires_summary(
-                Some(types),
-                &returned,
-                &[],
-                function.result,
-            )
-        })
-        .collect()
+        .any(|param| types.same_type(param.place.ty, function.result))
+        && type_contains_owner_token(types, function.result)
+        && !types.is_copy(function.result))
+    .then_some(IdentitySummaryScope::WholeOwner)
 }
 
 fn function_raw_identity_return_summary(
     function: &ResourceFunction,
+    scope: IdentitySummaryScope,
     summary_index: &RawIdentityReturnSummaryIndex<'_>,
     pointer_summary_index: &RawPointerReturnSummaryIndex<'_>,
     types: Option<&TypeCtx>,
 ) -> RawIdentityReturnSummary {
-    if types.is_some_and(|types| {
-        let returned = Place::temporary(super::model::ResourceId(usize::MAX), function.result);
-        !raw_identity_return_projection_requires_summary(
-            Some(types),
-            &returned,
-            &[],
-            function.result,
-        )
-    }) {
-        return RawIdentityReturnSummary {
-            function: function.name.clone(),
-            parameter_returns: Vec::new(),
-            internal_alloc_returns: Vec::new(),
-        };
-    }
     let mut parameter_returns = Vec::new();
     for (index, param) in function.params.iter().enumerate() {
         push_parameter_identity_returns(
@@ -118,17 +120,21 @@ fn function_raw_identity_return_summary(
             index,
             function,
             &param.place,
+            scope,
             summary_index,
             pointer_summary_index,
             types,
         );
     }
-    let internal_alloc_returns = function_returns_internal_alloc_identity_projections(
-        function,
-        summary_index,
-        pointer_summary_index,
-        types,
-    );
+    let internal_alloc_returns = match scope {
+        IdentitySummaryScope::Raw => function_returns_internal_alloc_identity_projections(
+            function,
+            summary_index,
+            pointer_summary_index,
+            types,
+        ),
+        IdentitySummaryScope::WholeOwner => Vec::new(),
+    };
     parameter_returns.sort_unstable();
     parameter_returns.dedup();
     let mut summary = RawIdentityReturnSummary {
@@ -204,12 +210,26 @@ fn push_parameter_identity_returns(
     parameter_index: usize,
     function: &ResourceFunction,
     parameter: &Place,
+    scope: IdentitySummaryScope,
     summaries: &RawIdentityReturnSummaryIndex<'_>,
     pointer_summaries: &RawPointerReturnSummaryIndex<'_>,
     types: Option<&TypeCtx>,
 ) {
-    for seed in parameter_identity_summary_seed_places(function, parameter, summaries, types) {
-        if !summary_seed_can_carry_raw_identity(types, parameter, &seed) {
+    let seeds = match scope {
+        IdentitySummaryScope::Raw => {
+            parameter_identity_summary_seed_places(function, parameter, summaries, types)
+        }
+        IdentitySummaryScope::WholeOwner => {
+            if !types.is_some_and(|types| types.same_type(parameter.ty, function.result)) {
+                return;
+            }
+            vec![parameter.clone()]
+        }
+    };
+    for seed in seeds {
+        if scope == IdentitySummaryScope::Raw
+            && !summary_seed_can_carry_raw_identity(types, parameter, &seed)
+        {
             continue;
         }
         let mut identities = RawIdentityTable::default();
@@ -219,7 +239,7 @@ fn push_parameter_identity_returns(
             identities,
             summaries,
             pointer_summaries,
-            false,
+            Some(scope),
             types,
         ) {
             let source_projections =
@@ -247,7 +267,7 @@ fn function_returns_internal_alloc_identity_projections(
         identities,
         summaries,
         pointer_summaries,
-        true,
+        None,
         types,
     )
 }
@@ -257,7 +277,7 @@ fn function_returned_identity_projections_with_engine(
     mut identities: RawIdentityTable,
     summaries: &RawIdentityReturnSummaryIndex<'_>,
     pointer_summaries: &RawPointerReturnSummaryIndex<'_>,
-    track_alloc_identities: bool,
+    parameter_scope: Option<IdentitySummaryScope>,
     types: Option<&TypeCtx>,
 ) -> Vec<RawIdentityReturnProjection> {
     let mut engine = ResourceEffectBoundaryEngine {
@@ -266,8 +286,9 @@ fn function_returned_identity_projections_with_engine(
         summaries,
         pointer_summaries,
         types,
-        track_alloc_identities,
+        track_alloc_identities: parameter_scope.is_none(),
         propagate_return_provenance: true,
+        region_inputs: None,
         private_cache_mask_proofs: &PrivateCacheMaskProofIndex::empty(),
         diagnostics: Vec::new(),
         counts: ResourceEffectCounts::default(),
@@ -291,8 +312,35 @@ fn function_returned_identity_projections_with_engine(
             span,
         } = &block.terminator
         {
+            if let Some(types) = types.filter(|_| parameter_scope.is_none()) {
+                for unknown in identities.unproven_places() {
+                    let Some(suffix) = place_suffix_after_prefix(unknown, place) else {
+                        continue;
+                    };
+                    if !may_return_region(types, unknown.ty) {
+                        continue;
+                    }
+                    push_unique_return_projection(
+                        &mut projections,
+                        RawIdentityReturnProjection {
+                            projections: suffix,
+                            ty: unknown.ty,
+                            return_span: *span,
+                            origins: vec![RawIdentityOrigin {
+                                source: RawIdentitySource::UnprovenRegion,
+                                span: *span,
+                            }],
+                        },
+                    );
+                }
+            }
             for (suffix, ty, origins) in identities.projection_origins_under(place) {
-                if !raw_identity_return_projection_requires_summary(types, place, &suffix, ty) {
+                let keep = if parameter_scope == Some(IdentitySummaryScope::WholeOwner) {
+                    suffix.is_empty()
+                } else {
+                    raw_identity_return_projection_requires_summary(types, place, &suffix, ty)
+                };
+                if !keep {
                     continue;
                 }
                 push_unique_return_projection(

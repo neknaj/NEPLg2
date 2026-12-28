@@ -78,11 +78,11 @@ fn main %impure fn i32 i32 \mode:
                                 Result::Ok second:
                                     let same same_symbol symbol selfhost_resource_ir_interned_symbol &second
                                     let updated selfhost_resource_ir_interned_into_table second
-                                    if and (eq mode 2) (not same):
+                                    if and eq mode 2 not same:
                                         then: fill updated
                                         else:
                                             selfhost_resource_ir_canonical_symbol_table_free updated
-                                            if eq same (eq mode 1) 0 -1
+                                            if eq same eq mode 1 0 -1
 `;
 
 let compiled: WebAssembly.Module | undefined;

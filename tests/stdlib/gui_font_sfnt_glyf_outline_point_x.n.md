@@ -5,6 +5,7 @@
 ## point x population preserves owner state
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_x_order_and_region
 exit_code: 0
 stdout: ""
 ```neplg2

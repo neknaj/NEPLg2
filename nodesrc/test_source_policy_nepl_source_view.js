@@ -8,8 +8,8 @@ const {
 } = require("./source_policy/nepl_source_view");
 
 assert.match(
-    "pub fn debug %impure fn str () \\s:",
-    new RegExp(fnSignaturePattern("debug", ["str"], "()", { effect: "impure" })),
+    "pub fn debug %impure fn str unit \\s:",
+    new RegExp(fnSignaturePattern("debug", ["str"], "unit", { effect: "impure" })),
     "fnSignaturePattern must preserve impure function signatures",
 );
 

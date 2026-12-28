@@ -5,6 +5,7 @@
 ## unequal contours keep one checked span through line, quadratic, and single-point traversal
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_indexed_curve_lookahead
 exit_code: 0
 stdout: ""
 ```neplg2

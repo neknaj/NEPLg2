@@ -34,6 +34,8 @@ mod cell_state_raw_range_value_alias;
 mod cell_state_raw_range_value_alias_tests;
 #[cfg(test)]
 mod cell_state_tests;
+mod check_inputs;
+mod checked_transfer;
 mod collection_slot_drop_proof;
 mod collection_slot_drop_traversal;
 mod collection_slot_drop_traversal_certified;
@@ -195,6 +197,7 @@ mod effect_place_prefix;
 mod effect_pointer_alias;
 mod effect_raw_memory_identity;
 mod effect_raw_provenance;
+mod effect_region_input;
 mod effect_return_escape;
 #[cfg(test)]
 mod effect_return_escape_tests;
@@ -217,8 +220,11 @@ mod effect_summary_projection;
 mod effect_summary_seed;
 mod effect_summary_seed_alias;
 mod effect_summary_seed_walk;
+pub(crate) mod effect_memory_call;
+mod empty_transfer;
 mod external_io_iov_layout;
 mod function_alias;
+mod hir_definition_index;
 mod host_dependent_length;
 mod host_memory_address;
 mod host_memory_contract;
@@ -237,6 +243,9 @@ mod initialized;
 mod initialized_alias;
 mod initialized_alias_difference;
 mod initialized_alias_difference_flow;
+mod initialized_alias_fact_product;
+#[cfg(test)]
+mod initialized_alias_fact_product_tests;
 mod initialized_alias_flow;
 mod initialized_alias_flow_apply;
 mod initialized_alias_flow_projection;
@@ -308,6 +317,7 @@ mod initialized_host_dependent;
 mod initialized_op_dispatch;
 mod initialized_path_state;
 mod initialized_path_state_merge;
+mod initialized_prefix_proof;
 mod initialized_raw_fill;
 mod initialized_raw_memory;
 mod initialized_raw_memory_access;
@@ -342,6 +352,10 @@ mod initialized_summary_param_byte_ranges;
 mod initialized_summary_param_cells;
 mod initialized_summary_raw_release;
 mod initialized_summary_release;
+mod initialized_summary_read;
+mod initialized_summary_read_guard;
+mod initialized_summary_read_range;
+mod initialized_nullable_read;
 mod initialized_summary_release_build;
 #[cfg(test)]
 mod initialized_summary_release_build_tests;
@@ -351,6 +365,9 @@ mod initialized_summary_return_byte_ranges;
 mod initialized_summary_seed;
 #[cfg(test)]
 mod initialized_summary_seed_tests;
+mod initialized_summary_slot_read;
+#[cfg(test)]
+mod initialized_summary_slot_read_tests;
 mod initialized_summary_variant_build;
 #[cfg(test)]
 mod initialized_summary_variant_build_tests;
@@ -379,6 +396,7 @@ mod lower_match;
 #[cfg(test)]
 mod lower_private_cache_tests;
 mod lower_raw_address;
+mod memory_definition;
 mod lower_raw_address_offset;
 mod lower_raw_address_place;
 mod lower_raw_address_return;
@@ -525,12 +543,15 @@ mod report_collection_slot;
 mod resource_summary_value_cache;
 mod result_variant;
 mod scalar_primitive;
+mod scalar_definition;
+mod index_range;
 mod shadow;
 mod storage_origin;
 mod summary;
 mod summary_dependency;
 mod summary_index;
 mod summary_projection;
+mod summary_recursion;
 mod summary_limit;
 mod summary_worklist;
 mod summary_worklist_order;
@@ -541,6 +562,8 @@ mod type_var;
 mod variant_name;
 
 pub use borrow_check::check_resource_borrow_lifetimes;
+pub(crate) use index_range::simplify_index_guards;
+pub(crate) use check_inputs::ResourceCheckInputs;
 pub use collection_slot_lifecycle::{
     apply_collection_slot_lifecycle_event, CollectionSlotLifecycleEvent, CollectionSlotLifecycleOp,
     CollectionSlotLifecycleRefutation, CollectionSlotReplacement, CollectionSlotState,
@@ -552,6 +575,7 @@ pub use coverage::{
     compare_hir_resource_lowering_typed, ResourceCoverageCounts, ResourceCoverageDiagnostic,
     ResourceFunctionCoverage, ResourceLoweringCoverage,
 };
+pub(crate) use coverage::compare_hir_resource_with_index;
 pub use coverage_kind::ResourceCoverageKind;
 pub use coverage_operation::ResourceCoveragePlaceOperation;
 pub use drop_elaboration::{
@@ -591,8 +615,11 @@ pub use effect_diagnostic::{ResourceEffectBoundaryDiagnostic, ResourceEffectCall
 pub use initialized::{
     check_resource_initialized_moves, check_resource_initialized_moves_with_summary_cache,
 };
+pub(crate) use hir_definition_index::HirDefinitionIndex;
 pub(crate) use linear::{check_linear_definitions, check_linear_uses};
 pub use lower::lower_hir_module;
+pub(crate) use lower::lower_hir_with_index;
+pub use crate::scalar_primitives::{BooleanPrimitive, I32ArithmeticPrimitive, I32ComparisonPrimitive};
 pub use model::{
     AggregateKind, BorrowKind, BorrowState, BorrowStateEntry, CellState, CellStateEntry, EffectOp,
     ExternalIoOp, NondetOp, OwnerState, OwnerStateEntry, OwnerStorageExtent, Place,
@@ -601,6 +628,7 @@ pub use model::{
     ResourceBlockId, ResourceCallTarget, ResourceConditionFact, ResourceExprKind, ResourceFunction,
     ResourceFunctionValueKind, ResourceI32RelationOp, ResourceId, ResourceLocal, ResourceMatchArm,
     ResourceMatchBindMode, ResourceMatchPattern, ResourceModule, ResourceOffset, ResourceOp,
+    ResourceScalar,
     ResourceState, ResourceTerminator, StorageId, StorageOrigin, StorageOriginEntry,
     UnknownEffectReason,
 };

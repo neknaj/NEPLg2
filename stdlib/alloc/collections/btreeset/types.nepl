@@ -88,7 +88,7 @@ pub struct BTreeSet<.T>:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let s %BTreeSet i32 unwrap_ok new;
-//:     let _e %BTreeSetInsertError i32 BTreeSetInsertError s (diag_error StdErrorKind::OutOfMemory "grow");
+//:     let _e %BTreeSetInsertError i32 BTreeSetInsertError s diag_error StdErrorKind::OutOfMemory "grow";
 //:     0
 //: ```
 pub struct BTreeSetInsertError<.T>:
@@ -110,7 +110,7 @@ pub struct BTreeSetInsertError<.T>:
 //:| #import "alloc/diag/error" as *
 //: fn main %impure fn void i32 \void:
 //:     let empty %BTreeSet f32 unwrap_ok new
-//:     let failed unwrap_err insert empty (bitcast 0x7fc00000)
+//:     let failed unwrap_err insert empty bitcast 0x7fc00000
 //:     let d diagnostic &failed
 //:     let recovered into_owner failed
 //:     free recovered
@@ -139,7 +139,7 @@ pub fn diagnostic <.T> %fn &BTreeSetInsertError .T Diag \e:
 //:     let items %BTreeSet f32:
 //:         unwrap_ok new
 //:         |> insert 3.0 |> unwrap_ok
-//:     let failed unwrap_err insert items (bitcast 0x7fc00000)
+//:     let failed unwrap_err insert items bitcast 0x7fc00000
 //:     let original into_owner failed
 //:     let present contains &original 3.0
 //:     free original

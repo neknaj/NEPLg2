@@ -1,0 +1,277 @@
+#indent 4
+
+//: # 前置式から関数の返却位置を求める
+//: 型検査に先立ち、一意に解決できる名前と、引数位置を確定できる式だけから制約を得る。
+//: 候補の選択、引数の検査、位置を伴う診断は通常の式検査が担当する。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/call_candidate" as *
+#import "../expr/function_boundary" as { function_suffix }
+#import "../expr/candidate_collection" as *
+#import "../expr/model" as { SelfhostCallReduceErrorKind }
+#import "../expr/operand_shape" as { after_operand_annotation }
+#import "./prefix_operands" as { ascription_failed }
+#import "./function_bindings" as *
+#import "./callable_constraints" as *
+
+//: 関数の宣言自身は仮引数の個数を固定する。引数として受け取った関数の境界は未確定である。
+struct CallableUse:
+    ty %SelfhostTypeId
+    declared %bool
+    reference %bool
+
+impl Clone for CallableUse:
+    fn clone %fn &CallableUse CallableUse \self: *self
+
+impl Copy for CallableUse:
+    fn copy_mark %fn CallableUse CallableUse \self: self
+
+//: 局所変数に格納した関数値は参照元と同じ型 ID を持つ。仮引数の別名では境界を固定しない。
+//: 同じ構造の型を区別するため、宣言または仮引数を登録した時点の型 ID を用いる。
+fn from_parameter %fn &SelfhostFunctionBindings fn SelfhostTypeId bool \bindings\ty:
+    let entries signature_entries callables bindings
+    let mut index 0
+    let mut parameter false
+    while and not parameter lt index v::len entries:
+        do:
+            let signature unwrap v::get entries index
+            let actual signature.callable_type
+            if eq actual.index ty.index:
+                then:
+                    match selfhost_name_scope_get names bindings signature.def_id:
+                        Option::None: unit
+                        Option::Some binding:
+                            match binding.kind:
+                                SelfhostDefKind::Param: set parameter true
+                                _: unit
+                else: unit
+            set index add index 1
+    parameter
+
+//: 同名関数が複数ある場合は引数列と最終結果の型が一致する候補を数える。
+//: 型変数が残る場合や、異なる境界を持つ複数の候補がある場合は選択を式の検査に委ねる。
+fn unique_candidate %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate fn Option SelfhostTypeId Option SelfhostCallableCandidate \arena\candidates\expected:
+    let count v::len candidates
+    if eq count 1:
+        then: v::get candidates 0
+        else:
+            match expected:
+                Option::None: none
+                Option::Some target:
+                    let mut index 0
+                    let mut unique %Option SelfhostCallableCandidate none
+                    let mut unresolved false
+                    while and not unresolved lt index count:
+                        do:
+                            let candidate unwrap v::get candidates index
+                            match candidate.generic_state:
+                                SelfhostGenericInferenceState::NoneRequired:
+                                    if eq 0 unwrap_or function_suffix arena target candidate.callable_type 1:
+                                        then:
+                                            set unresolved is_some unique
+                                            set unique some candidate
+                                        else: unit
+                                _: set unresolved true
+                            set index add index 1
+                    if unresolved none unique
+
+//: 候補表と局所束縛の定義 ID を照合する。複数の候補から宣言順に一つを選ぶ操作は行わない。
+fn lookup %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn Option SelfhostTypeId impure fn bool Result Option CallableUse StdErrorKind \source\tokens\item\bindings\arena\expected\reference:
+    let scope names bindings
+    match collect_candidates source tokens item scope callables bindings SelfhostCandidatePosition::Operand:
+        Result::Err failure:
+            match failure.kind:
+                SelfhostCallableCandidateCollectErrorKind::OutOfMemory: Result::Err StdErrorKind::OutOfMemory
+                _: Result::Ok none
+        Result::Ok candidates:
+            let unique unique_candidate arena &candidates expected
+            v::free candidates
+            match unique:
+                Option::None: Result::Ok none
+                Option::Some candidate:
+                    match candidate.generic_state:
+                        SelfhostGenericInferenceState::NoneRequired:
+                            match selfhost_name_scope_get scope candidate.def_id:
+                                Option::None: Result::Ok none
+                                Option::Some binding:
+                                    let declared match binding.kind:
+                                        SelfhostDefKind::Param: false
+                                        SelfhostDefKind::Local: not from_parameter bindings candidate.callable_type
+                                        _: true
+                                    Result::Ok some CallableUse candidate.callable_type declared reference
+                        _: Result::Ok none
+
+//: 参照は引数を消費しない。適用は既知の仮引数を消費し、必要な関数型を返す位置で止まる。
+fn align %impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn CallableUse impure fn Option SelfhostTypeId i32 \arena\links\value\expected:
+    let arity unwrap_or selfhost_type_arena_function_arg_count arena value.ty 0
+    match expected:
+        Option::None: if value.reference 0 arity
+        Option::Some target:
+            let implicit and value.declared eq 0 unwrap_or function_suffix arena target value.ty 1
+            if or value.reference implicit:
+                then:
+                    constrain_argument arena links target value.ty value.declared
+                    0
+                else: unwrap_or constrain_result arena links value.ty target value.declared arity
+
+//: 仮引数の型を末尾から積み、次の項がどの引数に対応するかを決める。
+//: パイプの左辺を第 1 引数として照合した場合は、第 2 引数から処理する。
+fn push_operands %impure fn &SelfhostTypeArena impure fn &Vec Option SelfhostTypeId impure fn i32 impure fn SelfhostTypeId impure fn i32 impure fn i32 i32 \arena\pending\size\ty\begin\end:
+    let next add size sub end begin
+    if or lt end begin gt next v::len pending:
+        then: 0
+        else:
+            let mut index end
+            while gt index begin:
+                do:
+                    set index sub index 1
+                    v::replace pending add size sub sub end 1 index selfhost_type_arena_function_arg arena ty index
+            next
+
+//: let で導入した名前を後続の文で区別する。局所束縛が外側の関数と同名でも外側に制約を伝えない。
+pub struct BindingConstraint:
+    name %Option SelfhostSourceSpan
+    ty %Option SelfhostTypeId
+
+impl Clone for BindingConstraint:
+    fn clone %fn &BindingConstraint BindingConstraint \self: *self
+
+impl Copy for BindingConstraint:
+    fn copy_mark %fn BindingConstraint BindingConstraint \self: self
+
+//: 式全体の期待型を適用する範囲の先頭を求める。パイプの途中では次の呼び出しが期待型を与える。
+fn final_stage %fn &SelfhostExprPrefixList i32 \prefix:
+    let mut index selfhost_expr_prefix_list_len prefix
+    let mut first 0
+    while and gt index 0 eq first 0:
+        do:
+            set index sub index 1
+            let item unwrap selfhost_expr_prefix_list_get prefix index
+            match item.kind:
+                SelfhostExprPrefixItemKind::PipeOperator: set first add index 1
+                _: unit
+    first
+
+//: 型注釈は一つの型式を読み飛ばし、対応する値を読んだ時点で初めて引数を消費する。
+//: 未解決の呼び出しに遭遇すると引数位置の推定を破棄する。後続の既知の呼び出しから再開する。
+fn collect_prefix %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn &SelfhostFunctionBindings impure fn &SelfhostExprPrefixList impure fn &Vec Option SelfhostTypeId impure fn Option SelfhostTypeId Result BindingConstraint StdErrorKind \source\tokens\arena\links\bindings\prefix\pending\expected:
+    let count selfhost_expr_prefix_list_len prefix
+    let result_start final_stage prefix
+    let mut index 0
+    let mut depth 0
+    let mut first true
+    let mut reference false
+    let mut piped false
+    let mut declaration false
+    let mut assignment false
+    let mut name %Option SelfhostSourceSpan none
+    let mut head %Option CallableUse none
+    let mut failure %Option StdErrorKind none
+    while and lt index count is_none failure:
+        do:
+            let item unwrap selfhost_expr_prefix_list_get prefix index
+            let at index
+            set index add index 1
+            match item.kind:
+                SelfhostExprPrefixItemKind::TypeAnnotationMarker:
+                    match after_operand_annotation tokens source some type_constructors callables bindings prefix at count:
+                        Result::Ok next: set index next
+                        Result::Err error:
+                            match ascription_failed error:
+                                SelfhostCallReduceErrorKind::OutOfMemory: set failure some StdErrorKind::OutOfMemory
+                                _: set index count
+                SelfhostExprPrefixItemKind::AtMarker: set reference true
+                SelfhostExprPrefixItemKind::LetMarker: set declaration true
+                SelfhostExprPrefixItemKind::SetMarker: set assignment true
+                SelfhostExprPrefixItemKind::MutMarker: unit
+                SelfhostExprPrefixItemKind::NoShadowMarker: unit
+                SelfhostExprPrefixItemKind::MinusMarker: unit
+                SelfhostExprPrefixItemKind::ThenMarker: unit
+                SelfhostExprPrefixItemKind::ElseMarker: unit
+                SelfhostExprPrefixItemKind::CondMarker: unit
+                SelfhostExprPrefixItemKind::DoMarker: unit
+                SelfhostExprPrefixItemKind::PipeOperator:
+                    set piped true
+                    set first true
+                    set depth 0
+                _:
+                    let outer if gt depth 0:
+                        then:
+                            set depth sub depth 1
+                            unwrap v::get pending depth
+                        else: if and and first is_none name ge at result_start expected none
+                    if or declaration assignment:
+                        then:
+                            if declaration:
+                                then: set name some item.span
+                                else: unit
+                            set declaration false
+                            set assignment false
+                        else:
+                            let prior head
+                            if first:
+                                then: set head none
+                                else: unit
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::NamedValue:
+                                    match lookup source tokens item bindings arena outer reference:
+                                        Result::Err e: set failure some e
+                                        Result::Ok found:
+                                            match found:
+                                                Option::None:
+                                                    if is_none local_value bindings source item.span:
+                                                        then: set depth 0
+                                                        else: unit
+                                                Option::Some value:
+                                                    let input if and first piped 1 0
+                                                    if eq input 1:
+                                                        then:
+                                                            match prior:
+                                                                Option::None: unit
+                                                                Option::Some left:
+                                                                    let _ align arena links left selfhost_type_arena_function_arg arena value.ty 0
+                                                        else: unit
+                                                    let used align arena links value outer
+                                                    set depth push_operands arena pending depth value.ty input used
+                                            if first:
+                                                then: set head found
+                                                else: unit
+                                SelfhostExprPrefixItemKind::IfMarker:
+                                    if le add depth 3 count:
+                                        then:
+                                            v::replace pending depth outer
+                                            v::replace pending add depth 1 outer
+                                            v::replace pending add depth 2 none
+                                            set depth add depth 3
+                                        else: set depth 0
+                                _: unit
+                            set first false
+                            set reference false
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None:
+            let ty match head:
+                Option::None: none
+                Option::Some value:
+                    if value.reference some value.ty none
+            Result::Ok BindingConstraint name ty
+
+//: 解析済みの一文に対して、未消費の前置引数を記録するスタックを一度だけ確保する。
+pub fn collect_uses %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn &SelfhostFunctionBindings impure fn &SelfhostExprPrefixList impure fn Option SelfhostTypeId Result BindingConstraint StdErrorKind \source\tokens\arena\links\bindings\prefix\expected:
+    let count selfhost_expr_prefix_list_len prefix
+    match v::filled count %Option SelfhostTypeId none:
+        Result::Err e: Result::Err e
+        Result::Ok pending:
+            let result collect_prefix source tokens arena links bindings prefix &pending expected
+            v::free pending
+            result

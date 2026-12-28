@@ -1,0 +1,65 @@
+//: # SFNT の[輪郭/りんかく]と[標本点/ひょうほんてん]の[位置/いち]
+//: [文字/もじ]と[影/かげ]の[描画/びょうが]で、[同/おな]じ[整数/せいすう]の[座標系/ざひょうけい]と[交差判定/こうさはんてい]を[使/つか]う。
+//: [標本/ひょうほん]の[倍率/ばいりつ]、[座標/ざひょう]の[範囲/はんい]、[分割数/ぶんかつすう]は[呼/よ]び[出/だ]し[側/がわ]で[検査/けんさ]する。
+
+#indent 4
+
+#import "core/cast" as *
+#import "core/math" as *
+
+//: [画素/がそ]を[等分/とうぶん]し、[各区間/かくくかん]の[中心/ちゅうしん]を[標本点/ひょうほんてん]とする。
+pub fn gui_sfnt_simple_glyph_raster_coverage_scan_sample_coordinate %fn i32 fn i32 fn i32 fn i32 i64 \origin_x2\cell_axis_index\sample_axis_index\sample_scale:
+    let two %i64 cast 2
+    let origin %i64 cast origin_x2
+    let cell %i64 cast cell_axis_index
+    let sample %i64 cast sample_axis_index
+    let scale %i64 cast sample_scale
+    let cell_offset %i64 mul cell two
+    let base_x2 %i64 add origin cell_offset
+    let base_scaled %i64 mul base_x2 scale
+    let sample_offset %i64 add mul sample two %i64 cast 1
+    add base_scaled sample_offset
+
+//: [輪郭/りんかく]の 2 [倍/ばい][座標/ざひょう]を[標本点/ひょうほんてん]と[同/おな]じ[単位/たんい]に[変換/へんかん]する。
+pub fn gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate %fn i32 fn i32 i64 \coordinate_x2\sample_scale:
+    mul %i64 cast coordinate_x2 %i64 cast sample_scale
+
+//: [標本点/ひょうほんてん]から[右/みぎ]へ[延/の]ばした[半直線/はんちょくせん]と[辺/へん]の[交差/こうさ]を[外積/がいせき]で[判定/はんてい]する。
+//: [頂点/ちょうてん]の[二重計数/にじゅうけいすう]を[防/ふせ]ぐため、y [方向/ほうこう]の[判定/はんてい]には[半開区間/はんかいくかん]を[用/もち]いる。
+pub fn gui_sfnt_simple_glyph_raster_coverage_scan_line_crosses_scaled %fn i64 fn i64 fn i64 fn i64 fn i64 fn i64 bool \sample_x\sample_y\x0\y0\x1\y1:
+    let y0_above %bool gt y0 sample_y
+    let y1_above %bool gt y1 sample_y
+    let same_side %bool if y0_above:
+        then y1_above
+        else not y1_above
+    if same_side:
+        then false
+        else:
+            let dy %i64 sub y1 y0
+            if eq dy %i64 cast 0:
+                then false
+                else:
+                    let left %i64 mul sub sample_x x0 dy
+                    let right %i64 mul sub x1 x0 sub sample_y y0
+                    if gt dy %i64 cast 0:
+                        then lt left right
+                        else gt left right
+
+//: 2 [次/じ]ベジェ[曲線/きょくせん]を[等分/とうぶん]した[位置/いち]を[整数/せいすう]で[求/もと]める。
+//: [分割数/ぶんかつすう]は 1 [以上/いじょう]、[分割点/ぶんかつてん]の[番号/ばんごう]は 0 から[分割数/ぶんかつすう]までとする。
+pub fn gui_sfnt_simple_glyph_raster_coverage_scan_quadratic_point_scaled %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i64 \p0_x2\p1_x2\p2_x2\segment_index\segment_count\sample_scale:
+    let n %i64 cast segment_count
+    let t %i64 cast segment_index
+    let inv %i64 sub n t
+    let inv2 %i64 mul inv inv
+    let t2 %i64 mul t t
+    let two %i64 cast 2
+    let p0 %i64 gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate p0_x2 sample_scale
+    let p1 %i64 gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate p1_x2 sample_scale
+    let p2 %i64 gui_sfnt_simple_glyph_raster_coverage_scan_scaled_edge_coordinate p2_x2 sample_scale
+    let term0 %i64 mul inv2 p0
+    let term1 %i64 mul mul mul two inv t p1
+    let term2 %i64 mul t2 p2
+    let numerator %i64 add add term0 term1 term2
+    let denominator %i64 mul n n
+    div_s numerator denominator

@@ -212,14 +212,14 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_enum_variant_fixtu
 
 //: 統合試験用の[定義/ていぎ]表とバリアント表を一時的に作成し、各節のバリアントが[照合/しょうごう][対象/たいしょう]の[型/かた]に属するかを[検査/けんさ]する。両方の表を[解放/かいほう]し、[確保/かくほ]または[検査/けんさ]の[結果/けっか]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_compat_validate_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord impure fn &SelfhostTypeArena impure fn &SelfhostResourceIrCanonicalSymbolTable impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \payloads\arms\places\types\symbols\key\control_fixture:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok definitions0:
             let definition_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_match_enum_definition_fixture_fill_result definitions0 key control_fixture
             let result %Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match definition_result:
                 Result::Err e: Result::Err e
                 Result::Ok definitions:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err e:
                             free definitions
                             Result::Err e
@@ -237,7 +237,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
 
 //: enum membership owner matrix用definitionを構築します。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_definitions_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\key:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumDefinitionRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok definitions0:
             let wrong_key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 91
@@ -252,7 +252,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
 
 //: enum membership owner matrix用variant列を構築します。
 fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership_stage0_variants_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheProofKey Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\key:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchEnumVariantRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok variants0:
             let nominal %SelfhostNamedTypeId selfhost_named_type_id_new if eq mode 5 1 0
@@ -363,7 +363,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
                 Result::Err _e: false
                 Result::Ok member:
                     let member_symbol selfhost_resource_ir_interned_symbol &member
-                    match selfhost_resource_ir_canonical_symbol_table_intern (selfhost_resource_ir_interned_into_table member) "Other":
+                    match selfhost_resource_ir_canonical_symbol_table_intern selfhost_resource_ir_interned_into_table member "Other":
                         Result::Err _e: false
                         Result::Ok other:
                             let other_symbol selfhost_resource_ir_interned_symbol &other
@@ -374,7 +374,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
                                     let checked %bool match selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_result 1 true SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Temporary 1 selfhost_type_id_new 1:
                                         Result::Err _e: false
                                         Result::Ok places:
-                                            let payload_checked %bool match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            let payload_checked %bool match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err _e: false
                                                 Result::Ok payloads0:
                                                     let place0 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 0
@@ -382,7 +382,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_match_variant_membership
                                                     match push payloads0 SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord key graph_id 0 place0 place1 false 0 1:
                                                         Result::Err _e: false
                                                         Result::Ok payloads:
-                                                            let arm_checked %bool match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                            let arm_checked %bool match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                                 Result::Err _e: false
                                                                 Result::Ok arms0:
                                                                     let pattern %SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern if eq mode 14 SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::IntLiteral 1 SelfhostMemoCallBackendPrivateCacheResourceIrMatchPattern::Variant SelfhostMemoCallBackendPrivateCacheResourceIrMatchPatternVariantSymbol if eq mode 12 other_symbol member_symbol

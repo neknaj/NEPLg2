@@ -1,0 +1,158 @@
+#indent 4
+
+//: # 前置式の範囲
+//: 条件式の各節と、総称関数の型推論で先読みする引数の終端を求める。
+//: 候補が引数の個数に合意する範囲だけを走査し、型の選択は式の検査に委ねる。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "./argument" as *
+#import "./ascription" as *
+#import "./call_candidate" as *
+#import "./candidate_collection" as *
+#import "./value_evidence" as *
+
+//: 範囲を確定できなかった原因を呼び出し側の診断へ渡す。
+pub enum OperandBoundaryError:
+    Resolution %SelfhostCallableCandidateCollectError
+    Annotation %SelfhostExprAscriptionError
+    VaryingArity %SelfhostSourceSpan
+    Unsupported %SelfhostSourceSpan
+
+impl Clone for OperandBoundaryError:
+    fn clone %fn &OperandBoundaryError OperandBoundaryError \self:
+        *self
+
+impl Copy for OperandBoundaryError:
+    fn copy_mark %fn OperandBoundaryError OperandBoundaryError \self:
+        self
+
+//: 先頭の候補による決め打ちを避け、すべての候補が同じ個数の引数を取る場合に限り採用する。
+fn common_arity %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate Option i32 \arena\candidates:
+    let count v::len candidates
+    let mut arity %Option i32 none
+    let mut index 0
+    while lt index count:
+        do:
+            let current match v::get candidates index:
+                Option::Some candidate: selfhost_type_arena_function_arg_count arena candidate.callable_type
+                Option::None: none
+            let same match arity:
+                Option::None: eq index 0
+                Option::Some n: eq n unwrap_or current -1
+            if and same is_some current:
+                then:
+                    set arity current
+                    set index add index 1
+                else:
+                    set arity none
+                    set index count
+    arity
+
+//: 局所変数と仮引数の型は定義番号で取得する。型を保留した変数を零引数の値と仮定しない。
+fn arity %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostExprPrefixItem Result i32 OperandBoundaryError \tokens\source\arena\scope\values\signatures\item:
+    match collect_candidates source tokens item scope signatures SelfhostCandidatePosition::Operand:
+        Result::Err e: Result::Err OperandBoundaryError::Resolution e
+        Result::Ok candidates:
+            let n v::len &candidates
+            let count if eq n 0:
+                then:
+                    match selfhost_name_scope_find scope item.span source:
+                        Option::None: none
+                        Option::Some name:
+                            match name.def_id:
+                                Option::None: none
+                                Option::Some id:
+                                    match selfhost_value_type_evidence_table_find values id:
+                                        Option::None: none
+                                        Option::Some _: some 0
+                else: common_arity arena &candidates
+            v::free candidates
+            match count:
+                Option::Some size: Result::Ok size
+                Option::None:
+                    if gt n 1:
+                        then: Result::Err OperandBoundaryError::VaryingArity item.span
+                        else: Result::Err OperandBoundaryError::Unsupported item.span
+
+//: 式項目の半開区間を元のトークンの範囲に変換する。
+pub fn operand_range %fn &Vec SelfhostToken fn &SelfhostExprPrefixList fn i32 fn i32 SelfhostSyntaxRange \tokens\prefix\start\end:
+    match selfhost_expr_prefix_list_get prefix start:
+        Option::None: SelfhostSyntaxRange::Empty
+        Option::Some first:
+            match selfhost_expr_prefix_list_get prefix sub end 1:
+                Option::None: SelfhostSyntaxRange::Empty
+                Option::Some last:
+                    selfhost_parser_syntax_range_from_indices tokens v::len tokens first.token_index add last.token_index last.token_count
+
+//: 型注釈の直後にある式の先頭を、前置式の項目番号で返す。
+//: 型の構成要素は、引数の個数やフィールドの検査の対象から除外する。
+pub fn after_operand_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 Result i32 SelfhostExprAscriptionError \tokens\source\constructors\prefix\at\count:
+    match after_annotation tokens source constructors operand_range tokens prefix at count:
+        Result::Err e: Result::Err e
+        Result::Ok first:
+            let mut index add at 1
+            let mut skip true
+            while and skip lt index count:
+                do:
+                    match selfhost_expr_prefix_list_get prefix index:
+                        Option::None: set index count
+                        Option::Some next:
+                            if lt next.token_index first:
+                                then: set index add index 1
+                                else: set skip false
+            Result::Ok index
+
+//: 読み取る必要のある式の個数を更新しながら、前置式列を一度だけ走査する。
+//: 型注釈は型コンストラクタの引数の個数に従う。関数参照は後続の名前を呼び出さない。
+pub fn operand_end %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn &SelfhostTypeArena impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 impure fn SelfhostSourceSpan Result i32 OperandBoundaryError \tokens\source\constructors\arena\scope\values\signatures\prefix\start\count\span:
+    let mut index start
+    let mut needed 1
+    let mut failure %Option OperandBoundaryError none
+    while and and lt index count gt needed 0 is_none failure:
+        do:
+            let at index
+            set index add index 1
+            match selfhost_expr_prefix_list_get prefix at:
+                Option::None: set index count
+                Option::Some item:
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::NamedValue:
+                            match arity tokens source arena scope values signatures item:
+                                Result::Err e: set failure some e
+                                Result::Ok n: set needed add sub needed 1 n
+                        SelfhostExprPrefixItemKind::IfMarker: set needed add needed 2
+                        SelfhostExprPrefixItemKind::MinusMarker: unit
+                        SelfhostExprPrefixItemKind::BlockMarker: unit
+                        SelfhostExprPrefixItemKind::CondMarker: unit
+                        SelfhostExprPrefixItemKind::ThenMarker: unit
+                        SelfhostExprPrefixItemKind::ElseMarker: unit
+                        SelfhostExprPrefixItemKind::TypeAnnotationMarker:
+                            match after_operand_annotation tokens source constructors prefix at count:
+                                Result::Err e: set failure some OperandBoundaryError::Annotation e
+                                Result::Ok first: set index first
+                        SelfhostExprPrefixItemKind::AtMarker:
+                            set index add index 1
+                            set needed sub needed 1
+                        _:
+                            match literal_primitive item:
+                                Option::Some _: set needed sub needed 1
+                                Option::None: set failure some OperandBoundaryError::Unsupported item.span
+    match failure:
+        Option::Some e: Result::Err e
+        Option::None:
+            if or gt needed 0 gt index count:
+                then: Result::Err OperandBoundaryError::Unsupported span
+                else: Result::Ok index

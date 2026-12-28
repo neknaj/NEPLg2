@@ -11,11 +11,11 @@
 
 #indent 4
 
-#import "core/math" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
 #import "core/traits/copy" as *
-#import "core/option" as *
-#import "alloc/string" as *
-#import "alloc/string/byte_index" as *
+#import "core/str" as *
 
 //: TuiTextByteKind: TUI text scan が扱う UTF-8 先頭 byte の分類
 //:
@@ -36,12 +36,31 @@ impl Copy for TuiTextByteKind:
     fn copy_mark %fn TuiTextByteKind TuiTextByteKind \kind:
         kind
 
+//: ## str_byte_at
+//: `s` の `i` バイト[目/め]を[返/かえ]す。[負/ふ]の[位置/いち]と[末尾/まつび][以降/いこう]では `-1` を[返/かえ]す。
+//: `core/str` の `byte_at_or s i -1` と[同/おな]じ[値/あたい]を[返/かえ]す。TUI の[関数型/かんすうがた]は `impure fn` である。
+//: [計算量/けいさんりょう]は O(1) である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "platforms/wasix/tui/text/width" as *
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let s "あ"
+//:     let before str_byte_at s -1
+//:     let inside str_byte_at s 1
+//:     let at_end str_byte_at s 3
+//:     let width str_display_width "\x1B[31mあ\x1B[0mA"
+//:     let bounds and eq before -1 eq at_end -1
+//:     if and bounds and eq inside 0x81 eq width 3 0 1
+//: ```
 pub fn str_byte_at %impure fn str impure fn i32 i32 \s\i:
-    match checked_string_byte_at s i:
-        Option::Some b:
-            b
-        Option::None:
-            -1
+    byte_at_or s i -1
 
 //: tui_text_byte_kind: 1 byte を UTF-8 先頭 byte として分類する
 //:
@@ -103,7 +122,7 @@ pub fn tui_skip_csi %impure fn str impure fn i32 impure fn i32 i32 \s\n\i:
     let mut done %bool false;
     while and lt j n not done:
         do:
-            let c %i32 str_byte_at s j;
+            let c %i32 byte_at_or s j -1;
             let is_final %bool and ge c 64 lt c 127;
             if:
                 is_final
@@ -119,10 +138,10 @@ pub fn tui_skip_osc %impure fn str impure fn i32 impure fn i32 i32 \s\n\i:
     let mut done %bool false;
     while and lt j n not done:
         do:
-            let c %i32 str_byte_at s j;
+            let c %i32 byte_at_or s j -1;
             let next %i32 add j 1;
             let has_next %bool lt next n;
-            let is_st %bool and eq c '\x1B' and has_next eq str_byte_at s next '\\';
+            let is_st %bool and eq c '\x1B' and has_next eq byte_at_or s next -1 '\\';
             if:
                 is_st
                 then:
@@ -137,7 +156,7 @@ pub fn tui_skip_escape_sequence %impure fn str impure fn i32 impure fn i32 i32 \
     if:
         lt next n
         then:
-            let marker %i32 str_byte_at s next;
+            let marker %i32 byte_at_or s next -1;
             if:
                 eq marker '['
                 then:
@@ -173,7 +192,7 @@ pub fn str_display_width %impure fn str i32 \s:
     let mut w %i32 0;
     while lt i n:
         do:
-            let b %i32 str_byte_at s i;
+            let b %i32 byte_at_or s i -1;
             if:
                 eq b '\x1B'
                 then:

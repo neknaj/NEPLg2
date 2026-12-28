@@ -38,7 +38,9 @@
 #import "core/mem" as *
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
-#import "core/math" as *
+#import "core/math/i32/arith" as { add, sub, mul, div_s }
+#import "core/math/i32/compare" as { eq, gt, le, lt }
+#import "core/math/bool" as { and }
 #import "core/result" as *
 #import "core/traits/ord" as *
 #import "alloc/collections/vec/types" as *
@@ -46,16 +48,115 @@
 #import "alloc/collections/vec/access/data" as *
 #import "alloc/collections/vec/invariant" as *
 
-//: sort_heap_get_data: heap sort の検査済み range 内で raw data view から Copy 要素を読む
+//: 有効な区間内にある要素を読み取る。要素の大きさからバイト位置を求める。
+//:
+//: 1 バイトの要素を符号なしとして比較し、最上位ビットの異なる値を正しい位置から読み取る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec u8:
+//:         unwrap_ok v::new
+//:         |> v::push %u8 cast 128 |> unwrap_ok
+//:         |> v::push %u8 cast 255 |> unwrap_ok
+//:         |> v::push %u8 cast 0 |> unwrap_ok
+//:         |> v::push %u8 cast 127 |> unwrap_ok
+//:     unwrap_ok v::sort_heap &input
+//:     assert_eq 4 v::len &input
+//:     assert v::is_sorted &input
+//:     assert_eq %u8 cast 0 unwrap v::get &input 0
+//:     assert_eq %u8 cast 127 unwrap v::get &input 1
+//:     assert_eq %u8 cast 128 unwrap v::get &input 2
+//:     assert_eq %u8 cast 255 unwrap v::get &input 3
+//:     v::free input
+//:     0
+//: ```
 fn sort_heap_get_data <.T: Copy> %fn MemPtr .T fn i32 .T \data_ptr\idx:
     load add mem_ptr_addr data_ptr mul idx size_of %.T
 
-//: sort_heap_set_data: heap sort の検査済み range 内で raw data view へ Copy 要素を書く
+//: 検査済みの領域で指定位置の要素を置き換える。複製可能な要素に限定する。
+//:
+//: 符号と上位 32 ビットの異なる値を保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//:| #import "core/cast" as *
+//:| #import "core/math/i64" as *
+//: fn main %impure fn void i32 \void:
+//:     let wide %i64 shl %i64 cast 1 %i64 cast 32
+//:     let input %Vec i64:
+//:         unwrap_ok v::new
+//:         |> v::push wide |> unwrap_ok
+//:         |> v::push %i64 cast 1 |> unwrap_ok
+//:         |> v::push %i64 cast -1 |> unwrap_ok
+//:         |> v::push %i64 cast 0 |> unwrap_ok
+//:     let ordered unwrap_ok v::sort_heap input
+//:     assert_eq 4 v::len &ordered
+//:     assert v::is_sorted &ordered
+//:     assert_eq %i64 cast -1 unwrap v::get &ordered 0
+//:     assert_eq %i64 cast 0 unwrap v::get &ordered 1
+//:     assert_eq %i64 cast 1 unwrap v::get &ordered 2
+//:     assert_eq wide unwrap v::get &ordered 3
+//:     v::free ordered
+//:     0
+//: ```
 fn sort_heap_set_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn .T unit \data_ptr\idx\val:
     store add mem_ptr_addr data_ptr mul idx size_of %.T val;
     unit
 
-//: sort_heap_swap_data: heap sort の検査済み range 内で 2 要素を入れ替える
+//: 同じ格納領域の 2 要素を交換する。添字が一致する場合は読み書きを省く。
+//:
+//: 同じ文字列を含む配列で最大値を末尾へ移す。NUL の後の文字も辞書順で比較する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec str:
+//:         unwrap_ok v::new
+//:         |> v::push "x\x00b" |> unwrap_ok
+//:         |> v::push "x\x00a" |> unwrap_ok
+//:         |> v::push "x" |> unwrap_ok
+//:         |> v::push "あ" |> unwrap_ok
+//:         |> v::push "x\x00b" |> unwrap_ok
+//:     unwrap_ok v::sort_heap &input
+//:     assert_eq 5 v::len &input
+//:     assert v::is_sorted &input
+//:     assert_eq "x" unwrap v::get &input 0
+//:     assert_eq "x\x00a" unwrap v::get &input 1
+//:     assert_eq "x\x00b" unwrap v::get &input 2
+//:     assert_eq "x\x00b" unwrap v::get &input 3
+//:     assert_eq "あ" unwrap v::get &input 4
+//:     v::free input
+//:     0
+//: ```
 fn sort_heap_swap_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\i\j:
     if:
         eq i j
@@ -67,43 +168,82 @@ fn sort_heap_swap_data <.T: Copy> %impure fn MemPtr .T impure fn i32 impure fn i
             sort_heap_set_data data_ptr j a;
             unit
 
-//: sort_heap_sift_down_data: max-heap の root を下へ沈める
+//: 最大ヒープの根を保持し、大きい方の子を親の位置へ移す。根を下げる位置が
+//: 確定したときだけ元の要素を書き戻す。根、左、右の順に比較し、同順位の子では左を選ぶ。
+//: `root < end / 2` のときだけ子が存在する。この条件を先に検査するため
+//: `2 * root + 1` は必ず範囲内に収まる。計算時間は O(log n)、追加領域は O(1) である。
 //:
-//: [注意/ちゅうい]:
-//: - [範囲/はんい] `[0, end)` で[子/こ]を[持/も]つ[頂点/ちょうてん]は `root < end / 2` を[満/み]たす。
-//: - [葉/は]の[判定/はんてい]を[先/さき]に[行/おこな]い、`2 * root + 1` のオーバーフローを[防/ふせ]ぐ。
+//: 子が 1 個だけの親と、右の子が大きい親の両方を含む。降下が複数段に及んでも各要素を 1 個ずつ保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let input %Vec i32:
+//:         unwrap_ok v::new
+//:         |> v::push 1 |> unwrap_ok
+//:         |> v::push 3 |> unwrap_ok
+//:         |> v::push 4 |> unwrap_ok
+//:         |> v::push 2 |> unwrap_ok
+//:         |> v::push 5 |> unwrap_ok
+//:         |> v::push 6 |> unwrap_ok
+//:     let ordered unwrap_ok v::sort_heap input
+//:     assert_eq 6 v::len &ordered
+//:     assert v::is_sorted &ordered
+//:     assert_eq 1 unwrap v::get &ordered 0
+//:     assert_eq 2 unwrap v::get &ordered 1
+//:     assert_eq 3 unwrap v::get &ordered 2
+//:     assert_eq 4 unwrap v::get &ordered 3
+//:     assert_eq 5 unwrap v::get &ordered 4
+//:     assert_eq 6 unwrap v::get &ordered 5
+//:     v::free ordered
+//:     0
+//: ```
 fn sort_heap_sift_down_data <.T: Ord&Copy> %impure fn MemPtr .T impure fn i32 impure fn i32 unit \data_ptr\start\end:
-    let mut root %i32 start;
     let parents div_s end 2
-    let mut searching true
-    while and searching (lt root parents):
-        do:
-            let child add (mul root 2) 1
-            let mut swap_idx %i32 root;
-            let swap_v %.T sort_heap_get_data data_ptr swap_idx;
-            let child_v %.T sort_heap_get_data data_ptr child;
-            if:
-                lt swap_v child_v
-                then set swap_idx child
-                else unit
-            let right %i32 add child 1;
-            if:
-                lt right end
-                then:
-                    let swap_v2 %.T sort_heap_get_data data_ptr swap_idx;
-                    let right_v %.T sort_heap_get_data data_ptr right;
-                    if:
-                        lt swap_v2 right_v
-                        then set swap_idx right
-                        else unit
-                else unit
-            if:
-                eq swap_idx root
-                then set searching false
-                else:
-                    sort_heap_swap_data data_ptr root swap_idx;
-                    set root swap_idx;
-                    unit
+    if lt start parents:
+        then:
+            let held %.T sort_heap_get_data data_ptr start
+            let mut root start
+            let mut searching true
+            while and searching lt root parents:
+                do:
+                    let left add mul root 2 1
+                    let right add left 1
+                    let mut child root
+                    let mut larger %.T held
+                    let first %.T sort_heap_get_data data_ptr left
+                    if lt larger first:
+                        then:
+                            set larger first
+                            set child left
+                        else: unit
+                    if lt right end:
+                        then:
+                            let other %.T sort_heap_get_data data_ptr right
+                            if lt larger other:
+                                then:
+                                    set larger other
+                                    set child right
+                                else: unit
+                        else: unit
+                    if gt child root:
+                        then:
+                            sort_heap_set_data data_ptr root larger
+                            set root child
+                        else: set searching false
+            if gt root start:
+                then: sort_heap_set_data data_ptr root held
+                else: unit
+        else: unit
 
 //: `sort_heap` は[借用/しゃくよう]した `Vec` から[最大/さいだい]ヒープを[構築/こうちく]する。
 //: [最大値/さいだいち]を[未整列/みせいれつ][区間/くかん]の[末尾/まつび]へ[移動/いどう]し、[残/のこ]りの[区間/くかん]でヒープを[再構成/さいこうせい]する。

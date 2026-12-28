@@ -227,7 +227,7 @@ pub fn into_arena %impure fn SelfhostResolvedEnumPayloadProjection SelfhostTypeA
 fn payload_parameters %impure fn &SelfhostResolvedEnumSession impure fn i32 impure fn SelfhostResolvedEnumDefinition Result SelfhostTypeParameterEnv SelfhostResolvedEnumPayloadProjectionError \session\definition_idx\definition:
     let mut current %Result SelfhostTypeParameterEnv SelfhostResolvedEnumPayloadProjectionError match selfhost_type_parameter_env_new:
         Result::Err _:
-            Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::BinderEnvironment SelfhostTypeParameterEnvErrorKind::OutOfMemory) definition.declaration_span
+            Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::BinderEnvironment SelfhostTypeParameterEnvErrorKind::OutOfMemory definition.declaration_span
         Result::Ok env: Result::Ok env
     let source selfhost_resolved_enum_session_source session
     let mut ordinal 0
@@ -252,7 +252,7 @@ fn payload_parameters %impure fn &SelfhostResolvedEnumSession impure fn i32 impu
                                 Result::Ok name:
                                     match selfhost_type_parameter_env_add_checked env name 0 span:
                                         Result::Err e:
-                                            Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::BinderEnvironment e.kind) e.span
+                                            Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::BinderEnvironment e.kind e.span
                                         Result::Ok added:
                                             Result::Ok selfhost_type_parameter_env_add_result_into_env added
     current
@@ -263,7 +263,7 @@ fn payload_bindings %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impur
     let span source_span_empty_unchecked 0 0
     let mut current %Result SelfhostTypeSubstitutionBindingTable SelfhostResolvedEnumPayloadProjectionError match selfhost_type_substitution_binding_table_new:
         Result::Err e:
-            Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e) span
+            Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e span
         Result::Ok bindings: Result::Ok bindings
     let mut ordinal 0
     while lt ordinal count:
@@ -283,7 +283,7 @@ fn payload_bindings %impure fn &SelfhostTypeArena impure fn SelfhostTypeId impur
                             set ordinal add ordinal 1
                             match selfhost_type_substitution_binding_table_push bindings record:
                                 Result::Err e:
-                                    Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e) span
+                                    Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e span
                                 Result::Ok next: Result::Ok next
     current
 
@@ -298,11 +298,11 @@ fn selfhost_enum_payload_substitute %impure fn SelfhostTypeArena impure fn Selfh
             selfhost_type_substitution_binding_table_free complete
             match result:
                 Result::Err e:
-                    Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e) source_span_empty_unchecked 0 0
+                    Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::Substitution e source_span_empty_unchecked 0 0
                 Result::Ok substituted:
                     let output selfhost_type_substitution_result_into_output substituted
                     let output_type_id output.output_type_id
-                    Result::Ok SelfhostResolvedEnumPayloadProjection (into_arena output) (SelfhostResolvedEnumPayload::Present output_type_id)
+                    Result::Ok SelfhostResolvedEnumPayloadProjection into_arena output SelfhostResolvedEnumPayload::Present output_type_id
 
 //: [宣言/せんげん]の[型/かた][式/しき]を[解析/かいせき]し、[型/かた]コンストラクタとパラメータの[環境/かんきょう]で[解決/かいけつ]する。
 //: [中間/ちゅうかん]の[構文木/こうぶんぎ]と[環境/かんきょう]は[成功/せいこう]、[失敗/しっぱい]のいずれの[場合/ばあい]も[解放/かいほう]する。
@@ -310,27 +310,27 @@ fn selfhost_enum_payload_project_range %impure fn SelfhostTypeArena impure fn &S
     match selfhost_type_prefix_list_from_syntax_range selfhost_resolved_enum_session_tokens session payload_range:
         Result::Err e:
             selfhost_type_parameter_env_free env
-            selfhost_enum_payload_fail arena (SelfhostResolvedEnumPayloadProjectionErrorKind::Prefix e.kind) e.span
+            selfhost_enum_payload_fail arena SelfhostResolvedEnumPayloadProjectionErrorKind::Prefix e.kind e.span
         Result::Ok prefix:
             let source %&str selfhost_resolved_enum_session_source session
             match reduce *source selfhost_resolved_enum_session_constructors session &env &prefix:
                 Result::Err e:
                     free prefix
                     selfhost_type_parameter_env_free env
-                    selfhost_enum_payload_fail arena (SelfhostResolvedEnumPayloadProjectionErrorKind::Reduce e.kind) e.span
+                    selfhost_enum_payload_fail arena SelfhostResolvedEnumPayloadProjectionErrorKind::Reduce e.kind e.span
                 Result::Ok root:
                     free prefix
                     selfhost_type_parameter_env_free env
                     match selfhost_type_project_root_with_constructors_into_arena arena source selfhost_resolved_enum_session_constructors session &root:
                         Result::Err e:
                             selfhost_resolved_type_tree_root_free root
-                            Result::Err SelfhostResolvedEnumPayloadProjectionError (SelfhostResolvedEnumPayloadProjectionErrorKind::Project e.kind) e.span
+                            Result::Err SelfhostResolvedEnumPayloadProjectionError SelfhostResolvedEnumPayloadProjectionErrorKind::Project e.kind e.span
                         Result::Ok allocated:
                             let payload_type %SelfhostTypeId selfhost_type_arena_alloc_type_id &allocated
                             let next_arena %SelfhostTypeArena selfhost_type_arena_alloc_into_arena allocated
                             selfhost_resolved_type_tree_root_free root
                             if eq parameter_count 0:
-                                then: Result::Ok SelfhostResolvedEnumPayloadProjection next_arena (SelfhostResolvedEnumPayload::Present payload_type)
+                                then: Result::Ok SelfhostResolvedEnumPayloadProjection next_arena SelfhostResolvedEnumPayload::Present payload_type
                                 else: selfhost_enum_payload_substitute next_arena payload_type actual_type parameter_count
 
 //: [実際/じっさい]の[型/かた]に[対/たい]し、[指定/してい]したバリアントに[付随/ふずい]する[値/あたい]の[型/かた]を[求/もと]める。

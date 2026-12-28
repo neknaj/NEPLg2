@@ -72,22 +72,33 @@ struct RawIdentityGroup {
     origins: Vec<RawIdentityOrigin>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum RawIdentitySource {
+    Operation(RawMemoryOp),
+    RegionParameter(usize),
+    UnprovenRegion,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct RawIdentityOrigin {
-    pub(super) operation: RawMemoryOp,
+    pub(super) source: RawIdentitySource,
     pub(super) span: Span,
 }
 
 impl RawIdentityOrigin {
     pub(super) fn new(operation: RawMemoryOp, span: Span) -> Self {
-        Self { operation, span }
+        Self { source: RawIdentitySource::Operation(operation), span }
+    }
+
+    pub(super) fn region_parameter(index: usize, span: Span) -> Self {
+        Self { source: RawIdentitySource::RegionParameter(index), span }
     }
 }
 
 impl Ord for RawIdentityOrigin {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.operation
-            .cmp(&other.operation)
+        self.source
+            .cmp(&other.source)
             .then_with(|| self.span.file_id.0.cmp(&other.span.file_id.0))
             .then_with(|| self.span.start.cmp(&other.span.start))
             .then_with(|| self.span.end.cmp(&other.span.end))
@@ -111,14 +122,15 @@ impl RawIdentityTable {
         origins
     }
 
-    pub(super) fn operations(&self, place: &Place) -> Vec<RawMemoryOp> {
-        let mut operations = Vec::new();
-        for group in &self.groups {
-            if group.places.iter().any(|existing| existing == place) {
-                push_unique_operations_from_origins(&mut operations, &group.origins);
-            }
-        }
-        operations
+    pub(super) fn has_region_identity(&self, place: &Place) -> bool {
+        self.groups.iter().any(|group| {
+            group.places.contains(place)
+                && group.origins.iter().any(|origin| match origin.source {
+                    RawIdentitySource::Operation(operation) => raw_memory_op_produces_identity(&operation),
+                    RawIdentitySource::RegionParameter(_) => true,
+                    RawIdentitySource::UnprovenRegion => false,
+                })
+        })
     }
 
     pub(super) fn projection_origins_under(
@@ -164,6 +176,10 @@ impl RawIdentityTable {
 
     pub(super) fn mark_unproven(&mut self, place: &Place) {
         push_unique_place(&mut self.unproven, place.clone());
+    }
+
+    pub(super) fn unproven_places(&self) -> &[Place] {
+        &self.unproven
     }
 
     pub(super) fn has_unproven_source(&self, place: &Place) -> bool {
@@ -314,18 +330,6 @@ pub(super) fn push_unique_origins(
     for origin in source {
         if !target.contains(origin) {
             target.push(*origin);
-        }
-    }
-    target.sort();
-}
-
-fn push_unique_operations_from_origins(
-    target: &mut Vec<RawMemoryOp>,
-    source: &[RawIdentityOrigin],
-) {
-    for origin in source {
-        if !target.contains(&origin.operation) {
-            target.push(origin.operation);
         }
     }
     target.sort();

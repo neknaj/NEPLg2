@@ -38,7 +38,7 @@ fn append_function_signature_suffix(s: &mut String, func_ty: TypeId, ctx: &TypeC
         result,
         effect,
         ..
-    } = ctx.get(func_ty)
+    } = ctx.resolved_kind(func_ty)
     {
         s.push_str("__");
         if params.is_empty() {
@@ -48,11 +48,11 @@ fn append_function_signature_suffix(s: &mut String, func_ty: TypeId, ctx: &TypeC
                 if i > 0 {
                     s.push('_');
                 }
-                s.push_str(&ctx.type_to_string(*p));
+                ctx.append_type_string(s, *p);
             }
         }
         s.push_str("__");
-        s.push_str(&ctx.type_to_string(result));
+        ctx.append_type_string(s, *result);
         match effect {
             Effect::Pure => s.push_str("__pure"),
             Effect::Impure => s.push_str("__imp"),
@@ -76,12 +76,7 @@ pub(super) fn mangle_function_symbol_for_def(
     let mut s = String::new();
     s.push_str(base);
     if span != Span::dummy() {
-        s.push_str("__def");
-        s.push_str(&span.file_id.0.to_string());
-        s.push('_');
-        s.push_str(&span.start.to_string());
-        s.push('_');
-        s.push_str(&span.end.to_string());
+        crate::qualified_name::append_definition_position(&mut s, span);
     }
     append_function_signature_suffix(&mut s, func_ty, ctx);
     s
@@ -111,7 +106,7 @@ pub(super) fn mangle_impl_method(
     name.push_str("::");
     name.push_str(method);
     name.push_str("__");
-    name.push_str(&ctx.type_to_string(target_ty));
+    ctx.append_type_string(&mut name, target_ty);
     name
 }
 
@@ -161,7 +156,7 @@ pub(super) fn function_signature_string(ctx: &TypeCtx, ty: TypeId) -> String {
 pub(super) fn same_function_signature(ctx: &TypeCtx, a: TypeId, b: TypeId) -> bool {
     let ra = ctx.resolve_id(a);
     let rb = ctx.resolve_id(b);
-    let (tpa, pa, resa, ea) = match ctx.get(ra) {
+    let (tpa, pa, resa, ea) = match ctx.resolved_kind(ra) {
         TypeKind::Function {
             type_params,
             params,
@@ -170,7 +165,7 @@ pub(super) fn same_function_signature(ctx: &TypeCtx, a: TypeId, b: TypeId) -> bo
         } => (type_params, params, result, effect),
         _ => return ctx.same_type(ra, rb),
     };
-    let (tpb, pb, resb, eb) = match ctx.get(rb) {
+    let (tpb, pb, resb, eb) = match ctx.resolved_kind(rb) {
         TypeKind::Function {
             type_params,
             params,
@@ -194,7 +189,7 @@ pub(super) fn same_function_signature(ctx: &TypeCtx, a: TypeId, b: TypeId) -> bo
             return false;
         }
     }
-    same_type_with_signature_generics(ctx, resa, resb, &map_ab, &map_ba, &mut seen)
+    same_type_with_signature_generics(ctx, *resa, *resb, &map_ab, &map_ba, &mut seen)
 }
 
 pub(super) fn same_type_with_signature_generics(
@@ -220,7 +215,7 @@ pub(super) fn same_type_with_signature_generics(
     if !seen.insert(key) {
         return true;
     }
-    let result = match (ctx.get(ra), ctx.get(rb)) {
+    let result = match (ctx.resolved_kind(ra), ctx.resolved_kind(rb)) {
         (TypeKind::Unit, TypeKind::Unit)
         | (TypeKind::I32, TypeKind::I32)
         | (TypeKind::U8, TypeKind::U8)
@@ -231,10 +226,10 @@ pub(super) fn same_type_with_signature_generics(
         | (TypeKind::Never, TypeKind::Never) => true,
         (TypeKind::Named(na), TypeKind::Named(nb)) => na == nb,
         (TypeKind::Box(ia), TypeKind::Box(ib)) => {
-            same_type_with_signature_generics(ctx, ia, ib, map_ab, map_ba, seen)
+            same_type_with_signature_generics(ctx, *ia, *ib, map_ab, map_ba, seen)
         }
         (TypeKind::Reference(ia, ma), TypeKind::Reference(ib, mb)) => {
-            ma == mb && same_type_with_signature_generics(ctx, ia, ib, map_ab, map_ba, seen)
+            ma == mb && same_type_with_signature_generics(ctx, *ia, *ib, map_ab, map_ba, seen)
         }
         (TypeKind::Tuple { items: ia }, TypeKind::Tuple { items: ib }) => {
             ia.len() == ib.len()
@@ -244,7 +239,7 @@ pub(super) fn same_type_with_signature_generics(
         }
         (TypeKind::Apply { base: ba, args: aa }, TypeKind::Apply { base: bb, args: ab }) => {
             aa.len() == ab.len()
-                && same_type_with_signature_generics(ctx, ba, bb, map_ab, map_ba, seen)
+                && same_type_with_signature_generics(ctx, *ba, *bb, map_ab, map_ba, seen)
                 && aa.iter().zip(ab.iter()).all(|(ta, tb)| {
                     same_type_with_signature_generics(ctx, *ta, *tb, map_ab, map_ba, seen)
                 })
@@ -275,7 +270,7 @@ pub(super) fn same_type_with_signature_generics(
                 pa.iter().zip(pb.iter()).all(|(ta, tb)| {
                     same_type_with_signature_generics(ctx, *ta, *tb, &nested_ab, &nested_ba, seen)
                 }) && same_type_with_signature_generics(
-                    ctx, resa, resb, &nested_ab, &nested_ba, seen,
+                    ctx, *resa, *resb, &nested_ab, &nested_ba, seen,
                 )
             }
         }
@@ -529,5 +524,36 @@ pub(super) fn type_contains_unbound_var(ctx: &TypeCtx, ty: TypeId) -> bool {
         }
         TypeKind::Box(inner) => type_contains_unbound_var(ctx, inner),
         TypeKind::Reference(inner, _) => type_contains_unbound_var(ctx, inner),
+    }
+}
+
+#[cfg(test)]
+mod signature_tests {
+    use super::{mangle_function_symbol, same_function_signature};
+    use crate::ast::Effect;
+    use crate::types::TypeCtx;
+    use alloc::vec;
+
+    #[test]
+    fn signature_matching_preserves_nested_generics_references_and_effects() {
+        let mut ctx = TypeCtx::new();
+        let mut make = |name: &str, mutable, effect| {
+            let t = ctx.fresh_var(Some(name.into()));
+            let arg = ctx.reference(t, mutable);
+            let tuple = ctx.tuple(vec![t, arg]);
+            let callback = ctx.function(vec![], vec![arg], tuple, effect);
+            ctx.function(vec![t], vec![callback, t], tuple, Effect::Pure)
+        };
+        let left = make("T", false, Effect::Pure);
+        let right = make("U", false, Effect::Pure);
+        let mutable = make("U", true, Effect::Pure);
+        let impure = make("U", false, Effect::Impure);
+        assert!(same_function_signature(&ctx, left, right));
+        assert!(!same_function_signature(&ctx, left, mutable));
+        assert!(!same_function_signature(&ctx, left, impure));
+        assert_eq!(
+            mangle_function_symbol("apply", left, &ctx),
+            "apply__fn__ref_T__tuple_T_ref_T__pure_T__tuple_T_ref_T__pure"
+        );
     }
 }

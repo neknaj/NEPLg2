@@ -1,53 +1,23 @@
 const { assert } = require('./_shared');
 
-function collectMessages(parseResult) {
-    const diags = Array.isArray(parseResult?.diagnostics) ? parseResult.diagnostics : [];
-    return diags.map((d) => String(d?.message || ''));
-}
-
 module.exports = {
     id: 'parse_tree_legacy_tuple_diagnostics',
     async run(api) {
-        const legacyTupleLiteral = `#entry main
+        const cases = ['let t (1, true)', 'let t %(i32, i32) Tuple:\n        1\n        2'];
+        for (const expression of cases) {
+            const source = `#entry main
 #indent 4
 #target core
 
 fn main %fn void i32 \\void:
-    let t (1, true)
+    ${expression}
     0
 `;
-
-        const literalRes = api.analyze_parse(legacyTupleLiteral);
-        assert.equal(literalRes?.stage, 'parse');
-        const literalMessages = collectMessages(literalRes);
-        assert.ok(
-            literalMessages.some((m) => m.includes("legacy tuple literal '(...)' is removed")),
-            'must report legacy tuple literal removal diagnostic'
-        );
-
-        const legacyTupleType = `#entry main
-#indent 4
-#target core
-
-fn main %fn void i32 \\void:
-    let t <(i32,i32)> Tuple:
-        1
-        2
-    0
-`;
-
-        const typeRes = api.analyze_parse(legacyTupleType);
-        assert.equal(typeRes?.stage, 'parse');
-        const typeMessages = collectMessages(typeRes);
-        assert.ok(
-            typeMessages.some((m) => m.includes("legacy tuple type '(T1, T2, ...)' is removed")),
-            'must report legacy tuple type removal diagnostic'
-        );
-
-        return {
-            checked: 6,
-            literal_diag_count: literalMessages.length,
-            type_diag_count: typeMessages.length,
-        };
+            const result = api.analyze_parse(source);
+            assert.equal(result?.stage, 'parse');
+            assert.deepEqual(result.diagnostics.map(d => d.code), ['parser.parentheses_not_allowed']);
+            assert.ok(result.diagnostics[0].message.includes('parentheses'));
+        }
+        return { checked: 3 * cases.length };
     },
 };

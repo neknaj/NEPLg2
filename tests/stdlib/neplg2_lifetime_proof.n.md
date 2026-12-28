@@ -114,7 +114,7 @@ fn main %impure fn void i32 \void:
     let root_id %SelfhostLifetimeId selfhost_lifetime_id_new 0
     let child_id %SelfhostLifetimeId selfhost_lifetime_id_new 1
     let sibling_id %SelfhostLifetimeId selfhost_lifetime_id_new 2
-    let invalid_id %SelfhostLifetimeId selfhost_lifetime_id_new (sub 0 1)
+    let invalid_id %SelfhostLifetimeId selfhost_lifetime_id_new sub 0 1
     let root %SelfhostLifetimePosition selfhost_lifetime_position_new root_id 0
     let child %SelfhostLifetimePosition selfhost_lifetime_position_new child_id 2
     let invalid %SelfhostLifetimePosition selfhost_lifetime_position_new invalid_id 0
@@ -127,11 +127,11 @@ fn main %impure fn void i32 \void:
     let fact_short %SelfhostLifetimeOutlivesFact selfhost_lifetime_outlives_fact_new child_id root_id child_outlives_root SelfhostLifetimeUseKind::StoreInLongerStorage span
     let fact_invalid %SelfhostLifetimeOutlivesFact selfhost_lifetime_outlives_fact_new invalid_id root_id invalid_subject SelfhostLifetimeUseKind::ClosureCapture span
     let checks0 checks_new
-    let checks1 checks_push checks0 check_relation_proven (selfhost_proof_lifetime_outlives child_id fact_ok) root_outlives_child
-    let checks2 checks_push checks1 check_relation_proven (selfhost_proof_lifetime_outlives root_id fact_same) same_lifetime
-    let checks3 checks_push checks2 check_lifetime_error (selfhost_proof_lifetime_outlives root_id fact_short) check_subject_shorter
-    let checks4 checks_push checks3 check_lifetime_error (selfhost_proof_lifetime_outlives root_id fact_invalid) check_invalid_subject
-    let checks5 checks_push checks4 check_lifetime_error (selfhost_proof_lifetime_outlives sibling_id fact_ok) check_required_mismatch
+    let checks1 checks_push checks0 check_relation_proven selfhost_proof_lifetime_outlives child_id fact_ok root_outlives_child
+    let checks2 checks_push checks1 check_relation_proven selfhost_proof_lifetime_outlives root_id fact_same same_lifetime
+    let checks3 checks_push checks2 check_lifetime_error selfhost_proof_lifetime_outlives root_id fact_short check_subject_shorter
+    let checks4 checks_push checks3 check_lifetime_error selfhost_proof_lifetime_outlives root_id fact_invalid check_invalid_subject
+    let checks5 checks_push checks4 check_lifetime_error selfhost_proof_lifetime_outlives sibling_id fact_ok check_required_mismatch
     let shown checks_print_report checks5
     checks_exit_code shown
 ```

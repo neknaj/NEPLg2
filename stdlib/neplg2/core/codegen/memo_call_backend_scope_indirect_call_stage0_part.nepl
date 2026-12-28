@@ -70,7 +70,7 @@ fn stage0_call_table %impure fn ResourceTable SelfhostMemoCallBackendPrivateCach
             let param_ty %SelfhostTypeId if eq mode 13 selfhost_type_id_new 99 selfhost_type_id_new 1
             let param0 %SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord param_key param_graph param_operation param_ordinal param_ty
             let param1 %SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord key graph_id 11 1 selfhost_type_id_new 1
-            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord if eq mode 8 some (SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord key graph_id 11 2 selfhost_type_id_new 1) none
+            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord if eq mode 8 some SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord key graph_id 11 2 selfhost_type_id_new 1 none
             stage0_call_arguments params0 param0 param1 extra
 
 //: 間接[呼/よ]び[出/だ]しの[実引数/じつひきすう]を登録する。モード 16 は[実引数/じつひきすう]の過剰、17〜22 は所属、[序数/じょすう]、[参照/さんしょう]先の誤りを[検査/けんさ]する。28 は 2 件の[実引数/じつひきすう]が同じ場所を[参照/さんしょう]する。
@@ -90,7 +90,7 @@ fn stage0_call_table %impure fn ResourceTable SelfhostMemoCallBackendPrivateCach
             let arg0 %SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord arg_key arg_graph arg_operation arg_ordinal arg_place
             let second_arg_place %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace if eq mode 28 arg_place payload.output
             let arg1 %SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord key graph_id 11 1 second_arg_place
-            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord if eq mode 16 some (SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord key graph_id 11 2 arg_place) none
+            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord if eq mode 16 some SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord key graph_id 11 2 arg_place none
             stage0_call_arguments args0 arg0 arg1 extra
 
 //: [型/かた]の表を受け取り、[関数/かんすう][値/あたい]、[仮引数/かりひきすう]、[実引数/じつひきすう]、[結果/けっか][型/かた]、effect を登録する。試験番号 33 以降では個別のレコードを直接[検査/けんさ]し、その他の試験では[操作/そうさ]の表と[照合/しょうごう]する。
@@ -116,7 +116,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_st
                             selfhost_type_arena_free types
                             false
                         Result::Ok symbols:
-                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                 Result::Err _e:
                                     selfhost_resource_ir_canonical_symbol_table_free symbols
                                     free places
@@ -124,7 +124,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_st
                                     selfhost_type_arena_free types
                                     false
                                 Result::Ok payloads0:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free payloads0
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
@@ -133,7 +133,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_st
                                             selfhost_type_arena_free types
                                             false
                                         Result::Ok params0:
-                                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err _e:
                                                     free params0
                                                     free payloads0

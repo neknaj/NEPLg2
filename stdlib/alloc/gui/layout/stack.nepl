@@ -45,7 +45,7 @@
 //:                     Option::Some node:
 //:                         let placed %LayoutNode layout_tree_arena_node_layout &node
 //:                         let bounds %GuiRect layout_node_bounds &placed
-//:                         gui_rect_y &bounds
+//:                         y &bounds
 //:                     Option::None:
 //:                         99
 //:             layout_tree_arena_free layout
@@ -198,7 +198,7 @@ fn layout_stack_constraints_are_valid %fn &LayoutConstraints bool \constraints:
 fn layout_stack_hint_width %fn &LayoutConstraints fn &WidgetDescriptor i32 \constraints\descriptor:
     let hint %LayoutHint widget_descriptor_layout_hint descriptor
     let min_size %GuiSize layout_hint_min_size &hint
-    let width %i32 gui_size_width &min_size
+    let width %i32 width &min_size
     let min_width %i32 layout_constraints_min_width constraints
     let max_width %i32 layout_constraints_max_width constraints
     if lt width min_width:
@@ -211,7 +211,7 @@ fn layout_stack_hint_width %fn &LayoutConstraints fn &WidgetDescriptor i32 \cons
 fn layout_stack_hint_height %fn &LayoutConstraints fn &WidgetDescriptor i32 \constraints\descriptor:
     let hint %LayoutHint widget_descriptor_layout_hint descriptor
     let min_size %GuiSize layout_hint_min_size &hint
-    let height %i32 gui_size_height &min_size
+    let height %i32 height &min_size
     let min_height %i32 layout_constraints_min_height constraints
     let max_height %i32 layout_constraints_max_height constraints
     if lt height min_height:
@@ -224,9 +224,9 @@ fn layout_stack_hint_height %fn &LayoutConstraints fn &WidgetDescriptor i32 \con
 fn layout_stack_axis_extent %fn StackAxis fn &GuiRect i32 \axis\bounds:
     match axis:
         StackAxis::Vertical:
-            gui_rect_height bounds
+            height bounds
         StackAxis::Horizontal:
-            gui_rect_width bounds
+            width bounds
 
 //: layout_stack_cross_offset: cross-axis alignment から parent-local offset を[計算/けいさん]する
 fn layout_stack_cross_offset %fn StackCrossAlignment fn i32 fn i32 i32 \alignment\parent_extent\child_extent:
@@ -247,7 +247,7 @@ fn layout_stack_child_width %fn StackAxis fn StackCrossAlignment fn &GuiRect fn 
         StackAxis::Vertical:
             match alignment:
                 StackCrossAlignment::Stretch:
-                    gui_rect_width parent_bounds
+                    width parent_bounds
                 _:
                     measured_width
         StackAxis::Horizontal:
@@ -261,7 +261,7 @@ fn layout_stack_child_height %fn StackAxis fn StackCrossAlignment fn &GuiRect fn
         StackAxis::Horizontal:
             match alignment:
                 StackCrossAlignment::Stretch:
-                    gui_rect_height parent_bounds
+                    height parent_bounds
                 _:
                     measured_height
 
@@ -316,21 +316,21 @@ fn layout_stack_previous_sibling_offset_with_spacing_loop %fn &ViewTreeArena fn 
 fn layout_stack_child_position_x %fn StackAxis fn StackCrossAlignment fn &GuiRect fn i32 fn i32 i32 \axis\alignment\parent_bounds\offset\child_width:
     match axis:
         StackAxis::Vertical:
-            let parent_x %i32 gui_rect_x parent_bounds
-            let parent_width %i32 gui_rect_width parent_bounds
+            let parent_x %i32 x parent_bounds
+            let parent_width %i32 width parent_bounds
             let cross_offset %i32 layout_stack_cross_offset alignment parent_width child_width
             add parent_x cross_offset
         StackAxis::Horizontal:
-            add gui_rect_x parent_bounds offset
+            add x parent_bounds offset
 
 //: layout_stack_child_position_y: child の y を policy と parent bounds から[決/き]める
 fn layout_stack_child_position_y %fn StackAxis fn StackCrossAlignment fn &GuiRect fn i32 fn i32 i32 \axis\alignment\parent_bounds\offset\child_height:
     match axis:
         StackAxis::Vertical:
-            add gui_rect_y parent_bounds offset
+            add y parent_bounds offset
         StackAxis::Horizontal:
-            let parent_y %i32 gui_rect_y parent_bounds
-            let parent_height %i32 gui_rect_height parent_bounds
+            let parent_y %i32 y parent_bounds
+            let parent_height %i32 height parent_bounds
             let cross_offset %i32 layout_stack_cross_offset alignment parent_height child_height
             add parent_y cross_offset
 
@@ -338,8 +338,8 @@ fn layout_stack_child_position_y %fn StackAxis fn StackCrossAlignment fn &GuiRec
 fn layout_stack_child_geometry_is_valid %fn StackOverflowPolicy fn &GuiRect fn i32 fn i32 fn i32 fn i32 bool \overflow\parent_bounds\x\y\width\height:
     let child_right %i32 add x width
     let child_bottom %i32 add y height
-    let parent_x %i32 gui_rect_x parent_bounds
-    let parent_y %i32 gui_rect_y parent_bounds
+    let parent_x %i32 x parent_bounds
+    let parent_y %i32 y parent_bounds
     let parent_right %i32 gui_rect_right parent_bounds
     let parent_bottom %i32 gui_rect_bottom parent_bounds
     let width_non_negative %bool not lt width 0

@@ -84,7 +84,7 @@ pub(super) fn emit_main_wrapper(
         }
     };
     let program = &prepared.program;
-    let (count, ret, call) = if let Some(func) = program
+    let (count, ret, call, diverges) = if let Some(func) = program
         .hir_module
         .functions
         .iter()
@@ -102,6 +102,7 @@ pub(super) fn emit_main_wrapper(
             func.params.len(),
             llty_for_type(types, func.result),
             ll_symbol(resolved),
+            matches!(kind, TypeKind::Never),
         )
     } else {
         // モジュール直下の LLVM IR には HIR の関数宣言が存在しない。
@@ -128,7 +129,7 @@ pub(super) fn emit_main_wrapper(
         } else {
             format!("@{resolved}")
         };
-        (params.len(), ret, call)
+        (params.len(), ret, call, false)
     };
     if count != 0 {
         let noun = if count == 1 { "argument" } else { "arguments" };
@@ -140,6 +141,7 @@ pub(super) fn emit_main_wrapper(
         LlTy::I32 => {
             format!("  %0 = call i32 {call}()\n  ret i32 %0")
         }
+        LlTy::Void if diverges => format!("  call void {call}()\n  unreachable"),
         LlTy::Void => format!("  call void {call}()\n  ret i32 0"),
         _ => {
             return Err(fail(format!(

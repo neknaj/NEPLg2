@@ -5,6 +5,7 @@
 ## point stream item collection contour point reads checked local points
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_contour_local_point_bounds
 exit_code: 0
 stdout: ""
 ```neplg2

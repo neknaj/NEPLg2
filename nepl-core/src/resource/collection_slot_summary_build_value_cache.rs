@@ -10,7 +10,7 @@ use super::collection_slot_summary_model::{
     CollectionSlotLifecycleSummaryOp,
 };
 use super::model::{ResourceFunction, ResourceModule};
-use super::owner_summary_type_params::owner_summary_type_params;
+use super::collection_slot_summary_build::SlotInputs;
 use super::resource_summary_value_cache::{
     ResourceSummaryDropTraversalForallLeafEntryCandidate, ResourceSummaryValueCache,
     ResourceSummaryValueCacheContext,
@@ -26,6 +26,7 @@ pub(super) fn preseed_collection_slot_lifecycle_summaries_from_value_cache(
     worklist_relevant_functions: &mut [bool],
     preseeded_functions: &mut [bool],
     summaries: &mut Vec<CollectionSlotLifecycleFunctionSummary>,
+    inputs: &mut [SlotInputs],
 ) {
     if !cache.has_drop_traversal_forall_replay_entries(context) {
         return;
@@ -46,7 +47,7 @@ pub(super) fn preseed_collection_slot_lifecycle_summaries_from_value_cache(
             continue;
         }
         cache.record_drop_traversal_replay_probe_function();
-        let type_params = owner_summary_type_params(types, function);
+        let type_params = inputs[function_index].type_params(types, function);
         let Some(ops) =
             cache.replay_drop_traversal_forall_leaf_entry(context, types, function, &type_params)
         else {
@@ -84,6 +85,10 @@ pub(super) fn record_resource_summary_value_cache_candidates(
     if !cache.stable_entry_collection_enabled() {
         return;
     }
+    // 保存できる命令がなければ、全関数の索引や型境界のキーを構築する必要がない。
+    if !summaries.iter().any(|summary| summary.ops.iter().any(op_is_forall_drop_traversal_leaf)) {
+        return;
+    }
     let mut candidates = Vec::new();
     let mut functions = BTreeMap::new();
     for (index, function) in module.functions.iter().enumerate() {
@@ -112,6 +117,10 @@ pub(super) fn record_resource_summary_value_cache_candidates(
                 .unwrap_or(&[]),
             summary,
         );
+    }
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    if super::timing::compile_stage_timing_enabled() {
+        std::eprintln!("[compile-stage] resource_collection_slot_value_candidates={}", candidates.len());
     }
     cache.record_drop_traversal_forall_leaf_entry_candidates(candidates);
 }

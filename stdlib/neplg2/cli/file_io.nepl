@@ -1,25 +1,11 @@
 #indent 4
 
-//: # file_io
-//: NEPLg2.0 self-host CLI の filesystem bridge です。
-//:
-//: [目的/もくてき]:
-//: - 実 filesystem から root source を読み、core [層/そう]が[扱/あつか]う `SelfhostVirtualFileSystem` へ[変換/へんかん]します。
-//: - text / binary artifact の書き出しを `std/fs` に委譲し、driver と core pipeline を filesystem 非依存のまま保ちます。
-//: - filesystem error は `SelfhostDiagnostic` に変換し、reporter / driver と同じ diagnostic 経路で[扱/あつか]えるようにします。
-//:
-//: [実装/じっそう]:
-//: - source 読み込みには `fs_read_to_string_checked` を使い、invalid UTF-8 を typed fs error 付き diagnostic として返します。
-//: - root source は input path と同じ logical path で VFS に 1 件登録します。import closure の実 filesystem discovery は後続 issue で追加します。
-//: - artifact 書き込みは `fs_write_to_string` / `fs_write_to_bytes` に直接委譲し、失敗時は path と operation / kind / errno を note に残します。
-//:
-//: [注意/ちゅうい]:
-//: - この module は CLI 層の I/O 境界です。`core/` と `cli/driver.nepl` は `std/fs` を import しません。
-//: - `selfhost_cli_file_io_write_binary_artifact` は `ByteBuf` の所有権を消費します。成功時も失敗時も `std/fs` 側で buffer は解放されます。
-//:
-//: [計算量/けいさんりょう]:
-//: - root source 読み込みは file byte 数 n に対して O(n) です。
-//: - artifact 書き込みは出力 byte 数 n に対して O(n) です。
+//: # セルフホスト版 CLI のファイル入出力
+//: `fs_read_checked` でソースファイルを読み、入力パスをキーとして `SelfhostVirtualFileSystem` に登録する。
+//: `selfhost_cli_file_io_write_artifact` は生成物の型に応じて `fs_write` の実装を選択する。
+//: `ByteBuf` は成功時も失敗時も消費する。ファイルへの入出力に要する時間はバイト数に比例する。
+//: 失敗時はパス、操作、原因、エラー番号を `SelfhostDiagnostic` に記録する。
+//: ファイルシステムへのアクセスは CLI のこのモジュールで行う。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -32,7 +18,7 @@
 //:| #import "core/math" as *
 //: fn main %impure fn void i32 \void:
 //:     let path %str "tmp/selfhost_file_io_module_doc.nepl"
-//:     match fs_write_to_string path "fn main %fn void i32 \\void:\n    0\n":
+//:     match fs_write path "fn main %fn void i32 \\void:\n    0\n":
 //:         Result::Err _e:
 //:             1
 //:         Result::Ok _:
@@ -70,7 +56,7 @@ pub fn selfhost_cli_file_io_fs_error_note %fn str fn FsError str \path\err:
     match fs_error_errno &err:
         Option::Some errno:
             set sb sb_append sb " errno "
-            set sb sb_append_i32 sb errno
+            set sb sb_append sb errno
         Option::None:
             unit
     set sb sb_append sb ")"
@@ -110,7 +96,7 @@ pub fn selfhost_cli_file_io_vfs_failed_diag %fn str fn StdErrorKind SelfhostDiag
 //: - 成功時の戻り値は VFS buffer を所有するため、呼び出し側は `selfhost_vfs_free` で解放します。
 //: - 現段階では root file 1 件だけを登録します。import graph に必要な追加 file の discovery は `stdlib_map` と合わせて後続で拡張します。
 pub fn selfhost_cli_file_io_read_root_vfs %impure fn str Result SelfhostVirtualFileSystem SelfhostDiagnostic \path:
-    match fs_read_to_string_checked path:
+    match fs_read_checked path:
         Result::Err err:
             Result::Err selfhost_cli_file_io_read_failed_diag path err
         Result::Ok source:
@@ -124,31 +110,21 @@ pub fn selfhost_cli_file_io_read_root_vfs %impure fn str Result SelfhostVirtualF
                         Result::Ok vfs1:
                             Result::Ok vfs1
 
-//: selfhost_cli_file_io_write_text_artifact: text artifact を file に書き出す
-//:
-//: [目的/もくてき]:
-//: - JSON、WAT、LLVM IR などの text artifact を create/truncate で保存します。
-//: - file write error は diagnostic として返し、stdout/stderr reporter と同じ経路で表示できるようにします。
-pub fn selfhost_cli_file_io_write_text_artifact %impure fn str impure fn str Result unit SelfhostDiagnostic \path\text:
-    match fs_write_to_string path text:
+//: ファイルの書き込みに失敗した場合は出力パスと `FsError` の情報を診断に変換する。
+fn artifact_result %fn str fn Result unit FsError Result unit SelfhostDiagnostic \path\result:
+    match result:
         Result::Ok _:
             Result::Ok unit
         Result::Err err:
             Result::Err selfhost_cli_file_io_write_failed_diag path err
 
-//: selfhost_cli_file_io_write_binary_artifact: binary artifact を file に書き出す
-//:
-//: [目的/もくてき]:
-//: - `.wasm` のように NUL byte を含む artifact を、text 変換せず `ByteBuf` として保存します。
-//:
-//: [注意/ちゅうい]:
-//: - `bytes` はこの関数が所有権を受け取り、成功 / 失敗にかかわらず `std/fs` の write API が解放します。
-pub fn selfhost_cli_file_io_write_binary_artifact %impure fn str impure fn ByteBuf Result unit SelfhostDiagnostic \path\bytes:
-    match fs_write_to_bytes path bytes:
-        Result::Ok _:
-            Result::Ok unit
-        Result::Err err:
-            Result::Err selfhost_cli_file_io_write_failed_diag path err
+//: JSON、WAT、LLVM IR などの生成物を UTF-8 で保存する。
+pub fn selfhost_cli_file_io_write_artifact %impure fn str impure fn str Result unit SelfhostDiagnostic \path\text:
+    artifact_result path fs_write path text
+
+//: Wasm などのバイト列を保存する。`fs_write` は書き込みに失敗した場合も `ByteBuf` を解放する。
+pub fn selfhost_cli_file_io_write_artifact %impure fn str impure fn ByteBuf Result unit SelfhostDiagnostic \path\bytes:
+    artifact_result path fs_write path bytes
 
 //: selfhost_cli_file_io_stage0: file_io 境界の smoke API
 pub fn selfhost_cli_file_io_stage0 %fn void i32 \void:

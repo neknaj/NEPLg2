@@ -150,8 +150,8 @@ fn consume %fn unit fn i32 fn unit i32 \first\x\last:
     x
 fn main %fn void i32 \void:
     let apply %fn unit fn i32 fn unit i32 @consume
-    let x consume (touch 1) 42 (touch 2)
-    apply (touch 3) x (touch 4)
+    let x consume touch 1 42 touch 2
+    apply touch 3 x touch 4
 "#;
     let ll = emit_ll_from_module(&parse_module(src)).unwrap();
     assert!(!ll.contains("void %p"), "{ll}");

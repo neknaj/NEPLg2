@@ -48,14 +48,14 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_canonical_key_payload_hash_result_is_ok summary.named_payload
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_canonical_key_payload_hash_result_is_ok summary.applied_payload
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.missing_nominal) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingNominalKey
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.duplicate_nominal) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.parameter_unsupported) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.function_unsupported) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.missing_node) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalNode
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.missing_argument) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalArgument
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.invalid_argument_range) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::InvalidCanonicalArgumentRange
-//:             let checks10 checks_push checks9 check selfhost_memo_trait_canonical_key_payload_error_kind_eq (unwrap_err summary.fuel_exhausted) SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TraversalFuelExhausted
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.missing_nominal SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingNominalKey
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.duplicate_nominal SelfhostMemoTraitCanonicalKeyPayloadErrorKind::DuplicateNominalKey
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.parameter_unsupported SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TypeParameterUnsupported
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.function_unsupported SelfhostMemoTraitCanonicalKeyPayloadErrorKind::FunctionTypeUnsupported
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.missing_node SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalNode
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.missing_argument SelfhostMemoTraitCanonicalKeyPayloadErrorKind::MissingCanonicalArgument
+//:             let checks9 checks_push checks8 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.invalid_argument_range SelfhostMemoTraitCanonicalKeyPayloadErrorKind::InvalidCanonicalArgumentRange
+//:             let checks10 checks_push checks9 check selfhost_memo_trait_canonical_key_payload_error_kind_eq unwrap_err summary.fuel_exhausted SelfhostMemoTraitCanonicalKeyPayloadErrorKind::TraversalFuelExhausted
 //:             let shown checks_print_report checks10
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -179,7 +179,7 @@ fn selfhost_memo_trait_canonical_key_payload_mix3 %fn i32 fn i32 fn i32 i32 \a\b
 
 //: selfhost_memo_trait_canonical_key_payload_mix4: payload hash 用に 4 値を[混/ま]ぜる
 fn selfhost_memo_trait_canonical_key_payload_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_memo_trait_canonical_key_payload_mix2 (selfhost_memo_trait_canonical_key_payload_mix2 a b) (selfhost_memo_trait_canonical_key_payload_mix2 c d)
+    selfhost_memo_trait_canonical_key_payload_mix2 selfhost_memo_trait_canonical_key_payload_mix2 a b selfhost_memo_trait_canonical_key_payload_mix2 c d
 
 //: selfhost_memo_trait_canonical_key_payload_primitive_code: primitive kind を payload stable code へ[写/うつ]す
 fn selfhost_memo_trait_canonical_key_payload_primitive_code %fn SelfhostPrimitiveTypeKind i32 \kind:
@@ -262,11 +262,11 @@ fn selfhost_memo_trait_canonical_key_payload_node_hash_result %fn &SelfhostMemoT
                 Option::Some node:
                     match node:
                         SelfhostCanonicalTypeKeyNode::Primitive kind:
-                            selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix3 791101 selfhost_memo_trait_canonical_key_payload_schema_version (selfhost_memo_trait_canonical_key_payload_primitive_code kind)
+                            selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix3 791101 selfhost_memo_trait_canonical_key_payload_schema_version selfhost_memo_trait_canonical_key_payload_primitive_code kind
                         SelfhostCanonicalTypeKeyNode::Named nominal_id:
                             match selfhost_memo_trait_stable_nominal_key_table_find_result nominal_table nominal_id:
                                 Result::Ok nominal_key:
-                                    selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix3 791102 selfhost_memo_trait_canonical_key_payload_schema_version (selfhost_memo_trait_canonical_key_payload_nominal_hash nominal_key)
+                                    selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix3 791102 selfhost_memo_trait_canonical_key_payload_schema_version selfhost_memo_trait_canonical_key_payload_nominal_hash nominal_key
                                 Result::Err e:
                                     Result::Err selfhost_memo_trait_canonical_key_payload_error_from_fingerprint e
                         SelfhostCanonicalTypeKeyNode::Parameter _binding:
@@ -276,7 +276,7 @@ fn selfhost_memo_trait_canonical_key_payload_node_hash_result %fn &SelfhostMemoT
                                 Result::Ok nominal_key:
                                     match selfhost_memo_trait_canonical_key_payload_args_hash_result nominal_table arena applied.args 0 791103 sub fuel 1:
                                         Result::Ok args_hash:
-                                            selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix4 791104 selfhost_memo_trait_canonical_key_payload_schema_version (selfhost_memo_trait_canonical_key_payload_nominal_hash nominal_key) (selfhost_memo_trait_canonical_key_payload_mix2 applied.args.arg_count args_hash)
+                                            selfhost_memo_trait_canonical_key_payload_nonzero_result selfhost_memo_trait_canonical_key_payload_mix4 791104 selfhost_memo_trait_canonical_key_payload_schema_version selfhost_memo_trait_canonical_key_payload_nominal_hash nominal_key selfhost_memo_trait_canonical_key_payload_mix2 applied.args.arg_count args_hash
                                         Result::Err e:
                                             Result::Err e
                                 Result::Err e:
@@ -312,7 +312,7 @@ fn selfhost_memo_trait_canonical_key_payload_args_hash_result %fn &SelfhostMemoT
                                 Option::Some arg_key:
                                     match selfhost_memo_trait_canonical_key_payload_node_hash_result nominal_table arena arg_key sub fuel 1:
                                         Result::Ok arg_hash:
-                                            selfhost_memo_trait_canonical_key_payload_args_hash_result nominal_table arena args add idx 1 (selfhost_memo_trait_canonical_key_payload_mix2 acc arg_hash) sub fuel 1
+                                            selfhost_memo_trait_canonical_key_payload_args_hash_result nominal_table arena args add idx 1 selfhost_memo_trait_canonical_key_payload_mix2 acc arg_hash sub fuel 1
                                         Result::Err e:
                                             Result::Err e
                                 Option::None:
@@ -321,8 +321,8 @@ fn selfhost_memo_trait_canonical_key_payload_args_hash_result %fn &SelfhostMemoT
 //: selfhost_memo_trait_canonical_key_payload_hash_result: root canonical key を stable payload hash へ[写/うつ]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(hash)`: canonical key payload schema と nonzero root hash の組です。
-//: - `Err(kind)`: materialized canonical key、stable nominal key table、または Phase 1 unsupported variant が不正です。
+//: - `Result::Ok hash`: canonical key payload schema と nonzero root hash の組です。
+//: - `Result::Err kind`: materialized canonical key、stable nominal key table、または Phase 1 unsupported variant が不正です。
 pub fn selfhost_memo_trait_canonical_key_payload_hash_result %fn &SelfhostMemoTraitStableNominalKeyTable fn &SelfhostCanonicalTypeKeyArena fn SelfhostCanonicalTypeKeyId Result SelfhostMemoTraitCanonicalKeyPayloadHash SelfhostMemoTraitCanonicalKeyPayloadErrorKind \nominal_table\arena\root:
     let fuel %i32 add add selfhost_canonical_type_key_arena_node_len arena selfhost_canonical_type_key_arena_arg_len arena 1
     match selfhost_memo_trait_canonical_key_payload_node_hash_result nominal_table arena root fuel:
@@ -570,7 +570,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_summary_new %fn Result Selfh
 //: selfhost_memo_trait_canonical_key_payload_stage0_build_table: stage0 用 stable nominal key table を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_build_table %impure fn bool Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \duplicate:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:
@@ -609,7 +609,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_single_node %impure fn &Self
                     let args_result %Result Vec SelfhostCanonicalTypeKeyId StdErrorKind v::new
                     match args_result:
                         Result::Ok args:
-                            selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes1 args (selfhost_canonical_type_key_id_new 0)
+                            selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes1 args selfhost_canonical_type_key_id_new 0
                         Result::Err e:
                             v::free nodes1
                             Result::Err e
@@ -648,7 +648,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_missing_node_projection %imp
             let args_result %Result Vec SelfhostCanonicalTypeKeyId StdErrorKind v::new
             match args_result:
                 Result::Ok args:
-                    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes args (selfhost_canonical_type_key_id_new 0)
+                    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes args selfhost_canonical_type_key_id_new 0
                 Result::Err e:
                     v::free nodes
                     Result::Err e
@@ -674,16 +674,16 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts %impure f
                                     if:
                                         push_arg
                                         then:
-                                            match v::push args0 (selfhost_canonical_type_key_id_new 0):
+                                            match v::push args0 selfhost_canonical_type_key_id_new 0:
                                                 Result::Ok args1:
-                                                    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes2 args1 (selfhost_canonical_type_key_id_new 1)
+                                                    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes2 args1 selfhost_canonical_type_key_id_new 1
                                                 Result::Err e:
                                                     let error %StdErrorKind field::get e "error"
                                                     v::free nodes2
                                                     v::free v::into_owner e
                                                     Result::Err error
                                         else:
-                                            selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes2 args0 (selfhost_canonical_type_key_id_new 1)
+                                            selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes2 args0 selfhost_canonical_type_key_id_new 1
                                 Result::Err e:
                                     v::free nodes2
                                     Result::Err e
@@ -700,19 +700,19 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts %impure f
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_applied_projection: applied payload hash smoke を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_applied_projection %impure fn &SelfhostMemoTraitStableNominalKeyTable Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table:
-    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table (selfhost_canonical_type_key_arg_range_new_unchecked 0 1) true
+    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table selfhost_canonical_type_key_arg_range_new_unchecked 0 1 true
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_missing_argument_projection: missing argument smoke を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_missing_argument_projection %impure fn &SelfhostMemoTraitStableNominalKeyTable Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table:
-    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table (selfhost_canonical_type_key_arg_range_new_unchecked 0 1) false
+    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table selfhost_canonical_type_key_arg_range_new_unchecked 0 1 false
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_invalid_range_projection: invalid argument range smoke を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_invalid_range_projection %impure fn &SelfhostMemoTraitStableNominalKeyTable Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table:
-    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table (selfhost_canonical_type_key_arg_range_new_unchecked sub 0 1 1) false
+    selfhost_memo_trait_canonical_key_payload_stage0_applied_from_parts table selfhost_canonical_type_key_arg_range_new_unchecked sub 0 1 1 false
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_fuel_projection_from_parts: cyclic arena から fuel exhaustion を[得/え]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_fuel_projection_from_parts %impure fn &SelfhostMemoTraitStableNominalKeyTable impure fn Vec SelfhostCanonicalTypeKeyNode impure fn Vec SelfhostCanonicalTypeKeyId Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table\nodes\args:
-    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes args (selfhost_canonical_type_key_id_new 0)
+    selfhost_memo_trait_canonical_key_payload_stage0_project_owned table nodes args selfhost_canonical_type_key_id_new 0
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_fuel_projection: cyclic applied argument smoke を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_stage0_fuel_projection %impure fn &SelfhostMemoTraitStableNominalKeyTable Result SelfhostMemoTraitCanonicalKeyPayloadStage0Projection StdErrorKind \table:
@@ -763,7 +763,7 @@ fn selfhost_memo_trait_canonical_key_payload_stage0_abort_tables %impure fn Self
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_collect: projection 結果を summary へ[集約/しゅうやく]する
 fn selfhost_memo_trait_canonical_key_payload_stage0_collect %impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection impure fn SelfhostMemoTraitCanonicalKeyPayloadStage0Projection Result SelfhostMemoTraitCanonicalKeyPayloadStage0Summary StdErrorKind \table\duplicate_table\empty_table\named_projection\applied_projection\missing_nominal_projection\duplicate_nominal_projection\parameter_projection\function_projection\missing_node_projection\missing_arg_projection\invalid_range_projection\fuel_projection:
-    let summary %SelfhostMemoTraitCanonicalKeyPayloadStage0Summary selfhost_memo_trait_canonical_key_payload_stage0_summary_new (field::get named_projection "result") (field::get applied_projection "result") (field::get missing_nominal_projection "result") (field::get duplicate_nominal_projection "result") (field::get parameter_projection "result") (field::get function_projection "result") (field::get missing_node_projection "result") (field::get missing_arg_projection "result") (field::get invalid_range_projection "result") (field::get fuel_projection "result")
+    let summary %SelfhostMemoTraitCanonicalKeyPayloadStage0Summary selfhost_memo_trait_canonical_key_payload_stage0_summary_new field::get named_projection "result" field::get applied_projection "result" field::get missing_nominal_projection "result" field::get duplicate_nominal_projection "result" field::get parameter_projection "result" field::get function_projection "result" field::get missing_node_projection "result" field::get missing_arg_projection "result" field::get invalid_range_projection "result" field::get fuel_projection "result"
     selfhost_memo_trait_canonical_key_payload_stage0_finish table duplicate_table empty_table summary
 
 //: selfhost_memo_trait_canonical_key_payload_stage0_after_tables: table setup 後に代表 projection を[実行/じっこう]する

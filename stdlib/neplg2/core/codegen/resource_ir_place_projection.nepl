@@ -258,7 +258,7 @@ fn lookup_symbol %fn &SelfhostResourceIrCanonicalSymbolTable fn str Result Optio
     let mut idx 0
     let mut found %Option SelfhostResourceIrVariantStableSymbol none
     let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
-    while and (lt idx count) and (is_none found) (is_none error):
+    while and lt idx count and is_none found is_none error:
         do:
             match v::get records idx:
                 Option::None:
@@ -279,7 +279,7 @@ fn append_spelling %impure fn Vec i32 impure fn str Result Vec i32 SelfhostResou
     let mut idx 0
     let mut out bytes
     let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
-    while and (is_none error) lt idx count:
+    while and is_none error lt idx count:
         do:
             match string::byte_at spelling idx:
                 Option::None:
@@ -378,7 +378,7 @@ fn duplicate_spelling %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostRes
     let bytes field::get_ref table "bytes"
     let mut idx 0
     let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
-    while and (is_none error) lt idx end:
+    while and is_none error lt idx end:
         do:
             match v::get records idx:
                 Option::None:
@@ -399,7 +399,7 @@ pub fn selfhost_resource_ir_canonical_symbol_table_validate_result %fn &Selfhost
     let mut idx 0
     let mut expected_byte_start 0
     let mut error %Option SelfhostResourceIrCanonicalSymbolErrorKind none
-    while and (is_none error) lt idx count:
+    while and is_none error lt idx count:
         do:
             match v::get records idx:
                 Option::None:
@@ -531,7 +531,7 @@ pub fn selfhost_resource_ir_canonical_symbol_table_stage0 %impure fn void bool \
                                     let placeholder_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 0 1
                                     let schema_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 2 symbol_a.identity 2
                                     let missing_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 99 3
-                                    let minimum_id_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 (sub (sub 0 2147483647) 1) 3
+                                    let minimum_id_rejected %bool selfhost_resource_ir_canonical_symbol_result_error_code_eq selfhost_resource_ir_canonical_symbol_table_contains_result &table3 SelfhostResourceIrVariantStableSymbol 1 sub sub 0 2147483647 1 3
                                     let duplicate_rejected %bool duplicate_spelling_rejected table3
                                     and selfhost_resource_ir_canonical_symbol_membership_mismatch_stage0 and canonical_same and canonical_distinct and valid and member and placeholder_rejected and schema_rejected and missing_rejected and minimum_id_rejected duplicate_rejected
 

@@ -69,7 +69,7 @@ fn insert_vacant <.T: Copy> %impure fn BTreeSet .T impure fn i32 impure fn .T BT
     let storage field::get owner "storage"
     shift_right &storage idx len0
     store_key &storage idx some key
-    BTreeSet (add len0 1) cap storage
+    BTreeSet add len0 1 cap storage
 
 //: 同順位の要素が登録済みなら集合を維持する。
 //: 必要な容量が表現できない場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` を返す。
@@ -99,14 +99,14 @@ fn insert_vacant <.T: Copy> %impure fn BTreeSet .T impure fn i32 impure fn .T BT
 pub fn insert <.T: Ord&Copy> %impure fn BTreeSet .T impure fn .T Result BTreeSet .T BTreeSetInsertError .T \set0\key:
     let len0 *field::get_ref &set0 "len"
     let storage field::get_ref &set0 "storage"
-    match insertion_point (key_slots storage) len0 key:
+    match insertion_point key_slots storage len0 key:
         InsertionPoint::Unordered:
             let error diag_error StdErrorKind::InvalidOperation "BTreeSet requires an ordered key. Use a key that can be compared with itself and the stored keys."
             Result::Err BTreeSetInsertError set0 error
         InsertionPoint::Existing _:
             Result::Ok set0
         InsertionPoint::Vacant idx:
-            if eq len0 (*field::get_ref &set0 "cap"):
+            if eq len0 *field::get_ref &set0 "cap":
                 then:
                     match grow set0:
                         Result::Err e: Result::Err e

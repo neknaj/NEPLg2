@@ -479,7 +479,7 @@ pub fn gui_rgba8888_row_tile_plan_descriptor_at %fn &GuiRgba8888RowTilePlanOwner
                                         then Result::Err GuiRgba8888RowTilePlanDescriptorErrorKind::TileRowOffsetOutOfBounds
                                         else:
                                             let remaining_rows %i32 sub plan_row_count local_row_start
-                                            let descriptor_row_count %i32 if gt remaining_rows tile_rows tile_rows remaining_rows
+                                            let descriptor_row_count %i32 min remaining_rows tile_rows
                                             if le descriptor_row_count 0:
                                                 then Result::Err GuiRgba8888RowTilePlanDescriptorErrorKind::TileRowCountInvalid
                                                 else:

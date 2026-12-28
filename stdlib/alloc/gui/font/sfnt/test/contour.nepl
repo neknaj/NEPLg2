@@ -1,0 +1,117 @@
+//: 正方形の輪郭上の 4 点を命令列に変換し、線分と元の辺の対応を検査する。
+//: 文字フォントに依存せず、輪郭の終端、計測値、線の結合に共通する入力を与える。
+
+#indent 4
+#import "./stroke_source" as @merge with tests
+#import "core/gui/font" as *
+#import "core/gui/render_command" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/test" as *
+
+#test
+//: 左上を座標 1、1 とする正方形の 4 頂点を順に登録し、最後の点に輪郭終端を指定する。
+//: 右下の両座標には 1 より大きい値を与える。
+fn test_square %impure fn i32 GuiSfntSimpleGlyphOutlinePointStreamItemCollection \far:
+    let glyph unwrap_ok gui_glyph_id_result 31
+    let capacity gui_sfnt_simple_glyph_outline_storage_capacity glyph 1 4 4 4 8
+    let limit gui_sfnt_simple_glyph_outline_point_stream_item_collection_limit 4
+    let initial unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_alloc &capacity &limit
+    let a gui_sfnt_simple_glyph_point glyph 0 1 1 true false
+    let b gui_sfnt_simple_glyph_point glyph 1 far 1 true false
+    let c gui_sfnt_simple_glyph_point glyph 2 far far true false
+    let d gui_sfnt_simple_glyph_point glyph 3 1 far true true
+    let first unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push initial gui_sfnt_simple_glyph_outline_point_stream_item a
+    let second unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push first gui_sfnt_simple_glyph_outline_point_stream_item b
+    let third unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push second gui_sfnt_simple_glyph_outline_point_stream_item c
+    unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push third gui_sfnt_simple_glyph_outline_point_stream_item d
+
+#test
+//: 輪郭終端、各点の座標、辺の所属、命令の種類を順に格納する。各段階の上限は入力の件数である。
+fn test_square_commands %impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollection GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagCompleteOwner \points:
+    let policy gui_sfnt_simple_glyph_path_sink_policy GuiSfntSimpleGlyphPathOffCurveStartPolicy::RejectUnsupported GuiSfntSimpleGlyphPathClosurePolicy::EmitCloseAfterFinalEvent
+    let outcome unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_start_consume_summary_drain_outcome_budget points gui_sfnt_simple_glyph_path_sink_action_apply_state_new 0 &policy 8
+    let summary match outcome:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionDrainOutcome::EndContour done: done
+        _: test_fail "expected a closed contour"
+    let capacity gui_sfnt_simple_glyph_outline_point_stream_item_collection_capacity points
+    let limit gui_sfnt_simple_glyph_outline_storage_limit 1 4 4 8
+    let slots unwrap_ok gui_sfnt_simple_glyph_outline_storage_alloc &capacity &limit
+    let cursor unwrap_ok gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::ContourEndpoint
+    let initial gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_contour_endpoint_push_owner slots summary cursor none
+    let xs match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_contour_endpoint_push_owner_drain_to_point_x_start_budget points initial 1:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionContourEndpointDrainTerminal::PointXStarted ready: ready
+        _: test_fail "expected one contour"
+    let ys match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_point_x_start_owner_drain_to_point_y_start_budget points xs 4:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPointXDrainTerminal::PointYStarted ready: ready
+        _: test_fail "expected four x coordinates"
+    let edges match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_point_y_start_owner_drain_to_edge_start_budget points ys 4:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPointYDrainTerminal::EdgeStarted ready: ready
+        _: test_fail "expected four y coordinates"
+    let tags match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_edge_start_owner_drain_to_path_command_tag_start_budget points edges 4:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionEdgeDrainTerminal::PathCommandTagStarted ready: ready
+        _: test_fail "expected four edges"
+    match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget points tags 8:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainTerminal::PathCommandTagCompleted done: done
+        _: test_fail "expected eight commands"
+
+#test
+//: 移動と直線を各 4 回記録する。命令値は点列と格納済みの種類から照合する。
+fn test_write_square %impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollection impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagCompleteOwner impure fn GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterOwner impure fn i32 GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathCommandStreamSinkWriterOwner \points\commands\writer\index:
+    if eq index 8:
+        then writer
+        else:
+            let value unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_path_command_value points commands index
+            let next unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_push_value_continue writer value
+            test_write_square points commands next add index 1
+
+#test
+//: 8 命令を処理してから完了状態を受け取る。余分な命令がある場合は失敗とする。
+fn test_measure_square %impure fn GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricDrainOwner impure fn i32 GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricOwner \cursor\remaining:
+    assert gt remaining 0
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_source_segment_metric_drain_owner_step cursor:
+        GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricDrainTerminal::StateUpdated moved:
+            test_measure_square moved sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricDrainTerminal::MetricPushed advanced:
+            test_measure_square advanced sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricDrainTerminal::Completed done: done
+
+#test
+//: 点列から導いた格納量を用いて、閉じた輪郭の線分ごとに長さの二乗を計算する。
+fn test_square_metrics %impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollection impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagCompleteOwner impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeSourceSegmentMetricOwner \points\commands\config:
+    let initial gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_summary_initial
+    let cursor unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_path_command_stream_cursor points commands 0
+    let prepared unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_prepare_drain_budget points commands initial cursor 9
+    let plan unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_plan_from_prepare_drain_terminal prepared
+    let sink unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_owner_alloc &plan
+    let empty unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_command_stream_sink_writer_owner_start sink
+    let writer test_write_square points commands empty 0
+    let request unwrap_ok gui_sfnt_simple_glyph_render_stroke_request_owner_start writer config
+    let segments unwrap_ok gui_sfnt_simple_glyph_render_stroke_segment_plan_owner_start request
+    let source unwrap_ok gui_sfnt_simple_glyph_render_stroke_source_segment_cursor_start segments
+    let metrics unwrap_ok gui_sfnt_simple_glyph_render_stroke_source_segment_metric_drain_owner_start source
+    test_measure_square metrics 9
+
+#test
+//: 移動命令を飛ばし、各線分の計測値と輪郭の辺を照合する。点列は呼出し元が保持する。
+fn test_match_square %impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollection impure fn &GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagCompleteOwner impure fn GuiSfntSimpleGlyphRenderStrokeSourceContourDrainOwner impure fn i32 GuiSfntSimpleGlyphRenderStrokeSourceContourOwner \points\commands\cursor\remaining:
+    assert gt remaining 0
+    match unwrap_ok gui_sfnt_simple_glyph_render_stroke_source_contour_drain_owner_step points commands cursor:
+        GuiSfntSimpleGlyphRenderStrokeSourceContourDrainTerminal::CommandSkipped skipped:
+            test_match_square points commands skipped sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeSourceContourDrainTerminal::ProvenancePushed advanced:
+            test_match_square points commands advanced sub remaining 1
+        GuiSfntSimpleGlyphRenderStrokeSourceContourDrainTerminal::Completed done: done
+
+#test
+//: 1 辺が 3 の正方形から、元の点列と命令表の解放後も参照できる線分の対応表を作成する。
+fn test_stroke_contour %impure fn GuiSfntSimpleGlyphRenderStrokeRequestConfig GuiSfntSimpleGlyphRenderStrokeSourceContourOwner \config:
+    let points test_square 4
+    let commands test_square_commands &points
+    let metrics test_square_metrics &points &commands config
+    let cursor unwrap_ok gui_sfnt_simple_glyph_render_stroke_source_contour_drain_owner_start &points &commands metrics
+    let source test_match_square &points &commands cursor 9
+    gui_sfnt_simple_glyph_outline_storage_free gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_storage commands
+    gui_sfnt_simple_glyph_outline_point_stream_item_collection_free points
+    source

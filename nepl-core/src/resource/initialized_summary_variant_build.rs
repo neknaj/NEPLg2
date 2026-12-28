@@ -1,23 +1,19 @@
 extern crate alloc;
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::span::Span;
-use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::cell_state::CellTable;
 use super::collection_slot_state_table::CollectionSlotStateTable;
-use super::collection_slot_summary_model::CollectionSlotLifecycleFunctionSummaryIndex;
 use super::condition_fact::condition_fact_truth;
 use super::drop_point_path::ResourceDropPointPath;
 use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
-use super::initialized_alias_flow::RawCellAddressReturnSummaryIndex;
 use super::initialized_control_slot_transfer::transfer_control_value_slots as transfer_slots;
-use super::initialized_scalar_flow::I32ScalarReturnSummaryIndex;
-use super::initialized_summary::RawCellInitializationFunctionSummaryIndex;
+use super::initialized_summary_build_relevance::reference_target_type;
+use super::initialized_summary_engine::summary_check_engine;
 use super::initialized_summary_param_byte_ranges::collect_param_initialized_raw_byte_ranges;
 use super::initialized_summary_param_cells::collect_param_initialized_raw_cells;
 use super::initialized_summary_seed::seed_summary_input_place;
@@ -25,57 +21,44 @@ use super::initialized_summary_variant_condition::{
     collect_variant_param_value_conditions, push_unique_variant_path_condition,
 };
 use super::initialized_summary_variant_merge::VariantReturnFacts;
+use super::initialized_summary_variant_model::RawCellInitializationVariantValueCondition;
 use super::initialized_summary_variant_requirement::collect_variant_param_required_raw_cells;
-use super::initialized_summary_variant_type::return_type_may_have_variant_param_summary;
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{
-    AggregateKind, Place, ResourceBlockId, ResourceConditionFact, ResourceFunction, ResourceLocal,
+    AggregateKind, Place, RawMemoryOp, ResourceBlockId, ResourceConditionFact, ResourceLocal,
     ResourceMatchArm, ResourceOp,
 };
 use super::place_utils::{match_bind_payload_place, place_is_never, reference_target_place};
 use super::raw_realloc::PendingRawReallocs;
-use super::report::ResourceCheckDeferred;
 
-#[derive(Clone)]
-struct SelectedVariantPathCondition {
-    condition_fact: ResourceConditionFact,
-    truthy_path: bool,
-    raw_aliases: RawCellAddressAliases,
+#[cfg(test)]
+mod tests;
+
+/// 分岐に先行する読み出しは、どちらの経路から復帰しても発生する。
+/// 各区間の開始時の初期化状態を参照し、その後の書き込みと区別する。
+struct VariantReadSegment<'a> {
+    previous: Option<&'a VariantReadSegment<'a>>,
+    input: &'a CellTable,
+    aliases: &'a RawCellAddressAliases,
+    ops: &'a [ResourceOp],
 }
 
+/// 列挙子ごとの検査でも、呼び出し元の初期化検査と同じ領域の移送を参照する。
 pub(super) fn collect_variant_param_initialized_raw_cells_from_return(
     facts: &mut VariantReturnFacts,
-    function: &ResourceFunction,
-    types: &TypeCtx,
-    raw_alias_summaries: &RawCellAddressReturnSummaryIndex<'_>,
-    i32_scalar_summaries: &I32ScalarReturnSummaryIndex<'_>,
-    raw_init_summaries: &RawCellInitializationFunctionSummaryIndex<'_>,
+    engine: &ResourceCheckEngine<'_>,
+    params: &[ResourceLocal],
     ops: &[ResourceOp],
-    return_value: &Place,
+    returned: &Place,
+    origin: (&[ResourceOp], &ResourceOp),
 ) {
-    if !return_type_may_have_variant_param_summary(types, return_value.ty) {
-        return;
-    }
-    let empty_collection_slot_summaries = CollectionSlotLifecycleFunctionSummaryIndex::new(&[]);
-    let engine = ResourceCheckEngine {
-        function: function.name.as_str(),
-        types,
-        raw_alias_summaries,
-        i32_scalar_summaries,
-        raw_init_summaries,
-        collection_slot_summaries: &empty_collection_slot_summaries,
-        transform_range_certificates: None,
-        diagnostics: Vec::new(),
-        auto_drop_points: Vec::new(),
-        deferred: ResourceCheckDeferred::default(),
-        path_alternatives: Default::default(),
-    };
+    let types = engine.types;
     let mut cells = CellTable::default();
     let mut raw_aliases = RawCellAddressAliases::default();
     let function_aliases = FunctionAliasTable::default();
     let pending_reallocs = PendingRawReallocs::default();
     let variant_initializations = PendingVariantRawCellInitializations::default();
-    for param in &function.params {
+    for param in params {
         seed_summary_input_place(types, &mut cells, &mut raw_aliases, &param.place);
         if let Some(target_ty) = reference_target_type(types, param.place.ty) {
             let target = reference_target_place(&param.place, target_ty);
@@ -83,18 +66,20 @@ pub(super) fn collect_variant_param_initialized_raw_cells_from_return(
         }
     }
 
-    collect_variant_param_initialized_raw_cells_from_nested_return(
+    collect_variant_param_initialized_raw_cells_from_path(
         facts,
-        &engine,
+        engine,
         &cells,
         &raw_aliases,
         &function_aliases,
         &pending_reallocs,
         &variant_initializations,
-        &function.params,
-        &[],
+        params,
+        &mut Vec::new(),
+        None,
         ops,
-        return_value,
+        returned,
+        Some(origin),
     );
 }
 
@@ -108,23 +93,13 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
     pending_reallocs: &PendingRawReallocs,
     variant_initializations: &PendingVariantRawCellInitializations,
     params: &[ResourceLocal],
-    path_conditions: &[SelectedVariantPathCondition],
-    ops: &[ResourceOp],
-    return_value: &Place,
+    path_conditions: &mut Vec<RawCellInitializationVariantValueCondition>,
+    read_prefix: Option<&VariantReadSegment<'_>>,
+    before: &[ResourceOp],
+    control: &ResourceOp,
 ) {
-    let mut engine = ResourceCheckEngine {
-        function: engine.function,
-        types: engine.types,
-        raw_alias_summaries: engine.raw_alias_summaries,
-        i32_scalar_summaries: engine.i32_scalar_summaries,
-        raw_init_summaries: engine.raw_init_summaries,
-        collection_slot_summaries: engine.collection_slot_summaries,
-        transform_range_certificates: engine.transform_range_certificates.clone(),
-        diagnostics: Vec::new(),
-        auto_drop_points: Vec::new(),
-        deferred: ResourceCheckDeferred::default(),
-        path_alternatives: Default::default(),
-    };
+    let input = cells;
+    let mut engine = summary_check_engine(engine);
     let mut cells = cells.clone();
     let mut collection_slots = CollectionSlotStateTable::new();
     let mut raw_aliases = raw_aliases.clone();
@@ -132,77 +107,15 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
     let mut pending_reallocs = pending_reallocs.clone();
     let mut variant_initializations = variant_initializations.clone();
 
-    for (index, op) in ops.iter().enumerate() {
-        match op {
-            ResourceOp::Branch {
-                output,
-                condition_fact,
-                then_ops,
-                then_value,
-                else_ops,
-                else_value,
+    let mut reads_memory = false;
+    for op in before {
+        reads_memory |= matches!(
+            op,
+            ResourceOp::RawMemory {
+                operation: RawMemoryOp::Load | RawMemoryOp::LoadU8,
                 ..
-            } if output == return_value => {
-                collect_branch_variant_path(
-                    facts,
-                    &engine,
-                    &cells,
-                    &raw_aliases,
-                    &function_aliases,
-                    &pending_reallocs,
-                    &variant_initializations,
-                    params,
-                    path_conditions,
-                    condition_fact.as_ref(),
-                    true,
-                    then_ops,
-                    then_value,
-                );
-                collect_branch_variant_path(
-                    facts,
-                    &engine,
-                    &cells,
-                    &raw_aliases,
-                    &function_aliases,
-                    &pending_reallocs,
-                    &variant_initializations,
-                    params,
-                    path_conditions,
-                    condition_fact.as_ref(),
-                    false,
-                    else_ops,
-                    else_value,
-                );
-                // 戻り値を生成した分岐の各経路は個別に検査済みである。
-                return;
             }
-            ResourceOp::Match {
-                output,
-                scrutinee,
-                arms,
-                span,
-                ..
-            } if output == return_value => {
-                for arm in arms {
-                    collect_match_variant_path(
-                        facts,
-                        &engine,
-                        &cells,
-                        &raw_aliases,
-                        &function_aliases,
-                        &pending_reallocs,
-                        &variant_initializations,
-                        params,
-                        path_conditions,
-                        scrutinee,
-                        arm,
-                        *span,
-                    );
-                }
-                return;
-            }
-            _ => {}
-        }
+        );
         engine.check_ops(
             &mut cells,
             &mut collection_slots,
@@ -210,7 +123,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
             &mut function_aliases,
             &mut pending_reallocs,
             &mut variant_initializations,
-            &ops[index..=index],
+            core::slice::from_ref(op),
             ResourceDropPointPath {
                 block: ResourceBlockId(usize::MAX),
                 steps: Vec::new(),
@@ -219,7 +132,82 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
         engine.auto_drop_points.clear();
         engine.path_alternatives = Default::default();
     }
-    facts.record_unknown_return();
+
+    let segment = reads_memory.then_some(VariantReadSegment {
+        previous: read_prefix,
+        input,
+        aliases: &raw_aliases,
+        ops: before,
+    });
+    let read_prefix = segment.as_ref().or(read_prefix);
+    match control {
+        ResourceOp::Branch {
+            condition_fact,
+            then_ops,
+            then_value,
+            else_ops,
+            else_value,
+            ..
+        } => {
+            collect_branch_variant_path(
+                facts,
+                &engine,
+                &cells,
+                &raw_aliases,
+                &function_aliases,
+                &pending_reallocs,
+                &variant_initializations,
+                params,
+                path_conditions,
+                read_prefix,
+                condition_fact.as_ref(),
+                true,
+                then_ops,
+                then_value,
+            );
+            collect_branch_variant_path(
+                facts,
+                &engine,
+                &cells,
+                &raw_aliases,
+                &function_aliases,
+                &pending_reallocs,
+                &variant_initializations,
+                params,
+                path_conditions,
+                read_prefix,
+                condition_fact.as_ref(),
+                false,
+                else_ops,
+                else_value,
+            );
+        }
+        ResourceOp::Match {
+            scrutinee,
+            arms,
+            span,
+            ..
+        } => {
+            for arm in arms {
+                collect_match_variant_path(
+                    facts,
+                    &engine,
+                    &cells,
+                    &raw_aliases,
+                    &function_aliases,
+                    &pending_reallocs,
+                    &variant_initializations,
+                    params,
+                    path_conditions,
+                    read_prefix,
+                    scrutinee,
+                    arm,
+                    *span,
+                );
+            }
+        }
+        _ => facts.record_unknown_return(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -232,7 +220,8 @@ fn collect_branch_variant_path(
     pending_reallocs: &PendingRawReallocs,
     variant_initializations: &PendingVariantRawCellInitializations,
     params: &[ResourceLocal],
-    path_conditions: &[SelectedVariantPathCondition],
+    path_conditions: &mut Vec<RawCellInitializationVariantValueCondition>,
+    read_prefix: Option<&VariantReadSegment<'_>>,
     condition_fact: Option<&ResourceConditionFact>,
     truthy_path: bool,
     path_ops: &[ResourceOp],
@@ -248,15 +237,13 @@ fn collect_branch_variant_path(
     let mut path_cells = cells.clone();
     let mut path_aliases = raw_aliases.clone();
     let mut path_pending_reallocs = pending_reallocs.clone();
-    let mut next_path_conditions = path_conditions.to_vec();
-    if let Some(condition_fact) = condition_fact {
-        next_path_conditions.push(SelectedVariantPathCondition {
-            condition_fact: condition_fact.clone(),
-            truthy_path,
-            raw_aliases: raw_aliases.clone(),
-        });
-    }
-    let mut path_engine = clone_variant_summary_engine(engine);
+    // 分岐時点の別名だけで仮引数に関する条件を確定する。子の経路では
+    // 新たな条件だけを末尾に追加し、兄弟の経路に移る前に元の長さに戻す。
+    let inherited = path_conditions.len();
+    collect_variant_param_value_conditions(
+        path_conditions, condition_fact, truthy_path, raw_aliases, params,
+    );
+    let path_engine = summary_check_engine(engine);
     path_engine.apply_branch_condition_fact(
         &mut path_cells,
         &mut path_aliases,
@@ -273,10 +260,13 @@ fn collect_branch_variant_path(
         &path_pending_reallocs,
         variant_initializations,
         params,
-        &next_path_conditions,
+        path_conditions,
+        read_prefix,
         path_ops,
         path_value,
+        variant_return_origin(path_ops, path_value),
     );
+    path_conditions.truncate(inherited);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -289,7 +279,8 @@ fn collect_match_variant_path(
     pending_reallocs: &PendingRawReallocs,
     variant_initializations: &PendingVariantRawCellInitializations,
     params: &[ResourceLocal],
-    path_conditions: &[SelectedVariantPathCondition],
+    path_conditions: &mut Vec<RawCellInitializationVariantValueCondition>,
+    read_prefix: Option<&VariantReadSegment<'_>>,
     scrutinee: &Place,
     arm: &ResourceMatchArm,
     span: Span,
@@ -297,7 +288,7 @@ fn collect_match_variant_path(
     if place_is_never(engine.types, &arm.value) {
         return;
     }
-    let mut path_engine = clone_variant_summary_engine(engine);
+    let mut path_engine = summary_check_engine(engine);
     let mut path_cells = cells.clone();
     let mut path_collection_slots = CollectionSlotStateTable::new();
     let mut path_aliases = raw_aliases.clone();
@@ -328,8 +319,10 @@ fn collect_match_variant_path(
         &path_variant_initializations,
         params,
         path_conditions,
+        read_prefix,
         &arm.ops,
         &arm.value,
+        variant_return_origin(&arm.ops, &arm.value),
     );
 }
 
@@ -343,27 +336,43 @@ fn collect_variant_param_initialized_raw_cells_from_path(
     pending_reallocs: &PendingRawReallocs,
     variant_initializations: &PendingVariantRawCellInitializations,
     params: &[ResourceLocal],
-    path_conditions: &[SelectedVariantPathCondition],
+    path_conditions: &mut Vec<RawCellInitializationVariantValueCondition>,
+    read_prefix: Option<&VariantReadSegment<'_>>,
     path_ops: &[ResourceOp],
-    path_value: &Place,
+    returned: &Place,
+    origin: Option<(&[ResourceOp], &ResourceOp)>,
 ) {
-    let Some(variant) = construct_variant_for_value(path_ops, path_value) else {
-        collect_variant_param_initialized_raw_cells_from_nested_return(
-            facts,
-            engine,
-            cells,
-            raw_aliases,
-            function_aliases,
-            pending_reallocs,
-            variant_initializations,
-            params,
-            path_conditions,
-            path_ops,
-            path_value,
-        );
-        return;
+    let variant = match origin {
+        Some((
+            _,
+            ResourceOp::Construct {
+                kind: AggregateKind::Enum { variant, .. },
+                ..
+            },
+        )) => variant.as_str(),
+        Some((before, control)) => {
+            collect_variant_param_initialized_raw_cells_from_nested_return(
+                facts,
+                engine,
+                cells,
+                raw_aliases,
+                function_aliases,
+                pending_reallocs,
+                variant_initializations,
+                params,
+                path_conditions,
+                read_prefix,
+                before,
+                control,
+            );
+            return;
+        }
+        None => {
+            facts.record_unknown_return();
+            return;
+        }
     };
-    let mut path_engine = clone_variant_summary_engine(engine);
+    let mut path_engine = summary_check_engine(engine);
     let mut path_cells = cells.clone();
     let mut path_collection_slots = CollectionSlotStateTable::new();
     let mut path_aliases = raw_aliases.clone();
@@ -386,71 +395,93 @@ fn collect_variant_param_initialized_raw_cells_from_path(
     path_engine.auto_drop_points.clear();
     path_engine.path_alternatives = Default::default();
 
-    let mut variant_path_conditions = Vec::new();
-    for condition in path_conditions {
-        collect_variant_param_value_conditions(
-            &mut variant_path_conditions,
-            Some(&condition.condition_fact),
-            condition.truthy_path,
-            &condition.raw_aliases,
-            params,
-        );
-    }
-    push_unique_variant_path_condition(&mut facts.conditions, &variant, variant_path_conditions);
+    push_unique_variant_path_condition(&mut facts.conditions, variant, path_conditions.clone());
 
     let mut path_param_cells = Vec::new();
-    collect_param_initialized_raw_cells(&mut path_param_cells, &path_cells, &path_aliases, params);
-    let mut path_param_byte_ranges = Vec::new();
-    collect_param_initialized_raw_byte_ranges(
-        &mut path_param_byte_ranges,
+    collect_param_initialized_raw_cells(
+        &mut path_param_cells,
+        path_engine.types,
         &path_cells,
         &path_aliases,
         params,
     );
-    facts.merge_path(&variant, path_param_cells, path_param_byte_ranges);
-    collect_variant_param_required_raw_cells(
-        &mut facts.requirements,
+    let mut path_param_byte_ranges = Vec::new();
+    collect_param_initialized_raw_byte_ranges(
+        &mut path_param_byte_ranges,
         path_engine.types,
-        path_engine.raw_init_summaries,
-        cells,
-        &variant,
-        path_ops,
+        &path_cells,
         &path_aliases,
         params,
     );
+    let payload = super::initialized_summary_variant_merge::ReturnedPayload::collect(
+        path_engine.types, params, &path_cells, &path_aliases,
+        &path_variant_initializations, returned, variant,
+    );
+    if let Some((_, constructor)) = origin {
+        facts.record_payload_count(
+            &path_engine, &path_cells, &path_aliases, params, constructor,
+        );
+    }
+    facts.merge_path(variant, path_param_cells, path_param_byte_ranges, payload);
+    let last = VariantReadSegment {
+        previous: read_prefix,
+        input: cells,
+        aliases: &path_aliases,
+        ops: path_ops,
+    };
+    let mut current = Some(&last);
+    while let Some(segment) = current {
+        collect_variant_param_required_raw_cells(
+            &mut facts.requirements,
+            path_engine.types,
+            path_engine.raw_init_summaries,
+            segment.input,
+            variant,
+            segment.ops,
+            segment.aliases,
+            params,
+        );
+        current = segment.previous;
+    }
 }
 
-fn construct_variant_for_value(ops: &[ResourceOp], value: &Place) -> Option<String> {
-    for op in ops.iter().rev() {
-        let ResourceOp::Construct {
-            output,
-            kind: AggregateKind::Enum { variant, .. },
-            ..
-        } = op
-        else {
-            continue;
-        };
-        if output == value {
-            return Some(variant.clone());
+/// 戻り値を生成した構築または分岐と、それに先行する命令列を取得する。
+/// 不変束縛の読み出しと移動は値を保存する。可変束縛の初期値は根拠にしない。
+pub(super) fn variant_return_origin<'a>(
+    ops: &'a [ResourceOp],
+    value: &Place,
+) -> Option<(&'a [ResourceOp], &'a ResourceOp)> {
+    let mut current = value;
+    for (index, op) in ops.iter().enumerate().rev() {
+        match op {
+            ResourceOp::Construct {
+                output,
+                kind: AggregateKind::Enum { .. },
+                ..
+            }
+            | ResourceOp::Branch { output, .. }
+            | ResourceOp::Match { output, .. }
+                if output == current =>
+            {
+                return Some((&ops[..index], op));
+            }
+            ResourceOp::Read { source, output, .. } | ResourceOp::Move { source, output, .. }
+                if output == current =>
+            {
+                current = source;
+            }
+            ResourceOp::DeclareLocal {
+                place,
+                mutable: false,
+                initializer: Some(initializer),
+                ..
+            } if place == current => {
+                current = initializer;
+            }
+            _ => {}
         }
     }
     None
-}
-
-fn clone_variant_summary_engine<'a>(engine: &ResourceCheckEngine<'a>) -> ResourceCheckEngine<'a> {
-    ResourceCheckEngine {
-        function: engine.function,
-        types: engine.types,
-        raw_alias_summaries: engine.raw_alias_summaries,
-        i32_scalar_summaries: engine.i32_scalar_summaries,
-        raw_init_summaries: engine.raw_init_summaries,
-        collection_slot_summaries: engine.collection_slot_summaries,
-        transform_range_certificates: engine.transform_range_certificates.clone(),
-        diagnostics: Vec::new(),
-        auto_drop_points: Vec::new(),
-        deferred: ResourceCheckDeferred::default(),
-        path_alternatives: Default::default(),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -496,20 +527,12 @@ fn apply_match_arm_entry(
             path_variant_initializations.clear_result(bind_local);
         }
     }
-    path_variant_initializations.apply_match_arm(
+    path_variant_initializations.apply_bound_arm(
         path_engine.types,
         path_cells,
         path_raw_aliases,
         scrutinee,
-        &arm.pattern,
+        arm,
     );
     true
-}
-
-fn reference_target_type(types: &TypeCtx, ty: TypeId) -> Option<TypeId> {
-    let resolved = types.resolve_named_type_id(types.resolve_id(ty));
-    match types.get_ref(resolved) {
-        TypeKind::Reference(target, _) => Some(*target),
-        _ => None,
-    }
 }

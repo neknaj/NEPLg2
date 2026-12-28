@@ -17,22 +17,20 @@ use crate::types::{
     EnumVariantInfo, NominalStableTypeIdentity, NominalStableTypeKind, TypeCtx, TypeId, TypeKind,
 };
 
-use super::binding_rules::{
-    check_shadow, detect_field_accessor_fn, find_invalid_same_file_overload,
-    find_same_signature_func_in_file, Declaration,
-};
+use super::binding_rules::{detect_field_accessor_fn, prepare_function};
 use super::check_function;
 use super::compiler_memory_type::compiler_memory_type_definition_allowed;
 use super::copy_capability::{
     mark_owner_backed_aggregate_constructor_policies, target_contains_owner_backed_aggregate,
 };
-use super::diagnostics::{resolve_error, resolve_warning, type_error, with_trait_requirement};
+use super::diagnostics::{resolve_error, type_error, with_trait_requirement};
 use super::driver_entry::resolve_entry_function;
 use super::driver_span::{span_key, top_level_definition_span};
 use super::env::{Binding, BindingKind, ConstructorKind, Env};
 use super::extern_import::{check_declared_effect, ExternImportModule};
 use super::materializer::materialize_public_surface_with_semantics_mvp;
 use super::model::{EnumInfo, RestrictedStructConstructor, StructConstructorPolicy, StructInfo};
+use super::name_lookup::visible_callables;
 use super::public_signature::{
     build_typed_public_signature_table, build_typed_public_signature_table_excluding_files,
     TypedPublicSignatureTable,
@@ -65,6 +63,35 @@ macro_rules! driver_log {
             std::eprintln!($($arg)*);
         }
     }};
+}
+
+#[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+struct TypecheckTiming {
+    previous: std::time::Instant,
+    stages: Vec<(&'static str, std::time::Duration)>,
+}
+
+#[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+impl TypecheckTiming {
+    fn checkpoint(&mut self, stage: &'static str) {
+        let now = std::time::Instant::now();
+        self.stages.push((stage, now.duration_since(self.previous)));
+        self.previous = now;
+    }
+}
+
+#[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+impl Drop for TypecheckTiming {
+    fn drop(&mut self) {
+        use core::fmt::Write;
+        self.checkpoint("cleanup");
+        let mut report = String::new();
+        for (stage, duration) in &self.stages {
+            let millis = duration.as_secs_f64() * 1000.0;
+            let _ = writeln!(report, "[typecheck-stage] {stage}={millis:.3}ms");
+        }
+        std::eprint!("{report}");
+    }
 }
 
 fn type_patterns_overlap(ctx: &TypeCtx, lhs: TypeId, rhs: TypeId) -> bool {
@@ -390,6 +417,35 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     source_map: Option<&SourceMap>,
     materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
 ) -> TypeCheckResult {
+    typecheck_in_session(
+        module, target, profile, test_mode, source_map, materialized_public_surfaces, None,
+    )
+}
+
+pub(crate) fn typecheck_in_session(
+    module: &crate::ast::Module,
+    target: CompileTarget,
+    profile: BuildProfile,
+    test_mode: bool,
+    source_map: Option<&SourceMap>,
+    materialized_public_surfaces: &[MaterializedPublicSurfaceInput],
+    body_session: Option<super::BodySession<'_>>,
+) -> TypeCheckResult {
+    // 各区間の時間から出力を除外し、局所変数の破棄が完了した後で一括して記録する。
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    let mut timing = std::env::var_os("NEPL_COMPILE_STAGE_TIMING").map(|_| TypecheckTiming {
+        stages: Vec::with_capacity(16),
+        previous: std::time::Instant::now(),
+    });
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    let mut checkpoint = |name: &'static str| {
+        if let Some(timing) = &mut timing {
+            timing.checkpoint(name);
+        }
+    };
+    #[cfg(any(target_os = "none", target_arch = "wasm32"))]
+    let checkpoint = |_: &'static str| {};
+
     let mut ctx = TypeCtx::new();
     let mut env = Env::new();
     let mut diagnostics = Vec::new();
@@ -405,7 +461,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut pending_copy_clone_checks: Vec<(TypeId, Span)> = Vec::new();
     let mut pending_drop_copy_checks: Vec<(TypeId, Span)> = Vec::new();
     let mut rejected_impl_spans: BTreeSet<(u32, u32, u32)> = BTreeSet::new();
+    checkpoint("target_gates");
     let import_resolution = Rc::new(ImportResolution::from_module(module, source_map));
+    checkpoint("import_resolution");
     let root_labels = imported_type_scope(
         module,
         &import_resolution,
@@ -415,9 +473,10 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         profile,
         test_mode,
     );
+    checkpoint("imported_types");
     let mut materialized_public_surface_files = BTreeSet::new();
 
-    let mut entry: Option<(String, Span)> = None;
+    let mut entry: Option<Ident> = None;
     let mut externs: Vec<HirExtern> = Vec::new();
     let mut seen_directive_spans: BTreeSet<(u32, u32, u32)> = BTreeSet::new();
     let mut constructor_functions: BTreeMap<String, HirFunction> = BTreeMap::new();
@@ -444,7 +503,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             return;
         }
         if let Directive::Entry { name } = d {
-            entry = Some((name.name.clone(), name.span));
+            entry = Some(name.clone());
         } else if let Directive::Extern {
             vis,
             module: m,
@@ -579,6 +638,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    checkpoint("externs_and_surfaces");
     // Builtins are defined in stdlib (e.g. std/mem) or via #extern.
 
     // Collect top-level function signatures (hoist)
@@ -586,6 +646,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut pending_if: Option<bool> = None;
     let mut seen_declaration_item_spans = BTreeSet::new();
     let mut fn_aliases: Vec<&FnAlias> = Vec::new();
+    let mut boundary_functions = super::function_boundaries::Declarations::new(
+        super::syntax_helpers::StatementGates { target, profile, test_mode },
+    );
     for item in &module.root.items {
         if let Stmt::Directive(d) = item {
             if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
@@ -607,6 +670,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             }
         }
         match item {
+            Stmt::FnDef(f) => boundary_functions.push(f),
+            Stmt::FnAlias(alias) => fn_aliases.push(alias),
             Stmt::EnumDef(e) => {
                 let type_key = root_labels.local_type_key(&e.name.name, e.name.span);
                 if enums.contains_key(type_key)
@@ -931,6 +996,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    checkpoint("type_declarations");
     let trait_semantics = TraitSemantics::detect(&traits);
     ctx.set_copy_trait_enabled(trait_semantics.has_any_copy_capability());
 
@@ -1188,8 +1254,17 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    checkpoint("impl_collection");
     let mut pending_if: Option<bool> = None;
     let mut seen_callable_item_spans = BTreeSet::new();
+    let body_session = body_session.and_then(|session| session.prepare(module, source_map));
+    let boundaries = boundary_functions.resolve(
+        &import_resolution,
+        &fn_aliases,
+        body_session.as_ref().map(|prepared| prepared.boundary_inputs()),
+    );
+    let root_labels = root_labels.with_function_boundaries(&boundaries);
+    checkpoint("function_boundaries");
     // The signature and its body must resolve a type label to the same TypeId.
     // No binding introduced by another function is visible through this map.
     let mut signature_scopes = BTreeMap::new();
@@ -1212,10 +1287,6 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             if !seen_callable_item_spans.insert(span_key(span)) {
                 continue;
             }
-        }
-        if let Stmt::FnAlias(a) = item {
-            fn_aliases.push(a);
-            continue;
         }
         if let Stmt::FnDef(f) = item {
             let mut f_labels = root_labels.clone();
@@ -1253,67 +1324,12 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 if crate::log::is_verbose() {
                     driver_log!("typecheck: registering global func {}", f.name.name);
                 }
-                if let Some(prev) = find_same_signature_func_in_file(
-                    &env,
-                    &f.name.name,
-                    ty,
-                    &bounds_map,
-                    f.name.span,
-                    &ctx,
-                ) {
-                    diagnostics.push(
-                        resolve_warning(
-                            ResolveDiagnosticCode::ShadowSameSignatureCallable,
-                            format!(
-                                "function '{}' with same signature is redefined (treated as shadowing)",
-                                f.name.name
-                            ),
-                            f.name.span,
-                        )
-                        .with_secondary_label(
-                            prev.span,
-                            Some("previous definition with same signature".into()),
-                        ),
-                    );
-                }
-                if let Some((prev, arity)) = find_invalid_same_file_overload(
-                    &env,
-                    &f.name.name,
-                    f.params.len(),
-                    ty,
-                    f.name.span,
-                    &mut ctx,
-                ) {
-                    diagnostics.push(
-                        type_error(
-                            TypeDiagnosticCode::OverloadAmbiguous,
-                            format!(
-                                "cannot tell where a call to `{}` ends because its {}-argument and {}-argument forms accept the same leading arguments",
-                                f.name.name, arity, f.params.len()
-                            ),
-                            f.name.span,
-                        )
-                        .with_secondary_label(
-                            prev.span,
-                            Some(format!("the {arity}-argument form is declared here")),
-                        )
-                        .with_help(
-                            "use distinct argument types before the shorter call ends, or give the operations different names",
-                        ),
-                    );
-                    continue;
-                }
-                if !check_shadow(
-                    &mut diagnostics,
-                    &env,
-                    &import_resolution,
-                    &f.name,
-                    Declaration::Function { ty, bounds: &bounds_map, types: &ctx },
-                    f.no_shadow,
+                if !prepare_function(
+                    &mut diagnostics, &mut env, &import_resolution, &mut ctx, &f.name, f.no_shadow,
+                    f.params.len(), ty, &bounds_map,
                 ) {
                     continue;
                 }
-                env.remove_duplicate_func_in_file(&f.name.name, ty, &bounds_map, f.name.span, &ctx);
                 let has_cross_file_duplicate =
                     env.qualify_same_signature_func_symbols(&f.name.name, ty, &ctx);
                 let symbol = if has_cross_file_duplicate {
@@ -1361,126 +1377,12 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
-    for alias in &fn_aliases {
-        if enums.contains_key(&alias.name.name) || structs.contains_key(&alias.name.name) {
-            diagnostics.push(resolve_error(
-                ResolveDiagnosticCode::ItemNameConflict,
-                "name already used by another item",
-                alias.name.span,
-            ));
-            continue;
-        }
-        let targets = env.lookup_all_callables(&alias.target.name);
-        if targets.is_empty() {
-            diagnostics.push(resolve_error(
-                ResolveDiagnosticCode::AliasTargetNotFound,
-                "alias target not found",
-                alias.target.span,
-            ));
-            continue;
-        }
-        let mut target_infos = Vec::new();
-        for target in targets {
-            let (symbol, effect, arity, builtin, field_accessor, bounds, constructor) =
-                match &target.kind {
-                    BindingKind::Func {
-                        symbol,
-                        effect,
-                        arity,
-                        builtin,
-                        field_accessor,
-                        type_param_bounds,
-                        ..
-                    } => (
-                        symbol.clone(),
-                        *effect,
-                        *arity,
-                        *builtin,
-                        *field_accessor,
-                        type_param_bounds.clone(),
-                        target.kind.constructor(),
-                    ),
-                    _ => continue,
-                };
-            target_infos.push((
-                target.ty,
-                symbol,
-                effect,
-                arity,
-                builtin,
-                field_accessor,
-                bounds,
-                constructor,
-            ));
-        }
-        for (ty, symbol, effect, arity, builtin, field_accessor, bounds, constructor) in
-            target_infos
-        {
-            if let Some(prev) = find_same_signature_func_in_file(
-                &env,
-                &alias.name.name,
-                ty,
-                &bounds,
-                alias.name.span,
-                &ctx,
-            ) {
-                diagnostics.push(
-                    resolve_warning(
-                        ResolveDiagnosticCode::ShadowSameSignatureCallable,
-                        format!(
-                            "function alias '{}' with same signature is redefined (treated as shadowing)",
-                            alias.name.name
-                        ),
-                        alias.name.span,
-                    )
-                    .with_secondary_label(
-                        prev.span,
-                        Some("previous definition with same signature".into()),
-                    ),
-                );
-            }
-            if env.lookup_value(&alias.name.name).is_some() {
-                diagnostics.push(resolve_error(
-                    ResolveDiagnosticCode::ItemNameConflict,
-                    "name already used by another item",
-                    alias.name.span,
-                ));
-                break;
-            }
-            if !check_shadow(
-                &mut diagnostics,
-                &env,
-                &import_resolution,
-                &alias.name,
-                Declaration::Function { ty, bounds: &bounds, types: &ctx },
-                alias.no_shadow,
-            ) {
-                break;
-            }
-            env.remove_duplicate_func_in_file(&alias.name.name, ty, &bounds, alias.name.span, &ctx);
-            env.insert_global(Binding {
-                name: alias.name.name.clone(),
-                ty,
-                visibility: alias.vis,
-                mutable: false,
-                no_shadow: alias.no_shadow,
-                defined: true,
-                span: alias.name.span,
-                kind: BindingKind::Func {
-                    constructor,
-                    def_id: DefId::from_span(alias.name.span),
-                    symbol,
-                    effect,
-                    arity,
-                    builtin,
-                    field_accessor,
-                    type_param_bounds: bounds,
-                    inherited_type_args: Vec::new(),
-                },
-            });
-        }
-    }
+    super::function_alias::declare(
+        &mut env, &import_resolution, &mut ctx, &mut diagnostics, &fn_aliases,
+        |name| enums.contains_key(name) || structs.contains_key(name),
+    );
 
+    checkpoint("function_signatures");
     // シグネチャの型名を解決できない場合は、仮の型で本体を検査して派生エラーを出さない。
     let missing_types = root_labels.take_import_diagnostics();
     if !missing_types.is_empty() {
@@ -1497,7 +1399,19 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
     let mut functions = Vec::new();
     let mut pending_if = None;
     let mut seen_function_body_spans = BTreeSet::new();
-    for item in &module.root.items {
+    let mut bodies = body_session.and_then(|session| {
+        session.begin(
+            boundaries, &env, &mut ctx, &mut strings, &mut functions,
+            &mut constructor_functions, &mut diagnostics,
+        )
+    });
+    checkpoint("body_cache");
+    for (index, item) in module.root.items.iter().enumerate() {
+        if let Some(plan) = bodies.as_mut().filter(|plan| index == plan.boundary()) {
+            plan.record(
+                &env, &ctx, &root_labels, &strings, &functions, &constructor_functions, &diagnostics,
+            );
+        }
         if let Stmt::Directive(d) = item {
             if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
                 pending_if = Some(allowed);
@@ -1526,14 +1440,14 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             let (mut body_labels, type_param_bounds) = signature_scopes
                 .remove(&span_key(f.name.span))
                 .unwrap_or_else(|| (root_labels.clone(), BoundEnv::new()));
+            if bodies.as_mut().is_some_and(|plan| plan.reuse(index)) {
+                continue;
+            }
             let mut nested_functions = super::captures::NestedFunctions::default();
             match check_function(
                 f,
                 f_ty,
-                entry
-                    .as_ref()
-                    .map(|(n, _)| n == &f.name.name)
-                    .unwrap_or(false),
+                None,
                 target,
                 profile,
                 test_mode,
@@ -1562,6 +1476,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    checkpoint("function_bodies");
     let mut final_traits = Vec::new();
     for (name, info) in traits.iter() {
         final_traits.push(HirTrait {
@@ -1768,7 +1683,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
                 let checked = match check_function(
                     m,
                     checked_sig,
-                    false,
+                    None,
                     target,
                     profile,
                     test_mode,
@@ -1842,14 +1757,23 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         }
     }
 
+    checkpoint("impl_bodies");
     functions.extend(constructor_functions.into_values());
+    super::memory_operation::confirm_typed_bodies(&ctx, &mut functions, &externs);
     let resolved_entry = resolve_entry_function(
         module,
         target,
         profile,
         test_mode,
-        &env,
-        entry,
+        entry.and_then(|id| {
+            let bindings = visible_callables(&env, &import_resolution, &ctx, &id);
+            if bindings.is_empty()
+                && super::name_lookup::unavailable_callable(&env, &import_resolution, &id)
+            {
+                return None;
+            }
+            Some((id, bindings))
+        }),
         &mut diagnostics,
     );
 
@@ -1864,6 +1788,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         print_diagnostics_summary(&diagnostics);
     }
 
+    checkpoint("memory_and_entry");
     let public_signatures = if has_error {
         TypedPublicSignatureTable::default()
     } else if materialized_public_surface_files.is_empty() {
@@ -1879,6 +1804,7 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
             &materialized_public_surface_files,
         )
     };
+    checkpoint("public_signatures");
     let public_surface = if has_error {
         TypedPublicSurfaceTable::default()
     } else if materialized_public_surface_files.is_empty() {
@@ -1896,7 +1822,8 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         )
     };
 
-    TypeCheckResult {
+    checkpoint("public_surface");
+    let result = TypeCheckResult {
         constructor_checks: super::ConstructorChecks::new(&ctx, &functions, structs),
         module: if has_error {
             None
@@ -1914,7 +1841,9 @@ pub fn typecheck_with_materialized_public_surfaces_and_test_mode(
         types: ctx,
         public_signatures,
         public_surface,
-    }
+    };
+    checkpoint("result");
+    result
 }
 
 fn struct_constructor_policy(

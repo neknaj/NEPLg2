@@ -95,7 +95,7 @@ assertOrdered(topLevelBlock(tablePartSource, "fn", "new"), [
 assertOrdered(topLevelBlock(tablePartSource, "fn", "push"), [
     "ResourceTableRecord&Copy", 'v::push field::get table "records" record', "Result::Ok ResourceTable records",
     "Result::Err failure", "v::error_kind &failure", "v::free v::into_owner failure",
-    "ResourceTableRecord::table_error (ResourceTableUpdate::Push record) cause",
+    "ResourceTableRecord::table_error ResourceTableUpdate::Push record cause",
 ], "push failure must recover and free the rejected owner before returning the record-specific diagnostic");
 assert.match(topLevelBlock(tablePartSource, "fn", "free"), /v::free field::get table "records"/);
 assert.match(topLevelBlock(tablePartSource, "fn", "len"), /v::len field::get_ref table "records"/);
@@ -236,7 +236,21 @@ const rustResourceOp = rustResourceModel.slice(
     rustResourceModel.indexOf("\n#[derive", rustResourceModel.indexOf("pub enum ResourceOp {") + 1),
 );
 assert.match(rustResourceOp, /Loop \{\s*condition_ops: Vec<ResourceOp>,\s*condition: Place,\s*condition_fact: Option<ResourceConditionFact>,\s*body_ops: Vec<ResourceOp>,\s*span: Span,\s*\}/, "Rust Loop must retain condition ops, condition Place, optional fact, body ops, and span in order");
-assert.match(rustResourceLower, /HirExprKind::While \{ cond, body \} => \{[\s\S]*let condition_fact = resource_condition_fact\(cond, ctx\);[\s\S]*let mut condition_ops = Vec::new\(\);[\s\S]*let condition = lower_expr_skeleton\(cond, &mut condition_ops, ctx, env\);[\s\S]*let mut body_ops = Vec::new\(\);[\s\S]*lower_expr_skeleton\(body, &mut body_ops, ctx, env\);[\s\S]*ops\.push\(ResourceOp::Loop \{\s*condition_ops,\s*condition,\s*condition_fact,\s*body_ops,\s*span: expr\.span,\s*\}\);[\s\S]*push_expr\(ops, ResourceExprKind::Loop, expr, ctx\)/, "Rust While lowering must connect every Loop field and keep the separate expression output");
+const rustWhile = rustResourceLower.match(/^([ \t]*)HirExprKind::While \{ cond, body \} => \{([\s\S]*?)^\1\}/m);
+assert.ok(rustWhile, "Rust While lowering must expose a dedicated loop arm");
+assertOrdered(rustWhile[2].replace(/\s+/g, " "), [
+    "ctx.push_scope();",
+    "let mut condition_ops = Vec::new();",
+    "let condition = lower_expr_skeleton(cond, &mut condition_ops, ctx, env);",
+    "let condition_fact = resource_condition_fact( cond, ctx, env.types.i32(), Some(&condition), &condition_ops, );",
+    "ctx.pop_scope();",
+    "ctx.push_scope();",
+    "let mut body_ops = Vec::new();",
+    "lower_expr_skeleton(body, &mut body_ops, ctx, env);",
+    "ctx.pop_scope();",
+    "ops.push(ResourceOp::Loop { condition_ops, condition, condition_fact, body_ops, span: expr.span, });",
+    "push_expr(ops, ResourceExprKind::Loop, expr, ctx)",
+], "Rust While lowering must derive its fact from the lowered condition, restore both scopes and keep the loop output");
 assert.equal((rustResourceOp.match(/span: Span/g) || []).length, 24, "every Rust ResourceOp variant must retain its own span");
 for (const variant of ["Expr", "DeclareLocal", "Read", "Assign", "Borrow", "Move", "Drop", "EndScope", "CallEffect", "FunctionValue", "Call", "IndirectCall", "RawMemory", "RawAddressAlias", "RawAddressView", "StorageOrigin", "CollectionSlotLifecycle", "CollectionStorageRelocate", "CollectionSlotDropTraversal", "CollectionSlotTransformRange", "Construct", "Branch", "Loop", "Match"]) {
     assert.match(rustResourceOp, new RegExp(`\\n    ${variant}(?: \\{|\\()`), `Rust ResourceOp must retain ${variant}`);
@@ -361,17 +375,17 @@ for (const symbol of [
 ]) assert.match(source, new RegExp(`\\b${symbol}\\b`), `FunctionValue contract must retain ${symbol}`);
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_max_u32"),
-    /extend_u \(sub 0 1\)/,
+    /extend_u sub 0 1\b/,
     "the largest u32 must be constructed by zero extension",
 );
 assertOrdered(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_fits_u32"),
-    ["ge value (extend_s 0)", "le value selfhost_memo_call_backend_private_cache_resource_ir_max_u32"],
+    ["ge value extend_s 0", "le value selfhost_memo_call_backend_private_cache_resource_ir_max_u32"],
     "all ids must be checked against both u32 bounds before narrowing",
 );
 assert.match(
     topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_transport_stage0"),
-    /let overflow_region [^\n]+\(add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1\)/,
+    /let overflow_region [^\n]+add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1\b/,
     "the first out-of-range u32 value must be constructed in i64",
 );
 assertOrdered(
@@ -425,11 +439,19 @@ const rustCallTargetStart = rustResourceModel.indexOf("pub enum ResourceCallTarg
 assert.notEqual(rustCallTargetStart, -1, "Rust ResourceCallTarget enum must exist");
 const rustCallTarget = rustResourceModel.slice(rustCallTargetStart, rustResourceModel.indexOf("\n}", rustCallTargetStart) + 2);
 assert.match(rustCallTarget, /Builtin \{\s*name: String,\s*\}/, "Rust builtin call target must retain its name");
-assert.match(rustCallTarget, /User \{\s*name: String,\s*type_args: Vec<TypeId>,\s*\}/, "Rust user call target must retain ordered type arguments");
+assert.match(
+    rustCallTarget.replace(/^\s*\/\/\/[^\n]*$/gm, ""),
+    /User \{\s*name: String,\s*type_args: Vec<TypeId>,\s*scalar: Option<ResourceScalar>,\s*non_owning_address_view: bool,\s*\}/,
+    "Rust user calls must retain type arguments, scalar semantics and the non-owning address view",
+);
 assert.match(rustCallTarget, /Trait \{\s*application: ResourceTraitApplication,\s*method: ResourceTraitMethodId,\s*self_ty: TypeId,\s*\}/, "Rust trait call target must retain application, method, and self type");
 assert.deepEqual(enumVariantNames(source, "SelfhostMemoCallBackendPrivateCacheResourceIrCallTarget"), ["Builtin", "User", "Trait"], "selfhost Call target variants must match Rust");
 assert.match(rustResourceLowerCall, /FuncRef::Builtin\(name\) => ResourceCallTarget::Builtin \{ name: name\.clone\(\) \}/, "Call lowering must preserve Builtin name");
-assert.match(rustResourceLowerCall, /FuncRef::User\(name, type_args, _\) => ResourceCallTarget::User \{\s*name: name\.clone\(\),\s*type_args: type_args\.clone\(\),\s*\}/, "Call lowering must preserve User name and ordered type arguments");
+assert.match(
+    rustResourceLowerCall,
+    /FuncRef::User\(name, type_args, _\) => ResourceCallTarget::User \{\s*name: name\.clone\(\),\s*type_args: type_args\.clone\(\),\s*scalar,\s*non_owning_address_view: returns_non_owning_address_view\(memory\),\s*\}/,
+    "Rust lowering must use the original name, ordered arguments, scalar and memory helper metadata",
+);
 assert.match(rustResourceLowerCall, /ResourceCallTarget::Trait \{\s*application: ResourceTraitApplication::new\(\s*application\.trait_id\.as_str\(\)\.to_string\(\),\s*application\.args\.clone\(\),\s*\),\s*method: ResourceTraitMethodId::from_name\(method\.as_str\(\)\.to_string\(\)\),\s*self_ty: \*self_ty,\s*\}/, "Call lowering must preserve split Trait id, ordered application args, method, and self type");
 for (const symbol of [
     "SelfhostMemoCallBackendPrivateCacheResourceIrCallBuiltinNameSymbol",
@@ -464,11 +486,11 @@ assert.match(resourceScopeAuthority, /&ResourceTable SelfhostMemoCallBackendPriv
 assert.match(resourceScopeAuthority, /resource_ir_call_payload_inventory_validate_loop call_payloads call_args call_type_args/, "Resource scope authority must validate Call owners before issuing authority");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), ["resource_ir_function_value_payload_stage0", "resource_ir_call_effect_payload_stage0", "resource_ir_call_payload_stage0", "resource_ir_indirect_call_payload_stage0"], "public Resource inventory runtime must execute FunctionValue, CallEffect, Call, and IndirectCall conjunctions");
 const controlTable = topLevelBlock(source, "fn", "stage0_control_table");
-assertOrdered(controlTable, ["if gt control_fixture 0:", "%Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new", "Result::Err e: Result::Err e", "Stage0Control::add_control table key graph_id", "Result::Ok ResourceTable v::vec_empty"], "Only allocated control tables can receive operation records");
+assertOrdered(controlTable, ["if gt control_fixture 0:", "%Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new", "Result::Err e: Result::Err e", "Stage0Control::add_control table key graph_id", "Result::Ok ResourceTable v::empty"], "Only allocated control tables can receive operation records");
 for (const record of ["BranchPayload", "LoopPayload", "MatchPayload", "MatchArm", "ConditionFactRootBinding", "ConditionFactNode"]) {
     assert.ok(source.includes("impl Stage0Control for SelfhostMemoCallBackendPrivateCacheResourceIr" + record + "Record:"), "Missing control fixture for " + record);
 }
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord ResourceTable v::vec_empty", "resource_ir_inventory_scope_authority_result", "free call_type_args", "free call_args", "free call_payloads"], "Call owners must be closed in reverse construction order after scope validation");
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord ResourceTable v::empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord ResourceTable v::empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord ResourceTable v::empty", "resource_ir_inventory_scope_authority_result", "free call_type_args", "free call_args", "free call_payloads"], "Call owners must be closed in reverse construction order after scope validation");
 assert.match(rustResourceModel, /IndirectCall \{\s*output: Place,\s*callee: Place,\s*params: Vec<TypeId>,\s*result: TypeId,\s*args: Vec<Place>,\s*effect: EffectOp,\s*span: Span,\s*\}/, "Rust IndirectCall payload shape must remain lossless");
 for (const symbol of [
     "ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord",
@@ -481,7 +503,7 @@ const indirectCallValidator = topLevelBlock(source, "fn", "selfhost_memo_call_ba
 assertOrdered(indirectCallValidator, ["IndirectCallParamRangeInvalid ordinal", "IndirectCallArgRangeInvalid ordinal", "validate_place payload.output places key graph_id", "IndirectCallOutputMissing ordinal", "IndirectCallOutputGraphMismatch ordinal", "validate_place payload.callee places key graph_id", "IndirectCallCalleeMissing ordinal", "IndirectCallCalleeGraphMismatch ordinal", "IndirectCallResultTypeMissing ordinal", "indirect_call_params_validate_loop", "indirect_call_args_validate_loop", "call_effect_kind_validate_result payload.operation_effect"], "IndirectCall header validation must retain output, callee, params, result, args, and effect checks");
 assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_inventory_validate_loop"), ["IndirectCallPayloadUnexpected payload_idx", "IndirectCallParamUnexpected param_cursor", "IndirectCallArgUnexpected arg_cursor", "IndirectCallPayloadMissing operation_idx", "IndirectCallPayloadIdentityMismatch operation_idx", "IndirectCallPayloadOrdinalMismatch payload.operation_ordinal", "not eq payload.param_start param_cursor", "not eq payload.arg_start arg_cursor", "indirect_call_record_validate_result"], "IndirectCall sparse and dense owners must reject gaps and excess");
 assert.match(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0"), /resource_ir_indirect_call_payload_stage0/, "public Resource inventory runtime must execute IndirectCall validation");
-assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord ResourceTable v::vec_empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord ResourceTable v::vec_empty", "resource_ir_inventory_scope_authority_result", "free indirect_call_args", "free indirect_call_params", "free indirect_call_payloads"], "IndirectCall owners must be closed in reverse construction order after scope validation");
+assertOrdered(topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result"), ["%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord ResourceTable v::empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord ResourceTable v::empty", "%ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord ResourceTable v::empty", "resource_ir_inventory_scope_authority_result", "free indirect_call_args", "free indirect_call_params", "free indirect_call_payloads"], "IndirectCall owners must be closed in reverse construction order after scope validation");
 const indirectCallStage0WithTypes = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_indirect_call_payload_stage0_with_types");
 assert.ok((indirectCallStage0WithTypes.match(/selfhost_type_arena_free types/g) || []).length >= 7, "IndirectCall stage0 must close its TypeArena on every owned exit path");
 assert.match(indirectCallStage0WithTypes, /free kinds\s+selfhost_type_arena_free types\s+accepted/, "IndirectCall stage0 success cleanup must close TypeArena after dependent owners");
@@ -629,7 +651,7 @@ function assertModeRange(caller, callback, end, message) {
 const allModes = topLevelBlock(source, "fn", "selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes");
 assert.match(
     allModes,
-    /if ge first end:\s+then true\s+else:\s+if run_case first:\s+then selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @run_case \(add first 1\) end\s+else false/,
+    /if ge first end:\s+then true\s+else:\s+if run_case first:\s+then selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @run_case add first 1 end\s+else false/,
     "Every mode in the half-open range must run exactly once, stopping at the first failure",
 );
 assertModeRange("expr_payload_runtime_stage0", "expr_payload_negative_stage0_case", 10, "expr_payload_runtime_stage0 must execute every mode");
@@ -1579,7 +1601,7 @@ assertOrdered(
         "ObservationSourcePresent",
         "EscapingSourcePresent",
         "AcceptedSourceMissing",
-        "Result::Ok ()",
+        "Result::Ok unit",
     ],
     "producer source vocabulary eligibility must fail closed before authority issuance and accept only nonempty accepted-only vocabulary",
 );

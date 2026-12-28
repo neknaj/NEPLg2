@@ -45,7 +45,7 @@ impl Copy for RiscvOperation:
 //:| #import "compiler/ir/model" as *
 //:| #import "compiler/backend/riscv" as *
 //: fn main %fn void i32 \void:
-//:     let info RiscvOperation IrBinaryOp::DivS 3 (IrSpan 0 7 8)
+//:     let info RiscvOperation IrBinaryOp::DivS 3 IrSpan 0 7 8
 //:     match RiscvError::RequiresM info:
 //:         RiscvError::RequiresM op: op.span.start
 //:         _: -1

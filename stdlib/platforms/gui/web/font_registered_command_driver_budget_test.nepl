@@ -7,7 +7,8 @@
 #import "core/result" as *
 #import "platforms/gui/web/font_registered_command_driver_budget" as *
 
-fn gui_font_web_registered_command_driver_budget_test_invalid %fn unit i32 \_unit:
+#test
+fn gui_font_web_registered_command_driver_budget_test_invalid %fn void i32 \void:
     let zero_ok %bool match gui_font_web_registered_command_driver_budget_start 0 1:
         Result::Err _: true
         Result::Ok _: false
@@ -16,7 +17,8 @@ fn gui_font_web_registered_command_driver_budget_test_invalid %fn unit i32 \_uni
         Result::Ok _: false
     if and zero_ok negative_ok then 8 else 0
 
-fn gui_font_web_registered_command_driver_budget_test_slice_above_total %fn unit i32 \_unit:
+#test
+fn gui_font_web_registered_command_driver_budget_test_slice_above_total %fn void i32 \void:
     match gui_font_web_registered_command_driver_budget_start 1 3:
         Result::Err _: 0
         Result::Ok first:
@@ -29,9 +31,9 @@ fn gui_font_web_registered_command_driver_budget_test_slice_above_total %fn unit
                 _: 0
 
 #test
-pub fn gui_font_web_registered_command_driver_budget_test_contract %fn unit i32 \_unit:
-    let invalid_evidence %i32 gui_font_web_registered_command_driver_budget_test_invalid _unit
-    let cap_evidence %i32 gui_font_web_registered_command_driver_budget_test_slice_above_total _unit
+pub fn gui_font_web_registered_command_driver_budget_test_contract %fn void i32 \void:
+    let invalid_evidence %i32 gui_font_web_registered_command_driver_budget_test_invalid
+    let cap_evidence %i32 gui_font_web_registered_command_driver_budget_test_slice_above_total
     match gui_font_web_registered_command_driver_budget_start 3 2:
         Result::Err _: 0
         Result::Ok first:

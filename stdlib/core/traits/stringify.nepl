@@ -46,7 +46,7 @@
 //:     fn stringify %fn Label str \value:
 //:         value.text
 //: fn main %fn void i32 \void:
-//:     if eq (stringify (Label "東")) "東" 1 0
+//:     if eq stringify Label "東" "東" 1 0
 //: ```
 trait Stringify:
     //: 表示用の[文字列/もじれつ]を[生成/せいせい]する。
@@ -65,7 +65,7 @@ trait Stringify:
 //:| #import "core/traits/stringify" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (stringify true) "true" 1 0
+//:     if eq stringify true "true" 1 0
 //: ```
 pub fn stringify <.T: Stringify> %fn .T str \x:
     Stringify::stringify x

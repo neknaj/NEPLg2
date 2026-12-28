@@ -5,8 +5,10 @@
 //: 先頭語を読んだ時点で未確定の演算を積み、最後の引数を読んだ時点で命令を追加する。
 //: let はその値に対応する命令番号だけを後続の式に公開する。ref は当該番号を使い、
 //: 命令を追加しない。このため、同じ値の複数回の参照と未使用の値の評価を区別できる。
+//: if の条件と各枝の値を読み終えた位置に If、Else、End を置き、合流点の値を親に渡す。
 
 #import "./types" as *
+#import "./module/types" as { DirectCall, IndirectCall, ModuleOp, ModuleWord, PrefixBody, PrefixModuleError }
 #import "compiler/ir/model" as *
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/verify" as { IrFunction }
@@ -19,8 +21,87 @@
 #import "core/result" as *
 #import "core/traits/copy" as *
 
+//: 関数とモジュールの語は元の列から一語ずつ読む。単一関数では宣言表と実引数列を使わない。
+struct ModuleWords:
+    words %&Vec ModuleWord
+    declarations %&Vec PrefixBody
+    arguments %&Vec IrValueId
+
+impl Clone for ModuleWords:
+    fn clone %fn &ModuleWords ModuleWords \self: *self
+
+impl Copy for ModuleWords:
+    fn copy_mark %fn ModuleWords ModuleWords \self: self
+
+enum Source:
+    Single %&Vec PrefixWord
+    Module %ModuleWords
+
+impl Clone for Source:
+    fn clone %fn &Source Source \self: *self
+
+impl Copy for Source:
+    fn copy_mark %fn Source Source \self: self
+
+//: 語列と命令列では本体の先頭が異なる。値番号と分岐先には局所番号を用いる。
+struct Body:
+    id %IrFunctionId
+    words %IrRange
+    base %i32
+    eof %IrSpan
+
+impl Clone for Body:
+    fn clone %fn &Body Body \self: *self
+
+impl Copy for Body:
+    fn copy_mark %fn Body Body \self: self
+
+//: 一つの本体を処理した後の命令列と実引数列の書き込み位置である。
+struct Cursor:
+    code %i32
+    arguments %i32
+
+impl Clone for Cursor:
+    fn clone %fn &Cursor Cursor \self: *self
+
+impl Copy for Cursor:
+    fn copy_mark %fn Cursor Cursor \self: self
+
+//: 構文エラーには入力上の位置、参照先の不整合には元の命令の位置を用いる。
+enum Failure:
+    Syntax %PrefixIrError
+    Callee %IrModuleError
+
+impl Clone for Failure:
+    fn clone %fn &Failure Failure \self: *self
+
+impl Copy for Failure:
+    fn copy_mark %fn Failure Failure \self: self
+
+//: 単一関数の語は読み取り位置と元の位置が一致する。
+fn read %fn Source fn i32 ModuleWord \source\index:
+    match source:
+        Source::Single words:
+            let word unwrap v::get words index
+            ModuleWord ModuleOp::Common word.op word.span word.span
+        Source::Module data: unwrap v::get data.words index
+
+//: 全ての宣言を先に取得しているため後方の定義や再帰も同じ手順で解決できる。
+//: 実引数の最後の値が確定したときの命令番号を診断に使う。
+fn direct %fn ModuleWords fn DirectCall fn i32 fn IrFunctionId fn i32 fn IrSpan Result IrOp Failure \data\call\start\id\index\span:
+    match v::get data.declarations call.target.index:
+        Option::None:
+            let kind IrModuleErrorKind::UnknownFunction call.target
+            Result::Err Failure::Callee IrModuleError kind id index span
+        Option::Some target:
+            let callee IrCallee::Direct call.target
+            Result::Ok IrOp::Call IrCall callee target.signature IrRange start call.count
+
 //: 未確定の語の添字と、既に読んだ引数の値を保持する。未読の引数の番号は −1 とする。
-//: let に限り first はこの式で最初に発行できる命令番号を表す。
+//: let の first はこの式で最初に発行できる命令番号を表す。
+//: if と yield の入力が確定すると、first に入力の番号、second に制御命令の位置を記録する。
+//: call では first に実引数列の先頭、second に確定した実引数の個数を置く。
+//: 間接呼び出しでは関数値が確定するまで second を −1 とする。
 struct Pending:
     index %i32
     first %i32
@@ -39,15 +120,20 @@ enum Action:
     Emit %IrOp
     Bind
     Finish
-    Reject %PrefixIrError
+    Condition
+    Yield
+    Reject %Failure
 
+//: 固定個数の入力を受け取る演算を進める。
 fn accept %fn Pending fn PrefixWord fn i32 Action \parent\word\value:
     match word.op:
         PrefixOp::Bind index:
             if and eq index value ge value parent.first:
                 then: Action::Bind
-                else: Action::Reject PrefixIrError::InvalidBinding word.span
+                else: Action::Reject Failure::Syntax PrefixIrError::InvalidBinding word.span
         PrefixOp::Return: Action::Finish
+        PrefixOp::If: Action::Condition
+        PrefixOp::Yield: Action::Yield
         PrefixOp::Binary kind:
             if lt parent.first 0:
                 then: Action::Wait Pending parent.index value -1
@@ -61,84 +147,223 @@ fn accept %fn Pending fn PrefixWord fn i32 Action \parent\word\value:
                         else:
                             let choice IrChoice IrValueId parent.first IrValueId parent.second IrValueId value
                             Action::Emit IrOp::Select choice
-        _: Action::Reject PrefixIrError::Unexpected word.span
+        _: Action::Reject Failure::Syntax PrefixIrError::Unexpected word.span
 
-//: 式の先頭には入力、定数、先に束縛された値、二項演算、選択だけを許す。
-fn statement %fn PrefixOp bool \op:
+//: 間接呼び出しでは、最初の子から関数値を取得する。実引数があれば、その呼び出しだけが
+//: 使用する予約区間の末尾に一時的に保持し、最後の実引数を記録する直前に取り出す。
+//: 実引数がなければ区間を参照せずに確定する。親のスタックと実引数列の大きさは増加しない。
+fn indirect %impure fn ModuleWords impure fn Pending impure fn IndirectCall impure fn i32 Action \data\parent\call\value:
+    let args IrRange parent.first call.count
+    if eq call.count 0:
+        then: Action::Emit IrOp::Call IrCall IrCallee::Indirect IrValueId value call.signature args
+        else:
+            let last add parent.first sub call.count 1
+            if lt parent.second 0:
+                then:
+                    v::replace data.arguments last IrValueId value
+                    Action::Wait Pending parent.index parent.first 0
+                else:
+                    let next add parent.second 1
+                    if lt next call.count:
+                        then:
+                            v::replace data.arguments add parent.first parent.second IrValueId value
+                            Action::Wait Pending parent.index parent.first next
+                        else:
+                            let target unwrap v::get data.arguments last
+                            v::replace data.arguments last IrValueId value
+                            Action::Emit IrOp::Call IrCall IrCallee::Indirect target call.signature args
+
+//: 外側の呼び出しの実引数は予約済みの連続区間に格納する。
+//: 入れ子の呼び出しが先に完了しても、外側の実引数の順序は変化しない。
+fn accept %impure fn Source impure fn Pending impure fn ModuleWord impure fn i32 impure fn IrFunctionId impure fn i32 Action \source\parent\word\value\id\index:
+    match word.op:
+        ModuleOp::Common op: accept parent PrefixWord op word.at value
+        ModuleOp::Call call:
+            match source:
+                Source::Single _: Action::Reject Failure::Syntax PrefixIrError::Unexpected word.at
+                Source::Module data:
+                    v::replace data.arguments add parent.first parent.second IrValueId value
+                    let next add parent.second 1
+                    if lt next call.count:
+                        then: Action::Wait Pending parent.index parent.first next
+                        else:
+                            match direct data call parent.first id index word.span:
+                                Result::Ok op: Action::Emit op
+                                Result::Err reason: Action::Reject reason
+        ModuleOp::Indirect call:
+            match source:
+                Source::Single _: Action::Reject Failure::Syntax PrefixIrError::Unexpected word.at
+                Source::Module data: indirect data parent call value
+        _: Action::Reject Failure::Syntax PrefixIrError::Unexpected word.at
+
+//: 関数本体と枝は任意個の let に続けて、それぞれ return と yield を一つ取る。
+//: その引数や演算の子を読む間は、式の先頭に立つ語だけを許す。
+fn allowed %fn PrefixOp fn bool fn i32 bool \op\body\depth:
     match op:
-        PrefixOp::Bind _: true
-        PrefixOp::Return: true
-        _: false
+        PrefixOp::Bind _: body
+        PrefixOp::Return: and body eq depth 0
+        PrefixOp::Yield: and body gt depth 0
+        _: not body
+
+//: モジュール固有の語はいずれも値を定義する式である。
+fn allowed %fn ModuleOp fn bool fn i32 bool \op\body\depth:
+    match op:
+        ModuleOp::Common item: allowed item body depth
+        _: not body
+
+//: 偽の枝の値が確定すると、If の分岐先と両枝の合流点が決まる。
+//: 予約した位置に一度ずつ書き込み、各命令には対応する先頭語の範囲を付ける。
+fn close_branch %impure fn Source impure fn i32 impure fn &Vec IrInstruction impure fn Pending impure fn Pending impure fn Pending unit \words\base\code\condition\yes\no:
+    let start read words condition.index
+    let left read words yes.index
+    let right read words no.index
+    let branch IrBranch IrValueId condition.first yes.second no.second
+    let arm IrElse IrValueId yes.first no.second
+    v::replace code add base condition.second IrInstruction IrOp::If branch start.span
+    v::replace code add base yes.second IrInstruction IrOp::Else arm left.span
+    v::replace code add base no.second IrInstruction IrOp::End IrValueId no.first right.span
 
 //: 語列を一度走査し、各命令の入力を確定する。受理した命令の個数はあらかじめ
 //: 数えた演算の個数以下であり、未確定の親の個数は読み取った語の個数以下である。
-fn build %impure fn &Vec PrefixWord impure fn &Vec Pending impure fn &Vec bool impure fn &Vec IrInstruction impure fn IrSpan Option PrefixIrError \words\stack\bound\code\eof:
+//: 真の枝では if を、偽の枝では if と最初の yield をスタックに残す。
+//: bound は完了した let のみを記録し、枝を越える参照の有効範囲は IR の検証器が調べる。
+fn build %impure fn Source impure fn &Vec Pending impure fn &Vec bool impure fn &Vec IrInstruction impure fn Body impure fn i32 Result Cursor Failure \words\stack\bound\code\frame\start:
+    let base frame.base
+    let mut arguments start
     let mut depth 0
     let mut count 0
+    let mut body true
     let mut ended false
-    let mut error %Option PrefixIrError none
-    let mut i 0
-    while and lt i v::len words is_none error:
+    let mut error %Option Failure none
+    let mut i frame.words.start
+    let end add i frame.words.count
+    while and lt i end is_none error:
         do:
-            let word unwrap v::get words i
+            let word read words i
             let pos word.span
             let mut value -1
             if or lt pos.file_id 0 or lt pos.start 0 lt pos.end pos.start:
-                then: set error some PrefixIrError::InvalidSpan pos
+                then: set error some Failure::Syntax PrefixIrError::InvalidSpan word.at
                 else:
-                    if or ended ne eq depth 0 statement word.op:
-                        then: set error some PrefixIrError::Unexpected pos
+                    if or ended not allowed word.op body depth:
+                        then: set error some Failure::Syntax PrefixIrError::Unexpected word.at
                         else:
                             match word.op:
-                                PrefixOp::Use id:
-                                    if or lt id 0 ge id count:
-                                        then: set error some PrefixIrError::InvalidReference pos
-                                        else:
-                                            if unwrap v::get bound id:
-                                                then: set value id
-                                                else: set error some PrefixIrError::InvalidReference pos
-                                PrefixOp::Arg input:
-                                    v::replace code count IrInstruction IrOp::Input input pos
+                                ModuleOp::Common op:
+                                    match op:
+                                        PrefixOp::Use id:
+                                            if or lt id 0 ge id count:
+                                                then: set error some Failure::Syntax PrefixIrError::InvalidReference word.at
+                                                else:
+                                                    if unwrap v::get bound add base id:
+                                                        then: set value id
+                                                        else: set error some Failure::Syntax PrefixIrError::InvalidReference word.at
+                                        PrefixOp::Arg input:
+                                            v::replace code add base count IrInstruction IrOp::Input input pos
+                                            set value count
+                                            set count add count 1
+                                        PrefixOp::I32 literal:
+                                            v::replace code add base count IrInstruction IrOp::Const literal pos
+                                            set value count
+                                            set count add count 1
+                                        PrefixOp::Bool literal:
+                                            v::replace code add base count IrInstruction IrOp::Bool literal pos
+                                            set value count
+                                            set count add count 1
+                                        _:
+                                            let first match op:
+                                                PrefixOp::Bind _: count
+                                                _: -1
+                                            v::replace stack depth Pending i first -1
+                                            set depth add depth 1
+                                            set body false
+                                ModuleOp::Bool literal:
+                                    v::replace code add base count IrInstruction IrOp::Bool literal pos
                                     set value count
                                     set count add count 1
-                                PrefixOp::I32 literal:
-                                    v::replace code count IrInstruction IrOp::Const literal pos
+                                ModuleOp::Function id:
+                                    v::replace code add base count IrInstruction IrOp::Function id pos
                                     set value count
                                     set count add count 1
-                                _:
-                                    let first match word.op:
-                                        PrefixOp::Bind _: count
-                                        _: -1
-                                    v::replace stack depth Pending i first -1
+                                ModuleOp::Indirect call:
+                                    v::replace stack depth Pending i arguments -1
+                                    set arguments add arguments call.count
                                     set depth add depth 1
+                                    set body false
+                                ModuleOp::Call call:
+                                    match words:
+                                        Source::Single _: set error some Failure::Syntax PrefixIrError::Unexpected word.at
+                                        Source::Module data:
+                                            if eq call.count 0:
+                                                then:
+                                                    match direct data call arguments frame.id count pos:
+                                                        Result::Err reason: set error some reason
+                                                        Result::Ok op:
+                                                            v::replace code add base count IrInstruction op pos
+                                                            set value count
+                                                            set count add count 1
+                                                else:
+                                                    v::replace stack depth Pending i arguments 0
+                                                    set arguments add arguments call.count
+                                                    set depth add depth 1
+                                                    set body false
             while and ge value 0 is_none error:
                 do:
                     let top sub depth 1
                     let parent unwrap v::get stack top
-                    let operator unwrap v::get words parent.index
-                    match accept parent operator value:
+                    let operator read words parent.index
+                    match accept words parent operator value frame.id count:
                         Action::Wait pending:
                             v::replace stack top pending
                             set value -1
                         Action::Emit op:
-                            v::replace code count IrInstruction op operator.span
+                            v::replace code add base count IrInstruction op operator.span
                             set depth top
                             set value count
                             set count add count 1
                         Action::Bind:
-                            v::replace bound value true
+                            v::replace bound add base value true
                             set depth top
                             set value -1
+                            set body true
                         Action::Finish:
-                            v::replace code count IrInstruction IrOp::Return IrValueId value operator.span
+                            v::replace code add base count IrInstruction IrOp::Return IrValueId value operator.span
                             set depth top
+                            set count add count 1
                             set ended true
                             set value -1
+                        Action::Condition:
+                            v::replace stack top Pending parent.index value count
+                            set count add count 1
+                            set body true
+                            set value -1
+                        Action::Yield:
+                            let prior unwrap v::get stack sub top 1
+                            let marker read words prior.index
+                            let arm Pending parent.index value count
+                            match marker.op:
+                                ModuleOp::Common kind:
+                                    match kind:
+                                        PrefixOp::If:
+                                            v::replace stack top arm
+                                            set body true
+                                            set value -1
+                                        PrefixOp::Yield:
+                                            set depth sub top 2
+                                            let condition unwrap v::get stack depth
+                                            close_branch words base code condition prior arm
+                                            set value count
+                                        _: set error some Failure::Syntax PrefixIrError::Unexpected operator.at
+                                _: set error some Failure::Syntax PrefixIrError::Unexpected operator.at
+                            set count add count 1
                         Action::Reject reason: set error some reason
             set i add i 1
-    if and is_none error not ended:
-        then: some PrefixIrError::Truncated eof
-        else: error
+    match error:
+        Option::Some reason: Result::Err reason
+        Option::None:
+            if ended:
+                then: Result::Ok Cursor add base count arguments
+                else: Result::Err Failure::Syntax PrefixIrError::Truncated frame.eof
 
 //: 先に数えた命令数だけ領域を確保する。検証器は受け取った命令列を所有し、
 //: 失敗時にも解放する。語列と作業用の表は呼び出し元が所有する。
@@ -147,11 +372,16 @@ fn assemble %impure fn IrSignature impure fn &Vec PrefixWord impure fn &Vec Pend
     match v::filled v::len bound empty:
         Result::Err kind: Result::Err PrefixIrError::Storage kind
         Result::Ok code:
-            match build words stack bound &code eof:
-                Option::Some reason:
+            let frame Body IrFunctionId 0 IrRange 0 v::len words 0 eof
+            match build Source::Single words stack bound &code frame 0:
+                Result::Err reason:
                     v::free code
-                    Result::Err reason
-                Option::None:
+                    match reason:
+                        Failure::Syntax error: Result::Err error
+                        Failure::Callee error:
+                            let detail IrError IrErrorKind::ModuleRequired error.index error.span
+                            Result::Err PrefixIrError::Verification detail
+                Result::Ok _:
                     match ir::verify signature code:
                         Result::Err reason: Result::Err PrefixIrError::Verification reason
                         Result::Ok function: Result::Ok function
@@ -176,6 +406,7 @@ pub fn lower %impure fn IrSignature impure fn &Vec PrefixWord impure fn IrSpan R
                         PrefixOp::Use _: set count sub count 1
                         PrefixOp::Arg _: unit
                         PrefixOp::I32 _: unit
+                        PrefixOp::Bool _: unit
                         _: set slots add slots 1
                     set i add i 1
             let code_limit div_s 2147483647 size_of %IrInstruction
@@ -194,3 +425,45 @@ pub fn lower %impure fn IrSignature impure fn &Vec PrefixWord impure fn IrSpan R
                                     result
                             v::free stack
                             result
+
+//: 定義ごとに束縛の開始位置と命令番号を更新する。各値の番号は局所的であり、
+//: 命令列と実引数列への書き込み位置だけを次の本体に引き継ぐ。
+fn bodies %impure fn ModuleWords impure fn &Vec IrDefinition impure fn &Vec IrInstruction impure fn &Vec Pending impure fn &Vec bool Option PrefixModuleError \data\definitions\code\stack\bound:
+    let mut cursor Cursor 0 0
+    let mut error %Option PrefixModuleError none
+    let mut i 0
+    while and lt i v::len data.declarations is_none error:
+        do:
+            let item unwrap v::get data.declarations i
+            let frame Body IrFunctionId i item.words cursor.code item.eof
+            match build Source::Module data stack bound code frame cursor.arguments:
+                Result::Err reason:
+                    match reason:
+                        Failure::Syntax detail: set error some PrefixModuleError::Prefix detail
+                        Failure::Callee detail: set error some PrefixModuleError::Verification detail
+                Result::Ok next:
+                    let range IrRange cursor.code sub next.code cursor.code
+                    v::replace definitions i IrDefinition item.signature range item.span
+                    set cursor next
+            set i add i 1
+    error
+
+//: 検査済みの語の区間とその件数から確保した出力列を借用する。
+//: 親のスタックは最大の本体に必要な分だけ用意し、全ての定義で共用する。
+//: 束縛表は命令ごとに一つの真偽値を持ち、別の本体との共有を避ける。
+pub fn write_bodies %impure fn &Vec ModuleWord impure fn &Vec PrefixBody impure fn i32 impure fn &Vec IrDefinition impure fn &Vec IrInstruction impure fn &Vec IrValueId Option PrefixModuleError \words\declarations\slots\definitions\code\arguments:
+    if gt slots div_s 2147483647 size_of %Pending:
+        then: some PrefixModuleError::Prefix PrefixIrError::TooLarge
+        else:
+            match v::filled slots Pending 0 -1 -1:
+                Result::Err kind: some PrefixModuleError::Prefix PrefixIrError::Storage kind
+                Result::Ok stack:
+                    let result match v::filled v::len code false:
+                        Result::Err kind: some PrefixModuleError::Prefix PrefixIrError::Storage kind
+                        Result::Ok bound:
+                            let data ModuleWords words declarations arguments
+                            let failure bodies data definitions code &stack &bound
+                            v::free bound
+                            failure
+                    v::free stack
+                    result

@@ -21,11 +21,11 @@ function runWebGuiVideoMemoryRowsExampleContractRegression() {
     assert.match(exampleSource, /#import "alloc\/io" as \*/);
     assert.match(exampleSource, /#import "platforms\/gui\/web" as \*/);
     assert.match(exampleSource, /byte_builder_new/);
-    assert.match(exampleSource, /byte_builder_push_u8/);
-    assert.match(exampleSource, /byte_builder_finish/);
-    assert.match(exampleSource, /byte_builder_error_free/);
-    assert.match(exampleSource, /io_bytebuf_ptr_ref/);
-    assert.match(exampleSource, /io_bytebuf_free/);
+    assert.match(exampleSource, /\bpush\s+builder\s+red\b[\s\S]*\bpush\s+b3\s+alpha\b/);
+    assert.match(exampleSource, /\bResult::Ok\s+filled:\s+match\s+finish\s+filled:\s+Result::Ok\s+bytes:\s+Result::Ok\s+bytes\s+Result::Err\s+error:\s+Result::Err\s+vm_rows_builder_error\s+error\b/);
+    assert.match(exampleSource, /\bfn\s+vm_rows_builder_error\s+%fn\s+ByteBuilderError\s+GuiError\s+\\error:\s+free\s+error\s+GuiError::ResourceExhausted\b/);
+    assert.match(exampleSource, /\bmatch\s+ptr\s+&bytes:\s+Option::Some\s+(\w+):[\s\S]*?gui_web_video_memory_write_rgba8888_row\s+surface\s+frame\s+origin\s+vm_rows_width\s+\1\b/);
+    assert.match(exampleSource, /\bfree\s+bytes\s+write_result\s+Option::None:\s+free\s+bytes\s+Result::Err\s+GuiError::ResourceExhausted\b/);
     assert.match(exampleSource, /gui_web_video_memory_create_surface/);
     assert.match(exampleSource, /gui_web_video_memory_acquire_write_frame/);
     assert.match(exampleSource, /gui_web_video_memory_write_rgba8888_row/);

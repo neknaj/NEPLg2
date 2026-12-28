@@ -1,4 +1,6 @@
 import { compilerSources } from "./sources.mts";
+import { createHash } from "node:crypto";
+import type { ProofCheckpoint } from "./checkpoint.mts";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -10,7 +12,7 @@ const require = createRequire(import.meta.url);
 const { loadCompilerFromCandidates, findCompilerDistDir } = require("../compiler_loader.js");
 const { candidateDistDirs } = require("../util_paths.js");
 const root = resolve(import.meta.dirname, "../..");
-const candidates = () => [...candidateDistDirs(), join(root, "dist")];
+const candidates = () => candidateDistDirs(join(root, "dist"));
 
 // 各言語のフロントエンドの構築と NEPL の検査で初期コンパイラを共有する。
 let bootstrap: Promise<any> | undefined;
@@ -25,6 +27,11 @@ export function distDirectory(): string {
 }
 
 let bootstrapDigest: string | undefined;
+function compilerDigest(pair: { wasmPath: string; jsPath: string }) {
+    return createHash("sha256").update(readFileSync(pair.wasmPath))
+        .update(readFileSync(pair.jsPath)).digest("hex");
+}
+
 export async function compilerArtifact(name: "neplc" | "rpnc" | "signature") {
     const dir = process.env.NEPL_LIVE_COMPILERS;
     if (dir) return readFileSync(join(dir, name + ".wasm"));
@@ -32,12 +39,10 @@ export async function compilerArtifact(name: "neplc" | "rpnc" | "signature") {
     if (!found) throw new Error("Build the bootstrap compiler with trunk build before using nepl jit.");
     const pair = found.pair;
     const entry = "/examples/compiler/" + (name === "rpnc" ? "rpn/main" : name) + ".nepl";
-    const { createHash } = await import("node:crypto");
     // 署名検査用のモジュールには標準ライブラリも外部のソースも含まれない。
     // 起動ごとに初期コンパイラを読み直さず、Trunk の成果物名と署名のソースを照合する。
     const version = name === "signature" ? pair.wasmFile + "/" + pair.jsFile
-        : bootstrapDigest ??= createHash("sha256").update(readFileSync(pair.wasmPath))
-            .update(readFileSync(pair.jsPath)).digest("hex");
+        : bootstrapDigest ??= compilerDigest(pair);
     const imports = name === "signature" ? () => [] : (await loadBootstrap()).api.source_imports;
     const { source, files, key } = compilerSources(entry, version, imports,
         path => readFileSync(join(root, path), "utf8"));
@@ -64,15 +69,23 @@ export function references(text: string): string[] {
     return resolveImports(text);
 }
 
-export async function frontend(name: string): Promise<Frontend> {
+export async function frontend(name: string, checkpoint?: ProofCheckpoint): Promise<Frontend> {
     if (name === "rust") {
-        const { api } = await loadBootstrap();
-        const session = new api.CompilerSession();
+        const { api, meta } = await loadBootstrap();
+        const persist = checkpoint && typeof api.CompilerSession.with_proof_cache === "function";
+        const session = persist ? api.CompilerSession.with_proof_cache() : new api.CompilerSession();
         resolveImports = api.source_imports;
+        if (persist && typeof session.compile_source_with_vfs_and_neplproof === "function") {
+            checkpoint?.bind(session, () => compilerDigest(meta));
+        }
         return {
             check(input) {
                 const files = Object.fromEntries(input.dependencies);
-                const bytes = session.compile_source_with_vfs_and_profile(input.id, input.source, files, "debug");
+                const candidate = checkpoint?.candidate(input);
+                const bytes = candidate
+                    ? session.compile_source_with_vfs_and_neplproof(input.id, input.source, files, "debug", candidate)
+                    : session.compile_source_with_vfs_and_profile(input.id, input.source, files, "debug");
+                checkpoint?.checked(input, candidate !== undefined);
                 return { ok: true, value: bytes };
             },
         };

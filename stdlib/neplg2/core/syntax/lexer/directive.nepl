@@ -126,12 +126,6 @@ pub fn lex_directive_kind_if_bucket %fn str fn i32 SelfhostLexerDirectiveKind \s
     let profile %SelfhostLexerDirectiveKind lex_directive_kind_if_prefix source start "#if[profile=" SelfhostLexerDirectiveKind::IfProfile unknown
     lex_directive_kind_if_prefix source start "#if[target=" SelfhostLexerDirectiveKind::IfTarget profile
 
-//: lex_directive_kind_t_bucket: `#t...` directive を分類する
-pub fn lex_directive_kind_t_bucket %fn str fn i32 fn i32 SelfhostLexerDirectiveKind \source\n\start:
-    let unknown %SelfhostLexerDirectiveKind SelfhostLexerDirectiveKind::Unknown
-    let target %SelfhostLexerDirectiveKind lex_directive_kind_if_word source n start "#target" SelfhostLexerDirectiveKind::Target unknown
-    lex_directive_kind_if_word source n start "#test" SelfhostLexerDirectiveKind::Test target
-
 //: lex_directive_kind_at: `#` directive を enum として分類する
 pub fn lex_directive_kind_at %fn str fn i32 fn i32 SelfhostLexerDirectiveKind \source\n\start:
     match lex_directive_match_key_at source n start:
@@ -152,7 +146,9 @@ pub fn lex_directive_kind_at %fn str fn i32 fn i32 SelfhostLexerDirectiveKind \s
         28786:
             lex_directive_kind_if_word source n start "#prelude" SelfhostLexerDirectiveKind::Prelude SelfhostLexerDirectiveKind::Unknown
         29793:
-            lex_directive_kind_t_bucket source n start
+            lex_directive_kind_if_word source n start "#target" SelfhostLexerDirectiveKind::Target SelfhostLexerDirectiveKind::Unknown
+        29797:
+            lex_directive_kind_if_word source n start "#test" SelfhostLexerDirectiveKind::Test SelfhostLexerDirectiveKind::Unknown
         30067:
             lex_directive_kind_if_word source n start "#use" SelfhostLexerDirectiveKind::Use SelfhostLexerDirectiveKind::Unknown
         30561:

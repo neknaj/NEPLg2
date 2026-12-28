@@ -26,7 +26,6 @@
 #import "core/result" as *
 #import "core/field" as *
 #import "alloc/string/builder" as *
-#import "alloc/string/builder_ext" as *
 #import "alloc/string/concat" as *
 #import "alloc/encoding/json/escape" as json
 #import "std/test/types" as *
@@ -91,7 +90,7 @@ pub fn test_report_default %fn void TestReport \void:
 //:| #import "core/result" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     let item test_assertion_from_result "取得" (Result::Err "期限切れ")
+//:     let item test_assertion_from_result "取得" Result::Err "期限切れ"
 //:     let same eq item.message "期限切れ"
 //:     let _ item
 //:     if same 1 0
@@ -151,7 +150,7 @@ pub fn test_report_legacy_status %fn &TestAssertion str \a:
 pub fn test_report_assertion_line %fn i32 fn &TestAssertion str \idx\a:
     string_builder_empty
     |> sb_append "assertion index="
-    |> sb_append_i32 idx
+    |> sb_append idx
     |> sb_append " status="
     |> sb_append assertion_status_name *get_ref a "status"
     |> sb_append " kind="
@@ -199,19 +198,19 @@ pub fn test_report_push %impure fn TestReport impure fn TestAssertion TestReport
     let summary:
         string_builder_empty
         |> sb_append report.legacy_summary
-        |> sb_append (if math::eq report.count 0 "" ",")
+        |> sb_append if math::eq report.count 0 "" ","
         |> sb_append status
         |> sb_build
     let human:
         string_builder_empty
         |> sb_append report.legacy_human
         |> sb_append "["
-        |> sb_append_i32 report.count
+        |> sb_append report.count
         |> sb_append "] "
         |> sb_append status
         |> sb_append "\n"
         |> sb_build
-    TestReport report.name (math::add report.count 1) failures (concat report.lines line) summary human
+    TestReport report.name math::add report.count 1 failures concat report.lines line summary human
 
 //: ## test_report_push
 //: `Result unit str` を[項目/こうもく]名 `"result"` の[検査/けんさ]として[追加/ついか]する。[失敗/しっぱい]の[説明/せつめい]文を保持する。
@@ -259,9 +258,9 @@ pub fn test_report_render %fn &TestReport str \report:
     |> sb_append "test_report name="
     |> json::quote *get_ref report "name"
     |> sb_append " count="
-    |> sb_append_i32 *get_ref report "count"
+    |> sb_append *get_ref report "count"
     |> sb_append " failed="
-    |> sb_append_i32 *get_ref report "failed_count"
+    |> sb_append *get_ref report "failed_count"
     |> sb_append "\n"
     |> sb_append *get_ref report "lines"
     |> sb_build
@@ -326,7 +325,7 @@ pub fn test_report_has_failure %fn &TestReport bool \report:
 //:     |> test_report_exit_code
 //: ```
 pub fn test_report_exit_code %fn TestReport i32 \report:
-    let code if (test_report_has_failure &report) 1 0
+    let code if test_report_has_failure &report 1 0
     let _ report
     code
 

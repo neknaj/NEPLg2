@@ -100,12 +100,12 @@ fn push_rect_case %fn void bool \void:
                                     false
                                 Option::Some stored:
                                     and:
-                                        eq gui_rect_x &stored 1
+                                        eq x &stored 1
                                         and:
-                                            eq gui_rect_y &stored 2
+                                            eq y &stored 2
                                             and:
-                                                eq gui_rect_width &stored 3
-                                                eq gui_rect_height &stored 4
+                                                eq width &stored 3
+                                                eq height &stored 4
                             match gui_rgba8888_software_surface_dirty_owner_free owner1:
                                 Result::Err _:
                                     false

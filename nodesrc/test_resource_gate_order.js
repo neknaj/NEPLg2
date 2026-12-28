@@ -6,6 +6,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const compilerPath = path.join(ROOT, 'nepl-core', 'src', 'compiler.rs');
 const source = fs.readFileSync(compilerPath, 'utf8').replace(/\r\n/g, '\n');
+const inputs = fs.readFileSync(path.join(path.dirname(compilerPath), 'resource', 'check_inputs.rs'), 'utf8');
 
 function assert(condition, message) {
     if (!condition) {
@@ -41,25 +42,65 @@ assert(
     'run_resource_static_check must not call legacy passes::move_check::run',
 );
 
-for (const gate of [
-    'crate::resource::lower_hir_module(hir_module, types)',
-    'run_resource_lowering_coverage_gate(&lowering_coverage, diagnostics)',
-    'crate::resource::check_resource_initialized_moves_with_summary_cache(',
-    'crate::resource::check_resource_initialized_moves(&resource, types)',
-    'run_resource_cell_gate(&initialized_moves, types, diagnostics)',
-    'crate::resource::check_linear_uses(&resource, types)',
-    'crate::resource::compute_resource_drop_elaboration_plan(&resource, &initialized_moves)',
-    'run_resource_drop_elaboration_plan_gate(',
-    'crate::resource::check_resource_borrow_lifetimes(&resource, types)',
-    'run_resource_borrow_lifetime_gate(&borrow_lifetimes, diagnostics)',
-    'crate::resource::check_resource_effect_boundaries_typed(&resource, types)',
-    'run_resource_effect_boundary_gate(&effect_boundaries, diagnostics, source_map)',
-    'crate::resource::check_resource_owner_obligations(&resource, types)',
-    'run_resource_owner_obligation_gate(&owner_obligations, diagnostics)',
-]) {
-    const index = body.indexOf(gate);
-    assert(index >= 0, `run_resource_static_check must call ${gate}`);
+function requireOrder(text, calls) {
+    const normalize = value => value.replace(/\s+/g, '').replace(/,\)/g, ')');
+    const compact = normalize(text);
+    let offset = 0;
+    for (const call of calls) {
+        const needle = normalize(call);
+        const index = compact.indexOf(needle, offset);
+        assert(index >= 0, `resource gate missing or out of order: ${call}`);
+        offset = index + needle.length;
+    }
 }
+
+// 検査結果を再利用する場合も、今回の HIR とソース権限を使って effect を判定する。
+requireOrder(body, [
+    'let definitions = crate::resource::HirDefinitionIndex::new(hir_module, types)',
+    'let resource = crate::resource::lower_hir_with_index(&definitions)',
+    'crate::resource::compare_hir_resource_with_index(definitions, &resource)',
+    'run_resource_lowering_coverage_gate(&lowering_coverage, diagnostics)',
+    'cache.generation.lookup(scope, &resource, types)',
+    'if let Some(gates) = previous',
+    'run_resource_cell_gate(&gates.cells, types, diagnostics)?',
+    'run_resource_borrow_lifetime_gate(&gates.borrows, diagnostics)?',
+    'run_resource_effect_boundary_gate(&gates.effects, diagnostics, source_map, hir_module, &resource, types)?',
+    'run_resource_owner_obligation_gate(&gates.owners, diagnostics)?',
+    'let plan = gates.drops.clone()',
+    'return Ok(plan)',
+    'crate::resource::ResourceCheckInputs::new(&resource, types, resource_summary_value_cache_context.as_ref())',
+    'check_inputs.initialized(resource_summary_value_cache.as_deref_mut())',
+    'run_resource_cell_gate(&initialized_moves.diagnostics, types, diagnostics)?',
+    'crate::resource::check_linear_uses(&resource, types)',
+    'run_resource_drop_elaboration_plan_gate(',
+    'crate::resource::compute_resource_drop_elaboration_plan(&resource, &initialized_moves)',
+    'crate::resource::check_resource_borrow_lifetimes(&resource, types)',
+    'run_resource_borrow_lifetime_gate(&borrow_lifetimes.diagnostics, diagnostics)?',
+    'check_inputs.effects()',
+    'run_resource_effect_boundary_gate(&effect_boundaries.diagnostics, diagnostics, source_map, hir_module, &resource, types)',
+    'effect_result?',
+    'check_inputs.owners(resource_summary_value_cache.as_deref_mut())',
+    'run_resource_owner_obligation_gate(&owner_obligations.diagnostics, diagnostics)?',
+    'cache.generation.stage(',
+]);
+for (const [method, check] of [
+    ['initialized', 'check_resource_initialized_moves_inner'],
+    ['owners', 'check_resource_owner_obligations_inner'],
+]) {
+    requireOrder(extractFunctionBody(inputs, method), [
+        `${check}(self.module, self.types, &self.graph,`,
+        'cache.filter(|_| self.context.is_some())',
+        'self.context,',
+    ]);
+}
+requireOrder(extractFunctionBody(inputs, 'effects'), [
+    'check_resource_effect_boundaries_typed_with_graph(self.module, self.types, &self.graph)',
+]);
+requireOrder(extractFunctionBody(source, 'run_resource_effect_boundary_gate'), [
+    'VerifiedCalls::collect(effects, hir_module, resource, types, source_map)',
+    'resource_effect_boundary_diagnostic_is_raw_boundary_allowed(diagnostic, source_map)',
+    'memory_calls.allows(diagnostic)',
+]);
 
 assert(
     !/run_resource_cell_gate\s*\([^)]*\bsource_map\b/.test(body),
@@ -85,13 +126,6 @@ assert(
     cellGate.includes('resource_cell_diagnostic_to_error(diagnostic, types)'),
     'cell diagnostics must use the checked types to describe the failing operation',
 );
-const linearCheck = body.indexOf('crate::resource::check_linear_uses(&resource, types)');
-assert(
-    body.indexOf('run_resource_cell_gate(') < linearCheck
-        && linearCheck < body.indexOf('run_resource_drop_elaboration_plan_gate('),
-    'linear uses must be checked after initialization and before drop elaboration',
-);
-
 const compilerRelative = source
     .replace(/\r\n/g, '\n')
     .includes('passes::move_check::run');

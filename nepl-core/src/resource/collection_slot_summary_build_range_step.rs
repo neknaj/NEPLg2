@@ -80,7 +80,7 @@ pub(super) fn loop_body_increment_step(ops: &[ResourceOp], index: &Place) -> Opt
                     if matches!(
                         effect,
                         EffectOp::UnsafeMemory {
-                            operation: RawMemoryOp::Load
+                            operation: RawMemoryOp::Load | RawMemoryOp::LoadU8
                         }
                     ) {
                         clear_place_facts(
@@ -239,7 +239,7 @@ pub(super) fn loop_body_increment_step(ops: &[ResourceOp], index: &Place) -> Opt
             ResourceOp::RawMemory {
                 operation, output, ..
             } => {
-                if !matches!(operation, RawMemoryOp::Load) {
+                if !matches!(operation, RawMemoryOp::Load | RawMemoryOp::LoadU8) {
                     return None;
                 }
                 clear_place_facts(

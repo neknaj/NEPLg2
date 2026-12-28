@@ -16,7 +16,7 @@ async function run() {
 #import "platforms/gui/web/font_registered_command_driver_budget_carrier_test" as * with tests
 
 fn main %fn void i32 \\void:
-    add gui_font_web_registered_command_driver_budget_test_contract unit gui_font_web_registered_command_driver_budget_carrier_test_contract unit
+    add gui_font_web_registered_command_driver_budget_test_contract gui_font_web_registered_command_driver_budget_carrier_test_contract
 `,
         file: path.resolve(__dirname, "..", "tests", "gui_font_web_registered_command_driver_budget.nepl"),
         distHint: path.resolve(__dirname, "..", "web", "dist"),

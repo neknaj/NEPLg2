@@ -50,13 +50,13 @@
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_canonical_key_payload_codec_hash_result_is_ok summary.named_payload
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_canonical_key_payload_codec_hash_result_is_ok summary.applied_payload
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.schema_mismatch) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::PayloadSchemaMismatch
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.trailing_bytes) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::TrailingBytes
-//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.unknown_primitive) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::UnknownPrimitiveCode
-//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.unsupported_function) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::FunctionTypeUnsupported
-//:             let checks7 checks_push checks6 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.arg_target_out_of_range) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::ArgTargetOutOfRange
-//:             let checks8 checks_push checks7 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.invalid_argument_range) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::InvalidArgumentRange
-//:             let checks9 checks_push checks8 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq (unwrap_err summary.nominal_missing) SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::NominalKeyMissing
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.schema_mismatch SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::PayloadSchemaMismatch
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.trailing_bytes SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::TrailingBytes
+//:             let checks5 checks_push checks4 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.unknown_primitive SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::UnknownPrimitiveCode
+//:             let checks6 checks_push checks5 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.unsupported_function SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::FunctionTypeUnsupported
+//:             let checks7 checks_push checks6 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.arg_target_out_of_range SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::ArgTargetOutOfRange
+//:             let checks8 checks_push checks7 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.invalid_argument_range SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::InvalidArgumentRange
+//:             let checks9 checks_push checks8 check selfhost_memo_trait_canonical_key_payload_decode_error_kind_eq unwrap_err summary.nominal_missing SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::NominalKeyMissing
 //:             let shown checks_print_report checks9
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -424,7 +424,7 @@ fn selfhost_memo_trait_canonical_key_payload_codec_stable_nominal_key_result %fn
         then:
             Result::Err SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::PayloadSchemaMismatch
         else:
-            match selfhost_memo_trait_stable_nominal_key_result (some module_fingerprint) (some definition_fingerprint) (some constructor_ordinal) type_arity:
+            match selfhost_memo_trait_stable_nominal_key_result some module_fingerprint some definition_fingerprint some constructor_ordinal type_arity:
                 Result::Ok key:
                     Result::Ok key
                 Result::Err e:
@@ -611,8 +611,8 @@ pub fn selfhost_memo_trait_canonical_key_payload_decoded_free %impure fn Selfhos
 //: selfhost_memo_trait_canonical_key_payload_decode_result: bytes を decoded canonical key payload へ[戻/もど]す
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(decoded)`: stable nominal table に照合済みの canonical key arena と root key です。caller は `selfhost_memo_trait_canonical_key_payload_decoded_free` で解放します。
-//: - `Err(kind)`: bytes または stable nominal table が canonical key payload として不正です。
+//: - `Result::Ok decoded`: stable nominal table に照合済みの canonical key arena と root key です。caller は `selfhost_memo_trait_canonical_key_payload_decoded_free` で解放します。
+//: - `Result::Err kind`: bytes または stable nominal table が canonical key payload として不正です。
 pub fn selfhost_memo_trait_canonical_key_payload_decode_result %impure fn &SelfhostMemoTraitStableNominalKeyTable impure fn &Vec u8 Result SelfhostMemoTraitCanonicalKeyPayloadDecoded SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind \table\bytes:
     match selfhost_memo_trait_canonical_key_payload_codec_header_result bytes:
         Result::Ok header:
@@ -621,7 +621,7 @@ pub fn selfhost_memo_trait_canonical_key_payload_decode_result %impure fn &Selfh
                     match selfhost_memo_trait_canonical_key_payload_codec_decode_args_result header bytes:
                         Result::Ok args:
                             let arena %SelfhostCanonicalTypeKeyArena SelfhostCanonicalTypeKeyArena nodes args
-                            Result::Ok SelfhostMemoTraitCanonicalKeyPayloadDecoded header.schema_version arena (selfhost_canonical_type_key_id_new header.root_index)
+                            Result::Ok SelfhostMemoTraitCanonicalKeyPayloadDecoded header.schema_version arena selfhost_canonical_type_key_id_new header.root_index
                         Result::Err e:
                             v::free nodes
                             Result::Err e
@@ -1034,7 +1034,7 @@ fn selfhost_memo_trait_canonical_key_payload_codec_stage0_summary_new %fn Result
 //: selfhost_memo_trait_canonical_key_payload_codec_stage0_build_table: stage0 用 stable nominal key table を[作/つく]る
 fn selfhost_memo_trait_canonical_key_payload_codec_stage0_build_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:
@@ -1058,7 +1058,7 @@ fn selfhost_memo_trait_canonical_key_payload_codec_stage0_finish %impure fn Self
 
 //: selfhost_memo_trait_canonical_key_payload_codec_stage0_collect: projection 結果を summary へ[集約/しゅうやく]する
 fn selfhost_memo_trait_canonical_key_payload_codec_stage0_collect %impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitStableNominalKeyTable impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection impure fn SelfhostMemoTraitCanonicalKeyPayloadCodecProjection Result SelfhostMemoTraitCanonicalKeyPayloadCodecStage0Summary StdErrorKind \table\empty_table\named_projection\applied_projection\schema_projection\trailing_projection\unknown_primitive_projection\unsupported_function_projection\arg_target_projection\invalid_range_projection\nominal_missing_projection:
-    let summary %SelfhostMemoTraitCanonicalKeyPayloadCodecStage0Summary selfhost_memo_trait_canonical_key_payload_codec_stage0_summary_new (field::get named_projection "result") (field::get applied_projection "result") (field::get schema_projection "result") (field::get trailing_projection "result") (field::get unknown_primitive_projection "result") (field::get unsupported_function_projection "result") (field::get arg_target_projection "result") (field::get invalid_range_projection "result") (field::get nominal_missing_projection "result")
+    let summary %SelfhostMemoTraitCanonicalKeyPayloadCodecStage0Summary selfhost_memo_trait_canonical_key_payload_codec_stage0_summary_new field::get named_projection "result" field::get applied_projection "result" field::get schema_projection "result" field::get trailing_projection "result" field::get unknown_primitive_projection "result" field::get unsupported_function_projection "result" field::get arg_target_projection "result" field::get invalid_range_projection "result" field::get nominal_missing_projection "result"
     selfhost_memo_trait_canonical_key_payload_codec_stage0_finish table empty_table summary
 
 //: selfhost_memo_trait_canonical_key_payload_codec_stage0_after_tables: table setup 後に代表 decode を[実行/じっこう]する

@@ -12,16 +12,16 @@ module.exports = {
 #indent 4
 #import "core/math" as *
 
-fn val_cast <(i32)->i32> (v):
+fn val_cast %fn i32 i32 \\v:
     v
 
-fn val_cast <(i32)->bool> (v):
+fn val_cast %fn i32 bool \\v:
     ne v 0
 
 fn main %impure fn void i32 \\void:
-    let v <i32> 10
-    let res_i32 <i32> val_cast v
-    let res_bool <bool> val_cast v
+    let v %i32 10
+    let res_i32 %i32 val_cast v
+    let res_bool %bool val_cast v
     if:
         res_bool
         then res_i32
@@ -50,10 +50,10 @@ fn main %impure fn void i32 \\void:
 #indent 4
 #target core
 
-fn same <(i32)->i32> (x):
+fn same %fn i32 i32 \\x:
     x
 
-fn same <(i32)->i32> (x):
+fn same %fn i32 i32 \\x:
     x
 
 fn main %fn void i32 \\void:

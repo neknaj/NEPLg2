@@ -48,8 +48,8 @@ impl Copy for SelfhostMatchPatternBind:
 
 //: SelfhostMatchVariantPattern: source 順 segment と optional bind を所有する variant pattern
 pub struct SelfhostMatchVariantPattern:
-    segments %(Vec SelfhostMatchPatternSegment)
-    bind %(Option SelfhostMatchPatternBind)
+    segments %Vec SelfhostMatchPatternSegment
+    bind %Option SelfhostMatchPatternBind
     span %SelfhostSourceSpan
     next_token %i32
 
@@ -61,7 +61,7 @@ pub struct SelfhostDirectAliasEnumMemberPattern:
     alias %SelfhostMatchPatternSegment
     enum_name %SelfhostMatchPatternSegment
     member %SelfhostMatchPatternSegment
-    bind %(Option SelfhostMatchPatternBind)
+    bind %Option SelfhostMatchPatternBind
 
 impl Clone for SelfhostDirectAliasEnumMemberPattern:
     fn clone %fn &SelfhostDirectAliasEnumMemberPattern SelfhostDirectAliasEnumMemberPattern \self:

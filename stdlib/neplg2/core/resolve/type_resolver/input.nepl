@@ -177,7 +177,7 @@ pub fn selfhost_type_prefix_list_new %impure fn Vec SelfhostTypePrefixItem Selfh
 //: - 不明 token を勝手に named type として受理せず、`None` にします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(SelfhostTypePrefixItemKind)`: type prefix item として保持できる token です。
+//: - `Option::Some item_kind` の `item_kind` は、そのトークンに対応する `SelfhostTypePrefixItemKind` の値である。
 //: - `None`: type annotation range に混入してはいけない token です。caller は `InvalidToken` へ畳みます。
 //:
 //: [計算量/けいさんりょう]:
@@ -218,7 +218,7 @@ pub fn selfhost_type_prefix_item_kind_from_token %fn TokenKind Option SelfhostTy
 //: - span は token が持つ `SelfhostSourceSpan` をそのまま使い、source text の再読や切り出しは行いません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(item)`: reducer が扱える prefix item です。
+//: - `Option::Some item`: reducer が扱える prefix item です。
 //: - `None`: type prefix list では受理できない token です。caller は `SelfhostTypePrefixBuildErrorKind::InvalidToken` へ変換します。
 //:
 //: [計算量/けいさんりょう]:
@@ -263,7 +263,7 @@ pub fn len %fn &SelfhostTypePrefixList i32 \list:
 //: - 返す item は Copy payload であり、list owner や item buffer owner は移動しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Option::Some(SelfhostTypePrefixItem)`: 指定 index の item です。
+//: - 指定した添字の `SelfhostTypePrefixItem` を `Option::Some item` として返す。
 //: - `Option::None`: index が list 範囲外です。
 //:
 //: [計算量/けいさんりょう]:
@@ -278,7 +278,7 @@ pub fn get %fn &SelfhostTypePrefixList fn i32 Option SelfhostTypePrefixItem \lis
 //: 型のトークン列の末尾を、最後の項目と同じファイル内の長さ 0 の範囲で表す。
 //: 空列には位置の情報がないため、ファイル番号と位置をともに 0 とする。計算量は O(1) である。
 pub fn end_span %fn &SelfhostTypePrefixList SelfhostSourceSpan \list:
-    match get list (sub (len list) 1):
+    match get list sub len list 1:
         Option::Some item:
             let span item.span
             source_span_empty_unchecked span.file_id span.end
@@ -319,7 +319,7 @@ pub fn label_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan Sel
                         TokenKind::Ident:
                             let name token.span
                             if:
-                                and (eq dot.file_id name.file_id) (eq dot.end name.start)
+                                and eq dot.file_id name.file_id eq dot.end name.start
                                 then: source_span_new_unchecked dot.file_id dot.start name.end
                                 else: dot
                         _: dot
@@ -347,8 +347,8 @@ fn borrow_marker_span %fn &Vec SelfhostToken fn i32 fn i32 fn SelfhostSourceSpan
 //: - `InvalidToken`、`TokenOutOfBounds`、`OutOfMemory` の各失敗では、保持中の `out` owner または push error が返す vector owner を閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Ok(Vec SelfhostTypePrefixItem)`: range 内 item をすべて追加した output vector owner です。
-//: - `Result::Err(SelfhostTypePrefixBuildError)`: typed build error です。失敗時に output owner は caller へ戻りません。
+//: - `Result::Ok out` の `out` は範囲内の全項目を格納した `Vec SelfhostTypePrefixItem` であり、呼び出し元が所有する。
+//: - 失敗時は `SelfhostTypePrefixBuildError` 型の値を `Result::Err error` として返す。出力ベクタの所有権は呼び出し元に移らない。
 //:
 //: [計算量/けいさんりょう]:
 //: - トークン数を `n` として時間は `O(n)`、出力を除く追加領域は `O(1)` である。
@@ -399,9 +399,9 @@ fn selfhost_type_prefix_list_from_range_loop %impure fn &Vec SelfhostToken impur
                                         else: unit
                                     let item_kind match kind:
                                         SelfhostTypePrefixItemKind::BorrowMarker:
-                                            if (gt span.end token.span.end) SelfhostTypePrefixItemKind::MutableBorrowMarker kind
+                                            if gt span.end token.span.end SelfhostTypePrefixItemKind::MutableBorrowMarker kind
                                         _: kind
-                                    let item SelfhostTypePrefixItem item_kind token_index (sub pos token_index) span
+                                    let item SelfhostTypePrefixItem item_kind token_index sub pos token_index span
                                     match v::push items item:
                                         Result::Ok added: Result::Ok added
                                         Result::Err e:
@@ -452,8 +452,8 @@ fn selfhost_type_prefix_first_token_is_percent %fn &Vec SelfhostToken fn i32 boo
 //: - `SelfhostTypePrefixBuildErrorKind::InvalidToken` や `SelfhostTypePrefixBuildErrorKind::OutOfMemory` は range loop からそのまま typed error として返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Ok(SelfhostTypePrefixList)`: `%` を除いた item list owner です。caller が解放します。
-//: - `Result::Err(SelfhostTypePrefixBuildError)`: parser/token boundary の typed build error です。途中 owner は残りません。
+//: - `Result::Ok list` の `list` は `%` を除く項目を保持する `SelfhostTypePrefixList` 型の値である。呼び出し元が解放する。
+//: - `Result::Err error` の `error` は構文解析またはトークン処理の失敗を示す `SelfhostTypePrefixBuildError` 型の値である。構築途中の領域は解放済みである。
 //:
 //: [計算量/けいさんりょう]:
 //: - range 内 token 数を `n` として `O(n)` です。source text や import graph は走査しません。
@@ -470,12 +470,22 @@ fn selfhost_type_prefix_first_token_is_percent %fn &Vec SelfhostToken fn i32 boo
 //: [error variant]:
 //: - `SelfhostTypePrefixBuildErrorKind::EmptySyntaxRange`、`InvalidSyntaxRange`、`TokenOutOfBounds`、`MissingAnnotationMarker`、`InvalidToken`、`OutOfMemory` を fail-closed に返します。
 pub fn selfhost_type_prefix_list_from_syntax_range %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result SelfhostTypePrefixList SelfhostTypePrefixBuildError \tokens\syntax_range:
-    collect_type_prefix tokens syntax_range false
+    collect_type_prefix tokens syntax_range TypePrefixSource::Declaration
+
+//: 山括弧内で区切られた一つの型引数は型式全体を消費する。先頭に型注釈の記号を要求しない。
+pub fn type_prefix_for_argument %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result SelfhostTypePrefixList SelfhostTypePrefixBuildError \tokens\syntax_range:
+    collect_type_prefix tokens syntax_range TypePrefixSource::Argument
+
+//: 宣言と式の型注釈、型引数の三つの入力範囲を区別する。
+enum TypePrefixSource:
+    Declaration
+    Expression
+    Argument
 
 //: collect_type_prefix: 宣言または式の注釈を型式の項目に分解する
 //:
 //: [目的/もくてき]:
-//: - 宣言と式でトークン範囲と先頭の `%` を同じ規則で検査する。
+//: - すべての入力範囲を同じ規則で検査し、宣言と式では先頭の `%` を照合する。
 //:
 //: [契約/けいやく]:
 //: - 式注釈では型式に含まれないトークンで走査を止める。識別子が後続する場合は `reduce_prefix` が型式の末尾を決定する。
@@ -485,7 +495,14 @@ pub fn selfhost_type_prefix_list_from_syntax_range %impure fn &Vec SelfhostToken
 //:
 //: [計算量/けいさんりょう]:
 //: - 走査したトークン数に比例する。
-fn collect_type_prefix %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn bool Result SelfhostTypePrefixList SelfhostTypePrefixBuildError \tokens\syntax_range\expression:
+fn collect_type_prefix %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn TypePrefixSource Result SelfhostTypePrefixList SelfhostTypePrefixBuildError \tokens\syntax_range\origin:
+    let mut expression false
+    let marker match origin:
+        TypePrefixSource::Expression:
+            set expression true
+            1
+        TypePrefixSource::Argument: 0
+        TypePrefixSource::Declaration: 1
     match syntax_range:
         SelfhostSyntaxRange::Empty:
             Result::Err SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::EmptySyntaxRange source_span_empty_unchecked 0 0
@@ -502,14 +519,14 @@ fn collect_type_prefix %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRan
                             Result::Err SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::TokenOutOfBounds range.span
                         else:
                             if:
-                                not selfhost_type_prefix_first_token_is_percent tokens range.first_token
+                                and eq marker 1 not selfhost_type_prefix_first_token_is_percent tokens range.first_token
                                 then:
                                     Result::Err SelfhostTypePrefixBuildError SelfhostTypePrefixBuildErrorKind::MissingAnnotationMarker range.span
                                 else:
                                     let items_result %Result Vec SelfhostTypePrefixItem StdErrorKind v::new
                                     match items_result:
                                         Result::Ok items:
-                                            match selfhost_type_prefix_list_from_range_loop tokens add range.first_token 1 add range.first_token range.token_count items expression:
+                                            match selfhost_type_prefix_list_from_range_loop tokens add range.first_token marker add range.first_token range.token_count items expression:
                                                 Result::Ok built_items:
                                                     Result::Ok selfhost_type_prefix_list_new built_items
                                                 Result::Err e:
@@ -531,4 +548,4 @@ fn collect_type_prefix %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRan
 //: [計算量/けいさんりょう]:
 //: - 走査したトークン数に比例する。
 pub fn type_prefix_for_expression %impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange Result SelfhostTypePrefixList SelfhostTypePrefixBuildError \tokens\syntax_range:
-    collect_type_prefix tokens syntax_range true
+    collect_type_prefix tokens syntax_range TypePrefixSource::Expression

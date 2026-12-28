@@ -20,9 +20,9 @@ neplg2:test
 #import "core/result" as *
 
 fn push_u8 %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push"
         Result::Ok next:
             Result::Ok next
@@ -51,9 +51,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \result:
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -252,8 +252,8 @@ fn read_all_points %fn &ByteBuf fn GuiSfntSimpleGlyphSequentialPointCursor bool 
                                                                                                                                     cursor_matches &repeated_end_cursor 4 20 0 24 27 6 -2 1 3
 
 fn malformed_is_typed %fn &GuiSfntSimpleGlyphPointStreamSource bool \source:
-    let empty %ByteBuf io_bytebuf_empty
-    let ok %bool match gui_sfnt_simple_glyph_sequential_point_start &empty *source:
+    let empty_buffer %ByteBuf empty
+    let ok %bool match gui_sfnt_simple_glyph_sequential_point_start &empty_buffer *source:
         Result::Ok _cursor:
             false
         Result::Err error:
@@ -266,7 +266,7 @@ fn malformed_is_typed %fn &GuiSfntSimpleGlyphPointStreamSource bool \source:
                     and gui_sfnt_simple_glyph_point_stream_source_eq source &error_source eq gui_sfnt_simple_glyph_sequential_point_cursor_logical_index &error_cursor 0
                 _:
                     false
-    io_bytebuf_free empty
+    free empty_buffer
     ok
 
 fn run_fixture %fn &ByteBuf bool \bytes:
@@ -294,6 +294,6 @@ fn main %impure fn void i32 \void:
             1
         Result::Ok bytes:
             let ok %bool run_fixture &bytes
-            io_bytebuf_free bytes
+            free bytes
             if ok 0 1
 ```

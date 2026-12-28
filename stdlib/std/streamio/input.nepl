@@ -116,7 +116,7 @@ impl TextReader for ByteInputStream:
 //: [未読/みどく]のバッファを[解放/かいほう]する。
 impl Close for ByteInputStream:
     fn close %impure fn ByteInputStream Result unit StdErrorKind \stream:
-        io_bytebuf_free get stream "bytes"
+        free get stream "bytes"
         Result::Ok unit
 
 //: [標準入力/ひょうじゅんにゅうりょく]のファイル[記述子/きじゅつし]はホストが[管理/かんり]する。

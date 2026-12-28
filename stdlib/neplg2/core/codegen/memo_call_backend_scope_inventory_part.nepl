@@ -654,7 +654,7 @@ impl Copy for SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind:
 //: [操作/そうさ]の種類を表す二つの[値/あたい]を、各種類に一意な番号で[比較/ひかく]する。各表で特定の[操作/そうさ]を選ぶときは列挙[型/かた]の[値/あたい]を[指定/してい]する。
 impl Eq for SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind:
     fn eq %fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind fn SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind bool \left\right:
-        eq (selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_ordinal left) (selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_ordinal right)
+        eq selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_ordinal left selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_ordinal right
 
 //: 証明のキーとグラフ ID が特定する[操作/そうさ]列のうち、[指定/してい]した番号にある[操作/そうさ]の種別を[記録/きろく]する。
 struct SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord:
@@ -1963,7 +1963,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory
 
 //: ソース[範囲/はんい]の表を[確保/かくほ]し、`n` 件の[操作/そうさ]に対応する試験データを登録する。負の件数を[指定/してい]した場合は空の表を[解放/かいほう]し、`OperationSpanCountInvalid` を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_stage0_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\n:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok inventory:
             if:
                 lt n 0
@@ -1977,7 +1977,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory
 
 //: 統合試験用に零件、一件、二件のいずれかの表を作成する。`invalid_second` が真の場合は二件目の終端を開始[位置/いち]より前に設定する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory_fixture_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn bool Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\count\invalid_second:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok inventory0:
             if:
                 le count 0
@@ -2005,7 +2005,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_inventory
     let record_key %SelfhostMemoCallBackendPrivateCacheProofKey if key_ok key selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_effect SelfhostEffectKind::PrivateCache
     let record_graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId if graph_ok graph_id selfhost_memo_call_backend_private_cache_resource_graph_id_new 1
     let record %SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord record_key record_graph_id operation_ordinal span
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok inventory0:
             match push inventory0 record:
                 Result::Ok inventory:
@@ -2084,12 +2084,12 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_stage0_types_result %imp
 
 //: [検査/けんさ]用のモードを `first` 以上 `end` 未満の[範囲/はんい]で順に適用する。
 //: [失敗/しっぱい]時は直ちに偽を[返/かえ]し、空[区間/くかん]または全件[成功/せいこう]の場合は真を[返/かえ]す。
-fn selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes %impure fn (impure fn i32 bool) impure fn i32 impure fn i32 bool \run_case\first\end:
+fn selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes %impure fn impure fn i32 bool impure fn i32 impure fn i32 bool \run_case\first\end:
     if ge first end:
         then true
         else:
             if run_case first:
-                then selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @run_case (add first 1) end
+                then selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @run_case add first 1 end
                 else false
 
 //: 試験用の番号 0 から 23 を `ResourceOp` の各種別に[変換/へんかん]する。[呼/よ]び[出/だ]し元は番号をこの[範囲/はんい]に制限する。
@@ -2120,7 +2120,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_from_ordi
         22: SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Loop
         23: SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Match
         _:
-            #intrinsic "unreachable" ()
+            #intrinsic "unreachable"
 
 //: [操作/そうさ]の種類の表を順に走査し、証明キー、グラフ、[操作/そうさ]番号を[照合/しょうごう]する。表の[参照/さんしょう]に[失敗/しっぱい]した場合はその[位置/いち]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_validate_loop %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \inventory\key\graph_id\idx\n:
@@ -2155,7 +2155,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory
 
 //: [指定/してい]した件数の[操作/そうさ]の種類を登録し、番号順の表を[返/かえ]す。負の件数では[確保/かくほ]済みの表を[解放/かいほう]し、`OperationKindCountInvalid` を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory_stage0_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\n:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok inventory:
             if:
                 lt n 0
@@ -2224,7 +2224,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_kind_inventory
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
     let record_key %SelfhostMemoCallBackendPrivateCacheProofKey if key_ok key selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_effect SelfhostEffectKind::PrivateCache
     let record_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if graph_ok graph_id selfhost_memo_call_backend_private_cache_resource_graph_id_new 1
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok inventory0:
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord record_key record_graph ordinal SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::Expr
             match push inventory0 record:
@@ -2372,7 +2372,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_s
 
 //: 空の式の表を作成し、[操作/そうさ]の表全体で `Expr` に対応するリテラルを[操作/そうさ]順に登録する。該当する[操作/そうさ]が零件の場合は空の表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId impure fn SelfhostTypeId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\output\ty:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads:
             selfhost_memo_call_backend_private_cache_resource_ir_expr_payload_inventory_stage0_fill_result payloads kinds key graph_id output ty 0 len kinds
         Result::Err e:
@@ -2400,7 +2400,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_expr_kind_from_ordinal %
         16: SelfhostMemoCallBackendPrivateCacheResourceIrExprKind::Deref
         17: SelfhostMemoCallBackendPrivateCacheResourceIrExprKind::Drop
         _:
-            #intrinsic "unreachable" ()
+            #intrinsic "unreachable"
 
 //: 式の種類から試験用の番号を復元する。[整数/せいすう]リテラルの[値/あたい]やレイアウトの[対象/たいしょう][型/かた]を維持できなかった場合は負[値/あたい]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_expr_kind_ordinal %fn SelfhostMemoCallBackendPrivateCacheResourceIrExprKind i32 \kind:
@@ -2523,7 +2523,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_in
 
 //: 試験用の[宣言/せんげん]の表を[確保/かくほ]し、[操作/そうさ]の表全体から局所変数の[宣言/せんげん]に対応する項目を作成する。[初期値/しょきち]の有無と可変性を個別に[指定/してい]できる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 impure fn i32 impure fn bool impure fn SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalInitializer Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\place_index\source_name_identity\mutable\initializer:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads:
             selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_inventory_stage0_fill_result payloads kinds key graph_id place_index source_name_identity 0 mutable initializer
         Result::Err e:
@@ -2598,7 +2598,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_declare_local_payload_st
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -3348,7 +3348,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_read_payload_inventory_s
 
 //: 読み出しの情報を[格納/かくのう]する空の表を[確保/かくほ]し、[操作/そうさ]の表全体から `Read` に対応する情報を構成する。元の[操作/そうさ]の表は借用する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_read_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source\output:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads:
             selfhost_memo_call_backend_private_cache_resource_ir_read_payload_inventory_stage0_fill_result payloads kinds key graph_id source output 0
         Result::Err e:
@@ -3383,7 +3383,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_read_payload_stage0_case
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -3493,7 +3493,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_move_payload_inventory_s
 
 //: 移動[操作/そうさ]の試験用に表を[確保/かくほ]し、移動元と移動先を[指定/してい]して[操作/そうさ]順に初期化する。[戻/もど]り[値/ち]に[更新/こうしん]済みの表または作成時の[診断/しんだん]を[格納/かくのう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_move_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source\output:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads:
             selfhost_memo_call_backend_private_cache_resource_ir_move_payload_inventory_stage0_fill_result payloads kinds key graph_id source output 0
         Result::Err e:
@@ -3528,7 +3528,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_move_payload_stage0_case
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -3627,7 +3627,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payloa
 
 //: 試験に使用する別名の表を[確保/かくほ]し、[参照/さんしょう]元、[格納/かくのう]先、別名の種類を[指定/してい]して `RawAddressAlias` の項目を構成する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasKind Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source\target\kind:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payload_inventory_stage0_fill_result payloads kinds key graph_id source target kind 0
         Result::Err e: Result::Err e
 
@@ -3676,7 +3676,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_alias_payloa
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -3794,7 +3794,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload
 
 //: 基準となるアドレスと[参照/さんしょう]の算出方法を[指定/してい]し、[操作/そうさ]列の `RawAddressView` に対応する試験用の表を作成する。[失敗/しっぱい]時には[確保/かくほ]・[追加/ついか]・[操作/そうさ]の読み出しを区別する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewKind Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source\target\kind:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload_inventory_stage0_fill_result payloads kinds key graph_id source target kind 0
         Result::Err e: Result::Err e
 
@@ -3847,7 +3847,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_address_view_payload
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -3966,7 +3966,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_i
 
 //: 試験用に記憶[領域/りょういき]の由来を[格納/かくのう]する表を作成する。[対象/たいしょう]の `place` と所有形態を受け取り、該当する全[操作/そうさ]に対応させる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrStorageOrigin Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\target\origin:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_inventory_stage0_fill_result payloads kinds key graph_id target origin 0
         Result::Err e: Result::Err e
 
@@ -3996,7 +3996,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_storage_origin_payload_s
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4139,7 +4139,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycl
 
 //: [要素/ようそ]の状態に関する試験用の表を[確保/かくほ]し、[指定/してい]した[要素/ようそ]と[操作/そうさ]を元の[操作/そうさ]列に対応付けて登録する。[確保/かくほ]・読み出し・[追加/ついか]のいずれかに[失敗/しっぱい]した時点で[診断/しんだん]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecycleEvent Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\target\event:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycle_payload_inventory_stage0_fill_result payloads kinds key graph_id target event 0
         Result::Err e: Result::Err e
 
@@ -4171,7 +4171,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycl
             let ownership_ok %bool match replacement.old_owner:
                 SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotReplacement::ReturnOldOwner: eq event_mode 3
                 SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotReplacement::DropOldOwner: eq event_mode 4
-            and ownership_ok and (eq selfhost_type_id_index replacement.old_ty 1) (eq selfhost_type_id_index replacement.new_ty 1)
+            and ownership_ok and eq selfhost_type_id_index replacement.old_ty 1 eq selfhost_type_id_index replacement.new_ty 1
 
 
 
@@ -4199,7 +4199,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_lifecycl
                     selfhost_type_arena_free types
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4354,7 +4354,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_reloc
 
 //: 旧[領域/りょういき]と新[領域/りょういき]を[指定/してい]して移転の試験用の表を作成する。移転がなければ空の表を、表の作成や項目の[追加/ついか]に[失敗/しっぱい]した場合は原因を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\old_storage\new_storage:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads:
             selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_relocate_payload_inventory_stage0_fill_result payloads kinds key graph_id old_storage new_storage 0
         Result::Err e:
@@ -4389,7 +4389,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_storage_reloc
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4497,7 +4497,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_tra
 
 //: 初期化済み[要素/ようそ]の破棄を[検査/けんさ]するための表を[確保/かくほ]する。[操作/そうさ]列を一回走査して該当する[操作/そうさ]の情報を[追加/ついか]し、完成した表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostTypeId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\storage\initialized_count\expected_ty:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_traversal_payload_inventory_stage0_fill_result payloads kinds key graph_id storage initialized_count expected_ty 0
         Result::Err e: Result::Err e
 
@@ -4534,7 +4534,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_drop_tra
                     selfhost_type_arena_free types
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4671,7 +4671,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transfor
 
 //: [要素/ようそ]の[区間/くかん]を[変換/へんかん]する試験用の表を作成する。四つの[参照/さんしょう]を独立に[指定/してい]できるため、[入力/にゅうりょく]と[出力/しゅつりょく]を区別して[検査/けんさ]できる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostTypeId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source_storage\source_initialized_count\output_storage\output_initialized_count\expected_ty:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transform_range_payload_inventory_stage0_fill_result payloads kinds key graph_id source_storage source_initialized_count output_storage output_initialized_count expected_ty 0
         Result::Err e: Result::Err e
 
@@ -4726,7 +4726,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_collection_slot_transfor
                     selfhost_type_arena_free types
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4835,7 +4835,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_inventory_s
 
 //: 試験用の破棄[対象/たいしょう]の表を作成する。[対象/たいしょう]の `place` を[引数/ひきすう]で[指定/してい]し、[操作/そうさ]列に含まれるすべての `Drop` に対応する項目を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\place:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_inventory_stage0_fill_result payloads kinds key graph_id place 0
         Result::Err e: Result::Err e
 
@@ -4865,7 +4865,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_drop_payload_stage0_case
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -4923,7 +4923,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_inven
 
 //: メモリ[操作/そうさ]の情報を[格納/かくのう]する表を[確保/かくほ]し、各[操作/そうさ]に[引数/ひきすう]が零件の試験用のレコードを対応付ける。[出力/しゅつりょく]先と[操作/そうさ]の種類は[呼/よ]び[出/だ]し元が[指定/してい]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryOperation Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\output\operation:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_inventory_stage0_fill_result payloads kinds key graph_id output operation 0
 
@@ -5064,7 +5064,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -5087,7 +5087,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_raw_memory_payload_stage
                                     free kinds
                                     false
                                 Result::Ok payloads:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free payloads
                                             free places
@@ -5202,13 +5202,13 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_invent
 
 //: スコープ終了時の情報を[格納/かくのう]する試験用の表を[確保/かくほ]し、局所変数二件を持つスコープを[操作/そうさ]順に登録する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_inventory_stage0_fill_result payloads kinds key graph_id 0
         Result::Err e: Result::Err e
 
 //: 試験列の[位置/いち] 7 が `EndScope` の場合に、番号 0 と 1 の `place` を[参照/さんしょう]する局所変数を二件登録する。該当する[操作/そうさ]が存在しなければ空の表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_local_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\graph_id:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok locals0:
             if:
@@ -5251,7 +5251,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0
 
 //: 試験番号に応じて局所変数を零件、一件または二件登録する。番号やグラフが不正な場合と、複数の局所変数が同じ `place` を[参照/さんしょう]する正当な場合を構成する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_local_inventory_stage0_case_result %impure fn i32 impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \mode\graph_id\wrong_graph:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok locals0:
             if:
@@ -5268,7 +5268,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_local_inventor
                         Result::Err e: Result::Err e
                         Result::Ok locals1:
                             if:
-                                or eq mode 10 (and ge mode 12 le mode 17)
+                                or eq mode 10 and ge mode 12 le mode 17
                                 Result::Ok locals1
                                 block:
                                     let second_index %i32 if eq mode 2 0 1
@@ -5291,7 +5291,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -5305,7 +5305,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_end_scope_payload_stage0
                             let result_graph %SelfhostMemoCallBackendPrivateCacheResourceGraphId if eq mode 19 wrong_graph graph_id
                             let result_index %i32 if eq mode 18 9 1
                             let result_place %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace result_graph selfhost_memo_call_backend_private_cache_resource_place_id_new result_index
-                            let no_result %bool or eq mode 0 (and ge mode 2 le mode 17)
+                            let no_result %bool or eq mode 0 and ge mode 2 le mode 17
                             let result %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload if no_result SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::None SelfhostMemoCallBackendPrivateCacheResourceIrReturnPayload::Place result_place
                             let record %SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord record_key record_graph ordinal first_local local_count result
                             let payloads_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind if eq mode 3 Result::Ok payloads0 push payloads0 record
@@ -5392,7 +5392,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_inventory
 
 //: [指定/してい]した代入先と[値/あたい]に基づいて代入の表を作成する。代入に該当する[操作/そうさ]がないときも空の表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\target\value:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_inventory_stage0_fill_result payloads kinds key graph_id target value 0
         Result::Err e: Result::Err e
 
@@ -5424,7 +5424,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_assign_payload_stage0_ca
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -5521,7 +5521,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_inventory
 
 //: 借用情報を[格納/かくのう]する空の表を[確保/かくほ]し、[指定/してい]した借用の属性を維持して[操作/そうさ]順に項目を[追加/ついか]する。処理後の表または作成時の[診断/しんだん]を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrBorrowKind impure fn bool Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\source\output\borrow_kind\synthetic:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_inventory_stage0_fill_result payloads kinds key graph_id source output borrow_kind synthetic 0
         Result::Err e: Result::Err e
 
@@ -5553,7 +5553,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_borrow_payload_stage0_ca
                     free kinds
                     false
                 Result::Ok places:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
@@ -5959,7 +5959,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_payload_stage0_erro
     match error:
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadMissing ordinal: and eq mode 1 eq ordinal 10
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadUnexpected ordinal: or and eq mode 2 eq ordinal 0 and eq mode 6 eq ordinal 10
-        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadIdentityMismatch ordinal: and (or eq mode 3 eq mode 4) eq ordinal 10
+        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadIdentityMismatch ordinal: and or eq mode 3 eq mode 4 eq ordinal 10
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallPayloadOrdinalMismatch ordinal: and eq mode 5 eq ordinal 11
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallArgRangeInvalid ordinal: and eq mode 7 eq ordinal 10
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::CallArgUnexpected ordinal: and eq mode 8 eq ordinal 2
@@ -6018,7 +6018,7 @@ fn stage0_call_table %impure fn ResourceTable SelfhostMemoCallBackendPrivateCach
             let arg_ordinal %i32 if eq mode 12 1 0
             let arg0 %SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord arg_key arg_graph arg_operation arg_ordinal arg_place
             let arg1 %SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord key graph_id 10 1 output
-            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord if eq mode 8 some (SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord key graph_id 10 2 arg_place) none
+            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord if eq mode 8 some SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord key graph_id 10 2 arg_place none
             stage0_call_arguments args0 arg0 arg1 extra
 
 //: [型/かた][引数/ひきすう]の表を作成する。モード 0 は空表、16 は 1 件過剰な表とする。17〜21 は[先頭/せんとう]の[型/かた][引数/ひきすう]の所属、[序数/じょすう]または[型/かた] ID を変更する。
@@ -6035,7 +6035,7 @@ fn stage0_call_table %impure fn ResourceTable SelfhostMemoCallBackendPrivateCach
             let type_id %SelfhostTypeId if eq mode 21 selfhost_type_id_new 99 selfhost_type_id_new 1
             let type_arg0 %SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord type_key type_graph type_operation type_ordinal type_id
             let type_arg1 %SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord key graph_id 10 1 selfhost_type_id_new 1
-            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord if eq mode 16 some (SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord key graph_id 10 2 selfhost_type_id_new 1) none
+            let extra %Option SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord if eq mode 16 some SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord key graph_id 10 2 selfhost_type_id_new 1 none
             stage0_call_arguments type_args0 type_arg0 type_arg1 extra
 
 //: 組み込み[関数/かんすう]、ユーザー[定義/ていぎ][関数/かんすう]、trait のメソッドのいずれかを[呼/よ]び[出/だ]し先とする。モード 22〜27 は[参照/さんしょう]先または[型/かた][引数/ひきすう]に誤りを含める。
@@ -6089,14 +6089,14 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_payload_positive_st
                                 Result::Ok interned:
                                     let interned_symbol selfhost_resource_ir_interned_symbol &interned
                                     let symbols selfhost_resource_ir_interned_into_table interned
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             free places
                                             free kinds
                                             false
                                         Result::Ok payloads0:
-                                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err _e:
                                                     free payloads0
                                                     selfhost_resource_ir_canonical_symbol_table_free symbols
@@ -6104,7 +6104,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_payload_positive_st
                                                     free kinds
                                                     false
                                                 Result::Ok args0:
-                                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                         Result::Err _e:
                                                             free args0
                                                             free payloads0
@@ -6175,17 +6175,17 @@ fn contains %fn &SelfhostResourceIrCanonicalSymbolTable fn SelfhostResourceIrVar
 
 //: `u32` の最大[値/あたい]を `i64` として[返/かえ]す。元の[値/あたい]の全 32 ビットをゼロ拡張し、`i32` の正の[範囲/はんい]を超えるリテラルの[変換/へんかん]を避ける。
 fn selfhost_memo_call_backend_private_cache_resource_ir_max_u32 %fn void i64 \void:
-    extend_u (sub 0 1)
+    extend_u sub 0 1
 
 //: `i64` で受け取ったファイル番号、ソース[位置/いち]、非公開[領域/りょういき]の[識別子/しきべつし]が `u32` に収まるか[判定/はんてい]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 %fn i64 bool \value:
-    and (ge value (extend_s 0)) (le value selfhost_memo_call_backend_private_cache_resource_ir_max_u32)
+    and ge value extend_s 0 le value selfhost_memo_call_backend_private_cache_resource_ir_max_u32
 
 //: [関数/かんすう][値/あたい]に[定義/ていぎ][位置/いち]が付随する場合、ファイル番号、開始[位置/いち]、終了[位置/いち]をそれぞれ `u32` で表現できるか[判定/はんてい]する。[定義/ていぎ][位置/いち]を省略した[関数/かんすう][値/あたい]も受理する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid %fn Option SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId bool \def_id:
     match def_id:
         Option::None: true
-        Option::Some id: and (selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.file_id) and (selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.start) (selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.end)
+        Option::Some id: and selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.file_id and selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.start selfhost_memo_call_backend_private_cache_resource_ir_fits_u32 id.end
 
 //: [関数/かんすう][値/あたい]を具体化する[型/かた][引数/ひきすう]の[区間/くかん]を[検査/けんさ]する。[操作/そうさ]番号と[区間/くかん]内の相対番号を[照合/しょうごう]し、各行の[型/かた]が[型/かた]の表に存在することを確認する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_type_args_validate_loop %fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord fn &SelfhostTypeArena fn SelfhostMemoCallBackendPrivateCacheProofKey fn SelfhostMemoCallBackendPrivateCacheResourceGraphId fn i32 fn i32 fn i32 fn i32 Result unit SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \args\types\key\graph_id\operation_ordinal\start\cursor\end:
@@ -6286,7 +6286,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_i
             Option::Some operation:
                 match operation.kind:
                     SelfhostMemoCallBackendPrivateCacheResourceIrOperationKind::FunctionValue:
-                        let identity %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity identity_symbol Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s 0) (extend_s 0) function_ty SelfhostMemoCallBackendPrivateCacheResourceIrCallSurfaceEffect::Pure 0 0
+                        let identity %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity identity_symbol Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s 0 extend_s 0 function_ty SelfhostMemoCallBackendPrivateCacheResourceIrCallSurfaceEffect::Pure 0 0
                         let record %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord key graph_id idx output name identity SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueKind::Plain SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectKind::Pure
                         match push payloads record:
                             Result::Ok next: selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_inventory_stage0_fill_result next kinds key graph_id output name identity_symbol function_ty add idx 1
@@ -6295,7 +6295,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_i
 
 //: [関数/かんすう][値/あたい]の試験用の表を[確保/かくほ]し、[操作/そうさ]の表から[関数/かんすう][値/あたい]を[生成/せいせい]する[位置/いち]を抽出して登録する。登録[対象/たいしょう]が存在しない場合は空の表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace impure fn SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueNameSymbol impure fn SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentitySymbol impure fn SelfhostTypeId Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\output\name\identity_symbol\function_ty:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_inventory_stage0_fill_result payloads kinds key graph_id output name identity_symbol function_ty 0
 
@@ -6309,7 +6309,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgRangeInvalid ordinal: and or eq mode 7 eq mode 13 eq ordinal 9
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgUnexpected ordinal: and eq mode 8 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgIdentityMismatch ordinal: and eq mode 9 eq ordinal 0
-        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgOrdinalMismatch ordinal: and (or (or eq mode 10 eq mode 11) eq mode 14) eq ordinal (if eq mode 14 1 0)
+        SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgOrdinalMismatch ordinal: and or or eq mode 10 eq mode 11 eq mode 14 eq ordinal if eq mode 14 1 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueTypeArgTypeMissing ordinal: and eq mode 12 eq ordinal 0
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueNameMissing ordinal: and eq mode 15 eq ordinal 9
         SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind::FunctionValueIdentitySymbolMissing ordinal: and eq mode 16 eq ordinal 9
@@ -6327,7 +6327,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
             match stored.value_kind:
                 SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueKind::Memoized:
                     match stored.identity.def_id:
-                        Option::Some id: and (eq id.file_id (extend_s 1)) and (eq id.start (extend_s 2)) (eq id.end (extend_s 3))
+                        Option::Some id: and eq id.file_id extend_s 1 and eq id.start extend_s 2 eq id.end extend_s 3
                         Option::None: false
                 SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueKind::Plain: false
         23:
@@ -6374,7 +6374,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
                                     let symbols selfhost_resource_ir_interned_into_table interned
                                     let name %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueNameSymbol SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueNameSymbol interned_symbol
                                     let identity_symbol %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentitySymbol SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentitySymbol interned_symbol
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             free places
@@ -6399,7 +6399,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
                                                     free kinds
                                                     false
                                                 Result::Ok args:
-                                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                         Result::Err _e:
                                                             free args
                                                             selfhost_resource_ir_canonical_symbol_table_free symbols
@@ -6418,7 +6418,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
                                                             let missing_symbol %SelfhostResourceIrVariantStableSymbol SelfhostResourceIrVariantStableSymbol 1 99
                                                             let record_name %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueNameSymbol if eq mode 15 SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueNameSymbol missing_symbol name
                                                             let record_identity_symbol %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentitySymbol if eq mode 16 SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentitySymbol missing_symbol identity_symbol
-                                                            let record_def_id %Option SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId if eq mode 17 Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1) (extend_s 0) (extend_s 0) if eq mode 22 Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 1) (extend_s 2) (extend_s 3) Option::None
+                                                            let record_def_id %Option SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId if eq mode 17 Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1 extend_s 0 extend_s 0 if eq mode 22 Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 1 extend_s 2 extend_s 3 Option::None
                                                             let record_function_ty %SelfhostTypeId if eq mode 18 selfhost_type_id_new 99 selfhost_type_id_new 1
                                                             let identity_effect %SelfhostMemoCallBackendPrivateCacheResourceIrCallSurfaceEffect if eq mode 23 SelfhostMemoCallBackendPrivateCacheResourceIrCallSurfaceEffect::Impure SelfhostMemoCallBackendPrivateCacheResourceIrCallSurfaceEffect::Pure
                                                             let identity %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueIdentity record_identity_symbol record_def_id record_function_ty identity_effect type_arg_start type_arg_count
@@ -6463,15 +6463,15 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_s
 //: FunctionValue payloadのsparse exact rejectionとlossless scalar境界を検査する非production matrix
 fn selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_stage0 %impure fn void bool \void:
     let none_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::None
-    let zero_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s 0) (extend_s 0)
-    let max_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId selfhost_memo_call_backend_private_cache_resource_ir_max_u32 selfhost_memo_call_backend_private_cache_resource_ir_max_u32 (extend_s 0)
-    let reversed_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s 9) (extend_s 3)
-    let file_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s sub 0 1) (extend_s 0) (extend_s 0)
-    let file_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1) (extend_s 0) (extend_s 0)
-    let start_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s sub 0 1) (extend_s 0)
-    let start_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1) (extend_s 0)
-    let end_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s 0) (extend_s sub 0 1)
-    let end_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId (extend_s 0) (extend_s 0) (add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1)
+    let zero_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s 0 extend_s 0
+    let max_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId selfhost_memo_call_backend_private_cache_resource_ir_max_u32 selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 0
+    let reversed_valid %bool selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s 9 extend_s 3
+    let file_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s sub 0 1 extend_s 0 extend_s 0
+    let file_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1 extend_s 0 extend_s 0
+    let start_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s sub 0 1 extend_s 0
+    let start_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1 extend_s 0
+    let end_negative_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s 0 extend_s sub 0 1
+    let end_overflow_rejected %bool not selfhost_memo_call_backend_private_cache_resource_ir_function_value_def_id_valid Option::Some SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueDefId extend_s 0 extend_s 0 add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1
     let sparse_exact %bool selfhost_memo_call_backend_private_cache_resource_ir_stage0_all_modes @selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_sparse_stage0_case 0 26
     and sparse_exact and none_valid and zero_valid and max_valid and reversed_valid and file_negative_rejected and file_overflow_rejected and start_negative_rejected and start_overflow_rejected and end_negative_rejected end_overflow_rejected
 
@@ -6496,7 +6496,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inve
 
 //: [呼/よ]び[出/だ]しの effect を[記録/きろく]する試験用の表を[確保/かくほ]し、対応する[操作/そうさ]ごとに同じ effect を登録する。[操作/そうさ]の[位置/いち]は元の表の番号を保持する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inventory_stage0_result %impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectKind Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \kinds\key\graph_id\effect:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Err e: Result::Err e
         Result::Ok payloads: selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inventory_stage0_fill_result payloads kinds key graph_id effect 0
 
@@ -6582,7 +6582,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_stag
                     free kinds
                     false
                 Result::Ok symbols:
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             selfhost_resource_ir_canonical_symbol_table_free symbols
                             free kinds
@@ -6653,10 +6653,10 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_tran
                     let symbols selfhost_resource_ir_interned_into_table interned
                     let name %SelfhostMemoCallBackendPrivateCacheResourceIrFunctionNameSymbol SelfhostMemoCallBackendPrivateCacheResourceIrFunctionNameSymbol interned_symbol
                     let unscoped %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::UnsealedIntrinsic
-                    let zero_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache (extend_s 0)
+                    let zero_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache extend_s 0
                     let max_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache selfhost_memo_call_backend_private_cache_resource_ir_max_u32
-                    let negative_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache (extend_s sub 0 1)
-                    let overflow_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache (add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1)
+                    let negative_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache extend_s sub 0 1
+                    let overflow_region %SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion SelfhostMemoCallBackendPrivateCacheResourceIrPrivateEffectRegion::SealedCompilerPrivateCache add selfhost_memo_call_backend_private_cache_resource_ir_max_u32 extend_s 1
                     let exhaustive %bool:
                         and:
                             and:
@@ -7069,7 +7069,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_authorit
 trait Stage0Control:
     //: レコードの[型/かた]に応じて、同一のグラフに属する命令と条件の情報を登録する。
     fn add_control %impure fn ResourceTable Self impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId Result ResourceTable Self SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \table\key\graph_id:
-        #intrinsic "unreachable" ()
+        #intrinsic "unreachable"
 
 //: 分岐命令の番号を 21 とし、同じ場所を[条件/じょうけん]と[結果/けっか]に[指定/してい]する。
 impl Stage0Control for SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord:
@@ -7112,41 +7112,41 @@ impl Stage0Control for SelfhostMemoCallBackendPrivateCacheResourceIrConditionFac
 //: `control_fixture` が 0 以下の場合は、容量 0 の空表を[返/かえ]す。[確保/かくほ]と[追加/ついか]の[失敗/しっぱい]は各表に固有の[診断/しんだん]を保持する。
 fn stage0_control_table <.Record: Stage0Control&ResourceTableRecord&Copy> %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\control_fixture:
     if gt control_fixture 0:
-        then match (%Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+        then match %Result ResourceTable .Record SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
             Result::Err e: Result::Err e
             Result::Ok table: Stage0Control::add_control table key graph_id
-        else: Result::Ok ResourceTable v::vec_empty
+        else: Result::Ok ResourceTable v::empty
 
 //: 直接[呼/よ]び[出/だ]しと間接[呼/よ]び[出/だ]し、[値/あたい]の構築に関する空の表を用意し、制御[構造/こうぞう]を含む試験の[条件/じょうけん]に合わせて分岐、ループ、パターン[照合/しょうごう]の情報を[追加/ついか]する。読み出し専用の空表は容量 0 で初期化し、走査[範囲/はんい]の[検査/けんさ]後に各表を[解放/かいほう]する。
 fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_empty_call_owners_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrFunctionInventory impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord impure fn &SelfhostResourceIrCanonicalSymbolTable impure fn &SelfhostTypeArena impure fn &SelfhostMemoCallBackendPrivateCacheActualWalkerOperationTable impure fn &SelfhostMemoCallBackendPrivateCacheResourceIrOperationTopology impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationSpanInventoryRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrOperationKindInventoryRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrExprPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDeclareLocalPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrReadPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrAssignPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBorrowPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMovePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrDropPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrEndScopeLocalRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValuePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionStorageRelocatePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotDropTraversalPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotTransformRangePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressAliasPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawAddressViewPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrStorageOriginPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCollectionSlotLifecyclePayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryPayloadRecord impure fn &ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord impure fn i32 Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\inventory\places\projections\symbols\types\operations\topology\operation_spans\operation_kinds\expr_payloads\declare_local_payloads\read_payloads\assign_payloads\borrow_payloads\move_payloads\drop_payloads\end_scope_payloads\end_scope_locals\function_value_payloads\function_value_args\call_effect_payloads\collection_storage_relocate_payloads\collection_slot_drop_traversal_payloads\collection_slot_transform_range_payloads\raw_address_alias_payloads\raw_address_view_payloads\storage_origin_payloads\collection_slot_lifecycle_payloads\raw_memory_payloads\raw_memory_args\control_fixture:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrBranchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
         Result::Err e: Result::Err e
         Result::Ok branch_payloads:
-            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
                 Result::Err e: Result::Err e
                 Result::Ok loop_payloads:
-                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
                         Result::Err e: Result::Err e
                         Result::Ok match_payloads:
-                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrMatchArmRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
                                 Result::Err e: Result::Err e
                                 Result::Ok match_arms:
-                                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+                                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
                                         Result::Err e: Result::Err e
                                         Result::Ok condition_fact_bindings:
-                                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture):
+                                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind stage0_control_table key graph_id control_fixture:
                                                 Result::Err e: Result::Err e
                                                 Result::Ok condition_fact_nodes:
-                                                    let call_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord ResourceTable v::vec_empty
-                                                    let call_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord ResourceTable v::vec_empty
-                                                    let call_type_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord ResourceTable v::vec_empty
-                                                    let indirect_call_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord ResourceTable v::vec_empty
-                                                    let indirect_call_params %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord ResourceTable v::vec_empty
-                                                    let indirect_call_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord ResourceTable v::vec_empty
-                                                    let construct_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord ResourceTable v::vec_empty
-                                                    let construct_inputs %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord ResourceTable v::vec_empty
-                                                    let construct_field_offsets %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord ResourceTable v::vec_empty
-                                                    let condition_fact_edges %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord ResourceTable v::vec_empty
+                                                    let call_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallPayloadRecord ResourceTable v::empty
+                                                    let call_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallArgRecord ResourceTable v::empty
+                                                    let call_type_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallTypeArgRecord ResourceTable v::empty
+                                                    let indirect_call_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallPayloadRecord ResourceTable v::empty
+                                                    let indirect_call_params %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallParamRecord ResourceTable v::empty
+                                                    let indirect_call_args %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrIndirectCallArgRecord ResourceTable v::empty
+                                                    let construct_payloads %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructPayloadRecord ResourceTable v::empty
+                                                    let construct_inputs %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructInputRecord ResourceTable v::empty
+                                                    let construct_field_offsets %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConstructFieldOffsetRecord ResourceTable v::empty
+                                                    let condition_fact_edges %ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord ResourceTable v::empty
                                                     let value %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match if gt control_fixture 0 Result::Ok unit selfhost_memo_call_backend_private_cache_resource_ir_inventory_legacy_operation_bridge_validate_result operations topology key graph_id:
                                                         Result::Err e: Result::Err e
                                                         Result::Ok _legacy_shape_valid:
@@ -7255,7 +7255,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_a
                                                                                                                                                             let value %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match raw_memory_result:
                                                                                                                                                                 Result::Err e: Result::Err e
                                                                                                                                                                 Result::Ok raw_memory_payloads:
-                                                                                                                                                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                                                                                                                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                                                                                                                                         Result::Err e:
                                                                                                                                                                             free raw_memory_payloads
                                                                                                                                                                             Result::Err e
@@ -7275,7 +7275,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_stage0_a
                                                                                                                                                                                             let payload_checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match selfhost_memo_call_backend_private_cache_resource_ir_function_value_payload_inventory_stage0_result &operation_kinds key graph_id read_output name identity_symbol selfhost_type_id_new 1:
                                                                                                                                                                                                 Result::Err e: Result::Err e
                                                                                                                                                                                                 Result::Ok function_value_payloads:
-                                                                                                                                                                                                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                                                                                                                                                                    let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                                                                                                                                                                         Result::Err e: Result::Err e
                                                                                                                                                                                                         Result::Ok function_value_args:
                                                                                                                                                                                                             let call_effect_payload_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inventory_stage0_result &operation_kinds key graph_id SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectKind::Pure
@@ -7378,7 +7378,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_inventory_scope_with_ope
                                             selfhost_resource_ir_canonical_symbol_table_free symbols
                                             Result::Err e
                                         Result::Ok function_value_payloads:
-                                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            let checked %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrFunctionValueTypeArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err e: Result::Err e
                                                 Result::Ok function_value_args:
                                                     let call_effect_payload_result %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind selfhost_memo_call_backend_private_cache_resource_ir_call_effect_payload_inventory_stage0_result operation_kinds key graph_id SelfhostMemoCallBackendPrivateCacheResourceIrCallEffectKind::Pure
@@ -7486,7 +7486,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_with_pro
     let key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_proof_gate_stage0_expected_key
     let wrong_key %SelfhostMemoCallBackendPrivateCacheProofKey selfhost_memo_call_backend_private_cache_resource_walker_stage0_key_with_fingerprint 78
     let graph_id %SelfhostMemoCallBackendPrivateCacheResourceGraphId selfhost_memo_call_backend_private_cache_resource_graph_id_new 0
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok places0:
             let place0 %SelfhostMemoCallBackendPrivateCacheResourcePlaceId selfhost_memo_call_backend_private_cache_resource_place_id_new 0
             let record0 %SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrPlaceInventoryRecord key graph_id place0 SelfhostMemoCallBackendPrivateCacheResourceIrPlaceRoot::Local 1 selfhost_type_id_new 1 0
@@ -7507,7 +7507,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_place_inventory_stage0_r
 
 //: [指定/してい]したキーとグラフに属する `place` の射影を一件登録する。所有者の[識別子/しきべつし]と所有者内の射影番号を独立に[指定/してい]できる。
 fn selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_stage0_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn SelfhostMemoCallBackendPrivateCacheResourcePlaceId impure fn i32 impure fn SelfhostResourceIrPlaceProjection Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\place_id\projection_ordinal\projection:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok projections0:
             let record %SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord key graph_id place_id projection_ordinal projection
             push projections0 record
@@ -7516,7 +7516,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_sta
 
 //: 番号 1 の `place` に対して[参照/さんしょう]先を[取得/しゅとく]する射影を零件、一件または二件登録する。`record_count` が 0 以下なら空、2 以上なら二件の表を[返/かえ]す。
 fn selfhost_memo_call_backend_private_cache_resource_ir_projection_inventory_count_stage0_result %impure fn SelfhostMemoCallBackendPrivateCacheProofKey impure fn SelfhostMemoCallBackendPrivateCacheResourceGraphId impure fn i32 Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind \key\graph_id\record_count:
-    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrProjectionInventoryRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
         Result::Ok projections0:
             if:
                 le record_count 0
@@ -7736,7 +7736,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_operation_span_scope_sta
                                                                                                                                                                             let value %Result SelfhostMemoCallBackendPrivateCacheResourceLoweringTraversalScopeAuthority SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind match raw_memory_result:
                                                                                                                                                                                 Result::Err e: Result::Err e
                                                                                                                                                                                 Result::Ok raw_memory_payloads:
-                                                                                                                                                                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                                                                                                                                                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrRawMemoryArgRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                                                                                                                                                         Result::Err e:
                                                                                                                                                                                             free raw_memory_payloads
                                                                                                                                                                                             Result::Err e

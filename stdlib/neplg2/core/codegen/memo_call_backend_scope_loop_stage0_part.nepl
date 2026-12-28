@@ -84,20 +84,20 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_case %impure
                     false
                 Result::Ok places:
                     let place0 %SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace SelfhostMemoCallBackendPrivateCacheResourceIrReturnPlace graph_id selfhost_memo_call_backend_private_cache_resource_place_id_new 0
-                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrLoopPayloadRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                         Result::Err _e:
                             free places
                             free kinds
                             false
                         Result::Ok payloads:
-                            match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                            match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactNodeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                 Result::Err _e:
                                     free payloads
                                     free places
                                     free kinds
                                     false
                                 Result::Ok nodes:
-                                    match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                    match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactEdgeRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                         Result::Err _e:
                                             free nodes
                                             free payloads
@@ -105,7 +105,7 @@ fn selfhost_memo_call_backend_private_cache_resource_ir_loop_stage0_case %impure
                                             free kinds
                                             false
                                         Result::Ok edges:
-                                            let accepted %bool match (%Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new):
+                                            let accepted %bool match %Result ResourceTable SelfhostMemoCallBackendPrivateCacheResourceIrConditionFactRootBindingRecord SelfhostMemoCallBackendPrivateCacheResourceIrInventoryErrorKind new:
                                                 Result::Err _e:
                                                     free edges
                                                     free nodes

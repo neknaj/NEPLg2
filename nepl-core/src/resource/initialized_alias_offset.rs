@@ -131,22 +131,11 @@ impl I32OffsetFacts {
     }
 
     pub(super) fn merge_paths<'a>(
-        paths: impl IntoIterator<Item = &'a I32OffsetFacts>,
-    ) -> I32OffsetFacts {
-        let paths = paths.into_iter().collect::<Vec<_>>();
-        let mut out = I32OffsetFacts::default();
-        if let Some(first) = paths.first() {
-            for fact in &first.facts {
-                if paths
-                    .iter()
-                    .skip(1)
-                    .all(|path| path.facts.iter().any(|existing| existing == fact))
-                {
-                    out.push_offset_fact(fact.clone());
-                }
-            }
+        paths: impl Iterator<Item = &'a Self> + Clone,
+    ) -> Self {
+        Self {
+            facts: super::initialized_alias::common_facts(paths.map(|p| p.facts.as_slice())),
         }
-        out
     }
 
     fn push_offset_fact(&mut self, fact: I32OffsetFact) {

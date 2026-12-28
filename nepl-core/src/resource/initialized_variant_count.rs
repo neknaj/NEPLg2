@@ -11,6 +11,7 @@ use super::summary_projection::instantiate_summary_suffix_with_types;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PendingVariantRawByteRangeCount {
+    VariantPayloadI32 { upper: Option<Place> },
     ArgProjection {
         arg: Place,
         suffix: Vec<PlaceProjection>,
@@ -31,6 +32,9 @@ pub(super) fn pending_variant_count_source(
     count: &RawCellInitializationParamCount,
 ) -> Option<PendingVariantRawByteRangeCount> {
     match count {
+        RawCellInitializationParamCount::VariantPayloadI32 => {
+            Some(PendingVariantRawByteRangeCount::VariantPayloadI32 { upper: None })
+        }
         RawCellInitializationParamCount::ParamProjection {
             param_index,
             suffix,
@@ -38,7 +42,9 @@ pub(super) fn pending_variant_count_source(
         } => {
             let arg = raw_aliases.canonicalize_scalar(args.get(*param_index)?);
             let ty = instantiate_summary_type(summary_type_params, type_args, *ty);
-            let suffix = instantiate_summary_suffix_with_types(types, args, arg.ty, suffix, ty)?;
+            let suffix = instantiate_summary_suffix_with_types(
+                types, args, Some(raw_aliases), arg.ty, suffix, ty,
+            )?;
             Some(PendingVariantRawByteRangeCount::ArgProjection { arg, suffix, ty })
         }
         RawCellInitializationParamCount::KnownI32 { value, ty } => {
@@ -53,9 +59,15 @@ pub(super) fn pending_variant_count_source(
 pub(super) fn pending_variant_count_place(
     types: &TypeCtx,
     raw_aliases: &RawCellAddressAliases,
+    result: &Place,
+    variant: &str,
     count: &PendingVariantRawByteRangeCount,
 ) -> Place {
     match count {
+        PendingVariantRawByteRangeCount::VariantPayloadI32 { .. } => result.clone().with_projection(
+            PlaceProjection::EnumPayload { variant: variant.into() },
+            types.i32(),
+        ),
         PendingVariantRawByteRangeCount::ArgProjection { arg, suffix, ty } => {
             let arg = raw_aliases.canonicalize_scalar(arg);
             projected_place_with_concrete_type(types, &arg, suffix, *ty)

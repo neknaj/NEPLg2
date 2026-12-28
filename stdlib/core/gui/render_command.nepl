@@ -784,7 +784,7 @@ pub fn gui_paint_solid %fn Rgba8888 GuiPaint \color:
 //:     let color %Rgba8888 rgba8888_new r g b a
 //:     let paint %GuiPaint gui_paint_solid color
 //:     let read_color %Rgba8888 gui_paint_color &paint
-//:     cast rgba8888_a &read_color
+//:     cast a &read_color
 //:
 //: fn main %impure fn void i32 \void:
 //:     let actual %i32 run_case

@@ -96,11 +96,16 @@ for (const name of ["reduce", "reduce_prefix"]) {
         [
             "impure fn str impure fn &SelfhostTypePrefixList",
             "impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList",
+            ...(name === "reduce" ? ["impure fn str impure fn &SelfhostTypeConstructorTable impure fn i32 impure fn &SelfhostTypePrefixList"] : []),
             "impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList",
         ].sort(),
-        name + " must distinguish plain, constructor, and type parameter inputs",
+        name + " must distinguish plain, constructor, declaration arity, and type parameter inputs",
     );
     for (const [, , signature, body] of overloads) {
+        if (name === "reduce" && signature.includes("&SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList")) {
+            assert.equal(body, "reduce source constructors 0 list");
+            continue;
+        }
         assert.match(body, /\bprepare_plan &source\b/);
         assert.equal(body.includes("Option::Some constructors"), signature.includes("&SelfhostTypeConstructorTable"));
         assert.equal(body.includes("Option::Some type_parameters"), signature.includes("&SelfhostTypeParameterEnv"));
@@ -112,7 +117,7 @@ assert.match(preparePlan, /v::with_capacity n[\s\S]*classify_type_item source co
 const reduced = topLevelBlock(source, "fn", "reduce_checked");
 assert.match(
     reduced,
-    /validate_at plan 0[\s\S]*TrailingItems[\s\S]*selfhost_resolved_type_tree_new[\s\S]*build_at plan 0 state/,
+    /validate_at plan 0[\s\S]*TrailingItems[\s\S]*selfhost_resolved_type_tree_new[\s\S]*build_at plan 0 state arity/,
     "the same plan must determine the input boundary before the result tree is allocated",
 );
 assert.doesNotMatch(reduced, /constructor_table_find|parameter_env_find/);

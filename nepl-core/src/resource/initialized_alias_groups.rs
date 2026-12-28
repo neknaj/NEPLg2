@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_rank::prefer_stable_canonical;
 use super::initialized_alias_utils::groups_overlap;
-use super::model::Place;
+use super::model::{Place, PlaceProjection};
 use super::place_utils::{place_with_suffix, push_unique_place, replace_place_prefix};
 
 /// 二つのアドレスがすべての経路で同じ領域を指すときに限り、同じ組に分類する。
@@ -68,13 +68,75 @@ pub(super) fn extend_aliases(out: &mut Vec<Place>, groups: &[Vec<Place>], place:
 
 fn extend_group(out: &mut Vec<Place>, group: &[Place], place: &Place) {
     if let Some(suffix) = group.iter().find_map(|alias| place.suffix_after(alias)) {
-        for alias in group {
-            let candidate = place_with_suffix(alias, suffix, place.ty);
+        append_projection(out, group, suffix, place.ty);
+    }
+}
+
+fn append_projection(
+    out: &mut Vec<Place>,
+    group: &[Place],
+    suffix: &[PlaceProjection],
+    ty: crate::types::TypeId,
+) {
+    // 同じ型の異なる位置へ共通の接尾辞を付けても、位置は互いに異なる。
+    // 型をそろえると同じ位置になる組と、既存の出力との重複は個別に確認する。
+    if out.is_empty() && group.iter().all(|alias| alias.ty == ty) {
+        if suffix.is_empty() {
+            out.extend_from_slice(group);
+        } else {
+            out.extend(group.iter().map(|alias| place_with_suffix(alias, suffix, ty)));
+        }
+        return;
+    }
+    for alias in group {
+        if suffix.is_empty() && ty == alias.ty {
+            push_unique_place(out, alias);
+        } else {
+            let candidate = place_with_suffix(alias, suffix, ty);
             if !out.contains(&candidate) {
                 out.push(candidate);
             }
         }
     }
+}
+
+/// 値の供給元を逆引きすると、同じ組の複数の経路に到達する。
+/// 組、射影の接尾辞、終点の型が一致する場合だけ、最初の展開結果を使う。
+pub(super) fn aliases_with_origins(
+    groups: &[Vec<Place>],
+    place: &Place,
+    mut sources: impl Iterator<Item = Place>,
+) -> Vec<Place> {
+    let Some(first) = sources.next() else {
+        return aliases_for(groups, place);
+    };
+    let mut out = Vec::new();
+    let mut expanded = Vec::new();
+    let mut extend = |source: &Place, initial: bool| {
+        if !initial {
+            push_unique_place(&mut out, source);
+        }
+        for (index, group) in groups.iter().enumerate() {
+            let Some(suffix) = group.iter().find_map(|alias| source.suffix_after(alias)) else {
+                continue;
+            };
+            if expanded.iter().any(|(prior, ty, path)| {
+                *prior == index && *ty == source.ty && path == suffix
+            }) {
+                continue;
+            }
+            expanded.push((index, source.ty, suffix.to_vec()));
+            append_projection(&mut out, group, suffix, source.ty);
+        }
+        if out.is_empty() {
+            out.push(source.clone());
+        }
+    };
+    extend(place, true);
+    for source in core::iter::once(first).chain(sources) {
+        extend(&source, false);
+    }
+    out
 }
 
 pub(super) fn groups_with_replaced_prefix(
@@ -121,24 +183,103 @@ pub(super) fn groups_with_replaced_prefix(
     out
 }
 
-pub(super) fn union_group(groups: &mut Vec<Vec<Place>>, group: &[Place]) {
+/// 各位置は既存の組のうち高々一つに属する。結合する組を元の順序で移動し、
+/// 入力の先頭と一致した部分は以後の組との照合と再挿入から除く。
+fn take_overlapping_groups<'a>(
+    groups: &mut Vec<Vec<Place>>,
+    mut remaining: &'a [Place],
+) -> (Vec<Place>, &'a [Place]) {
     let mut merged = Vec::new();
     groups.retain_mut(|existing| {
-        if !groups_overlap(existing, group) {
+        if remaining.is_empty() || !groups_overlap(existing, remaining) {
             return true;
         }
-        for place in existing.drain(..) {
-            if !merged.contains(&place) {
-                merged.push(place);
-            }
+        let shared = existing
+            .iter()
+            .zip(remaining)
+            .take_while(|(a, b)| a == b)
+            .count();
+        remaining = &remaining[shared..];
+        if merged.is_empty() {
+            merged = core::mem::take(existing);
+        } else {
+            merged.append(existing);
         }
         false
     });
-    for place in group {
+    (merged, remaining)
+}
+
+pub(super) fn union_group(groups: &mut Vec<Vec<Place>>, group: &[Place]) {
+    let (mut merged, remaining) = take_overlapping_groups(groups, group);
+    for place in remaining {
         push_unique_place(&mut merged, place);
     }
     if !merged.is_empty() {
         prefer_stable_canonical(&mut merged);
         groups.push(merged);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resource::model::ResourceId;
+    use crate::types::TypeId;
+
+    fn temp(i: usize) -> Place {
+        Place::temporary(ResourceId(i), TypeId(0))
+    }
+
+    #[test]
+    fn copying_a_projected_alias_rechecks_only_the_new_member() {
+        let field = |i| place_with_suffix(&temp(i), &[PlaceProjection::Deref], TypeId(1));
+        let members = (0..128).map(field).collect::<Vec<_>>();
+        let mut groups = Vec::from([members.clone(), Vec::from([temp(500)])]);
+        let copied = groups_with_replaced_prefix(&groups, &temp(7), &temp(128));
+        assert_eq!(copied.len(), 1);
+        let (moved, remaining) = take_overlapping_groups(&mut groups, &copied[0]);
+        assert_eq!(moved, members);
+        assert_eq!(remaining, &[field(128)]);
+        assert_eq!(groups, [Vec::from([temp(500)])]);
+    }
+
+    #[test]
+    fn projected_groups_merge_duplicate_positions_after_type_conversion() {
+        let group = (0..128).map(temp).collect::<Vec<_>>();
+        for suffix in [&[][..], &[PlaceProjection::Deref]] {
+            let mut out = Vec::new();
+            append_projection(&mut out, &group, suffix, TypeId(0));
+            let expected = group
+                .iter()
+                .map(|p| place_with_suffix(p, suffix, TypeId(0)))
+                .collect::<Vec<_>>();
+            assert_eq!(out, expected);
+            append_projection(&mut out, &group, suffix, TypeId(0));
+            assert_eq!(out, expected);
+
+            let same_location = [temp(0), Place::temporary(ResourceId(0), TypeId(1))];
+            let mut converted = Vec::new();
+            append_projection(&mut converted, &same_location, suffix, TypeId(0));
+            assert_eq!(converted, expected[..1]);
+        }
+    }
+
+    #[test]
+    fn bridging_disjoint_groups_preserves_member_order_and_type_identity() {
+        let other_type = Place::temporary(ResourceId(0), TypeId(1));
+        let mut groups = Vec::from([
+            Vec::from([temp(0), temp(1)]),
+            Vec::from([other_type.clone()]),
+            Vec::from([temp(2), temp(3)]),
+        ]);
+        union_group(&mut groups, &[temp(0), temp(3), temp(0), temp(4), temp(4)]);
+        assert_eq!(
+            groups,
+            [
+                Vec::from([other_type]),
+                Vec::from([temp(0), temp(1), temp(2), temp(3), temp(4)]),
+            ]
+        );
     }
 }

@@ -117,6 +117,12 @@ async function runShellWorkerRegression() {
         vfs.setReadOnly('/stdlib/std/io.nepl', true);
         vfs.writeFile('/data/input.txt', 'runtime data\n');
         vfs.writeFile('/out/cache.bin', new Uint8Array([1, 2, 3]));
+        let runtimeSnapshots = 0;
+        const serialize = vfs.serialize.bind(vfs);
+        vfs.serialize = () => {
+            runtimeSnapshots++;
+            return serialize();
+        };
         const shell = new Shell(terminal, vfs);
 
         const compilerAssets = compilerAssetsModule.resolveCompilerAssets(global.window, global.document);
@@ -130,9 +136,9 @@ async function runShellWorkerRegression() {
         assert.deepEqual(FakeWorker.instances[0].messages[0].compileVfsData, {
             '/examples/demo.nepl': 'print "demo"\n',
         });
-        assert.equal(FakeWorker.instances[0].messages[0].runtimeVfsData['/data/input.txt'], 'runtime data\n');
-        assert.equal(FakeWorker.instances[0].messages[0].runtimeVfsData['/stdlib/std/io.nepl'], 'fn io');
-        assert.deepEqual(Array.from(FakeWorker.instances[0].messages[0].runtimeVfsData['/out/cache.bin']), [1, 2, 3]);
+        assert.equal(FakeWorker.instances[0].messages[0].runAfterBuild, false);
+        assert.deepEqual(FakeWorker.instances[0].messages[0].runtimeVfsData, {});
+        assert.equal(runtimeSnapshots, 0);
         assert.ok(vfs.readFile('/out.wasm') instanceof Uint8Array);
         assert.equal(vfs.readFile('/out.wat'), '(module)');
         assert.equal(FakeWorker.instances[0].terminated, false);
@@ -148,6 +154,7 @@ async function runShellWorkerRegression() {
         assert.equal(FakeWorker.instances.length, 1);
         assert.equal(FakeWorker.instances[0].messages[2].type, 'execute-neplg2');
         assert.equal(FakeWorker.instances[0].messages[2].compilerMode, 'selfhost');
+        assert.equal(runtimeSnapshots, 0);
 
         const runResult = await shell.cmdWasmi(['/out.wasm']);
         assert.equal(runResult, null);
@@ -162,6 +169,47 @@ async function runShellWorkerRegression() {
         assert.equal(FakeWorker.instances[2].messages[0].type, 'run-wasm');
         assert.equal(FakeWorker.instances[2].terminated, true);
         assert.equal(terminal.written.join(''), 'ok\nok\n');
+        assert.equal(runtimeSnapshots, 2);
+        function verifyRuntimeFiles(files) {
+            assert.equal(files['/data/input.txt'], 'runtime data\n');
+            assert.equal(files['/stdlib/std/io.nepl'], 'fn io');
+            assert.deepEqual(Array.from(files['/out/cache.bin']), [1, 2, 3]);
+            assert.deepEqual(files['/out.wasm'], vfs.readFile('/out.wasm'));
+        }
+        verifyRuntimeFiles(FakeWorker.instances[1].messages[0].vfsData);
+        verifyRuntimeFiles(FakeWorker.instances[2].messages[0].vfsData);
+
+        const { trackPreparation } = await import(pathToFileURL(
+            path.join(__dirname, '../web/dist_ts/runtime/prepared-run.js'),
+        ).href);
+        const entry = '/examples/demo.nepl';
+        const text = '#entry main\n#target core\n#no_prelude\nfn main %fn void i32 \\void: 23\n';
+        const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+        const prepared = { wasm, module: new WebAssembly.Module(wasm) };
+        shell.editor = { getPath: () => entry, getText: () => text, getEditable: () => true };
+        const input = { path: entry, text, compiler: compilerAssets, vfsSnapshot: { ...vfs.serializeForCompile(), [entry]: text } };
+        trackPreparation(vfs, input, Promise.resolve({ prepared }));
+        const compileCount = FakeWorker.instances[0].messages.length;
+        assert.notEqual(vfs.readFile(entry), text);
+        assert.equal(await shell.cmdNeplg2(['build', '-i', entry]), 'Build complete.');
+        assert.equal(FakeWorker.instances[0].messages.length, compileCount);
+        assert.equal(runtimeSnapshots, 2);
+        assert.equal(vfs.readFile(entry), text);
+        assert.deepEqual(vfs.readFile('/out.wasm'), wasm);
+        assert.notStrictEqual(vfs.readFile('/out.wasm'), wasm);
+        assert.equal(await shell.cmdNeplg2(['run', '-i', entry]), null);
+        const runtime = FakeWorker.instances.at(-1).messages[0];
+        assert.equal(FakeWorker.instances[0].messages.length, compileCount);
+        assert.equal(runtimeSnapshots, 3);
+        assert.equal(runtime.type, 'run-wasm');
+        assert.equal(runtime.bin, prepared.module);
+        assert.equal(runtime.vfsData[entry], text);
+        verifyRuntimeFiles(runtime.vfsData);
+        vfs.writeFile('/examples/other.nepl', '#no_prelude\n');
+        assert.equal(await shell.cmdNeplg2(['build', '-i', entry]), 'Build complete.');
+        assert.equal(FakeWorker.instances[0].messages.length, compileCount + 1);
+        assert.equal(FakeWorker.instances[0].messages.at(-1).compileVfsData[entry], text);
+        assert.equal(runtimeSnapshots, 3);
 
         const initRecoveryStart = FakeWorker.instances.length;
         const initRecoveryTerminal = createTerminalStub();
@@ -207,6 +255,8 @@ async function runShellWorkerRegression() {
                 'compiler asset urls resolve from the explicit window snapshot',
                 'neplg2 build uses the worker compile protocol instead of main-thread bindings',
                 'compile worker requests separate source overlay from runtime VFS state',
+                'only execution receives the runtime data and standard library',
+                'build and run share matching prepared Wasm with unsaved source',
                 'compile requests carry an explicit rust/selfhost compiler mode',
                 'neplg2 build reuses one compiler worker across compile requests',
                 'neplg2 run compiles through the persistent worker and executes through an ephemeral runtime worker',

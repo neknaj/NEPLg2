@@ -1,0 +1,142 @@
+//: # platforms/linux/errno
+//: Linux x86-64 の errno を WASI Preview 1 の番号へ変換する。
+//: [Linux の基本番号](https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno-base.h)と
+//: [追加番号](https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/errno.h)を
+//: [WASI の定義](https://github.com/nodejs/node/blob/v24.14.1/deps/uvwasi/include/wasi_types.h#L32-L108)の名前で照合する。
+
+#indent 4
+
+//: Linux の errno を表す。WASI の番号やライブラリの互換番号との混用を防ぐ。
+pub struct Errno:
+    code %i32
+
+//: 成功は 0、WASI に直接対応しない失敗は EIO とする。
+//: Linux の EOPNOTSUPP は WASI の ENOTSUP に対応する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "platforms/linux/errno" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq 0 wasi Errno 0
+//:     assert_eq 44 wasi Errno 2
+//:     assert_eq 8 wasi Errno 9
+//:     assert_eq 12 wasi Errno 10
+//:     assert_eq 48 wasi Errno 12
+//:     assert_eq 2 wasi Errno 13
+//:     assert_eq 28 wasi Errno 22
+//:     assert_eq 51 wasi Errno 28
+//:     assert_eq 25 wasi Errno 84
+//:     assert_eq 58 wasi Errno 95
+//:     assert_eq 29 wasi Errno 2147483647
+//:     0
+//: ```
+pub fn wasi %fn Errno i32 \source:
+    match source.code:
+        0: 0 // ESUCCESS
+        1: 63 // EPERM
+        2: 44 // ENOENT
+        3: 71 // ESRCH
+        4: 27 // EINTR
+        5: 29 // EIO
+        6: 60 // ENXIO
+        7: 1 // E2BIG
+        8: 45 // ENOEXEC
+        9: 8 // EBADF
+        10: 12 // ECHILD
+        11: 6 // EAGAIN
+        12: 48 // ENOMEM
+        13: 2 // EACCES
+        14: 21 // EFAULT
+        16: 10 // EBUSY
+        17: 20 // EEXIST
+        18: 75 // EXDEV
+        19: 43 // ENODEV
+        20: 54 // ENOTDIR
+        21: 31 // EISDIR
+        22: 28 // EINVAL
+        23: 41 // ENFILE
+        24: 33 // EMFILE
+        25: 59 // ENOTTY
+        26: 74 // ETXTBSY
+        27: 22 // EFBIG
+        28: 51 // ENOSPC
+        29: 70 // ESPIPE
+        30: 69 // EROFS
+        31: 34 // EMLINK
+        32: 64 // EPIPE
+        33: 18 // EDOM
+        34: 68 // ERANGE
+        35: 16 // EDEADLK
+        36: 37 // ENAMETOOLONG
+        37: 46 // ENOLCK
+        38: 52 // ENOSYS
+        39: 55 // ENOTEMPTY
+        40: 32 // ELOOP
+        42: 49 // ENOMSG
+        43: 24 // EIDRM
+        67: 47 // ENOLINK
+        71: 65 // EPROTO
+        72: 36 // EMULTIHOP
+        74: 9 // EBADMSG
+        75: 61 // EOVERFLOW
+        84: 25 // EILSEQ
+        88: 57 // ENOTSOCK
+        89: 17 // EDESTADDRREQ
+        90: 35 // EMSGSIZE
+        91: 67 // EPROTOTYPE
+        92: 50 // ENOPROTOOPT
+        93: 66 // EPROTONOSUPPORT
+        95: 58 // ENOTSUP
+        97: 5 // EAFNOSUPPORT
+        98: 3 // EADDRINUSE
+        99: 4 // EADDRNOTAVAIL
+        100: 38 // ENETDOWN
+        101: 40 // ENETUNREACH
+        102: 39 // ENETRESET
+        103: 13 // ECONNABORTED
+        104: 15 // ECONNRESET
+        105: 42 // ENOBUFS
+        106: 30 // EISCONN
+        107: 53 // ENOTCONN
+        110: 73 // ETIMEDOUT
+        111: 14 // ECONNREFUSED
+        113: 23 // EHOSTUNREACH
+        114: 7 // EALREADY
+        115: 26 // EINPROGRESS
+        116: 72 // ESTALE
+        122: 19 // EDQUOT
+        125: 11 // ECANCELED
+        130: 62 // EOWNERDEAD
+        131: 56 // ENOTRECOVERABLE
+        _: 29
+
+#if[target=linux]
+#llvmir:
+    declare ptr @__errno_location()
+
+//: libc が呼び出し元のスレッドに記録した errno を取得する。
+//: [glibc の定義](https://github.com/bminor/glibc/blob/master/stdlib/errno.h#L35-L36)に従い、
+//: 失敗した syscall の直後に呼び出す。別の関数で errno が更新される前に値を確定する。
+#if[target=linux]
+fn __linux_last_errno %impure fn void i32 \void:
+    #llvmir:
+        define i32 @__linux_last_errno() {
+        entry:
+            %address = call ptr @__errno_location()
+            %code = load i32, ptr %address
+            ret i32 %code
+        }
+
+//: [syscall](https://man7.org/linux/man-pages/man2/syscall.2.html)の失敗を WASI の番号として返す。
+//: errno を取得できなかった場合は EIO とし、失敗が成功に変化することを防ぐ。
+#if[target=linux]
+pub fn last %impure fn void i32 \void:
+    let code __linux_last_errno
+    match code:
+        0: 29
+        _: wasi Errno code

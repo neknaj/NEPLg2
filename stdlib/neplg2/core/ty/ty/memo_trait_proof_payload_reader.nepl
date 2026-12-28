@@ -47,9 +47,9 @@
 //:     match selfhost_memo_trait_neplproof_payload_reader_stage0:
 //:         Result::Ok summary:
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_neplproof_payload_reader_unit_result_is_ok summary.accepted
-//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq (unwrap_err summary.short_payload) SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesUnexpectedEnd
-//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq (unwrap_err summary.payload_decode_invalid) SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadDecodeInvalid SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::FunctionTypeUnsupported
-//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq (unwrap_err summary.trailing_bytes) SelfhostMemoTraitNeplProofPayloadReaderErrorKind::TrailingBytes
+//:             let checks2 checks_push checks1 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq unwrap_err summary.short_payload SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadBytesUnexpectedEnd
+//:             let checks3 checks_push checks2 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq unwrap_err summary.payload_decode_invalid SelfhostMemoTraitNeplProofPayloadReaderErrorKind::PayloadDecodeInvalid SelfhostMemoTraitCanonicalKeyPayloadDecodeErrorKind::FunctionTypeUnsupported
+//:             let checks4 checks_push checks3 check selfhost_memo_trait_neplproof_payload_reader_error_kind_eq unwrap_err summary.trailing_bytes SelfhostMemoTraitNeplProofPayloadReaderErrorKind::TrailingBytes
 //:             let shown checks_print_report checks4
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -414,8 +414,8 @@ fn selfhost_memo_trait_neplproof_payload_reader_loop %impure fn &SelfhostMemoTra
 //: selfhost_memo_trait_neplproof_payload_reader_materialized_artifact_result: `.neplproof` bytes から materialized artifact bundle を[作/つく]る
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(bundle)`: decoded artifact、共有 materialized key arena、record ordinal 対応 key id vector を返します。caller は `selfhost_memo_trait_neplproof_payload_reader_materialized_artifact_free` で閉じます。
-//: - `Err(kind)`: header / record / payload section / materialization のいずれかで fail-closed になりました。内部で作った owner は閉じています。
+//: - `Result::Ok bundle`: decoded artifact、共有 materialized key arena、record ordinal 対応 key id vector を返します。caller は `selfhost_memo_trait_neplproof_payload_reader_materialized_artifact_free` で閉じます。
+//: - `Result::Err kind`: header / record / payload section / materialization のいずれかで fail-closed になりました。内部で作った owner は閉じています。
 //:
 //: [契約/けいやく]:
 //: - この関数は proof store へ投入しません。proof acceptance は caller が preseed module の batch path へ渡した後に行います。
@@ -856,7 +856,7 @@ fn selfhost_memo_trait_neplproof_payload_reader_stage0_trailing_bytes %impure fn
 //: selfhost_memo_trait_neplproof_payload_reader_stage0_build_nominal_table: stage0 用 stable nominal table を[作/つく]る
 fn selfhost_memo_trait_neplproof_payload_reader_stage0_build_nominal_table %impure fn void Result SelfhostMemoTraitStableNominalKeyTable StdErrorKind \void:
     let nominal_id %SelfhostNamedTypeId selfhost_named_type_id_new 10
-    match selfhost_memo_trait_stable_nominal_key_result (some 31) (some 41) (some 1) 1:
+    match selfhost_memo_trait_stable_nominal_key_result some 31 some 41 some 1 1:
         Result::Ok key:
             match selfhost_memo_trait_stable_nominal_key_table_new:
                 Result::Ok table0:

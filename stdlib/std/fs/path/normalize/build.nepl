@@ -1,141 +1,88 @@
-//: # std/fs/path/normalize/build
-//: component range stack から正規 path を組み立てる helper
-//:
-//: ### 目的
-//: - scan 済みの `[start,end)` stack を、owned substring を挟まず `StringBuilder` へ copy します。
-//:
-//: ### 注意
-//: - stack は `[start,end]` pair の偶数長であることを前提にします。
-
 #indent 4
 
-#import "alloc/collections/vec" as v
+//: # 成分の範囲から相対パスを構築する
+//: 各成分の開始位置と終了位置を交互に格納した配列を借用する。
+//: 型付き API は添字の不整合、文字境界の誤り、確保の失敗を区別する。数値 API はいずれも 12 を返す。
+
 #import "alloc/collections/vec" as { Vec }
-#import "alloc/string" as *
-#import "core/math" as *
-#import "core/option" as *
+#import "alloc/fs/path/ranges" as ranges
+#import "alloc/string/builder" as { StringBuilder, try_build }
 #import "core/result" as *
-#import "core/field" as *
 #import "std/fs/error" as *
 
-//: fs_normalize_build_ranges_builder_raw_errno: range stack から正規 path の builder を組み立て、失敗を raw errno で返す
-//:
-//: 目的:
-//: - 正規化済み component range stack を `/` で連結し、空なら `"."` を保持する `StringBuilder` を返します。
-//:
-//: 実装(アルゴリズム):
-//: - `StringBuilder` に元 path の byte 範囲を `sb_append_slice_result` で直接 copy します。
-//: - component 間には `/` を挟みます。
-//:
-//: 注意(重要):
-//: - owned `Vec str` や一時 substring を作らないため、collection element owner cleanup に依存しません。
-//:
-//: 計算量:
-//: - 出力 byte 数 n に対して O(n)
+//: 各成分を `/` で連結する。空の配列では `.` を格納したビルダーを返す。
 pub fn fs_normalize_build_ranges_builder_raw_errno %fn str fn &Vec i32 Result StringBuilder i32 \path\stack:
-    let stack_len %i32 v::len stack
-    match string_builder_new_result:
-        Result::Err _e:
-            Result::Err 12
-        Result::Ok sb0:
-            if:
-                eq stack_len 0
-                then:
-                    match sb_append_result sb0 ".":
-                        Result::Err _e:
-                            Result::Err 12
-                        Result::Ok dot:
-                            Result::Ok dot
-                else:
-                    let mut sb %StringBuilder sb0
-                    let mut i %i32 0
-                    let mut part_index %i32 0
-                    let mut build_ok %i32 1
-                    while and eq build_ok 1 lt i stack_len:
-                        do:
-                            let start_opt %Option i32 v::get stack i
-                            let end_opt %Option i32 v::get stack add i 1
-                            match start_opt:
-                                Option::None:
-                                    set build_ok 0
-                                Option::Some part_start:
-                                    match end_opt:
-                                        Option::None:
-                                            set build_ok 0
-                                        Option::Some part_end:
-                                            let sep_added %Result StringBuilder str if:
-                                                gt part_index 0
-                                                then:
-                                                    sb_append_result sb "/"
-                                                else:
-                                                    Result::Ok sb
-                                            match sep_added:
-                                                Result::Err _e:
-                                                    set sb string_builder_empty
-                                                    set build_ok 0
-                                                Result::Ok with_sep:
-                                                    match sb_append_slice_result with_sep path part_start part_end:
-                                                        Result::Err _e:
-                                                            set sb string_builder_empty
-                                                            set build_ok 0
-                                                        Result::Ok next_sb:
-                                                            set sb next_sb
-                                                            set part_index add part_index 1
-                            set i add i 2
-                    if:
-                        eq build_ok 1
-                        then:
-                            Result::Ok sb
-                        else:
-                            string_builder_free sb
-                            Result::Err 12
+    match fs_normalize_build_ranges_builder path stack:
+        Result::Ok builder: Result::Ok builder
+        Result::Err _: Result::Err 12
 
-//: fs_normalize_build_ranges_builder: range stack から正規 path の builder を組み立てる
+//: 呼び出し側は成功時にビルダーを所有する。失敗時には操作と標準ライブラリの診断を返す。
 //:
-//: [目的/もくてき]:
-//: - build failure を `FsError` として[返/かえ]し、通常 public API から raw errno を[隠/かく]します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/path/normalize/range_stack" as *
+//:| #import "alloc/string/builder" as { try_build }
 //:| #import "std/fs/path/normalize/build" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial %Vec i32 v::empty
+//:     let first unwrap_ok fs_normalize_range_push initial 0 3
+//:     let stack unwrap_ok fs_normalize_range_push first 5 8
+//:     let builder unwrap_ok fs_normalize_build_ranges_builder "東//京" &stack
+//:     v::free stack
+//:     assert_eq "東/京" unwrap_ok try_build builder
+//:     0
 //: ```
 pub fn fs_normalize_build_ranges_builder %fn str fn &Vec i32 Result StringBuilder FsError \path\stack:
-    match fs_normalize_build_ranges_builder_raw_errno path stack:
-        Result::Ok sb:
-            Result::Ok sb
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::NormalizePathRanges e
+    match ranges::build path stack:
+        Result::Ok sb: Result::Ok sb
+        Result::Err e: Result::Err fs_error_from_std_error FsOperation::NormalizePathRanges e
 
-//: fs_normalize_build_ranges_raw_errno: range stack から正規 path 文字列を組み立て、失敗を raw errno で返す
-//:
-//: 目的:
-//: - 検証や内部利用向けに、正規化済み component range stack を `str` として返します。
-//:
-//: 実装(アルゴリズム):
-//: - syscall 用途では builder owner のまま使えるよう、実処理は `fs_normalize_build_ranges_builder` に集約します。
+//: 組み立てた文字列を確定し、成否にかかわらず一時領域を解放する。
 pub fn fs_normalize_build_ranges_raw_errno %fn str fn &Vec i32 Result str i32 \path\stack:
-    match fs_normalize_build_ranges_builder_raw_errno path stack:
-        Result::Err e:
-            Result::Err e
-        Result::Ok sb:
-            match sb_build_result sb:
-                Result::Err _e:
-                    Result::Err 12
-                Result::Ok out:
-                    Result::Ok out
+    match fs_normalize_build_ranges path stack:
+        Result::Ok out: Result::Ok out
+        Result::Err _: Result::Err 12
 
-//: fs_normalize_build_ranges: range stack から正規 path 文字列を組み立てる
+//: 正規化した文字列を返す。失敗時は操作と標準ライブラリの診断を `FsError` に記録する。
 //:
-//: [目的/もくてき]:
-//: - range stack からの path build failure を `FsError` として[返/かえ]します。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/path/normalize/range_stack" as *
+//:| #import "core/option" as *
+//:| #import "std/fs/error" as *
 //:| #import "std/fs/path/normalize/build" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial %Vec i32 v::empty
+//:     let stack unwrap_ok fs_normalize_range_push initial 0 1
+//:     let cause unwrap_err fs_normalize_build_ranges "円" &stack
+//:     let value unwrap_ok fs_normalize_build_ranges "a" &stack
+//:     v::free stack
+//:     assert_eq "a" value
+//:     assert is_none fs_error_errno &cause
+//:     match unwrap fs_error_std_error &cause:
+//:         StdErrorKind::InvalidUtf8: 0
+//:         _: 1
 //: ```
 pub fn fs_normalize_build_ranges %fn str fn &Vec i32 Result str FsError \path\stack:
-    match fs_normalize_build_ranges_raw_errno path stack:
-        Result::Ok out:
-            Result::Ok out
-        Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::NormalizePathRanges e
+    match fs_normalize_build_ranges_builder path stack:
+        Result::Err cause: Result::Err cause
+        Result::Ok sb:
+            match try_build sb:
+                Result::Ok out: Result::Ok out
+                Result::Err e: Result::Err fs_error_from_std_error FsOperation::NormalizePathRanges e

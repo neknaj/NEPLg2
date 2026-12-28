@@ -48,7 +48,7 @@ stdout: "test_report name=\"from_utf8_accepts_empty_buffer\" count=1 failed=0\na
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let ok %bool match from_utf8 io_bytebuf_empty:
+    let ok %bool match from_utf8 empty:
         Result::Ok text:
             eq text ""
         Result::Err _e:
@@ -75,7 +75,7 @@ exit_code: 0
 #import "core/result" as *
 
 fn main %fn void i32 \void:
-    match alloc_region<u8> 1:
+    match %Result RegionToken u8 str alloc_region 1:
         Result::Ok region:
             let bytes io_bytebuf_finish_region region 0
             match from_utf8 bytes:
@@ -108,15 +108,16 @@ fn main %fn void i32 \void:
         Result::Ok initial:
             let size cap &initial
             let start len &initial
-            match initial |> byte_builder_push_str "あ":
+            match initial |> push "あ":
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                     2
                 Result::Ok filled:
                     let used len &filled
                     let capacity cap &filled
-                    let same eq used byte_builder_len &filled
-                    byte_builder_free filled
+                    let measure %fn &ByteBuilder i32 len
+                    let same eq used measure &filled
+                    free filled
                     let length_ok and eq start 0 eq used len "あ"
                     let capacity_ok and ge size 8 eq capacity size
                     if and same and length_ok capacity_ok 0 3
@@ -141,9 +142,9 @@ stdout: "test_report name=\"from_utf8_reports_invalid_utf8\" count=1 failed=0\na
 fn main %impure fn void i32 \void:
     let ok %bool match byte_builder_new:
         Result::Ok b0:
-            match byte_builder_push_u8 b0 255:
+            match push b0 255:
                 Result::Ok b1:
-                    match byte_builder_finish b1:
+                    match finish b1:
                         Result::Ok bytes:
                             match from_utf8 bytes:
                                 Result::Ok _text:
@@ -151,10 +152,10 @@ fn main %impure fn void i32 \void:
                                 Result::Err kind:
                                     eq std_error_kind_str kind "InvalidUtf8"
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
                             false
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                     false
         Result::Err kind:
             false
@@ -219,9 +220,9 @@ stdout: "test_report name=\"fs_bytes_to_string_result_reports_invalid_utf8\" cou
 fn main %impure fn void i32 \void:
     let kind_name %str match byte_builder_new:
         Result::Ok b0:
-            match byte_builder_push_u8 b0 255:
+            match push b0 255:
                 Result::Ok b1:
-                    match byte_builder_finish b1:
+                    match finish b1:
                         Result::Ok bytes:
                             match fs_bytes_to_string_result bytes:
                                 Result::Ok _text:
@@ -229,10 +230,10 @@ fn main %impure fn void i32 \void:
                                 Result::Err e:
                                     fs_error_kind_name fs_error_kind &e
                         Result::Err e:
-                            byte_builder_error_free e
+                            free e
                             "BuilderError"
                 Result::Err e:
-                    byte_builder_error_free e
+                    free e
                     "BuilderError"
         Result::Err _e:
             "BuilderError"
@@ -341,13 +342,13 @@ fn main %fn void i32 \void:
     assert invalid_range from_utf8 &buf 4 3
     assert invalid_range from_utf8 &buf 0 2147483647
     assert eq "" unwrap_ok from_utf8 &buf 6 6
-    assert eq 6 io_bytebuf_len &buf
-    assert eq 121 unwrap_or io_bytebuf_byte_at &buf 5 -1
-    io_bytebuf_free buf
+    assert eq 6 len &buf
+    assert eq 121 unwrap_or byte_at &buf 5 -1
+    free buf
     assert eq text "あ\x00"
-    let empty io_bytebuf_empty
-    assert eq "" unwrap_ok from_utf8 &empty 0 0
-    assert invalid_range from_utf8 &empty 1 1
-    io_bytebuf_free empty
+    let empty_buffer empty
+    assert eq "" unwrap_ok from_utf8 &empty_buffer 0 0
+    assert invalid_range from_utf8 &empty_buffer 1 1
+    free empty_buffer
     len text
 ```

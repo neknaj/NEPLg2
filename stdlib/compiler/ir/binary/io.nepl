@@ -23,8 +23,8 @@ pub struct Writer:
 
 //: [失敗/しっぱい]した[操作/そうさ]が[返/かえ]したバッファを[解放/かいほう]する。
 fn release %fn ByteBuilderError CacheError \error:
-    let kind byte_builder_error_kind &error
-    byte_builder_error_free error
+    let kind error_kind &error
+    free error
     CacheError::Buffer kind
 
 //: バッファに[追加/ついか]できたときだけ[検査値/けんさち]を[更新/こうしん]する。
@@ -39,7 +39,7 @@ pub fn byte %fn Result Writer CacheError fn i32 Result Writer CacheError \out\va
         Result::Err error: Result::Err error
         Result::Ok writer:
             let hash fnv::step writer.hash value
-            updated byte_builder_push_u8 field::get writer "buffer" value hash
+            updated push field::get writer "buffer" value hash
 
 //: 4 バイトを[追加/ついか]する。[検査値/けんさち]は[出力順/しゅつりょくじゅん]に[下位/かい]バイトから[計算/けいさん]する。
 pub fn word %fn Result Writer CacheError fn i32 Result Writer CacheError \out\value:
@@ -63,7 +63,7 @@ pub fn fail %fn Result Writer CacheError fn CacheError Result Writer CacheError 
     match out:
         Result::Err error: Result::Err error
         Result::Ok writer:
-            byte_builder_free field::get writer "buffer"
+            free field::get writer "buffer"
             Result::Err reason
 
 //: [失敗/しっぱい]した[後/あと]に[次/つぎ]の[命令/めいれい]を[読/よ]まない。
@@ -83,10 +83,10 @@ pub fn finish %fn Result Writer CacheError fn i32 Result ByteBuf CacheError \out
                 Result::Ok buffer:
                     if ne len &buffer size:
                         then:
-                            byte_builder_free buffer
+                            free buffer
                             Result::Err CacheError::LengthMismatch
                         else:
-                            match byte_builder_finish buffer:
+                            match finish buffer:
                                 Result::Ok data: Result::Ok data
                                 Result::Err error: Result::Err release error
 
@@ -97,7 +97,7 @@ pub fn checksum %fn &ByteBuf fn i32 Result unit CacheError \data\limit:
     let mut valid true
     while and lt i limit valid:
         do:
-            match io_bytebuf_byte_at data i:
+            match byte_at data i:
                 Option::None: set valid false
                 Option::Some value:
                     set hash fnv::step hash value

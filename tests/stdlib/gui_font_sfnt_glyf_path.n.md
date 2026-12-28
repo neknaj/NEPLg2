@@ -982,7 +982,7 @@ fn apply_advance_ends_contour %fn Result GuiSfntSimpleGlyphPathSinkActionConsume
                     true
 
 fn main %impure fn void i32 \void:
-    let bytes %ByteBuf io_bytebuf_empty
+    let bytes %ByteBuf empty
     let none_face %Option i32 none
     let policy %GuiSfntSimpleGlyphPathSinkPolicy gui_sfnt_simple_glyph_path_sink_policy GuiSfntSimpleGlyphPathOffCurveStartPolicy::RejectUnsupported GuiSfntSimpleGlyphPathClosurePolicy::EmitCloseAfterFinalEvent
     let state %GuiSfntSimpleGlyphPathSinkActionApplyState gui_sfnt_simple_glyph_path_sink_action_apply_state_new
@@ -1116,7 +1116,7 @@ fn consume_summary_advance_end_ok %fn Result GuiSfntSimpleGlyphPathSinkActionCon
                             true
 
 fn main %impure fn void i32 \void:
-    let bytes %ByteBuf io_bytebuf_empty
+    let bytes %ByteBuf empty
     let none_face %Option i32 none
     let policy %GuiSfntSimpleGlyphPathSinkPolicy gui_sfnt_simple_glyph_path_sink_policy GuiSfntSimpleGlyphPathOffCurveStartPolicy::RejectUnsupported GuiSfntSimpleGlyphPathClosurePolicy::EmitCloseAfterFinalEvent
     let state %GuiSfntSimpleGlyphPathSinkActionApplyState gui_sfnt_simple_glyph_path_sink_action_apply_state_new
@@ -1623,6 +1623,6 @@ fn main %impure fn void i32 \void:
                                                     true
                                         GuiSfntSimpleGlyphPathSinkActionConsumerItemNext::EndContour:
                                             false
-            io_bytebuf_free bytes
+            free bytes
             test_assertion_exit_code assert "path contour step public lookup follows cursor next contract" and first_ok and second_ok and final_ok and out_ok and sink_ok and start_step_ok and start_advance_ok and start_item_ok and terminal_item_next_ok and start_item_next_ok and start_consumer_item_ok and start_consumer_item_direct_ok and start_consume_once_ok and start_consume_summary_ok and start_consume_summary_drain_ok and terminal_consumer_item_next_ok start_consumer_item_next_ok
 ```

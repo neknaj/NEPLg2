@@ -20,6 +20,11 @@ pub(super) fn raw_identity_return_projection_requires_summary(
     let Some(types) = types else {
         return true;
     };
+    // 構造体が所有者を包む場合も、トークン全体の移動は確保元を保つ。
+    // トークン内の整数と隣接する他のフィールドは、この規則の対象に含めない。
+    if type_is_owner_token(types, projection_ty) {
+        return true;
+    }
     if raw_identity_projection_has_summary_owner_carrier_protection(types, returned.ty, suffix) {
         return false;
     }

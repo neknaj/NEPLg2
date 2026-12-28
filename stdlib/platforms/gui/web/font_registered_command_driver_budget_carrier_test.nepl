@@ -57,7 +57,7 @@ pub struct GuiFontWebRegisteredCommandDriverBudgetCarrierTestOwner:
 //: ```
 
 #test
-pub fn gui_font_web_registered_command_driver_budget_carrier_test_contract %fn unit i32 \_unit:
+pub fn gui_font_web_registered_command_driver_budget_carrier_test_contract %fn void i32 \void:
     match gui_font_web_registered_command_driver_budget_start 2 1:
         Result::Err _: 0
         Result::Ok budget:

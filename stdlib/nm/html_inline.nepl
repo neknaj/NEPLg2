@@ -71,13 +71,6 @@
 #import "./html_escape" as html
 #import "./parser/scanner" as scan
 
-fn nm_inline_byte_or_end %fn str fn i32 i32 \s\idx:
-    match checked_string_byte_at s idx:
-        Option::Some b:
-            b
-        Option::None:
-            -1
-
 //: nm_inline_to_html: inline markup を HTML fragment に変換する
 //:
 //: [目的/もくてき]:
@@ -101,7 +94,7 @@ pub fn nm_inline_to_html %fn str str \s:
     let mut text_start %i32 0;
     while lt i n:
         do:
-            let ch %i32 nm_inline_byte_or_end s i;
+            let ch %i32 byte_at_or s i -1;
             match ch:
                 '$':
                     let mut delim %i32 1;

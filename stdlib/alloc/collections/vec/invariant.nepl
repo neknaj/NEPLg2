@@ -293,7 +293,7 @@ pub fn storage_invariant <.T> %fn &OwnedBuffer .T VecStorageInvariant \buffer:
                     match storage:
                         VecStorage::Empty:
                             if:
-                                and (eq len0 0) (eq cap0 0)
+                                and eq len0 0 eq cap0 0
                                 then VecStorageInvariant::Valid
                                 else VecStorageInvariant::Invalid VecStorageInvariantInvalid::EmptyStorageMetadataMismatch
                         VecStorage::Owned region:
@@ -375,7 +375,7 @@ pub fn copy_invariant <.T: Copy> %fn &OwnedBuffer .T VecCopyInvariant \buffer:
         VecStorageInvariant::Valid:
             VecCopyInvariant::Valid
         VecStorageInvariant::Invalid reason:
-            VecCopyInvariant::Invalid (vec_storage_invalid_to_copy_invalid reason)
+            VecCopyInvariant::Invalid vec_storage_invalid_to_copy_invalid reason
 
 //: ## copy_invariant
 //: `Vec` の `OwnedBuffer` を[借用/しゃくよう]して `copy_invariant` を[適用/てきよう]する。

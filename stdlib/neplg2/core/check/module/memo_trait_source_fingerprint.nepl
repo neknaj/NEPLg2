@@ -43,12 +43,12 @@
 //:     let summary selfhost_memo_trait_stable_source_stage0
 //:     let checks0 checks_new
 //:     let checks1 checks_push checks0 check is_ok summary.accepted_registry
-//:     let checks2 checks_push checks1 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.missing_candidate_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyCandidateMissing
-//:     let checks3 checks_push checks2 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.duplicate_candidate_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyCandidateDuplicate
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.missing_evidence_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoValueEvidenceMissing
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.duplicate_evidence_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyEvidenceDuplicate
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.missing_fingerprint_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyModuleFingerprintMissing
-//:     let checks7 checks_push checks6 check selfhost_memo_trait_stable_source_produce_error_kind_eq (unwrap_err summary.placeholder_fingerprint_rejected) SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyModuleFingerprintPlaceholder
+//:     let checks2 checks_push checks1 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.missing_candidate_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyCandidateMissing
+//:     let checks3 checks_push checks2 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.duplicate_candidate_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyCandidateDuplicate
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.missing_evidence_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoValueEvidenceMissing
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.duplicate_evidence_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyEvidenceDuplicate
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.missing_fingerprint_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyModuleFingerprintMissing
+//:     let checks7 checks_push checks6 check selfhost_memo_trait_stable_source_produce_error_kind_eq unwrap_err summary.placeholder_fingerprint_rejected SelfhostMemoTraitStableSourceProduceErrorKind::MemoKeyModuleFingerprintPlaceholder
 //:     let shown checks_print_report checks7
 //:     checks_exit_code shown
 //: ```
@@ -255,7 +255,7 @@ fn selfhost_memo_trait_stable_source_evidence_table_with_key %fn SelfhostMemoTra
         Option::Some _existing:
             SelfhostMemoTraitStableSourceEvidenceTable table.memo_key table.memo_value true table.duplicate_memo_value
         Option::None:
-            SelfhostMemoTraitStableSourceEvidenceTable (some record) table.memo_value table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitStableSourceEvidenceTable some record table.memo_value table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_stable_source_evidence_table_with_value: MemoValue evidence を table に[入/い]れる
 fn selfhost_memo_trait_stable_source_evidence_table_with_value %fn SelfhostMemoTraitStableSourceEvidenceTable fn SelfhostMemoTraitStableSourceEvidenceRecord SelfhostMemoTraitStableSourceEvidenceTable \table\record:
@@ -263,7 +263,7 @@ fn selfhost_memo_trait_stable_source_evidence_table_with_value %fn SelfhostMemoT
         Option::Some _existing:
             SelfhostMemoTraitStableSourceEvidenceTable table.memo_key table.memo_value table.duplicate_memo_key true
         Option::None:
-            SelfhostMemoTraitStableSourceEvidenceTable table.memo_key (some record) table.duplicate_memo_key table.duplicate_memo_value
+            SelfhostMemoTraitStableSourceEvidenceTable table.memo_key some record table.duplicate_memo_key table.duplicate_memo_value
 
 //: selfhost_memo_trait_stable_source_evidence_table_add_record: evidence record を kind に従って table へ[追加/ついか]する
 //:
@@ -536,11 +536,11 @@ fn selfhost_memo_trait_stable_source_stage0_candidate_table %fn void SelfhostMem
 fn selfhost_memo_trait_stable_source_stage0_complete_evidence_table %fn void SelfhostMemoTraitStableSourceEvidenceTable \void:
     let table0 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_empty
     let key_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some 100) (some 101) (some 102)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new some 100 some 101 some 102
     let key_evidence %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoKeyTrait key_fingerprint
     let value_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some 200) (some 201) (some 202)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new some 200 some 201 some 202
     let value_evidence %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoValueTrait value_fingerprint
     let table1 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_add_record table0 key_evidence
@@ -572,7 +572,7 @@ pub fn selfhost_memo_trait_stable_source_stage0 %fn void SelfhostMemoTraitStable
     let duplicate_candidate_rejected %Result SelfhostMemoTraitDefinitionSourceTable SelfhostMemoTraitStableSourceProduceErrorKind:
         selfhost_memo_trait_definition_source_table_from_stable_evidence_result duplicate_candidate_table2 evidence
     let key_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some 100) (some 101) (some 102)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new some 100 some 101 some 102
     let key_evidence %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoKeyTrait key_fingerprint
     let missing_evidence_table0 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_empty
@@ -586,11 +586,11 @@ pub fn selfhost_memo_trait_stable_source_stage0 %fn void SelfhostMemoTraitStable
         selfhost_memo_trait_definition_source_table_from_stable_evidence_result candidates duplicate_evidence_table2
     let missing_fingerprint_evidence0 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_empty
     let missing_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new none (some 101) (some 102)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new none some 101 some 102
     let missing_fingerprint_key %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoKeyTrait missing_fingerprint
     let value_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some 200) (some 201) (some 202)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new some 200 some 201 some 202
     let value_evidence %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoValueTrait value_fingerprint
     let missing_fingerprint_evidence1 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_add_record missing_fingerprint_evidence0 missing_fingerprint_key
@@ -599,7 +599,7 @@ pub fn selfhost_memo_trait_stable_source_stage0 %fn void SelfhostMemoTraitStable
         selfhost_memo_trait_definition_source_table_from_stable_evidence_result candidates missing_fingerprint_evidence2
     let placeholder_fingerprint_evidence0 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_empty
     let placeholder_fingerprint %SelfhostMemoTraitStableSourceFingerprintEvidence:
-        selfhost_memo_trait_stable_source_fingerprint_evidence_new (some 0) (some 101) (some 102)
+        selfhost_memo_trait_stable_source_fingerprint_evidence_new some 0 some 101 some 102
     let placeholder_fingerprint_key %SelfhostMemoTraitStableSourceEvidenceRecord:
         selfhost_memo_trait_stable_source_evidence_record_new SelfhostMemoTraitSourceKind::MemoKeyTrait placeholder_fingerprint
     let placeholder_fingerprint_evidence1 %SelfhostMemoTraitStableSourceEvidenceTable selfhost_memo_trait_stable_source_evidence_table_add_record placeholder_fingerprint_evidence0 placeholder_fingerprint_key

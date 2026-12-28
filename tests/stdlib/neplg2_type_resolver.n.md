@@ -782,8 +782,8 @@ fn main %impure fn void i32 \void:
                             let tree %&SelfhostResolvedTypeTree selfhost_resolved_type_tree_root_tree &root
                             let root_id %SelfhostResolvedTypeNodeId selfhost_resolved_type_tree_root_id &root
                             let checks1 checks_push checks0 check_node_kind tree root_id SelfhostResolvedTypeNodeKind::Applied
-                            let checks2 checks_push checks1 check_named_id_option (selfhost_resolved_type_tree_applied_constructor_id tree root_id) box_id
-                            let checks3 checks_push checks2 check_i32_option (selfhost_resolved_type_tree_applied_arg_count tree root_id) 1
+                            let checks2 checks_push checks1 check_named_id_option selfhost_resolved_type_tree_applied_constructor_id tree root_id box_id
+                            let checks3 checks_push checks2 check_i32_option selfhost_resolved_type_tree_applied_arg_count tree root_id 1
                             let checks4 checks_push checks3 check_resolved_applied_arg_primitive tree root_id 0 SelfhostPrimitiveTypeKind::I32
                             match selfhost_type_arena_new:
                                 Result::Ok arena0:
@@ -792,8 +792,8 @@ fn main %impure fn void i32 \void:
                                             let type_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &alloc
                                             let arena1 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena alloc
                                             let checks5 checks_push checks4 check_type_kind_option &arena1 type_id SelfhostTypeKind::Named
-                                            let checks6 checks_push checks5 check_named_id_option (selfhost_type_arena_applied_constructor_id &arena1 type_id) box_id
-                                            let checks7 checks_push checks6 check_i32_option (selfhost_type_arena_applied_arg_count &arena1 type_id) 1
+                                            let checks6 checks_push checks5 check_named_id_option selfhost_type_arena_applied_constructor_id &arena1 type_id box_id
+                                            let checks7 checks_push checks6 check_i32_option selfhost_type_arena_applied_arg_count &arena1 type_id 1
                                             let checks8 checks_push checks7 check_arena_applied_arg_kind &arena1 type_id 0 SelfhostTypeKind::I32
                                             let checks9 checks_push checks8 check_eq 2 selfhost_type_arena_len &arena1
                                             let checks10 checks_push checks9 check_eq 1 selfhost_type_arena_type_arg_len &arena1

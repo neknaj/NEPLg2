@@ -9,8 +9,10 @@
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 #import "alloc/string" as string
+#import "core/ascii" as { is_ascii_alpha }
 #import "core/str/number" as *
 #import "core/str/integer/parse" as *
+#import "core/str/float/parse" as { FloatParseError }
 #import "alloc/string/builder" as *
 #import "core/str" as text
 #import "neplg2/core/syntax/escape" as *
@@ -72,8 +74,8 @@ impl Copy for SelfhostLiteralArgumentError:
 //: [計算量/けいさんりょう]　[比較/ひかく]する定数は最大 5 バイトであり、[計算量/けいさんりょう]は O(1) である。
 fn bool_value %fn str fn SelfhostSourceSpan Result bool SelfhostLiteralArgumentError \source\span:
     let truth text::range_eq source span.start span.end "true"
-    let valid or truth (text::range_eq source span.start span.end "false")
-    if and valid (source_span_is_valid source span):
+    let valid or truth text::range_eq source span.start span.end "false"
+    if and valid source_span_is_valid source span:
         then: Result::Ok truth
         else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::BoolInvalid span
 
@@ -83,10 +85,10 @@ fn bool_value %fn str fn SelfhostSourceSpan Result bool SelfhostLiteralArgumentE
 //: [戻/もど]り[値/ち]　`0b`、`0o`、`0x` は大文字と小文字を区別せずに扱う。[先頭/せんとう]が `0` で次の英字が未対応なら 0、接頭辞を省略した場合は 10 を[返/かえ]す。
 //: [計算量/けいさんりょう]　[先頭/せんとう]の最大 2 バイトを[参照/さんしょう]するため O(1) である。
 fn integer_radix %fn str fn SelfhostSourceSpan i32 \source\body:
-    if or lt (sub body.end body.start) 2 ne (text::byte_at_or source body.start -1) '0':
+    if or lt sub body.end body.start 2 ne text::byte_at_or source body.start -1 '0':
         then: 10
         else:
-            let marker text::byte_at_or source (add body.start 1) -1
+            let marker text::byte_at_or source add body.start 1 -1
             if or eq marker 'x' eq marker 'X':
                 then: 16
                 else:
@@ -96,19 +98,28 @@ fn integer_radix %fn str fn SelfhostSourceSpan i32 \source\body:
                             if or eq marker 'o' eq marker 'O':
                                 then: 8
                                 else:
-                                    let lower and ge marker 'a' le marker 'z'
-                                    let upper and ge marker 'A' le marker 'Z'
-                                    if (or lower upper) 0 10
+                                    if is_ascii_alpha marker 0 10
 
-//: integer_error_span
+//: numeric_error_span
 //: [目的/もくてき]　[整数/せいすう][解析/かいせき]で検出したエラーをソース上の[診断/しんだん][位置/いち]に対応させる。
 //: [契約/けいやく]　`IntegerDigit` は[解析/かいせき]時に[入力/にゅうりょく]の[範囲/はんい]と UTF-8 の文字[境界/きょうかい]を[検査/けんさ]している。
 //: [戻/もど]り[値/ち]　不正な桁と接頭辞は該当する 1 文字、それ以外は負号を含むリテラル全体を指す。
 //: [計算量/けいさんりょう]　[記録/きろく]済みの[位置/いち]を[参照/さんしょう]するため、O(1) である。
-fn integer_error_span %fn IntegerParseError fn SelfhostSourceSpan SelfhostSourceSpan \error\span:
+fn numeric_error_span %fn IntegerParseError fn SelfhostSourceSpan SelfhostSourceSpan \error\span:
     match error:
         IntegerParseError::InvalidDigit digit: SelfhostSourceSpan span.file_id digit.start digit.end
         IntegerParseError::UnexpectedPrefix digit: SelfhostSourceSpan span.file_id digit.start digit.end
+        _: span
+
+//: numeric_error_span
+//: [目的/もくてき]　浮動小数点数の仮数と指数にある不正な文字を示す。
+//: [契約/けいやく]　解析器が返した UTF-8 バイト位置は元の入力を基準とする。
+//: [戻/もど]り[値/ち]　不正な文字があればその 1 文字、数字が不足する場合などはリテラル全体を示す。
+//: [計算量/けいさんりょう]　エラーの種類を 1 回照合し、一定時間で位置を返す。
+fn numeric_error_span %fn FloatParseError fn SelfhostSourceSpan SelfhostSourceSpan \error\span:
+    match error:
+        FloatParseError::InvalidCharacter part: SelfhostSourceSpan span.file_id part.start part.end
+        FloatParseError::InvalidExponentDigit part: SelfhostSourceSpan span.file_id part.start part.end
         _: span
 
 //: checked_number
@@ -118,7 +129,7 @@ fn integer_error_span %fn IntegerParseError fn SelfhostSourceSpan SelfhostSource
 //: [計算量/けいさんりょう]　[計算量/けいさんりょう]はトークンの長さに比例し、[追加/ついか][領域/りょういき]は一定である。
 fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\operand\negative\joined_span\start_index\next_index\value_type:
     let body operand.span
-    let valid and (source_span_is_valid source joined_span) (source_span_contains joined_span body)
+    let valid and source_span_is_valid source joined_span source_span_contains joined_span body
     match operand.kind:
         SelfhostExprPrefixItemKind::IntLiteral:
             if valid:
@@ -127,24 +138,25 @@ fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpa
                     if eq radix 0:
                         then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32RadixUnsupported joined_span
                         else:
-                            let first if eq radix 10 body.start (add body.start 2)
+                            let first if eq radix 10 body.start add body.start 2
                             let digits NumberText source first body.end negative
                             match %Result i32 IntegerParseError string::parse radix digits:
                                 Result::Ok value:
                                     Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
                                 Result::Err error:
-                                    let span integer_error_span error joined_span
+                                    let span numeric_error_span error joined_span
                                     Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid span
                 else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid joined_span
         SelfhostExprPrefixItemKind::FloatLiteral:
             if valid:
                 then:
-                    let result %Result f32 i32 string::parse (NumberText source body.start body.end negative)
+                    let result %Result f32 FloatParseError string::parse NumberText source body.start body.end negative
                     match result:
                         Result::Ok value:
                             Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
-                        Result::Err _:
-                            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid joined_span
+                        Result::Err error:
+                            let span numeric_error_span error joined_span
+                            Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid span
                 else: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::F32Invalid joined_span
         _: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid joined_span
 
@@ -168,8 +180,8 @@ fn quoted_range_valid %fn str fn SelfhostSourceSpan fn i32 bool \source\span\quo
             false
         else:
             let first text::byte_at_or source span.start -1
-            let last text::byte_at_or source (sub span.end 1) -1
-            and ge (sub span.end span.start) 2 and eq first quote eq last quote
+            let last text::byte_at_or source sub span.end 1 -1
+            and ge sub span.end span.start 2 and eq first quote eq last quote
 
 //: next_escape
 //:
@@ -186,7 +198,7 @@ fn quoted_range_valid %fn str fn SelfhostSourceSpan fn i32 bool \source\span\quo
 //: - [走査/そうさ]したバイト[数/すう]を k とすると[時間/じかん]は O(k)、[補助領域/ほじょりょういき]は O(1) である。
 fn next_escape %fn str fn i32 fn i32 i32 \source\start\end:
     let mut pos start
-    while and lt pos end ne (text::byte_at_or source pos -1) '\\':
+    while and lt pos end ne text::byte_at_or source pos -1 '\\':
         do:
             set pos add pos 1
     pos
@@ -322,7 +334,7 @@ fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentE
             Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::CharMalformed span
         else:
             if:
-                eq (text::byte_at_or source start -1) '\\'
+                eq text::byte_at_or source start -1 '\\'
                 then:
                     match decode_escape source start end EscapeSyntax::Char:
                         Result::Ok decoded:
@@ -400,7 +412,7 @@ pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn s
                 then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds operand_item.span
                 else:
                     let minus selfhost_expr_prefix_item_kind_eq minus_item.kind SelfhostExprPrefixItemKind::MinusMarker
-                    let joined and (source_span_contains joined_span minus_item.span) and (eq joined_span.start minus_item.span.start) and (le minus_item.span.end operand_item.span.start) (eq joined_span.end operand_item.span.end)
+                    let joined and source_span_contains joined_span minus_item.span and eq joined_span.start minus_item.span.start and le minus_item.span.end operand_item.span.start eq joined_span.end operand_item.span.end
                     let sign text::range_eq source minus_item.span.start minus_item.span.end "-"
                     if and minus and joined sign:
                         then: checked_number source operand_item true joined_span start_index next_index value_type

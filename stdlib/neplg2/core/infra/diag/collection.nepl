@@ -15,7 +15,7 @@ pub struct SelfhostDiagnostics:
 
 //: [空/から]の[診断/しんだん][列/れつ]を O(1) で[作成/さくせい]する。[領域/りょういき]は[最初/さいしょ]の[追加/ついか]で[確保/かくほ]する。
 pub fn empty_diagnostics %fn void SelfhostDiagnostics \void:
-    SelfhostDiagnostics v::vec_empty
+    SelfhostDiagnostics v::empty
 
 //: [診断/しんだん]を 1 [件/けん][追加/ついか]する。[償却/しょうきゃく][時間/じかん]は O(1) である。
 //: [失敗/しっぱい]した[場合/ばあい]は[元/もと]の[格納/かくのう][領域/りょういき]を[解放/かいほう]し、`Vec` が[返/かえ]した[原因/げんいん]を[保持/ほじ]する。
@@ -34,11 +34,11 @@ pub fn diagnostic_count %fn &SelfhostDiagnostics i32 \diagnostics:
 
 //: [先頭/せんとう]を 0 として[指定/してい]した[位置/いち]の[診断/しんだん]を O(1) で[返/かえ]す。[範囲外/はんいがい]では `None` を[返/かえ]す。
 pub fn diagnostic_at %fn &SelfhostDiagnostics fn i32 Option SelfhostDiagnostic \diagnostics\index:
-    v::get (field::get_ref diagnostics "items") index
+    v::get field::get_ref diagnostics "items" index
 
 //: [最初/さいしょ]のエラーで[探索/たんさく]を[終了/しゅうりょう]する。[診断/しんだん]の[件数/けんすう]を n とすると[最悪/さいあく][時間/じかん]は O(n) である。
 pub fn has_errors %fn &SelfhostDiagnostics bool \diagnostics:
-    v::any (field::get_ref diagnostics "items") @selfhost_diag_is_error
+    v::any field::get_ref diagnostics "items" @selfhost_diag_is_error
 
 //: [診断/しんだん][列/れつ]の[所有権/しょゆうけん]を[受/う]け[取/と]り、[格納/かくのう][領域/りょういき]を[解放/かいほう]する。
 pub fn free %impure fn SelfhostDiagnostics unit \diagnostics:

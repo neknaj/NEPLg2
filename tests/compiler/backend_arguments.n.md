@@ -21,7 +21,7 @@ ret: 42
 #import "core/result" as *
 
 fn main %impure fn void i32 \void:
-    let function unwrap_ok rpn::compile (IrSignature 4) 20 "x3 x1 - x2 x0 - +"
+    let function unwrap_ok rpn::compile IrSignature 4 20 "x3 x1 - x2 x0 - +"
     let args %Vec i32 unwrap_ok v::new
     let args unwrap_ok v::push args 1
     let args unwrap_ok v::push args 2
@@ -54,10 +54,10 @@ ret: 0
 
 fn invalid %impure fn i32 impure fn i32 IrError \parameters\index:
     let code %Vec IrInstruction unwrap_ok v::new
-    let ref IrInstruction (IrOp::Input index) (IrSpan 7 8 10)
+    let ref IrInstruction IrOp::Input index IrSpan 7 8 10
     let code unwrap_ok v::push code ref
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) (IrSpan 7 10 10))
-    unwrap_err ir::verify (IrSignature parameters) code
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 IrSpan 7 10 10
+    unwrap_err ir::verify IrSignature parameters code
 
 fn bad_signature %impure fn i32 unit \n:
     let error invalid n 0
@@ -81,7 +81,7 @@ fn main %impure fn void i32 \void:
     bad_input 0 0
     bad_input 4 -1
     bad_input 4 4
-    let error unwrap_err rpn::compile (IrSignature 2) 18 "x0 x2 +"
+    let error unwrap_err rpn::compile IrSignature 2 18 "x0 x2 +"
     assert_eq 18 error.span.file_id
     assert_eq 3 error.span.start
     assert_eq 5 error.span.end
@@ -116,7 +116,7 @@ ret: 42
 
 fn main %impure fn void i32 \void:
     let args %Vec i32 unwrap_ok v::new
-    let empty unwrap_ok rpn::compile (IrSignature 0) 9 "42"
+    let empty unwrap_ok rpn::compile IrSignature 0 9 "42"
     let error unwrap_err runtime::evaluate &empty 8
     match error.kind:
         IrRuntimeErrorKind::ArgumentCount count:
@@ -125,7 +125,7 @@ fn main %impure fn void i32 \void:
         _: test_fail "extra"
     let result runtime::evaluate &empty &args
     ir::free empty
-    let full unwrap_ok rpn::compile (IrSignature 4) 11 "42"
+    let full unwrap_ok rpn::compile IrSignature 4 11 "42"
     let error unwrap_err runtime::evaluate &full &args
     ir::free full
     v::free args
@@ -162,24 +162,24 @@ ret: 0
 fn sample %impure fn i32 impure fn i32 IrFunction \parameters\distance:
     let code %Vec IrInstruction unwrap_ok v::new
     let span IrSpan 7 8 10
-    let mut items unwrap_ok v::push code (IrInstruction (IrOp::Input (sub parameters 1)) span)
-    while lt (v::len &items) distance:
-        do: set items unwrap_ok v::push items (IrInstruction (IrOp::Const 0) span)
-    let code unwrap_ok v::push items (IrInstruction (IrOp::Return (IrValueId 0)) (IrSpan 7 12 13))
-    unwrap_ok ir::verify (IrSignature parameters) code
+    let mut items unwrap_ok v::push code IrInstruction IrOp::Input sub parameters 1 span
+    while lt v::len &items distance:
+        do: set items unwrap_ok v::push items IrInstruction IrOp::Const 0 span
+    let code unwrap_ok v::push items IrInstruction IrOp::Return IrValueId 0 IrSpan 7 12 13
+    unwrap_ok ir::verify IrSignature parameters code
 
 fn limit %impure fn i32 impure fn i32 unit \parameters\capacity:
     let f sample parameters capacity
-    assert_eq 4096 (unwrap_ok thumb::stack_size &f)
+    assert_eq 4096 unwrap_ok thumb::stack_size &f
     let code unwrap_ok thumb::emit &f
-    io_bytebuf_free code
+    free code
     ir::free f
-    let large sample parameters (add capacity 1)
+    let large sample parameters add capacity 1
     let failure unwrap_err thumb::emit &large
     ir::free large
     match failure:
         ThumbError::StackLimit info:
-            assert_eq (add capacity 1) info.required
+            assert_eq add capacity 1 info.required
             assert_eq capacity info.capacity
             assert_eq 12 info.span.start
         _: test_fail "limit"

@@ -106,8 +106,8 @@ fn selfhost_type_resolver_stage0_item_kind %fn &SelfhostTypePrefixList fn i32 fn
 //: - この helper は `SelfhostSyntaxRange` の意味を検査しません。`%` marker の存在や item kind の妥当性は `selfhost_type_prefix_list_from_syntax_range` の責務です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Result::Ok(SelfhostSyntaxRange)`: parser が返した header type annotation range です。
-//: - `Result::Err(unit)`: lexer が失敗したため、range authority が得られなかったことを表します。
+//: - 構文解析器が取得したヘッダーの型注釈の範囲を `Result::Ok range` として返す。`range` は `SelfhostSyntaxRange` 型である。
+//: - `Result::Err unit`: lexer が失敗したため、range authority が得られなかったことを表します。
 //:
 //: [計算量/けいさんりょう]:
 //: - `lex_all` と header range scan は source 長を `n` として `O(n)` です。追加 owner は token vector だけで、成功分岐内で `v::free tokens` により閉じます。

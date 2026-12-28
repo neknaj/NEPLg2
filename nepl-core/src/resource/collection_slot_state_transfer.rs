@@ -42,7 +42,9 @@ impl CollectionSlotStateTable {
         let released_storage = transfer_storage_markers(&self.released_storage, source, target);
         let maybe_released_storage =
             transfer_storage_markers(&self.maybe_released_storage, source, target);
+        let inputs = self.transferred_storage_inputs(core::slice::from_ref(source), target);
         self.clear_storage_prefix(source);
+        self.storage_inputs = inputs;
         self.input_requirements.extend(requirements);
         for entry in moved_entries {
             self.set_slot_state(&entry.slot, entry.state);
@@ -105,7 +107,9 @@ impl CollectionSlotStateTable {
             target,
             raw_aliases,
         );
+        let inputs = self.transferred_storage_inputs(&source_candidates, target);
         self.clear_storage_prefixes(&source_candidates);
+        self.storage_inputs = inputs;
         self.input_requirements.extend(requirements);
         for entry in moved_entries {
             self.set_slot_state(&entry.slot, entry.state);
@@ -118,7 +122,29 @@ impl CollectionSlotStateTable {
         Ok(())
     }
 
+    /// 移動先が移動元の別名に含まれる場合も、移動先の由来は残す。
+    /// 異なる仮引数が同じ領域に対応する場合は、後の照合でどちらも採用しない。
+    fn transferred_storage_inputs(
+        &mut self,
+        sources: &[Place],
+        target: &Place,
+    ) -> Vec<(Place, super::summary_projection::SummaryPlace)> {
+        let mut inputs = core::mem::take(&mut self.storage_inputs);
+        inputs.retain_mut(|(place, _)| {
+            if let Some(moved) = sources.iter().find_map(|source| {
+                replace_place_prefix(place, source, target)
+            }) {
+                *place = moved;
+                true
+            } else {
+                !place_covers_slot(place, target)
+            }
+        });
+        inputs
+    }
+
     pub(super) fn clear_storage_prefix(&mut self, storage: &Place) {
+        self.storage_inputs.retain(|(place, _)| !place_covers_slot(place, storage));
         self.input_requirements
             .retain(|entry| !place_covers_slot(&entry.slot, storage));
         self.slots
@@ -143,6 +169,9 @@ impl CollectionSlotStateTable {
     }
 
     fn clear_storage_prefixes(&mut self, storages: &[Place]) {
+        self.storage_inputs.retain(|(place, _)| {
+            !storages.iter().any(|storage| place_covers_slot(place, storage))
+        });
         self.input_requirements.retain(|entry| {
             !storages
                 .iter()

@@ -7,7 +7,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const read = (relative) => fs.readFileSync(path.join(root, relative), "utf8");
-const transition = read("stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame.nepl");
+const transition = read("stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame.nepl");
 const adapter = read("stdlib/platforms/gui/web/font_registered_end_frame_command.nepl");
 
 assert.match(transition, /fn gui_font_registered_face_simple_glyph_indexed_stroke_compositor_tile_rle_begin_frame_resumed_run_completion_step_end_frame[\s\S]*command_cursor_step_finish_owner run_step[\s\S]*command_cursor_step cursor/);

@@ -49,9 +49,9 @@
 //:     let missing_body_rejected %Result i32 SelfhostTraitBodyMethodSegmentErrorKind *field::get_ref &summary "missing_body_rejected"
 //:     let empty_envelope_rejected %Result i32 SelfhostTraitBodyMethodSegmentErrorKind *field::get_ref &summary "empty_envelope_rejected"
 //:     let checks1 checks_push checks0 assert_eq "accepted method count" 2 unwrap_ok accepted_count
-//:     let checks2 checks_push checks1 assert "non-method item is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err non_method_rejected) SelfhostTraitBodyMethodSegmentErrorKind::UnexpectedTraitBodyItem
-//:     let checks3 checks_push checks2 assert "method without colon is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err missing_body_rejected) SelfhostTraitBodyMethodSegmentErrorKind::MissingMethodBodyIntro
-//:     let checks4 checks_push checks3 assert "empty envelope is rejected" selfhost_trait_body_method_segment_error_kind_eq (unwrap_err empty_envelope_rejected) SelfhostTraitBodyMethodSegmentErrorKind::EmptyEnvelope
+//:     let checks2 checks_push checks1 assert "non-method item is rejected" selfhost_trait_body_method_segment_error_kind_eq unwrap_err non_method_rejected SelfhostTraitBodyMethodSegmentErrorKind::UnexpectedTraitBodyItem
+//:     let checks3 checks_push checks2 assert "method without colon is rejected" selfhost_trait_body_method_segment_error_kind_eq unwrap_err missing_body_rejected SelfhostTraitBodyMethodSegmentErrorKind::MissingMethodBodyIntro
+//:     let checks4 checks_push checks3 assert "empty envelope is rejected" selfhost_trait_body_method_segment_error_kind_eq unwrap_err empty_envelope_rejected SelfhostTraitBodyMethodSegmentErrorKind::EmptyEnvelope
 //:     let shown checks_print_report checks4
 //:     checks_exit_code shown
 //: ```

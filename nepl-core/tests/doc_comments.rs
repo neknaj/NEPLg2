@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use nepl_core::ast::{Stmt, TraitCapability, Visibility};
+use nepl_core::ast::{Directive, FnBody, Stmt, TraitCapability, Visibility};
 use nepl_core::diagnostic_codes::{DiagnosticCode, ParserDiagnosticCode};
 use nepl_core::loader::Loader;
 use nepl_core::span::FileId;
@@ -18,7 +18,7 @@ struct VecLike:
     len <i32>
 
 //: value を返す
-fn answer <()->i32> ():
+fn answer %fn void i32 \void:
     42
 "#;
     let mut loader = Loader::new(stdlib_root());
@@ -223,7 +223,6 @@ fn invalid_member_reports_one_error_and_recovers_at_the_next_method() {
 
 #[test]
 fn initial_indentation_preserves_module_docs_and_declaration_docs() {
-    use nepl_core::ast::Directive;
     for tail in [
         "",
         "#no_prelude\n",
@@ -257,4 +256,151 @@ fn initial_indentation_preserves_module_docs_and_declaration_docs() {
         panic!("missing function")
     };
     assert_eq!(f.doc.as_deref(), Some("# 関数"));
+}
+
+#[test]
+fn documentation_on_either_side_of_a_profile_gate_belongs_to_one_function() {
+    for prefix in [
+        "//: 先頭\n#if[profile=debug]",
+        "#if[profile=debug]\n//: 先頭",
+        "#indent 4\n//: 先頭\n\n// 通常のコメント\n#if[profile=debug]\n",
+        "#no_prelude\n//: 先頭\n#if[profile=debug]",
+    ] {
+        let source = format!(
+            "{prefix}\npub fn answer %fn void i32 \\void: 42\nfn next %fn void i32 \\void: 0\n"
+        );
+        let file = FileId(3);
+        let parsed = parser::parse_tokens(file, lexer::lex(file, &source));
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+        let module = parsed.module.unwrap();
+        assert_eq!(module.doc, None);
+        let [
+            ..,
+            Stmt::Directive(Directive::IfProfile { profile, span }),
+            Stmt::FnDef(answer),
+            Stmt::FnDef(next),
+        ] = module.root.items.as_slice()
+        else {
+            panic!("{source}: {:?}", module.root);
+        };
+        assert_eq!(profile, "debug");
+        assert_eq!(
+            &source[span.start as usize..span.end as usize],
+            "#if[profile=debug]"
+        );
+        assert_eq!(answer.doc.as_deref(), Some("先頭"));
+        assert_eq!(answer.vis, Visibility::Pub);
+        assert_eq!(next.doc, None);
+    }
+}
+
+#[test]
+fn interleaved_docs_preserve_text_and_gate_order() {
+    let source = r#"//: 対象を限定する。
+#if[target=core & wasm | llvm]
+
+//:
+#test
+// 説明には含めない。
+//: #if[profile=release] は本文である。
+#if[profile=debug]
+/// 最後の行。
+pub struct Point:
+    x %i32
+"#;
+    let file = FileId(4);
+    let parsed = parser::parse_tokens(file, lexer::lex(file, source));
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let module = parsed.module.unwrap();
+    assert_eq!(module.doc, None);
+    let [
+        Stmt::Directive(target),
+        Stmt::Directive(test),
+        Stmt::Directive(profile),
+        Stmt::StructDef(point),
+    ] = module.root.items.as_slice()
+    else {
+        panic!("{:?}", module.root);
+    };
+    assert!(matches!(target, Directive::IfTarget { target, .. } if target == "core & wasm | llvm"));
+    assert!(matches!(test, Directive::Test { .. }));
+    assert!(matches!(profile, Directive::IfProfile { profile, .. } if profile == "debug"));
+    assert_eq!(
+        module.directives,
+        [target.clone(), test.clone(), profile.clone()]
+    );
+    assert_eq!(
+        point.doc.as_deref(),
+        Some("対象を限定する。\n\n#if[profile=release] は本文である。\n最後の行。")
+    );
+}
+
+#[test]
+fn pending_docs_stop_at_directives_expressions_and_block_boundaries() {
+    let source = r#"#indent 4
+//: モジュール
+#if[target=core]
+#import "core/math" as math
+//: 取り込み
+#test
+#import "core/option" as opt
+fn outer %fn void i32 \void:
+    //: 局所関数
+    #if[profile=release]
+    fn local %fn void i32 \void: 7
+    //: 式
+    #test
+    unit
+    fn later %fn void i32 \void: 9
+    0
+    //: 内側
+    #if[target=wasm]
+fn next %fn void i32 \void: 1
+"#;
+    let file = FileId(5);
+    let parsed = parser::parse_tokens(file, lexer::lex(file, source));
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let module = parsed.module.unwrap();
+    assert_eq!(module.doc.as_deref(), Some("モジュール"));
+    let [.., Stmt::FnDef(outer), Stmt::FnDef(next)] = module.root.items.as_slice() else {
+        panic!("{:?}", module.root);
+    };
+    assert_eq!(outer.doc, None);
+    assert_eq!(next.doc, None);
+    let FnBody::Parsed(block) = &outer.body else {
+        panic!("expected a parsed function body");
+    };
+    let [_, Stmt::FnDef(local), _, Stmt::Expr(_), Stmt::FnDef(later), ..] =
+        block.items.as_slice()
+    else {
+        panic!("{block:?}");
+    };
+    assert_eq!(local.doc.as_deref(), Some("局所関数"));
+    assert_eq!(later.doc, None);
+}
+
+#[test]
+fn invalid_gated_statement_does_not_describe_the_next_declaration() {
+    let source = r#"#no_prelude
+//: 無効な指令
+#if[target=core]
+#capability copy
+fn next %fn void i32 \void: 1
+"#;
+    let file = FileId(6);
+    let parsed = parser::parse_tokens(file, lexer::lex(file, source));
+    let [diagnostic] = parsed.diagnostics.as_slice() else {
+        panic!("{:#?}", parsed.diagnostics);
+    };
+    assert_eq!(
+        diagnostic.code,
+        DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected)
+    );
+    let span = diagnostic.primary.span;
+    assert_eq!(&source[span.start as usize..span.end as usize], "#capability copy");
+    let module = parsed.module.unwrap();
+    let Some(Stmt::FnDef(next)) = module.root.items.last() else {
+        panic!("{:?}", module.root);
+    };
+    assert_eq!(next.doc, None);
 }

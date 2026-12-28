@@ -51,21 +51,21 @@ ret: 42
 fn main %impure fn void i32 \void:
     let code %Vec IrInstruction unwrap_ok v::new
     let span IrSpan 8 3 6
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const 21) span)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+    let code unwrap_ok v::push code IrInstruction IrOp::Const 21 span
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
     let source unwrap_ok ir::verify code
     let bytes unwrap_ok cache::encode &source
     ir::free source
     let first unwrap_ok cache::decode &bytes
     let second unwrap_ok cache::decode &bytes
-    io_bytebuf_free bytes
+    free bytes
     let instruction unwrap ir::get &first 0
     let left unwrap_ok interpreter::evaluate &first 0
     ir::free first
     let right unwrap_ok interpreter::evaluate &second 1
     ir::free second
     let restored instruction.span
-    if and (eq restored.file_id 8) (and (eq restored.start 3) (eq restored.end 6)):
+    if and eq restored.file_id 8 and eq restored.start 3 eq restored.end 6:
         then: add left right
         else: 0
 ```
@@ -92,9 +92,9 @@ fn count %impure fn &ByteBuf i32 \bytes:
         Result::Ok function: ir::len &function
 
 fn main %impure fn void i32 \void:
-    let bytes io_bytebuf_empty
+    let bytes empty
     let value count &bytes
-    io_bytebuf_free bytes
+    free bytes
     value
 ```
 
@@ -123,7 +123,7 @@ fn main %impure fn void i32 \void:
     match result:
         Result::Err _: -1
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             0
 ```
 

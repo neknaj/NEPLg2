@@ -90,7 +90,7 @@ pub struct BTreeMap<.K,.V>:
 //:| #import "core/result" as *
 //: fn main %impure fn void i32 \void:
 //:     let m %BTreeMap i32 i32 unwrap_ok new;
-//:     let _e %BTreeMapInsertError i32 i32 BTreeMapInsertError m (diag_error StdErrorKind::OutOfMemory "grow");
+//:     let _e %BTreeMapInsertError i32 i32 BTreeMapInsertError m diag_error StdErrorKind::OutOfMemory "grow";
 //:     0
 //: ```
 pub struct BTreeMapInsertError<.K,.V>:
@@ -112,7 +112,7 @@ pub struct BTreeMapInsertError<.K,.V>:
 //:| #import "alloc/diag/error" as *
 //: fn main %impure fn void i32 \void:
 //:     let empty %BTreeMap f32 i32 unwrap_ok new
-//:     let failed unwrap_err insert empty (bitcast 0x7fc00000) 31
+//:     let failed unwrap_err insert empty bitcast 0x7fc00000 31
 //:     let d diagnostic &failed
 //:     let recovered into_owner failed
 //:     free recovered
@@ -141,7 +141,7 @@ pub fn diagnostic <.K,.V> %fn &BTreeMapInsertError .K .V Diag \e:
 //:     let items %BTreeMap f32 i32:
 //:         unwrap_ok new
 //:         |> insert 3.0 31 |> unwrap_ok
-//:     let failed unwrap_err insert items (bitcast 0x7fc00000) 31
+//:     let failed unwrap_err insert items bitcast 0x7fc00000 31
 //:     let original into_owner failed
 //:     let present contains &original 3.0
 //:     free original

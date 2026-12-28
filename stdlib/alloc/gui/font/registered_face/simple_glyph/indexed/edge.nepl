@@ -326,7 +326,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_edge_start %fn GuiFontRegis
         GuiFontRegisteredFaceSimpleGlyphIndexedPointYPhaseInvariantCheck::Valid:
             let capacity gui_font_registered_face_simple_glyph_indexed_point_y_completed_owner_capacity &point_y
             match gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::Edge:
-                Result::Err error: Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedEdgeStartError point_y GuiFontRegisteredFaceSimpleGlyphIndexedEdgeStartErrorKind::CursorStartFailed invariant (some error) GuiFontRegisteredFaceSimpleGlyphIndexedEdgePhaseInvariantCheck::Valid
+                Result::Err error: Result::Err GuiFontRegisteredFaceSimpleGlyphIndexedEdgeStartError point_y GuiFontRegisteredFaceSimpleGlyphIndexedEdgeStartErrorKind::CursorStartFailed invariant some error GuiFontRegisteredFaceSimpleGlyphIndexedEdgePhaseInvariantCheck::Valid
                 Result::Ok cursor:
                     let pending %GuiFontRegisteredFaceSimpleGlyphIndexedEdgePending GuiFontRegisteredFaceSimpleGlyphIndexedEdgePending 0 0 cursor
                     let owner gui_font_registered_face_simple_glyph_indexed_edge_owner point_y GuiFontRegisteredFaceSimpleGlyphIndexedEdgeState::PendingContour pending
@@ -358,7 +358,7 @@ fn gui_font_registered_face_simple_glyph_indexed_edge_activate %fn GuiFontRegist
             let cursor %GuiSfntSimpleGlyphOutlineScalarRegionCursor *field::get_ref &pending "cursor"
             let point_y_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPointYCompletedOwner field::get_ref &owner "point_y"
             match gui_font_registered_face_simple_glyph_indexed_point_y_completed_owner_contour_span_lookup point_y_ref contour_index:
-                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::SpanLookupFailed (some error) none none none none none none none
+                Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::SpanLookupFailed some error none none none none none none none
                 Result::Ok span:
                     let valid %bool and eq gui_sfnt_simple_glyph_contour_span_index &span contour_index and eq gui_sfnt_simple_glyph_contour_span_start_point_index &span expected_start gt gui_sfnt_simple_glyph_contour_span_point_count &span 0
                     if not valid:
@@ -389,7 +389,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_edge_step %impure fn GuiFon
                     let local %i32 sub gui_sfnt_simple_glyph_outline_scalar_region_cursor_next_index &cursor gui_sfnt_simple_glyph_outline_scalar_region_cursor_start &cursor
                     let point_y_ref %&GuiFontRegisteredFaceSimpleGlyphIndexedPointYCompletedOwner field::get_ref &owner "point_y"
                     match gui_font_registered_face_simple_glyph_indexed_point_y_completed_owner_contour_edge_checked_span point_y_ref span sub local expected_start:
-                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::EdgeReadFailed none (some error) none none none none none none
+                        Result::Err error: Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::EdgeReadFailed none some error none none none none none none
                         Result::Ok edge:
                             let contour %i32 gui_sfnt_simple_glyph_contour_span_index &span
                             let contour_local %i32 sub local expected_start
@@ -428,7 +428,7 @@ pub fn gui_font_registered_face_simple_glyph_indexed_edge_step %impure fn GuiFon
                                             let recovered gui_font_registered_face_simple_glyph_indexed_point_y_edge_push_error_take_owner lower
                                             let recovered_owner gui_font_registered_face_simple_glyph_indexed_edge_owner recovered original_state
                                             let recovered_invariant gui_font_registered_face_simple_glyph_indexed_edge_owner_phase_invariant_check &recovered_owner
-                                            Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error recovered_owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::EdgePushFailed none none (some rejected_cursor) (some rejected_edge) (some scalar) (some region) storage (some recovered_invariant)
+                                            Result::Err gui_font_registered_face_simple_glyph_indexed_edge_error recovered_owner GuiFontRegisteredFaceSimpleGlyphIndexedEdgeErrorKind::EdgePushFailed none none some rejected_cursor some rejected_edge some scalar some region storage some recovered_invariant
                                         Result::Ok pushed:
                                             let next_cursor gui_font_registered_face_simple_glyph_indexed_point_y_edge_push_cursor &pushed
                                             let returned gui_font_registered_face_simple_glyph_indexed_point_y_edge_push_take_owner pushed
@@ -439,9 +439,9 @@ pub fn gui_font_registered_face_simple_glyph_indexed_edge_step %impure fn GuiFon
                                                 then GuiFontRegisteredFaceSimpleGlyphIndexedEdgeState::ActiveContour GuiFontRegisteredFaceSimpleGlyphIndexedEdgeActive span expected_start next_cursor
                                                 else:
                                                     if lt add contour 1 contour_count:
-                                                        then GuiFontRegisteredFaceSimpleGlyphIndexedEdgeState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedEdgePending (add contour 1) (add expected_start point_count) next_cursor
+                                                        then GuiFontRegisteredFaceSimpleGlyphIndexedEdgeState::PendingContour GuiFontRegisteredFaceSimpleGlyphIndexedEdgePending add contour 1 add expected_start point_count next_cursor
                                                         else GuiFontRegisteredFaceSimpleGlyphIndexedEdgeState::Completed next_cursor
-                                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedEdgeBudgetStep (gui_font_registered_face_simple_glyph_indexed_edge_owner returned next_state) (GuiFontRegisteredFaceSimpleGlyphIndexedEdgeBudgetStatus::Pushed slot)
+                                            Result::Ok GuiFontRegisteredFaceSimpleGlyphIndexedEdgeBudgetStep gui_font_registered_face_simple_glyph_indexed_edge_owner returned next_state GuiFontRegisteredFaceSimpleGlyphIndexedEdgeBudgetStatus::Pushed slot
 
 //: gui_font_registered_face_simple_glyph_indexed_edge_drain_budget: 処理の契約を一つの入口に固定します
 //:

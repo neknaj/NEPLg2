@@ -1,5 +1,5 @@
 //: # 単項関数を入れ子にした前置式
-//: すべての候補で引数が 1 個に確定する区間を調べる。型引数が必要な関数は内側の式の結果を利用して選択する。
+//: 引数と戻り値の型が等しい総称関数の列を調べる。各段の期待型が同じ区間に限り、反復して検査する。
 
 #indent 4
 
@@ -15,46 +15,34 @@
 #import "./call_candidate" as *
 #import "./candidate_collection" as *
 
-//: 外側の関数候補のうち 1 個でも引数の個数が異なる場合は、通常の候補ごとの検査に委ねる。
-fn unary_candidates %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate bool \arena\candidates:
-    let n v::len candidates
-    let mut index 0
-    let mut unary gt n 0
-    while and unary lt index n:
-        do:
-            set unary match v::get candidates index:
+//: 単一の候補が実引数と戻り値に同じ型を要求するとき、期待型を内側へ直接伝えられる。
+//: 複数候補の選択や引数への型の射影が必要な段では通常の呼び出し検査を行う。
+fn forwards_expectation %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate bool \arena\candidates:
+    if ne v::len candidates 1:
+        then: false
+        else:
+            match v::get candidates 0:
                 Option::None: false
                 Option::Some candidate:
-                    match selfhost_type_arena_function_arg_count arena candidate.callable_type:
-                        Option::Some count: eq count 1
-                        Option::None: false
-            set index add index 1
-    unary
-
-//: 候補の型が具体的であれば、仮引数の型から内側の呼び出しを検査できる。
-fn missing_evidence %fn &Vec SelfhostCallableCandidate bool \candidates:
-    let n v::len candidates
-    let mut index 0
-    let mut missing false
-    while and (not missing) (lt index n):
-        do:
-            match v::get candidates index:
-                Option::None: unit
-                Option::Some candidate:
                     match candidate.generic_state:
-                        SelfhostGenericInferenceState::EvidenceMissing: set missing true
-                        _: unit
-            set index add index 1
-    missing
+                        SelfhostGenericInferenceState::EvidenceMissing:
+                            let ty candidate.callable_type
+                            let arity unwrap_or selfhost_type_arena_function_arg_count arena ty 0
+                            let parameter selfhost_type_arena_function_arg arena ty 0
+                            let result selfhost_type_arena_function_result arena ty
+                            if and eq arity 1 and is_some parameter is_some result:
+                                then: selfhost_type_arena_types_equal arena unwrap parameter unwrap result
+                                else: false
+                        _: false
 
-//: 単項の前置式の列を 1 度だけ走査する。仮引数や単独の変数に到達した場合は直前の関数から検査する。
-//: 関数候補が存在しない名前や修飾名は内側の呼び出しに含めない。
+//: 連続する呼び出しのうち、期待型を保ったまま検査を開始できる最も内側の位置を返す。
+//: 走査は関数名ごとに 1 回であり、型アリーナや検査済みの式木を複製しない。
 pub fn unary_source %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate Result Option i32 SelfhostCallableCandidateCollectError \tokens\source\arena\prefix\scope\signatures\candidates:
     let n selfhost_expr_prefix_list_len prefix
     let mut index 1
     let mut current %Result Option i32 SelfhostCallableCandidateCollectError Result::Ok none
-    let mut scan and (missing_evidence candidates) (unary_candidates arena candidates)
-    while and scan (lt index n):
+    let mut scan forwards_expectation arena candidates
+    while and scan lt index n:
         do:
             let next selfhost_expr_prefix_list_get prefix index
             set scan false
@@ -66,10 +54,9 @@ pub fn unary_source %impure fn &Vec SelfhostToken impure fn str impure fn &Selfh
                             match collect_candidates source tokens head scope signatures SelfhostCandidatePosition::Operand:
                                 Result::Err e: set current Result::Err e
                                 Result::Ok nested:
-                                    if gt (v::len &nested) 0:
-                                        then:
-                                            set current Result::Ok some index
-                                            set scan unary_candidates arena &nested
+                                    set scan forwards_expectation arena &nested
+                                    if scan:
+                                        then: set current Result::Ok some index
                                         else: unit
                                     v::free nested
                         _: unit

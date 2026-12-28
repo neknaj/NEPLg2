@@ -6,6 +6,34 @@
 //:
 //: ### 注意
 //: - 戻り値は entry 名だけです。親 path との結合は caller が行います。
+//:
+//: 列挙結果にはディレクトリ名を含めず、直下の名前をバイト順で返す。
+//: WASI の `fd_readdir` に未対応のホストでは `ENOSYS` が返る。空の一覧と区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/dir/path" as *
+//:| #import "std/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     match fs_read_dir "tests/fixtures/fs/dirlist":
+//:         Result::Ok names:
+//:             assert_eq 3 v::len &names
+//:             assert_eq "alpha.nepl" unwrap v::get &names 0
+//:             assert_eq "beta.n.md" unwrap v::get &names 1
+//:             assert_eq "zeta.txt" unwrap v::get &names 2
+//:             v::free names
+//:         Result::Err cause:
+//:             assert_eq 52 unwrap fs_error_errno &cause
+//:     0
+//: ```
 
 #indent 4
 
@@ -73,7 +101,7 @@ pub fn fs_read_dir %impure fn str Result Vec str FsError \path:
                             Result::Ok entries
                         Result::Err close_errno:
                             v::free entries
-                            Result::Err fs_error_from_errno FsOperation::CloseAfterReadDir close_errno
+                            Result::Err fs_error_from_errno FsOperation::CloseAfterReadDir WasiErrno close_errno
                 Result::Err read_error:
                     match fs_close_raw_errno fd:
                         Result::Ok _:

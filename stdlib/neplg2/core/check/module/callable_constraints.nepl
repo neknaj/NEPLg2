@@ -1,0 +1,231 @@
+#indent 4
+
+//: # 高階関数で返却する関数の境界
+//: 関数型の各引数の位置をキーとし、関数値を受け渡す先で同じ境界が必要な位置を連結する。
+//: 仮引数の個数が確定した宣言自身の引数列は分割しない。各段の型の照合は式の検査で行う。
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/ty/ty" as *
+#import "../expr/function_boundary" as *
+#import "../expr/candidate_collection" as *
+
+//: 仮引数の型に引数が二つ以上連なる関数型がなければ、領域確保と本体の走査を省略する。
+pub fn has_open_parameter %fn &SelfhostTypeArena fn SelfhostTypeId bool \arena\callable:
+    let count unwrap_or selfhost_type_arena_function_arg_count arena callable 0
+    let mut index 0
+    let mut found false
+    while and lt index count not found:
+        do:
+            let ty unwrap selfhost_type_arena_function_arg arena callable index
+            set found gt unwrap_or selfhost_type_arena_function_arg_count arena ty 0 1
+            set index add index 1
+    found
+
+//: 空でない関数型の引数列を共有アリーナ内の位置で識別する。
+fn first_argument %fn &SelfhostTypeArena fn SelfhostTypeId i32 \arena\ty:
+    match unwrap selfhost_type_arena_get_record arena ty:
+        SelfhostTypeRecord::Function signature:
+            match signature.args:
+                SelfhostFunctionTypeArgRange::Range args: args.first_arg
+                _:
+                    #intrinsic "unreachable"
+        _:
+            #intrinsic "unreachable"
+
+//: 同値類の代表を求める。負の値は根を表し、探索中にたどった経路を短縮する。
+//: 根の値は未確定のとき -1、引数の直前に返却が必要なとき -2 である。
+fn representative %impure fn &Vec i32 impure fn i32 i32 \links\index:
+    let mut root index
+    let mut parent unwrap v::get links root
+    while ge parent 0:
+        do:
+            set root parent
+            set parent unwrap v::get links root
+    let mut current index
+    while ne current root:
+        do:
+            let next unwrap v::get links current
+            v::replace links current root
+            set current next
+    root
+
+//: 境界を共有する二つの位置を結ぶ。いずれかで返却位置が確定していれば他方にも伝わる。
+fn connect %impure fn &Vec i32 impure fn i32 impure fn i32 unit \links\left\right:
+    let a representative links left
+    let b representative links right
+    if ne a b:
+        then:
+            let first if lt a b a b
+            let second if lt a b b a
+            if eq unwrap v::get links second -2:
+                then: v::replace links first -2
+                else: unit
+            v::replace links second first
+        else: unit
+
+//: 型式と実引数の型列が一致するとき、宣言の返却位置を型式へ写す。
+//: 仮引数を別の関数へ渡す場合は未確定の位置同士を、型列上で一対一に対応付ける。
+pub fn constrain_argument %impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn bool unit \arena\links\formal\actual\declared:
+    if eq 0 unwrap_or function_suffix arena formal actual 1:
+        then:
+            let first first_argument arena formal
+            let count unwrap selfhost_type_arena_function_arg_count arena formal
+            let mut stage actual
+            let mut consumed 0
+            while lt consumed count:
+                do:
+                    let width unwrap selfhost_type_arena_function_arg_count arena stage
+                    if or not declared gt consumed 0:
+                        then:
+                            let base first_argument arena stage
+                            let mut index 1
+                            while lt index width:
+                                do:
+                                    connect links add first add consumed index add base index
+                                    set index add index 1
+                        else: unit
+                    set consumed add consumed width
+                    if lt consumed count:
+                        then:
+                            v::replace links representative links add first consumed -2
+                            set stage unwrap selfhost_type_arena_function_result arena stage
+                        else: unit
+        else: unit
+
+//: 適用して得る関数に必要な引数列から、仮引数を何個消費して返却するかを求める。
+//: 宣言自身の引数が残る場合は分割せず、未解決の適用を通常の型検査に委ねる。
+pub fn constrain_result %impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn bool Option i32 \arena\links\source\expected\declared:
+    if declared:
+        then:
+            let result unwrap selfhost_type_arena_function_result arena source
+            constrain_argument arena links expected result false
+            none
+        else:
+            match function_suffix arena source expected:
+                Option::None: none
+                Option::Some cut:
+                    let first add first_argument arena source cut
+                    if gt cut 0:
+                        then: v::replace links representative links first -2
+                        else: unit
+                    let base first_argument arena expected
+                    let width unwrap selfhost_type_arena_function_arg_count arena expected
+                    let mut index 1
+                    while lt index width:
+                        do:
+                            connect links add first index add base index
+                            set index add index 1
+                    some cut
+
+//: 記録済みの型のうち、境界の変更で再構築したものだけを置換する。
+fn resolved %fn &Vec Option SelfhostTypeId fn SelfhostTypeId SelfhostTypeId \replacements\ty:
+    unwrap_or unwrap v::get replacements ty.index ty
+
+//: 引数列の半開区間を一段の関数型として登録する。結果型と引数型は必ず先に登録される。
+fn build_stage %impure fn SelfhostTypeArena impure fn &Vec Option SelfhostTypeId impure fn SelfhostTypeId impure fn i32 impure fn i32 impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\replacements\original\start\end\result:
+    match v::filled sub end start original:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok params:
+            let mut index start
+            while lt index end:
+                do:
+                    let formal unwrap selfhost_type_arena_function_arg &arena original index
+                    v::replace &params sub index start resolved replacements formal
+                    set index add index 1
+            let effect unwrap selfhost_type_arena_function_effect &arena original
+            selfhost_type_arena_add_function arena effect params result
+
+//: 引数列を末尾から一度たどり、必要な返却位置だけで分割する。
+//: 引数型と結果型に変更がなく、分割も不要な場合は元の型 ID を維持する。
+fn rebuild %impure fn SelfhostTypeArena impure fn &Vec i32 impure fn &Vec Option SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArena StdErrorKind \arena\links\replacements\original:
+    let count unwrap selfhost_type_arena_function_arg_count &arena original
+    let first if gt count 0 first_argument &arena original 0
+    let tail unwrap selfhost_type_arena_function_result &arena original
+    let mut result resolved replacements tail
+    let mut changed ne tail.index result.index
+    let mut end count
+    let mut index count
+    let mut state %Result SelfhostTypeArena StdErrorKind Result::Ok arena
+    while gt index 0:
+        do:
+            set index sub index 1
+            set state match state:
+                Result::Err e:
+                    set index 0
+                    Result::Err e
+                Result::Ok current:
+                    let arg unwrap selfhost_type_arena_function_arg &current original index
+                    let replacement resolved replacements arg
+                    if ne replacement.index arg.index:
+                        then: set changed true
+                        else: unit
+                    let root representative links add first index
+                    if and gt index 0 eq unwrap v::get links root -2:
+                        then:
+                            set changed true
+                            match build_stage current replacements original index end result:
+                                Result::Err e: Result::Err e
+                                Result::Ok added:
+                                    set result selfhost_type_arena_alloc_type_id &added
+                                    set end index
+                                    Result::Ok selfhost_type_arena_alloc_into_arena added
+                        else: Result::Ok current
+    match state:
+        Result::Err e: Result::Err e
+        Result::Ok current:
+            if changed:
+                then:
+                    match build_stage current replacements original 0 end result:
+                        Result::Err e: Result::Err e
+                        Result::Ok added:
+                            v::replace replacements original.index some selfhost_type_arena_alloc_type_id &added
+                            Result::Ok selfhost_type_arena_alloc_into_arena added
+                else: Result::Ok current
+
+//: 古い型 ID の昇順で子から親へ変更を伝播し、最後に署名表の型を一括で更新する。
+//: 宣言の位置、可視性、定義 ID は保持する。失敗時は署名表を更新しない。
+pub fn resolve_constraints %impure fn SelfhostTypeArena impure fn &Vec i32 impure fn &SelfhostCallableSignatureTable Result SelfhostTypeArena StdErrorKind \arena\links\table:
+    let count selfhost_type_arena_len &arena
+    match v::filled count %Option SelfhostTypeId none:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok replacements:
+            let mut state %Result SelfhostTypeArena StdErrorKind Result::Ok arena
+            let mut index 0
+            while lt index count:
+                do:
+                    let ty selfhost_type_id_new index
+                    set state match state:
+                        Result::Err e:
+                            set index count
+                            Result::Err e
+                        Result::Ok current:
+                            if is_some selfhost_type_arena_function_arg_count &current ty:
+                                then: rebuild current links &replacements ty
+                                else: Result::Ok current
+                    set index add index 1
+            let entries signature_entries table
+            match state:
+                Result::Err e:
+                    v::free replacements
+                    Result::Err e
+                Result::Ok current:
+                    set index 0
+                    while lt index v::len entries:
+                        do:
+                            let entry unwrap v::get entries index
+                            let original entry.callable_type
+                            let ty resolved &replacements original
+                            if ne ty.index original.index:
+                                then: v::replace entries index SelfhostCallableSignature entry.def_id ty entry.effect entry.generic_state entry.span entry.visibility entry.origin
+                                else: unit
+                            set index add index 1
+                    v::free replacements
+                    Result::Ok current

@@ -1,0 +1,152 @@
+//: # alloc/fs/memory/types
+//: メモリ FS の[上限/じょうげん]と[索引/さくいん]を[定義/ていぎ]する。バイト[列/れつ]は FS がまとめて[所有/しょゆう]する。
+//:
+//: 空ファイルと空ディレクトリはいずれも本文を消費しない。種別は索引から判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 2 8 0
+//:     let folder unwrap_ok create_dir empty "src"
+//:     let fs unwrap_ok write folder "src/a" ""
+//:     let parent unwrap_ok entry_at &fs 0
+//:     let child unwrap_ok entry_at &fs 1
+//:     assert parent.directory
+//:     assert not child.directory
+//:     assert_eq "src/a" child.path
+//:     assert_eq child.start child.end
+//:     assert_eq 0 data_len &fs
+//:     free fs
+//:     0
+//: ```
+
+#indent 4
+
+#import "core/traits/copy" as *
+#import "../error" as { VfsOperation }
+
+//: ## MemoryLimits
+//: `entries` はルートを[除/のぞ]く[項目/こうもく][数/すう]、`path_bytes` は[正規化後/せいきかご]のパス 1 [件/けん]の UTF-8 バイト[数/すう]、
+//: `data_bytes` は[全/ぜん]ファイルの[本文/ほんぶん]の[合計/ごうけい]バイト[数/すう]の[上限/じょうげん]である。
+//: 0 はその[資源/しげん]の[使用/しよう]を[許可/きょか]しない。[作業/さぎょう][領域/りょういき]と[確保済/かくほず]みの[余剰/よじょう][容量/ようりょう]は[含/ふく]めない。
+//: 本文と索引の各配列は、それぞれの上限を超えて拡張しない。更新中は新旧の配列が同時に存在し得る。
+//: パスの正規化や列挙結果の配列にも別途領域を要する。実際の確保に失敗した場合は Storage を返す。
+//:
+//: 上限の 0 はその資源を使用しない設定である。負数は設定の誤りとして拒否する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let invalid unwrap_err new MemoryLimits 4 -1 16
+//:     match error_kind &invalid:
+//:         VfsErrorKind::InvalidOperation: unit
+//:         _: test_fail "負の上限を受理した"
+//:     let only_root unwrap_ok new MemoryLimits 0 0 0
+//:     assert unwrap_ok is_dir &only_root "."
+//:     free only_root
+//:     0
+//: ```
+pub struct MemoryLimits:
+    entries %i32
+    path_bytes %i32
+    data_bytes %i32
+
+impl Clone for MemoryLimits:
+    fn clone %fn &MemoryLimits MemoryLimits \self: *self
+
+impl Copy for MemoryLimits:
+    fn copy_mark %fn MemoryLimits MemoryLimits \self: self
+
+//: [項目/こうもく]の[種別/しゅべつ]と[本文/ほんぶん]の[半開区間/はんかいくかん]を[保持/ほじ]する。
+//: ディレクトリと[空/から]ファイルは `directory` で[区別/くべつ]する。
+//:
+//: 本文の位置は UTF-8 のバイト数で表す。最初のファイルの直後から次の本文を格納する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 3 16 12
+//:     let first unwrap_ok write empty "log" "あ"
+//:     let second unwrap_ok write first "next" "ok"
+//:     let item unwrap_ok entry_at &second 1
+//:     assert_eq "next" item.name
+//:     assert_eq 3 item.start
+//:     assert_eq 5 item.end
+//:     free second
+//:     0
+//: ```
+pub struct MemoryEntry:
+    path %str
+    name %str
+    directory %bool
+    start %i32
+    end %i32
+
+impl Clone for MemoryEntry:
+    fn clone %fn &MemoryEntry MemoryEntry \self: *self
+
+impl Copy for MemoryEntry:
+    fn copy_mark %fn MemoryEntry MemoryEntry \self: self
+
+//: [書/か]き[込/こ]みを[始/はじ]める[前/まえ]に[確定/かくてい]した[変更/へんこう][内容/ないよう]である。
+//: `old_size` は[追記/ついき]に[成功/せいこう]した[後/あと]の[失敗/しっぱい]で[元/もと]の[長/なが]さを[復元/ふくげん]するために[使/つか]う。
+//:
+//: 本文を短縮すると、後続の範囲を移動した位置から新しい本文が始まる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty unwrap_ok new MemoryLimits 2 4 8
+//:     let first unwrap_ok write empty "a" "abcd"
+//:     let both unwrap_ok write first "b" "EF"
+//:     let changed unwrap_ok write both "a" "x"
+//:     let item unwrap_ok entry_at &changed 0
+//:     let other unwrap_ok entry_at &changed 1
+//:     assert_eq 0 other.start
+//:     assert_eq other.end item.start
+//:     assert_eq 3 item.end
+//:     free changed
+//:     0
+//: ```
+pub struct MemoryChange:
+    operation %VfsOperation
+    old_size %i32
+    before %MemoryEntry
+    after %MemoryEntry
+    existing %bool
+    deleting %bool
+
+impl Clone for MemoryChange:
+    fn clone %fn &MemoryChange MemoryChange \self: *self
+
+impl Copy for MemoryChange:
+    fn copy_mark %fn MemoryChange MemoryChange \self: self

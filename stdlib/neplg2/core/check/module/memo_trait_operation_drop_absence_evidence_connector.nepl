@@ -171,9 +171,9 @@ impl Copy for SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorStage0Summar
 //: selfhost_memo_trait_operation_drop_absence_evidence_connector_preflight_result: Drop record の既存有無を[検査/けんさ]する
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(table)`: 対象 TypeId / Drop record が存在しません。caller は no-drop absence を追加できます。
-//: - `Err(DropEvidenceAlreadyPresent(_))`: 既存 Drop status があるため、absence connector は上書きしません。この関数は返る前に table owner を閉じます。
-//: - `Err(EvidenceTableRejected(_))`: duplicate など table consistency failure です。この関数は返る前に table owner を閉じます。
+//: - `Result::Ok table`: 対象 TypeId / Drop record が存在しません。caller は no-drop absence を追加できます。
+//: - `Result::Err SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::DropEvidenceAlreadyPresent status`: 既存 Drop status があるため、absence connector は上書きしません。この関数は返る前に table owner を閉じます。
+//: - `Result::Err SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind::EvidenceTableRejected reason`: duplicate など table consistency failure です。この関数は返る前に table owner を閉じます。
 fn selfhost_memo_trait_operation_drop_absence_evidence_connector_preflight_result %impure fn SelfhostMemoTraitOperationEvidenceTable impure fn SelfhostTypeId Result SelfhostMemoTraitOperationEvidenceTable SelfhostMemoTraitOperationDropAbsenceEvidenceConnectorErrorKind \table\type_id:
     match selfhost_memo_trait_operation_evidence_status_for_type_operation_result &table type_id SelfhostMemoTraitOperationEvidenceKind::Drop:
         Result::Ok status:

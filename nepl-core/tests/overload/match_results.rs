@@ -61,11 +61,11 @@ fn result_context_does_not_select_a_scrutinee_or_a_discarded_call() {
 fn nonreturning_arm_does_not_hide_disagreement_between_returning_arms() {
     for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
         for first in [
-            "#intrinsic \"unreachable\" <> ()",
+            "#intrinsic \"unreachable\"",
             "%i32 stop",
         ] {
             let body = format!("let value match 1:\n        0:\n            {first}\n        1:\n            37\n        _:\n            true\n    17");
-            let source = &cases(&body)[0].replace("fn main", "fn stop %fn void never \\void:\n    #intrinsic \"unreachable\" <> ()\nfn main");
+            let source = &cases(&body)[0].replace("fn main", "fn stop %fn void never \\void:\n    #intrinsic \"unreachable\"\nfn main");
             let diagnostics = diagnostics_for_src_with_target(source, target);
             let diag = diagnostics
                 .iter()
@@ -123,8 +123,8 @@ fn incompatible_if_results_are_rejected_with_and_without_an_expected_type() {
 #[test]
 fn diverging_if_arm_does_not_prevent_selection_in_the_other_arm() {
     for (condition, yes, no) in [
-        ("true", "pick 12", "#intrinsic \"unreachable\" <> ()"),
-        ("false", "#intrinsic \"unreachable\" <> ()", "pick 12"),
+        ("true", "pick 12", "#intrinsic \"unreachable\""),
+        ("false", "#intrinsic \"unreachable\"", "pick 12"),
     ] {
         let body = format!("if:\n        {condition}\n        then:\n            {yes}\n        else:\n            {no}");
         for src in cases(&body) {
@@ -154,7 +154,7 @@ fn a_loop_prefers_unit_and_reports_incompatible_results_at_the_body() {
             );
             let unit = src.replace(
                 "fn pick %fn bool bool \\_: true",
-                "fn pick %fn i32 unit \\_: ()",
+                "fn pick %fn i32 unit \\_: unit",
             );
             let diagnostics = diagnostics_for_src_with_target(&unit, target);
             assert!(

@@ -2,7 +2,7 @@
 //: [文字列/もじれつ]を[期待型/きたいがた]の[値/あたい]に[変換/へんかん]する。[変換/へんかん]に[失敗/しっぱい]した場合は `StdErrorKind::ParseError` を[返/かえ]す。
 //: [入力/にゅうりょく]の `str` を直接[参照/さんしょう]して[数値/すうち]を[解析/かいせき]するため、[文字列/もじれつ]を[複製/ふくせい]する[領域/りょういき]を必要としない。
 //: `u8` は 0 から 255 までを受理する。`bool` は英小文字の `"true"` または `"false"` だけを受理する。
-//: [整数/せいすう]の不正な桁の[位置/いち]や桁あふれを区別するには `core/str/integer/parse` の `parse` を使用する。
+//: 真偽値の表記の誤り、不正な桁の[位置/いち]、桁あふれなどを区別するには `parse` を使う。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -32,7 +32,7 @@
 #indent 4
 
 #import "core/result" as *
-#import "core/math/int128/types" as { i128 }
+#import "core/math/int128/types" as { i128, u128 }
 #import "core/math/bool" as *
 #import "core/math/i32" as *
 #import "core/cast" as *
@@ -85,8 +85,8 @@ pub fn deserialize <.T: Deserialize> %fn str Result .T StdErrorKind \s:
     Deserialize::deserialize s
 
 //: ## parse_err_to_std
-//: 既存の[数値/すうち][変換/へんかん]が[返/かえ]す `Result .T i32` の[成功/せいこう][値/あたい]をそのまま保持し、[失敗/しっぱい][値/あたい]を `StdErrorKind::ParseError` に[変換/へんかん]する。
-//: [入力/にゅうりょく]を 1 回[照合/しょうごう]する。計算時間と[追加/ついか][領域/りょういき]は O(1) である。
+//: [解析/かいせき]結果 `Result .T .E` の[成功/せいこう][値/あたい]をそのまま保持し、[失敗/しっぱい][値/あたい]を `StdErrorKind::ParseError` に[変換/へんかん]する。
+//: [入力/にゅうりょく]を 1 回[照合/しょうごう]する。計算時間と[追加/ついか][領域/りょういき]は一定である。
 //:
 //: neplg2:test
 //: ret: 17
@@ -98,9 +98,9 @@ pub fn deserialize <.T: Deserialize> %fn str Result .T StdErrorKind \s:
 //:| #import "core/result" as *
 //: fn main %fn void i32 \void:
 //:     let parsed %Result i32 i32 Result::Ok 17
-//:     unwrap_or (parse_err_to_std parsed) 0
+//:     unwrap_or parse_err_to_std parsed 0
 //: ```
-pub fn parse_err_to_std <.T> %fn Result .T i32 Result .T StdErrorKind \r:
+pub fn parse_err_to_std <.T, .E> %fn Result .T .E Result .T StdErrorKind \r:
     match r:
         Result::Ok v:
             Result::Ok v
@@ -113,23 +113,28 @@ impl Deserialize for str:
 
 impl Deserialize for bool:
     fn deserialize %fn str Result bool StdErrorKind \s:
-        parse_err_to_std to_bool s
+        parse_err_to_std parse s
 
 impl Deserialize for i32:
     fn deserialize %fn str Result i32 StdErrorKind \s:
-        parse_err_to_std to_i32 s
+        parse_err_to_std parse s
 
 impl Deserialize for i64:
     fn deserialize %fn str Result i64 StdErrorKind \s:
-        parse_err_to_std to_i64 s
+        parse_err_to_std parse s
 
 impl Deserialize for i128:
     fn deserialize %fn str Result i128 StdErrorKind \s:
-        parse_err_to_std to_i128 s
+        parse_err_to_std parse s
+
+impl Deserialize for u128:
+    fn deserialize %fn str Result u128 StdErrorKind \s:
+        parse_err_to_std parse s
 
 impl Deserialize for u8:
+    //: 符号付きの十進表記で負のゼロも受理する。数値が 0〜255 の範囲にあることを確認してから変換する。
     fn deserialize %fn str Result u8 StdErrorKind \s:
-        match to_i32 s:
+        match %Result i32 IntegerParseError parse s:
             Result::Ok v:
                 if:
                     and ge v 0 le v 255
@@ -143,8 +148,8 @@ impl Deserialize for u8:
 
 impl Deserialize for f32:
     fn deserialize %fn str Result f32 StdErrorKind \s:
-        parse_err_to_std to_f32 s
+        parse_err_to_std parse s
 
 impl Deserialize for f64:
     fn deserialize %fn str Result f64 StdErrorKind \s:
-        parse_err_to_std to_f64 s
+        parse_err_to_std parse s

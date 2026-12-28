@@ -15,7 +15,7 @@
 pub fn extra_span %fn &Vec SelfhostToken fn &SelfhostExprPrefixList fn i32 fn SelfhostExprPrefixItem SelfhostSourceSpan \tokens\prefix\index\item:
     let next add index 1
     let last match item.kind:
-        SelfhostExprPrefixItemKind::BlockMarker: sub (selfhost_expr_prefix_list_len prefix) 1
+        SelfhostExprPrefixItemKind::BlockMarker: sub selfhost_expr_prefix_list_len prefix 1
         SelfhostExprPrefixItemKind::MinusMarker: next
         SelfhostExprPrefixItemKind::AtMarker: next
         _: index
@@ -24,8 +24,4 @@ pub fn extra_span %fn &Vec SelfhostToken fn &SelfhostExprPrefixList fn i32 fn Se
         Option::Some end:
             match item.kind:
                 SelfhostExprPrefixItemKind::AtMarker: end.span
-                SelfhostExprPrefixItemKind::Group:
-                    match selfhost_expr_group_range tokens item:
-                        SelfhostSyntaxRange::Range inner: inner.span
-                        SelfhostSyntaxRange::Empty: item.span
                 _: source_span_new_unchecked item.span.file_id item.span.start end.span.end

@@ -27,7 +27,7 @@ neplg2:test[should_panic]
 #target wasix
 #no_prelude
 fn main %fn void i32 \void:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 ```
 
 ## wasi_zero_exit
@@ -69,5 +69,5 @@ exit_code: 0
 #target wasix
 #no_prelude
 fn main %fn void unit \void:
-    ()
+    unit
 ```

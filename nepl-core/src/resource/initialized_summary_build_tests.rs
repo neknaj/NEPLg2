@@ -150,10 +150,7 @@ fn variant_param_summary_scan_skips_without_return_branch_output() {
     let other_value = Place::local(String::from("other"), unit);
     let condition = Place::local(String::from("cond"), unit);
 
-    assert!(!ops_produce_return_by_branch_or_match(
-        &[],
-        &return_value
-    ));
+    assert!(variant_return_origin(&[], &return_value).is_none());
 
     let ops = vec![ResourceOp::Branch {
         output: other_value.clone(),
@@ -166,10 +163,7 @@ fn variant_param_summary_scan_skips_without_return_branch_output() {
         span: Span::dummy(),
     }];
 
-    assert!(!ops_produce_return_by_branch_or_match(
-        &ops,
-        &return_value
-    ));
+    assert!(variant_return_origin(&ops, &return_value).is_none());
 }
 
 /// return value を直接作る top-level Branch は、variant-param summary が
@@ -194,9 +188,9 @@ fn variant_param_summary_scan_detects_return_branch_output() {
         span: Span::dummy(),
     }];
 
-    assert!(ops_produce_return_by_branch_or_match(
-        &ops,
-        &return_value
+    assert!(matches!(
+        variant_return_origin(&ops, &return_value),
+        Some((_, ResourceOp::Branch { .. }))
     ));
 }
 
@@ -231,6 +225,8 @@ fn call(name: &str, ty: crate::types::TypeId) -> ResourceOp {
         output: Place::local(String::from("call_out"), ty),
         target: ResourceCallTarget::User {
             name: String::from(name),
+            scalar: None,
+            non_owning_address_view: false,
             type_args: vec![],
         },
         args: vec![],

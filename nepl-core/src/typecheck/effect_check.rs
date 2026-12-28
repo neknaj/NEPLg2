@@ -16,6 +16,29 @@ use super::syntax_helpers::gate_allows;
 use super::BlockChecker;
 
 impl<'a> BlockChecker<'a> {
+    /// 通常の文脈では宣言された effect に従う。推論対象の無名関数では、
+    /// 実際に選択した呼び出しや命令だけを本体の effect に反映する。
+    pub(super) fn permits_impure(&mut self) -> bool {
+        if let Some(effect) = &mut self.inferred_effect {
+            *effect = Effect::Impure;
+            true
+        } else {
+            self.current_effect == Effect::Impure
+        }
+    }
+
+    fn require_impure_body(&mut self, span: Span, message: alloc::string::String) -> bool {
+        if self.permits_impure() {
+            return true;
+        }
+        self.diagnostics.push(effect_error(
+            EffectDiagnosticCode::PureCallsImpure,
+            message,
+            span,
+        ));
+        false
+    }
+
     pub(super) fn validate_raw_body_effect(&mut self, body: &HirBody, span: Span) -> bool {
         if matches!(self.current_effect, Effect::Pure) {
             let memory_ops = raw_body_memory_operations(body);
@@ -24,61 +47,51 @@ impl<'a> BlockChecker<'a> {
                 .copied()
                 .find(|operation| !self.raw_body_memory_operation_allowed(*operation, span))
             {
-                self.diagnostics.push(effect_error(
-                    EffectDiagnosticCode::PureCallsImpure,
+                return self.require_impure_body(
+                    span,
                     format!(
                         "pure raw body cannot access raw memory instruction '{}'",
                         operation.as_str()
                     ),
-                    span,
-                ));
-                return false;
+                );
             }
             for callee in raw_body_direct_callee_effects(body) {
                 match callee {
                     RawBodyDirectCallee::RawMemory { callee, operation } => {
                         if !self.raw_memory_operation_allowed(operation, span) {
-                            self.diagnostics.push(effect_error(
-                                EffectDiagnosticCode::PureCallsImpure,
-                                format!("pure raw body cannot call raw memory helper '{}'", callee),
+                            return self.require_impure_body(
                                 span,
-                            ));
-                            return false;
+                                format!("pure raw body cannot call raw memory helper '{}'", callee),
+                            );
                         }
                     }
                     RawBodyDirectCallee::BackendIntrinsic { callee, intrinsic } => {
                         if let Some(operation) = intrinsic.memory_operation() {
                             if !self.raw_body_memory_operation_allowed(operation, span) {
-                                self.diagnostics.push(effect_error(
-                                    EffectDiagnosticCode::PureCallsImpure,
+                                return self.require_impure_body(
+                                    span,
                                     format!(
                                         "pure raw body cannot access raw memory instruction '{}'",
                                         operation.as_str()
                                     ),
-                                    span,
-                                ));
-                                return false;
+                                );
                             }
                         } else if matches!(intrinsic.surface_effect(), Effect::Impure) {
-                            self.diagnostics.push(effect_error(
-                                EffectDiagnosticCode::PureCallsImpure,
-                                format!("pure raw body cannot call backend intrinsic '{}'", callee),
+                            return self.require_impure_body(
                                 span,
-                            ));
-                            return false;
+                                format!("pure raw body cannot call backend intrinsic '{}'", callee),
+                            );
                         }
                     }
                     RawBodyDirectCallee::Other(callee) => {
                         if !self.raw_callee_is_proven_pure(&callee) {
-                            self.diagnostics.push(effect_error(
-                                EffectDiagnosticCode::PureCallsImpure,
+                            return self.require_impure_body(
+                                span,
                                 format!(
                                     "pure raw body cannot call '{}' without a pure callee proof",
                                     callee
                                 ),
-                                span,
-                            ));
-                            return false;
+                            );
                         }
                     }
                 }

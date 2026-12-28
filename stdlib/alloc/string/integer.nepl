@@ -1,5 +1,5 @@
 //: # [整数/せいすう]と真偽[値/あたい]の[解析/かいせき]と書式化
-//: `i32`、`i64`、`i128`、`u128` の[解析/かいせき]は `core/str/integer/parse`、書式化は `alloc/string/integer/format` を用いる。
+//: `u8`、`i32`、`i64`、`i128`、`u128` の[解析/かいせき]には `core/str/integer/parse` の `parse` を、書式化には `alloc/string/integer/format` の `format` を用いる。
 //: 真偽[値/あたい]と[整数/せいすう]の各桁の[操作/そうさ]は `core/str/integer/common` から公開する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
@@ -11,7 +11,7 @@
 //:| #import "alloc/string" as *
 //:| #import "std/test" as *
 //:| #import "core/result" as *
-//: fn assert_i32_ok %fn str fn Result i32 i32 fn i32 TestAssertion \label\got\expected:
+//: fn assert_i32_ok %fn str fn Result i32 IntegerParseError fn i32 TestAssertion \label\got\expected:
 //:     match got:
 //:         Result::Ok actual:
 //:             assert_eq label expected actual
@@ -22,7 +22,7 @@
 //:     let report:
 //:         test_report_new "string_integer_facade_doc"
 //:         |> test_report_push assert_eq "format i32" "-42" format -42
-//:         |> test_report_push assert_i32_ok "parse i32" (to_i32 "42") 42
+//:         |> test_report_push assert_i32_ok "parse i32" parse "42" 42
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```

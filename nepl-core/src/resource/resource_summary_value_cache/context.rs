@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use crate::source_map::SourceCapabilities;
+use crate::source_map::{SourceCapabilities, SourceMap};
 use crate::span::{FileId, Span};
 use crate::types::TypeCtx;
 
@@ -28,6 +28,7 @@ use super::stable_hash::ResourceSummaryStableHasher;
 #[derive(Debug, Clone)]
 pub struct ResourceSummaryValueCacheContext {
     namespace_hash: u64,
+    pub(in crate::resource) bundled: Vec<Option<crate::resource::ResourceCheckDeferred>>,
     source_policy_hashes: Vec<(FileId, u64)>,
     source_policy_files: Vec<ResourceSummarySourcePolicyFile>,
     function_source_policy_cache: RefCell<
@@ -96,11 +97,33 @@ impl ResourceSummaryValueCacheContext {
     pub fn new(namespace_hash: u64) -> Self {
         Self {
             namespace_hash,
+            bundled: Vec::new(),
             source_policy_hashes: Vec::new(),
             source_policy_files: Vec::new(),
             function_source_policy_cache: RefCell::new(BTreeMap::new()),
             dependency_closure_base_hash_cache: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// SourceMap は FileId の順に重複なく列挙できる。同じパスのファイルも別々に登録する。
+    pub(crate) fn from_source_map(namespace_hash: u64, sources: &SourceMap) -> Option<Self> {
+        let mut context = Self::new(namespace_hash);
+        let files = sources.resource_files();
+        let count = files.size_hint().0;
+        context.source_policy_hashes.reserve(count);
+        context.source_policy_files.reserve(count);
+        for (index, (path, source, capabilities, _)) in files.enumerate() {
+            let file_id = FileId(u32::try_from(index).ok()?);
+            let policy_hash = sources.source_capability_policy_hash_for_file(file_id)?;
+            context.source_policy_hashes.push((file_id, policy_hash));
+            context.source_policy_files.push(ResourceSummarySourcePolicyFile {
+                file_id,
+                canonical_path: String::from(path),
+                source: String::from(source),
+                capabilities: capabilities.clone(),
+            });
+        }
+        Some(context)
     }
 
     pub fn insert_source_policy_hash(&mut self, file_id: FileId, policy_hash: u64) {
@@ -145,6 +168,13 @@ impl ResourceSummaryValueCacheContext {
 
     pub(super) fn namespace_hash(&self) -> ResourceSummaryCacheNamespaceHash {
         ResourceSummaryCacheNamespaceHash::from_stable_hash(self.namespace_hash)
+    }
+
+    /// 検査中に保持した本文と権限を移す。ポインタを含む問い合わせ表は持ち越さない。
+    pub(crate) fn into_source_files(self) -> impl Iterator<Item = (FileId, String, String, SourceCapabilities)> {
+        self.source_policy_files.into_iter().map(|file| {
+            (file.file_id, file.canonical_path, file.source, file.capabilities)
+        })
     }
 
     pub(super) fn namespace_stable_hash(&self) -> u64 {
@@ -211,17 +241,21 @@ impl ResourceSummaryValueCacheContext {
     }
 
     fn source_policy_hash_for_file(&self, file_id: FileId) -> Option<u64> {
-        self.source_policy_hashes
-            .iter()
-            .find(|(existing_file, _)| *existing_file == file_id)
-            .map(|(_, policy_hash)| *policy_hash)
+        Self::file_entry(&self.source_policy_hashes, file_id, |entry| entry.0)
+            .map(|entry| entry.1)
+    }
+
+    /// 個別登録した表では FileId が不連続な場合があるため、添字に対応する番号も検証する。
+    fn file_entry<T>(entries: &[T], id: FileId, key: impl Fn(&T) -> FileId) -> Option<&T> {
+        entries
+            .get(id.0 as usize)
+            .filter(|entry| key(entry) == id)
+            .or_else(|| entries.iter().find(|entry| key(entry) == id))
     }
 
     fn source_policy_hash_for_file_range(&self, range: SourcePolicyFileRange) -> Option<u64> {
-        if let Some(file) = self
-            .source_policy_files
-            .iter()
-            .find(|file| file.file_id == range.file_id)
+        if let Some(file) =
+            Self::file_entry(&self.source_policy_files, range.file_id, |file| file.file_id)
         {
             return file.capabilities.stable_scoped_policy_hash(
                 file.canonical_path.as_str(),
@@ -362,7 +396,7 @@ fn collect_match_arm_span_ranges(
     }
 }
 
-fn op_span(op: &ResourceOp) -> Span {
+pub(super) fn op_span(op: &ResourceOp) -> Span {
     match op {
         ResourceOp::Expr { span, .. }
         | ResourceOp::DeclareLocal { span, .. }
@@ -391,7 +425,7 @@ fn op_span(op: &ResourceOp) -> Span {
     }
 }
 
-fn terminator_span(terminator: &ResourceTerminator) -> Span {
+pub(super) fn terminator_span(terminator: &ResourceTerminator) -> Span {
     match terminator {
         ResourceTerminator::Return { span, .. }
         | ResourceTerminator::Unreachable { span }
@@ -447,6 +481,52 @@ mod tests {
             }],
             span: Span::new(function_file, 0, 12),
         }
+    }
+
+    #[test]
+    fn source_map_context_preserves_distinct_files_and_sparse_overrides() {
+        let mut sources = SourceMap::new();
+        let first = sources.add("/same.nepl", String::from("abcdefghijkl"));
+        let mut caps = SourceCapabilities::none();
+        caps.insert_use_site(SourceCapabilityUseSite::RawMemoryOperationBoundary {
+            operation: RawMemoryOp::Load,
+            span: SourceCapabilitySpan::from_span(Span::new(FileId(1), 10, 11)),
+        });
+        let second = sources.add_with_capabilities("/same.nepl", String::from("abcdefghijkl"), caps);
+        let bulk = ResourceSummaryValueCacheContext::from_source_map(7, &sources).unwrap();
+        let mut individual = ResourceSummaryValueCacheContext::new(7);
+        for id in [second, first] {
+            let hash = sources.source_capability_policy_hash_for_file(id).unwrap();
+            individual.insert_source_policy_hash(id, hash);
+            individual.insert_source_policy_file(
+                id,
+                "/same.nepl",
+                sources.get(id).unwrap(),
+                sources.capabilities(id),
+            );
+        }
+        assert_ne!(bulk.source_policy_hash_for_file(first), bulk.source_policy_hash_for_file(second));
+        for id in [first, second] {
+            assert_eq!(bulk.source_policy_hash_for_file(id), individual.source_policy_hash_for_file(id));
+            let range = SourcePolicyFileRange { file_id: id, start: 10, end: 11 };
+            assert_eq!(
+                bulk.source_policy_hash_for_file_range(range),
+                individual.source_policy_hash_for_file_range(range),
+            );
+        }
+        let function = simple_function(&TypeCtx::new(), first, second);
+        assert_eq!(
+            bulk.source_capability_policy_hash_for_function(&function),
+            individual.source_capability_policy_hash_for_function(&function),
+        );
+        let files: Vec<_> = bulk.into_source_files().collect();
+        assert_eq!(files.len(), 2);
+        assert_eq!((files[0].0, files[1].0), (first, second));
+        assert_eq!(files[1].3, sources.capabilities(second));
+        individual.insert_source_policy_hash(FileId(23), 71);
+        individual.insert_source_policy_hash(FileId(23), 73);
+        assert_eq!(individual.source_policy_hash_for_file(FileId(23)), Some(73));
+        assert_eq!(individual.source_policy_hash_for_file(FileId(2)), None);
     }
 
     #[test]

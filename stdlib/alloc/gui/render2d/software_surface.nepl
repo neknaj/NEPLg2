@@ -7,14 +7,14 @@
 //:
 //: ### [実装/じっそう]
 //: - pixel は row-major の RGBA8888 とし、`stride_bytes = width * 4`、`byte_len = height * stride_bytes` とします。
-//: - 作成時に geometry と byte length の overflow を先に検査し、その後 `alloc_region_bytes<u8>` で storage を確保します。
+//: - 作成時に geometry と byte length の overflow を先に検査し、その後 `alloc_region_bytes` で storage を確保します。
 //: - 読み取りは借用だけで行い、書き込みは owner を消費して成功時は更新済み owner、失敗時は owner-bearing error を返します。
 //: - pixel 書き込みは 4 channel すべての pointer projection を store 前に検査し、projection failure では 1 channel も変更しません。
 //:
 //: ### [注意/ちゅうい]
 //: - この module は `core/mem` の safe facade だけを使います。
 //: - raw address accessor、Canvas、DOM、minifb、DrawTarget、RenderTarget、font glyf 実装には依存しません。
-//: - `RegionToken` 由来の pointer projection が成功した後の `store_u8` は、この owner が正規 allocator から得た storage を保持する限り失敗しない契約です。
+//: - `RegionToken` から取得した `MemPtr u8` への `store` は、確保した領域を保持している限り成功する。
 //: - SourceOver 合成や alpha-mask drain は、この surface owner を消費する上位 API として追加します。
 //:
 //: neplg2:test[skip]
@@ -163,36 +163,36 @@ pub fn gui_rgba8888_software_surface_shape %fn i32 fn i32 Result GuiRgba8888Soft
                                     Result::Ok gui_rgba8888_software_surface_shape_new width height stride_bytes byte_len
 
 fn gui_rgba8888_software_surface_store_channel %fn &RegionToken u8 fn i32 fn i32 Result unit GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\value:
-    match region_ptr_at<u8,u8> storage byte_offset:
+    match %Result MemPtr u8 str region_ptr_at storage byte_offset:
         Result::Err _e:
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
         Result::Ok ptr:
-            match store_u8 ptr value:
+            match store ptr value:
                 Result::Err _e:
                     Result::Err GuiRgba8888SoftwareSurfaceErrorKind::StoreFailed
                 Result::Ok _:
                     Result::Ok unit
 
 fn gui_rgba8888_software_surface_project_channel %fn &RegionToken u8 fn i32 Result MemPtr u8 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset:
-    match region_ptr_at<u8,u8> storage byte_offset:
+    match %Result MemPtr u8 str region_ptr_at storage byte_offset:
         Result::Err _e:
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
         Result::Ok ptr:
             Result::Ok ptr
 
 fn gui_rgba8888_software_surface_store_projected_channel %fn MemPtr u8 fn i32 Result unit GuiRgba8888SoftwareSurfaceErrorKind \ptr\value:
-    match store_u8 ptr value:
+    match store ptr value:
         Result::Err _e:
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::StoreFailed
         Result::Ok _:
             Result::Ok unit
 
 fn gui_rgba8888_software_surface_load_channel %fn &RegionToken u8 fn i32 Result i32 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset:
-    match region_ptr_at<u8,u8> storage byte_offset:
+    match %Result MemPtr u8 str region_ptr_at storage byte_offset:
         Result::Err _e:
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
         Result::Ok ptr:
-            match load_u8 ptr:
+            match load ptr:
                 Option::None:
                     Result::Err GuiRgba8888SoftwareSurfaceErrorKind::LoadFailed
                 Option::Some value:
@@ -222,13 +222,13 @@ pub fn gui_rgba8888_software_surface_create %fn i32 fn i32 Result GuiRgba8888Sof
             Result::Err gui_rgba8888_software_surface_create_error kind
         Result::Ok shape:
             let byte_len %i32 gui_rgba8888_software_surface_shape_byte_len &shape
-            match alloc_region_bytes<u8> byte_len:
+            match %Result RegionToken u8 str alloc_region_bytes byte_len:
                 Result::Err _e:
                     Result::Err gui_rgba8888_software_surface_create_error GuiRgba8888SoftwareSurfaceErrorKind::OutOfMemory
                 Result::Ok storage:
                     match gui_rgba8888_software_surface_zero_region &storage byte_len:
                         Result::Err kind:
-                            match dealloc_region<u8> storage:
+                            match dealloc_region storage:
                                 Result::Err _drop:
                                     Result::Err gui_rgba8888_software_surface_create_error kind
                                 Result::Ok _:
@@ -269,10 +269,10 @@ fn gui_rgba8888_software_surface_pixel_offset %fn &GuiRgba8888SoftwareSurfaceOwn
                                     Result::Ok byte_offset
 
 fn gui_rgba8888_software_surface_write_color %fn &RegionToken u8 fn i32 fn Rgba8888 Result unit GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\color:
-    let r %i32 cast rgba8888_r &color
-    let g %i32 cast rgba8888_g &color
-    let b %i32 cast rgba8888_b &color
-    let a %i32 cast rgba8888_a &color
+    let r %i32 cast r &color
+    let g %i32 cast g &color
+    let b %i32 cast b &color
+    let a %i32 cast a &color
     match gui_rgba8888_software_surface_project_channel storage byte_offset:
         Result::Err kind:
             Result::Err kind
@@ -348,7 +348,7 @@ pub fn gui_rgba8888_software_surface_read_pixel %fn &GuiRgba8888SoftwareSurfaceO
 
 pub fn gui_rgba8888_software_surface_free %fn GuiRgba8888SoftwareSurfaceOwner Result unit GuiRgba8888SoftwareSurfaceErrorKind \surface:
     let storage %RegionToken u8 field::get surface "storage"
-    match dealloc_region<u8> storage:
+    match dealloc_region storage:
         Result::Err _e:
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::FreeFailed
         Result::Ok _:

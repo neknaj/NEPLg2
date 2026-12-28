@@ -9,6 +9,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_alias_rank::owner_cell_alias_rank;
 use super::model::{Place, PlaceProjection, PlaceRoot, ResourceOffset};
 use super::raw_cell_value_flow::{RawCellValueFlowEntry, RawCellValueFlowKind};
+use super::summary_projection::compose_index_scale;
 use super::type_pattern::type_pattern_matches;
 
 pub(super) fn raw_cell_places_equivalent(left: &Place, right: &Place) -> bool {
@@ -158,9 +159,12 @@ pub(super) fn place_with_canonical_symbolic_offsets(
                 } else if let Some((source, source_scale)) =
                     canonical_scaled_symbolic_offset_place(place, raw_aliases)
                 {
-                    if let Some(combined_scale) = scale.checked_mul(source_scale) {
+                    if let Some((combined_scale, shift)) =
+                        compose_index_scale(*scale, *offset, source_scale)
+                    {
                         *place = Box::new(source);
                         *scale = combined_scale;
+                        *offset = shift;
                     } else {
                         *place = Box::new(canonical_symbolic_offset_place(place, raw_aliases));
                     }
@@ -216,7 +220,7 @@ pub(super) fn place_without_zero_storage_offsets(place: &Place) -> Place {
     out
 }
 
-fn raw_cell_places_equivalent_with_aliases(
+pub(super) fn raw_cell_places_equivalent_with_aliases(
     left: &Place,
     right: &Place,
     raw_aliases: &RawCellAddressAliases,

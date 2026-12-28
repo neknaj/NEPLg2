@@ -19,7 +19,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 Diag HashSet i32 DefaultH
         Result::Ok hs:
             hs
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hs %HashSet i32 DefaultHash32 must_hs new DefaultHash32;
@@ -48,7 +48,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 Diag HashSet i32 DefaultH
         Result::Ok hs:
             hs
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 DefaultHash32 HashSet i32 DefaultHash32 \r:
     match r:
@@ -57,7 +57,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 De
         Result::Err e:
             let hs %HashSet i32 DefaultHash32 hashset_update_error_owner e;
             free hs;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hs0 %HashSet i32 DefaultHash32 must_hs new DefaultHash32;
@@ -92,7 +92,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 Diag HashSet i32 DefaultH
         Result::Ok hs:
             hs
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 DefaultHash32 HashSet i32 DefaultHash32 \r:
     match r:
@@ -101,7 +101,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 De
         Result::Err e:
             let hs %HashSet i32 DefaultHash32 hashset_update_error_owner e;
             free hs;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hs0 %HashSet i32 DefaultHash32 must_hs new DefaultHash32;
@@ -144,7 +144,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 Diag HashSet i32 DefaultH
         Result::Ok hs:
             hs
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 DefaultHash32 HashSet i32 DefaultHash32 \r:
     match r:
@@ -153,7 +153,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 De
         Result::Err e:
             let hs %HashSet i32 DefaultHash32 hashset_update_error_owner e;
             free hs;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let hs0 %HashSet i32 DefaultHash32 must_hs new DefaultHash32;

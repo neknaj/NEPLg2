@@ -228,7 +228,7 @@ fn main %impure fn void i32 \void:
     let wrong_hash %GuiResourceHash gui_resource_hash 0
     let wrong_expected %Option GuiResourceHash some wrong_hash
     let mismatch_ok %bool validate_hash_mismatch &mismatch_bytes wrong_expected
-    io_bytebuf_free mismatch_bytes
+    free mismatch_bytes
     let check0 assert_eq "byte length" 2 gui_font_resource_bytes_len &resource
     let check1 assert_eq "actual hash" 752165258 gui_resource_hash_raw &actual_hash
     let check2 assert "source vfs" source_is_vfs source

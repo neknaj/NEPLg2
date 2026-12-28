@@ -215,13 +215,15 @@ enum TypeExpectationSource {
 - annotation mismatch を後段の文字列診断で取り繕わない。
 - 一時的な compile-time shortcut を final design として残さない。
 
-## 先行引数と括弧内の期待型
+## 先行引数と入れ子の呼び出し
 
-`sub two (cast 1)` の `two` が `u8` なら、`sub` の第 1 引数が `i32` の候補は一致しない。第 2 引数に残る型が `u8` だけなら、括弧内の `cast` にも `u8` を渡す。括弧は式の範囲を定める。括弧の有無や宣言の順序は候補選択の条件に含めない。
+`sub two cast 1` で `two` が `u8` なら、`sub` の第 1 引数が `i32` の候補を除外する。残る候補の第 2 引数がすべて `u8` なら、内側の `cast 1` に期待型 `u8` を渡す。
+
+`pair read 7 given number` では、`number` が引数なしで返す値を `given` に渡す。`given number` の結果型から `pair` の候補を絞り、第 1 引数 `read 7` の結果型を決定する。各呼び出しの引数の個数が確定するまで、外側の式の境界を保留する。[後続引数の検査](../../nepl-core/tests/overload/following_arguments.rs)では宣言順を反転して同じ結果を確認する。
 
 [型の推論](../../nepl-core/src/typecheck/call_expectations.rs)では、引数ごとの型と結果の期待型から各候補を独立に検査する。未注釈の文字リテラルは `char`、`i32`、`u8` のいずれにもなり得るため、その時点の仮の型を候補の除外に使わない。
 
-`(make 7) |> pair true` では、`pair` の第 2 引数に `bool` を渡すことから第 1 引数の型を求める。`discard` が任意の型を受け取って `i32` を返す場合、`(make 7) |> discard` から `make` の結果型は決まらない。[回帰テスト](../../nepl-core/tests/overload/grouped_arguments.rs)はこの場合に曖昧さを報告し、内側の明示的な注釈が外側と矛盾する場合には呼び出しを拒否することを確認する。
+`make 7 |> pair true` では、`pair` の第 2 引数に `bool` を渡すことから第 1 引数の型を求める。`discard` が任意の型を受け取って `i32` を返す場合、`make 7 |> discard` から `make` の結果型は決まらない。[回帰テスト](../../nepl-core/tests/overload/nested_arguments.rs)はこの場合に曖昧さを報告し、内側の明示的な注釈が外側と矛盾する場合には呼び出しを拒否することを確認する。
 
 ## `match` の分岐に対する期待型
 

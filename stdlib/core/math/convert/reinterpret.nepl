@@ -76,7 +76,7 @@ pub fn bitcast %fn f32 i32 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
-//:     let bits shl (extend_s 1072693248) (extend_s 32)
+//:     let bits shl extend_s 1072693248 extend_s 32
 //:     let number %f64 bitcast bits
 //:     trunc_s number
 //: ```
@@ -105,8 +105,8 @@ pub fn bitcast %fn i64 f64 \a:
 //:| #import "core/math/convert" as *
 //:| #import "core/math/i64/bitwise" as *
 //: fn main %fn void i32 \void:
-//:     let bits %i64 bitcast (promote -1.0)
-//:     wrap (shr_u bits (extend_s 32))
+//:     let bits %i64 bitcast promote -1.0
+//:     wrap shr_u bits extend_s 32
 //: ```
 pub fn bitcast %fn f64 i64 \a:
     #if[target=wasm]

@@ -726,6 +726,47 @@ fn loop_release_summary_uses_merged_body_alias_after_loop() {
 }
 
 #[test]
+fn release_requirements_project_a_borrow_without_following_stored_pointers() {
+    let mut types = TypeCtx::new();
+    let pointer = memory_struct(&mut types, CompilerMemoryType::RawPointer);
+    let borrow = types.reference(pointer, false);
+    let field = PlaceProjection::Field { index: 0, offset_bytes: 0 };
+    for (ty, expected) in [(borrow, true), (pointer, false)] {
+        let param = Place::local("p".to_string(), ty);
+        let address = param.clone()
+            .with_projection(PlaceProjection::Deref, pointer)
+            .with_projection(field.clone(), types.i32());
+        let indirect = address.clone().with_projection(PlaceProjection::Deref, types.i32());
+        let params = [ResourceLocal {
+            name: "p".to_string(),
+            ty,
+            mutable: false,
+            place: param,
+        }];
+        for kind in [
+            RawCellReleaseRequirementKind::BulkSource,
+            RawCellReleaseRequirementKind::BulkDestination,
+        ] {
+            let mut requirements = Vec::new();
+            let aliases = RawCellAddressAliases::default();
+            collect_address_release_requirements(
+                &mut requirements, &types, &indirect, kind, &aliases, &params,
+            );
+            assert!(requirements.is_empty());
+            collect_address_release_requirements(
+                &mut requirements, &types, &address, kind, &aliases, &params,
+            );
+            assert_eq!(requirements.len(), usize::from(expected));
+            if let [entry] = requirements.as_slice() {
+                assert_eq!(entry.param_index, 0);
+                assert_eq!(entry.kind, kind);
+                assert_eq!(entry.suffix, [PlaceProjection::Deref, field.clone()]);
+            }
+        }
+    }
+}
+
+#[test]
 fn release_requirement_param_alias_index_deduplicates_equivalent_alias_pairs() {
     let mut types = TypeCtx::new();
     let mem_ptr = memory_struct(&mut types, CompilerMemoryType::RawPointer);

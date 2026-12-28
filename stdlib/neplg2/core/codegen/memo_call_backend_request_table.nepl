@@ -604,7 +604,7 @@ fn selfhost_memo_call_backend_request_table_stage0_accepting_result %impure fn S
                             false
                     selfhost_memo_call_backend_request_table_free table
                     selfhost_hir_module_free module
-                    Result::Ok SelfhostMemoCallBackendRequestTableStage0Summary accepted_len first_identity_matches second_identity_matches occurrence_ids_distinct (Result::Ok 0) (Result::Ok 0)
+                    Result::Ok SelfhostMemoCallBackendRequestTableStage0Summary accepted_len first_identity_matches second_identity_matches occurrence_ids_distinct Result::Ok 0 Result::Ok 0
                 Result::Err e:
                     selfhost_hir_module_free module
                     Result::Err e

@@ -19,9 +19,10 @@ use super::collection_slot_summary_return_unique::{
     push_return_range, push_return_slot, push_return_transfer,
 };
 use super::collection_slot_summary_target::summary_place_for_params_with_aliases;
-use super::i32_scalar_return_facts::collect_i32_scalar_return_facts_for_value_suffix;
+use super::i32_scalar_return_facts::collect_i32_scalar_return_facts_for_value_suffix_cached;
 use super::initialized::ResourceCheckEngine;
 use super::model::{AggregateKind, Place, PlaceProjection, ResourceLocal, ResourceOp};
+use super::owner_summary_i32_condition_leaf::I32LeafProjectionCache;
 use super::place_utils::{construct_aggregate_field_place, place_suffix_after_prefix};
 use super::variant_name::normalize_variant_name;
 
@@ -40,7 +41,10 @@ impl ReturnPathPrefix<'_> {
         engine: &ResourceCheckEngine<'_>,
         params: &[ResourceLocal],
         end: usize,
-    ) -> Vec<ReturnPathBuildState> {
+    ) -> &[ReturnPathBuildState] {
+        if end == 0 {
+            return core::slice::from_ref(&self.start);
+        }
         if end < self.cursor || self.cursor == 0 {
             self.states =
                 return_path_states_after_ops(engine, params, self.start.clone(), &self.ops[..end]);
@@ -52,7 +56,7 @@ impl ReturnPathPrefix<'_> {
                 .collect();
         }
         self.cursor = end;
-        self.states.clone()
+        &self.states
     }
 }
 
@@ -65,6 +69,7 @@ pub(super) fn collect_return_paths_from_value_to_suffix(
     value: &Place,
     target_suffix: &[PlaceProjection],
     target_ty: crate::types::TypeId,
+    leaf_cache: &mut I32LeafProjectionCache,
 ) {
     let mut prefix = ReturnPathPrefix {
         ops,
@@ -81,6 +86,7 @@ pub(super) fn collect_return_paths_from_value_to_suffix(
         value,
         target_suffix,
         target_ty,
+        leaf_cache,
     );
 }
 
@@ -93,6 +99,7 @@ fn collect_prefix_value(
     value: &Place,
     target_suffix: &[PlaceProjection],
     target_ty: crate::types::TypeId,
+    leaf_cache: &mut I32LeafProjectionCache,
 ) {
     if collect_return_paths_from_value_producer(
         out,
@@ -102,6 +109,7 @@ fn collect_prefix_value(
         end,
         value,
         target_suffix,
+        leaf_cache,
     ) {
         return;
     }
@@ -116,6 +124,7 @@ fn collect_prefix_value(
             value,
             target_suffix,
             target_ty,
+            leaf_cache,
         );
     }
 }
@@ -124,11 +133,12 @@ fn collect_direct_return_path(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    path: ReturnPathBuildState,
+    path: &ReturnPathBuildState,
     ops: &[ResourceOp],
     value: &Place,
     target_suffix: &[PlaceProjection],
     target_ty: crate::types::TypeId,
+    leaf_cache: &mut I32LeafProjectionCache,
 ) {
     let mut return_transfers = Vec::new();
     let mut return_slots = Vec::new();
@@ -209,19 +219,21 @@ fn collect_direct_return_path(
         // scalar fact だけの path は後段で破棄される。先に lifecycle fact の有無を
         // 判定してから i32 fact を集めることで、Result/branch の多い関数で不要な
         // scalar projection 展開を繰り返さない。
-        let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix(
+        let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix_cached(
             params,
             engine.types,
             &path.state.raw_aliases,
             value,
             target_suffix,
+            leaf_cache,
+            Some(engine.function),
         );
         push_return_path(
             out,
             CollectionSlotLifecycleReturnPath {
                 return_variant: None,
-                preconditions: path.preconditions,
-                ops: path.ops,
+                preconditions: path.preconditions.clone(),
+                ops: path.ops.clone(),
                 return_transfers,
                 return_slots,
                 return_ranges,
@@ -239,6 +251,7 @@ fn collect_return_paths_from_value_producer(
     end: usize,
     value: &Place,
     target_suffix: &[PlaceProjection],
+    leaf_cache: &mut I32LeafProjectionCache,
 ) -> bool {
     for index in (0..end).rev() {
         match &prefix.ops[index] {
@@ -265,6 +278,7 @@ fn collect_return_paths_from_value_producer(
                         input,
                         &nested_target_suffix,
                         input.ty,
+                        leaf_cache,
                     );
                 }
                 let returned_variant = match kind {
@@ -281,6 +295,7 @@ fn collect_return_paths_from_value_producer(
                     output,
                     target_suffix,
                     returned_variant.is_some(),
+                    leaf_cache,
                 );
                 if let Some(variant) = returned_variant {
                     for path in &mut construct_paths {
@@ -315,6 +330,7 @@ fn collect_return_paths_from_value_producer(
                             then_value,
                             target_suffix,
                             value.ty,
+                            leaf_cache,
                         );
                     }
                     if !return_value_is_never(engine, else_value) {
@@ -325,13 +341,14 @@ fn collect_return_paths_from_value_producer(
                             return_value_branch_arm_start(
                                 engine,
                                 params,
-                                branch_start,
+                                branch_start.clone(),
                                 condition_fact.as_ref().map(|fact| (fact, false)),
                             ),
                             else_ops,
                             else_value,
                             target_suffix,
                             value.ty,
+                            leaf_cache,
                         );
                     }
                 }
@@ -372,6 +389,7 @@ fn collect_return_paths_from_value_producer(
                             &arm.value,
                             target_suffix,
                             value.ty,
+                            leaf_cache,
                         );
                     }
                 }
@@ -391,6 +409,7 @@ fn collect_return_paths_from_value_producer(
                     initializer,
                     target_suffix,
                     value.ty,
+                    leaf_cache,
                 );
                 return true;
             }
@@ -406,6 +425,7 @@ fn collect_return_paths_from_value_producer(
                     source,
                     target_suffix,
                     value.ty,
+                    leaf_cache,
                 );
                 return true;
             }
@@ -423,6 +443,7 @@ fn collect_return_paths_from_value_producer(
                     assigned,
                     target_suffix,
                     value.ty,
+                    leaf_cache,
                 );
                 return true;
             }
@@ -523,10 +544,11 @@ fn collect_construct_output_return_ranges(
     out: &mut Vec<CollectionSlotLifecycleReturnPath>,
     engine: &ResourceCheckEngine<'_>,
     params: &[ResourceLocal],
-    paths: Vec<ReturnPathBuildState>,
+    paths: &[ReturnPathBuildState],
     output: &Place,
     target_suffix: &[PlaceProjection],
     returned_variant: bool,
+    leaf_cache: &mut I32LeafProjectionCache,
 ) {
     let single_path = paths.len() == 1;
     for path in paths {
@@ -555,19 +577,21 @@ fn collect_construct_output_return_ranges(
                 continue;
             }
         }
-        let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix(
+        let i32_scalar_facts = collect_i32_scalar_return_facts_for_value_suffix_cached(
             params,
             engine.types,
             &path.state.raw_aliases,
             output,
             target_suffix,
+            leaf_cache,
+            Some(engine.function),
         );
         push_return_path(
             out,
             CollectionSlotLifecycleReturnPath {
                 return_variant: None,
-                preconditions: path.preconditions,
-                ops: path.ops,
+                preconditions: path.preconditions.clone(),
+                ops: path.ops.clone(),
                 return_transfers: Vec::new(),
                 return_slots: Vec::new(),
                 return_ranges,

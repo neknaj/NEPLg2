@@ -13,7 +13,7 @@ const sources = compilerSources("alloc/io/endian/little");
 
 type Program = import("./ir_fixture.cts").Program;
 type Trap = import("./ir_fixture.cts").Trap;
-const { commonImports, support, makeRunner, sequence, vectors, pack }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
+const { commonImports, support, makeRunner, sequence, vectors, pack, branchCases, trapIndex }: import("./ir_fixture.cts").IrFixture = require("./ir_fixture.cts");
 const imports = commonImports + String.raw`#import "compiler/backend/arm/thumb" as thumb
 #import "compiler/backend/arm/thumb" as { ThumbError }
 `;
@@ -26,7 +26,7 @@ fn report %impure fn ThumbError i32 \error:
         ThumbError::StackLimit info:
             limit info.required info.capacity info.span.file_id info.span.start info.span.end
         _:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn inspect %impure fn &IrFunction impure fn i32 i32 \function\argument:
     match thumb::stack_size function:
@@ -52,12 +52,13 @@ function sample(name: Program, literal: number, argument: number, expected: numb
     const frames = {
         identity: 0, constant: 0, add: 8, sub: 8, mul: 8, div: 8, rem: 8, eq: 16, min: 16,
         repeat: 8, eager: 16, transform: 8, chain: 8,
+        guarded: 32, nested: 24, trapped: 8, longArm: 8,
         slots: Math.ceil(count / 2) * 8, wide: Math.ceil((count + 1) / 2) * 8,
     };
     const frame = frames[name];
     assert.deepEqual(run.limits, []);
     assert.deepEqual(run.stacks, [frame]);
-    assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, 2]]);
+    assert.deepEqual(run.traps, typeof expected === "number" ? [] : [[expected, trapIndex(name, expected)]]);
     if (typeof expected === "number") assert.equal(run.result, expected);
     assert.equal(run.code.length % 2, 0);
     assert.equal(run.code.readUInt16LE(run.code.length - 2), 0x4770);
@@ -67,6 +68,16 @@ function sample(name: Program, literal: number, argument: number, expected: numb
 function halves(code: Buffer) {
     return Array.from({ length: code.length / 2 }, (_, i) => code.readUInt16LE(i * 2));
 }
+
+test("条件分岐は選んだ側の値か実行時エラーを返す", () => {
+    const cases = branchCases(sample);
+    const code = halves(cases[0].code);
+    assert.deepEqual(code.slice(12, 16), [0x2900, 0xd101, 0xf000, 0xb806]);
+    assert.deepEqual(code.slice(20, 22), [0xf000, 0xb811]);
+    assert.equal(code[16 + (code[15] & 0x7ff)], 0x2154);
+    assert.equal(code[22 + (code[21] & 0x7ff)], 0x9800);
+    assert.deepEqual(halves(cases[8].code).slice(14, 16), [0xf000, 0xbd18]);
+});
 
 test("AAPCS32 の入口と復帰、即値の各ビットを独立した命令符号で照合する", () => {
     assert.deepEqual(halves(sample("identity", 0, 42, 42).code), [0x4770]);
@@ -170,8 +181,8 @@ const twice = imports + String.raw`
 fn attempt %fn &IrFunction i32 \function:
     match thumb::emit function:
         Result::Ok code:
-            let size io_bytebuf_len &code
-            io_bytebuf_free code
+            let size len &code
+            free code
             size
         Result::Err error:
             match error:
@@ -186,11 +197,11 @@ fn attempt %fn &IrFunction i32 \function:
 fn main %impure fn i32 i32 \literal:
     let at IrSpan 1 2 3
     let code %Vec IrInstruction unwrap_ok v::with_capacity 4
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Const literal) at)
-    let pair IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Binary pair) at)
-    let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) at)
+    let code unwrap_ok v::push code IrInstruction IrOp::Input 0 at
+    let code unwrap_ok v::push code IrInstruction IrOp::Const literal at
+    let pair IrBinary IrBinaryOp::Add IrValueId 0 IrValueId 1
+    let code unwrap_ok v::push code IrInstruction IrOp::Binary pair at
+    let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 at
     let function unwrap_ok ir::verify code
     let first attempt &function
     let second attempt &function

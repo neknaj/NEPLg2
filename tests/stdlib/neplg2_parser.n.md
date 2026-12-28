@@ -533,13 +533,13 @@ ret: 0
 
 fn rejected %impure fn str impure fn TokenKind impure fn SelfhostModuleItemKind impure fn i32 impure fn i32 bool \source\kind\item_kind\start\end:
     let token selfhost_token_new kind source_span_new_unchecked 0 start end
-    let empty %Vec SelfhostToken v::vec_empty
+    let empty %Vec SelfhostToken v::empty
     let tokens %Vec SelfhostToken unwrap_ok v::push empty token
     let ast %SelfhostModuleAst unwrap_ok selfhost_module_ast_new
     let parsed selfhost_parser_push_item source &tokens 1 0 ast token item_kind
     v::free tokens
     match parsed:
-        Result::Err diag: eq (selfhost_diag_code_name diag.code) "parser.token.index_unavailable"
+        Result::Err diag: eq selfhost_diag_code_name diag.code "parser.token.index_unavailable"
         Result::Ok accepted:
             selfhost_module_ast_free accepted
             false

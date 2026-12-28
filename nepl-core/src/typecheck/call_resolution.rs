@@ -44,8 +44,7 @@ impl<'a> BlockChecker<'a> {
         if !matches!(self.ctx.get_ref(pty), TypeKind::Function { .. }) {
             return None;
         }
-        self.expects_function_value(core::iter::once(stack[inner_pos].ty), Some(pty))
-            .then_some(j)
+        self.receives_callable(&stack[inner_pos], &[pty]).then_some(j)
     }
 
     fn unresolved_overload_has_function_param_at(
@@ -79,9 +78,18 @@ impl<'a> BlockChecker<'a> {
             matches!(self.ctx.get_ref(resolved_param_ty), TypeKind::Function { .. })
                 .then_some(resolved_param_ty)
         }).collect::<Vec<_>>();
-        targets.into_iter().any(|target| {
-            self.expects_function_value(core::iter::once(stack[inner_pos].ty), Some(target))
-        })
+        self.receives_callable(&stack[inner_pos], &targets)
+    }
+
+    /// 未解決のオーバーロードに割り当てた仮の型には、宣言の戻り値の情報がない。
+    /// 関数をそのまま渡すか、適用結果を渡すかは宣言ごとに照合する。
+    fn receives_callable(&mut self, entry: &StackEntry, targets: &[TypeId]) -> bool {
+        let candidates = entry.call_candidates();
+        if candidates.is_empty() {
+            self.expects_function_value(core::iter::once(entry.ty), targets)
+        } else {
+            self.expects_function_value(candidates.iter().map(|b| b.ty), targets)
+        }
     }
 
     pub(super) fn merge_expected_argument_type(
@@ -175,7 +183,7 @@ impl<'a> BlockChecker<'a> {
 
     /// 先行する引数の型を手掛かりにする。途中まで一致した型の束縛は、
     /// 引数全体が一致したときに限って後続の引数の推論に用いる。
-    fn constrain_from_known_argument(&mut self, actual: TypeId, parameter: TypeId) {
+    pub(super) fn constrain_from_known_argument(&mut self, actual: TypeId, parameter: TypeId) {
         let checkpoint = self.ctx.checkpoint();
         if self.ctx.unify(actual, parameter).is_ok() {
             self.ctx.commit(checkpoint);
@@ -189,38 +197,37 @@ impl<'a> BlockChecker<'a> {
         stack: &[StackEntry],
         inner_pos: usize,
         min_func_pos: usize,
-        inner_args_to_take: usize,
         expected: Option<TypeExpectation>,
     ) -> Option<TypeId> {
-        if let Some(expectation) = expected {
-            let base = expectation.base_depth();
-            if base >= min_func_pos && base + 1 < inner_pos {
-                if let Some(input) =
-                    self.prefix_chain_input(stack, base, inner_pos, expectation.target())
-                {
-                    return Some(input);
-                }
+        let j = self.pending_consumer(stack, inner_pos, min_func_pos)?;
+        // 式全体に期待型がなくても、外側の仮引数が内側の呼び出しの結果型を
+        // 指定する。代入の右辺にも、変数の型を持つ一引数の署名を使う。
+        let base = expected.map_or(min_func_pos, |e| e.base_depth());
+        if base >= min_func_pos && base < j {
+            if let Some(input) =
+                self.prefix_chain_input(stack, base, inner_pos, expected.map(|e| e.target()))
+            {
+                return Some(input);
             }
         }
-        let j = self.pending_consumer(stack, inner_pos, min_func_pos)?;
         let user_arg_idx = inner_pos - j - 1;
         let expected_result = expected
             .filter(|expectation| expectation.base_depth() == j)
             .map(|expectation| expectation.target());
-        if self.is_unresolved_overloaded_callable_entry(&stack[j]) {
-            return self.next_parameter_type(&stack[j], &stack[j + 1..inner_pos], expected_result);
+        // 結果型と型変数を共有する仮引数は、後続の引数が未確定でも型を絞り込める。
+        // 先に独立した型変数で照合し、未完成の呼び出しの型をここでは確定しない。
+        let overloaded = self.is_unresolved_overloaded_callable_entry(&stack[j]);
+        if overloaded || expected_result.is_some() {
+            let input = self.next_parameter_type(&stack[j], &stack[j + 1..inner_pos], expected_result);
+            if input.is_some() || overloaded {
+                return input;
+            }
         }
         let (params, result, _) = self.function_signature_for_entry(&stack[j])?;
         let parameter = *params.get(user_arg_idx)?;
-        // 結果の期待型は呼び出し全体が完成する時点で適用する。
-        // 先頭の引数には後続の引数を読む前から仮引数の型を使える。
-        if let Some(expectation) = expected.and_then(|expectation| {
-            expectation.call_result_expectation_after_args(
-                stack.len().saturating_sub(inner_args_to_take),
-                params.len(),
-            )
-        }) {
-            self.constrain_from_known_argument(result, expectation.target());
+        // 具体型が定まらない場合は、最後の引数で結果型と共有する推論変数の関係を保つ。
+        if let Some(target) = expected_result.filter(|_| user_arg_idx + 1 == params.len()) {
+            self.constrain_from_known_argument(result, target);
         }
         for (arg, &param) in stack[j + 1..inner_pos].iter().zip(&params) {
             self.constrain_from_known_argument(arg.ty, param);
@@ -234,7 +241,7 @@ impl<'a> BlockChecker<'a> {
         inner_pos: usize,
         min_func_pos: usize,
     ) -> Option<TypeId> {
-        self.infer_expected_from_outer_consumer(stack, inner_pos, min_func_pos, 0, None)
+        self.infer_expected_from_outer_consumer(stack, inner_pos, min_func_pos, None)
     }
 
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
@@ -324,7 +331,7 @@ impl<'a> BlockChecker<'a> {
                     }
                     let actual = match self.char_literal_context_type(arg, param) {
                         Some(Ok(ty)) => ty,
-                        Some(Err(())) => return false,
+                        Some(Err(_)) => return false,
                         None => arg.ty,
                     };
                     self.ctx.unify(actual, param).is_ok()
@@ -402,16 +409,11 @@ impl<'a> BlockChecker<'a> {
                 }
             }
         }
-        // In a pure context, prefer pure overloads over impure ones.
-        // When selecting by arity, a pure lower-arity overload beats an impure
-        // higher-arity one to prevent false pure-call diagnostics from name collisions
-        // across modules (e.g. math::add vs fenwick::add in a pure fold).
+        // 純粋な文脈では、引数の個数が異なる場合も純粋な候補を優先して式の範囲を決める。
         let in_pure_context = matches!(self.current_effect, Effect::Pure);
 
-        // Also proceed when arities are uniform but purity is mixed — e.g.
-        // vec::with_capacity (pure) vs ringbuffer::with_capacity (impure) both
-        // have arity 1.  In a pure context we must pick the pure variant to
-        // avoid a spurious pure-call diagnostic before full overload resolution runs.
+        // 同じ個数の引数を取る候補でも、推論に使う仮の型には純粋な候補を優先する。
+        // 呼び出しの effect は、引数型と期待型から定義を選択した後に検査する。
         let has_mixed_purity_among_applicable = in_pure_context && {
             let mut has_pure = false;
             let mut has_impure = false;

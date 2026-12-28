@@ -39,8 +39,8 @@ fn main %impure fn void i32 \void:
     match result:
         Result::Err _: -1
         Result::Ok bytes:
-            let length io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let length len &bytes
+            free bytes
             length
 ```
 
@@ -68,7 +68,7 @@ fn main %impure fn void i32 \void:
     ir::free function
     match result:
         Result::Ok bytes:
-            io_bytebuf_free bytes
+            free bytes
             -1
         Result::Err reason:
             match reason:

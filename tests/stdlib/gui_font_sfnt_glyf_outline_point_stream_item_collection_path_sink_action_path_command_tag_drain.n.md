@@ -1,8 +1,10 @@
 # GUI font SFNT glyf outline point stream item collection path sink action PathCommandTag drain doctests
 
-このファイルは、F5au の PathCommandTag drain boundary が F5at の PathCommandTagStartOwner を authority とし、summary / storage / cursor / collection の照合後だけ owner storage Edge scalar と collection-backed path sink event kind source に進むことを固定する。全 PathCommandTag slot 完了後は PathCommandTagCompleteOwner を返すだけで、path command stream construction や raster / render には進まない。
+2 点を結ぶ往路と復路の各辺について、移動と直線の種別を記録する。
+辺の所有者が未記録なら格納領域を回収する。追記後は 3 命令で中断し、
+復路の最後の命令だけを補って 4 件の種別を読み戻す。
 
-現時点では source policy coverage label を固定し、実行可能な詳細ケースは `stdlib/alloc/gui/font/sfnt/glyf.nepl` の統合 doctest と後続の compiler compile-time 改善後に移す。
+点列の字形が異なる場合、点列が未完成の場合、辺の所属輪郭が 1 件だけ格納された場合を区別する。
 
 source policy coverage labels:
 
@@ -18,36 +20,106 @@ source policy coverage labels:
 - path_sink_action_path_command_tag_drain_step_budget_no_source_no_push_ok
 - path_sink_action_path_command_tag_drain_no_fallback_no_byte_backed_no_traversal_no_raster
 
-## point stream item collection path sink action PathCommandTag drain smoke
+## 各辺の 2 命令を別々の位置に格納する
 
-neplg2:test[skip]
+neplg2:test
+case: glyf_path_command_tags_and_edge_recovery
+ret: 0
 ```neplg2
 #entry main
-#indent 4
-#target std
-
+#target core
+#no_prelude
 #import "alloc/gui/font/sfnt/glyf" as *
+#import "core/gui/font" as *
 #import "core/result" as *
-#import "std/test" as *
+#import "core/test" as *
+
+fn line %impure fn GuiGlyphId impure fn bool GuiSfntSimpleGlyphOutlinePointStreamItemCollection \glyph\on_curve:
+    let capacity gui_sfnt_simple_glyph_outline_storage_capacity glyph 1 2 2 2 4
+    let limit gui_sfnt_simple_glyph_outline_point_stream_item_collection_limit 2
+    let empty unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_alloc &capacity &limit
+    let first gui_sfnt_simple_glyph_point glyph 0 3 -2 on_curve false
+    let second gui_sfnt_simple_glyph_point glyph 1 8 4 true true
+    let prefix unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push empty gui_sfnt_simple_glyph_outline_point_stream_item first
+    unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_push prefix gui_sfnt_simple_glyph_outline_point_stream_item second
+
+fn line_summary %fn GuiSfntSimpleGlyphOutlineStorageCapacity GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionDrainSummary \capacity:
+    let state gui_sfnt_simple_glyph_path_sink_action_apply_state 4 0 0 4
+    let summary gui_sfnt_simple_glyph_path_sink_action_consumer_consume_summary state GuiSfntSimpleGlyphPathSinkActionApplyStatus::NoAction GuiSfntSimpleGlyphPathSinkActionConsumerApplyAdvance::EndContour
+    gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_drain_summary capacity summary
+
+fn expect_tag %fn &GuiSfntSimpleGlyphOutlineStorage fn i32 fn GuiSfntSimpleGlyphPathCommandTag unit \storage\index\expected:
+    let tag unwrap_ok gui_sfnt_simple_glyph_outline_storage_read_path_command_tag storage index
+    assert gui_sfnt_simple_glyph_path_command_tag_eq &expected &tag
 
 fn main %impure fn void i32 \void:
-    let has_types_label %bool true
-    let has_authority_label %bool true
-    let has_restart_label %bool true
-    let has_index_label %bool true
-    let has_edge_owner_label %bool true
-    let has_source_label %bool true
-    let has_push_failure_label %bool true
-    let has_metadata_order_label %bool true
-    let has_completion_label %bool true
-    let has_budget_label %bool true
-    let has_policy_label %bool true
-    let authority_group %bool and has_types_label and has_authority_label has_restart_label
-    let source_group %bool and has_index_label and has_edge_owner_label has_source_label
-    let recovery_group %bool and has_push_failure_label has_metadata_order_label
-    let terminal_group %bool and has_completion_label has_budget_label
-    let first_group %bool and authority_group source_group
-    let second_group %bool and recovery_group terminal_group
-    let all_groups %bool and first_group second_group
-    test_assertion_exit_code assert "point stream item collection path sink action PathCommandTag drain source policy smoke" and all_groups has_policy_label
+    let source line unwrap_ok gui_glyph_id_result 528 true
+    let capacity gui_sfnt_simple_glyph_outline_point_stream_item_collection_capacity &source
+    let limit gui_sfnt_simple_glyph_outline_storage_limit 1 2 2 4
+    let prefix:
+        gui_sfnt_simple_glyph_outline_storage_alloc &capacity &limit |> unwrap_ok
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot 1 |> unwrap_ok
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot 3 |> unwrap_ok
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot 8 |> unwrap_ok
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot -2 |> unwrap_ok
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot 4 |> unwrap_ok
+    let start unwrap_ok gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::PathCommandTag
+    let first_owner gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner prefix line_summary capacity start
+    let other line unwrap_ok gui_glyph_id_result 530 true
+    let unrelated unwrap_err gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &other first_owner 1
+    match gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_kind &unrelated:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainErrorKind::CollectionSummaryCapacityMismatch: unit
+        _: assert false
+    let owner gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_owner unrelated
+    gui_sfnt_simple_glyph_outline_point_stream_item_collection_free other
+    let failure unwrap_err gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &source owner 1
+    match gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_kind &failure:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainErrorKind::EdgeOwnerReadFailed: unit
+        _: assert false
+    let recovered gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_owner failure
+    let cursor gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_cursor &recovered
+    let summary gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_summary &recovered
+    assert_eq 7 gui_sfnt_simple_glyph_outline_scalar_region_cursor_next_index &cursor
+    let first_edge:
+        gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_storage recovered
+        |> gui_sfnt_simple_glyph_outline_storage_push_scalar_slot 0 |> unwrap_ok
+    let waiting gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner first_edge summary cursor
+    let bound gui_sfnt_simple_glyph_outline_point_stream_item_collection_limit 2
+    let incomplete unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_alloc &capacity &bound
+    let absent unwrap_err gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &incomplete waiting 1
+    match gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_kind &absent:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainErrorKind::ContourSpanSourceFailed: unit
+        _: assert false
+    let unready gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_owner absent
+    gui_sfnt_simple_glyph_outline_point_stream_item_collection_free incomplete
+    let blocked unwrap_err gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &source unready 1
+    match gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_kind &blocked:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainErrorKind::TagPushFailed: unit
+        _: assert false
+    let prior gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_storage gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_drain_error_owner blocked
+    assert_eq 6 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &prior
+    let edges unwrap_ok gui_sfnt_simple_glyph_outline_storage_push_scalar_slot prior 0
+    let retry gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner edges summary cursor
+    let step unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &source retry 3
+    let partial match step:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainTerminal::StepBudgetExhausted saved: saved
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainTerminal::PathCommandTagCompleted unexpected:
+            gui_sfnt_simple_glyph_outline_storage_free gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_storage unexpected
+            test_fail "expected one pending command"
+    let middle gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_cursor &partial
+    assert_eq 10 gui_sfnt_simple_glyph_outline_scalar_region_cursor_next_index &middle
+    match unwrap_ok gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_drain_to_complete_budget &source partial 1:
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainTerminal::PathCommandTagCompleted done:
+            let storage gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_complete_owner_storage done
+            assert_eq 11 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &storage
+            expect_tag &storage 0 GuiSfntSimpleGlyphPathCommandTag::MoveTo
+            expect_tag &storage 1 GuiSfntSimpleGlyphPathCommandTag::LineTo
+            expect_tag &storage 2 GuiSfntSimpleGlyphPathCommandTag::MoveTo
+            expect_tag &storage 3 GuiSfntSimpleGlyphPathCommandTag::LineTo
+            gui_sfnt_simple_glyph_outline_storage_free storage
+        GuiSfntSimpleGlyphOutlinePointStreamItemCollectionPathSinkActionPathCommandTagDrainTerminal::StepBudgetExhausted unexpected:
+            gui_sfnt_simple_glyph_outline_storage_free gui_sfnt_simple_glyph_outline_point_stream_item_collection_path_sink_action_path_command_tag_start_owner_storage unexpected
+            assert false
+    gui_sfnt_simple_glyph_outline_point_stream_item_collection_free source
+    0
 ```

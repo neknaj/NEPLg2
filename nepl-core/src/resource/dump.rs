@@ -712,10 +712,11 @@ fn dump_projection(projection: &PlaceProjection) -> String {
                 scale,
             } => {
                 format!(
-                    "[+{}*{}{}]",
+                    "[+{}*{}{}*{}]",
                     dump_place(place),
                     scale,
-                    signed_offset_suffix(*offset)
+                    signed_offset_suffix(*offset),
+                    scale
                 )
             }
             super::model::ResourceOffset::Unknown => String::from("[+?]"),
@@ -761,8 +762,18 @@ fn dump_construct_kind(kind: &AggregateKind) -> String {
 fn dump_call_target(target: &ResourceCallTarget) -> String {
     match target {
         ResourceCallTarget::Builtin { name } => format!("builtin({})", name),
-        ResourceCallTarget::User { name, type_args } => {
-            format!("user({}<{}>)", name, dump_type_list(type_args))
+        ResourceCallTarget::User {
+            name,
+            type_args,
+            scalar,
+            non_owning_address_view,
+        } => {
+            let call = format!("user({}<{}>)", name, dump_type_list(type_args));
+            match scalar {
+                Some(op) => format!("{} scalar={}", call, op.stable_name()),
+                None if *non_owning_address_view => format!("{} non_owning_address_view", call),
+                None => call,
+            }
         }
         ResourceCallTarget::Trait {
             application,

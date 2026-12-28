@@ -1,0 +1,138 @@
+#indent 4
+
+//: # 関数本体と直接・間接呼び出しの命令を出力する。
+
+#import "./instruction" as { unsigned, local, instruction }
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/backend/common/output" as { Output, active, byte, reject, advance, measured }
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "compiler/ir/verify" as single
+#import "compiler/ir/verify" as { IrFunction }
+
+//: 命令列を所有する検証済みの値を借用する。実引数表を参照する呼び出しはモジュールに限る。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+enum Code:
+    Single %&IrFunction
+    Module %&IrModule
+
+impl Clone for Code:
+    fn clone %fn &Code Code \self: *self
+
+impl Copy for Code:
+    fn copy_mark %fn Code Code \self: self
+
+//: 引数の評価は参照元の命令で完了している。記録順に値を積み、間接呼び出しでは末尾に表の添字を積む。
+//: call_indirect の型添字には呼び出し側で検証した署名を用いる。
+fn call %fn Output fn &IrModule fn i32 fn i32 fn IrCall Output \out\program\parameters\index\item:
+    let args item.arguments
+    let mut bytes out
+    let mut i 0
+    while and lt i args.count active &bytes:
+        do:
+            let pos add args.start i
+            match ir::argument program pos:
+                Option::None:
+                    set bytes reject bytes pos
+                Option::Some id:
+                    set bytes local bytes parameters id
+            set i add i 1
+    let result match item.target:
+        IrCallee::Direct id:
+            bytes |> byte 0x10 |> unsigned id.index
+        IrCallee::Indirect id:
+            bytes |> local parameters id |> byte 0x11 |> unsigned item.signature.index |> byte 0
+    result |> byte 0x21 |> unsigned add parameters index
+
+//: エントリに渡された真偽値の表現を 0 と 1 に制限する。範囲外の入力は本体に入る前にトラップする。
+fn inputs %fn Output fn &IrModule fn IrRange Output \out\program\params:
+    let mut bytes out
+    let mut i 0
+    while and lt i params.count active &bytes:
+        do:
+            match ir::parameter program add params.start i:
+                Option::None:
+                    set bytes reject bytes i
+                Option::Some ty:
+                    match ty:
+                        IrType::Bool:
+                            let check bytes |> byte 0x20 |> unsigned i |> byte 0x41 |> byte 1 |> byte 0x4B
+                            set bytes check |> byte 0x04 |> byte 0x40 |> byte 0 |> byte 0x0B
+                        _: unit
+            set i add i 1
+    bytes
+
+//: 本体の末尾にある Return は値を定義しない。残りの命令にローカル変数を一つずつ割り当てる。
+//: モジュール内の絶対位置は読み出しと診断に使い、ローカル変数の番号は関数ごとに 0 から数える。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn body %fn Output fn Code fn IrRange fn i32 Output \out\source\code\parameters:
+    let mut bytes out
+    let mut i 0
+    while and lt i code.count active &bytes:
+        do:
+            let pos add code.start i
+            let current match source:
+                Code::Single function: single::get function pos
+                Code::Module program: ir::instruction program pos
+            set bytes match current:
+                Option::None: reject bytes pos
+                Option::Some item:
+                    match item.op:
+                        IrOp::Call site:
+                            match source:
+                                Code::Module program: call bytes program parameters i site
+                                Code::Single _: reject bytes pos
+                        _: instruction bytes parameters i item.op
+            set i add i 1
+    byte bytes 0x0B
+
+//: 単一関数の引数は全て i32 である。モジュールでは entry の真偽値引数を本体の評価前に検査する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn locals %fn Output fn IrRange Output \out\code:
+    out |> byte 1 |> unsigned sub code.count 1 |> byte 0x7F
+
+//: 単一関数は命令列の全体を参照する。署名表と定義表の一時領域は確保しない。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+pub fn single_body %fn Output fn &IrFunction Output \out\function:
+    let code IrRange 0 single::len function
+    body locals out code Code::Single function code single::arity function
+
+//: 呼び出し先が使う実引数表と命令列を同じモジュールから参照する。
+//: neplg2:example tests/compiler/backend_wasm.n.md#wasm_single_module_same_representation
+fn module_body %fn Output fn &IrModule fn i32 fn IrDefinition fn IrRange Output \out\program\index\item\params:
+    let header locals out item.code
+    let entry ir::entry program
+    let checked if eq entry.index index inputs header program params header
+    body checked Code::Module program item.code params.count
+
+//: 本体の長さを先に測定し、長さの直後に本体を配置する。計数時には測った長さだけ進める。
+fn function %fn Output fn &IrModule fn i32 fn IrDefinition Output \out\program\index\item:
+    match ir::signature program item.signature.index:
+        Option::None: reject out index
+        Option::Some signature:
+            let params signature.parameters
+            match measured module_body Output::Count 0 program index item params:
+                Result::Err error: reject out error
+                Result::Ok size:
+                    match unsigned out size:
+                        Output::Count n: advance n size
+                        Output::Failed error: Output::Failed error
+                        Output::Write builder: module_body Output::Write builder program index item params
+
+//: 全ての関数本体を定義表の順に出力する。
+pub fn bodies %fn Output fn &IrModule Output \out\program:
+    let n ir::definition_count program
+    let mut bytes unsigned out n
+    let mut i 0
+    while and lt i n active &bytes:
+        do:
+            match ir::definition program i:
+                Option::None: set bytes reject bytes i
+                Option::Some item: set bytes function bytes program i item
+            set i add i 1
+    bytes

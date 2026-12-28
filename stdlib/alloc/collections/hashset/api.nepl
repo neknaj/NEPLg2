@@ -149,7 +149,7 @@ pub fn insert <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H im
                                         sub tombstones0 1
                             Result::Ok HashSet add count0 1 cap0 next_tombstones storage hasher
                         Option::None:
-                            Result::Err HashSetUpdateError (HashSet count0 cap0 tombstones0 storage hasher) diag_capacity_exceeded
+                            Result::Err HashSetUpdateError HashSet count0 cap0 tombstones0 storage hasher diag_capacity_exceeded
 
 //: ## contains
 //: [要素/ようそ]の[存在/そんざい]を[確/たし]かめる
@@ -224,7 +224,7 @@ pub fn remove <.T: HashKey&Copy,.H: Hasher<.T>&Copy> %impure fn HashSet .T .H im
     let storage %HashSetStorage .T field::get hs "storage"
     match hashset_find_present &storage cap0 hasher key:
         Option::None:
-            Result::Err HashSetUpdateError (HashSet count0 cap0 tombstones0 storage hasher) diag_key_not_found
+            Result::Err HashSetUpdateError HashSet count0 cap0 tombstones0 storage hasher diag_key_not_found
         Option::Some idx:
             hashset_store_tombstone &storage idx
             Result::Ok HashSet sub count0 1 cap0 add tombstones0 1 storage hasher

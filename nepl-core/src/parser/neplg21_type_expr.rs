@@ -10,11 +10,6 @@ use crate::span::Span;
 
 use super::Parser;
 
-struct Neplg21ParsedType {
-    ty: TypeExpr,
-    grouped: bool,
-}
-
 impl Parser {
     pub(super) fn is_neplg21_prefix_type_expr_start(&self) -> bool {
         match self.peek_kind() {
@@ -43,34 +38,21 @@ impl Parser {
     }
 
     fn parse_neplg21_type_expr_internal(&mut self) -> Option<TypeExpr> {
-        Some(self.parse_neplg21_type_expr_marked()?.ty)
-    }
-
-    fn parse_neplg21_type_expr_marked(&mut self) -> Option<Neplg21ParsedType> {
         match self.peek_kind()? {
             TokenKind::UnitLiteral => {
                 self.next();
-                Some(Neplg21ParsedType {
-                    ty: TypeExpr::Unit,
-                    grouped: false,
-                })
+                Some(TypeExpr::Unit)
             }
             TokenKind::KwFn => {
                 self.next();
-                Some(Neplg21ParsedType {
-                    ty: self.parse_neplg21_function_type(Effect::Pure)?,
-                    grouped: false,
-                })
+                Some(self.parse_neplg21_function_type(Effect::Pure)?)
             }
             TokenKind::Ident(ref name)
                 if name == "impure" && matches!(self.peek_kind_at(1), Some(TokenKind::KwFn)) =>
             {
                 self.next();
                 self.next();
-                Some(Neplg21ParsedType {
-                    ty: self.parse_neplg21_function_type(Effect::Impure)?,
-                    grouped: false,
-                })
+                Some(self.parse_neplg21_function_type(Effect::Impure)?)
             }
             TokenKind::Ident(_) => {
                 let (name, name_span) = self.parse_path_ident()?;
@@ -84,10 +66,7 @@ impl Parser {
                     "str" => TypeExpr::Str,
                     "Box" => {
                         let inner = self.parse_neplg21_type_expr()?;
-                        return Some(Neplg21ParsedType {
-                            ty: TypeExpr::Boxed(Box::new(inner)),
-                            grouped: false,
-                        });
+                        return Some(TypeExpr::Boxed(Box::new(inner)));
                     }
                     _ => TypeExpr::Named(name.clone()),
                 };
@@ -99,7 +78,7 @@ impl Parser {
                     for index in 0..arity {
                         if matches!(
                             self.peek_kind(),
-                            None | Some(TokenKind::RParen | TokenKind::Newline | TokenKind::Dedent
+                            None | Some(TokenKind::Newline | TokenKind::Dedent
                                 | TokenKind::Semicolon | TokenKind::Eof)
                         ) {
                             let span = self.peek_span().unwrap_or(name_span);
@@ -118,41 +97,14 @@ impl Parser {
                 } else {
                     ty = ty.with_span(name_span);
                 }
-                Some(Neplg21ParsedType { ty, grouped: false })
+                Some(ty)
             }
-            TokenKind::Dot => Some(Neplg21ParsedType {
-                ty: self.parse_type_label()?,
-                grouped: false,
-            }),
-            TokenKind::LParen => {
-                self.next();
-                if self.consume_if(&TokenKind::RParen) {
-                    Some(Neplg21ParsedType {
-                        ty: TypeExpr::Unit,
-                        grouped: false,
-                    })
-                } else {
-                    let inner = self.parse_neplg21_type_expr()?;
-                    if let TypeExpr::Apply(base, args) = inner.as_unspanned() {
-                        if let TypeExpr::Named(name) = base.as_unspanned() {
-                            self.reject_extra_type_arguments(name, args.len(), inner.span());
-                        }
-                    }
-                    self.expect(&TokenKind::RParen)?;
-                    Some(Neplg21ParsedType {
-                        ty: inner,
-                        grouped: true,
-                    })
-                }
-            }
+            TokenKind::Dot => Some(self.parse_type_label()?),
             TokenKind::Ampersand => {
                 let _ = self.next();
                 let is_mut = self.consume_if(&TokenKind::KwMut);
                 let inner = self.parse_neplg21_type_expr()?;
-                Some(Neplg21ParsedType {
-                    ty: TypeExpr::Reference(Box::new(inner), is_mut),
-                    grouped: false,
-                })
+                Some(TypeExpr::Reference(Box::new(inner), is_mut))
             }
             _ => {
                 let span = self.peek_span().unwrap_or_else(Span::dummy);
@@ -173,20 +125,40 @@ impl Parser {
         } else {
             vec![self.parse_neplg21_type_expr()?]
         };
-        let result = self.parse_neplg21_type_expr_marked()?;
-        Some(Self::combine_neplg21_function_type(
-            params,
-            result.ty,
-            effect,
-            !result.grouped,
-        ))
+        let result = self.parse_neplg21_type_expr_internal()?;
+        Some(Self::combine_neplg21_function_type(params, result, effect))
+    }
+
+    /// 宣言の仮引数に対応する部分だけを一度に受け取る。同じ effect の連鎖の
+    /// 残りは呼び出しの結果となる。引数自体の型と、引数のない関数の境界は保持する。
+    pub(super) fn bind_neplg21_parameters(signature: TypeExpr, arity: usize) -> TypeExpr {
+        let span = signature.span();
+        let ty = match signature.into_unspanned() {
+            TypeExpr::Function {
+                mut params,
+                result,
+                effect,
+            } if arity > 0 && arity < params.len() => {
+                let returned = TypeExpr::Function {
+                    params: params.split_off(arity),
+                    result,
+                    effect,
+                };
+                TypeExpr::Function {
+                    params,
+                    result: Box::new(returned),
+                    effect,
+                }
+            }
+            other => other,
+        };
+        ty.with_span(span)
     }
 
     fn combine_neplg21_function_type(
         params: Vec<TypeExpr>,
         result: TypeExpr,
         effect: Effect,
-        flatten_nested: bool,
     ) -> TypeExpr {
         // 関数を結合しても、戻り型の名前解決と診断には宣言元のファイルと位置が必要である。
         match result {
@@ -194,8 +166,7 @@ impl Parser {
                 params: mut nested_params,
                 result: nested_result,
                 effect: nested_effect,
-            } if flatten_nested
-                && effect == nested_effect
+            } if effect == nested_effect
                 && !params.is_empty()
                 && !nested_params.is_empty() =>
             {
@@ -212,38 +183,6 @@ impl Parser {
                 result: Box::new(other),
                 effect,
             },
-        }
-    }
-
-    /// Only parentheses delimit the end of a type unambiguously. After an
-    /// ungrouped annotation the next identifier can start a value expression.
-    fn reject_extra_type_arguments(&mut self, name: &str, arity: usize, complete: Span) {
-        let mut depth = 0usize;
-        let mut offset = 0;
-        loop {
-            match self.peek_kind_at(offset) {
-                Some(TokenKind::RParen) if depth == 0 => break,
-                Some(TokenKind::RParen) => depth -= 1,
-                Some(TokenKind::LParen) => depth += 1,
-                None | Some(TokenKind::Newline | TokenKind::Dedent | TokenKind::Semicolon | TokenKind::Eof) => return,
-                _ => {}
-            }
-            offset += 1;
-        }
-        if offset == 0 {
-            return;
-        }
-        let unexpected = self.peek_span().unwrap_or(complete);
-        let noun = if arity == 1 { "argument" } else { "arguments" };
-        let error = self.error_with_code(
-            DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid),
-            format!("unexpected input after the {arity} type {noun} of `{name}`"),
-            unexpected,
-        ).with_secondary_label(complete, Some("this type is complete".into()))
-         .with_help("close the parentheses after the last type argument");
-        self.diagnostics.push(error);
-        for _ in 0..offset {
-            self.next();
         }
     }
 }

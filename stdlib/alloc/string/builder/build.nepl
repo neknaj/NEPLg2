@@ -21,10 +21,10 @@
 //: [蓄積/ちくせき]したバイト[列/れつ]を ByteBuf に[移/うつ]し、UTF-8 として[検証/けんしょう]してから[不変/ふへん]の `str` に[複製/ふくせい]する。
 //: [確保/かくほ][失敗/しっぱい]と[不正/ふせい]な UTF-8 を[区別/くべつ]し、[結果/けっか]にかかわらずビルダーを[解放/かいほう]する。[時間/じかん]はバイト[数/すう]に[比例/ひれい]する。
 pub fn try_build %fn StringBuilder Result str StdErrorKind \sb:
-    match byte_builder_finish string_builder_into_byte_builder sb:
+    match finish string_builder_into_byte_builder sb:
         Result::Err e:
-            let kind byte_builder_error_kind &e
-            byte_builder_error_free e
+            let kind error_kind &e
+            free e
             Result::Err kind
         Result::Ok bytes:
             from_utf8 bytes

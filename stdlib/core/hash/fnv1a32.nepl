@@ -110,10 +110,10 @@ pub fn new %fn void Fnv1a32 \void:
 //:| #indent 4
 //:| #import "core/hash/fnv1a32" as *
 //: fn main %fn void i32 \void:
-//:     step (finalize new) 97
+//:     step finalize new 97
 //: ```
 pub fn step %fn i32 fn i32 i32 \hash\byte:
-    mul (xor hash byte) 16777619
+    mul xor hash byte 16777619
 
 //: ## update
 //: 状態と 1 バイトを受け取り、[更新/こうしん]後の状態を[返/かえ]す。
@@ -171,11 +171,11 @@ pub fn update %fn Fnv1a32 fn i32 Fnv1a32 \state\byte:
 //:| #import "core/math/i32" as *
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let looped new |> update "A" 0 (string::len "A")
+//:     let looped new |> update "A" 0 string::len "A"
 //:     let manual new |> update 65
-//:     let some_ok eq (finalize looped) (finalize manual)
+//:     let some_ok eq finalize looped finalize manual
 //:     let stopped new |> update "A" 1 1
-//:     let stop_ok eq (finalize stopped) (finalize new)
+//:     let stop_ok eq finalize stopped finalize new
 //:     let report:
 //:         test_report_new "hash32_hash_bytes_loop_doc"
 //:         |> test_report_push assert "some branch updates byte" some_ok

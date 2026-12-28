@@ -11,7 +11,7 @@ const SOURCE = String.raw`#entry main
 #import "platforms/gui/web/font_registered_begin_frame_retry_success_phase_test" as * with tests
 
 fn main %impure fn void i32 \void:
-    gui_font_web_registered_begin_frame_retry_success_phase_test_contract unit
+    gui_font_web_registered_begin_frame_retry_success_phase_test_contract
 `;
 
 function successHost() {

@@ -180,12 +180,12 @@
 //:                                     selfhost_vfs_free vfs
 //:                                     false
 //:                                 Result::Ok g0:
-//:                                     match selfhost_module_graph_push g0 (SelfhostModuleGraphNode "First" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
+//:                                     match selfhost_module_graph_push g0 SelfhostModuleGraphNode "First" 0 SelfhostModuleGraphNodeStatus::Done 0 source_span_empty_unchecked 0 0:
 //:                                         Result::Err _e:
 //:                                             selfhost_vfs_free vfs
 //:                                             false
 //:                                         Result::Ok g1:
-//:                                             match selfhost_module_graph_push g1 (SelfhostModuleGraphNode "Second" 1 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 1 0):
+//:                                             match selfhost_module_graph_push g1 SelfhostModuleGraphNode "Second" 1 SelfhostModuleGraphNodeStatus::Done 0 source_span_empty_unchecked 1 0:
 //:                                                 Result::Err _e:
 //:                                                     selfhost_vfs_free vfs
 //:                                                     false
@@ -197,7 +197,7 @@
 //:                                                             false
 //:                                                         Result::Ok order:
 //:                                                             let edge_span %SelfhostSourceSpan source_span_new_unchecked 0 0 1
-//:                                                             match selfhost_module_graph_push graph0 (SelfhostModuleGraphEdge "First" "Second" edge_span) edge_span:
+//:                                                             match selfhost_module_graph_push graph0 SelfhostModuleGraphEdge "First" "Second" edge_span edge_span:
 //:                                                                 Result::Err _e:
 //:                                                                     selfhost_module_order_free order
 //:                                                                     selfhost_vfs_free vfs
@@ -227,7 +227,7 @@
 //:                             selfhost_vfs_free vfs0
 //:                             false
 //:                         Result::Ok g0:
-//:                             match selfhost_module_graph_push g0 (SelfhostModuleGraphNode "Only" 0 SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked 0 0):
+//:                             match selfhost_module_graph_push g0 SelfhostModuleGraphNode "Only" 0 SelfhostModuleGraphNodeStatus::Done 0 source_span_empty_unchecked 0 0:
 //:                                 Result::Err _e:
 //:                                     selfhost_vfs_free vfs0
 //:                                     false
@@ -281,7 +281,7 @@
 //:                                                     false
 //:                                                 Result::Ok order:
 //:                                                     let first_edge %SelfhostModuleGraphEdge unwrap selfhost_module_graph_edge_at &graph0 0
-//:                                                     match selfhost_module_graph_push graph0 (SelfhostModuleGraphEdge "Parent" "Second" first_edge.span) first_edge.span:
+//:                                                     match selfhost_module_graph_push graph0 SelfhostModuleGraphEdge "Parent" "Second" first_edge.span first_edge.span:
 //:                                                         Result::Err _e:
 //:                                                             selfhost_module_order_free order
 //:                                                             selfhost_vfs_free vfs
@@ -446,7 +446,7 @@ fn declaration_binding %fn &SelfhostNameScope fn SelfhostSourceSpan Option Selfh
     let n selfhost_name_scope_len scope
     let mut idx 0
     let mut found %Option SelfhostNameBinding none
-    while and (is_none found) lt idx n:
+    while and is_none found lt idx n:
         do:
             match selfhost_name_scope_get scope SelfhostDefId idx:
                 Option::None: set idx n
@@ -483,9 +483,9 @@ fn selfhost_public_export_push %impure fn Vec SelfhostPublicExportEntry impure f
                 Option::Some existing:
                     set idx add idx 1
                     if:
-                        and (eq existing.owner_module_node_index entry.owner_module_node_index) (string::eq existing.visible_name entry.visible_name)
+                        and eq existing.owner_module_node_index entry.owner_module_node_index string::eq existing.visible_name entry.visible_name
                         then:
-                            let same_origin and (eq existing.origin_module_node_index entry.origin_module_node_index) and (eq existing.origin_module_file_id entry.origin_module_file_id) (eq existing.origin_def_id entry.origin_def_id)
+                            let same_origin and eq existing.origin_module_node_index entry.origin_module_node_index and eq existing.origin_module_file_id entry.origin_module_file_id eq existing.origin_def_id entry.origin_def_id
                             if:
                                 same_origin
                                 then:
@@ -527,7 +527,7 @@ fn direct_export %fn str fn &SelfhostNameScope fn SelfhostModuleOrderEntry fn Se
                             let signature %Option SelfhostExportSignature match kind:
                                 SelfhostPublicExportKind::Function:
                                     match header.type_annotation:
-                                        SelfhostSyntaxRange::Range range: some SelfhostExportSignature source span.end range.span
+                                        SelfhostSyntaxRange::Range range: some SelfhostExportSignature source span.end range.span selfhost_export_arity source header.lambda_header
                                         SelfhostSyntaxRange::Empty: none
                                 _: none
                             let owner module.module_node_index
@@ -624,7 +624,7 @@ fn append_reexports %impure fn Vec SelfhostPublicExportEntry impure fn i32 impur
                             if:
                                 eq entry.owner_module_node_index child
                                 then:
-                                    let copied SelfhostPublicExportEntry owner entry.visible_name entry.original_name entry.original_name_span entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.kind SelfhostPublicExportProvenance::ReExport (some record.span) (some record.clause) (some child) entry.signature
+                                    let copied SelfhostPublicExportEntry owner entry.visible_name entry.original_name entry.original_name_span entry.origin_module_node_index entry.origin_module_file_id entry.origin_def_id entry.kind SelfhostPublicExportProvenance::ReExport some record.span some record.clause some child entry.signature
                                     selfhost_public_export_push out copied
                                 else: Result::Ok out
     current
@@ -672,7 +672,7 @@ fn add_declarations %impure fn str impure fn SelfhostModuleOrderEntry impure fn 
                     Result::Err export_error error SelfhostPublicExportTableErrorKind::HoistFailed
                 Result::Ok scope:
                     let added selfhost_public_export_add_local_items source &ast &scope module entries
-                    selfhost_name_scope_free scope
+                    free scope
                     added
             selfhost_module_ast_free ast
             locals
@@ -685,7 +685,7 @@ fn add_module %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSyst
             Result::Err SelfhostPublicExportTableErrorKind::SourceMissing
         Option::Some file:
             if:
-                not and (eq file.file_id module.module_file_id) (string::eq file.path module.module_path)
+                not and eq file.file_id module.module_file_id string::eq file.path module.module_path
                 then:
                     v::free entries
                     Result::Err SelfhostPublicExportTableErrorKind::SourceIdentityMismatch
@@ -762,7 +762,7 @@ impl Copy for SelfhostExportName:
 
 //: 文字列全体を[検索/けんさく]対象とし、`start` 以降で最初に一致する[宣言/せんげん]の添字を返す。一致しない場合は `None` を返す。
 pub fn selfhost_public_export_table_next %fn &SelfhostPublicExportTable fn i32 fn str fn i32 Option i32 \table\module_node_index\visible_name\start:
-    selfhost_public_export_table_next table module_node_index (SelfhostExportName visible_name 0 (string::len visible_name)) start
+    selfhost_public_export_table_next table module_node_index SelfhostExportName visible_name 0 string::len visible_name start
 
 //: `start` [以降/いこう]で[公開/こうかい][元/もと]と[名前/なまえ]が[一致/いっち]する[最初/さいしょ]の[添字/そえじ]を[返/かえ]す。
 //: [取得/しゅとく]した[添字/そえじ]の[次/つぎ]から[検索/けんさく]を[再開/さいかい]すると、[表/ひょう]の 1 [回/かい]の[走査/そうさ]で[全/すべ]てのオーバーロードを[列挙/れっきょ]できる。
@@ -772,26 +772,26 @@ pub fn selfhost_public_export_table_next %fn &SelfhostPublicExportTable fn i32 f
     let n selfhost_public_export_table_count table
     let mut idx start
     let mut found %Option i32 none
-    while and (is_none found) lt idx n:
+    while and is_none found lt idx n:
         do:
             match selfhost_public_export_table_get table idx:
                 Option::None: set idx n
                 Option::Some entry:
                     if:
-                        and (eq entry.owner_module_node_index module_node_index) (string::range_eq visible_name.source visible_name.start visible_name.end entry.visible_name)
+                        and eq entry.owner_module_node_index module_node_index string::range_eq visible_name.source visible_name.start visible_name.end entry.visible_name
                         then: set found some idx
                         else: set idx add idx 1
     found
 
 //: 文字列全体と[公開/こうかい]名を照合し、指定モジュール内の[候補/こうほ]が 1 件の場合にその宣言を返す。
 pub fn selfhost_public_export_table_lookup %fn &SelfhostPublicExportTable fn i32 fn str Option SelfhostPublicExportEntry \table\module_node_index\visible_name:
-    selfhost_public_export_table_lookup table module_node_index (SelfhostExportName visible_name 0 (string::len visible_name))
+    selfhost_public_export_table_lookup table module_node_index SelfhostExportName visible_name 0 string::len visible_name
 
 //: [候補/こうほ]が 1 [件/けん]のときのみ[宣言/せんげん]を[返/かえ]す。[複数/ふくすう]の[同名/どうめい][関数/かんすう]から[宣言/せんげん][順/じゅん]で 1 [件/けん]を[選択/せんたく]することを[防/ふせ]ぐ。
 pub fn selfhost_public_export_table_lookup %fn &SelfhostPublicExportTable fn i32 fn SelfhostExportName Option SelfhostPublicExportEntry \table\module_node_index\visible_name:
     match selfhost_public_export_table_next table module_node_index visible_name 0:
         Option::None: none
         Option::Some idx:
-            match selfhost_public_export_table_next table module_node_index visible_name (add idx 1):
+            match selfhost_public_export_table_next table module_node_index visible_name add idx 1:
                 Option::Some _: none
                 Option::None: selfhost_public_export_table_get table idx

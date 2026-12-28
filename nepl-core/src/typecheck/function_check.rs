@@ -19,7 +19,9 @@ use super::hir_finalize::{
     resolve_type_ids_in_function, unresolved_generic_call_type_arg_diagnostics,
 };
 use super::model::{CheckedFunction, EnumInfo, StructInfo};
-use super::signature::{mangle_function_symbol, type_contains_unbound_var};
+use super::signature::{
+    mangle_function_symbol, mangle_function_symbol_for_def, type_contains_unbound_var,
+};
 use super::traits::{
     type_param_has_trait_application_bound, BoundEnv, ImplInfo, PendingTraitCheck, TraitInfo,
 };
@@ -59,7 +61,7 @@ fn snapshot_function_type_param_bindings(
 pub(super) fn check_function(
     f: &FnDef,
     func_ty: TypeId,
-    _is_entry: bool,
+    inferred_lambda: Option<&mut Binding>,
     target: CompileTarget,
     profile: BuildProfile,
     test_mode: bool,
@@ -152,6 +154,7 @@ pub(super) fn check_function(
             pending_trait_bound_checks: Vec::new(),
             pending_struct_values: Vec::new(),
             current_effect: effect,
+            inferred_effect: inferred_lambda.is_some().then_some(effect),
             enums,
             structs,
             constructor_functions,
@@ -180,7 +183,7 @@ pub(super) fn check_function(
                             let lambda_body_failed = f.is_lambda && checker.diagnostics.iter().any(
                                 |d| d.severity == crate::diagnostic::Severity::Error,
                             );
-                            if !lambda_body_failed && checker.ctx.unify(blk.ty, result_ty).is_err() {
+                            if !lambda_body_failed && checker.ctx.unify_expression(blk.ty, result_ty).is_err() {
                                 let expected = crate::diagnostic::type_display::type_name(checker.ctx, result_ty);
                                 let actual = crate::diagnostic::type_display::type_name(checker.ctx, blk.ty);
                                 let span = blk.lines.iter().rev().find(|line| !line.drop_result)
@@ -189,7 +192,9 @@ pub(super) fn check_function(
                                 let actual_param = checker.labels.parameter_span(checker.ctx.resolve_id(blk.ty));
                                 let mut error = type_error(
                                     TypeDiagnosticCode::ReturnTypeMismatch,
-                                    if f.is_lambda {
+                                    if checker.ctx.resolve_id(result_ty) == checker.ctx.never() {
+                                        format!("this function is declared `never`, but its body returns `{actual}`")
+                                    } else if f.is_lambda {
                                         format!("this anonymous function must return `{expected}`, found `{actual}`")
                                     } else if expected_param.is_some() && actual_param.is_some() && expected == actual {
                                         format!("`{}` returns a different type parameter also named `{actual}`", f.name.name)
@@ -207,7 +212,9 @@ pub(super) fn check_function(
                                         "this signature requires `{expected}`"
                                     )));
                                 }
-                                if let (Some(required), Some(given)) = (expected_param, actual_param) {
+                                if checker.ctx.resolve_id(result_ty) == checker.ctx.never() {
+                                    error = error.with_help("declare the type returned by the body or make every path diverge");
+                                } else if let (Some(required), Some(given)) = (expected_param, actual_param) {
                                     error = error.with_secondary_label(required, Some(format!(
                                         "the result must use `{expected}` declared here"
                                     ))).with_secondary_label(given, Some(format!(
@@ -251,6 +258,7 @@ pub(super) fn check_function(
             body_res,
             checker.diagnostics,
             checker.pending_trait_bound_checks,
+            checker.inferred_effect.unwrap_or(effect),
         ))
     });
     let params = f.params.iter().zip(&params_ty).map(|(p, ty)| HirParam {
@@ -259,7 +267,7 @@ pub(super) fn check_function(
         mutable: false,
     }).collect();
     env.pop_scope();
-    let (body, mut diag_out, pending_trait_checks) = checked_body?;
+    let (body, mut diag_out, pending_trait_checks, body_effect) = checked_body?;
     for PendingTraitCheck {
         bound,
         target_ty,
@@ -303,15 +311,32 @@ pub(super) fn check_function(
     }
 
     ctx.restore_type_var_bindings(&type_param_snapshot);
-    let out_name = env
-        .lookup_func_symbol(&f.name.name, func_ty, f.name.span, ctx)
-        .unwrap_or_else(|| {
-            if type_contains_unbound_var(ctx, func_ty) {
-                f.name.name.clone()
-            } else {
-                mangle_function_symbol(&f.name.name, func_ty, ctx)
-            }
-        });
+    let (func_ty, out_name) = if let Some(binding) = inferred_lambda {
+        let ty = if body_effect == effect {
+            func_ty
+        } else {
+            ctx.function(Vec::new(), params_ty.clone(), result_ty, body_effect)
+        };
+        let name = mangle_function_symbol_for_def(&f.name.name, ty, ctx, f.name.span);
+        binding.ty = ty;
+        if let BindingKind::Func { effect, symbol, .. } = &mut binding.kind {
+            *effect = body_effect;
+            *symbol = name.clone();
+        }
+        (ty, name)
+    } else {
+        let name = env
+            .lookup_func_symbol(&f.name.name, func_ty, f.name.span, ctx)
+            .unwrap_or_else(|| {
+                if type_contains_unbound_var(ctx, func_ty) {
+                    f.name.name.clone()
+                } else {
+                    mangle_function_symbol(&f.name.name, func_ty, ctx)
+                }
+            });
+        (func_ty, name)
+    };
+    let effect = body_effect;
     // The source signature has only explicit parameters. A lifted function
     // must also specialize its captures, local types and nested calls.
     let lifted_ty = if ctx.rigid_parameters().is_empty() {
@@ -325,8 +350,9 @@ pub(super) fn check_function(
         doc: f.doc.clone(),
         name: out_name,
         origin_name: f.name.name.clone(),
-        raw_memory_op: crate::effects::raw_memory_op_from_name(&f.name.name).filter(|&op| {
-            source_map.is_some_and(|map| map.raw_memory_operation_boundary_allowed_at(f.name.span, op))
+        raw_memory_op: super::memory_operation::operation(ctx, &f.name.name, &params_ty, result_ty).filter(|&op| {
+            source_map
+                .is_some_and(|map| map.raw_memory_operation_boundary_allowed_at(f.name.span, op))
         }),
         func_ty: lifted_ty,
         params,
@@ -335,6 +361,11 @@ pub(super) fn check_function(
         body,
         span: f.name.span,
     };
+    if let Some(diagnostic) = super::memory_operation::selected_body_diagnostic(ctx, &function) {
+        ctx.restore_type_var_bindings(&func_ty_snapshot);
+        diag_out.push(diagnostic);
+        return Err(diag_out);
+    }
     resolve_type_ids_in_function(ctx, &mut function);
     let unresolved_type_arg_diags = unresolved_generic_call_type_arg_diagnostics(ctx, &function);
     if !unresolved_type_arg_diags.is_empty() {

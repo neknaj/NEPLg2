@@ -15,7 +15,7 @@ async function run() {
 #import "platforms/gui/web/font_registered_terminal_completion_test" as * with tests
 
 fn main %impure fn void i32 \\void:
-    gui_font_web_registered_terminal_completion_test_contract unit
+    gui_font_web_registered_terminal_completion_test_contract
 `,
         file: path.resolve(__dirname, "..", "tests", "gui_font_web_registered_terminal_completion.nepl"),
         distHint: path.resolve(__dirname, "..", "web", "dist"),

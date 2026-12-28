@@ -74,20 +74,7 @@ fn main %impure fn void i32 \void:
 
 ## outcome_helpers_keep_result_and_diags_separate
 
-[目的/もくてき]:
-- `Outcome` が `result` と `diags` を[別軸/べつじく]で[保持/ほじ]することを[確/たし]かめます。
-- `Result` をそのまま `Outcome` に[昇格/しょうかく]できる helper の[使/つか]い[方/かた]を[確認/かくにん]します。
-
-[何/なに]を[確/たし]かめるか:
-- `outcome_ok`
-- `outcome_err`
-- `outcome_with_diags`
-- `result_to_outcome`
-- `outcome_result`
-- `outcome_is_ok`
-- `outcome_is_err`
-- `outcome_diags_or_empty`
-- `outcome_has_errors`
+`Outcome` の成否と診断列を独立に検査する。`with_diags` による診断列の置換後も成功値と失敗の原因を保持する。借用した `Outcome` から結果を複製した後も、`diags_or_empty` で診断列を取得できる。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -170,37 +157,37 @@ fn assert_kind_parse_error %fn str fn Result i32 StdErrorKind TestAssertion \lab
 fn main %impure fn void i32 \void:
     let mut report test_report_new "outcome_helpers_keep_result_and_diags_separate";
     let ok0 %Outcome i32 StdErrorKind outcome_ok 42;
-    set report test_report_push report assert_result_ok_i32 "ok0 result" outcome_result &ok0 42;
-    set report test_report_push report assert_eq "ok0 empty diags" 0 diags_len outcome_diags_or_empty ok0;
+    set report test_report_push report assert_result_ok_i32 "ok0 result" convert &ok0 42;
+    set report test_report_push report assert_eq "ok0 empty diags" 0 diags_len diags_or_empty ok0;
 
     let ds %Diags diags_one diag_warn "careful";
     let ok1_base %Outcome i32 StdErrorKind outcome_ok 42;
-    let ok1 %Outcome i32 StdErrorKind outcome_with_diags ok1_base ds;
-    set report test_report_push report assert_result_ok_i32 "ok1 result" outcome_result &ok1 42;
-    set report test_report_push report assert "ok1 is ok" outcome_is_ok &ok1;
-    set report test_report_push report assert "ok1 is not err" not outcome_is_err &ok1;
-    set report test_report_push report assert_eq "ok1 diags length" 1 diags_len outcome_diags_or_empty ok1;
+    let ok1 %Outcome i32 StdErrorKind with_diags ok1_base ds;
+    set report test_report_push report assert_result_ok_i32 "ok1 result" convert &ok1 42;
+    set report test_report_push report assert "ok1 is ok" is_ok &ok1;
+    set report test_report_push report assert "ok1 is not err" not is_err &ok1;
+    set report test_report_push report assert_eq "ok1 diags length" 1 diags_len diags_or_empty ok1;
     let ok2_base %Outcome i32 StdErrorKind outcome_ok 42;
-    let ok2 %Outcome i32 StdErrorKind outcome_with_diags ok2_base diags_one diag_warn "careful";
-    set report test_report_push report assert "ok2 warns only" not outcome_has_errors ok2;
+    let ok2 %Outcome i32 StdErrorKind with_diags ok2_base diags_one diag_warn "careful";
+    set report test_report_push report assert "ok2 warns only" not has_errors ok2;
 
     let replace0_base %Outcome i32 StdErrorKind outcome_ok 7;
-    let replace0 %Outcome i32 StdErrorKind outcome_with_diags replace0_base diags_one diag_warn "old";
-    let replace1 %Outcome i32 StdErrorKind outcome_with_diags replace0 diags_one diag_warn "new";
-    set report test_report_push report assert_result_ok_i32 "replace result" outcome_result replace1 7;
+    let replace0 %Outcome i32 StdErrorKind with_diags replace0_base diags_one diag_warn "old";
+    let replace1 %Outcome i32 StdErrorKind with_diags replace0 diags_one diag_warn "new";
+    set report test_report_push report assert_result_ok_i32 "replace result" convert replace1 7;
 
     let err0 %Outcome i32 StdErrorKind outcome_err StdErrorKind::IoError;
-    set report test_report_push report assert_kind_io_error "err0 kind" outcome_result &err0;
-    set report test_report_push report assert "err0 is not ok" not outcome_is_ok &err0;
-    set report test_report_push report assert "err0 is err" outcome_is_err &err0;
-    set report test_report_push report assert_eq "err0 empty diags" 0 diags_len outcome_diags_or_empty err0;
+    set report test_report_push report assert_kind_io_error "err0 kind" convert &err0;
+    set report test_report_push report assert "err0 is not ok" not is_ok &err0;
+    set report test_report_push report assert "err0 is err" is_err &err0;
+    set report test_report_push report assert_eq "err0 empty diags" 0 diags_len diags_or_empty err0;
     let err0_empty %Outcome i32 StdErrorKind outcome_err StdErrorKind::IoError;
-    set report test_report_push report assert "err0 has no errors" not outcome_has_errors err0_empty;
+    set report test_report_push report assert "err0 has no errors" not has_errors err0_empty;
 
     let err1_result %Result i32 StdErrorKind Result::Err StdErrorKind::ParseError;
     let err1 %Outcome i32 StdErrorKind:
-        result_to_outcome err1_result
-    set report test_report_push report assert_kind_parse_error "err1 kind" outcome_result &err1;
+        convert err1_result
+    set report test_report_push report assert_kind_parse_error "err1 kind" convert err1;
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -208,15 +195,7 @@ fn main %impure fn void i32 \void:
 
 ## result_and_outcome_common_helpers
 
-[目的/もくてき]:
-- `Result` と `Outcome` を[同/おな]じ helper [名/めい]で[扱/あつか]えることを[確/たし]かめます。
-- [軽量/けいりょう]な API は `Result` のまま、rich な API は `Outcome` で[返/かえ]しても、[呼/よ]び[出/だ]し[側/がわ]の[読/よ]み[取/と]り helper を[共通化/きょうつうか]できることを[確認/かくにん]します。
-
-[何/なに]を[確/たし]かめるか:
-- `into_outcome`
-- `result_like_result`
-- `result_like_is_ok`
-- `result_like_is_err`
+`Result` と `Outcome` に `is_ok`、`is_err` を適用する。`convert` は結果型に応じて、診断列を付けずに結果を移す場合と、既存の診断列を保持する場合を区別する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
@@ -234,19 +213,19 @@ stdout: "test_report name=\"result_and_outcome_common_helpers\" count=8 failed=0
 fn main %impure fn void i32 \void:
     let mut report test_report_new "result_and_outcome_common_helpers";
     let r0 %Result i32 StdErrorKind Result::Ok 9;
-    let o0 %Outcome i32 StdErrorKind into_outcome r0;
-    set report test_report_push report assert "r0 is ok" result_like_is_ok r0;
-    set report test_report_push report assert "o0 is ok" result_like_is_ok &o0;
-    set report test_report_push report assert "r0 is not err" not result_like_is_err r0;
-    set report test_report_push report assert "o0 is not err" not result_like_is_err &o0;
+    let o0 %Outcome i32 StdErrorKind convert r0;
+    set report test_report_push report assert "r0 is ok" is_ok r0;
+    set report test_report_push report assert "o0 is ok" is_ok &o0;
+    set report test_report_push report assert "r0 is not err" not is_err r0;
+    set report test_report_push report assert "o0 is not err" not is_err &o0;
 
-    match result_like_result r0:
+    match %Result i32 StdErrorKind convert r0:
         Result::Ok v:
             set report test_report_push report assert_eq "r0 result" 9 v;
         Result::Err _e:
             set report test_report_push report test_assertion_fail "r0 result" "expected result ok";
 
-    match result_like_result &o0:
+    match convert &o0:
         Result::Ok v:
             set report test_report_push report assert_eq "o0 result" 9 v;
         Result::Err _e:
@@ -254,10 +233,10 @@ fn main %impure fn void i32 \void:
 
     let ds %Diags diags_one diag_warn "careful";
     let o1_base %Outcome i32 StdErrorKind outcome_ok 3;
-    let o1 %Outcome i32 StdErrorKind outcome_with_diags o1_base ds;
-    let o2 %Outcome i32 StdErrorKind into_outcome o1;
-    set report test_report_push report assert "o2 is ok" result_like_is_ok &o2;
-    set report test_report_push report assert_eq "o2 diags length" 1 diags_len outcome_diags_or_empty o2;
+    let o1 %Outcome i32 StdErrorKind with_diags o1_base ds;
+    let o2 %Outcome i32 StdErrorKind convert o1;
+    set report test_report_push report assert "o2 is ok" is_ok &o2;
+    set report test_report_push report assert_eq "o2 diags length" 1 diags_len diags_or_empty o2;
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

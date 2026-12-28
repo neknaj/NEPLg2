@@ -13,7 +13,7 @@ use super::coverage_hir_place::{
     hir_reference_owner_source_coverage,
 };
 use super::coverage_hir_projection::{
-    callee_projects_reference_address, callee_projects_reference_field,
+    callee_projects_reference_address,
     compiler_field_load_base_and_offset, get_field_intrinsic_owner, get_field_ref_intrinsic_owner,
     intrinsic_projects_reference_address, intrinsic_projects_reference_field, put_field_intrinsic,
 };
@@ -64,10 +64,8 @@ impl HirCoverageContext<'_> {
         loop {
             match &expr.kind {
                 HirExprKind::Call { callee, args } => {
-                    if callee_projects_reference_field(callee, args, expr.ty, types) {
-                        counts.borrows += 1;
-                        counts.deref_projections += 1;
-                    } else if callee_projects_reference_address(callee, args, types) {
+                    let memory = self.memory().operation(callee, args, expr.ty, types);
+                    if callee_projects_reference_address(memory, args, types) {
                         counts.deref_projections += 1;
                     } else {
                         counts.deref_projections +=
@@ -232,7 +230,7 @@ impl HirCoverageContext<'_> {
                     return;
                 }
                 if let Some((base, _)) =
-                    compiler_field_load_base_and_offset(name, args, expr.ty, types)
+                    compiler_field_load_base_and_offset(name, args, expr.ty, self.scalars(), types)
                 {
                     counts.reads += 1;
                     hir_field_projection_source_coverage(self, base, counts, types, string_literals);

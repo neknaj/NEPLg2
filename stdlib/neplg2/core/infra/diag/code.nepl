@@ -80,6 +80,7 @@ pub enum SelfhostParserDiagnosticCode:
     LegacySyntaxToken
     UnclosedDelimiter
     UnexpectedDelimiter
+    ParenthesesNotAllowed
     IntrinsicSyntax
     TokenIndex
     OutOfMemory
@@ -141,11 +142,13 @@ pub enum SelfhostCheckerDiagnosticCode:
     AnnotationMismatch
     AssignmentMismatch
     ArgumentMismatch
+    ArgumentArityMismatch
     PureCallsImpure
     FunctionReferenceRequiresCallable
     CapturingFunctionValue
     TraitBoundUnknown
     TraitBoundUnsatisfied
+    OverloadTypeArgsMismatch
     InvalidDereference
     GenericConstraintConflict
     OverloadAmbiguous
@@ -157,6 +160,11 @@ pub enum SelfhostCheckerDiagnosticCode:
     InvalidExpressionState
     InvalidField
     StackExtraValues
+    IfConditionMismatch
+    IfBranchesMismatch
+    MutationImmutable
+    VariableTypeArgsNotAllowed
+    LiteralCharOutOfRange
 
 impl Clone for SelfhostCheckerDiagnosticCode:
     fn clone %fn &SelfhostCheckerDiagnosticCode SelfhostCheckerDiagnosticCode \self:
@@ -231,6 +239,8 @@ pub fn selfhost_parser_diag_code_name %fn SelfhostParserDiagnosticCode str \code
             "parser.syntax.legacy_token"
         SelfhostParserDiagnosticCode::UnclosedDelimiter:
             "parser.syntax.unclosed_delimiter"
+        SelfhostParserDiagnosticCode::ParenthesesNotAllowed:
+            "parser.parentheses_not_allowed"
         SelfhostParserDiagnosticCode::UnexpectedDelimiter:
             "parser.syntax.unexpected_delimiter"
         SelfhostParserDiagnosticCode::IntrinsicSyntax:
@@ -315,16 +325,24 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "type.generic_call.unresolved_type_args"
         SelfhostCheckerDiagnosticCode::AssignmentMismatch:
             "type.assignment.mismatch"
+        SelfhostCheckerDiagnosticCode::MutationImmutable:
+            "type.mutation.immutable"
         SelfhostCheckerDiagnosticCode::AnnotationMismatch:
             "type.annotation.mismatch"
         SelfhostCheckerDiagnosticCode::PureCallsImpure:
             "effect.pure.calls_impure"
+        SelfhostCheckerDiagnosticCode::ArgumentArityMismatch:
+            "type.argument.arity_mismatch"
         SelfhostCheckerDiagnosticCode::ArgumentMismatch:
             "type.argument.mismatch"
         SelfhostCheckerDiagnosticCode::InvalidDereference:
             "type.deref.invalid"
         SelfhostCheckerDiagnosticCode::TraitBoundUnknown:
             "type.trait_bound.unknown"
+        SelfhostCheckerDiagnosticCode::VariableTypeArgsNotAllowed:
+            "type.variable.type_args_not_allowed"
+        SelfhostCheckerDiagnosticCode::OverloadTypeArgsMismatch:
+            "type.overload.type_args_mismatch"
         SelfhostCheckerDiagnosticCode::TraitBoundUnsatisfied:
             "type.trait_bound.unsatisfied"
         SelfhostCheckerDiagnosticCode::CapturingFunctionValue:
@@ -343,6 +361,8 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "type.return.mismatch"
         SelfhostCheckerDiagnosticCode::InvalidInteger:
             "type.literal.int_invalid"
+        SelfhostCheckerDiagnosticCode::LiteralCharOutOfRange:
+            "type.literal.char_out_of_range"
         SelfhostCheckerDiagnosticCode::OutOfMemory:
             "checker.out_of_memory"
         SelfhostCheckerDiagnosticCode::InvalidExpressionState:
@@ -351,6 +371,10 @@ pub fn selfhost_checker_diag_code_name %fn SelfhostCheckerDiagnosticCode str \co
             "type.field.invalid_access"
         SelfhostCheckerDiagnosticCode::StackExtraValues:
             "type.stack.extra_values"
+        SelfhostCheckerDiagnosticCode::IfConditionMismatch:
+            "type.if.condition_mismatch"
+        SelfhostCheckerDiagnosticCode::IfBranchesMismatch:
+            "type.if.branches_mismatch"
 
 //: selfhost_cli_diag_code_name: CLI diagnostic code の stable string を[返/かえ]す
 pub fn selfhost_cli_diag_code_name %fn SelfhostCliDiagnosticCode str \code:

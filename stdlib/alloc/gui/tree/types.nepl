@@ -233,7 +233,7 @@ pub fn view_tree_arena_get_node %fn &ViewTreeArena fn i32 Option ViewTreeArenaNo
 
 //: view_tree_arena_single: root だけを持つ allocator-backed ViewTree を[作/つく]る
 pub fn view_tree_arena_single %impure fn WidgetDescriptor Result ViewTreeArena GuiError \root:
-    match vec::with_capacity<ViewTreeArenaNode> 4:
+    match %Result Vec ViewTreeArenaNode . vec::with_capacity 4:
         Result::Ok nodes0:
             let no_parent %i32 sub 0 1
             let root_node %ViewTreeArenaNode view_tree_arena_node no_parent 0 root
@@ -471,7 +471,7 @@ pub fn layout_tree_arena_single %impure fn LayoutNode Result LayoutTreeArena Gui
     let root_y %i32 field::get root "y"
     let root_width %i32 field::get root "width"
     let root_height %i32 field::get root "height"
-    match vec::with_capacity<LayoutTreeArenaNode> 4:
+    match %Result Vec LayoutTreeArenaNode . vec::with_capacity 4:
         Result::Ok nodes0:
             let no_parent %i32 sub 0 1
             let root_node_value %LayoutNode LayoutNode root_id root_x root_y root_width root_height
@@ -490,7 +490,7 @@ pub fn layout_tree_arena_single %impure fn LayoutNode Result LayoutTreeArena Gui
 //: [目的/もくてき]:
 //: - caller が `LayoutNode` local を[保持/ほじ]せず、owner-consuming arena へ直接 layout payload を[渡/わた]せるようにします。
 pub fn layout_tree_arena_single_fields %impure fn WidgetId impure fn i32 impure fn i32 impure fn i32 impure fn i32 Result LayoutTreeArena GuiError \id\x\y\width\height:
-    match vec::with_capacity<LayoutTreeArenaNode> 4:
+    match %Result Vec LayoutTreeArenaNode . vec::with_capacity 4:
         Result::Ok nodes0:
             let no_parent %i32 sub 0 1
             let root_node %LayoutTreeArenaNode LayoutTreeArenaNode no_parent 0 LayoutNode id x y width height

@@ -102,7 +102,7 @@ fn function_keyword %fn &Vec SelfhostToken fn i32 fn i32 bool \tokens\first\idx:
     if eq idx first:
         then: true
         else:
-            if ne idx (add first 1):
+            if ne idx add first 1:
                 then: false
                 else:
                     match v::get tokens first:
@@ -117,7 +117,7 @@ fn reserved_binding %fn &Vec SelfhostToken fn i32 fn i32 fn TokenKind bool \toke
     let mut cursor idx
     let mut pending reserved_word kind
     let mut invalid false
-    while and pending (gt cursor first):
+    while and pending gt cursor first:
         do:
             set cursor sub cursor 1
             set pending false
@@ -139,7 +139,7 @@ fn reserved_binding %fn &Vec SelfhostToken fn i32 fn i32 fn TokenKind bool \toke
                         TokenKind::Backslash:
                             match kind:
                                 TokenKind::VoidMarker: unit
-                                _: set invalid eq (add cursor 1) idx
+                                _: set invalid eq add cursor 1 idx
                         _: unit
     invalid
 

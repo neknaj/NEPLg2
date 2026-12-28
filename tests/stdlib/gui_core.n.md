@@ -1,6 +1,6 @@
 # core/gui no_alloc substrate
 
-`core/gui` の Phase 1 型が std/alloc/platform なしで使えることを確認する。
+`core/gui` の座標と色成分を、借用する値の型から選択する。直接呼び出しと関数値の結果を比較する。
 
 ## geometry arithmetic
 
@@ -21,15 +21,29 @@ fn run_case %fn void i32 \void:
     let delta %GuiPoint gui_point_new 5 -1
     let moved %GuiPoint gui_point_add p delta
     let back %GuiPoint gui_point_sub moved delta
-    assert_eq 7 gui_point_x &moved
-    assert_eq 2 gui_point_y &moved
-    assert_eq 2 gui_point_x &back
-    assert_eq 3 gui_point_y &back
+    assert_eq 7 x &moved
+    assert_eq 2 y &moved
+    assert_eq 2 x &back
+    assert_eq 3 y &back
     let rect %GuiRect gui_rect_new 10 20 30 40
     let shifted %GuiRect gui_rect_translate rect delta
-    assert_eq 15 gui_rect_x &shifted
-    assert_eq 19 gui_rect_y &shifted
+    assert_eq 15 x &shifted
+    assert_eq 19 y &shifted
+    let read_point %fn &GuiPoint i32 x
+    let read_rect %fn &GuiRect i32 x
+    assert_eq 7 read_point &moved
+    assert_eq 15 read_rect &shifted
+    let size gui_size_new 17 9
+    let read_size %fn &GuiSize i32 width
+    let read_extent %fn &GuiRect i32 width
+    assert_eq 17 read_size &size
+    assert_eq 30 read_extent &shifted
+    assert_eq 17 width &size
+    assert_eq 9 height &size
+    assert_eq 30 width &shifted
+    assert_eq 40 height &shifted
     assert_eq 45 gui_rect_right &shifted
+    assert_eq 59 gui_rect_bottom &shifted
     assert gui_rect_contains_point &shifted gui_point_new 20 20
     0
 
@@ -58,16 +72,23 @@ exit_code: 0
 #import "std/test" as test
 
 fn run_case %fn void i32 \void:
+    let red %fn &Rgb888 u8 r
+    let red_with_alpha %fn &Rgba8888 u8 r
     let r %u8 cast 12
     let g %u8 cast 34
     let b %u8 cast 56
     let a %u8 cast 200
     let rgb %Rgb888 rgb888_new r g b
     let rgba %Rgba8888 rgba8888_from_rgb rgb a
-    assert_eq 12 cast rgba8888_r &rgba
-    assert_eq 34 cast rgba8888_g &rgba
-    assert_eq 56 cast rgba8888_b &rgba
-    assert_eq 200 cast rgba8888_a &rgba
+    assert_eq 12 cast red &rgb
+    assert_eq 12 cast red_with_alpha &rgba
+    assert_eq 12 cast r &rgb
+    assert_eq 34 cast g &rgb
+    assert_eq 56 cast b &rgb
+    assert_eq 12 cast r &rgba
+    assert_eq 34 cast g &rgba
+    assert_eq 56 cast b &rgba
+    assert_eq 200 cast a &rgba
     0
 
 fn main %impure fn void i32 \void:
@@ -150,8 +171,8 @@ fn run_case %fn void i32 \void:
     let point %GuiPoint gui_point_new 1200 3400
     let pointer %PointerEvent pointer_event_new PointerEventKind::Down 7 point PointerButton::Primary
     let position %GuiPoint pointer_event_position &pointer
-    assert_eq 1200 gui_point_x &position
-    assert_eq 3400 gui_point_y &position
+    assert_eq 1200 x &position
+    assert_eq 3400 y &position
     match pointer_event_button &pointer:
         PointerButton::Primary:
             unit
@@ -215,7 +236,7 @@ exit_code: 0
 #target std
 #indent 4
 
-#import "core/char" as *
+#import "core/cast/char" as *
 #import "core/gui" as *
 #import "core/test" as *
 #import "std/test" as test
@@ -237,7 +258,7 @@ fn run_case %fn void i32 \void:
     assert_eq 5 key_modifiers_bits &modifiers
     assert_eq 10 keyboard_kind_code gui_event_keyboard keyboard
     let text %TextInputEvent text_input_event_new '\u{3042}'
-    assert_eq 0x3042 char_to_i32 text_input_event_value &text
+    assert_eq 0x3042 cast text_input_event_value &text
     0
 
 fn main %impure fn void i32 \void:
@@ -441,7 +462,7 @@ fn main %impure fn void i32 \void:
     let check2 test::assert_eq "font size denominator" 10 gui_font_size_px_den &size
     let check3 test::assert "invalid size rejected" invalid_size_ok
     let check4 test::assert_eq "glyph advance" 8 gui_glyph_metrics_advance_x &glyph_metrics
-    let check5 test::assert_eq "ink x" neg_one gui_rect_x &glyph_ink
+    let check5 test::assert_eq "ink x" neg_one x &glyph_ink
     let check6 test::assert_eq "baseline" 12 gui_rendered_text_metrics_baseline &rendered
     let check7 test::assert_eq "shadow run" 3 shadow_run_raw
     let check8 test::assert "invalid shadow rejected" invalid_shadow_ok

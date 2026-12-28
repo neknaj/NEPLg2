@@ -1,30 +1,47 @@
 use alloc::vec;
 
 use crate::hir::{HirExpr, HirExprKind};
+use crate::types::TypeId;
 
 use super::lower::{place_from_expr_skeleton, LoweringContext};
-use super::lower_call::func_ref_base_name;
-use super::model::{Place, PlaceRoot, ResourceConditionFact, ResourceI32RelationOp};
+use super::model::{
+    Place, PlaceRoot, ResourceConditionFact, ResourceI32RelationOp, ResourceOp, ResourceScalar,
+};
 use super::scalar_primitive::{BooleanPrimitive, I32ComparisonPrimitive};
 
 pub(super) fn resource_condition_fact(
     cond: &HirExpr,
     ctx: &LoweringContext,
+    i32_ty: TypeId,
+    output: Option<&Place>,
+    ops: &[ResourceOp],
+) -> Option<ResourceConditionFact> {
+    condition_from_operands(cond, ctx, i32_ty, output, &mut ops.iter().rev())
+}
+
+// 引数を左から順に評価してから呼び出し命令を置くため、逆順では親、右、左の順に
+// 対応する結果が現れる。複合条件でも同じ命令を再探索しない。
+fn condition_from_operands<'a>(
+    cond: &HirExpr,
+    ctx: &LoweringContext,
+    i32_ty: TypeId,
+    output: Option<&Place>,
+    ops: &mut impl Iterator<Item = &'a ResourceOp>,
 ) -> Option<ResourceConditionFact> {
     let cond = condition_value_expr(cond)?;
     if let HirExprKind::LiteralBool(value) = &cond.kind {
         return Some(ResourceConditionFact::Constant(*value));
     }
-    let HirExprKind::Call { callee, args } = &cond.kind else {
+    let HirExprKind::Call { args, .. } = &cond.kind else {
         return None;
     };
-    let comparison = func_ref_base_name(callee)?;
     let [left, right] = args.as_slice() else {
         return None;
     };
-    if let Some(boolean) = BooleanPrimitive::from_base_name(comparison) {
-        let left = resource_condition_fact(left, ctx);
-        let right = resource_condition_fact(right, ctx);
+    let (operation, operands) = binary_operands(ops, output?)?;
+    if let ResourceScalar::Boolean(boolean) = operation {
+        let right = condition_from_operands(right, ctx, i32_ty, Some(&operands[1]), ops);
+        let left = condition_from_operands(left, ctx, i32_ty, Some(&operands[0]), ops);
         if left.is_none() && right.is_none() {
             return None;
         }
@@ -37,9 +54,40 @@ pub(super) fn resource_condition_fact(
             BooleanPrimitive::And => ResourceConditionFact::All(facts),
         });
     }
-    let comparison = I32ComparisonPrimitive::from_base_name(comparison)?;
+    let ResourceScalar::Comparison(comparison) = operation else {
+        return None;
+    };
+    if operands.iter().any(|place| place.ty != i32_ty) {
+        return None;
+    }
     comparison_value_condition_fact(comparison, left, right, ctx)
         .or_else(|| relation_condition_fact(left, right, ctx, comparison.relation_op()))
+        .or_else(|| {
+            // 計算した値と定数関数の戻り値にはソース上の変数が存在しない。
+            // 比較に実際に渡した二つの一時値を参照し、式を再評価しない。
+            let [left, right] = operands;
+            Some(ResourceConditionFact::I32Relation {
+                left: left.clone(),
+                op: comparison.relation_op(),
+                right: right.clone(),
+            })
+        })
+}
+
+fn binary_operands<'a>(
+    ops: &mut impl Iterator<Item = &'a ResourceOp>,
+    output: &Place,
+) -> Option<(ResourceScalar, &'a [Place; 2])> {
+    let (target, args) = ops.find_map(|op| match op {
+        ResourceOp::Call {
+            output: result,
+            target,
+            args,
+            ..
+        } if result == output => Some((target, args)),
+        _ => None,
+    })?;
+    Some((target.scalar()?, args.as_slice().try_into().ok()?))
 }
 
 fn zero_comparison_fact(

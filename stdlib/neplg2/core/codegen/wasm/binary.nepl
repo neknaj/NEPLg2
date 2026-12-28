@@ -4,17 +4,18 @@
 //:
 //: [契約/けいやく]
 //: - [入力/にゅうりょく]はファイル ID と UTF-8 のソースである。ホストの[入出力/にゅうしゅつりょく]を[必要/ひつよう]としない。
-//: - [成功時/せいこうじ]には 0〜4 [個/こ]の i32 を[受/う]け[取/と]り i32 を[返/かえ]す `main` を[公開/こうかい]する Wasm のバイト[列/れつ]を[返/かえ]す。
+//: - [成功時/せいこうじ]には `#entry` で[指定/してい]した[関数/かんすう]を `main` として[公開/こうかい]する。外部との受け渡しには `i32` と `bool` を使う。
 //: - [失敗時/しっぱいじ]にはソースの[診断/しんだん]またはコード[生成/せいせい]のエラーを[返/かえ]す。
 //:
 //: [実装/じっそう]
-//: - `neplg2/core/lower/ir` が[扱/あつか]う[整数/せいすう]の[関数/かんすう]を[対象/たいしょう]とする。
-//: - [検査/けんさ]を[通過/つうか]した[命令列/めいれいれつ]を[借用/しゃくよう]して[出力/しゅつりょく]する。
+//: - `compile_module` で[全関数/ぜんかんすう]の[署名/しょめい]と[本体/ほんたい]を[検査/けんさ]し、[共通/きょうつう] IR のモジュールを[構築/こうちく]する。
+//: - 検証済みの各関数で、定数演算と分岐条件から結果が確定する比較を簡約する。
+//: - [検査/けんさ]を[通過/つうか]したモジュールを `compiler/backend/wasm` に[貸/か]し[出/だ]す。
 //:   [処理/しょり]の[途中/とちゅう]で IR をファイルに[書/か]き[出/だ]す[必要/ひつよう]はない。
 
 #import "core/result" as *
 #import "alloc/io/bytebuf" as { ByteBuf }
-#import "compiler/ir/verify" as ir
+#import "compiler/ir/module" as ir
 #import "compiler/backend/wasm" as wasm
 #import "compiler/backend/wasm" as { WasmError }
 #import "neplg2/core/lower/ir" as nepl
@@ -28,8 +29,8 @@ pub enum CompileError:
 //: ソースを[解析/かいせき]し、[検証済/けんしょうず]みの IR から Wasm を[生成/せいせい]する。
 //:
 //: `Ok` のバイト[列/れつ]は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]する。
-//: [生成/せいせい]に[失敗/しっぱい]した[場合/ばあい]も[命令列/めいれいれつ]を[解放/かいほう]する。
-//: IR の[構築後/こうちくご]は、[命令数/めいれいすう]を n、[出力/しゅつりょく]バイト[数/すう]を b として
+//: [生成/せいせい]に[失敗/しっぱい]した[場合/ばあい]もモジュールを[解放/かいほう]する。
+//: IR の[構築後/こうちくご]は、[署名/しょめい]、[命令/めいれい]、[実引数/じつひきすう]の[総数/そうすう]を n、[出力/しゅつりょく]バイト[数/すう]を b として
 //: [時間/じかん] O(n + b)、[出力/しゅつりょく]の[追加領域/ついかりょういき] O(b) である。
 //:
 //: neplg2:test
@@ -46,16 +47,17 @@ pub enum CompileError:
 //:     match compile 1 source:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn compile %impure fn i32 impure fn str Result ByteBuf CompileError \file_id\source:
-    match nepl::compile file_id source:
+    match nepl::compile_module file_id source:
         Result::Err error: Result::Err CompileError::Source error
-        Result::Ok function:
-            let result wasm::emit &function
-            ir::free function
+        Result::Ok checked:
+            let program ir::simplify checked
+            let result wasm::emit &program
+            ir::free program
             match result:
                 Result::Ok bytes: Result::Ok bytes
                 Result::Err error: Result::Err CompileError::Generation error

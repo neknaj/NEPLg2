@@ -191,8 +191,8 @@ pub struct VecPushRejected<.T>:
 //:| #import "core/option" as *
 //:| #import "core/test" as *
 //: fn main %impure fn void i32 \void:
-//:     let empty %Vec i32 vec_empty
-//:     match push empty 9:
+//:     let initial %Vec i32 empty
+//:     match push initial 9:
 //:         Result::Ok out:
 //:             let value unwrap get &out 0
 //:             free out
@@ -243,8 +243,8 @@ pub struct VecPushError<.T>:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 3) |> unwrap_ok
-//:     let failure unwrap_err replace v 1 (Item 8)
+//:         |> push Item 3 |> unwrap_ok
+//:     let failure unwrap_err replace v 1 Item 8
 //:     let both %VecReplaceRejected Item into_rejected failure
 //:     with_rejected both @release
 //: ```
@@ -281,8 +281,8 @@ pub struct VecReplaceRejected<.T>:
 //: fn main %impure fn void i32 \void:
 //:     let v %Vec Item:
 //:         unwrap_ok new
-//:         |> push (Item 2) |> unwrap_ok
-//:     let e %VecReplaceError Item unwrap_err replace v -1 (Item 4)
+//:         |> push Item 2 |> unwrap_ok
+//:     let e %VecReplaceError Item unwrap_err replace v -1 Item 4
 //:     let invalid match error_kind &e:
 //:         StdErrorKind::InvalidOperation: true
 //:         _: false
@@ -329,8 +329,8 @@ pub struct VecReplaceError<.T>:
 //:         |> push 4 |> unwrap_ok
 //:     match partition v @odd:
 //:         Result::Ok parts:
-//:             assert_eq 3 unwrap get (matched &parts) 0
-//:             let last unwrap get (rest &parts) 0
+//:             assert_eq 3 unwrap get matched &parts 0
+//:             let last unwrap get rest &parts 0
 //:             free parts
 //:             last
 //:         Result::Err e:
@@ -678,7 +678,7 @@ pub fn into_owner <.T: Copy> %fn VecPop .T Vec .T \p:
 //:     free rest
 //:     n
 //: fn main %impure fn void i32 \void:
-//:     let v %Vec i32 vec_empty
+//:     let v %Vec i32 empty
 //:     pop v |> with_item @check_empty
 //: ```
 pub fn with_item <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impure fn Option .T .R .R \p\callback:
@@ -706,7 +706,7 @@ pub fn with_item <.T,.R> %impure fn VecPop .T impure fn impure fn Vec .T impure 
 //:         |> push 1 |> uwok
 //:         |> push 2 |> uwok
 //:     let parts %VecPartition i32 xs |> partition @is_even |> unwrap_ok
-//:     let ok %bool and (eq len matched &parts 1) (eq len rest &parts 1);
+//:     let ok %bool and eq len matched &parts 1 eq len rest &parts 1;
 //:     free parts;
 //:     if ok 0 1
 //: ```

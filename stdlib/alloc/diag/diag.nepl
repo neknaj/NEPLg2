@@ -2,34 +2,42 @@
 //: [診断/しんだん]の[種別/しゅべつ]、メッセージ、[位置/いち]、[補足/ほそく]、[修正案/しゅうせいあん]、[入力元/にゅうりょくもと]を[順/じゅん]に[文字列/もじれつ]にする。
 //: [出力先/しゅつりょくさき]に[依存/いぞん]せず、ホストのない[環境/かんきょう]でも[使用/しよう]できる。
 //: [標準出力/ひょうじゅんしゅつりょく]に[表示/ひょうじ]するときは `std/diag` を[使/つか]う。
+//: `format` は位置、診断 1 件、診断の列を引数の型で区別する。
+//: `format &ds` の後は診断の列を再利用できる。`format ds` は文字列を生成してから列を解放する。
 
 #indent 4
 
 #import "alloc/diag/error" as *
 #import "core/field" as field
-#import "core/math" as *
+#import "core/math/i32/arith" as { add }
+#import "core/math/i32/compare" as { ge, gt, lt }
 #import "core/option" as *
 #import "core/result" as *
-#import "alloc/string" as *
-#import "alloc/collections/vec" as v
-#import "alloc/collections/vec" as { Vec }
-#import "core/field" as *
+#import "core/str" as { len }
+#import "alloc/string/builder/types" as { string_builder_empty }
+#import "alloc/string/builder/append" as { try_append, sb_append }
+#import "alloc/string/builder/build" as { sb_build }
+#import "alloc/string/concat" as { concat }
+#import "alloc/string/integer/format" as { format }
+#import "alloc/collections/vec/types" as { Vec }
+#import "alloc/collections/vec/access/header" as v
+#import "alloc/collections/vec/query/get" as v
 
 //: kind_str: `Diag` の kind を[人間/にんげん]向けの[短/みじか]い[識別子/しきべつし]へ[変換/へんかん]する
 pub fn kind_str %fn &Diag str \d:
     let k %&DiagKind field::get_ref d "kind";
-    let level_name %str diag_level_str *field::get_ref k "level";
+    let level_name diag_level_str *field::get_ref k "level";
     match *field::get_ref k "std_error":
         Option::Some stdk:
-            let std_name %str std_error_kind_str stdk;
-            let l1 %str concat level_name "[";
-            let l2 %str concat l1 std_name;
+            let std_name std_error_kind_str stdk;
+            let l1 concat level_name "[";
+            let l2 concat l1 std_name;
             concat l2 "]"
         Option::None:
             match *field::get_ref k "local_kind":
                 Option::Some local:
-                    let l1 %str concat level_name "[";
-                    let l2 %str concat l1 local;
+                    let l1 concat level_name "[";
+                    let l2 concat l1 local;
                     concat l2 "]"
                 Option::None:
                     level_name
@@ -71,28 +79,60 @@ pub fn kind_str %fn &Diag str \d:
 pub fn kind_str %fn Diag str \d:
     kind_str &d
 
-//: span_to_string: `Span` を `file:start-end` へ[整形/せいけい]する
-pub fn span_to_string %fn Span str \sp:
-    let fid %str format get sp "file_id";
-    let s %str format get sp "start";
-    let e %str format get sp "end";
-    let t0 %str concat fid ":";
-    let t1 %str concat t0 s;
-    let t2 %str concat t1 "-";
+//: `format` は `Span` のファイル番号、開始位置、終了位置を十進表記で `file:start-end` に整形する。
+//: 各項目は `i32` であり、出力の長さと連結回数には一定の上限がある。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/diag/error" as *
+//:| #import "alloc/diag/diag" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert_eq "4:5-6" format Span 4 5 6
+//:     0
+//: ```
+pub fn format %fn Span str \sp:
+    let fid format sp.file_id;
+    let s format sp.start;
+    let e format sp.end;
+    let t0 concat fid ":";
+    let t1 concat t0 s;
+    let t2 concat t1 "-";
     concat t2 e
 
-//: diag_to_string: `Diag` を[表示/ひょうじ]しやすい[文字列/もじれつ]へ[変換/へんかん]する
-pub fn diag_to_string %fn &Diag str \d:
-    let ks %str kind_str d;
-    let h0 %str concat ks ": ";
+//: `format` は診断を借用し、種別と本文に続いて位置、補足、修正案、入力元のうち指定した項目を順に出力する。
+//: 各行は改行で終わる。生成時間と追加領域は出力のバイト数に比例する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/diag/error" as *
+//:| #import "alloc/diag/diag" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let d diag_warn "careful"
+//:     assert_eq "warn[warn]: careful\n" format &d
+//:     assert_eq format &d format d
+//:     0
+//: ```
+pub fn format %fn &Diag str \d:
+    let ks kind_str d;
+    let h0 concat ks ": ";
     let message %str *field::get_ref d "message";
-    let mut out %str concat h0 message;
+    let mut out concat h0 message;
     set out concat out "\n";
 
     match *field::get_ref d "span":
         Option::Some sp:
-            let sp_s %str span_to_string sp;
-            let l0 %str concat "at " sp_s;
+            let sp_s format sp;
+            let l0 concat "at " sp_s;
             set out concat out l0;
             set out concat out "\n";
         Option::None:
@@ -119,13 +159,13 @@ pub fn diag_to_string %fn &Diag str \d:
 
     match *field::get_ref d "source":
         Option::Some src:
-            let s0 %str concat out "source: ";
-            let s1 %str concat s0 src;
+            let s0 concat out "source: ";
+            let s1 concat s0 src;
             concat s1 "\n"
         Option::None:
             out
 
-//: diag_to_string: by-value `Diag` を[表示/ひょうじ][文字列/もじれつ]へ[変換/へんかん]する
+//: `format` は `Diag` を値で受け取り、借用時と同じ文字列を返す。
 //:
 //: ### [契約/けいやく]
 //: - borrowed overload と[同/おな]じ format を[返/かえ]します。
@@ -151,22 +191,41 @@ pub fn diag_to_string %fn &Diag str \d:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let d %Diag diag_warn "careful"
-//:     let actual %str diag_to_string d
+//:     let actual format d
 //:     let report:
 //:         test_report_new "diag_to_string_by_value_doc"
 //:         |> test_report_push assert_eq "by value string" "warn[warn]: careful\n" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn diag_to_string %fn Diag str \d:
-    diag_to_string &d
-//: diags_to_string: `Diags` を[改行/かいぎょう][区切/くぎ]りで[連結/れんけつ]する
-pub fn diags_to_string %fn &Diags str \ds:
+pub fn format %fn Diag str \d:
+    format &d
+
+//: `format` は診断の列を借用し、各診断の表示を追加順に連結する。空の列には空文字列を返す。
+//: n 件の診断の表示が合計 m バイトのとき、整形に要する時間は O(n + m) である。借用した列は整形後も利用できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/diag/error" as *
+//:| #import "alloc/diag/diag" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let ds diags_one diag_info "ready"
+//:     let text format &ds
+//:     assert_eq 1 diags_len &ds
+//:     assert_eq text format ds
+//:     0
+//: ```
+pub fn format %fn &Diags str \ds:
     let items %&Vec Diag field::get_ref ds "items";
-    let items_len %i32 v::len items;
+    let items_len v::len items;
     diags_to_string_loop items items_len 0 ""
 
-//: diags_to_string: by-value `Diags` を[文字列化/もじれつか]して owner を[閉/と]じる
+//: `format` は `Diags` を値で受け取り、文字列を生成してから列を解放する。
 //:
 //: ### [契約/けいやく]
 //: - `Diags` 内の `Diag` を[追加/ついか][順/じゅん]に[文字列化/もじれつか]します。
@@ -178,8 +237,8 @@ pub fn diags_to_string %fn &Diags str \ds:
 //: - borrowed overload で string を[作/つく]り、最後に `diags_free ds` を[呼/よ]びます。
 //:
 //: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(m)（`m` は[診断群/しんだんぐん]の[出力/しゅつりょく][文字数/もじすう]）
-//: - [空間/くうかん]: O(m)
+//: - n 件の診断の表示が合計 m バイトのとき、整形と列の解放に要する時間は O(n + m) である。
+//: - 連結用の領域は出力のバイト数に比例する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -194,31 +253,32 @@ pub fn diags_to_string %fn &Diags str \ds:
 //:| #import "std/test" as *
 //: fn main %impure fn void i32 \void:
 //:     let ds %Diags diags_one diag_error StdErrorKind::Failure "bad"
-//:     let actual %str diags_to_string ds
+//:     let actual format ds
 //:     let report:
 //:         test_report_new "diags_to_string_by_value_doc"
 //:         |> test_report_push assert_eq "consuming string" "error[Failure]: bad\n" actual
 //:     let shown test_report_print_stdout report
 //:     test_report_exit_code shown
 //: ```
-pub fn diags_to_string %impure fn Diags str \ds:
-    let s %str diags_to_string &ds
+pub fn format %impure fn Diags str \ds:
+    let s format &ds
     diags_free ds
     s
 
-//: diags_to_string_loop: borrowed `Vec Diag` を[先頭/せんとう]から[順/じゅん]に[走査/そうさ]する private renderer loop
+//: `diags_to_string_loop` は `items` の添字 `i` から `n` の直前までを整形し、`acc` に追加する。
 //:
 //: ### [契約/けいやく]
-//: - `i >= n` なら accumulator `acc` をそのまま[返/かえ]します。
-//: - `Vec.get` が `Option::Some d` を[返/かえ]した cell だけを `diag_to_string` で[連結/れんけつ]します。
-//: - `Option::None` は malformed backing storage の fail-closed [経路/けいろ]であり、raw pointer 走査や unreachable には[落/お]としません。
+//: - 先頭の `acc` と各診断の間に区切り文字を挿入しない。各診断の末尾には `format` の改行がある。
+//: - `i >= n` または最初の要素が範囲外の場合は `acc` をそのまま返す。途中で `v::get` が `Option::None` を返した場合は直前までの結果を返す。
+//: - 追記に失敗した場合はその診断までの内容を破棄し、次の診断から再開する。最後の文字列の生成に失敗した場合は空文字列を返す。
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
-//: - `alloc/collections/vec` facade の borrowed `len` / `get` を[使/つか]う renderer-local recursion です。
+//: - 1 件だけの場合は `concat` で連結する。複数件の場合は `StringBuilder` に順次追記し、最後に一度だけ文字列に変換する。
+//: - `acc` の追記に失敗した場合も最初の診断との連結に失敗したものとして扱う。
 //:
 //: ### [計算量/けいさんりょう]
-//: - [時間/じかん]: O(n + m)（`n` は[診断数/しんだんすう]、`m` は[出力/しゅつりょく][文字数/もじすう]）
-//: - [空間/くうかん]: O(n + m)（[再帰/さいき]と[連結/れんけつ][文字列/もじれつ]）
+//: - k 件の診断と `acc` が合計 m バイトのとき、容量を倍増しながら追記するため、処理時間は O(k + m)、連結用の領域は O(m) である。
+//: - 診断の列を反復処理するため、呼び出しの深さは件数に依存しない。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -233,7 +293,7 @@ pub fn diags_to_string %impure fn Diags str \ds:
 //: fn main %impure fn void i32 \void:
 //:     let ds0 %Diags diags_one diag_warn "first"
 //:     let ds1 %Diags diags_push ds0 diag_info "second"
-//:     let actual %str diags_to_string ds1
+//:     let actual format ds1
 //:     let report:
 //:         test_report_new "diags_to_string_loop_doc"
 //:         |> test_report_push assert_eq "loop order" "warn[warn]: first\ninfo[info]: second\n" actual
@@ -247,8 +307,22 @@ pub fn diags_to_string_loop %fn &Vec Diag fn i32 fn i32 fn str str \items\n\i\ac
         else:
             match v::get items i:
                 Option::Some d:
-                    let one %str diag_to_string d;
-                    let next %str concat acc one;
-                    diags_to_string_loop items n add i 1 next
+                    let first format d
+                    let mut cursor add i 1
+                    if ge cursor n:
+                        then: concat acc first
+                        else:
+                            let mut output match try_append string_builder_empty acc:
+                                Result::Ok prefix: sb_append prefix first
+                                Result::Err _: string_builder_empty
+                            while lt cursor n:
+                                do:
+                                    match v::get items cursor:
+                                        Option::Some item:
+                                            set output sb_append output format item
+                                            set cursor add cursor 1
+                                        Option::None:
+                                            set cursor n
+                            sb_build output
                 Option::None:
                     acc

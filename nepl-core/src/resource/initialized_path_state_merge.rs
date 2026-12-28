@@ -1,6 +1,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use core::borrow::Borrow;
 
 use super::cell_state::CellTable;
 use super::collection_slot_state_table::CollectionSlotStateTable;
@@ -11,32 +12,25 @@ use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::raw_realloc::PendingRawReallocs;
 
 pub(super) fn merge_resource_check_states(
-    alternatives: &[ResourceCheckState],
+    alternatives: &[impl Borrow<ResourceCheckState>],
 ) -> ResourceCheckState {
-    let cell_paths = alternatives
-        .iter()
-        .map(|state| &state.cells)
-        .collect::<Vec<_>>();
-    let collection_slot_paths = alternatives
-        .iter()
-        .map(|state| &state.collection_slots)
-        .collect::<Vec<_>>();
-    let alias_paths = alternatives
-        .iter()
-        .map(|state| &state.raw_aliases)
-        .collect::<Vec<_>>();
-    let function_alias_paths = alternatives
-        .iter()
-        .map(|state| &state.function_aliases)
-        .collect::<Vec<_>>();
-    let pending_realloc_paths = alternatives
-        .iter()
-        .map(|state| &state.pending_reallocs)
-        .collect::<Vec<_>>();
-    let variant_initialization_paths = alternatives
-        .iter()
-        .map(|state| &state.variant_initializations)
-        .collect::<Vec<_>>();
+    // 到達可能な腕ごとに経路を選択するときも、各経路の検査表を複製せずに合流する。
+    let n = alternatives.len();
+    let mut cell_paths = Vec::with_capacity(n);
+    let mut collection_slot_paths = Vec::with_capacity(n);
+    let mut alias_paths = Vec::with_capacity(n);
+    let mut function_alias_paths = Vec::with_capacity(n);
+    let mut pending_realloc_paths = Vec::with_capacity(n);
+    let mut variant_initialization_paths = Vec::with_capacity(n);
+    for item in alternatives {
+        let state: &ResourceCheckState = item.borrow();
+        cell_paths.push(&state.cells);
+        collection_slot_paths.push(&state.collection_slots);
+        alias_paths.push(&state.raw_aliases);
+        function_alias_paths.push(&state.function_aliases);
+        pending_realloc_paths.push(&state.pending_reallocs);
+        variant_initialization_paths.push(&state.variant_initializations);
+    }
     let merged_raw_aliases = RawCellAddressAliases::merge_initialized_path_refs(&alias_paths);
     ResourceCheckState {
         cells: CellTable::merge_path_refs_with_raw_aliases(
@@ -58,9 +52,11 @@ pub(super) fn merge_resource_check_states(
 }
 
 pub(super) fn dedup_resource_check_states(states: &mut Vec<ResourceCheckState>) {
-    let mut unique = Vec::new();
+    let mut unique: Vec<ResourceCheckState> = Vec::new();
     for state in states.drain(..) {
-        if !unique.iter().any(|existing| existing == &state) {
+        if let Some(existing) = unique.iter_mut().find(|existing| **existing == state) {
+            existing.cells.retain_common_read_causes(&state.cells);
+        } else {
             unique.push(state);
         }
     }

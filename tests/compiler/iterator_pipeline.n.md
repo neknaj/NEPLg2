@@ -41,10 +41,10 @@ fn advance_vec <.T: Copy> %fn VecCursor .T Step VecCursor .T .T \cursor:
         Option::None:
             Step::End cursor
         Option::Some x:
-            Step::Yield Yielded (VecCursor xs add i 1) x
+            Step::Yield Yielded VecCursor xs add i 1 x
 
 fn iter <.T: Copy> %fn &Vec .T Iter VecCursor .T .T \xs:
-    Iter (VecCursor xs 0) @advance_vec
+    Iter VecCursor xs 0 @advance_vec
 
 struct MapState<.S,.T,.U>:
     advance %fn .S Step .S .T
@@ -63,12 +63,12 @@ fn advance_map <.S,.T,.U> %fn MapState .S .T .U Step MapState .S .T .U .U \m:
         Step::Yield pair:
             let x field::get pair "item"
             let s field::get pair "state"
-            Step::Yield Yielded (MapState @advance @f s) f x
+            Step::Yield Yielded MapState @advance @f s f x
 
 fn map <.S,.T,.U> %fn Iter .S .T fn fn .T .U Iter MapState .S .T .U .U \input\f:
     let advance field::get input "advance"
     let state field::get input "state"
-    Iter (MapState @advance @f state) @advance_map
+    Iter MapState @advance @f state @advance_map
 
 struct FilterState<.S,.T>:
     advance %fn .S Step .S .T
@@ -96,7 +96,7 @@ fn advance_filter <.S,.T: Copy> %fn FilterState .S .T Step FilterState .S .T .T 
 fn filter <.S,.T: Copy> %fn Iter .S .T fn fn .T bool Iter FilterState .S .T .T \input\p:
     let advance field::get input "advance"
     let state field::get input "state"
-    Iter (FilterState @advance @p state) @advance_filter
+    Iter FilterState @advance @p state @advance_filter
 
 struct TakeState<.S,.T>:
     advance %fn .S Step .S .T
@@ -119,12 +119,12 @@ fn advance_take <.S,.T> %fn TakeState .S .T Step TakeState .S .T .T \m:
                 Step::Yield pair:
                     let x field::get pair "item"
                     let s field::get pair "state"
-                    Step::Yield Yielded (TakeState @advance sub n 1 s) x
+                    Step::Yield Yielded TakeState @advance sub n 1 s x
 
 fn take <.S,.T> %fn Iter .S .T fn i32 Iter TakeState .S .T .T \input\n:
     let advance field::get input "advance"
     let state field::get input "state"
-    Iter (TakeState @advance n state) @advance_take
+    Iter TakeState @advance n state @advance_take
 
 fn fold <.S,.T,.A> %fn Iter .S .T fn .A fn fn .A fn .T .A .A \input\init\step:
     let advance field::get input "advance"
@@ -152,11 +152,11 @@ fn double_before_three %fn i32 i32 \x:
     if:
         eq x 3
         then:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
         else double x
 
 fn fail_on_any %fn i32 i32 \_:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 
 fn over_two %fn i32 bool \x:
     gt x 2
@@ -196,5 +196,5 @@ fn main %impure fn void i32 \void:
         and eq total 10 and eq reverse 6 and eq first 4 eq empty_sum 0
         then total
         else:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 ```

@@ -386,7 +386,7 @@ fn the_return_diagnostic_distinguishes_two_parameters_with_identical_names() {
 #[test]
 fn implicit_higher_order_call_rejects_the_actual_capturing_declaration() {
     let src = program(
-        r"fn apply %fn i32 fn (fn i32 i32) i32 \v\f: f v",
+        r"fn apply %fn i32 fn fn i32 i32 i32 \v\f: f v",
         r"let x 21
     fn read %fn i32 i32 \_: x
     apply 7 read",
@@ -444,7 +444,7 @@ fn display <.T: Show> %fn .T i32 \x: Show::show x";
 
 #[test]
 fn the_parameter_type_of_a_higher_order_call_specializes_a_function_value() {
-    let defs = r"fn apply %fn (fn i32 i32) i32 \f: f 7
+    let defs = r"fn apply %fn fn i32 i32 i32 \f: f 7
 fn id <.T> %fn .T .T \x: x";
     assert_eq!(run_main_i32(&program(defs, "apply @id")), 7);
     assert_eq!(run_main_i32(&program(defs, "apply id")), 7);
@@ -488,7 +488,7 @@ fn a_function_annotation_rejects_incompatible_parameter_types_even_if_unused() {
 fn an_indirect_call_checks_the_signature_instead_of_copying_argument_types() {
     let src = program(r"fn inc %fn i32 i32 \x: x", "let f @inc\n    f true");
     assert_type_error(&src, TypeDiagnosticCode::ArgumentMismatch);
-    let wrong = program(r"fn call %fn (fn i32 i32) i32 \f: f 1.25", "0");
+    let wrong = program(r"fn call %fn fn i32 i32 i32 \f: f 1.25", "0");
     assert_type_error(&wrong, TypeDiagnosticCode::ArgumentMismatch);
 }
 

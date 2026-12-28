@@ -25,24 +25,26 @@ pub(super) fn raw_i32_owner_leaf_places_for_summary(
     types: &TypeCtx,
     base: &Place,
 ) -> Vec<OwnerLeafPlace> {
-    let mode = if type_contains_owner_token(types, base.ty) {
+    raw_i32_owner_leaf_projections(types, base.ty)
+        .into_iter()
+        .map(|leaf| OwnerLeafPlace {
+            place: place_with_suffix(base, &leaf.suffix, leaf.ty),
+            suffix: leaf.suffix,
+        })
+        .collect()
+}
+
+/// 根の型から相対経路と末端の型を求める。型引数の対応と再帰の検査は根ごとに開始する。
+pub(super) fn raw_i32_owner_leaf_projections(
+    types: &TypeCtx,
+    ty: TypeId,
+) -> Vec<OwnerLeafProjection> {
+    let mode = if type_contains_owner_token(types, ty) {
         RawI32OwnerLeafMode::OwnerTokenOnly
     } else {
         RawI32OwnerLeafMode::PlainRawI32Allowed
     };
-    raw_i32_owner_leaf_projections_mapped(
-        types,
-        base.ty,
-        &BTreeMap::new(),
-        &mut BTreeSet::new(),
-        mode,
-    )
-    .into_iter()
-    .map(|leaf| OwnerLeafPlace {
-        place: place_with_suffix(base, &leaf.suffix, leaf.ty),
-        suffix: leaf.suffix,
-    })
-    .collect()
+    raw_i32_owner_leaf_projections_mapped(types, ty, &BTreeMap::new(), &mut BTreeSet::new(), mode)
 }
 
 fn raw_i32_owner_leaf_projections_mapped(

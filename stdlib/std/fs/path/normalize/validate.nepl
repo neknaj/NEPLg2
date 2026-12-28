@@ -1,42 +1,66 @@
-//: # std/fs/path/normalize/validate
-//: path normalization の入力検証 helper
-//:
-//: ### 目的
-//: - WASI guest path と host path 表現が混ざらないよう、正規化前の byte 検査を分離します。
-//:
-//: ### 注意
-//: - `std/fs` の公開 path API は `/` 区切りの WASI guest path だけを受け付けます。
-
 #indent 4
 
-#import "alloc/string" as *
-#import "alloc/string/byte_index" as *
-#import "core/math" as *
+//: # 相対パスで禁止するバイトの検査
+//: `core/fs/path` と共通の禁止文字を検出する。絶対パスと `..` の判定は正規化の際に行う。
+//:
+//: 絶対パスとルートを越える移動は、禁止するバイトの検査後に正規化で判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize/validate" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//:| #import "alloc/fs/path" as path
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     assert not fs_path_has_forbidden_host_byte "/a"
+//:     assert not fs_path_has_forbidden_host_byte "../a"
+//:     assert is_err path::normalize "/a"
+//:     assert is_err path::normalize "../a"
+//:     0
+//: ```
+
+#import "core/fs/path" as check
+#import "core/str" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
 #import "core/option" as *
 
-//: fs_path_has_forbidden_host_byte: WASI guest path と host path の混同を招く byte を検出する
+//: NUL、逆斜線、コロンのいずれかを検出した時点で走査を終了する。
 //:
-//: 目的:
-//: - `\` や `:` を含む path を、preopen root の外へ出る可能性がある host path 表現として拒否できるようにします。
+//: 禁止するバイトは先頭、途中、末尾のいずれでも検出する。
 //:
-//: 実装(アルゴリズム):
-//: - 文字列を byte 単位で走査し、Windows 区切りや drive prefix に使われる byte を探します。
-//:
-//: 注意(重要):
-//: - この関数は host path byte の有無だけを判定します。absolute path や `..` escape は呼び出し側で検査します。
-//:
-//: 計算量:
-//: - path 長 n に対して O(n)
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "std/fs/path/normalize/validate" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     assert fs_path_has_forbidden_host_byte ":先頭"
+//:     assert fs_path_has_forbidden_host_byte "a\\b"
+//:     assert fs_path_has_forbidden_host_byte "末尾\x00"
+//:     assert not fs_path_has_forbidden_host_byte "全角：区切り"
+//:     0
+//: ```
 pub fn fs_path_has_forbidden_host_byte %fn str bool \path:
     let n %i32 len path
     let mut i %i32 0
     let mut found %bool false
     while and not found lt i n:
         do:
-            match checked_string_byte_at path i:
+            match byte_at path i:
                 Option::Some ch:
                     if:
-                        or eq ch '\\' eq ch ':'
+                        check::forbidden ch
                         then:
                             set found true
                         else:

@@ -71,7 +71,7 @@ fn insert_vacant <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn i32 imp
     shift_right &storage idx len0
     store_key &storage idx some key
     store_value &storage idx some value
-    BTreeMap (add len0 1) cap storage
+    BTreeMap add len0 1 cap storage
 
 //: 既存のキーと同順位なら値だけを更新する。
 //: 必要な容量が表現できない場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` を返す。
@@ -101,7 +101,7 @@ fn insert_vacant <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn i32 imp
 pub fn insert <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K impure fn .V Result BTreeMap .K .V BTreeMapInsertError .K .V \hm\key\value:
     let len0 *field::get_ref &hm "len"
     let storage field::get_ref &hm "storage"
-    match insertion_point (key_slots storage) len0 key:
+    match insertion_point key_slots storage len0 key:
         InsertionPoint::Unordered:
             let error diag_error StdErrorKind::InvalidOperation "BTreeMap requires an ordered key. Use a key that can be compared with itself and the stored keys."
             Result::Err BTreeMapInsertError hm error
@@ -109,7 +109,7 @@ pub fn insert <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K imp
             store_value storage idx some value
             Result::Ok hm
         InsertionPoint::Vacant idx:
-            if eq len0 (*field::get_ref &hm "cap"):
+            if eq len0 *field::get_ref &hm "cap":
                 then:
                     match grow hm:
                         Result::Err e: Result::Err e

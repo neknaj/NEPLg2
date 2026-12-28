@@ -26,7 +26,7 @@ pub fn line_has_escape %impure fn str bool \s:
     while and lt i n not found:
         do:
             if:
-                eq str_byte_at s i '\x1B'
+                eq byte_at_or s i -1 '\x1B'
                 then:
                     set found true
                 else:
@@ -58,8 +58,8 @@ pub fn buffer_present_diff %impure fn i32 unit \b:
     while lt i rows:
         do:
             let off %i32 mul i 4;
-            let c %str load<str> add curr off;
-            let p %str load<str> add prev off;
+            let c %str load add curr off;
+            let p %str load add prev off;
             if:
                 not eq c p
                 then:
@@ -77,7 +77,7 @@ pub fn buffer_present_diff %impure fn i32 unit \b:
                             while and lt d minlen not found:
                                 do:
                                     if:
-                                        eq str_byte_at c d str_byte_at p d
+                                        eq byte_at_or c d -1 byte_at_or p d -1
                                         then:
                                             set d add d 1
                                         else:
@@ -91,7 +91,7 @@ pub fn buffer_present_diff %impure fn i32 unit \b:
                             let tail_padded %str line_pad_to_cols tail remain_cols;
                             move_cursor col0 add i 1;
                             print tail_padded;
-                    store<str> add prev off c;
+                    store add prev off c;
                 else:
                     unit;
             set i add i 1;

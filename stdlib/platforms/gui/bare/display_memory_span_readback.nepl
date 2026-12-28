@@ -241,22 +241,22 @@ fn gui_bare_display_memory_owner_span_readback_expected_value %fn i32 fn i32 fn 
             Result::Ok gui_bare_display_driver_byte_echo_channel_value channel color
 
 fn gui_bare_display_memory_owner_span_readback_store_byte %fn &RegionToken u8 fn i32 fn i32 Result unit GuiBareDisplayMemoryOwnerSpanReadbackErrorKind \storage\byte_index\value:
-    match region_ptr_at<u8,u8> storage byte_index:
+    match %Result MemPtr u8 str region_ptr_at storage byte_index:
         Result::Err _:
             Result::Err GuiBareDisplayMemoryOwnerSpanReadbackErrorKind::PointerProjectionFailed
         Result::Ok ptr:
-            match store_u8 ptr value:
+            match store ptr value:
                 Result::Err _:
                     Result::Err GuiBareDisplayMemoryOwnerSpanReadbackErrorKind::StoreFailed
                 Result::Ok _:
                     Result::Ok unit
 
 fn gui_bare_display_memory_owner_span_readback_load_byte %fn &RegionToken u8 fn i32 Result i32 GuiBareDisplayMemoryOwnerSpanReadbackErrorKind \storage\byte_index:
-    match region_ptr_at<u8,u8> storage byte_index:
+    match %Result MemPtr u8 str region_ptr_at storage byte_index:
         Result::Err _:
             Result::Err GuiBareDisplayMemoryOwnerSpanReadbackErrorKind::PointerProjectionFailed
         Result::Ok ptr:
-            match load_u8 ptr:
+            match load ptr:
                 Option::None:
                     Result::Err GuiBareDisplayMemoryOwnerSpanReadbackErrorKind::LoadFailed
                 Option::Some value:

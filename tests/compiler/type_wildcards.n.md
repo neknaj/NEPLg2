@@ -95,7 +95,7 @@ neplg2:test[should_panic]
 #no_prelude
 
 fn fail %fn void i32 \void:
-    #intrinsic "unreachable" <> ()
+    #intrinsic "unreachable"
 
 fn main %fn void i32 \void:
     let _ fail

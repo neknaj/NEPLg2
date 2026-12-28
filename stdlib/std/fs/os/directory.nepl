@@ -1,0 +1,285 @@
+#indent 4
+
+//: # ディレクトリの作成と項目の削除
+//:
+//: 更新には OsFs の所有権を要する。正規化後のルートを削除できない。
+//: 非空のディレクトリはそのまま残し、再帰的な削除を行わない。
+//:
+//: ルートの作成と削除を拒否する。正規化後にルートを指す場合も同じ診断を返し、所有者を回収できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let existing unwrap_err create_dir host::directory "src/.."
+//:     match error_kind &existing:
+//:         VfsErrorKind::AlreadyExists: unit
+//:         _: test_fail "ルートは既に存在する"
+//:     let rejected unwrap_err remove_dir into_owner existing "./"
+//:     match error_kind &rejected:
+//:         VfsErrorKind::InvalidOperation: unit
+//:         _: test_fail "ルートを削除の対象にした"
+//:     free into_owner rejected
+//:     0
+//: ```
+
+#import "alloc/fs/error" as *
+#import "alloc/string/storage" as { string_data_ptr }
+#import "core/math/i32/compare" as *
+#import "core/mem/internal" as { mem_ptr_addr }
+#import "core/result" as *
+#import "core/str" as text
+#import "platforms/fs" as { OsFs }
+#import "platforms/wasi/fs/mutation" as *
+#import "platforms/linux/fs/mutation" as *
+#import "std/fs/constants" as { fs_filetype_directory }
+#import "std/fs/stat" as stat
+#import "./error" as adapter
+#import "core/fs/path" as { directory_spelling }
+
+//: 正規化した相対パスと項目の種類に従い、ホストに更新を一度だけ要求する。
+//:
+//: 存在するディレクトリの種類を調べ、種類を指定しない削除で空ディレクトリを取り除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let path "tmp/nepl_os_issue_doc"
+//:     let created unwrap_ok create_dir host::directory path
+//:     let present unwrap_ok is_dir &created path
+//:     let removed unwrap_ok remove created path
+//:     let missing not unwrap_ok exists &removed path
+//:     free removed
+//:     assert present
+//:     assert missing
+//:     0
+//: ```
+fn issue %impure fn VfsOperation impure fn str impure fn bool Result i32 VfsError \operation\key\directory_only:
+    let address mem_ptr_addr string_data_ptr key
+    let size text::len key
+    match operation:
+        VfsOperation::CreateDir: Result::Ok wasi_path_create_directory 3 address size
+        VfsOperation::RemoveDir: Result::Ok wasi_path_remove_directory 3 address size
+        VfsOperation::RemoveFile: Result::Ok wasi_path_unlink_file 3 address size
+        VfsOperation::Remove:
+            match stat::fs_path_filetype key:
+                Result::Err reason: Result::Err adapter::host operation reason
+                Result::Ok kind:
+                    if eq kind fs_filetype_directory:
+                        then: Result::Ok wasi_path_remove_directory 3 address size
+                        else if directory_only:
+                            then: Result::Err error operation VfsErrorKind::NotDirectory
+                            else: Result::Ok wasi_path_unlink_file 3 address size
+        _: Result::Err error operation VfsErrorKind::InvalidOperation
+
+//: ルートへの操作はホストを呼び出す前に失敗させる。その他の失敗は要求された操作名と元の番号を記録する。
+//:
+//: ルートへの削除要求ではホストを呼び出さず、原因を保存する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let denied unwrap_err remove host::directory "./"
+//:     let cause error &denied
+//:     free into_owner denied
+//:     assert is_none cause.errno
+//:     match cause.kind:
+//:         VfsErrorKind::InvalidOperation: unit
+//:         _: test_fail "ルートを削除の対象にした"
+//:     0
+//: ```
+fn change %impure fn VfsOperation impure fn str impure fn bool Result unit VfsError \operation\key\directory_only:
+    if text::eq key ".":
+        then:
+            match operation:
+                VfsOperation::CreateDir: Result::Err error operation VfsErrorKind::AlreadyExists
+                _: Result::Err error operation VfsErrorKind::InvalidOperation
+        else:
+            match issue operation key directory_only:
+                Result::Err cause: Result::Err cause
+                Result::Ok code:
+                    if eq code 0:
+                        then: Result::Ok unit
+                        else: Result::Err adapter::host operation code
+
+//: 正規化とホスト操作の両方で同じ所有者を返す。
+//:
+//: 不正なパスに対する操作を中止し、要求した操作名と更新権限を回収する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let failed unwrap_err create_dir host::directory "src\x00other"
+//:     let reason error &failed
+//:     free into_owner failed
+//:     match reason.operation:
+//:         VfsOperation::CreateDir: unit
+//:         _: test_fail "作成要求の操作名が異なる"
+//:     match reason.kind:
+//:         VfsErrorKind::InvalidPath: unit
+//:         _: test_fail "NUL を含むパスを受理した"
+//:     0
+//: ```
+fn update %impure fn OsFs impure fn str impure fn VfsOperation Result OsFs UpdateError OsFs \fs\path\operation:
+    let outcome match adapter::resolve operation path:
+        Result::Err cause: Result::Err cause
+        Result::Ok key: change operation key directory_spelling path
+    adapter::finish fs outcome
+
+//: 既存の親ディレクトリに空ディレクトリを一つ作成する。
+//:
+//: 同じ名前で再作成すると、既存のディレクトリを保持したまま失敗する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let name "tmp/nepl_os_create_doc"
+//:     let first unwrap_ok create_dir host::directory name
+//:     let denied unwrap_err create_dir first name
+//:     let kind error_kind &denied
+//:     let owner into_owner denied
+//:     let found unwrap_ok is_dir &owner name
+//:     free unwrap_ok remove_dir owner name
+//:     assert found
+//:     match kind:
+//:         VfsErrorKind::AlreadyExists: unit
+//:         _: test_fail "再作成の失敗の種類が異なる"
+//:     0
+//: ```
+pub fn create_dir %impure fn OsFs impure fn str Result OsFs UpdateError OsFs \fs\path:
+    update fs path VfsOperation::CreateDir
+
+//: 種類を照会してファイルまたは空ディレクトリを一つ削除する。
+//: 照会後に種類が変わって操作が失敗した場合、別の操作で削除を試みない。
+//:
+//: ファイルと空ディレクトリの両方を共通の操作で削除する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_remove_doc"
+//:     let path "tmp/nepl_os_remove_doc/item"
+//:     let folder unwrap_ok create_dir host::directory root
+//:     let saved unwrap_ok write folder path "x"
+//:     let empty unwrap_ok remove saved path
+//:     let still_present unwrap_ok is_dir &empty root
+//:     let done unwrap_ok remove empty root
+//:     assert not unwrap_ok exists &done root
+//:     free done
+//:     assert still_present
+//:     0
+//: ```
+pub fn remove %impure fn OsFs impure fn str Result OsFs UpdateError OsFs \fs\path:
+    update fs path VfsOperation::Remove
+
+//: ファイルを一つ削除する。ディレクトリを指定した場合は失敗する。
+//:
+//: 削除済みのファイルを再度指定しても、親ディレクトリを削除できる権限を回収する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_unlink_doc"
+//:     let path "tmp/nepl_os_unlink_doc/file"
+//:     let parent unwrap_ok create_dir host::directory root
+//:     let ready unwrap_ok write parent path "sample"
+//:     let empty unwrap_ok remove_file ready path
+//:     let second unwrap_err remove_file empty path
+//:     let reason error_kind &second
+//:     free unwrap_ok remove_dir into_owner second root
+//:     match reason:
+//:         VfsErrorKind::NotFound: unit
+//:         _: test_fail "削除済みのファイルを識別できなかった"
+//:     0
+//: ```
+pub fn remove_file %impure fn OsFs impure fn str Result OsFs UpdateError OsFs \fs\path:
+    update fs path VfsOperation::RemoveFile
+
+//: 空ディレクトリを一つ削除する。ファイルまたは非空のディレクトリを指定した場合は失敗する。
+//:
+//: 子が残る親の削除を拒否する。子を削除した後は同じ親を削除できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_os_rmdir_doc"
+//:     let child "tmp/nepl_os_rmdir_doc/sub"
+//:     let first unwrap_ok create_dir host::directory root
+//:     let both unwrap_ok create_dir first child
+//:     let rejected unwrap_err remove_dir both root
+//:     let kind error_kind &rejected
+//:     let empty unwrap_ok remove_dir into_owner rejected child
+//:     free unwrap_ok remove_dir empty root
+//:     match kind:
+//:         VfsErrorKind::DirectoryNotEmpty: unit
+//:         _: test_fail "子ディレクトリが存在する親を削除した"
+//:     0
+//: ```
+pub fn remove_dir %impure fn OsFs impure fn str Result OsFs UpdateError OsFs \fs\path:
+    update fs path VfsOperation::RemoveDir

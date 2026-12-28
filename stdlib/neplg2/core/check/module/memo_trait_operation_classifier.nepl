@@ -48,10 +48,10 @@
 //:             let checks0 checks_new
 //:             let checks1 checks_push checks0 check selfhost_memo_trait_operation_classifier_result_eq summary.copy_classifier SelfhostMemoTraitOperationEvidenceKind::Copy summary.copy_shape_hash
 //:             let checks2 checks_push checks1 check selfhost_memo_trait_operation_classifier_result_eq summary.hash_classifier SelfhostMemoTraitOperationEvidenceKind::Hash summary.hash_shape_hash
-//:             let checks3 checks_push checks2 check eq (unwrap_err summary.shape_mismatch_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch
-//:             let checks4 checks_push checks3 check eq (unwrap_err summary.untrusted_source_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted SelfhostMemoTraitOperationEvidenceKind::Copy
-//:             let checks5 checks_push checks4 check eq (unwrap_err summary.missing_shape_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing
-//:             let checks6 checks_push checks5 check eq (unwrap_err summary.type_argument_rejected) SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported
+//:             let checks3 checks_push checks2 check eq unwrap_err summary.shape_mismatch_rejected SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch
+//:             let checks4 checks_push checks3 check eq unwrap_err summary.untrusted_source_rejected SelfhostMemoTraitOperationClassifierErrorKind::TraitSourceNotTrusted SelfhostMemoTraitOperationEvidenceKind::Copy
+//:             let checks5 checks_push checks4 check eq unwrap_err summary.missing_shape_rejected SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMissing
+//:             let checks6 checks_push checks5 check eq unwrap_err summary.type_argument_rejected SelfhostMemoTraitOperationClassifierErrorKind::TraitTypeArgumentUnsupported
 //:             let shown checks_print_report checks6
 //:             checks_exit_code shown
 //:         Result::Err _e:
@@ -460,7 +460,7 @@ fn selfhost_memo_trait_operation_classifier_evidence_with_registry_result %fn Se
                             if:
                                 eq expected_shape_hash input_shape_hash
                                 then:
-                                    Result::Ok selfhost_memo_trait_operation_classifier_evidence_new input.trait_source.operation (some input_shape_hash)
+                                    Result::Ok selfhost_memo_trait_operation_classifier_evidence_new input.trait_source.operation some input_shape_hash
                                 else:
                                     Result::Err SelfhostMemoTraitOperationClassifierErrorKind::TraitApplicationShapeHashMismatch
                         Result::Err input_error:

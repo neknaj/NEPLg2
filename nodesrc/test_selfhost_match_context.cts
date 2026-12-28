@@ -17,7 +17,7 @@ const entry = String.raw`#target core
 test("VFS の外部から登録済みファイルの配列を直接指定すると構築を拒否する", () => {
     const source = entry + String.raw`#import "alloc/collections/vec" as v
 fn main %impure fn void i32 \void:
-    let files %Vec SelfhostVirtualFile v::vec_empty
+    let files %Vec SelfhostVirtualFile v::empty
     let vfs SelfhostVirtualFileSystem files
     selfhost_vfs_free vfs
     0
@@ -30,7 +30,7 @@ test("ファイル ID と登録順が一致しない場合は match の構文解
     assert.ok(files[vfs]);
     const fixture = files[vfs] + String.raw`
 pub fn inconsistent_file_id %impure fn void SelfhostVirtualFileSystem \void:
-    let files %Vec SelfhostVirtualFile v::vec_empty
+    let files %Vec SelfhostVirtualFile v::empty
     let file SelfhostVirtualFile 7 "main.nepl" "fn f %fn void i32 \\void:\n    0\n"
     SelfhostVirtualFileSystem unwrap_ok v::push files file
 `;

@@ -5,6 +5,7 @@ use crate::source_map::CompilerMemoryType;
 use crate::types::{EnumVariantInfo, TypeCtx, TypeId, TypeKind};
 
 use super::collection_slot_owner_carrier::type_carries_collection_slot_owner;
+use super::collection_slot_storage_carrier::type_can_carry_collection_slot_storage;
 
 fn register_region_token(types: &mut TypeCtx) -> TypeId {
     let i32_ty = types.i32();
@@ -159,6 +160,7 @@ fn generic_storage_carrier_uses_applied_copy_payload_type() {
     let vec_i32_ty = types.apply(vec_ty, vec![types.i32()]);
 
     assert!(!type_carries_collection_slot_owner(&types, vec_i32_ty));
+    assert!(!type_can_carry_collection_slot_storage(&types, vec_i32_ty));
 }
 
 #[test]
@@ -179,4 +181,39 @@ fn generic_storage_carrier_keeps_applied_non_copy_payload_type() {
     let vec_payload_ty = types.apply(vec_ty, vec![payload_ty]);
 
     assert!(type_carries_collection_slot_owner(&types, vec_payload_ty));
+    assert!(type_can_carry_collection_slot_storage(
+        &types,
+        vec_payload_ty
+    ));
+}
+
+#[test]
+fn storage_query_preserves_the_type_argument_through_distinct_generic_parameters() {
+    let mut types = TypeCtx::new();
+    types.set_copy_trait_enabled(true);
+    types.register_copy_impl_target(types.i32());
+    let vec_ty = register_generic_vec(&mut types);
+    let element = types.fresh_var(Some("Element".to_string()));
+    let inner = types.apply(vec_ty, vec![element]);
+    let wrapper = types.register_named(
+        "Row".to_string(),
+        TypeKind::Struct {
+            name: "Row".to_string(),
+            type_params: vec![element],
+            fields: vec![inner],
+            field_names: vec!["values".to_string()],
+        },
+    );
+    let row = types.apply(wrapper, vec![types.i32()]);
+    assert!(!type_can_carry_collection_slot_storage(&types, row));
+    let owned = types.apply(wrapper, vec![row]);
+    assert!(type_can_carry_collection_slot_storage(&types, owned));
+}
+
+#[test]
+fn an_unbound_parameter_may_carry_storage_but_is_not_an_established_owner() {
+    let mut types = TypeCtx::new();
+    let element = types.fresh_var(Some("Element".to_string()));
+    assert!(type_can_carry_collection_slot_storage(&types, element));
+    assert!(!type_carries_collection_slot_owner(&types, element));
 }

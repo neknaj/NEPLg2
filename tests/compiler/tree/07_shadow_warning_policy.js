@@ -16,7 +16,7 @@ module.exports = {
 
 fn main %fn void i32 \\void:
     let outer_value 1;
-    let result <i32> block:
+    let result %i32 block:
         let outer_value 2;
         outer_value
     result

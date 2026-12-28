@@ -13,7 +13,7 @@
 //:| #import "core/traits/copy/primitive" as *
 //: fn main %fn void i32 \void:
 //:     let value -2147483648
-//:     if eq (len value) 11 (last_digit value) 0
+//:     if eq len value 11 last_digit value 0
 //: ```
 
 #indent 4

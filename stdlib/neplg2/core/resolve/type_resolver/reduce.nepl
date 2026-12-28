@@ -47,12 +47,12 @@
 //:
 //: [計算量/けいさんりょう]:
 //: - 検査は消費した項目数に比例する。構築時には引数の複製と推論変数の照合を行う。
-fn reduce_checked %impure fn &SelfhostTypeBoundPlan impure fn bool Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \plan\complete:
+fn reduce_checked %impure fn &SelfhostTypeBoundPlan impure fn bool impure fn i32 Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \plan\complete\arity:
     match validate_at plan 0:
         Result::Err error: Result::Err error
         Result::Ok next:
             if:
-                and complete (ne next len plan)
+                and complete ne next len plan
                 then:
                     match get plan next:
                         Option::Some trailing:
@@ -65,15 +65,15 @@ fn reduce_checked %impure fn &SelfhostTypeBoundPlan impure fn bool Result Selfho
                             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::OutOfMemory selfhost_type_reduce_empty_span
                         Result::Ok tree:
                             let state selfhost_type_reduce_build_state_from_tree tree
-                            match build_at plan 0 state:
+                            match build_at plan 0 state arity:
                                 Result::Err error: Result::Err error
                                 Result::Ok step:
                                     let actual selfhost_type_reduce_step_next_index &step
-                                    let consumed match get plan (sub actual 1):
+                                    let consumed match get plan sub actual 1:
                                         Option::Some item: item.consumed_tokens
                                         Option::None: 0
                                     if:
-                                        or (ne next actual) (le consumed 0)
+                                        or ne next actual le consumed 0
                                         then:
                                             selfhost_type_reduce_build_state_free selfhost_type_reduce_step_into_build_state step
                                             Result::Err SelfhostTypeReduceError SelfhostTypeReduceErrorKind::InternalInvariant end_span plan
@@ -96,11 +96,11 @@ fn reduce_checked %impure fn &SelfhostTypeBoundPlan impure fn bool Result Selfho
 //:
 //: [計算量/けいさんりょう]:
 //: - 縮約と項目列の解放に要する時間に比例する。
-fn reduce_plan %impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceError impure fn bool Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \prepared\complete:
+fn reduce_plan %impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceError impure fn bool impure fn i32 Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \prepared\complete\arity:
     match prepared:
         Result::Err error: Result::Err error
         Result::Ok plan:
-            let result reduce_checked &plan complete
+            let result reduce_checked &plan complete arity
             free plan
             result
 
@@ -117,8 +117,8 @@ fn reduce_plan %impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceError i
 //:
 //: [計算量/けいさんりょう]:
 //: - 縮約に要する時間に比例する。
-fn reduce_complete %impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceError Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \prepared:
-    match reduce_plan prepared true:
+fn reduce_complete %impure fn i32 impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceError Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \arity\prepared:
+    match reduce_plan prepared true arity:
         Result::Err error: Result::Err error
         Result::Ok result: Result::Ok into_root result
 
@@ -137,7 +137,7 @@ fn reduce_complete %impure fn Result SelfhostTypeBoundPlan SelfhostTypeReduceErr
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce %impure fn str impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\list:
-    reduce_complete prepare_plan &source Option::None Option::None list
+    reduce_complete 0 prepare_plan &source Option::None Option::None list
 
 //: reduce_prefix: 先頭の型式を一つ縮約する
 //:
@@ -154,7 +154,7 @@ pub fn reduce %impure fn str impure fn &SelfhostTypePrefixList Result SelfhostRe
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce_prefix %impure fn str impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\list:
-    reduce_plan (prepare_plan &source Option::None Option::None list) false
+    reduce_plan prepare_plan &source Option::None Option::None list false 0
 
 //: reduce: 全項目を一つの型式に縮約する
 //:
@@ -171,7 +171,26 @@ pub fn reduce_prefix %impure fn str impure fn &SelfhostTypePrefixList Result Sel
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\constructors\list:
-    reduce_complete prepare_plan &source (Option::Some constructors) Option::None list
+    reduce source constructors 0 list
+
+//: reduce: 関数宣言の仮引数の個数から戻り値型の開始位置を求める
+//:
+//: [目的/もくてき]:
+//: - 宣言の各仮引数を一つの引数型に対応させ、連鎖の残りを戻り値型とする。
+//:
+//: [契約/けいやく]:
+//: - arity は仮引数の個数である。0 なら void と effect だけで型の境界を決める。
+//: - 個数は外側の関数型だけに適用し、引数自体の型を分割しない。
+//: - 入力列と型構築子の表を借用し、prepare_plan で分類と束縛を行う。
+//:
+//: [戻/もど]り[値/ち]:
+//: - 成功時は SelfhostResolvedTypeTreeRoot の所有権を呼び出し元に移す。
+//: - 未消費の項目は TrailingItems、空列は EmptyInput、確保失敗は OutOfMemory とする。
+//:
+//: [計算量/けいさんりょう]:
+//: - 型項目の検査、名前の探索、各関数の引数型の複製に要する時間に比例する。
+pub fn reduce %impure fn str impure fn &SelfhostTypeConstructorTable impure fn i32 impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\constructors\arity\list:
+    reduce_complete arity prepare_plan &source Option::Some constructors Option::None list
 
 //: reduce_prefix: 先頭の型式を一つ縮約する
 //:
@@ -188,7 +207,7 @@ pub fn reduce %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce_prefix %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\constructors\list:
-    reduce_plan (prepare_plan &source (Option::Some constructors) Option::None list) false
+    reduce_plan prepare_plan &source Option::Some constructors Option::None list false 0
 
 //: reduce: 全項目を一つの型式に縮約する
 //:
@@ -205,7 +224,7 @@ pub fn reduce_prefix %impure fn str impure fn &SelfhostTypeConstructorTable impu
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList Result SelfhostResolvedTypeTreeRoot SelfhostTypeReduceError \source\constructors\type_parameters\list:
-    reduce_complete prepare_plan &source (Option::Some constructors) (Option::Some type_parameters) list
+    reduce_complete 0 prepare_plan &source Option::Some constructors Option::Some type_parameters list
 
 //: reduce_prefix: 先頭の型式を一つ縮約する
 //:
@@ -222,4 +241,4 @@ pub fn reduce %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &
 //: [計算量/けいさんりょう]:
 //: - 項目数に加え、名前の検索、型引数の複製、推論変数の照合に要する時間に比例する。
 pub fn reduce_prefix %impure fn str impure fn &SelfhostTypeConstructorTable impure fn &SelfhostTypeParameterEnv impure fn &SelfhostTypePrefixList Result SelfhostTypePrefixReducePrefixResult SelfhostTypeReduceError \source\constructors\type_parameters\list:
-    reduce_plan (prepare_plan &source (Option::Some constructors) (Option::Some type_parameters) list) false
+    reduce_plan prepare_plan &source Option::Some constructors Option::Some type_parameters list false 0

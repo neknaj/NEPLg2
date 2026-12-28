@@ -12,7 +12,7 @@ function read(relPath) {
 
 const escape = read('stdlib/alloc/encoding/json/escape.nepl');
 assert.match(escape, /^#import "alloc\/string\/escape" as text$/m);
-assert.doesNotMatch(escape, /\bMemPtr\b|\bload_u8\b|\bstring_data_ptr\b|\bmem_ptr_addr\b|^#import "core\/mem/m);
+assert.doesNotMatch(escape, /\bMemPtr\b|\bload(?:_u8)?\b|\bstring_data_ptr\b|\bmem_ptr_addr\b|^#import "core\/mem/m);
 assert.equal(fs.existsSync(path.join(repoRoot, 'stdlib/nm/json_escape.nepl')), false);
 
 for (const file of ['parser/document.nepl', 'parser/json_inline.nepl']) {

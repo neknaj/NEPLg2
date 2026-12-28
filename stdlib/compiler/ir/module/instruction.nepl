@@ -1,0 +1,70 @@
+#indent 4
+
+//: モジュール内の各命令のオペランドを検査し、後続の命令から参照できる型を求める。
+//: 同じ関数値を消費する Select、分岐、呼び出しと返却で署名の一致を要求する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module/tables" as t
+#import "compiler/ir/module/tables" as { IrTables }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "./declarations" as decl
+#import "./operands" as args
+#import "./operands" as { IrLocation }
+
+//: 既に決定した型を、オペランドの検査が成功した場合だけ返す。
+fn checked %fn Option IrModuleErrorKind fn IrType Result IrType IrModuleErrorKind \error\ty:
+    match error:
+        Option::Some kind: Result::Err kind
+        Option::None: Result::Ok ty
+
+//: 同時に計算した二つの値から一つを選ぶ。両者を同じ型に限る。
+fn select_type %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrChoice Result IrType IrModuleErrorKind \data\at\limits\types\choice:
+    match args::require data at limits types choice.condition IrType::Bool:
+        Option::Some kind: Result::Err kind
+        Option::None:
+            match args::operand data at limits types choice.when_true:
+                Result::Err error: Result::Err error
+                Result::Ok ty: checked args::require data at limits types choice.when_false ty ty
+
+//: 整数の二項演算では比較の結果に限り真偽値となる。
+fn binary_type %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrBinary Result IrType IrModuleErrorKind \data\at\limits\types\pair:
+    match args::require data at limits types pair.left IrType::I32:
+        Option::Some kind: Result::Err kind
+        Option::None:
+            let ty match pair.kind:
+                IrBinaryOp::Eq: IrType::Bool
+                IrBinaryOp::LtS: IrType::Bool
+                _: IrType::I32
+            checked args::require data at limits types pair.right IrType::I32 ty
+
+//: 真の側の結果型は Else で合流先へ記録済みである。End で偽の側と照合する。
+pub fn check %fn &IrTables fn IrLocation fn &Vec i32 fn &Vec IrType fn IrFunctionType fn IrOp Result IrType IrModuleErrorKind \data\at\limits\types\signature\op:
+    match op:
+        IrOp::Input index:
+            let params signature.parameters
+            if decl::contains params.count index:
+                then: Result::Ok t::parameter data add params.start index
+                else: Result::Err IrModuleErrorKind::Instruction IrErrorKind::InvalidInput index
+        IrOp::Const _: Result::Ok IrType::I32
+        IrOp::Bool _: Result::Ok IrType::Bool
+        IrOp::Binary pair: binary_type data at limits types pair
+        IrOp::Select choice: select_type data at limits types choice
+        IrOp::If branch:
+            checked args::require data at limits types branch.condition IrType::Bool IrType::Bool
+        IrOp::Else arm: args::operand data at limits types arm.when_true
+        IrOp::End id:
+            let ty unwrap v::get types at.index
+            checked args::require data at limits types id ty ty
+        IrOp::Function id: args::reference data id
+        IrOp::Call call: args::application data at limits types signature.pure call
+        IrOp::Return id:
+            let body at.body
+            if ne at.index sub body.count 1:
+                then: Result::Err IrModuleErrorKind::Instruction IrErrorKind::EarlyReturn
+                else: checked args::require data at limits types id signature.result signature.result

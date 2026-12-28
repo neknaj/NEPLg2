@@ -8,57 +8,59 @@
 use alloc::string::{String, ToString};
 
 use crate::ast::{Effect, Visibility};
+use crate::intrinsic_kinds::CoreIntrinsicKind;
 use crate::lexer::{lex, TokenKind};
 use crate::span::FileId;
 
 /// Build a cache key fragment for a NEPL source file.
 ///
-/// The key is based on the lexer token stream when lexing succeeds, and falls
-/// back to the raw source text when lexing reports diagnostics.  A successful
-/// token-stream key deliberately ignores ordinary/doc comments and
-/// position-only span changes, while preserving directives, indentation tokens,
-/// raw wasm/llvm text, multiline string lines, and every syntax token payload.
+/// 字句解析に成功した場合は、構文解析で区別する字句の隣接、文書コメントの位置、
+/// 字下げ、指令、命令列、複数行の文字列を保持する。通常のコメント、文書コメントの
+/// 本文、隣接関係を保つ位置の変化は無視する。字句解析に失敗した場合と、
+/// 命令がソース位置を参照する場合は、当該ファイルの原文を用いる。
 ///
 /// This boundary is intended only for successful compiled-output caches.  It is
 /// not a replacement for diagnostics caching: invalid source uses the raw text
 /// key so a previous successful compile cannot hide a later lexer error.
 pub fn compiled_source_cache_key_part(source: &str) -> String {
-    let lexed = lex(FileId(0), source);
-    if !lexed.diagnostics.is_empty() {
+    let raw = || {
         let mut key = String::new();
         push_source_key_part(&mut key, "nepl-source-raw-v1");
         push_source_key_part(&mut key, source);
-        return key;
+        key
+    };
+    let lexed = lex(FileId(0), source);
+    if !lexed.diagnostics.is_empty() {
+        return raw();
     }
 
     let mut key = String::new();
-    push_source_key_part(&mut key, "nepl-source-token-v1");
-    let mut line_has_syntax = false;
-    let mut skip_doc_only_newline = false;
+    push_source_key_part(&mut key, "nepl-source-token-v2");
+    let mut previous_end = None;
+    let mut intrinsic_name = false;
     for token in lexed.tokens {
-        match &token.kind {
-            TokenKind::DocComment(_) => {
-                if !line_has_syntax {
-                    skip_doc_only_newline = true;
+        if intrinsic_name {
+            if let TokenKind::StringLiteral(name) = &token.kind {
+                if CoreIntrinsicKind::from_intrinsic_name(name)
+                    .is_some_and(CoreIntrinsicKind::observes_source_position)
+                {
+                    return raw();
                 }
             }
-            TokenKind::Newline if skip_doc_only_newline && !line_has_syntax => {
-                skip_doc_only_newline = false;
-            }
-            TokenKind::Newline => {
-                skip_doc_only_newline = false;
-                line_has_syntax = false;
-                push_source_key_part(&mut key, token_kind_cache_repr(&token.kind).as_str());
-            }
-            TokenKind::Indent | TokenKind::Dedent => {
-                push_source_key_part(&mut key, token_kind_cache_repr(&token.kind).as_str());
-            }
-            _ => {
-                skip_doc_only_newline = false;
-                line_has_syntax = true;
-                push_source_key_part(&mut key, token_kind_cache_repr(&token.kind).as_str());
-            }
         }
+        intrinsic_name = matches!(&token.kind, TokenKind::DirIntrinsic);
+        // 型ラベルや明示的な型引数の境界は隣接する字句の位置で決まる。
+        // 各要素の長さは十進数字で始まるため、隣接を表す符号と区別できる。
+        let syntax = !matches!(
+            &token.kind,
+            TokenKind::Indent | TokenKind::Dedent | TokenKind::Newline
+                | TokenKind::DocComment(_) | TokenKind::Eof
+        );
+        if syntax && previous_end == Some(token.span.start) {
+            key.push('+');
+        }
+        previous_end = syntax.then_some(token.span.end);
+        push_source_key_part(&mut key, token_kind_cache_repr(&token.kind).as_str());
     }
     key
 }
@@ -214,10 +216,7 @@ fn write_token_kind_cache_repr(out: &mut String, kind: &TokenKind) {
             out.push_str("MlstrLine");
             push_source_key_part(out, value);
         }
-        TokenKind::DocComment(value) => {
-            out.push_str("DocComment");
-            push_source_key_part(out, value);
-        }
+        TokenKind::DocComment(_) => out.push_str("DocComment"),
     }
 }
 
@@ -248,9 +247,9 @@ mod tests {
 
     #[test]
     fn compiled_source_cache_key_ignores_ordinary_comments() {
-        let base = "#target std\nfn main <()->i32> ():\n    1\n";
+        let base = "#target std\nfn main %fn void i32 \\void:\n    1\n";
         let commented =
-            "// file comment\n#target std\nfn main <()->i32> (): // trailing comment\n    1 // value\n";
+            "// file comment\n#target std\nfn main %fn void i32 \\void: // trailing comment\n    1 // value\n";
 
         assert_eq!(
             compiled_source_cache_key_part(base),
@@ -260,8 +259,8 @@ mod tests {
 
     #[test]
     fn compiled_source_cache_key_ignores_doc_comments_for_compiled_output() {
-        let first = "//: first contract\nfn value <()->i32> ():\n    1\n";
-        let second = "//: second contract\nfn value <()->i32> ():\n    1\n";
+        let first = "//: first contract\nfn value %fn void i32 \\void:\n    1\n";
+        let second = "//: second contract\nfn value %fn void i32 \\void:\n    1\n";
 
         assert_eq!(
             compiled_source_cache_key_part(first),
@@ -270,20 +269,60 @@ mod tests {
     }
 
     #[test]
-    fn compiled_source_cache_key_keeps_structure_after_doc_comment_line() {
-        let without_doc = "fn value <()->i32> ():\n    1\n";
-        let with_doc = "fn value <()->i32> ():\n    //: branch contract\n    1\n";
+    fn compiled_source_cache_key_distinguishes_syntax_from_trivia() {
+        use super::compiled_source_cache_key_part as key;
+        assert_ne!(key("fn id <.T>"), key("fn id <. T>"));
+        assert_ne!(key("%Vec . make 1"), key("%Vec .make 1"));
+        assert_ne!(key("id<i32> 7"), key("id <i32> 7"));
+        assert_eq!(key("id<i32> 7"), key("id<i32>   7 // ordinary comment"));
+        let valid = "trait Show:\n    fn show %fn Self i32 \\x: 0\n";
+        let invalid = "trait Show:\n    fn show %fn Self i32 \\x: 0\n    //: no method\n";
+        assert_ne!(key(valid), key(invalid));
+    }
 
-        assert_eq!(
-            compiled_source_cache_key_part(without_doc),
-            compiled_source_cache_key_part(with_doc)
+    #[test]
+    fn parsed_and_rejected_inputs_never_share_a_compiled_key() {
+        use crate::lexer::lex;
+        use crate::parser::parse_tokens;
+        use crate::span::FileId;
+        let valid = concat!(
+            "#entry main\n#target core\n#no_prelude\n",
+            "fn identity <.T> %fn .T .T \\x: x\n",
+            "trait Show:\n    fn show %fn Self i32 \\x: 0\n",
+            "fn main %fn void i32 \\void: identity<i32> 7\n",
         );
+        let parse = |source: &str| {
+            let tokens = lex(FileId(0), source);
+            assert!(tokens.diagnostics.is_empty());
+            parse_tokens(FileId(0), tokens).diagnostics
+        };
+        assert!(parse(valid).is_empty());
+        for invalid in [
+            valid.replace("<.T>", "<. T>"),
+            valid.replace("identity<i32>", "identity <i32>"),
+            valid.replace("fn main", "    //: no method\nfn main"),
+        ] {
+            assert!(!parse(&invalid).is_empty(), "{invalid}");
+            assert_ne!(compiled_source_cache_key_part(valid), compiled_source_cache_key_part(&invalid));
+        }
+    }
+
+    #[test]
+    fn compiled_source_cache_key_tracks_observable_intrinsic_positions() {
+        use super::compiled_source_cache_key_part as key;
+        let intrinsic = "#intrinsic \"callsite_span\" <Position>\n";
+        assert_ne!(key(intrinsic), key("// 先頭\n#intrinsic \"callsite_span\" <Position>\n"));
+        assert_ne!(key(intrinsic), key("#intrinsic \"callsite_span\" <Position >\n"));
+        let literal = "\"callsite_span\"\n";
+        assert_eq!(key(literal), key("// 先頭\n\"callsite_span\"\n"));
+        let size = "#intrinsic \"size_of\" <i32>\n";
+        assert_eq!(key(size), key("// 先頭\n#intrinsic \"size_of\" <i32>\n"));
     }
 
     #[test]
     fn compiled_source_cache_key_preserves_offside_tokens() {
-        let indented = "fn value <()->i32> ():\n    1\n";
-        let flat = "fn value <()->i32> ():\n1\n";
+        let indented = "fn value %fn void i32 \\void:\n    1\n";
+        let flat = "fn value %fn void i32 \\void:\n1\n";
 
         assert_ne!(
             compiled_source_cache_key_part(indented),
@@ -293,7 +332,7 @@ mod tests {
 
     #[test]
     fn compiled_source_cache_key_uses_raw_source_for_lexer_errors() {
-        let invalid = "fn value <()->i32> ():\n    ?\n";
+        let invalid = "fn value %fn void i32 \\void:\n    ?\n";
 
         assert!(
             compiled_source_cache_key_part(invalid).contains("nepl-source-raw-v1"),

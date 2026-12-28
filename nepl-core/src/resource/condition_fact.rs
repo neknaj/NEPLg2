@@ -39,14 +39,27 @@ pub(super) fn condition_fact_truth(
     raw_aliases: &RawCellAddressAliases,
     fact: &ResourceConditionFact,
 ) -> Option<bool> {
+    evaluate_condition(Some(raw_aliases), fact)
+}
+
+/// 外側のループによって値が更新されても結果が一定となる条件を識別する。
+/// 経路上の変数の初期値は、次の反復に引き継げるとは限らない。
+pub(super) fn constant_condition_truth(fact: &ResourceConditionFact) -> Option<bool> {
+    evaluate_condition(None, fact)
+}
+
+fn evaluate_condition(
+    raw_aliases: Option<&RawCellAddressAliases>,
+    fact: &ResourceConditionFact,
+) -> Option<bool> {
     if let Some((place, condition)) = simple_condition_value_constraint(fact, true) {
-        return raw_aliases.i32_condition_truth(place, condition);
+        return raw_aliases?.i32_condition_truth(place, condition);
     }
     match fact {
         ResourceConditionFact::Constant(value) => Some(*value),
         ResourceConditionFact::Unknown => None,
         ResourceConditionFact::I32Relation { left, op, right } => {
-            raw_aliases.i32_relation_truth(left, *op, right)
+            raw_aliases?.i32_relation_truth(left, *op, right)
         }
         ResourceConditionFact::All(facts) => all_condition_facts_truth(raw_aliases, facts),
         ResourceConditionFact::Any(facts) => any_condition_facts_truth(raw_aliases, facts),
@@ -60,12 +73,12 @@ pub(super) fn condition_fact_truth(
 }
 
 fn all_condition_facts_truth(
-    raw_aliases: &RawCellAddressAliases,
+    raw_aliases: Option<&RawCellAddressAliases>,
     facts: &[ResourceConditionFact],
 ) -> Option<bool> {
     let mut has_unknown = false;
     for fact in facts {
-        match condition_fact_truth(raw_aliases, fact) {
+        match evaluate_condition(raw_aliases, fact) {
             Some(true) => {}
             Some(false) => return Some(false),
             None => has_unknown = true,
@@ -79,12 +92,12 @@ fn all_condition_facts_truth(
 }
 
 fn any_condition_facts_truth(
-    raw_aliases: &RawCellAddressAliases,
+    raw_aliases: Option<&RawCellAddressAliases>,
     facts: &[ResourceConditionFact],
 ) -> Option<bool> {
     let mut has_unknown = false;
     for fact in facts {
-        match condition_fact_truth(raw_aliases, fact) {
+        match evaluate_condition(raw_aliases, fact) {
             Some(true) => return Some(true),
             Some(false) => {}
             None => has_unknown = true,
@@ -312,5 +325,19 @@ mod tests {
 
         assert_eq!(condition_fact_truth(&raw_aliases, &any), Some(true));
         assert_eq!(condition_fact_truth(&raw_aliases, &all), Some(false));
+        assert_eq!(constant_condition_truth(&any), None);
+        assert_eq!(constant_condition_truth(&all), None);
+    }
+
+    #[test]
+    fn a_boolean_constant_can_determine_a_composite_without_local_facts() {
+        let input = ResourceConditionFact::Positive { place: local("input") };
+        let all = ResourceConditionFact::All(vec![
+            input.clone(),
+            ResourceConditionFact::Constant(false),
+        ]);
+        let any = ResourceConditionFact::Any(vec![ResourceConditionFact::Constant(true), input]);
+        assert_eq!(constant_condition_truth(&all), Some(false));
+        assert_eq!(constant_condition_truth(&any), Some(true));
     }
 }

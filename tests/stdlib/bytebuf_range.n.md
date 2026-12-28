@@ -18,13 +18,13 @@ ret: 7
 fn main %fn void i32 \void:
     let text "Aあ𠮷B"
     let buf unwrap_ok from_str_range text 1 8
-    assert eq 7 io_bytebuf_len &buf
+    assert eq 7 len &buf
     assert eq "あ𠮷" unwrap_ok from_utf8 &buf 0 7
-    let n io_bytebuf_len &buf
-    io_bytebuf_free buf
-    let empty unwrap_ok from_str_range text 9 9
-    assert eq 0 io_bytebuf_len &empty
-    io_bytebuf_free empty
+    let n len &buf
+    free buf
+    let empty_buffer unwrap_ok from_str_range text 9 9
+    assert eq 0 len &empty_buffer
+    free empty_buffer
     assert eq "Aあ𠮷B" text
     n
 ```
@@ -44,9 +44,9 @@ ret: 0
 
 fn rejected %fn Result ByteBuf StdErrorKind fn str bool \value\expected:
     match value:
-        Result::Err kind: eq (std_error_kind_str kind) expected
+        Result::Err kind: eq std_error_kind_str kind expected
         Result::Ok buf:
-            io_bytebuf_free buf
+            free buf
             false
 
 fn main %fn void i32 \void:
@@ -76,19 +76,23 @@ fn main %fn void i32 \void:
     let a unwrap_ok from_str_range "Aあ𠮷B" 1 8
     let b unwrap_ok from_str_range "あ𠮷" 0 7
     let c unwrap_ok from_str_range "あ𠮸" 0 7
-    let empty io_bytebuf_empty
+    let empty_buffer empty
     assert eq &a &b
     assert eq &b "あ𠮷"
     assert not eq &a &c
-    assert not eq &a &empty
+    assert not eq &a &empty_buffer
     assert not eq &c "あ𠮷"
     assert not eq &a "あ"
-    assert eq &empty ""
-    assert eq &empty &empty
-    let n io_bytebuf_len &a
-    io_bytebuf_free empty
-    io_bytebuf_free c
-    io_bytebuf_free b
-    io_bytebuf_free a
+    assert eq &empty_buffer ""
+    let other_empty empty
+    assert eq &empty_buffer &other_empty
+    assert not eq &empty_buffer &a
+    assert eq &empty_buffer &empty_buffer
+    free other_empty
+    let n len &a
+    free empty_buffer
+    free c
+    free b
+    free a
     n
 ```

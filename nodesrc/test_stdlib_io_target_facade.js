@@ -26,7 +26,7 @@ assert.match(
 
 assert.match(
     targetCode,
-    /\bpub\s+enum\s+ReadStream:[\s\S]*?\bStdio\b[\s\S]*?\bFs\s+<str>[\s\S]*?\bText\s+<str>[\s\S]*?\bBytes\s+<ByteBuf>/,
+    /\bpub\s+enum\s+ReadStream:[\s\S]*?\bStdio\b[\s\S]*?\bFs\s+%str\b[\s\S]*?\bText\s+%str\b[\s\S]*?\bBytes\s+%ByteBuf\b/,
     'std/iotarget must own the ReadStream enum variants',
 );
 
@@ -50,7 +50,7 @@ assert.doesNotMatch(
 
 assert.doesNotMatch(
     targetCode,
-    /\b(?:core\/mem\/raw|alloc_ptr|dealloc_ptr|mem_ptr_addr|load_u8|store_u8|mem_copy)\b/,
+    /\b(?:core\/mem\/raw|alloc_ptr|dealloc_ptr|mem_ptr_addr|(?:load|store)(?:_u8)?|mem_copy)\b/,
     'std/iotarget must not carry raw memory or I/O implementation authority',
 );
 

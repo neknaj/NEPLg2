@@ -9,7 +9,7 @@
 //: [実装/じっそう]
 //: - [行/ぎょう]の[索引/さくいん]は[診断/しんだん]を[表示/ひょうじ]するときだけ[構築/こうちく]する。[入力長/にゅうりょくちょう]を n、[行数/ぎょうすう]を l として[時間/じかん] O(n)、[索引/さくいん]の[空間/くうかん] O(l) である。
 
-#import "compiler/ir/model" as { IrSpan }
+#import "compiler/ir/model" as { IrSpan, IrModuleErrorKind }
 #import "compiler/backend/wasm" as { WasmError }
 #import "neplg2/core/codegen/wasm/binary" as { CompileError }
 #import "neplg2/core/lower/ir" as { NeplLowerError, NeplLowerErrorKind }
@@ -38,7 +38,7 @@ impl Copy for Explanation:
 //: [処理系/しょりけい]が[選択/せんたく]した[診断/しんだん]コードと[説明/せつめい]を[保持/ほじ]する。
 fn explain %fn SelfhostDiagnostic Explanation \diag:
     let help unwrap_or diag.note "Check the syntax and declarations at this location."
-    Explanation (selfhost_diag_code_name diag.code) diag.message help
+    Explanation selfhost_diag_code_name diag.code diag.message help
 
 //: [型検査/かたけんさ]で[確定/かくてい]した[診断/しんだん]を[優先/ゆうせん]する。[判定/はんてい]を[保留/ほりゅう]した[呼/よ]び[出/だ]しは[生成器/せいせいき]の[制約/せいやく]を[示/しめ]す。
 fn explain %fn SelfhostCallReduceError Explanation \error:
@@ -60,32 +60,61 @@ fn explain %fn NeplLowerErrorKind Explanation \kind:
         NeplLowerErrorKind::InvalidFileId:
             Explanation "source.id" "The source file identifier is invalid." "Use a nonnegative file identifier."
         NeplLowerErrorKind::UnsupportedTarget:
-            Explanation "wasm.target" "This compiler emits a host-independent function." "Specify #target core."
+            Explanation "wasm.target" "This compiler emits a host-independent module." "Specify #target core."
         NeplLowerErrorKind::UnsupportedImport:
             Explanation "wasm.import" "This import is not supported by the Wasm generator." "For integer operations, use #import \"core/math/i32\" as *."
         NeplLowerErrorKind::UnsupportedDeclaration:
-            Explanation "wasm.declaration" "This declaration cannot be lowered yet." "Declare one integer function and name it in #entry."
+            Explanation "wasm.declaration" "This declaration cannot be lowered yet." "Declare pure functions and name the function to export in #entry."
         NeplLowerErrorKind::MissingEntry:
             Explanation "entry.missing" "The entry function is unspecified." "Add #entry followed by the name of the function."
         NeplLowerErrorKind::UnknownEntry:
             Explanation "entry.unknown" "The named entry function was not found." "Use the function name from the declaration in #entry."
         NeplLowerErrorKind::AmbiguousEntry:
-            Explanation "entry.ambiguous" "Multiple declarations match the entry function." "Provide a single entry function."
+            Explanation "entry.ambiguous" "Multiple declarations match the entry function." "Give the exported function a unique name and use it in #entry."
         NeplLowerErrorKind::InvalidSignature:
-            Explanation "wasm.signature" "The entry function must accept 0 to 4 i32 arguments and return i32." "Use a pure function such as fn identity %fn i32 i32 \\x: x."
+            Explanation "wasm.signature" "This compiler supports pure functions with 0 to 4 arguments." "Use i32, bool or a function type. The entry function accepts and returns only i32 or bool."
         NeplLowerErrorKind::UnsupportedBody:
-            Explanation "wasm.body" "This function body cannot be lowered yet." "Use one expression that returns an i32."
+            Explanation "wasm.body" "This function body cannot be lowered yet." "Use a single expression whose type matches the declared result."
         NeplLowerErrorKind::UnsupportedExpression:
-            Explanation "wasm.expression" "This expression cannot be lowered yet." "Use a parameter, an integer literal or a supported arithmetic call."
+            Explanation "wasm.expression" "This expression cannot be lowered yet." "Use a parameter, a literal, a conditional or a call to a supported function."
         NeplLowerErrorKind::UnresolvedName:
-            Explanation "resolve.identifier.undefined" "This name is not in scope." "Check the parameter name and import core/math/i32 for arithmetic."
+            Explanation "resolve.identifier.undefined" "This name is not in scope." "Check the parameter and function names. For arithmetic, import core/math/i32."
         NeplLowerErrorKind::UnsupportedCall:
-            Explanation "wasm.call" "The selected function has no lowering rule." "Supported operations are add, sub, mul, div_s and rem_s."
+            Explanation "wasm.call" "The selected function has no lowering rule." "Call a function declared in this module or an operation supported by core/math/i32."
         NeplLowerErrorKind::Call cause: explain cause
         NeplLowerErrorKind::Verification _:
             Explanation "ir.invalid" "The compiler produced an invalid instruction." "Report the input and this location."
+        NeplLowerErrorKind::ModuleVerification error: explain error.kind
         NeplLowerErrorKind::OutOfMemory:
             Explanation "compiler.memory" "The compiler ran out of memory." "Reduce the input size or increase the memory limit."
+
+//: モジュールの検査に失敗した場合は、問題が生じた参照、範囲、型または effect を示す。
+//: 入力位置を保持し、利用者が再現に必要な情報を報告できるようにする。
+fn explain %fn IrModuleErrorKind Explanation \kind:
+    let help "Report the source, compiler version and highlighted range."
+    match kind:
+        IrModuleErrorKind::Instruction _:
+            Explanation "ir.invalid" "The compiler generated an invalid instruction." help
+        IrModuleErrorKind::UnknownSignature _:
+            Explanation "ir.signature.unknown" "The generated code refers to a missing function signature." help
+        IrModuleErrorKind::UnknownFunction _:
+            Explanation "ir.function.unknown" "The generated code refers to a missing function." help
+        IrModuleErrorKind::InvalidParameters _:
+            Explanation "ir.parameters.range" "The compiler generated an invalid parameter range." help
+        IrModuleErrorKind::InvalidCode _:
+            Explanation "ir.code.range" "A generated function refers to instructions outside the module." help
+        IrModuleErrorKind::InvalidArguments _:
+            Explanation "ir.arguments.range" "A generated call refers to arguments outside the module." help
+        IrModuleErrorKind::ArgumentCount _:
+            Explanation "ir.arguments.count" "A generated call has the wrong number of arguments." help
+        IrModuleErrorKind::TypeMismatch _:
+            Explanation "ir.type.mismatch" "A generated instruction received a value of the wrong type." help
+        IrModuleErrorKind::SignatureMismatch _:
+            Explanation "ir.signature.mismatch" "The signature of a generated call differs from its target." help
+        IrModuleErrorKind::ImpureCall _:
+            Explanation "ir.effect" "The compiler generated an impure call in a pure function." help
+        IrModuleErrorKind::InvalidEntry _:
+            Explanation "ir.entry" "The entry function can only receive and return i32 or bool." "Keep function values inside the module. Export a function that calls them."
 
 //: [出力/しゅつりょく]バッファの[確保/かくほ]と[命令列/めいれいれつ]の[不整合/ふせいごう]を[区別/くべつ]する。
 fn explain %fn WasmError Explanation \kind:

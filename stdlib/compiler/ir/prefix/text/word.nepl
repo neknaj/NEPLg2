@@ -1,0 +1,176 @@
+#indent 4
+
+//: # 前置記法の語と十進整数
+//: 単一関数とモジュールの両方で、語の境界、即値の範囲、出力時の区切りを共通にする。
+//: `token` は空白で区切った一項目を返す。`word` は先頭語と必要な即値を一語にまとめる。
+
+#import "../types" as { PrefixOp, PrefixWord, PrefixIrError }
+#import "compiler/ir/model" as { IrBinaryOp, IrSpan }
+#import "alloc/io/bytebuilder" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/i32/decimal" as decimal
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "core/str/number" as { NumberText }
+#import "core/str/integer/parse" as { parse, IntegerParseError }
+
+//: 二項演算の綴りは符号付き除算、剰余、比較を区別する。
+fn spelling %fn IrBinaryOp str \op:
+    match op:
+        IrBinaryOp::Add: "add"
+        IrBinaryOp::Sub: "sub"
+        IrBinaryOp::Mul: "mul"
+        IrBinaryOp::DivS: "div_s"
+        IrBinaryOp::RemS: "rem_s"
+        IrBinaryOp::Eq: "eq"
+        IrBinaryOp::LtS: "lt_s"
+
+//: 演算名を返す。共有する値の定義を let、使用を ref と表記する。
+fn spelling %fn PrefixOp str \op:
+    match op:
+        PrefixOp::Bind _: "let"
+        PrefixOp::Use _: "ref"
+        PrefixOp::Arg _: "arg"
+        PrefixOp::I32 _: "i32"
+        PrefixOp::Bool flag: if flag "true" "false"
+        PrefixOp::Binary binary: spelling binary
+        PrefixOp::Select: "select"
+        PrefixOp::Return: "return"
+        PrefixOp::If: "if"
+        PrefixOp::Yield: "yield"
+
+//: ASCII の空白、タブ、改行、復帰を読み飛ばし、次の非空白部分を取得する。
+//: 走査の開始位置には 0 以上で入力のバイト数以下の値を指定する。
+//: 入力が尽きた場合、開始位置と終了位置はともに入力のバイト数である。
+pub fn token %fn str fn i32 fn i32 IrSpan \source\file\offset:
+    let size text::len source
+    let mut start offset
+    while and lt start size text::is_ascii_space_at source start:
+        do: set start add start 1
+    let mut end start
+    while and lt end size not text::is_ascii_space_at source end:
+        do: set end add end 1
+    IrSpan file start end
+
+//: `token` が返した範囲の即値を元の文字列上で解析する。符号だけの入力と桁あふれは即値全体を診断範囲とする。
+//: 添字に負号を指定すると、値が 0 の場合も拒否する。
+pub fn integer %fn str fn IrSpan fn bool Result i32 PrefixIrError \source\span\signed:
+    let first text::byte_at_or source span.start -1
+    let negative eq first '-'
+    let start if or negative eq first '+' add span.start 1 span.start
+    if eq span.start span.end:
+        then: Result::Err PrefixIrError::Truncated span
+        else if or eq start span.end and negative not signed:
+            then: Result::Err PrefixIrError::InvalidInteger span
+            else:
+                let digits NumberText source start span.end negative
+                match %Result i32 IntegerParseError parse digits:
+                    Result::Err _: Result::Err PrefixIrError::InvalidInteger span
+                    Result::Ok value: Result::Ok value
+
+//: 即値がある演算の位置には、先頭語から整数の末尾までを含める。
+fn numbered %fn str fn IrSpan fn bool fn fn i32 PrefixOp Result PrefixWord PrefixIrError \source\head\signed\make:
+    let span token source head.file_id head.end
+    match integer source span signed:
+        Result::Err cause: Result::Err cause
+        Result::Ok value:
+            let full IrSpan head.file_id head.start span.end
+            Result::Ok PrefixWord make value full
+
+//: 候補の演算名を完全一致で確認する。末尾に別の文字が続く語は受理しない。
+fn plain %fn str fn IrSpan fn PrefixOp Result PrefixWord PrefixIrError \source\span\op:
+    if text::range_eq source span.start span.end spelling op:
+        then: Result::Ok PrefixWord op span
+        else: Result::Err PrefixIrError::UnknownToken span
+
+//: 先頭バイトで候補を絞り、同じ先頭文字を持つ演算だけを比較する。
+pub fn word %fn str fn IrSpan Result PrefixWord PrefixIrError \source\span:
+    match text::byte_at_or source span.start -1:
+        'a':
+            if text::range_eq source span.start span.end "arg":
+                then: numbered source span false @PrefixOp::Arg
+                else: plain source span PrefixOp::Binary IrBinaryOp::Add
+        'i':
+            if text::range_eq source span.start span.end "i32":
+                then: numbered source span true @PrefixOp::I32
+                else: plain source span PrefixOp::If
+        't': plain source span PrefixOp::Bool true
+        'f': plain source span PrefixOp::Bool false
+        'y': plain source span PrefixOp::Yield
+        'l':
+            if text::range_eq source span.start span.end "let":
+                then: numbered source span false @PrefixOp::Bind
+                else: plain source span PrefixOp::Binary IrBinaryOp::LtS
+        'r':
+            if text::range_eq source span.start span.end "ref":
+                then: numbered source span false @PrefixOp::Use
+                else if text::range_eq source span.start span.end spelling PrefixOp::Return:
+                    then: Result::Ok PrefixWord PrefixOp::Return span
+                    else: plain source span PrefixOp::Binary IrBinaryOp::RemS
+        's':
+            if text::range_eq source span.start span.end spelling PrefixOp::Select:
+                then: Result::Ok PrefixWord PrefixOp::Select span
+                else: plain source span PrefixOp::Binary IrBinaryOp::Sub
+        'm': plain source span PrefixOp::Binary IrBinaryOp::Mul
+        'd': plain source span PrefixOp::Binary IrBinaryOp::DivS
+        'e': plain source span PrefixOp::Binary IrBinaryOp::Eq
+        _: Result::Err PrefixIrError::UnknownToken span
+
+//: 語に付随する十進整数だけを取り出す。定数以外の整数は添字を表す。
+fn immediate %fn PrefixOp Option i32 \op:
+    match op:
+        PrefixOp::Bind index: some index
+        PrefixOp::Use index: some index
+        PrefixOp::Arg index: some index
+        PrefixOp::I32 value: some value
+        _: none
+
+//: 一語の幅は演算名と、即値がある場合の空白、符号、十進の桁数の合計である。
+//: 手動で作成した語列でも、負の添字を出力して読み戻せなくなることを防ぐ。
+pub fn width %fn PrefixWord Result i32 PrefixIrError \part:
+    let size text::len spelling part.op
+    match immediate part.op:
+        Option::None: Result::Ok size
+        Option::Some value:
+            let signed match part.op:
+                PrefixOp::I32 _: true
+                _: false
+            if and lt value 0 not signed:
+                then: Result::Err PrefixIrError::InvalidInteger part.span
+                else: Result::Ok add size add 1 decimal::len value
+
+//: 先頭の項目だけは空白を付けず、それ以降は一つの空白で区切る。
+fn separate %fn ByteBuilder Result ByteBuilder ByteBuilderError \out:
+    if eq len &out 0:
+        then: Result::Ok out
+        else: push_ascii out ' '
+
+//: キーワードを追加する。失敗時のバッファはエラー値が所有する。
+pub fn append %fn ByteBuilder fn str Result ByteBuilder ByteBuilderError \out\name:
+    match separate out:
+        Result::Err failure: Result::Err failure
+        Result::Ok buffer: push buffer name
+
+//: 十進整数を中間文字列の確保なしで追加する。
+pub fn append %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \out\value:
+    match separate out:
+        Result::Err failure: Result::Err failure
+        Result::Ok buffer: push_decimal buffer value
+
+//: 演算名の直後に、この語に属する即値だけを追加する。
+pub fn append %fn ByteBuilder fn PrefixOp Result ByteBuilder ByteBuilderError \out\op:
+    match append out spelling op:
+        Result::Err failure: Result::Err failure
+        Result::Ok named:
+            match immediate op:
+                Option::None: Result::Ok named
+                Option::Some value: append named value
+
+//: 書き込みに失敗したバッファの所有権を回収し、失敗の種類だけを残す。
+pub fn release %fn ByteBuilderError PrefixIrError \failure:
+    let cause error_kind &failure
+    free failure
+    PrefixIrError::Storage cause

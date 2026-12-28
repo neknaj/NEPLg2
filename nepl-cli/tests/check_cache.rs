@@ -76,6 +76,8 @@ fn auto_target_overrides_profiles_and_test_mode_have_separate_cache_keys() {
         &["--target", "core", "--profile", "release"],
         &["--target", "core", "--profile", "debug"],
         &["--target", "std"],
+        &["--target", "llvm"],
+        &["--target", "llvm-windows"],
     ] {
         assert_check(invoke(&dir, args, &[]), true, false);
         assert_check(invoke(&dir, args, &[]), true, true);

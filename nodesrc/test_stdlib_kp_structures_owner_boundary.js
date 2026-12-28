@@ -4,80 +4,55 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { fnSignaturePattern, stripNeplComments } = require("./source_policy/nepl_source_view");
 
 const repoRoot = path.resolve(__dirname, "..");
-
 const modules = [
     {
         name: "kpfenwick",
-        relPath: "stdlib/kp/kpfenwick.nepl",
-        forbiddenSignatures: [
-            /pub\s+fn\s+fenwick_new\s+<\(i32\)\*>i32>/,
-            /pub\s+fn\s+fenwick_free\s+<\(i32\)/,
-            /pub\s+fn\s+fenwick_add\s+<\(i32,/,
-            /pub\s+fn\s+fenwick_sum_prefix\s+<\(i32,/,
-            /pub\s+fn\s+fenwick_sum_range\s+<\(i32,/,
+        collection: "fenwick",
+        operations: [
+            ["create", "new", ["i32"], "Result Fenwick Diag"],
+            ["cleanup", "free", ["Fenwick"], "unit"],
+            ["update", "add", ["Fenwick", "i32", "i32"], "Result Fenwick FenwickAddError"],
+            ["query", "sum_prefix", ["&Fenwick", "i32"], "Result i32 Diag"],
+            ["query", "sum_range", ["&Fenwick", "i32", "i32"], "Result i32 Diag"],
         ],
-        requiredSignatures: [
-            /pub\s+fn\s+fenwick_new\s+<\(i32\)\*>Result<Fenwick,\s*Diag>>/,
-            /pub\s+fn\s+fenwick_free\s+<\(Fenwick\)\*>\(\)>/,
-            /pub\s+fn\s+fenwick_add\s+<\(Fenwick,i32,i32\)\*>Result<Fenwick,\s*FenwickAddError>>/,
-            /pub\s+fn\s+fenwick_sum_prefix\s+<\(&Fenwick,i32\)\*>Result<i32,\s*Diag>>/,
-            /pub\s+fn\s+fenwick_sum_range\s+<\(&Fenwick,i32,i32\)\*>Result<i32,\s*Diag>>/,
-        ],
-        requiredImports: [/alloc\/collections\/fenwick/],
     },
     {
         name: "kpdsu",
-        relPath: "stdlib/kp/kpdsu.nepl",
-        forbiddenSignatures: [
-            /pub\s+fn\s+dsu_new\s+<\(i32\)\*>i32>/,
-            /pub\s+fn\s+dsu_free\s+<\(i32\)/,
-            /pub\s+fn\s+dsu_find\s+<\(i32,/,
-            /pub\s+fn\s+dsu_same\s+<\(i32,/,
-            /pub\s+fn\s+dsu_unite\s+<\(i32,/,
-            /pub\s+fn\s+dsu_size\s+<\(i32,/,
+        collection: "disjoint_set",
+        operations: [
+            ["create", "new", ["i32"], "Result DisjointSet Diag"],
+            ["cleanup", "free", ["DisjointSet"], "unit"],
+            ["observer", "find", ["&DisjointSet", "i32"], "Result i32 Diag"],
+            ["observer", "same", ["&DisjointSet", "i32", "i32"], "Result bool Diag"],
+            ["mutation", "union", ["DisjointSet", "i32", "i32"], "Result DisjointSet DisjointSetUpdateError"],
+            ["observer", "size", ["&DisjointSet", "i32"], "Result i32 Diag"],
         ],
-        requiredSignatures: [
-            /pub\s+fn\s+dsu_new\s+<\(i32\)\*>Result<DisjointSet,\s*Diag>>/,
-            /pub\s+fn\s+dsu_free\s+<\(DisjointSet\)\*>\(\)>/,
-            /pub\s+fn\s+dsu_find\s+<\(&DisjointSet,i32\)\*>Result<i32,\s*Diag>>/,
-            /pub\s+fn\s+dsu_same\s+<\(&DisjointSet,i32,i32\)\*>Result<bool,\s*Diag>>/,
-            /pub\s+fn\s+dsu_unite\s+<\(DisjointSet,i32,i32\)\*>Result<DisjointSet,\s*DisjointSetUpdateError>>/,
-            /pub\s+fn\s+dsu_size\s+<\(&DisjointSet,i32\)\*>Result<i32,\s*Diag>>/,
-        ],
-        requiredImports: [/alloc\/collections\/disjoint_set/],
     },
 ];
 
-for (const moduleInfo of modules) {
-    const source = fs.readFileSync(path.join(repoRoot, moduleInfo.relPath), "utf8");
-    const implementation = stripComments(source);
+function implementation(modulePath) {
+    return stripNeplComments(fs.readFileSync(path.join(repoRoot, "stdlib", modulePath + ".nepl"), "utf8"));
+}
 
-    assertNoRawMemoryBoundary(moduleInfo.name, implementation);
-
-    for (const signature of moduleInfo.forbiddenSignatures) {
-        assert.doesNotMatch(
-            implementation,
-            signature,
-            `${moduleInfo.name} must not expose raw i32 owner-handle signatures`,
-        );
-    }
-
-    for (const signature of moduleInfo.requiredSignatures) {
-        assert.match(
-            implementation,
-            signature,
-            `${moduleInfo.name} must expose the typed owner/borrow Result API`,
-        );
-    }
-
-    for (const importPattern of moduleInfo.requiredImports) {
-        assert.match(
-            implementation,
-            importPattern,
-            `${moduleInfo.name} must delegate to the typed alloc/collections implementation`,
-        );
+for (const { name, collection, operations } of modules) {
+    const facade = implementation("kp/" + name);
+    const root = "alloc/collections/" + collection;
+    assertNoRawMemoryBoundary(name, facade);
+    assert.ok(facade.includes('pub #import "' + root + '" as @merge'), name + " must re-export the collection");
+    assert.doesNotMatch(facade, /\bpub\s+fn\b/, name + " must not introduce owner-handle wrappers");
+    assert.ok(implementation(root).includes('pub #import "./' + collection + '/api" as @merge'));
+    const api = implementation(root + "/api");
+    for (const [file, operation, args, result] of operations) {
+        assert.ok(api.includes('pub #import "./api/' + file + '" as @merge'));
+        const code = implementation(root + "/api/" + file);
+        const signature = fnSignaturePattern(operation, args, result, { public: true, effect: "impure" });
+        assert.match(code, new RegExp(signature + "\\b"), name + " must expose the typed " + operation + " API");
+        const raw = operation === "new" ? "i32\\s+i32" : "i32";
+        assert.doesNotMatch(code, new RegExp("\\bpub\\s+fn\\s+" + operation + "\\s+%(?:impure\\s+)?fn\\s+" + raw + "\\b"),
+            name + " must not expose raw i32 owner handles");
     }
 }
 
@@ -100,8 +75,8 @@ function assertNoRawMemoryBoundary(moduleName, implementation) {
     for (const rawHelper of [
         /\balloc_raw\b/,
         /\bdealloc_raw\b/,
-        /\bload_i32\b/,
-        /\bstore_i32\b/,
+        /\bload(?:_i32)?\b/,
+        /\bstore(?:_i32)?\b/,
         /\bmem_ptr_addr\b/,
         /\bdata_mem_ptr\b/,
     ]) {
@@ -111,11 +86,4 @@ function assertNoRawMemoryBoundary(moduleName, implementation) {
             `${moduleName} must not manipulate raw storage directly`,
         );
     }
-}
-
-function stripComments(source) {
-    return source
-        .split(/\r?\n/)
-        .filter((line) => !/^\s*\/\//.test(line))
-        .join("\n");
 }

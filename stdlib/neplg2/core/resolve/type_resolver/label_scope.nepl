@@ -1,0 +1,56 @@
+//: # 関数内の型ラベル
+//: 名前付きの型ラベルは同一関数内で型を共有する。単独の `.` には出現ごとに新しい型変数を割り当てる。
+//: 名前の比較にはソースの範囲を使用する。ラベルの文字列を複製しない。
+
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/ty/ty" as *
+
+//: 宣言または最初の出現の位置と、同じスコープのアリーナで確定した型を保持する。
+pub struct SelfhostLocalTypeLabel:
+    span %SelfhostSourceSpan
+    ty %SelfhostTypeId
+
+impl Clone for SelfhostLocalTypeLabel:
+    fn clone %fn &SelfhostLocalTypeLabel SelfhostLocalTypeLabel \self:
+        *self
+
+impl Copy for SelfhostLocalTypeLabel:
+    fn copy_mark %fn SelfhostLocalTypeLabel SelfhostLocalTypeLabel \self:
+        self
+
+//: 確定した型ラベルを内側から検索する。同じ綴りの型パラメータは最も近い宣言に対応する。
+pub fn label_type %fn &Vec SelfhostLocalTypeLabel fn str fn SelfhostSourceSpan Option SelfhostTypeId \labels\source\span:
+    let mut index v::len labels
+    let mut found %Option SelfhostTypeId none
+    while and is_none found gt index 0:
+        do:
+            set index sub index 1
+            match v::get labels index:
+                Option::None: set index 0
+                Option::Some item:
+                    if source_span_text_eq source span item.span:
+                        then: set found some item.ty
+                        else: unit
+    found
+
+//: 型が初めて確定したラベルだけを登録する。式が未確定の間は型を拘束しない。
+pub fn record_label %impure fn Vec SelfhostLocalTypeLabel impure fn Option SelfhostSourceSpan impure fn Option SelfhostTypeId Result Vec SelfhostLocalTypeLabel StdErrorKind \labels\span\ty:
+    match span:
+        Option::None: Result::Ok labels
+        Option::Some origin:
+            match ty:
+                Option::None: Result::Ok labels
+                Option::Some resolved:
+                    match v::push labels SelfhostLocalTypeLabel origin resolved:
+                        Result::Ok updated: Result::Ok updated
+                        Result::Err e:
+                            v::free v::into_owner e
+                            Result::Err StdErrorKind::OutOfMemory

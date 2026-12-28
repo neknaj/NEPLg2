@@ -94,7 +94,7 @@ pub fn local_function_header %fn str fn &Vec SelfhostToken fn SelfhostSyntaxRang
 
 //: 項目の両端がソース内の UTF-8 の文字[境界/きょうかい]であることを確認し、[指定/してい][範囲/はんい]の[文字列/もじれつ]を[複製/ふくせい]する。[範囲/はんい]の不一致と[確保/かくほ][失敗/しっぱい]に異なる[診断/しんだん]を[返/かえ]す。
 fn item_lexeme %fn str fn SelfhostSourceSpan Result str SelfhostDiagnostic \source\span:
-    if not (source_span_is_valid source span):
+    if not source_span_is_valid source span:
         then:
             Result::Err selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the item range does not match the source text. Tokenize the current source again"
         else match string_slice::str_slice_result source span.start span.end:

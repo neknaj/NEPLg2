@@ -1,12 +1,12 @@
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[path = "../scripts/compiler_commit.rs"]
 mod compiler_commit;
 #[path = "../scripts/stdlib_analysis.rs"]
 mod stdlib_analysis;
-use stdlib_analysis::collect_nepl_files;
+use stdlib_analysis::{collect_nepl_files, sort_paths};
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -20,8 +20,7 @@ fn main() {
     let examples_root = manifest_dir.join("../examples");
 
     let mut std_files = stdlib_analysis::sources(&stdlib_root);
-    sort_paths(&mut std_files);
-    stdlib_analysis::emit(&stdlib_root, &std_files, &out_dir);
+    let stdlib_hash = stdlib_analysis::emit(&stdlib_root, &mut std_files, &out_dir, None);
 
     let mut test_files = Vec::new();
     if tests_root.exists() {
@@ -36,8 +35,6 @@ fn main() {
     sort_paths(&mut example_files);
 
     let readme_path = manifest_dir.join("../README.md");
-
-    let stdlib_hash = hash_stdlib_files(&stdlib_root, &std_files);
 
     let mut out = String::new();
     out.push_str(&format!("pub static STD_LIB_HASH: &str = \"{}\";\n", stdlib_hash));
@@ -96,39 +93,4 @@ fn main() {
 
     fs::write(dest, out).unwrap();
     println!("cargo:rerun-if-changed={}", examples_root.display());
-}
-
-fn sort_paths(paths: &mut Vec<PathBuf>) {
-    paths.sort_by(|a, b| {
-        let a_str = a.to_string_lossy();
-        let b_str = b.to_string_lossy();
-        a_str.cmp(&b_str)
-    });
-}
-
-fn hash_stdlib_files(root: &Path, files: &[PathBuf]) -> String {
-    let mut hash = FNV_OFFSET_BASIS;
-    for path in files {
-        let rel = path
-            .strip_prefix(root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        fnv1a_update(&mut hash, rel.as_bytes());
-        fnv1a_update(&mut hash, &[0]);
-        let bytes = fs::read(path).unwrap_or_default();
-        fnv1a_update(&mut hash, &bytes);
-        fnv1a_update(&mut hash, &[0xff]);
-    }
-    format!("fnv1a64:{hash:016x}")
-}
-
-const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
-const FNV_PRIME: u64 = 0x100000001b3;
-
-fn fnv1a_update(hash: &mut u64, bytes: &[u8]) {
-    for byte in bytes {
-        *hash ^= u64::from(*byte);
-        *hash = hash.wrapping_mul(FNV_PRIME);
-    }
 }

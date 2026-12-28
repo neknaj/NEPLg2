@@ -1,27 +1,26 @@
 extern crate alloc;
 
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::hir::{FuncRef, HirFunction, HirModule};
+use crate::hir::{FuncRef, HirFunction};
 
-use super::drop_call_identity::DropCallIdentityIndex;
+use super::hir_definition_index::HirDefinitionIndex;
 use super::lower_raw_memory::CalleeEffects;
+use super::memory_definition::MemoryDefinitions;
+use super::scalar_definition::ScalarDefinitions;
 
 pub(super) struct HirCoverageModuleIndex<'a> {
-    functions: BTreeMap<&'a str, &'a HirFunction>,
+    definitions: &'a HirDefinitionIndex<'a>,
     callable_names: BTreeSet<&'a str>,
-    drop_calls: DropCallIdentityIndex,
-    callee_effects: CalleeEffects<'a>,
 }
 
 impl<'a> HirCoverageModuleIndex<'a> {
-    pub(super) fn new(module: &'a HirModule) -> Self {
-        let mut functions = BTreeMap::new();
+    pub(super) fn new(definitions: &'a HirDefinitionIndex<'a>) -> Self {
+        let module = definitions.module;
         let mut callable_names = BTreeSet::new();
         for function in &module.functions {
-            functions.entry(function.name.as_str()).or_insert(function);
             callable_names.insert(function.name.as_str());
             callable_names.insert(function.origin_name.as_str());
         }
@@ -30,10 +29,8 @@ impl<'a> HirCoverageModuleIndex<'a> {
         }
 
         Self {
-            functions,
+            definitions,
             callable_names,
-            drop_calls: DropCallIdentityIndex::new(module),
-            callee_effects: CalleeEffects::new(module),
         }
     }
 }
@@ -60,7 +57,15 @@ impl<'a> HirCoverageContext<'a> {
     }
 
     pub(super) fn callee_effects(&self) -> &CalleeEffects<'a> {
-        &self.module_index.callee_effects
+        &self.module_index.definitions.callee_effects
+    }
+
+    pub(super) fn scalars(&self) -> &ScalarDefinitions<'a> {
+        &self.module_index.definitions.scalars
+    }
+
+    pub(super) fn memory(&self) -> &MemoryDefinitions<'a> {
+        &self.module_index.definitions.memory
     }
 
     pub(super) fn push_scope(&mut self) {
@@ -81,12 +86,12 @@ impl<'a> HirCoverageContext<'a> {
         !self.local_defined(name) && self.module_index.callable_names.contains(name)
     }
 
-    pub(super) fn function(&self, name: &str) -> Option<&'a HirFunction> {
-        self.module_index.functions.get(name).copied()
+    pub(super) fn function(&self, callee: &FuncRef) -> Option<&'a HirFunction> {
+        self.module_index.definitions.functions.function(callee)
     }
 
     pub(super) fn call_is_explicit_drop(&self, callee: &FuncRef) -> bool {
-        self.module_index.drop_calls.call_is_explicit_drop(callee)
+        self.module_index.definitions.drop_calls.call_is_explicit_drop(callee)
     }
 
     fn local_defined(&self, name: &str) -> bool {

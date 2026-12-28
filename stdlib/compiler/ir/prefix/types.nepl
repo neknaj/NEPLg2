@@ -4,6 +4,7 @@
 //:
 //: 演算の後に左から順に引数を置く。Bind は値の式と残りの文を一つずつ従える。
 //: Bind と Use が持つ番号は、式の評価順に 0 から割り当てた定義の添字である。
+//: If は条件と二つの枝を従える。各枝は 0 個以上の Bind と、値を一つ受け取る Yield で構成する。
 //: 前置順に直しても、値を評価する順序と回数は維持する。
 
 #import "compiler/ir/model" as { IrBinaryOp, IrError, IrSpan }
@@ -15,9 +16,12 @@ pub enum PrefixOp:
     Use %i32
     Arg %i32
     I32 %i32
+    Bool %bool
     Binary %IrBinaryOp
     Select
     Return
+    If
+    Yield
 
 impl Clone for PrefixOp:
     fn clone %fn &PrefixOp PrefixOp \self: *self

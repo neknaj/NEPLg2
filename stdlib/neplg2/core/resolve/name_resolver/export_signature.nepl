@@ -4,12 +4,12 @@
 
 #indent 4
 #import "core/math" as *
-#import "core/str" as string
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/lexer/next" as *
 #import "neplg2/core/syntax/token" as *
 
@@ -19,6 +19,7 @@ pub struct SelfhostExportSignature:
     source %str
     start %i32
     annotation %SelfhostSourceSpan
+    arity %Option i32
 
 impl Clone for SelfhostExportSignature:
     fn clone %fn &SelfhostExportSignature SelfhostExportSignature \self: *self
@@ -36,7 +37,7 @@ fn parameter_index %fn SelfhostExportSignature fn SelfhostSourceSpan Option i32 
     let mut head false
     let mut idx 0
     let mut found %Option i32 none
-    while and (is_none found) lt pos last:
+    while and is_none found lt pos last:
         do:
             match lex_next source last name.file_id pos:
                 Result::Err _: set pos last
@@ -72,41 +73,27 @@ fn same_label %fn SelfhostExportSignature fn SelfhostSourceSpan fn SelfhostExpor
             match other:
                 Option::Some j: eq i j
                 Option::None: false
-        Option::None: and (is_none other) source_span_text_eq left.source a right.source b
+        Option::None: and is_none other source_span_text_eq left.source a right.source b
 
-//: `()` は単位型を表す。関数を返す型の括弧は、複数引数の関数との区別に必要である。
-//: 例として `fn i32 (fn i32 i32)` は 1 引数、`fn i32 fn i32 i32` は 2 引数である。
-fn significant_group %fn SelfhostExportSignature fn i32 fn i32 fn bool bool \sig\start\end\can_return:
-    match lex_next sig.source end sig.annotation.file_id start:
-        Result::Err _: true
-        Result::Ok token:
-            match token.kind:
-                TokenKind::RParen: true
-                TokenKind::KwFn: can_return
-                TokenKind::Ident: and can_return (string::range_eq sig.source token.span.start token.span.end "impure")
-                _: false
-
-//: 冗長な括弧を読み飛ばし、比較に必要なトークンだけを返す。終端は `Eof`、字句解析の失敗は `none` で表す。
-fn signature_token %fn SelfhostExportSignature fn i32 fn i32 fn bool Option SelfhostToken \sig\start\end\can_return:
-    let mut pos start
-    let mut done false
-    let mut result %Option SelfhostToken none
-    while not done:
-        do:
-            match lex_next sig.source end sig.annotation.file_id pos:
-                Result::Err _: set done true
-                Result::Ok token:
-                    let skip %bool match token.kind:
-                        TokenKind::RParen: true
-                        TokenKind::LParen: not significant_group sig token.span.end end can_return
-                        _: false
-                    if:
-                        and skip (gt token.span.end pos)
-                        then: set pos token.span.end
-                        else:
-                            set result some token
-                            set done true
-    result
+//: 関数を返す宣言と複数の引数を取る宣言を、仮引数の個数で区別する。
+//: `\_` は 1 個に数え、`\void` は 0 個とする。本体を持たない宣言では個数を未確定とする。
+pub fn selfhost_export_arity %fn str fn SelfhostSyntaxRange Option i32 \source\parameters:
+    match parameters:
+        SelfhostSyntaxRange::Empty: none
+        SelfhostSyntaxRange::Range range:
+            let mut count 0
+            let mut pos range.span.start
+            let end range.span.end
+            while lt pos end:
+                do:
+                    match lex_next source end range.span.file_id pos:
+                        Result::Err _: set pos end
+                        Result::Ok token:
+                            match token.kind:
+                                TokenKind::Ident: set count add count 1
+                                _: unit
+                            set pos if gt token.span.end pos token.span.end end
+            some count
 
 //: ソース範囲をトークン単位で照合する。値の引数名と空白は比較対象から除き、型引数は宣言位置で比較する。
 fn same_tokens %fn SelfhostExportSignature fn i32 fn i32 fn SelfhostExportSignature fn i32 fn i32 bool \left\start_i\end_i\right\start_j\end_j:
@@ -114,29 +101,23 @@ fn same_tokens %fn SelfhostExportSignature fn i32 fn i32 fn SelfhostExportSignat
     let mut j start_j
     let mut equal true
     let mut label false
-    let mut can_return false
     let mut done false
-    while and equal (not done):
+    while and equal not done:
         do:
-            match signature_token left i end_i can_return:
-                Option::None: set done true
-                Option::Some a:
-                    match signature_token right j end_j can_return:
-                        Option::None: set done true
-                        Option::Some b:
+            match lex_next left.source end_i left.annotation.file_id i:
+                Result::Err _: set equal false
+                Result::Ok a:
+                    match lex_next right.source end_j right.annotation.file_id j:
+                        Result::Err _: set equal false
+                        Result::Ok b:
                             set equal if:
                                 label
                                 then: same_label left a.span right b.span
                                 else: source_span_text_eq left.source a.span right.source b.span
-                            set done or (le a.span.end i) (le b.span.end j)
+                            set done or le a.span.end i le b.span.end j
                             set label match a.kind:
                                 TokenKind::Dot: true
                                 _: false
-                            set can_return match a.kind:
-                                TokenKind::KwFn: false
-                                TokenKind::Ampersand: false
-                                TokenKind::Percent: false
-                                _: true
                             set i a.span.end
                             set j b.span.end
     equal
@@ -158,12 +139,12 @@ fn bound_boundary %fn SelfhostExportSignature fn i32 fn i32 fn BoundBoundary i32
         BoundBoundary::Colon: set colon true
         BoundBoundary::Trait: set single true
         BoundBoundary::Parameter: unit
-    while and (eq found end) (lt pos end):
+    while and eq found end lt pos end:
         do:
             match lex_next sig.source end sig.annotation.file_id pos:
                 Result::Err _: set pos end
                 Result::Ok token:
-                    set pos if (gt token.span.end pos) token.span.end end
+                    set pos if gt token.span.end pos token.span.end end
                     match token.kind:
                         TokenKind::Colon:
                             if:
@@ -181,12 +162,12 @@ fn bound_boundary %fn SelfhostExportSignature fn i32 fn i32 fn BoundBoundary i32
                                     else: unit
                         TokenKind::Comma:
                             if:
-                                (and (not colon) (eq depth 0))
+                                and not colon eq depth 0
                                 then: set found token.span.start
                                 else: unit
                         TokenKind::Ampersand:
                             if:
-                                (and single (eq depth 0))
+                                and single eq depth 0
                                 then: set found token.span.start
                                 else: unit
                         _: unit
@@ -202,7 +183,7 @@ fn bounds_included %fn SelfhostExportSignature fn i32 fn i32 fn SelfhostExportSi
             let a bound_boundary left i end_i BoundBoundary::Trait
             let mut j start_j
             let mut found false
-            while and (not found) lt j end_j:
+            while and not found lt j end_j:
                 do:
                     let b bound_boundary right j end_j BoundBoundary::Trait
                     set found same_tokens left i a right j b
@@ -224,7 +205,7 @@ fn same_parameters %fn SelfhostExportSignature fn SelfhostExportSignature bool \
             let a bound_boundary left i end_i BoundBoundary::Colon
             let b bound_boundary right j end_j BoundBoundary::Colon
             set more lt a end_i
-            set equal and (eq more (lt b end_j)) same_tokens left i a right j b
+            set equal and eq more lt b end_j same_tokens left i a right j b
             if:
                 and more equal
                 then:
@@ -232,7 +213,7 @@ fn same_parameters %fn SelfhostExportSignature fn SelfhostExportSignature bool \
                     let second add b 1
                     set i bound_boundary left first end_i BoundBoundary::Parameter
                     set j bound_boundary right second end_j BoundBoundary::Parameter
-                    set equal and (bounds_included left first i right second j) (bounds_included right second j left first i)
+                    set equal and bounds_included left first i right second j bounds_included right second j left first i
                 else: unit
     equal
 
@@ -240,5 +221,11 @@ fn same_parameters %fn SelfhostExportSignature fn SelfhostExportSignature bool \
 pub fn selfhost_export_signatures_overlap %fn SelfhostExportSignature fn SelfhostExportSignature bool \left\right:
     if:
         same_tokens left left.annotation.start left.annotation.end right right.annotation.start right.annotation.end
-        then: same_parameters left right
+        then:
+            match left.arity:
+                Option::None: same_parameters left right
+                Option::Some a:
+                    match right.arity:
+                        Option::None: same_parameters left right
+                        Option::Some b: and eq a b same_parameters left right
         else: false

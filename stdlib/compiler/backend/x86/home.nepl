@@ -106,6 +106,7 @@ fn uses %fn Live fn IrInstruction fn bool Result Live X86Error \live\item\used:
     match item.op:
         IrOp::Input _: initial
         IrOp::Const _: initial
+        IrOp::Bool _: initial
         IrOp::Binary pair:
             if or used required pair.kind:
                 then: initial |> require pair.left span |> require pair.right span
@@ -147,8 +148,8 @@ pub fn assign %fn &IrFunction fn Output Result Output X86Error \function\initial
 
 //: 逆順で記録した割り当て表を、元の命令番号で参照する。
 pub fn at %fn &ByteBuf fn i32 i32 \table\index:
-    let pos sub sub io_bytebuf_len table 1 index
-    unwrap io_bytebuf_byte_at table pos
+    let pos sub sub len table 1 index
+    unwrap byte_at table pos
 
 //: 割り当て済みの入力を、生成器が読み出すスロット番号へ写す。
 pub fn source %fn &ByteBuf fn IrValueId IrValueId \table\id:

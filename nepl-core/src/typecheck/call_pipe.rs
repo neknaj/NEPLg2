@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use crate::types::{TypeId, TypeKind};
 
-use super::call_expectations::CallSignature;
+use super::call_expectations::{CallSignature, PipeInput};
 use super::env::BindingKind;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
@@ -62,7 +62,7 @@ impl<'a> BlockChecker<'a> {
         target: &StackEntry,
         fallback_expected: Option<TypeId>,
         final_target: bool,
-        projected: Option<TypeId>,
+        projected: Option<PipeInput>,
     ) -> Option<StackEntry> {
         if pending.is_empty() {
             return None;
@@ -71,7 +71,31 @@ impl<'a> BlockChecker<'a> {
         // even when the chain returns Vec<T>. Only the final target is required
         // to produce the chain's result type.
         let target_result = fallback_expected.filter(|_| final_target);
-        let expected_input = projected.or_else(|| self.pipe_target_input_type(target, target_result));
+        let mut expected_input = projected
+            .as_ref()
+            .and_then(|stage| stage.ty)
+            .or_else(|| self.pipe_target_input_type(target, target_result));
+        // パイプの左辺は右辺の第一引数である。左辺の実引数がそろった段階で、
+        // 通常の前置式と同じ規則により両側の呼び出しの候補を照合する。
+        if self.complete_overloaded_pipe_source(&pending, 0)
+            && self.is_unresolved_overloaded_callable_entry(target)
+            && pending[1..].iter().all(|entry| !self.stack_entry_is_open_call(entry))
+            && expected_input.is_none_or(|ty| {
+                super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[])
+            })
+        {
+            let (source, args) = pending.split_first_mut()?;
+            expected_input = self.nested_result_expectation(
+                core::slice::from_ref(target),
+                0,
+                target_result.map(|ty| TypeExpectation::outer_consumer_argument(ty, 0)),
+                source,
+                args,
+                expected_input,
+                projected.and_then(|stage| stage.constraints),
+            )
+            .or(expected_input);
+        }
         let mut open_calls = Vec::new();
         for (i, entry) in pending.iter().enumerate() {
             let rty = self.ctx.resolve_id(entry.ty);

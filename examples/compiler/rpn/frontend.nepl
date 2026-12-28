@@ -90,56 +90,56 @@ fn literal %fn str fn IrSpan Result IrOp RpnError \source\span:
     let first text::byte_at_or source span.start -1
     let negative eq first '-'
     let signed or negative eq first '+'
-    if or signed (and ge first '0' le first '9'):
+    if or signed and ge first '0' le first '9':
         then:
             let start if signed add span.start 1 span.start
             let digits NumberText source start span.end negative
             match %Result i32 IntegerParseError parse digits:
                 Result::Ok value: Result::Ok IrOp::Const value
                 Result::Err error:
-                    Result::Err RpnError (RpnErrorKind::InvalidInteger error) (integer_error_span error span)
+                    Result::Err RpnError RpnErrorKind::InvalidInteger error integer_error_span error span
         else: Result::Err RpnError RpnErrorKind::UnknownToken span
 
 //: 演算子に必要な個数と実際の個数を、演算子の位置に対応付ける。
 fn missing %fn i32 fn i32 fn IrSpan RpnError \required\available\span:
-    RpnError (RpnErrorKind::MissingOperands (RpnArity required available)) span
+    RpnError RpnErrorKind::MissingOperands RpnArity required available span
 
 //: スタックの上から二つ目が左辺、先頭が右辺である。被演算子の順序を引き算と除算でも保つ。
 fn binary %fn &Vec IrValueId fn IrBinaryOp fn IrSpan Result IrOp RpnError \stack\op\span:
     let depth len stack
-    match get stack (sub depth 2):
+    match get stack sub depth 2:
         Option::None: Result::Err missing 2 depth span
         Option::Some left:
-            match get stack (sub depth 1):
+            match get stack sub depth 1:
                 Option::None: Result::Err missing 2 depth span
-                Option::Some right: Result::Ok IrOp::Binary (IrBinary op left right)
+                Option::Some right: Result::Ok IrOp::Binary IrBinary op left right
 
 //: 条件、真の場合の値、偽の場合の値の順で、定義済みの命令を参照する。
 fn choose %fn &Vec IrValueId fn IrSpan Result IrOp RpnError \stack\span:
     let depth len stack
-    match get stack (sub depth 3):
+    match get stack sub depth 3:
         Option::None: Result::Err missing 3 depth span
         Option::Some condition:
-            match get stack (sub depth 2):
+            match get stack sub depth 2:
                 Option::None: Result::Err missing 3 depth span
                 Option::Some yes:
-                    match get stack (sub depth 1):
+                    match get stack sub depth 1:
                         Option::None: Result::Err missing 3 depth span
-                        Option::Some no: Result::Ok IrOp::Select (IrChoice condition yes no)
+                        Option::Some no: Result::Ok IrOp::Select IrChoice condition yes no
 
 //: x に十進数字が一つ続く場合に引数の添字を読む。宣言の範囲は共通の検証器が検査する。
 fn parameter %fn str fn IrSpan Result IrOp RpnError \source\span:
-    let digit text::byte_at_or source (add span.start 1) -1
-    if and (eq (sub span.end span.start) 2) (and (ge digit '0') (le digit '9')):
-        then: Result::Ok IrOp::Input (sub digit '0')
+    let digit text::byte_at_or source add span.start 1 -1
+    if and eq sub span.end span.start 2 and ge digit '0' le digit '9':
+        then: Result::Ok IrOp::Input sub digit '0'
         else: Result::Err RpnError RpnErrorKind::UnknownToken span
 
 //: 字句全体を照合する。単独の `+` と `-` は演算子であり、数字に前置した場合は符号である。
 fn lower %fn str fn IrSpan fn &Vec IrValueId Result IrOp RpnError \source\span\stack:
-    if eq (sub span.end span.start) 1:
+    if eq sub span.end span.start 1:
         then:
             match text::byte_at_or source span.start -1:
-                'x': Result::Ok (IrOp::Input 0)
+                'x': Result::Ok IrOp::Input 0
                 '+': binary stack IrBinaryOp::Add span
                 '-': binary stack IrBinaryOp::Sub span
                 '*': binary stack IrBinaryOp::Mul span
@@ -154,7 +154,7 @@ fn lower %fn str fn IrSpan fn &Vec IrValueId Result IrOp RpnError \source\span\s
                     if text::range_eq source span.start span.end "select":
                         then: choose stack span
                         else:
-                            if eq (text::byte_at_or source span.start -1) 'x':
+                            if eq text::byte_at_or source span.start -1 'x':
                                 then: parameter source span
                                 else: literal source span
 
@@ -171,18 +171,18 @@ fn finish %impure fn IrSignature impure fn Vec IrInstruction impure fn i32 impur
     if ne depth 1:
         then:
             free code
-            let reason if eq depth 0 RpnErrorKind::EmptyExpression (RpnErrorKind::ExtraValues depth)
+            let reason if eq depth 0 RpnErrorKind::EmptyExpression RpnErrorKind::ExtraValues depth
             Result::Err RpnError reason span
         else:
-            let last IrValueId sub (len &code) 1
-            match push code (IrInstruction (IrOp::Return last) span):
+            let last IrValueId sub len &code 1
+            match push code IrInstruction IrOp::Return last span:
                 Result::Err error:
                     let kind error_kind &error
                     free into_owner error
-                    Result::Err RpnError (RpnErrorKind::Storage kind) span
+                    Result::Err RpnError RpnErrorKind::Storage kind span
                 Result::Ok complete:
                     match verify signature complete:
-                        Result::Err error: Result::Err RpnError (RpnErrorKind::InvalidIr error) error.span
+                        Result::Err error: Result::Err RpnError RpnErrorKind::InvalidIr error error.span
                         Result::Ok function: Result::Ok function
 
 //: 空白区切りの各字句から命令を一つ生成し、その添字をスタックに積む。
@@ -208,16 +208,16 @@ fn scan %impure fn IrSignature impure fn i32 impure fn str impure fn Vec IrInstr
                         Result::Err failure: set error some failure
                         Result::Ok op:
                             let id IrValueId len &code
-                            set code match push code (IrInstruction op span):
+                            set code match push code IrInstruction op span:
                                 Result::Err failure:
-                                    set error some RpnError (RpnErrorKind::Storage (error_kind &failure)) span
+                                    set error some RpnError RpnErrorKind::Storage error_kind &failure span
                                     into_owner failure
                                 Result::Ok next: next
                             if is_none error:
                                 then:
-                                    set stack match push (consume stack op) id:
+                                    set stack match push consume stack op id:
                                         Result::Err failure:
-                                            set error some RpnError (RpnErrorKind::Storage (error_kind &failure)) span
+                                            set error some RpnError RpnErrorKind::Storage error_kind &failure span
                                             into_owner failure
                                         Result::Ok next: next
                                 else: unit
@@ -251,17 +251,17 @@ fn scan %impure fn IrSignature impure fn i32 impure fn str impure fn Vec IrInstr
 //:             count
 //: ```
 pub fn compile %impure fn i32 impure fn str Result IrFunction RpnError \file_id\source:
-    compile (IrSignature 1) file_id source
+    compile IrSignature 1 file_id source
 
 //: 宣言した引数の個数とともに式を検査する。使用しない引数も関数の型に含める。
 //: 不正な引数の添字には InvalidIr 内の InvalidInput と、元の字句の範囲を返す。
 pub fn compile %impure fn IrSignature impure fn i32 impure fn str Result IrFunction RpnError \signature\file_id\source:
     let start IrSpan file_id 0 0
     match %Result Vec IrInstruction StdErrorKind new:
-        Result::Err kind: Result::Err RpnError (RpnErrorKind::Storage kind) start
+        Result::Err kind: Result::Err RpnError RpnErrorKind::Storage kind start
         Result::Ok code:
             match %Result Vec IrValueId StdErrorKind new:
                 Result::Err kind:
                     free code
-                    Result::Err RpnError (RpnErrorKind::Storage kind) start
+                    Result::Err RpnError RpnErrorKind::Storage kind start
                 Result::Ok stack: scan signature file_id source code stack

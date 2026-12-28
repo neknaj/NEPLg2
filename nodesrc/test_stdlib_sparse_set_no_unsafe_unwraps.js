@@ -110,8 +110,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'SparseSet must not expose raw MemPtr st
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'SparseSet must not use a null pointer sentinel for empty storage');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'SparseSet must not recover raw addresses for dense/sparse storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'SparseSet must not allocate dense/sparse storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_i32\b/, 'SparseSet must not read dense/sparse storage through raw i32 loads');
-assert.doesNotMatch(code, /\bstore_i32\b/, 'SparseSet must not write dense/sparse storage through raw i32 stores');
+assert.doesNotMatch(code, /\bload(?:_i32)?\b/, 'SparseSet must not read dense/sparse storage through raw i32 loads');
+assert.doesNotMatch(code, /\bstore(?:_i32)?\b/, 'SparseSet must not write dense/sparse storage through raw i32 stores');
 assert.doesNotMatch(code, /alloc_ptr<u8>\s+16/, 'SparseSet must not allocate a raw header block');
 assert.doesNotMatch(code, /dealloc_raw\s+hdr\s+16/, 'SparseSet must not deallocate a raw header block');
 assert.doesNotMatch(code, /dealloc_ptr/, 'SparseSet must not use checked pointer deallocation for owned internals');

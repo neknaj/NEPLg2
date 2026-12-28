@@ -72,6 +72,23 @@ pub(crate) fn parse_with_arity_trace(
     external_type_arity_hints: Vec<(String, usize)>,
     trace: Option<ArityTrace>,
 ) -> (ParseResult, Option<ArityTrace>) {
+    // NEPL の括弧は診断専用のトークンである。字句解析済みの列を使い、
+    // コメント、文字列、埋め込み先の命令に含まれる文字と区別する。
+    if let Some(token) = lex.tokens.iter().find(|token| {
+        matches!(token.kind, TokenKind::LParen | TokenKind::RParen)
+    }) {
+        let mut diagnostics = lex.diagnostics;
+        diagnostics.push(
+            Diagnostic::error_with_code(
+                DiagnosticCode::Parser(ParserDiagnosticCode::ParenthesesNotAllowed),
+                "NEPL does not allow parentheses",
+                token.span,
+            )
+            .with_help("write calls and types in prefix order, such as `add mul 2 3 4` or `fn i32 i32`")
+            .with_help("use indentation for a block or bind an intermediate value with `let`"),
+        );
+        return (ParseResult { module: None, diagnostics }, trace);
+    }
     let local_hints = collect_type_arity_hints_from_tokens(&lex.tokens);
     let mut parser = Parser {
         tokens: lex.tokens,
@@ -81,6 +98,7 @@ pub(crate) fn parse_with_arity_trace(
         indent_width: lex.indent_width,
         depth: 0,
         single_line_block_depth: 0,
+        next_lambda: 0,
         type_arity_hints: external_type_arity_hints,
         arity_trace: trace.map(core::cell::RefCell::new),
     };
@@ -348,6 +366,7 @@ struct Parser {
     indent_width: usize,
     depth: usize,
     single_line_block_depth: usize,
+    next_lambda: usize,
     type_arity_hints: Vec<(String, usize)>,
     arity_trace: Option<core::cell::RefCell<ArityTrace>>,
 }
@@ -393,7 +412,7 @@ impl Parser {
                     alloc::format!("`{name}` needs a preceding {owner} in the same expression"),
                     span,
                 )
-                .with_help("use `(block ...)` to end a single-line block before the next branch"),
+                .with_help("put each branch on its own indented line under the matching `if` or `while`"),
             );
         }
         PrefixItem::Symbol(Symbol::Ident(
@@ -430,45 +449,11 @@ impl Parser {
         }
     }
 
-    fn try_extract_lambda_params(item: &PrefixItem) -> Option<(Vec<Ident>, Span)> {
-        fn expr_to_ident(expr: &PrefixExpr) -> Option<Ident> {
-            if expr.items.len() != 1 {
-                return None;
-            }
-            match &expr.items[0] {
-                PrefixItem::Symbol(Symbol::Ident(id, targs, _)) if targs.is_empty() => {
-                    Some(id.clone())
-                }
-                _ => None,
-            }
-        }
-
-        match item {
-            PrefixItem::Group(expr, span) => {
-                let id = expr_to_ident(expr)?;
-                Some((vec![id], *span))
-            }
-            PrefixItem::Tuple(exprs, span) => {
-                let mut params = Vec::new();
-                for e in exprs {
-                    params.push(expr_to_ident(e)?);
-                }
-                if params.is_empty() {
-                    return None;
-                }
-                Some((params, *span))
-            }
-            _ => None,
-        }
-    }
-
-    fn build_lambda_block(&self, params: Vec<Ident>, params_span: Span, body: Block) -> PrefixItem {
-        let lambda_name = alloc::format!(
-            "__lambda_{}_{}_{}",
-            params_span.file_id.0,
-            params_span.start,
-            params_span.end
-        );
+    fn build_lambda_block(&mut self, params: Vec<Ident>, params_span: Span, body: Block) -> PrefixItem {
+        // この束縛は生成したブロック内だけで参照する。ファイル番号は
+        // 構文木の再利用時に変わり得るため、定義位置は型検査で確定する。
+        let lambda_name = alloc::format!("__lambda${}", self.next_lambda);
+        self.next_lambda += 1;
         let name_ident = Ident {
             name: lambda_name.clone(),
             span: params_span,
@@ -547,49 +532,34 @@ impl Parser {
         })
     }
 
-    fn parse_leading_module_doc(&mut self) -> Option<String> {
-        let saved_pos = self.pos;
-        let mut buf = String::new();
-
-        while let Some(TokenKind::DocComment(text)) = self.peek_kind() {
-            if !buf.is_empty() {
-                buf.push('\n');
+    /// 条件指令は後続の文に属する。文書の帰属はその文の種類が判明した時点で決める。
+    fn attach_documentation(
+        stmt: &mut Stmt,
+        pending: &mut Option<String>,
+        module_doc: &mut Option<&mut Option<String>>,
+    ) {
+        let header = match stmt {
+            Stmt::Directive(
+                Directive::IfTarget { .. } | Directive::IfProfile { .. } | Directive::Test { .. },
+            ) => return,
+            // 先頭の #indent の後にもモジュール文書を記述できる。
+            Stmt::Directive(Directive::IndentWidth { .. }) if pending.is_none() => return,
+            _ => module_doc.take(),
+        };
+        let Some(text) = pending.take() else { return };
+        match stmt {
+            Stmt::FnDef(def) => def.doc = Some(text),
+            Stmt::FnAlias(def) => def.doc = Some(text),
+            Stmt::StructDef(def) => def.doc = Some(text),
+            Stmt::EnumDef(def) => def.doc = Some(text),
+            Stmt::Trait(def) => def.doc = Some(text),
+            Stmt::Impl(def) => def.doc = Some(text),
+            Stmt::Directive(_) | Stmt::Wasm(_) | Stmt::LlvmIr(_) => {
+                if let Some(doc) = header {
+                    *doc = Some(text);
+                }
             }
-            buf.push_str(&text);
-            self.next();
-            while self.consume_if(&TokenKind::Newline) {}
-        }
-
-        if buf.is_empty() {
-            self.pos = saved_pos;
-            return None;
-        }
-
-        let is_module_doc = matches!(
-            self.peek_kind(),
-            Some(TokenKind::DirEntry(_))
-                | Some(TokenKind::DirImport(_))
-                | Some(TokenKind::DirTarget(_))
-                | Some(TokenKind::DirUse(_))
-                | Some(TokenKind::DirIfTarget(_))
-                | Some(TokenKind::DirIfProfile(_))
-                | Some(TokenKind::DirTest)
-                | Some(TokenKind::DirCapability(_))
-                | Some(TokenKind::DirIndentWidth(_))
-                | Some(TokenKind::DirExtern { .. })
-                | Some(TokenKind::DirWasm)
-                | Some(TokenKind::DirLlvmIr)
-                | Some(TokenKind::DirInclude(_))
-                | Some(TokenKind::DirPrelude(_))
-                | Some(TokenKind::DirNoPrelude)
-                | Some(TokenKind::Eof)
-        );
-
-        if is_module_doc {
-            Some(buf)
-        } else {
-            self.pos = saved_pos;
-            None
+            Stmt::Expr(_) | Stmt::ExprSemi(..) => {}
         }
     }
 
@@ -604,6 +574,7 @@ impl Parser {
     ) -> Option<Block> {
         let mut items = Vec::new();
         let start_span = self.peek_span().unwrap_or_else(Span::dummy);
+        let mut pending_doc = None;
         // O(1) flag: tracks if the previous statement contains an 'if' expression
         let mut prev_has_if = false;
         let mut last_pos = usize::MAX;
@@ -641,16 +612,10 @@ impl Parser {
                 break;
             }
 
-            // 先頭の #indent は字下げの指定であり、モジュール文書を隔てない。
-            // 宣言の直前にある文書は parse_stmt が宣言に付与する。
-            if module_doc.is_some()
-                && !matches!(self.peek_kind_at(0), Some(TokenKind::DirIndentWidth(_)))
-            {
-                if let Some(doc) = module_doc.take() {
-                    *doc = self.parse_leading_module_doc();
-                    if self.is_end(&end) {
-                        break;
-                    }
+            if matches!(self.peek_kind_at(0), Some(TokenKind::DocComment(_))) {
+                self.collect_documentation(&mut pending_doc);
+                if self.is_end(&end) {
+                    break;
                 }
             }
 
@@ -659,6 +624,8 @@ impl Parser {
                 None => {
                     // Error recovery: skip tokens until a statement boundary and continue parsing
                     // the rest of the block so multiple diagnostics can be reported.
+                    pending_doc = None;
+                    module_doc = None;
                     prev_has_if = false;
                     loop {
                         if self.is_eof() {
@@ -678,6 +645,8 @@ impl Parser {
                     continue;
                 }
             };
+
+            Self::attach_documentation(&mut stmt, &mut pending_doc, &mut module_doc);
 
             // Glued Else Logic: merge 'else:' marker statements into preceding 'if:' expressions.
             // O(1) check using prev_has_if flag and peek_role_from_expr
@@ -733,6 +702,9 @@ impl Parser {
             items.push(stmt);
         }
 
+        if let Some(doc) = module_doc {
+            *doc = pending_doc;
+        }
         let end_span = if let Some(last) = items.last() {
             self.stmt_span(last)
         } else {
@@ -804,18 +776,18 @@ impl Parser {
         }
     }
 
-    fn parse_declaration_doc(&mut self) -> Option<String> {
-        let mut doc = None;
+    /// 空の文書行も保持する。通常の空行とコメントには字句がない。
+    fn collect_documentation(&mut self, doc: &mut Option<String>) {
         while let Some(TokenKind::DocComment(line)) = self.peek_kind_at(0) {
-            let buf = doc.get_or_insert_with(String::new);
-            if !buf.is_empty() {
-                buf.push('\n');
+            if let Some(text) = doc {
+                text.push('\n');
+                text.push_str(line);
+            } else {
+                *doc = Some(line.clone());
             }
-            buf.push_str(line);
             self.next();
             self.consume_if(&TokenKind::Newline);
         }
-        doc
     }
 
     fn parse_stmt(&mut self) -> Option<Stmt> {
@@ -823,8 +795,6 @@ impl Parser {
         if !self.enter_parse_context("statement", ctx_span) {
             return None;
         }
-
-        let doc = self.parse_declaration_doc();
 
         let out = (|| match self.peek_kind()? {
             TokenKind::DirEntry(_) => {
@@ -1036,21 +1006,6 @@ impl Parser {
             _ => self.parse_expr_stmt(),
         })();
 
-        let mut out = out;
-        if let Some(doc_str) = doc {
-            if let Some(stmt) = &mut out {
-                match stmt {
-                    Stmt::FnDef(d) => d.doc = Some(doc_str),
-                    Stmt::FnAlias(d) => d.doc = Some(doc_str),
-                    Stmt::StructDef(d) => d.doc = Some(doc_str),
-                    Stmt::EnumDef(d) => d.doc = Some(doc_str),
-                    Stmt::Trait(d) => d.doc = Some(doc_str),
-                    Stmt::Impl(d) => d.doc = Some(doc_str),
-                    _ => {}
-                }
-            }
-        }
-
         self.leave_parse_context();
         out
     }
@@ -1105,25 +1060,24 @@ impl Parser {
         Some((params, start.join(end).unwrap_or(start)))
     }
 
-    fn parse_function_params(&mut self) -> Option<Vec<Ident>> {
-        if self.check(&TokenKind::Backslash) {
-            let (params, _) = self.parse_lambda_param_list()?;
-            Some(params)
-        } else {
-            self.parse_param_list()
-        }
-    }
-
-    fn parse_signature_annotation(&mut self) -> Option<Option<TypeExpr>> {
-        if self.consume_if(&TokenKind::LAngle) {
+    fn parse_function_header(&mut self) -> Option<(TypeExpr, Vec<Ident>)> {
+        let prefix = self.check(&TokenKind::Percent);
+        let signature = if self.consume_if(&TokenKind::LAngle) {
             let sig = self.parse_type_expr()?;
             self.expect(&TokenKind::RAngle)?;
-            Some(Some(sig))
+            Some(sig)
         } else if self.consume_if(&TokenKind::Percent) {
-            Some(Some(self.parse_neplg21_type_expr()?))
+            Some(self.parse_neplg21_type_expr()?)
         } else {
-            Some(None)
-        }
+            None
+        };
+        let params = self.parse_lambda_param_list()?.0;
+        let signature = match signature {
+            Some(ty) if prefix => Self::bind_neplg21_parameters(ty, params.len()),
+            Some(ty) => ty,
+            None => Self::infer_signature_from_params(params.len()),
+        };
+        Some((signature, params))
     }
 
     fn parse_decl_type_annotation(&mut self) -> Option<TypeExpr> {
@@ -1143,26 +1097,6 @@ impl Parser {
             Some(Stmt::LlvmIr(lb)) if body.items.len() == 1 => FnBody::LlvmIr(lb.clone()),
             _ => FnBody::Parsed(body),
         }
-    }
-
-    fn parse_param_list(&mut self) -> Option<Vec<Ident>> {
-        self.expect(&TokenKind::LParen)?;
-        let mut params = Vec::new();
-        if !self.check(&TokenKind::RParen) {
-            loop {
-                let (pname, pspan) = self.expect_binding_ident()?;
-                params.push(Ident {
-                    name: pname,
-                    span: pspan,
-                });
-                if self.consume_if(&TokenKind::Comma) {
-                    continue;
-                }
-                break;
-            }
-        }
-        self.expect(&TokenKind::RParen)?;
-        Some(params)
     }
 
     fn parse_let_fn_def(&mut self) -> Option<Stmt> {
@@ -1188,22 +1122,8 @@ impl Parser {
             }
         };
 
-        let signature = match self.parse_signature_annotation() {
-            Some(sig) => sig,
-            None => {
-                self.pos = saved_pos;
-                self.diagnostics.truncate(saved_diags_len);
-                return None;
-            }
-        };
-
-        if !self.check(&TokenKind::LParen) && !self.check(&TokenKind::Backslash) {
-            self.pos = saved_pos;
-            self.diagnostics.truncate(saved_diags_len);
-            return None;
-        }
-        let params = match self.parse_function_params() {
-            Some(p) => p,
+        let (signature, params) = match self.parse_function_header() {
+            Some(header) => header,
             None => {
                 self.pos = saved_pos;
                 self.diagnostics.truncate(saved_diags_len);
@@ -1233,10 +1153,36 @@ impl Parser {
             name: Ident { name, span: nspan },
             no_shadow,
             type_params: Vec::new(),
-            signature: signature.unwrap_or_else(|| Self::infer_signature_from_params(params.len())),
+            signature,
             params,
             body: fn_body,
         }))
+    }
+
+    /// フィールド型の直後には改行または次のフィールド宣言が続く。
+    /// 値を初期化する let 式と異なり、ここでは余分な型引数を区別できる。
+    fn parse_struct_field_type(&mut self) -> Option<TypeExpr> {
+        let ty = self.parse_decl_type_annotation()?;
+        if let TypeExpr::Apply(base, args) = ty.as_unspanned() {
+            if let TypeExpr::Named(name) = base.as_unspanned() {
+                if matches!(self.peek_kind(), Some(TokenKind::Ident(_)))
+                    && !matches!(self.peek_kind_at(1), Some(TokenKind::Percent | TokenKind::LAngle))
+                {
+                    let arity = args.len();
+                    let noun = if arity == 1 { "argument" } else { "arguments" };
+                    let unexpected = self.peek_span().unwrap_or(ty.span());
+                    let error = self.error_with_code(
+                        DiagnosticCode::Parser(ParserDiagnosticCode::TypeExprInvalid),
+                        alloc::format!("`{name}` takes {arity} type {noun}"),
+                        unexpected,
+                    ).with_secondary_label(ty.span(), Some("this field type is complete".into()))
+                     .with_help("remove the extra type or start the next field on a new line");
+                    self.diagnostics.push(error);
+                    self.next();
+                }
+            }
+        }
+        Some(ty)
     }
 
     fn parse_struct(&mut self) -> Option<Stmt> {
@@ -1254,7 +1200,7 @@ impl Parser {
                     continue;
                 }
                 let (fname, fspan) = self.expect_ident()?;
-                let fty = self.parse_decl_type_annotation()?;
+                let fty = self.parse_struct_field_type()?;
                 fields.push((
                     Ident {
                         name: fname,
@@ -1268,7 +1214,7 @@ impl Parser {
         } else {
             while !self.is_end(&TokenEnd::Line) {
                 let (fname, fspan) = self.expect_ident()?;
-                let fty = self.parse_decl_type_annotation()?;
+                let fty = self.parse_struct_field_type()?;
                 fields.push((
                     Ident {
                         name: fname,
@@ -1408,31 +1354,7 @@ impl Parser {
             }
         }
 
-        let signature = self
-            .parse_signature_annotation()?
-            .unwrap_or_else(|| Self::infer_signature_from_params(0));
-
-        let params = self.parse_function_params()?;
-        let signature = match signature.as_unspanned() {
-            TypeExpr::Function {
-                params: p,
-                result,
-                effect,
-            } if p.is_empty() => {
-                let mut inferred_params = Vec::new();
-                for _ in 0..params.len() {
-                    inferred_params.push(TypeExpr::Label(None));
-                }
-                let signature_span = signature.span();
-                TypeExpr::Function {
-                    params: inferred_params,
-                    result: result.clone(),
-                    effect: *effect,
-                }
-                .with_span(signature_span)
-            }
-            _ => signature,
-        };
+        let (signature, params) = self.parse_function_header()?;
         self.expect(&TokenKind::Colon)?;
         let body = self.parse_block_after_colon()?;
 
@@ -1562,7 +1484,8 @@ impl Parser {
 
     fn parse_method(&mut self) -> Option<FnDef> {
         let start = self.peek_span()?;
-        let doc = self.parse_declaration_doc();
+        let mut doc = None;
+        self.collect_documentation(&mut doc);
         if self.is_end(&TokenEnd::Dedent) {
             self.diagnostics.push(
                 parser_error(
@@ -1740,24 +1663,26 @@ impl Parser {
             return Some(PrefixItem::TypeAnnotation(ty, span));
         }
 
+        // 宣言・組込み関数・識別子に属する型引数は各構文で消費済みである。
         let start = self.expect_with_span(&TokenKind::LAngle)?;
-        let ty = self.parse_type_expr()?;
-        self.expect(&TokenKind::RAngle)?;
-        let end = self.previous_span().unwrap_or(start);
-        let span = start.join(end).unwrap_or(start);
-        Some(PrefixItem::TypeAnnotation(ty, span))
+        self.diagnostics.push(
+            parser_error(
+                ParserDiagnosticCode::LegacySyntaxToken,
+                "unexpected `<` in an expression",
+                start,
+            )
+            .with_help("write `%T expression` to specify the type of an expression")
+            .with_help("if these are type arguments, write them next to the function name, as in `f<T>`"),
+        );
+        None
     }
 
-    fn parse_lambda_expr_item(&mut self, until_tuple_delim: bool) -> Option<PrefixItem> {
+    fn parse_lambda_expr_item(&mut self) -> Option<PrefixItem> {
         let (params, params_span) = self.parse_lambda_param_list()?;
         let body = if self.consume_if(&TokenKind::Colon) {
             self.parse_block_after_colon()?
         } else {
-            let expr = if until_tuple_delim {
-                self.parse_prefix_expr_until_tuple_delim(false)?
-            } else {
-                self.parse_prefix_expr(TokenEnd::Line)?
-            };
+            let expr = self.parse_prefix_expr(TokenEnd::Line)?;
             Block {
                 span: expr.span,
                 items: vec![Stmt::Expr(expr)],
@@ -1766,7 +1691,7 @@ impl Parser {
         Some(self.build_lambda_block(params, params_span, body))
     }
 
-    /// 式の終端が改行、閉じ括弧、コロンのいずれでも同じリテラルを構成する。
+    /// 式の終端が改行とコロンのいずれでも同じリテラルを構成する。
     /// 数値の直前の負号は字句の一部として扱い、診断範囲にも含める。
     fn take_literal_item(&mut self) -> Option<PrefixItem> {
         let token = self.peek()?;
@@ -1805,6 +1730,16 @@ impl Parser {
         let mut no_progress_steps: usize = 0;
 
         while !self.is_end(&TokenEnd::Line) {
+            if matches!(end, TokenEnd::IntrinsicArgument)
+                && !items.is_empty()
+                && !matches!(
+                    items.last(),
+                    Some(PrefixItem::TypeAnnotation(..)
+                        | PrefixItem::Symbol(Symbol::AddrOf { .. } | Symbol::Deref(_)))
+                )
+            {
+                break;
+            }
             // `then:` と `cond:` の同じ行に次の分岐が続く場合だけ、
             // 分岐名を終端とする。内側の制御式のマーカーは式の中に残す。
             if !matches!(end, TokenEnd::Line)
@@ -1862,14 +1797,6 @@ impl Parser {
                         _ => TokenEnd::Line,
                     })?;
                     let span = colon_span.join(block.span).unwrap_or(colon_span);
-
-                    if let Some(last) = items.last() {
-                        if let Some((params, params_span)) = Self::try_extract_lambda_params(last) {
-                            items.pop();
-                            items.push(self.build_lambda_block(params, params_span, block));
-                            break;
-                        }
-                    }
 
                     if let Some(marker) = Self::tail_block_marker(&items) {
                         if marker == "block" {
@@ -2007,7 +1934,7 @@ impl Parser {
                     items.push(item);
                 }
                 TokenKind::Backslash => {
-                    let item = self.parse_lambda_expr_item(false)?;
+                    let item = self.parse_lambda_expr_item()?;
                     items.push(item);
                     break;
                 }
@@ -2018,10 +1945,6 @@ impl Parser {
                         Vec::new(),
                         false,
                     )));
-                }
-                TokenKind::LParen => {
-                    let parsed = self.parse_parenthesized_expr_items(false)?;
-                    items.extend(parsed);
                 }
                 TokenKind::KwLet => {
                     let let_span = self.next().unwrap().span;
@@ -2035,14 +1958,11 @@ impl Parser {
                     }));
                 }
                 TokenKind::KwSet => {
-                    let set_tok = self.next().unwrap();
+                    let _ = self.next();
                     let (name, span) = self.expect_ident()?;
                     self.consume_if(&TokenKind::Equals);
                     items.push(PrefixItem::Symbol(Symbol::Set {
-                        name: Ident {
-                            name,
-                            span: set_tok.span.join(span).unwrap_or(span),
-                        },
+                        name: Ident { name, span },
                     }));
                 }
                 TokenKind::DirIntrinsic => {
@@ -2082,26 +2002,9 @@ impl Parser {
                         self.expect(&TokenKind::RAngle)?;
                     }
 
-                    let lp = if self.check(&TokenKind::LParen) {
-                        self.next().unwrap().span
-                    } else {
-                        let sp = self.peek_span().unwrap_or(kw_span);
-                        self.push_error_with_code(
-                            DiagnosticCode::Parser(ParserDiagnosticCode::TokenExpected),
-                            "expected '(' after intrinsic name/res",
-                            sp,
-                        );
-                        return None;
-                    };
-
-                    let (args, args_span, _) = if self.check(&TokenKind::RParen) {
-                        let rp = self.next().unwrap().span;
-                        (Vec::new(), lp.join(rp).unwrap_or(lp), false)
-                    } else {
-                        self.parse_tuple_items(lp)?
-                    };
-
-                    let end_span = args_span;
+                    let layout = self.check(&TokenKind::Colon);
+                    let args = self.parse_intrinsic_operands(kw_span)?;
+                    let end_span = self.previous_span().unwrap_or(name_span);
                     items.push(PrefixItem::Intrinsic(
                         IntrinsicExpr {
                             name,
@@ -2112,6 +2015,10 @@ impl Parser {
                         },
                         kw_span.join(end_span).unwrap_or(kw_span),
                     ));
+                    // 字下げの終了時には改行も消費している。後続の文は別の式として読む。
+                    if layout && !self.check(&TokenKind::Pipe) && !self.is_pipe_continuation() {
+                        break;
+                    }
                 }
                 TokenKind::KwIf => {
                     let span = self.next().unwrap().span;
@@ -2237,431 +2144,30 @@ impl Parser {
         })
     }
 
-    fn parse_tuple_items(&mut self, lp_span: Span) -> Option<(Vec<PrefixExpr>, Span, bool)> {
-        let mut elems = Vec::new();
-        let mut saw_comma = false;
-        loop {
-            let missing = self.check(&TokenKind::Comma);
-            if missing {
-                let span = self.peek_span().unwrap_or(lp_span);
-                self.diagnostics.push(
-                    self.error_with_code(
-                        DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                        "missing expression before ','",
-                        span,
-                    )
-                    .with_help("supply the missing expression or remove this comma"),
-                );
-            } else {
-                elems.push(self.parse_prefix_expr_until_tuple_delim(false)?);
-            }
-            if self.consume_if(&TokenKind::Comma) {
-                saw_comma |= !missing;
-                if self.check(&TokenKind::RParen) {
-                    if !missing {
-                        let sp = self.peek_span().unwrap_or_else(Span::dummy);
-                        self.diagnostics.push(
-                            self.error_with_code(
-                                DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                                "missing expression after ','",
-                                sp,
-                            )
-                            .with_help(
-                                "supply an expression before ')' or remove the trailing comma",
-                            ),
-                        );
-                    }
-                    let rp = self.next().unwrap().span;
-                    let span = lp_span.join(rp).unwrap_or(lp_span);
-                    return Some((elems, span, saw_comma));
-                }
-                continue;
-            }
-            let rp = if self.consume_if(&TokenKind::RParen) {
-                self.previous_span().unwrap_or(lp_span)
-            } else {
-                let sp = self.peek_span().unwrap_or_else(Span::dummy);
+    /// 命令の引数は空白で区切る。借用、参照先の取得、型注釈は後続の値に属する。
+    /// 字下げ形式では一つの前置式を一つの引数とする。
+    fn parse_intrinsic_operands(&mut self, start: Span) -> Option<Vec<PrefixExpr>> {
+        if self.consume_if(&TokenKind::Colon) {
+            let block = self.parse_block_after_colon()?;
+            return self.extract_arg_layout_exprs(block, start).map_err(|diagnostic| {
+                self.diagnostics.push(diagnostic);
+            }).ok();
+        }
+        let mut operands = Vec::new();
+        while !self.is_end(&TokenEnd::IntrinsicArgument) {
+            let position = self.pos;
+            let argument = self.parse_prefix_expr(TokenEnd::IntrinsicArgument)?;
+            if position == self.pos || argument.items.is_empty() {
                 self.push_error_with_code(
                     DiagnosticCode::Parser(ParserDiagnosticCode::TokenExpected),
-                    "expected ')' after parenthesized expression",
-                    sp,
+                    "expected an operand for the intrinsic",
+                    self.peek_span().unwrap_or(start),
                 );
-                sp
-            };
-            let span = lp_span.join(rp).unwrap_or(lp_span);
-            return Some((elems, span, saw_comma));
-        }
-    }
-
-    fn parse_parenthesized_expr_items(&mut self, flatten_group: bool) -> Option<Vec<PrefixItem>> {
-        let lp = self.next().unwrap().span;
-        if self.consume_if(&TokenKind::RParen) {
-            let rp = self.previous_span().unwrap_or(lp);
-            let span = lp.join(rp).unwrap_or(lp);
-            return Some(vec![PrefixItem::Literal(Literal::Unit, span)]);
-        }
-
-        let (elems, paren_span, saw_comma) = self.parse_tuple_items(lp)?;
-        if saw_comma {
-            self.push_error_with_code(
-                DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                "legacy tuple literal '(...)' is removed; use 'Tuple:'",
-                paren_span,
-            );
-            return Some(Vec::new());
-        }
-
-        if let Some(first) = elems.into_iter().next() {
-            if flatten_group {
-                return Some(first.items);
+                return None;
             }
-            return Some(vec![PrefixItem::Group(first, paren_span)]);
+            operands.push(argument);
         }
-        Some(Vec::new())
-    }
-
-    fn parse_prefix_expr_until_tuple_delim(&mut self, in_block: bool) -> Option<PrefixExpr> {
-        let start_span = self.peek_span().unwrap_or_else(Span::dummy);
-        let mut items = Vec::new();
-        let mut trailing_semis: u32 = 0;
-        let mut last_semi_span: Option<Span> = None;
-        let mut last_pos = usize::MAX;
-        let mut no_progress_steps: usize = 0;
-
-        while !self.is_end(&TokenEnd::Line)
-            && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
-        {
-            if self.pos == last_pos {
-                no_progress_steps += 1;
-                if no_progress_steps >= MAX_NO_PROGRESS_STEPS {
-                    let sp = self.peek_span().unwrap_or(start_span);
-                    self.push_error_with_code(
-                        DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                        "parser made no progress while parsing tuple expression; recovering",
-                        sp,
-                    );
-                    if self.is_eof() {
-                        break;
-                    }
-                    self.next();
-                    no_progress_steps = 0;
-                    last_pos = self.pos;
-                    continue;
-                }
-            } else {
-                last_pos = self.pos;
-                no_progress_steps = 0;
-            }
-
-            if let Some(item) = self.take_literal_item() {
-                items.push(item);
-                continue;
-            }
-            match self.peek_kind()? {
-                TokenKind::Semicolon => {
-                    while self.consume_if(&TokenKind::Semicolon) {
-                        trailing_semis += 1;
-                    }
-                    last_semi_span = self.previous_span();
-                    if !in_block
-                        && !self.is_end(&TokenEnd::Line)
-                        && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
-                    {
-                        let sp = self.peek_span().unwrap_or_else(Span::dummy);
-                        self.diagnostics.push(
-                            self.error_with_code(
-                                DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                                "a parenthesized expression cannot contain another statement",
-                                sp,
-                            )
-                            .with_help("use `(block ...; ...)` for a sequence of statements"),
-                        );
-                        while !self.is_end(&TokenEnd::Line)
-                            && !matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
-                        {
-                            self.next();
-                        }
-                    }
-                    break;
-                }
-                TokenKind::Newline | TokenKind::Dedent | TokenKind::Eof => break,
-                TokenKind::Colon => {
-                    let colon_span = self.next().unwrap().span;
-                    let block = self.parse_layout_block(match Self::sole_non_type_marker(&items) {
-                        Some("cond") => TokenEnd::Condition,
-                        Some("then") => TokenEnd::ThenBranch,
-                        _ => TokenEnd::Line,
-                    })?;
-                    let span = colon_span.join(block.span).unwrap_or(colon_span);
-
-                    if let Some(last) = items.last() {
-                        if let Some((params, params_span)) = Self::try_extract_lambda_params(last) {
-                            items.pop();
-                            items.push(self.build_lambda_block(params, params_span, block));
-                            break;
-                        }
-                    }
-
-                    if let Some(marker) = Self::tail_block_marker(&items) {
-                        if marker == "block" {
-                            items.pop();
-                        }
-                        items.push(PrefixItem::Block(block, span));
-                    } else if items
-                        .iter()
-                        .any(|it| matches!(it, PrefixItem::Symbol(Symbol::If(_))))
-                    {
-                        let expected = if Self::if_layout_needs_cond(&items) {
-                            3
-                        } else {
-                            2
-                        };
-                        if expected == 2 {
-                            Self::drop_if_optional_cond_marker(&mut items);
-                        }
-                        match self.extract_if_layout_exprs(block.clone(), expected, colon_span) {
-                            Ok(mut args) => {
-                                for mut a in args.drain(..) {
-                                    if a.items.len() == 1 {
-                                        let only = a.items.remove(0);
-                                        items.push(only);
-                                    } else {
-                                        let wrapped = Block {
-                                            items: vec![Stmt::Expr(a.clone())],
-                                            span: a.span,
-                                        };
-                                        items.push(PrefixItem::Block(wrapped, a.span));
-                                    }
-                                }
-                            }
-                            Err(diag) => {
-                                if diag.message == "missing expression(s) in if-layout block" {
-                                    match self.extract_if_layout_exprs_lenient(
-                                        block.clone(),
-                                        expected,
-                                        colon_span,
-                                    ) {
-                                        Ok(mut args) => {
-                                            for mut a in args.drain(..) {
-                                                if a.items.len() == 1 {
-                                                    let only = a.items.remove(0);
-                                                    items.push(only);
-                                                } else {
-                                                    let wrapped = Block {
-                                                        items: vec![Stmt::Expr(a.clone())],
-                                                        span: a.span,
-                                                    };
-                                                    items.push(PrefixItem::Block(wrapped, a.span));
-                                                }
-                                            }
-                                        }
-                                        Err(diag2) => {
-                                            if !(expected == 2
-                                                && diag2.message
-                                                    == "missing expression(s) in if-layout block")
-                                            {
-                                                self.diagnostics.push(diag2);
-                                            }
-                                            items.push(PrefixItem::Block(block, span));
-                                        }
-                                    }
-                                } else {
-                                    self.diagnostics.push(diag);
-                                    items.push(PrefixItem::Block(block, span));
-                                }
-                            }
-                        }
-                    } else if items
-                        .iter()
-                        .any(|it| matches!(it, PrefixItem::Symbol(Symbol::While(_))))
-                    {
-                        let expected = if Self::while_layout_needs_cond(&items) {
-                            2
-                        } else {
-                            1
-                        };
-                        match self.extract_while_layout_exprs(block.clone(), expected, colon_span) {
-                            Ok(mut args) => {
-                                for mut a in args.drain(..) {
-                                    if a.items.len() == 1 {
-                                        let only = a.items.remove(0);
-                                        items.push(only);
-                                    } else {
-                                        let wrapped = Block {
-                                            items: vec![Stmt::Expr(a.clone())],
-                                            span: a.span,
-                                        };
-                                        items.push(PrefixItem::Block(wrapped, a.span));
-                                    }
-                                }
-                            }
-                            Err(diag) => {
-                                self.diagnostics.push(diag);
-                                items.push(PrefixItem::Block(block, span));
-                            }
-                        }
-                    } else {
-                        match self.extract_arg_layout_exprs(block.clone(), colon_span) {
-                            Ok(mut args) => {
-                                for mut a in args.drain(..) {
-                                    if a.items.len() == 1 {
-                                        let only = a.items.remove(0);
-                                        items.push(only);
-                                    } else {
-                                        let wrapped = Block {
-                                            items: vec![Stmt::Expr(a.clone())],
-                                            span: a.span,
-                                        };
-                                        items.push(PrefixItem::Block(wrapped, a.span));
-                                    }
-                                }
-                            }
-                            Err(diag) => {
-                                self.diagnostics.push(diag);
-                                items.push(PrefixItem::Block(block, span));
-                            }
-                        }
-                    }
-                    break;
-                }
-                TokenKind::Pipe => {
-                    let span = self.next().unwrap().span;
-                    items.push(PrefixItem::Pipe(span));
-                }
-                TokenKind::LAngle | TokenKind::Percent => {
-                    let item = self.parse_type_annotation_item()?;
-                    items.push(item);
-                }
-                TokenKind::Backslash => {
-                    let item = self.parse_lambda_expr_item(true)?;
-                    items.push(item);
-                    break;
-                }
-                TokenKind::LParen => {
-                    let parsed = self.parse_parenthesized_expr_items(true)?;
-                    items.extend(parsed);
-                }
-                TokenKind::KwLet => {
-                    let let_span = self.next().unwrap().span;
-                    let (is_mut, no_shadow) = self.parse_let_modifiers(let_span);
-                    let (name, span) = self.expect_binding_ident()?;
-                    self.consume_if(&TokenKind::Equals);
-                    items.push(PrefixItem::Symbol(Symbol::Let {
-                        name: Ident { name, span },
-                        mutable: is_mut,
-                        no_shadow,
-                    }));
-                }
-                TokenKind::KwSet => {
-                    let _ = self.next();
-                    let (mut name, mut span) = self.expect_ident()?;
-                    // Handle field access in set: set v.len = 10
-                    while self.consume_if(&TokenKind::Dot) {
-                        if let Some((field, fspan)) = self.expect_ident() {
-                            name.push('.');
-                            name.push_str(&field);
-                            span = span.join(fspan).unwrap_or(span);
-                        } else {
-                            break;
-                        }
-                    }
-                    items.push(PrefixItem::Symbol(Symbol::Set {
-                        name: Ident { name, span },
-                    }));
-                }
-                TokenKind::KwIf => {
-                    let span = self.next().unwrap().span;
-                    items.push(PrefixItem::Symbol(Symbol::If(span)));
-                }
-                TokenKind::KwWhile => {
-                    let span = self.next().unwrap().span;
-                    items.push(PrefixItem::Symbol(Symbol::While(span)));
-                }
-                TokenKind::KwCond => {
-                    items.push(self.parse_layout_marker_symbol("cond", &items));
-                }
-                TokenKind::KwThen => {
-                    items.push(self.parse_layout_marker_symbol("then", &items));
-                }
-                TokenKind::KwElse => {
-                    items.push(self.parse_layout_marker_symbol("else", &items));
-                }
-                TokenKind::KwDo => {
-                    items.push(self.parse_layout_marker_symbol("do", &items));
-                }
-                TokenKind::KwBlock => {
-                    let span = self.next().unwrap().span;
-                    if self.consume_if(&TokenKind::Colon) {
-                        let block = if self.check(&TokenKind::Newline) {
-                            self.parse_block_after_colon()?
-                        } else {
-                            let err_span = self.peek_span().unwrap_or(span);
-                            self.push_error_with_code(
-                                DiagnosticCode::Parser(ParserDiagnosticCode::TokenExpected),
-                                "block: requires newline after ':' (only whitespace/comment is allowed)",
-                                err_span,
-                            );
-                            self.parse_single_line_block(err_span, TokenEnd::TupleItem)?
-                        };
-                        let bspan = block.span;
-                        items.push(PrefixItem::Block(block, bspan));
-                        break;
-                    } else {
-                        let block = self.parse_single_line_block(span, TokenEnd::TupleItem)?;
-                        let bspan = block.span;
-                        items.push(PrefixItem::Block(block, bspan));
-                    }
-                }
-                TokenKind::KwMatch => {
-                    let m = self.parse_match_expr()?;
-                    let sp = m.span;
-                    items.push(PrefixItem::Match(m, sp));
-                    break;
-                }
-                TokenKind::At | TokenKind::Ident(_) => {
-                    let ident_item = self.parse_ident_symbol_item(&items, true, true)?;
-                    items.push(ident_item);
-                }
-                TokenKind::Ampersand => {
-                    items.push(self.parse_addr_of_symbol());
-                }
-                TokenKind::Star => {
-                    let span = self.next().unwrap().span;
-                    items.push(PrefixItem::Symbol(Symbol::Deref(span)));
-                }
-                _ => {
-                    let span = self.peek_span().unwrap_or_else(Span::dummy);
-                    self.push_error_with_code(
-                        DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                        "unexpected token in expression",
-                        span,
-                    );
-                    self.next();
-                }
-            }
-        }
-
-        self.normalize_then_else(&mut items);
-
-        let end_span = if trailing_semis > 0 {
-            last_semi_span.unwrap_or(
-                items
-                    .last()
-                    .map(|i| self.item_span(i))
-                    .unwrap_or(start_span),
-            )
-        } else {
-            items
-                .last()
-                .map(|i| self.item_span(i))
-                .unwrap_or(start_span)
-        };
-        Some(PrefixExpr {
-            items,
-            trailing_semis,
-            trailing_semi_span: last_semi_span,
-            span: start_span.join(end_span).unwrap_or(start_span),
-        })
+        Some(operands)
     }
 
     fn parse_match_expr(&mut self) -> Option<MatchExpr> {
@@ -2747,10 +2253,6 @@ impl Parser {
                 TokenKind::LAngle | TokenKind::Percent => {
                     let item = self.parse_type_annotation_item()?;
                     items.push(item);
-                }
-                TokenKind::LParen => {
-                    let parsed = self.parse_parenthesized_expr_items(true)?;
-                    items.extend(parsed);
                 }
                 TokenKind::At | TokenKind::Ident(_) => {
                     // match scrutinee 側でも `E::A` / `obj.field` を同じ規則で扱う
@@ -3901,60 +3403,6 @@ impl Parser {
                 Some(ty)
             }
             TokenKind::Dot => self.parse_type_label(),
-            TokenKind::LParen => {
-                let lp_span = self.next().unwrap().span;
-                // Empty parens: could be unit type or zero-arg function params.
-                if self.check(&TokenKind::RParen) {
-                    let _ = self.next();
-                    if let Some(TokenKind::Arrow(eff)) = self.peek_kind() {
-                        // zero-arg function type
-                        let eff_copy = eff;
-                        self.next();
-                        let result = self.parse_type_expr()?;
-                        Some(TypeExpr::Function {
-                            params: Vec::new(),
-                            result: Box::new(result),
-                            effect: eff_copy,
-                        })
-                    } else {
-                        // treat as unit type
-                        Some(TypeExpr::Unit)
-                    }
-                } else {
-                    let mut params = Vec::new();
-                    let mut saw_comma = false;
-                    loop {
-                        let ty = self.parse_type_expr()?;
-                        params.push(ty);
-                        if self.consume_if(&TokenKind::Comma) {
-                            saw_comma = true;
-                            continue;
-                        }
-                        break;
-                    }
-                    self.expect(&TokenKind::RParen)?;
-                    if let Some(TokenKind::Arrow(eff)) = self.peek_kind() {
-                        let eff_copy = eff;
-                        self.next();
-                        let result = self.parse_type_expr()?;
-                        Some(TypeExpr::Function {
-                            params,
-                            result: Box::new(result),
-                            effect: eff_copy,
-                        })
-                    } else if saw_comma || params.len() > 1 {
-                        self.push_error_with_code(
-                            DiagnosticCode::Parser(ParserDiagnosticCode::TokenUnexpected),
-                            "legacy tuple type '(T1, T2, ...)' is removed; use inferred tuple type from 'Tuple:' value",
-                            lp_span,
-                        );
-                        // Keep Tuple node for parser recovery so downstream can continue analysis.
-                        Some(TypeExpr::Tuple(params))
-                    } else {
-                        params.into_iter().next()
-                    }
-                }
-            }
             TokenKind::Ampersand => {
                 let _ = self.next();
                 let is_mut = self.consume_if(&TokenKind::KwMut);
@@ -4367,8 +3815,8 @@ impl Parser {
             TokenEnd::Dedent => self
                 .peek_kind()
                 .map_or(true, |k| matches!(k, TokenKind::Dedent | TokenKind::Eof)),
-            TokenEnd::TupleItem => {
-                matches!(self.peek_kind(), Some(TokenKind::Comma | TokenKind::RParen))
+            TokenEnd::IntrinsicArgument => {
+                matches!(self.peek_kind(), Some(TokenKind::Semicolon | TokenKind::Pipe))
                     || self.is_end(&TokenEnd::Line)
             }
             TokenEnd::Condition => {
@@ -4409,11 +3857,7 @@ impl Parser {
             if self.is_end(&end) {
                 break;
             }
-            let expression = if matches!(end, TokenEnd::TupleItem) {
-                self.parse_prefix_expr_until_tuple_delim(true)
-            } else {
-                self.parse_prefix_expr(end)
-            };
+            let expression = self.parse_prefix_expr(end);
             let Some(expr) = expression else { break };
             let last_semi = expr.trailing_semi_span;
             if expr.trailing_semis > 0 {
@@ -4513,7 +3957,6 @@ impl Parser {
             PrefixItem::Match(_, sp) => *sp,
             PrefixItem::Pipe(sp) => *sp,
             PrefixItem::Tuple(_, sp) => *sp,
-            PrefixItem::Group(_, sp) => *sp,
             PrefixItem::Intrinsic(_, sp) => *sp,
         }
     }
@@ -4553,7 +3996,7 @@ enum TokenEnd {
     Eof,
     Dedent,
     Line,
-    TupleItem,
+    IntrinsicArgument,
     Condition,
     ThenBranch,
 }

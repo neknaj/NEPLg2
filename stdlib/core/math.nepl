@@ -13,7 +13,7 @@
 //:| #no_prelude
 //:| #import "core/math" as math
 //: fn main %fn void i32 \void:
-//:     math::max 0 (math::min 100 135)
+//:     math::max 0 math::min 100 135
 //: ```
 
 #indent 4

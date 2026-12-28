@@ -411,7 +411,7 @@ pub fn fill_i32 %fn i32 fn i32 fn i32 unit \ptr\count\value:
 //: 計算量:
 //: - O(1)
 pub fn load <.T> %fn i32 .T \ptr:
-    #intrinsic "load" <.T> (ptr)
+    #intrinsic "load" <.T> ptr
 
 //: store: 任意型をストアする
 //:
@@ -427,11 +427,11 @@ pub fn load <.T> %fn i32 .T \ptr:
 //: 計算量:
 //: - O(1)
 pub fn store <.T> %fn i32 fn .T unit \ptr\val:
-    #intrinsic "store" <.T> (ptr, val)
+    #intrinsic "store" <.T> ptr val
 
 //: [大/おお]きな[拡張要求/かくちょうようきゅう]の[失敗後/しっぱいご]にページ[数/すう]が[変化/へんか]しないことを[検査/けんさ]する。
 #test
 pub fn oversized_growth_preserves_pages %impure fn void bool \void:
     let old mem_size
     let result mem_grow 2147483647
-    and (eq result -1) (eq mem_size old)
+    and eq result -1 eq mem_size old

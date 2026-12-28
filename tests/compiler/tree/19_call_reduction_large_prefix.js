@@ -9,7 +9,7 @@ module.exports = {
 #indent 4
 #target core
 
-fn inc <(i32)->i32> (x):
+fn inc %fn i32 i32 \\x:
     x
 
 fn main %fn void i32 \\void:

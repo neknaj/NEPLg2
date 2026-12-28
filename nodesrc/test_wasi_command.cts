@@ -67,7 +67,7 @@ test("ホストを必要としない core の入口は従来の返り値を保�
 });
 
 test("unit を返す入口は proc_exit を必要としない", () => {
-    const program = compile(source("std", "()", "unit"));
+    const program = compile(source("std", "unit", "unit"));
     assert.deepEqual(WebAssembly.Module.imports(program), []);
     const { start, exits } = load(program);
     assert.equal(start(), undefined);

@@ -1,0 +1,143 @@
+//: # 位置指定の整数更新で生じるエラー
+//:
+//: 更新を拒否した保存先と、書き込みを要求した i32 の値を保持する。
+//: 保存先を複製せず、原因と値を参照した後に所有権を一度だけ回収できる。
+//: 利用者が定義した保存先でも同じエラー型を使用できる。
+//: ここでは位置 0 だけを更新できる保存先に対し、位置 1 を指定する。
+//:
+//: neplg2:test
+//: ret: 7
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//: fn write %impure fn i32 impure fn i32 impure fn i32 Result i32 PositionWriteError i32 \current\offset\value:
+//:     match offset:
+//:         0: Result::Ok value
+//:         _: Result::Err failure current value StdErrorKind::IndexOutOfBounds
+//: fn main %impure fn void i32 \void:
+//:     let rejected unwrap_err write 7 1 88
+//:     into_owner rejected
+//: ```
+
+#indent 4
+
+#import "core/field" as field
+#import "core/result" as { StdErrorKind }
+
+//: `PositionWriteError` は保存先の型を維持する。格納できなかった値は 32 ビットすべてを保持する。
+//: 空のバッファを回収し、バイト数が 0 であることを確認する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as buf
+//: fn main %impure fn void i32 \void:
+//:     let failed failure buf::empty -1 StdErrorKind::IndexOutOfBounds
+//:     let bytes into_owner failed
+//:     let size buf::len &bytes
+//:     buf::free bytes
+//:     size
+//: ```
+pub struct PositionWriteError<.S>:
+    owner %.S
+    value %i32
+    reason %StdErrorKind
+
+//: 保存先、要求した値、原因を一つのエラーに格納する。保存先の内容を読み書きしない。
+//: 保存先が処理を拒否した場合も、要求した値を参照できる。
+//:
+//: neplg2:test
+//: ret: -37
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let rejected failure 9 -37 StdErrorKind::InvalidOperation
+//:     let requested rejected_value &rejected
+//:     let _ into_owner rejected
+//:     requested
+//: ```
+pub fn failure <.S> %fn .S fn i32 fn StdErrorKind PositionWriteError .S \owner\value\reason:
+    PositionWriteError owner value reason
+
+//: 所有者を消費せず、保存先から受け取った原因を返す。
+//: 位置の誤りと入出力の失敗を区別して処理できる。
+//:
+//: neplg2:test
+//: ret: 12
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let rejected failure 12 9 StdErrorKind::IoError
+//:     let reason error_kind &rejected
+//:     let original into_owner rejected
+//:     match reason:
+//:         StdErrorKind::IoError: original
+//:         _: 0
+//: ```
+pub fn error_kind <.S> %fn &PositionWriteError .S StdErrorKind \problem:
+    *field::get_ref problem "reason"
+
+//: 書き込みを要求した整数を返す。同じ値を再試行に使用できる。
+//: 負の値を参照した後も、保存先の内容は保持される。
+//:
+//: neplg2:test
+//: ret: -2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let data unwrap_ok buf::from_str "A"
+//:     let rejected failure data -2 StdErrorKind::IndexOutOfBounds
+//:     let requested rejected_value &rejected
+//:     let kept into_owner rejected
+//:     assert buf::eq &kept "A"
+//:     buf::free kept
+//:     requested
+//: ```
+pub fn rejected_value <.S> %fn &PositionWriteError .S i32 \problem:
+    *field::get_ref problem "value"
+
+//: エラーを消費し、保存先の所有権を返す。
+//: バッファを複製せず、元の内容を取り出して解放する。
+//:
+//: neplg2:test
+//: ret: 65
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/position" as *
+//:| #import "core/result" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok buf::from_str "AB"
+//:     let failed failure bytes 99 StdErrorKind::IndexOutOfBounds
+//:     let original into_owner failed
+//:     let head unwrap buf::byte_at &original 0
+//:     buf::free original
+//:     head
+//: ```
+pub fn into_owner <.S> %fn PositionWriteError .S .S \problem:
+    field::get problem "owner"

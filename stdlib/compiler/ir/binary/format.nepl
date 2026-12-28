@@ -14,8 +14,8 @@
 //:| #import "compiler/ir/binary/format" as wire
 //:| #import "core/option" as *
 //: fn main %fn void i32 \void:
-//:     let choice IrChoice (IrValueId 2) (IrValueId 0) (IrValueId 1)
-//:     unwrap wire::width (wire::tag (IrOp::Select choice))
+//:     let choice IrChoice IrValueId 2 IrValueId 0 IrValueId 1
+//:     unwrap wire::width wire::tag IrOp::Select choice
 //: ```
 
 #import "compiler/ir/model" as *
@@ -26,11 +26,15 @@
 pub fn marker %fn void i32 \void:
     0x0152494E
 
-//: 0 [個/こ]または 2〜4 [個/こ]の[引数/ひきすう]を[宣言/せんげん]する[場合/ばあい]、[第/だい] 2 [版/はん]のヘッダに[個数/こすう]を[加/くわ]える。
+//: [分岐/ぶんき]のない[関数/かんすう]が 0 [個/こ]または 2〜4 [個/こ]の[引数/ひきすう]を[宣言/せんげん]する[場合/ばあい]、[第/だい] 2 [版/はん]のヘッダに[個数/こすう]を[加/くわ]える。
 pub fn marker_for %fn IrSignature i32 \signature:
     match signature.arity:
         1: marker
         _: 0x0252494E
+
+//: 分岐を含む関数の版番号は 3 である。引数の個数は第 2 版と同じ位置に置く。
+pub fn branch_marker %fn void i32 \void:
+    0x0352494E
 
 //: [命令/めいれい]の[種類/しゅるい]と[二項演算/にこうえんざん]の[種類/しゅるい]から 1 バイトのタグを[求/もと]める。
 pub fn tag %fn IrOp i32 \op:
@@ -38,7 +42,10 @@ pub fn tag %fn IrOp i32 \op:
         IrOp::Input index:
             match index:
                 0: 0
-                _: add 10 index
+                1: 11
+                2: 12
+                3: 13
+                _: 17
         IrOp::Const _: 1
         IrOp::Binary binary:
             match binary.kind:
@@ -51,6 +58,15 @@ pub fn tag %fn IrOp i32 \op:
                 IrBinaryOp::LtS: 8
         IrOp::Select _: 9
         IrOp::Return _: 10
+        IrOp::If _: 14
+        IrOp::Else _: 15
+        IrOp::End _: 16
+        IrOp::Bool flag: if flag 19 18
+        IrOp::Function _: 20
+        IrOp::Call call:
+            match call.target:
+                IrCallee::Direct _: 21
+                IrCallee::Indirect _: 22
 
 //: タグ 1 バイトとソース[位置/いち] 12 バイトに、オペランド[数/すう]に[応/おう]じて 4 バイトずつ[加/くわ]える。
 //: [未定義/みていぎ]のタグに[対/たい]しては `None` を[返/かえ]す。
@@ -70,4 +86,13 @@ pub fn width %fn i32 Option i32 \value:
         11: some 13
         12: some 13
         13: some 13
+        14: some 25
+        15: some 21
+        16: some 17
+        17: some 17
+        18: some 13
+        19: some 13
+        20: some 17
+        21: some 29
+        22: some 29
         _: none

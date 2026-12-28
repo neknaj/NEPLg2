@@ -22,13 +22,13 @@ for (const name of ['hash', 'hash_key']) {
 
 const hash = source('stdlib/core/hash/hash32.nepl');
 assert.match(hash, /#import\s+"core\/str"\s+as\s+text/);
-assert.match(hash, /fnv::update\s+s\s+0\s+\(text::len\s+s\)/);
+assert.match(hash, /fnv::update\s+s\s+0\s+text::len\s+s/);
 assert.doesNotMatch(hash, /#import\s+"alloc\//);
 
 const fnv = source('stdlib/core/hash/fnv1a32.nepl');
 assert.match(fnv, /#import\s+"core\/str"\s+as\s+text/);
 assert.match(fnv, /text::byte_at_or\s+source\s+index\s+-1[\s\S]*if\s+lt\s+byte\s+0:[\s\S]*else:[\s\S]*step\s+hash\s+byte/);
-assert.doesNotMatch(fnv, /#import\s+"alloc\/|load_u8|str_addr/);
+assert.doesNotMatch(fnv, /#import\s+"alloc\/|\bload(?:_u8)?\b|str_addr/);
 
 assert.match(source('stdlib/tests/hash.n.md'), /#import\s+"core\/str"\s+as\s+string/);
 console.log('stdlib hash string access boundary regression passed');

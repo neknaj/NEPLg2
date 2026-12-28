@@ -7,7 +7,6 @@ use alloc::vec::Vec;
 use super::collection_slot_payload_tracking::{
     collection_slot_lifecycle_event_needs_tracking, collection_slot_payload_type_needs_tracking,
 };
-use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::collection_slot_summary_build_drop_traversal::collect_summary_drop_traversal_op;
 use super::collection_slot_summary_build_event::collect_summary_event_op;
 use super::collection_slot_summary_build_nested::{
@@ -34,10 +33,21 @@ use super::collection_slot_summary_translate::{
 use super::drop_point_path::ResourceDropPointPath;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_path_state::{
-    merge_path_alternatives_into, ResourceCheckState, ResourcePathAlternatives,
+    merge_path_alternatives_into, ResourceCheckState,
 };
 use super::model::{ResourceBlockId, ResourceLocal, ResourceOp};
 use super::report::ResourceCheckOperation;
+
+// 同一スレッドの要約計算中に処理した通常命令を数える。入れ子の各経路も含む。
+#[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+std::thread_local! {
+    static LEAF_VISITS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+#[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+pub(super) fn take_leaf_visits() -> usize {
+    LEAF_VISITS.with(|count| count.replace(0))
+}
 
 pub(super) fn collect_summary_ops_from_ops(
     out: &mut Vec<CollectionSlotLifecycleSummaryOp>,
@@ -47,6 +57,8 @@ pub(super) fn collect_summary_ops_from_ops(
     collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
     ops: &[ResourceOp],
 ) {
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    let mut leaf_visits = 0;
     for op in ops {
         let mut pending_range_certificates = if let ResourceOp::Loop {
             condition_ops,
@@ -82,7 +94,7 @@ pub(super) fn collect_summary_ops_from_ops(
         } else {
             Vec::new()
         };
-        if collect_summary_control_ops_and_apply_state(
+        if !collect_summary_control_ops_and_apply_state(
             out,
             engine,
             state,
@@ -90,9 +102,12 @@ pub(super) fn collect_summary_ops_from_ops(
             collection_slot_summaries,
             op,
         ) {
-        } else {
             collect_summary_ops_from_op(out, engine, state, params, collection_slot_summaries, op);
-            apply_summary_state_after_op(engine, state, params, collection_slot_summaries, op);
+            apply_summary_leaf_state(engine, state, op);
+            #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+            {
+                leaf_visits += 1;
+            }
         }
         state.retain_drop_traversal_range_certificates_after_op(engine.types, op);
         state.retain_transform_range_certificates_after_op(engine.types, op);
@@ -103,6 +118,10 @@ pub(super) fn collect_summary_ops_from_ops(
             .transform_range_certificates
             .append(&mut pending_transform_range_certificates);
         engine.auto_drop_points.clear();
+    }
+    #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
+    if super::timing::compile_stage_timing_enabled() {
+        LEAF_VISITS.with(|count| count.set(count.get() + leaf_visits));
     }
 }
 
@@ -225,13 +244,12 @@ fn collect_summary_control_ops_and_apply_state(
             arms,
             ..
         } => {
-            let pre_state = state.clone();
             let mut summary_paths = Vec::new();
             let mut state_paths = Vec::new();
             let mut paths_available = true;
             for arm in arms {
                 let Some(arm_state) = collection_slot_summary_match_arm_entry_state(
-                    engine, &pre_state, scrutinee, arm,
+                    engine, state, scrutinee, arm,
                 ) else {
                     continue;
                 };
@@ -264,25 +282,14 @@ fn collect_summary_control_ops_and_apply_state(
     }
 }
 
-fn apply_summary_state_after_op(
+/// 分岐、反復、パターン照合の状態は各経路を集約した時点で確定する。
+/// その他の命令には現在の状態を直接渡し、命令ごとの状態表の複製を避ける。
+pub(super) fn apply_summary_leaf_state(
     engine: &mut ResourceCheckEngine<'_>,
     state: &mut CollectionSlotSummaryBuildState,
-    params: &[ResourceLocal],
-    collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
     op: &ResourceOp,
 ) {
-    let pre_state = state.clone();
-    if apply_summary_control_state_after_op(
-        engine,
-        state,
-        &pre_state,
-        params,
-        collection_slot_summaries,
-        op,
-    ) {
-        engine.path_alternatives = Default::default();
-        return;
-    }
+    debug_assert!(!matches!(op, ResourceOp::Branch { .. } | ResourceOp::Loop { .. } | ResourceOp::Match { .. }));
     engine.check_ops(
         &mut state.cells,
         &mut state.collection_slots,
@@ -297,159 +304,7 @@ fn apply_summary_state_after_op(
         },
     );
     apply_summary_transform_range_state(engine, state, op);
-    apply_nested_summary_transform_range_control_state(
-        engine,
-        state,
-        &pre_state,
-        params,
-        collection_slot_summaries,
-        op,
-    );
-    // The summary stream already records control-flow structure as Merge/Loop operations.
-    // Keeping every feasible ResourceCheckState for the next sibling operation makes large
-    // allocator and collection code replay branch products repeatedly.  The mutable summary
-    // state is already the merged post-control state, so following operations can continue from
-    // that finite abstraction without losing the lifecycle summary emitted for each branch.
     engine.path_alternatives = Default::default();
-}
-
-fn apply_summary_control_state_after_op(
-    engine: &mut ResourceCheckEngine<'_>,
-    state: &mut CollectionSlotSummaryBuildState,
-    pre_state: &CollectionSlotSummaryBuildState,
-    params: &[ResourceLocal],
-    collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
-    op: &ResourceOp,
-) -> bool {
-    match op {
-        ResourceOp::Branch {
-            output,
-            condition_fact,
-            then_ops,
-            then_value,
-            else_ops,
-            else_value,
-            span,
-            ..
-        } => {
-            let mut paths = Vec::new();
-            let mut paths_available = true;
-            let mut then_state = pre_state.clone();
-            apply_summary_condition_fact(&mut then_state, condition_fact.as_ref(), true);
-            let then_state = collect_nested_summary_path_from_state(
-                engine,
-                then_state,
-                params,
-                collection_slot_summaries,
-                then_ops,
-            )
-            .1;
-            if !summary_place_is_never(engine, then_value) {
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(then_state)],
-                    then_value,
-                    output,
-                    ResourceCheckOperation::BranchValue,
-                    *span,
-                    &mut paths_available,
-                ));
-            }
-            let mut else_state = pre_state.clone();
-            apply_summary_condition_fact(&mut else_state, condition_fact.as_ref(), false);
-            let else_state = collect_nested_summary_path_from_state(
-                engine,
-                else_state,
-                params,
-                collection_slot_summaries,
-                else_ops,
-            )
-            .1;
-            if !summary_place_is_never(engine, else_value) {
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(else_state)],
-                    else_value,
-                    output,
-                    ResourceCheckOperation::BranchValue,
-                    *span,
-                    &mut paths_available,
-                ));
-            }
-            merge_summary_control_paths(state, paths);
-            true
-        }
-        ResourceOp::Loop {
-            condition_ops,
-            condition_fact,
-            body_ops,
-            ..
-        } => {
-            let mut condition_state = collect_nested_summary_path_from_state(
-                engine,
-                pre_state.clone(),
-                params,
-                collection_slot_summaries,
-                condition_ops,
-            )
-            .1;
-            let mut exit_state = condition_state.clone();
-            apply_summary_condition_fact(&mut exit_state, condition_fact.as_ref(), false);
-            apply_summary_condition_fact(&mut condition_state, condition_fact.as_ref(), true);
-            let body_state = collect_nested_summary_path_from_state(
-                engine,
-                condition_state,
-                params,
-                collection_slot_summaries,
-                body_ops,
-            )
-            .1;
-            merge_summary_control_paths(
-                state,
-                vec![
-                    summary_state_to_resource_state(exit_state),
-                    summary_state_to_resource_state(body_state),
-                ],
-            );
-            true
-        }
-        ResourceOp::Match {
-            output,
-            scrutinee,
-            arms,
-            ..
-        } => {
-            let mut paths = Vec::new();
-            let mut paths_available = true;
-            for arm in arms {
-                let Some(arm_state) = collection_slot_summary_match_arm_entry_state(
-                    engine, pre_state, scrutinee, arm,
-                ) else {
-                    continue;
-                };
-                let arm_state = collect_nested_summary_path_from_state(
-                    engine,
-                    arm_state,
-                    params,
-                    collection_slot_summaries,
-                    &arm.ops,
-                )
-                .1;
-                if summary_place_is_never(engine, &arm.value) {
-                    continue;
-                }
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(arm_state)],
-                    &arm.value,
-                    output,
-                    ResourceCheckOperation::MatchValue,
-                    arm.span,
-                    &mut paths_available,
-                ));
-            }
-            merge_summary_control_paths(state, paths);
-            true
-        }
-        _ => false,
-    }
 }
 
 fn merge_summary_control_paths(
@@ -513,186 +368,6 @@ fn apply_summary_transform_range_state(
     );
 }
 
-fn apply_nested_summary_transform_range_control_state(
-    engine: &mut ResourceCheckEngine<'_>,
-    state: &mut CollectionSlotSummaryBuildState,
-    pre_state: &CollectionSlotSummaryBuildState,
-    params: &[ResourceLocal],
-    collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
-    op: &ResourceOp,
-) {
-    if !op_contains_transform_range_marker(op) {
-        return;
-    }
-    let Some(control_state) = nested_summary_transform_range_control_state(
-        engine,
-        pre_state,
-        params,
-        collection_slot_summaries,
-        op,
-    ) else {
-        return;
-    };
-    state.collection_slots = control_state.collection_slots;
-    if let Some(paths) = control_state.path_alternatives {
-        engine.path_alternatives = ResourcePathAlternatives::from_states(paths);
-    }
-}
-
-struct NestedSummaryTransformRangeControlState {
-    collection_slots: CollectionSlotStateTable,
-    path_alternatives: Option<Vec<ResourceCheckState>>,
-}
-
-fn nested_summary_transform_range_control_state(
-    engine: &mut ResourceCheckEngine<'_>,
-    pre_state: &CollectionSlotSummaryBuildState,
-    params: &[ResourceLocal],
-    collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
-    op: &ResourceOp,
-) -> Option<NestedSummaryTransformRangeControlState> {
-    match op {
-        ResourceOp::Branch {
-            output,
-            condition_fact,
-            then_ops,
-            then_value,
-            else_ops,
-            else_value,
-            span,
-            ..
-        } => {
-            let mut then_state = pre_state.clone();
-            apply_summary_condition_fact(&mut then_state, condition_fact.as_ref(), true);
-            let then_state = collect_nested_summary_path_from_state(
-                engine,
-                then_state,
-                params,
-                collection_slot_summaries,
-                then_ops,
-            )
-            .1;
-            let mut else_state = pre_state.clone();
-            apply_summary_condition_fact(&mut else_state, condition_fact.as_ref(), false);
-            let else_state = collect_nested_summary_path_from_state(
-                engine,
-                else_state,
-                params,
-                collection_slot_summaries,
-                else_ops,
-            )
-            .1;
-            let mut paths = Vec::new();
-            let mut paths_available = true;
-            if !summary_place_is_never(engine, then_value) {
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(then_state)],
-                    then_value,
-                    output,
-                    ResourceCheckOperation::BranchValue,
-                    *span,
-                    &mut paths_available,
-                ));
-            }
-            if !summary_place_is_never(engine, else_value) {
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(else_state)],
-                    else_value,
-                    output,
-                    ResourceCheckOperation::BranchValue,
-                    *span,
-                    &mut paths_available,
-                ));
-            }
-            control_state_from_resource_paths(paths)
-        }
-        ResourceOp::Loop {
-            condition_ops,
-            condition_fact,
-            body_ops,
-            ..
-        } => {
-            let mut condition_state = collect_nested_summary_path_from_state(
-                engine,
-                pre_state.clone(),
-                params,
-                collection_slot_summaries,
-                condition_ops,
-            )
-            .1;
-            let mut exit_state = condition_state.clone();
-            apply_summary_condition_fact(&mut exit_state, condition_fact.as_ref(), false);
-            apply_summary_condition_fact(&mut condition_state, condition_fact.as_ref(), true);
-            let body_state = collect_nested_summary_path_from_state(
-                engine,
-                condition_state,
-                params,
-                collection_slot_summaries,
-                body_ops,
-            )
-            .1;
-            let paths = vec![exit_state.collection_slots, body_state.collection_slots];
-            Some(NestedSummaryTransformRangeControlState {
-                collection_slots: CollectionSlotStateTable::merge_paths(&paths),
-                path_alternatives: None,
-            })
-        }
-        ResourceOp::Match {
-            output,
-            scrutinee,
-            arms,
-            ..
-        } => {
-            let mut paths = Vec::new();
-            let mut paths_available = true;
-            for arm in arms {
-                let Some(arm_state) = collection_slot_summary_match_arm_entry_state(
-                    engine, pre_state, scrutinee, arm,
-                ) else {
-                    continue;
-                };
-                let arm_state = collect_nested_summary_path_from_state(
-                    engine,
-                    arm_state,
-                    params,
-                    collection_slot_summaries,
-                    &arm.ops,
-                )
-                .1;
-                if summary_place_is_never(engine, &arm.value) {
-                    continue;
-                }
-                paths.extend(engine.transfer_control_value_path_states(
-                    vec![summary_state_to_resource_state(arm_state)],
-                    &arm.value,
-                    output,
-                    ResourceCheckOperation::MatchValue,
-                    arm.span,
-                    &mut paths_available,
-                ));
-            }
-            control_state_from_resource_paths(paths)
-        }
-        _ => None,
-    }
-}
-
-fn control_state_from_resource_paths(
-    paths: Vec<ResourceCheckState>,
-) -> Option<NestedSummaryTransformRangeControlState> {
-    if paths.is_empty() {
-        return None;
-    }
-    let collection_slot_paths = paths
-        .iter()
-        .map(|path| path.collection_slots.clone())
-        .collect::<Vec<_>>();
-    Some(NestedSummaryTransformRangeControlState {
-        collection_slots: CollectionSlotStateTable::merge_paths(&collection_slot_paths),
-        path_alternatives: Some(paths),
-    })
-}
-
 fn summary_state_to_resource_state(state: CollectionSlotSummaryBuildState) -> ResourceCheckState {
     ResourceCheckState::new(
         state.cells,
@@ -706,53 +381,6 @@ fn summary_state_to_resource_state(state: CollectionSlotSummaryBuildState) -> Re
 
 fn summary_place_is_never(engine: &ResourceCheckEngine<'_>, place: &super::model::Place) -> bool {
     engine.place_is_never(place)
-}
-
-fn op_contains_transform_range_marker(op: &ResourceOp) -> bool {
-    match op {
-        ResourceOp::CollectionSlotTransformRange { .. } => true,
-        ResourceOp::Branch {
-            then_ops, else_ops, ..
-        } => {
-            ops_contain_transform_range_marker(then_ops)
-                || ops_contain_transform_range_marker(else_ops)
-        }
-        ResourceOp::Loop {
-            condition_ops,
-            body_ops,
-            ..
-        } => {
-            ops_contain_transform_range_marker(condition_ops)
-                || ops_contain_transform_range_marker(body_ops)
-        }
-        ResourceOp::Match { arms, .. } => arms
-            .iter()
-            .any(|arm| ops_contain_transform_range_marker(&arm.ops)),
-        ResourceOp::DeclareLocal { .. }
-        | ResourceOp::Read { .. }
-        | ResourceOp::Assign { .. }
-        | ResourceOp::Borrow { .. }
-        | ResourceOp::Move { .. }
-        | ResourceOp::Drop { .. }
-        | ResourceOp::EndScope { .. }
-        | ResourceOp::CallEffect { .. }
-        | ResourceOp::FunctionValue { .. }
-        | ResourceOp::Call { .. }
-        | ResourceOp::IndirectCall { .. }
-        | ResourceOp::RawMemory { .. }
-        | ResourceOp::RawAddressAlias { .. }
-        | ResourceOp::RawAddressView { .. }
-        | ResourceOp::StorageOrigin { .. }
-        | ResourceOp::CollectionSlotLifecycle { .. }
-        | ResourceOp::CollectionStorageRelocate { .. }
-        | ResourceOp::CollectionSlotDropTraversal { .. }
-        | ResourceOp::Construct { .. }
-        | ResourceOp::Expr { .. } => false,
-    }
-}
-
-fn ops_contain_transform_range_marker(ops: &[ResourceOp]) -> bool {
-    ops.iter().any(op_contains_transform_range_marker)
 }
 
 pub(super) fn collect_summary_ops_from_op(
@@ -854,7 +482,7 @@ pub(super) fn collect_summary_ops_from_op(
                 target,
                 args,
                 params,
-                &state.raw_aliases,
+                state,
                 collection_slot_summaries,
             );
         }

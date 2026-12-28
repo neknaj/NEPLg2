@@ -110,7 +110,7 @@ fn check_binding_option %fn Option SelfhostTypeParameterBinding fn SelfhostTypeP
 fn check_arena_applied_arg_binding %fn &SelfhostTypeArena fn SelfhostTypeId fn i32 fn SelfhostTypeParameterBinding Result unit str \arena\root_id\idx\expected:
     match selfhost_type_arena_applied_arg arena root_id idx:
         Option::Some arg_type_id:
-            check_binding_option (selfhost_type_arena_type_parameter_binding arena arg_type_id) expected
+            check_binding_option selfhost_type_arena_type_parameter_binding arena arg_type_id expected
         Option::None:
             Result::Err "applied argument missing"
 
@@ -135,8 +135,8 @@ fn main %impure fn void i32 \void:
                                             let t_binding %SelfhostTypeParameterBinding selfhost_type_parameter_binding_new_unchecked 0 0
                                             let e_binding %SelfhostTypeParameterBinding selfhost_type_parameter_binding_new_unchecked 0 1
                                             let checks1 checks_push checks0 check_type_kind_option &arena1 type_id SelfhostTypeKind::Named
-                                            let checks2 checks_push checks1 check_named_id_option (selfhost_type_arena_applied_constructor_id &arena1 type_id) result_id
-                                            let checks3 checks_push checks2 check_i32_option (selfhost_type_arena_applied_arg_count &arena1 type_id) 2
+                                            let checks2 checks_push checks1 check_named_id_option selfhost_type_arena_applied_constructor_id &arena1 type_id result_id
+                                            let checks3 checks_push checks2 check_i32_option selfhost_type_arena_applied_arg_count &arena1 type_id 2
                                             let checks4 checks_push checks3 check_arena_applied_arg_binding &arena1 type_id 0 t_binding
                                             let checks5 checks_push checks4 check_arena_applied_arg_binding &arena1 type_id 1 e_binding
                                             let checks6 checks_push checks5 check_eq 3 selfhost_type_arena_len &arena1

@@ -1,6 +1,6 @@
 //: # std/stdio/print
 //: [文字列/もじれつ]と[整数/せいすう]を[標準出力/ひょうじゅんしゅつりょく]へ[書/か]き[込/こ]む。print と println は[出力/しゅつりょく]の[成否/せいひ]を[返/かえ]さない。
-//: エラーを[処理/しょり]する[場合/ばあい]は std/io/write の write_all または write_decimal を[使/つか]う。
+//: エラーを[処理/しょり]する[場合/ばあい]は、[文字列/もじれつ]には `std/stdio/write` の `write_stdout`、[十進表記/じっしんひょうき]には `std/io/write` の `write_decimal` を[使/つか]う。
 
 #indent 4
 

@@ -52,6 +52,8 @@ pub(super) struct PendingVariantOwnerConsumption {
 pub(super) struct PendingVariantOwnerReturn {
     pub(super) result: Place,
     pub(super) variant: String,
+    /// 通常復帰する分岐で、引数から取り出した値全体を返すことが判明している。
+    pub(super) returns_payload: bool,
     pub(super) target_suffix: Vec<super::model::PlaceProjection>,
     pub(super) target_ty: TypeId,
     pub(super) source_condition: Option<OwnerProjectionSource>,
@@ -224,11 +226,15 @@ impl PendingVariantOwnerEffects {
             })
             .cloned()
             .collect::<Vec<_>>();
-        if matching_returns.is_empty() {
-            return;
-        }
         if let Some(variant) = selected {
-            if let Some(input) = forwarded_enum_place(&matching_returns) {
+            // 所有者のない分岐でも、関数が引数の値全体を返すと証明できれば、
+            // 同じ入力の排他的な分岐は到達しない。他の分岐の移動元だけからは推定しない。
+            let input = if matching_returns.is_empty() {
+                self.returned_payload_place(result)
+            } else {
+                forwarded_enum_place(&matching_returns)
+            };
+            if let Some(input) = input {
                 super::owner_match_payload::retire_inactive_enum_payload_owners(
                     owners,
                     raw_aliases,
@@ -238,6 +244,9 @@ impl PendingVariantOwnerEffects {
                     variant,
                 );
             }
+        }
+        if matching_returns.is_empty() {
+            return;
         }
         let matching_returns = matching_returns.as_slice();
         let available =
@@ -298,6 +307,14 @@ impl PendingVariantOwnerEffects {
                     .push(target);
             }
         }
+    }
+
+    fn returned_payload_place(&self, result: &Place) -> Option<Place> {
+        let returns = self.returns.iter().filter(|entry| entry.result == *result);
+        if !returns.clone().all(|entry| entry.returns_payload) {
+            return None;
+        }
+        forwarded_enum_place(returns)
     }
 
     pub(super) fn apply_match_arm(
@@ -1028,7 +1045,9 @@ impl PendingVariantOwnerEffects {
 
 /// 戻り値のバリアントから、同じ列挙値を保持していた引数内の位置を特定する。
 /// すべての所有権の移動元が一致し、入れ子のバリアントとフィールドが保存される場合に限る。
-fn forwarded_enum_place(returns: &[PendingVariantOwnerReturn]) -> Option<Place> {
+fn forwarded_enum_place<'a>(
+    returns: impl IntoIterator<Item = &'a PendingVariantOwnerReturn>,
+) -> Option<Place> {
     use super::model::PlaceProjection::{EnumPayload, Field, TupleField};
 
     let origin = |entry: &PendingVariantOwnerReturn| {
@@ -1055,9 +1074,9 @@ fn forwarded_enum_place(returns: &[PendingVariantOwnerReturn]) -> Option<Place> 
         }
         Some(summary_projection_place(arg, prefix, entry.result.ty))
     };
-    let (first, rest) = returns.split_first()?;
-    let input = origin(first)?;
-    rest.iter().all(|entry| origin(entry).as_ref() == Some(&input)).then_some(input)
+    let mut entries = returns.into_iter();
+    let input = origin(entries.next()?)?;
+    entries.all(|entry| origin(entry).as_ref() == Some(&input)).then_some(input)
 }
 
 fn snapshot_return_availability(
@@ -1376,6 +1395,7 @@ mod alternative_tests {
         PendingVariantOwnerReturn {
             result: Place::unknown(TypeId(2)),
             variant: String::from("Ok"),
+            returns_payload: false,
             target_suffix: vec![super::super::model::PlaceProjection::EnumPayload {
                 variant: String::from("Ok"),
             }],
@@ -1427,6 +1447,40 @@ mod alternative_tests {
         let mut other = left;
         other.source_condition = Some(condition("Err"));
         assert!(forwarded_enum_place(&[other]).is_none());
+    }
+
+    #[test]
+    fn empty_variant_requires_proof_that_the_entire_payload_is_returned() {
+        use super::super::model::PlaceProjection::EnumPayload;
+
+        let mut entry = pending("Ok");
+        let result = entry.result.clone();
+        let arg = Place::local(String::from("input"), TypeId(3));
+        let outer = EnumPayload { variant: String::from("Ready") };
+        let expected = arg.clone().with_projection(outer.clone(), result.ty);
+        let mut source_suffix = vec![outer];
+        source_suffix.extend(entry.target_suffix.clone());
+        entry.source_condition.as_mut().unwrap().suffix = source_suffix.clone();
+        entry.source = PendingVariantOwnerReturnSource::Parameter {
+            arg,
+            source_suffix,
+            source_ty: entry.target_ty,
+            extent_requirement: None,
+            returned_extent: super::super::model::OwnerStorageExtent::Unknown,
+        };
+        let mut effects = PendingVariantOwnerEffects::default();
+        effects.push_unique_return(entry);
+        assert!(effects.returned_payload_place(&result).is_none());
+        effects.returns[0].returns_payload = true;
+        assert_eq!(effects.returned_payload_place(&result), Some(expected.clone()));
+        let local = Place::local(String::from("item"), result.ty);
+        effects.move_result(&result, &local);
+        assert!(effects.returned_payload_place(&result).is_none());
+        assert_eq!(effects.returned_payload_place(&local), Some(expected));
+        let mut other = effects.returns[0].clone();
+        other.returns_payload = false;
+        effects.push_unique_return(other);
+        assert!(effects.returned_payload_place(&local).is_none());
     }
 
     #[test]

@@ -240,7 +240,15 @@ function lineNumberAt(text, offset) {
     return text.slice(0, offset).split('\n').length;
 }
 
-function isInsideCfgTestModule(text, offset) {
+function isInsideCfgTestModule(filePath, text, offset) {
+    if (path.basename(filePath) === 'tests.rs') {
+        const dir = path.dirname(filePath);
+        const parents = [dir + '.rs', path.join(dir, 'mod.rs')];
+        const modules = parents.filter(file => fs.existsSync(file));
+        if (modules.length === 1 && /#\[cfg\(test\)\]\s*mod tests;/.test(read(modules[0]))) {
+            return true;
+        }
+    }
     const prefix = text.slice(0, offset);
     const cfgTest = prefix.lastIndexOf('#[cfg(test)]');
     const modTests = prefix.lastIndexOf('mod tests');
@@ -421,6 +429,10 @@ const typecheckCompilerMemoryType = assertFile(
 const typecheckEffectCheck = assertFile(
     path.join(TYPECHECK_DIR, 'effect_check.rs'),
     'typecheck/effect_check.rs',
+);
+const typecheckConstructorAccess = assertFile(
+    path.join(TYPECHECK_DIR, 'constructor_access.rs'),
+    'typecheck/constructor_access.rs',
 );
 const typecheckConstructorApply = assertFile(
     path.join(TYPECHECK_DIR, 'constructor_apply.rs'),
@@ -685,7 +697,7 @@ assertContains(
 assertContains(coreLib, 'mod scalar_primitives;', 'lib.rs');
 assertContains(
     scalarPrimitives,
-    'pub(crate) enum I32ArithmeticPrimitive',
+    'pub enum I32ArithmeticPrimitive',
     'scalar_primitives.rs must expose shared i32 arithmetic primitive classification',
 );
 assertContains(
@@ -1286,8 +1298,18 @@ assertContains(
 );
 assertContains(
     typecheckConstructorApply,
-    'target_contains_owner_backed_aggregate',
-    'typecheck/constructor_apply.rs applied owner-backed aggregate constructor gate',
+    'if let Some(error) = storage_construction_error(',
+    'typecheck/constructor_apply.rs must use the common aggregate constructor gate',
+);
+assertContains(
+    typecheckConstructorAccess,
+    'target_contains_owner_backed_aggregate(ctx, structs, applied_ty)',
+    'typecheck/constructor_access.rs must check the applied aggregate type',
+);
+assertMatches(
+    typecheckConstructorAccess,
+    /local_struct_definition\(ctx, structs, info\.ty, span\)[\s\S]*fields\.all\([\s\S]*is_complete_aggregate_value\(ctx, field\)/,
+    'typecheck/constructor_access.rs must limit local construction to complete owner fields',
 );
 assertMatches(
     typecheckConstructorApply,
@@ -2169,7 +2191,7 @@ for (const filePath of walkRustFiles(CORE_SRC)) {
         if (rel === 'nepl-core/src/source_capability/proof_builder.rs') {
             continue;
         }
-        if (isInsideCfgTestModule(text, match.index)) {
+        if (isInsideCfgTestModule(filePath, text, match.index)) {
             continue;
         }
         directUseSiteInsertViolations.push(`${rel}:${lineNumberAt(text, match.index)}`);
@@ -2563,7 +2585,7 @@ assertNotContains(
 );
 assertContains(
     sourceCapabilityTopLevelRawCalls,
-    'supports_operation(operation)',
+    '.proven_operation(|op| frame.evidence.supports_operation(op))',
     'top-level raw helper propagation must start only from functions with matching source evidence',
 );
 assertContains(
@@ -2689,14 +2711,14 @@ for (const helperName of [
     );
 }
 assertContains(
-    resourceLowerRawAddress,
-    'MemoryHelperPrimitive::from_base_name',
-    'resource/lower_raw_address.rs must use central helper classification for function references',
+    resourceLower,
+    'let memory = env.memory.operation(callee, args, expr.ty, env.types)',
+    'resource/lower.rs must classify the selected memory helper before lowering the call',
 );
 assertContains(
     resourceLowerRawAddress,
-    'MemoryHelperPrimitive::from_symbol',
-    'resource/lower_raw_address.rs must use central helper classification for named calls',
+    'memory: Option<MemoryHelperPrimitive>',
+    'resource/lower_raw_address.rs must consume verified memory operations',
 );
 assertContains(
     resourceLower,
@@ -2710,13 +2732,13 @@ assertContains(
 );
 assertContains(
     resourceLowerRawAddressReturn,
-    'MemoryHelperPrimitive::from_symbol',
-    'resource/lower_raw_address_return.rs must use central helper classification for return expressions',
+    'env.memory.operation(callee, args, return_ty, env.types)',
+    'resource/lower_raw_address_return.rs must verify the definition of an ordinary call',
 );
 assertContains(
     resourceLowerRawAddressReturn,
-    'MemoryHelperPrimitive::from_base_name',
-    'resource/lower_raw_address_return.rs must use central helper classification for function references',
+    'RawAddressReturnCalleeEvidence::Intrinsic => intrinsic_memory_helper(name)',
+    'resource/lower_raw_address_return.rs must classify intrinsic operations separately',
 );
 assertNotContains(
     resourceLowerRawAddressReturn,
@@ -2885,12 +2907,12 @@ for (const testName of [
 
 assertMatches(
     compiler,
-    /fn run_resource_cell_gate\(\s*report: &crate::resource::ResourceCheckReport,\s*types: &crate::types::TypeCtx,\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
+    /fn run_resource_cell_gate\(\s*cells: &\[crate::resource::ResourceCheckDiagnostic\],\s*types: &crate::types::TypeCtx,\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
     'compiler.rs Resource cell gate must not take SourceMap',
 );
 assertMatches(
     compiler,
-    /fn run_resource_owner_obligation_gate\(\s*report: &crate::resource::ResourceOwnerCheckReport,\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
+    /fn run_resource_owner_obligation_gate\(\s*owners: &\[crate::resource::ResourceOwnerDiagnostic\],\s*diagnostics: &mut Vec<Diagnostic>,\s*\)/,
     'compiler.rs Resource owner gate must not take SourceMap',
 );
 const cellGateBody = compiler.match(/fn run_resource_cell_gate\([\s\S]*?\n}\n\nfn resource_cell_diagnostic_to_error/);
@@ -3051,11 +3073,19 @@ for (const exportName of [
 }
 
 assertContains(compiler, 'fn run_resource_static_check(', 'compiler.rs');
-assertContains(compiler, 'check_resource_initialized_moves', 'compiler.rs');
+const resourceCheckInputs = assertFile(
+    path.join(CORE_SRC, 'resource', 'check_inputs.rs'),
+    'resource/check_inputs.rs',
+);
+assertContains(compiler, 'crate::resource::ResourceCheckInputs::new(', 'compiler.rs');
+assertContains(compiler, 'check_inputs.initialized(', 'compiler.rs');
+assertContains(resourceCheckInputs, 'check_resource_initialized_moves_inner(', 'resource/check_inputs.rs');
 assertContains(compiler, 'compute_resource_drop_elaboration_plan', 'compiler.rs');
 assertContains(compiler, 'check_resource_borrow_lifetimes', 'compiler.rs');
-assertContains(compiler, 'check_resource_effect_boundaries', 'compiler.rs');
-assertContains(compiler, 'check_resource_owner_obligations', 'compiler.rs');
+assertContains(compiler, 'check_inputs.effects()', 'compiler.rs');
+assertContains(resourceCheckInputs, 'check_resource_effect_boundaries_typed_with_graph(', 'resource/check_inputs.rs');
+assertContains(compiler, 'check_inputs.owners(', 'compiler.rs');
+assertContains(resourceCheckInputs, 'check_resource_owner_obligations_inner(', 'resource/check_inputs.rs');
 assertContains(compiler, 'run_resource_drop_elaboration_hir_bridge_gate', 'compiler.rs');
 assertContains(compiler, 'passes::insert_resource_drops', 'compiler.rs');
 assertNotContains(compiler, 'passes::insert_drops', 'compiler.rs');

@@ -53,7 +53,7 @@ struct InitializedFunctionCheckPassSnapshotEntry {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(super) struct OwnerObligationCheckPassSnapshot {
+pub(in crate::resource) struct OwnerObligationCheckPassSnapshot {
     namespace_hash: u64,
     functions: Vec<OwnerObligationCheckPassSnapshotEntry>,
 }
@@ -64,12 +64,18 @@ struct OwnerObligationCheckPassSnapshotEntry {
     pass: Option<ResourceOwnerCheckDeferred>,
 }
 
+/// 単独の検査では fingerprint を計算する。初期化検査と入力を共有する場合は、
+/// fingerprint を構築できなかったことも含めて同じ結果を使う。
+pub(in crate::resource) enum OwnerFingerprintInput {
+    Compute,
+    FromInitialized(Option<OwnerObligationCheckPassSnapshot>),
+}
+
 impl ResourceSummaryValueCache {
     /// 前回の initialized pass snapshot があるかを返す。
     ///
-    /// stable entry collection が無効な cold compile では、新しい snapshot を保存しない。
-    /// その場合に previous snapshot も無ければ pass plan は全関数 affected になるだけなので、
-    /// 呼び出し側はこの query で fingerprint 構築を省ける。
+    /// 同一セッション用の記録を行わず、前回の snapshot もなければ、
+    /// 呼び出し側は fingerprint の構築を省ける。
     pub(in crate::resource) fn has_initialized_function_check_pass_snapshot(&self) -> bool {
         self.initialized_function_check_pass_snapshot.is_some()
     }
@@ -113,8 +119,16 @@ impl ResourceSummaryValueCache {
     pub(in crate::resource) fn finish_initialized_function_check_pass_plan(
         &mut self,
         plan: InitializedFunctionCheckPassPlan,
+        owner_input: Option<&mut OwnerFingerprintInput>,
     ) {
         self.initialized_function_check_pass_snapshot = plan.into_snapshot();
+        if let Some(input) = owner_input {
+            *input = OwnerFingerprintInput::FromInitialized(
+                self.initialized_function_check_pass_snapshot
+                    .as_ref()
+                    .map(OwnerObligationCheckPassSnapshot::from_initialized),
+            );
+        }
     }
 
     fn record_initialized_function_check_plan_skip(&mut self, op_count: usize) {
@@ -135,21 +149,25 @@ impl ResourceSummaryValueCache {
         types: &TypeCtx,
         module: &ResourceModule,
         dependency_graph: &ResourceSummaryDependencyGraph,
+        fingerprints: OwnerFingerprintInput,
     ) -> OwnerObligationCheckPassPlan {
         OwnerObligationCheckPassPlan::new(
             self.owner_obligation_check_pass_snapshot.as_ref(),
-            context,
-            types,
-            module,
+            match fingerprints {
+                OwnerFingerprintInput::Compute => {
+                    OwnerObligationCheckPassSnapshot::from_module(context, types, module)
+                }
+                OwnerFingerprintInput::FromInitialized(snapshot) => snapshot,
+            },
+            module.functions.len(),
             dependency_graph,
         )
     }
 
     /// 前回の owner obligation pass snapshot があるかを返す。
     ///
-    /// owner obligation は owner return summary の変化を reverse dependency closure へ
-    /// 広げるため、snapshot が無い cold compile では plan skip が発生しない。stable entry
-    /// collection も無効なら、plan 自体を作らない方が同じ検査結果を少ない work で得られる。
+    /// 同一セッション用の記録を行わず、前回の snapshot もなければ、
+    /// 所有権検査の再利用計画を作る必要がない。
     pub(in crate::resource) fn has_owner_obligation_check_pass_snapshot(&self) -> bool {
         self.owner_obligation_check_pass_snapshot.is_some()
     }
@@ -318,15 +336,12 @@ impl InitializedFunctionCheckPassSnapshot {
 impl OwnerObligationCheckPassPlan {
     fn new(
         previous_snapshot: Option<&OwnerObligationCheckPassSnapshot>,
-        context: &ResourceSummaryValueCacheContext,
-        types: &TypeCtx,
-        module: &ResourceModule,
+        current_snapshot: Option<OwnerObligationCheckPassSnapshot>,
+        function_count: usize,
         dependency_graph: &ResourceSummaryDependencyGraph,
     ) -> Self {
-        let Some(current_snapshot) =
-            OwnerObligationCheckPassSnapshot::from_module(context, types, module)
-        else {
-            return Self::conservative(module.functions.len());
+        let Some(current_snapshot) = current_snapshot else {
+            return Self::conservative(function_count);
         };
         let Some(previous_snapshot) = previous_snapshot else {
             return Self::all_affected(current_snapshot);
@@ -417,6 +432,21 @@ impl OwnerObligationCheckPassPlan {
 }
 
 impl OwnerObligationCheckPassSnapshot {
+    /// 所有権の判定は新たに行う。初期化検査の結果を引き継がない。
+    fn from_initialized(initialized: &InitializedFunctionCheckPassSnapshot) -> Self {
+        Self {
+            namespace_hash: initialized.namespace_hash,
+            functions: initialized
+                .functions
+                .iter()
+                .map(|entry| OwnerObligationCheckPassSnapshotEntry {
+                    fingerprint: entry.fingerprint.clone(),
+                    pass: None,
+                })
+                .collect(),
+        }
+    }
+
     fn from_module(
         context: &ResourceSummaryValueCacheContext,
         types: &TypeCtx,
@@ -680,17 +710,20 @@ mod tests {
         let original_graph = ResourceSummaryDependencyGraph::build(&original);
         let edited_graph = ResourceSummaryDependencyGraph::build(&edited);
         let context = test_context(11);
-        let mut first =
-            OwnerObligationCheckPassPlan::new(None, &context, &types, &original, &original_graph);
+        let mut first = OwnerObligationCheckPassPlan::new(
+            None,
+            OwnerObligationCheckPassSnapshot::from_module(&context, &types, &original),
+            original.functions.len(),
+            &original_graph,
+        );
         first.record_pass(0, ResourceOwnerCheckDeferred::default());
         first.record_pass(1, ResourceOwnerCheckDeferred::default());
         let snapshot = first.into_snapshot();
 
         let second = OwnerObligationCheckPassPlan::new(
             snapshot.as_ref(),
-            &context,
-            &types,
-            &edited,
+            OwnerObligationCheckPassSnapshot::from_module(&context, &types, &edited),
+            edited.functions.len(),
             &edited_graph,
         );
 
@@ -750,6 +783,8 @@ mod tests {
             },
             target: ResourceCallTarget::User {
                 name: name.to_string(),
+                scalar: None,
+                non_owning_address_view: false,
                 type_args: Vec::new(),
             },
             args: Vec::new(),

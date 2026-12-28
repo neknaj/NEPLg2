@@ -1,0 +1,141 @@
+//: # 複数の関数を共通 IR のモジュールに変換する
+//: ソースからすべての宣言を収集し、署名の共有と関数ごとの名前解決を行う。
+//: 各関数の実引数と命令をメモリ上で連結し、検証を終えたモジュールだけを返す。
+//: 構文解析中のトークンや型アリーナへの参照は結果に含まれない。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as text
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/module/loader" as *
+#import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/check/module/signatures" as *
+#import "neplg2/core/syntax/token" as *
+#import "./entry" as *
+#import "./error" as *
+#import "./declarations" as declarations
+#import "./declarations" as { Declarations }
+#import "./registry" as registry
+#import "./registry" as { Registry }
+#import "./pack" as pack
+#import "./output" as output
+#import "./pack" as { Program }
+#import "./check" as { check_definition }
+
+//: 関数を一つ変換する。名前解決器の定義 ID を共通 IR の関数 ID として使う。
+//: 各本体は同じモジュールの全宣言を見られるため、後で宣言される関数も参照できる。
+fn definition %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Registry impure fn Program impure fn Entry impure fn i32 Result Program NeplLowerError \source\tokens\signatures\types\program\entry\i:
+    let signature unwrap registry::declaration signatures i
+    let id unwrap registry::lookup types signature.callable_type
+    match check_definition types source tokens signatures entry signature:
+        Result::Err e:
+            pack::free program
+            Result::Err e
+        Result::Ok body:
+            let result pack::append program &body id entry.header.header_span
+            output::free body
+            result
+
+//: すべての関数本体を宣言順に検査して連結する。未使用の宣言でも未解決名や型不一致を拒否する。
+fn definitions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Registry impure fn &Vec Entry Result Program NeplLowerError \source\tokens\signatures\types\entries:
+    let mut state %Result Program NeplLowerError Result::Ok pack::empty
+    let n v::len entries
+    let mut i 0
+    while lt i n:
+        do:
+            let index i
+            set i add i 1
+            set state match state:
+                Result::Err e:
+                    set i n
+                    Result::Err e
+                Result::Ok program:
+                    let entry unwrap v::get entries index
+                    definition source tokens signatures types program entry index
+    state
+
+//: 宣言と型の表は変換が終わった時点で解放する。
+fn convert %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Declarations impure fn SelfhostSourceSpan Result IrModule NeplLowerError \source\tokens\signatures\declarations\fallback:
+    let entries declarations::entries declarations
+    let main %IrFunctionId *field::get_ref declarations "main"
+    match registry::build signatures entries fallback:
+        Result::Err e: Result::Err e
+        Result::Ok types:
+            let result match definitions source tokens signatures &types entries:
+                Result::Err e: Result::Err e
+                Result::Ok program: pack::verify signatures &types program main fallback
+            registry::free types
+            result
+
+//: 指令の検査後に宣言と仮引数のスコープを構成する。構文と名前の照合に元のソース位置を使う。
+fn lower %impure fn str impure fn &SelfhostLoadedModuleTokens impure fn SelfhostSourceSpan Result IrModule NeplLowerError \source\loaded\eof:
+    let ast selfhost_loaded_module_ast loaded
+    let tokens selfhost_loaded_module_tokens_tokens loaded
+    match directives ast eof:
+        Result::Err e: Result::Err e
+        Result::Ok settings:
+            match selfhost_name_scope_hoist_module_declarations source ast:
+                Result::Err e: Result::Err failure e eof
+                Result::Ok names:
+                    match declarations::collect tokens ast &names settings:
+                        Result::Err e:
+                            free names
+                            Result::Err e
+                        Result::Ok items:
+                            let result match selfhost_module_signatures source tokens ast names:
+                                Result::Err e: Result::Err failure e settings.entry.span
+                                Result::Ok signatures:
+                                    let outcome convert source tokens &signatures &items settings.entry.span
+                                    free signatures
+                                    outcome
+                            declarations::free items
+                            result
+
+//: ## compile_module
+//: [契約/けいやく]
+//: - ファイル ID と UTF-8 の本文を渡す。`#target core` と一つの `#entry` 指令を要求する。
+//: - 0 個から 4 個の仮引数を持つ、型が確定した純粋関数を扱う。引数と戻り値には i32、bool、関数型を使用できる。
+//: - entry の外部との受け渡しは i32 と bool に限る。`@` で関数値を取り、関数型の仮引数を介して呼び出せる。
+//: - 各本体には一つの式を記述する。局所宣言、反復、外部のユーザー定義関数の import は扱わない。
+//: - 成功時は `compiler/ir/module` の `free` で結果を解放する。失敗した場合は診断と半開バイト範囲を返す。
+//:
+//: [実装/じっそう]
+//: - ソースの名前と型を検査した後、選択した定義 ID に基づいて直接呼び出しと間接呼び出しを区別する。
+//: - 型の構造が等しい宣言は署名を共有する。実引数の式は左から右へ評価する。
+//: - 位置の調整と命令列の連結は、命令数と実引数の総数に比例する償却時間で行う。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "neplg2/core/lower/ir" as nepl
+//:| #import "compiler/ir/module" as ir
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let source "#entry run\n#target core\nfn run %fn i32 i32 \\x: relay x\nfn relay %fn i32 i32 \\x: x\n"
+//:     let program unwrap_ok nepl::compile_module 7 source
+//:     let count ir::definition_count &program
+//:     ir::free program
+//:     count
+//: ```
+pub fn compile_module %impure fn i32 impure fn str Result IrModule NeplLowerError \file_id\source:
+    let eof source_span_empty_unchecked file_id text::len source
+    if lt file_id 0:
+        then: Result::Err failure NeplLowerErrorKind::InvalidFileId eof
+        else:
+            match selfhost_load_module_tokens SelfhostVirtualFile file_id "input.nepl" source:
+                Result::Err diag: Result::Err failure diag eof
+                Result::Ok loaded:
+                    let result lower source &loaded eof
+                    selfhost_loaded_module_tokens_free loaded
+                    result

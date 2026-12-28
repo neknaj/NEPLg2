@@ -48,6 +48,43 @@ impl RawMemoryOp {
     }
 }
 
+/// 呼び出しの表記から識別できる操作。要素幅と操作の許可は定義を照合して決定する。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MemoryOverload {
+    Load,
+    Store,
+    Fill,
+}
+
+impl MemoryOverload {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "load" => Some(Self::Load),
+            "store" => Some(Self::Store),
+            "fill" => Some(Self::Fill),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn from_operation(op: RawMemoryOp) -> Option<Self> {
+        match op {
+            RawMemoryOp::Load | RawMemoryOp::LoadU8 => Some(Self::Load),
+            RawMemoryOp::Store | RawMemoryOp::StoreU8 => Some(Self::Store),
+            RawMemoryOp::Fill | RawMemoryOp::FillBytes => Some(Self::Fill),
+            _ => None,
+        }
+    }
+
+    /// バイト操作と、通常の読み書きまたは i32 の一括書き込みを返す。
+    pub(crate) const fn operations(self) -> (RawMemoryOp, RawMemoryOp) {
+        match self {
+            Self::Load => (RawMemoryOp::LoadU8, RawMemoryOp::Load),
+            Self::Store => (RawMemoryOp::StoreU8, RawMemoryOp::Store),
+            Self::Fill => (RawMemoryOp::FillBytes, RawMemoryOp::Fill),
+        }
+    }
+}
+
 impl fmt::Display for RawMemoryOp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())

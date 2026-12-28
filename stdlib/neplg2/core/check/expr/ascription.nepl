@@ -26,10 +26,14 @@
 #import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/type_resolver" as *
+#import "neplg2/core/resolve/type_resolver/label_scope" as { SelfhostLocalTypeLabel }
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
+#import "./annotation_labels" as { AnnotationSlot, record_annotation }
 #import "./expectation" as *
+#import "./function_boundary" as { refines_function }
+#import "./generic_result" as { merge_patterns, type_determined }
 
 //: SelfhostExprAscriptionError: `%T expr` 分解の失敗分類
 //:
@@ -324,8 +328,8 @@ fn selfhost_expr_ascription_tail_span_from_tokens %fn SelfhostToken fn SelfhostT
 //: - tail が存在しない場合、空 expression を成功扱いせず `MissingExpressionTail` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(range)`: inner expression の token range と span です。
-//: - `Err(error)`: empty range、missing tail、または invalid range です。
+//: - `Result::Ok range`: inner expression の token range と span です。
+//: - `Result::Err error`: empty range、missing tail、または invalid range です。
 //:
 //: [計算量/けいさんりょう]:
 //: - token 2 個の取得と arithmetic だけなので O(1) です。
@@ -364,8 +368,8 @@ fn selfhost_expr_ascription_expression_tail_range %fn &Vec SelfhostToken fn Self
 //: - expression head が存在しない場合は `MissingExpressionTail` を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(token_index)`: inner expression の先頭 token index です。
-//: - `Err(error)`: empty range、missing tail、または token range 不整合です。
+//: - `Result::Ok token_index`: inner expression の先頭 token index です。
+//: - `Result::Err error`: empty range、missing tail、または token range 不整合です。
 //:
 //: [計算量/けいさんりょう]:
 //: - token 1 個の存在確認だけなので O(1) です。
@@ -425,7 +429,7 @@ fn reduce_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Optio
 //:
 //: [計算量/けいさんりょう]:
 //: - 型の投影と範囲の検査に要する時間に比例する。
-fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn SelfhostTypePrefixReducePrefixResult Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\syntax_range\arena\reduced:
+fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange impure fn SelfhostTypeArena impure fn SelfhostTypePrefixReducePrefixResult impure fn Option &Vec SelfhostLocalTypeLabel impure fn Option &Vec AnnotationSlot Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\syntax_range\arena\reduced\labels\trace:
     let consumed token_count &reduced
     match selfhost_expr_ascription_expression_tail_range tokens syntax_range consumed:
         Result::Err error:
@@ -435,16 +439,25 @@ fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure
         Result::Ok tail:
             let span selfhost_expr_ascription_type_span_from_range tokens syntax_range consumed
             let tree_root root &reduced
-            let projected match constructors:
-                Option::None: selfhost_type_project_root_into_arena arena tree_root
-                Option::Some table: selfhost_type_project_root_with_constructors_into_arena arena &source table tree_root
-            free reduced
-            match projected:
+            let base selfhost_type_arena_len &arena
+            let projected project_expression_type arena source constructors tree_root labels
+            let result match projected:
                 Result::Err error: Result::Err SelfhostExprAscriptionError::TypeProjectFailed error
                 Result::Ok allocated:
                     let type_id selfhost_type_arena_alloc_type_id &allocated
-                    let expectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription span
-                    Result::Ok selfhost_expr_ascription_projection_new allocated expectation tail
+                    let recorded match trace:
+                        Option::None: true
+                        Option::Some slots: record_annotation slots tree_root base type_id span
+                    if recorded:
+                        then:
+                            let expectation selfhost_type_expectation_new type_id SelfhostTypeExpectationSource::ExplicitAscription span
+                            Result::Ok selfhost_expr_ascription_projection_new allocated expectation tail
+                        else:
+                            selfhost_type_arena_free selfhost_type_arena_alloc_into_arena allocated
+                            let error SelfhostTypeProjectError SelfhostTypeProjectErrorKind::InternalInvariant span
+                            Result::Err SelfhostExprAscriptionError::TypeProjectFailed error
+            free reduced
+            result
 
 //: project_annotation: 注釈の縮約と期待型の投影を行う
 //:
@@ -459,12 +472,139 @@ fn selfhost_expr_ascription_project_reduced %impure fn &Vec SelfhostToken impure
 //:
 //: [計算量/けいさんりょう]:
 //: - 縮約と投影に要する時間に比例する。
-fn project_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
+fn project_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn Option &Vec SelfhostLocalTypeLabel impure fn Option &Vec AnnotationSlot Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range\labels\trace:
     match reduce_annotation tokens source constructors syntax_range:
-        Result::Ok reduced: selfhost_expr_ascription_project_reduced tokens source constructors syntax_range arena reduced
+        Result::Ok reduced: selfhost_expr_ascription_project_reduced tokens source constructors syntax_range arena reduced labels trace
         Result::Err error:
             selfhost_type_arena_free arena
             Result::Err error
+
+//: 一つの式の先頭にある型注釈をすべて解釈した状態である。
+//: 期待型の識別子は同じ型アリーナの中でのみ参照する。
+pub struct AscribedExpression:
+    arena %SelfhostTypeArena
+    tail %SelfhostSyntaxRange
+    expected %Option SelfhostTypeExpectation
+    annotation %Option SelfhostSourceSpan
+
+//: 引数の型注釈を解決した時点の型アリーナと、値を表す前置式の開始位置を保持する。
+pub struct AscribedOperand:
+    arena %SelfhostTypeArena
+    first %i32
+    expected %Option SelfhostTypeExpectation
+    annotation %Option SelfhostSourceSpan
+
+//: 型注釈の解決に使ったアリーナを式検査へ移す。
+pub fn ascribed_arena %fn AscribedExpression SelfhostTypeArena \expression:
+    expression.arena
+
+//: 引数の型注釈で追加した型を保持し、アリーナを後続の検査へ移す。
+pub fn ascribed_arena %fn AscribedOperand SelfhostTypeArena \operand:
+    operand.arena
+
+//: 型式の解決失敗と、同じ式に対する型制約の矛盾を区別する。
+pub enum AscriptionError:
+    Projection %SelfhostExprAscriptionError
+    Conflict %SelfhostAscriptionExpectedTypeConflict
+    OutOfMemory %SelfhostSourceSpan
+
+//: 型が確定した引数の注釈は、候補の仮引数と異なる場合も式自体の検査に用いる。
+//: 仮引数との照合は値の検査後に行う。未確定の部分があれば先に双方の制約を結合する。
+fn can_check_ascription %fn &SelfhostTypeArena fn SelfhostTypeExpectation fn SelfhostTypeId bool \arena\outer\ty:
+    if accepts_expression arena ty outer.expected_type:
+        then: true
+        else:
+            match outer.source:
+                SelfhostTypeExpectationSource::CandidateArgument:
+                    and type_determined arena none ty type_determined arena none outer.expected_type
+                _: false
+
+//: [目的/もくてき]　`%T e` の `T` と外側の期待型を、同じ式 `e` の制約として照合する。
+//: [契約/けいやく]　`%.` は先行する制約とその位置を保持する。注釈で省略した関数の返却位置は外側の期待型から補う。
+//: 型の一部が未確定なら `merge_patterns` で既知の部分を照合する。`never` の適合は式の結果に限る。
+//: [戻/もど]り[値/ち]　成功時は型アリーナの所有権、式の残り、結合後の期待型を `AscribedExpression` で返す。
+//: `AscriptionError::Conflict` は衝突した二つの制約の由来と入力範囲を保持する。領域の確保に失敗した場合は `AscriptionError::OutOfMemory` を返す。
+//: [計算量/けいさんりょう]　匿名の型変数だけなら一定時間で終了する。他の場合は型の構造比較と、未確定の部分の照合および実体化に要する時間に依存する。
+fn combine_ascription %impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeExpectation impure fn Option SelfhostSourceSpan impure fn SelfhostTypeExpectation Result AscribedExpression AscriptionError \arena\tail\expected\previous\annotation:
+    let ty annotation.expected_type
+    let span annotation.span
+    if is_some selfhost_type_arena_inference_variable_id &arena ty:
+        then: Result::Ok AscribedExpression arena tail expected previous
+        else:
+            match expected:
+                Option::None: Result::Ok AscribedExpression arena tail some annotation some span
+                Option::Some outer:
+                    let target outer.expected_type
+                    let fixed and gt unwrap_or selfhost_type_arena_function_arg_count &arena target 0 1 selfhost_type_arena_types_equal &arena ty target
+                    if or fixed refines_function &arena ty target:
+                        then: Result::Ok AscribedExpression arena tail expected some span
+                        else:
+                            if can_check_ascription &arena outer ty:
+                                then: Result::Ok AscribedExpression arena tail some annotation some span
+                                else:
+                                    match merge_patterns arena target ty:
+                                        Result::Err e:
+                                            match e:
+                                                SelfhostInferenceMatchErrorKind::OutOfMemory: Result::Err AscriptionError::OutOfMemory span
+                                                _:
+                                                    let conflict SelfhostAscriptionExpectedTypeConflict annotation.source annotation.span outer.source outer.span
+                                                    Result::Err AscriptionError::Conflict conflict
+                                        Result::Ok allocated:
+                                            let id selfhost_type_arena_alloc_type_id &allocated
+                                            let next selfhost_type_arena_alloc_into_arena allocated
+                                            let requirement if eq id.index target.index:
+                                                then: outer
+                                                else: selfhost_type_expectation_new id annotation.source span
+                                            Result::Ok AscribedExpression next tail some requirement some span
+
+//: [目的/もくてき]　式の先頭に連続する型注釈を読み、値の先頭と期待型を求める。
+//: [契約/けいやく]　先頭のトークンが `TokenKind::Percent` の間、型式を一つずつ読み取る。
+//: 各注釈の制約を `combine_ascription` で結合する。注釈は値引数を消費しない。注釈がなければ入力範囲と期待型を保持する。
+//: [戻/もど]り[値/ち]　`AscribedExpression` の `tail` は最初の値から始まる。成功時は型アリーナの所有権を結果に移し、失敗時は解放する。
+//: 型式の解決に失敗した場合は `AscriptionError::Projection`、期待型と両立しない場合は `AscriptionError::Conflict` を返す。
+//: [計算量/けいさんりょう]　反復回数は注釈数に比例する。総時間は各型式の解析、型アリーナへの登録、制約の結合に要する時間の和である。
+pub fn ascribed_statement %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeExpectation impure fn Option &Vec SelfhostLocalTypeLabel impure fn Option &Vec AnnotationSlot Result AscribedExpression AscriptionError \tokens\source\constructors\arena\range\expected\labels\trace:
+    let mut state %Result AscribedExpression AscriptionError Result::Ok AscribedExpression arena range expected none
+    let mut more true
+    while more:
+        do:
+            set state match state:
+                Result::Err e:
+                    set more false
+                    Result::Err e
+                Result::Ok current:
+                    let marker match current.tail:
+                        SelfhostSyntaxRange::Empty: false
+                        SelfhostSyntaxRange::Range items:
+                            match v::get tokens items.first_token:
+                                Option::None: false
+                                Option::Some token:
+                                    match token.kind:
+                                        TokenKind::Percent: true
+                                        _: false
+                    if marker:
+                        then:
+                            let prior current.expected
+                            let previous current.annotation
+                            let tail current.tail
+                            match project_annotation tokens source constructors current.arena tail labels trace:
+                                Result::Err e: Result::Err AscriptionError::Projection e
+                                Result::Ok projection:
+                                    let annotation selfhost_expr_ascription_projection_expectation &projection
+                                    let rest selfhost_expr_ascription_projection_tail &projection
+                                    let next selfhost_expr_ascription_projection_into_arena projection
+                                    combine_ascription next rest prior previous annotation
+                        else:
+                            set more false
+                            Result::Ok current
+    state
+
+//: [目的/もくてき]　引数、式行、ブロック開始行の型注釈を同一の規則で解決する。
+//: [契約/けいやく]　現在のスコープの型ラベルを参照し、新しい束縛の記録を要求せずに `ascribed_statement` を呼ぶ。
+//: [戻/もど]り[値/ち]　式の範囲、期待型、型アリーナの所有権を `AscribedExpression` で返す。失敗時は `AscriptionError` を保持する。
+//: [計算量/けいさんりょう]　`ascribed_statement` の処理に加わる時間と領域は一定である。
+pub fn ascribed_expression %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange impure fn Option SelfhostTypeExpectation impure fn Option &Vec SelfhostLocalTypeLabel Result AscribedExpression AscriptionError \tokens\source\constructors\arena\range\expected\labels:
+    ascribed_statement tokens source constructors arena range expected labels none
 
 //: selfhost_expr_ascription_project_head_reduced: 解決済み型prefixを argument head projection へ[投影/とうえい]する
 //:
@@ -479,8 +619,8 @@ fn project_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Opti
 //: - line-head projection と同じく、token range 失敗はこの関数、type projection 失敗は projection callee が arena owner を閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(projection)`: explicit expectation、inner expression head token index、arena allocation owner です。
-//: - `Err(error)`: missing tail、invalid range、または type projection failure です。
+//: - `Result::Ok projection`: explicit expectation、inner expression head token index、arena allocation owner です。
+//: - `Result::Err error`: missing tail、invalid range、または type projection failure です。
 //:
 //: [計算量/けいさんりょう]:
 //: - head token と span 計算は O(1) です。type projection の実コストは resolved type tree の大きさに依存します。
@@ -549,7 +689,7 @@ fn selfhost_expr_ascription_project_head_reduced %impure fn &Vec SelfhostToken i
 //:     0
 //: ```
 pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\arena\syntax_range:
-    project_annotation tokens source Option::None arena syntax_range
+    project_annotation tokens source Option::None arena syntax_range none none
 
 //: selfhost_expr_ascription_project_head_expectation: 型注釈に続く式の先頭を求める
 //:
@@ -647,12 +787,16 @@ pub fn selfhost_expr_ascription_project_head_expectation %impure fn &Vec Selfhos
 //:     0
 //: ```
 pub fn selfhost_expr_ascription_project_expectation %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostTypeArena impure fn SelfhostSyntaxRange Result SelfhostExprAscriptionProjection SelfhostExprAscriptionError \tokens\source\constructors\arena\syntax_range:
-    project_annotation tokens source (Option::Some constructors) arena syntax_range
+    project_annotation tokens source Option::Some constructors arena syntax_range none none
 
 //: 初期化式の依存先を調べる際、型名と変数名を区別する。注釈は式の検査と同じ規則で解釈し、型の直後のトークン位置を返す。
 //: 一時的な型構文は成功時も失敗時も解放し、呼び出し側の型アリーナは変更しない。
 pub fn after_annotation %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result i32 SelfhostExprAscriptionError \tokens\source\constructors\range:
-    match reduce_annotation tokens source (some constructors) range:
+    after_annotation tokens source some constructors range
+
+//: 型構築子表が与えられた場合は宣言された型引数の個数に従って後続の式を特定する。
+pub fn after_annotation %impure fn &Vec SelfhostToken impure fn str impure fn Option &SelfhostTypeConstructorTable impure fn SelfhostSyntaxRange Result i32 SelfhostExprAscriptionError \tokens\source\constructors\range:
+    match reduce_annotation tokens source constructors range:
         Result::Err e: Result::Err e
         Result::Ok reduced:
             let consumed token_count &reduced

@@ -1,6 +1,6 @@
 use alloc::string::String;
 
-use crate::effects::{PrivateCacheOp, PrivateEffectRegion, RawBodyMemoryOp, RawMemoryOp};
+use crate::effects::{MemoryOverload, PrivateCacheOp, PrivateEffectRegion, RawBodyMemoryOp, RawMemoryOp};
 use crate::resource_primitives::{CollectionSlotBorrowPrimitive, CollectionSlotLifecyclePrimitive};
 use crate::source_map::{
     CompilerMemoryField, CompilerMemoryType, SourceCapabilities, SourceCapabilitySpan,
@@ -15,6 +15,7 @@ pub(in crate::source_capability) enum SourceCapabilityProofFact {
     RawAddressAliasBoundary,
     OwnerTokenConstructBoundary,
     RawMemoryOperationBoundary(RawMemoryOp),
+    MemoryCall(MemoryOverload),
     RawBodyMemoryOperationBoundary(RawBodyMemoryOp),
     OwnerAggregateFieldBoundary,
     OwnerAggregateConstructorBoundary(String),
@@ -75,6 +76,12 @@ impl SourceCapabilityProof {
             SourceCapabilityProofFact::RawMemoryOperationBoundary(operation) => {
                 self.insert_use_site(SourceCapabilityUseSite::RawMemoryOperationBoundary {
                     operation,
+                    span: Self::site_span(span),
+                });
+            }
+            SourceCapabilityProofFact::MemoryCall(kind) => {
+                self.insert_use_site(SourceCapabilityUseSite::MemoryCall {
+                    kind,
                     span: Self::site_span(span),
                 });
             }

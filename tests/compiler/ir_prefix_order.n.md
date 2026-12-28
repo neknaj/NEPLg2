@@ -29,7 +29,7 @@ fn main %impure fn void i32 \void:
     let out unwrap_ok text::write &stream
     v::free stream
     assert bytes::eq &out "return add mul arg 0 i32 3 i32 1"
-    bytes::io_bytebuf_free out
+    bytes::free out
     0
 ```
 
@@ -92,7 +92,7 @@ fn main %impure fn void i32 \void:
     let out unwrap_ok text::write &stream
     v::free stream
     assert bytes::eq &out "let 2 mul arg 0 i32 3 return add ref 2 ref 2"
-    bytes::io_bytebuf_free out
+    bytes::free out
     0
 ```
 
@@ -143,7 +143,7 @@ fn main %impure fn void i32 \void:
     v::free stream
     let expected "let 2 div_s i32 7 i32 0 let 5 lt_s arg 3 i32 9 let 6 i32 11 return select ref 5 i32 12 ref 6"
     assert bytes::eq &out expected
-    bytes::io_bytebuf_free out
+    bytes::free out
     let args %Vec i32 unwrap_ok v::filled 4 0
     let failure unwrap_err runtime::evaluate &restored &args
     v::free args

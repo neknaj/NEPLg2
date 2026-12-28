@@ -16,13 +16,13 @@ test("符号付きと符号なしの整数は符号を含む長さで出力を 1
         ["0", 0n],
         ["-2147483648", -(1n << 31n)],
         ["2147483647", (1n << 31n) - 1n],
-        ["(%u8 cast 255)", 255n],
+        ["%u8 cast 255", 255n],
         ["minimum", -(1n << 63n)],
         ["maximum", (1n << 63n) - 1n],
-        ["(i128 minimum zero)", -(1n << 127n)],
-        ["(i128 maximum all)", (1n << 127n) - 1n],
-        ["(u128 all all)", (1n << 128n) - 1n],
-        ["(u128 one one)", (1n << 64n) + 1n],
+        ["i128 minimum zero", -(1n << 127n)],
+        ["i128 maximum all", (1n << 127n) - 1n],
+        ["u128 all all", (1n << 128n) - 1n],
+        ["u128 one one", (1n << 64n) + 1n],
     ];
     const radices = [2, 8, 10, 16, -2147483648, -1, 0, 1, 3, 17, 2147483647];
     const branches = radices.map((r, i) => `        ${i}: ${r}`).join("\n");
@@ -37,7 +37,7 @@ fn selected %fn i32 str \mode:
     let zero %i64 cast 0
     let one %i64 cast 1
     let all %i64 cast -1
-    let minimum shl one (%i64 cast 63)
+    let minimum shl one %i64 cast 63
     let maximum sub minimum one
     let radix match rem_s mode ${radices.length}:
 ${branches}

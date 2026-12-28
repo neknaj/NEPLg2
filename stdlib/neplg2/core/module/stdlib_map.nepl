@@ -155,10 +155,10 @@ pub fn selfhost_module_path_escape_diag %fn SelfhostSourceSpan fn str SelfhostDi
 fn parent_end %fn str fn i32 i32 \path\end:
     let mut pos end
     let mut found false
-    while and (not found) (gt pos 0):
+    while and not found gt pos 0:
         do:
             set pos sub pos 1
-            set found eq (string::byte_at_or path pos -1) '/'
+            set found eq string::byte_at_or path pos -1 '/'
     pos
 
 //: [基準/きじゅん]パスと `/` で[始/はじ]まる[指定/してい]の[両方/りょうほう]に[同/おな]じルート[判定/はんてい]を[適用/てきよう]する。
@@ -167,9 +167,9 @@ fn path_kind %fn &SelfhostModulePathMap fn str fn i32 SelfhostModulePathKind \ma
     let root selfhost_module_path_map_stdlib_root map
     let n string::len root
     let after add start n
-    let boundary or (eq (string::len path) after) (eq (string::byte_at_or path after -1) '/')
+    let boundary or eq string::len path after eq string::byte_at_or path after -1 '/'
     if:
-        and (gt n 0) and boundary (string::starts_with_at path start root)
+        and gt n 0 and boundary string::starts_with_at path start root
         then: SelfhostModulePathKind::Stdlib
         else: SelfhostModulePathKind::User
 
@@ -189,12 +189,12 @@ fn build_path %fn StringBuilder fn str fn i32 fn str fn i32 Result str StdErrorK
         Result::Err e: Result::Err e
         Result::Ok out:
             if:
-                and (gt end 0) (ne (string::byte_at_or base (sub end 1) -1) '/')
+                and gt end 0 ne string::byte_at_or base sub end 1 -1 '/'
                 then: try_append out "/"
                 else: Result::Ok out
     let joined %Result StringBuilder StdErrorKind match separated:
         Result::Err e: Result::Err e
-        Result::Ok out: try_append_slice out path start (string::len path)
+        Result::Ok out: try_append_slice out path start string::len path
     let complete %Result StringBuilder StdErrorKind match joined:
         Result::Err e: Result::Err e
         Result::Ok out:
@@ -209,15 +209,15 @@ fn build_path %fn StringBuilder fn str fn i32 fn str fn i32 Result str StdErrorK
 //: [区切/くぎ]りの 1 バイトと `.nepl` の 5 バイトを[含/ふく]めた[容量/ようりょう]を[事前/じぜん]に[検査/けんさ]する。
 //: [中間/ちゅうかん][文字列/もじれつ]を[生成/せいせい]せず、[確保/かくほ][失敗/しっぱい]の[場合/ばあい]は[指令/しれい]の[範囲/はんい]に[診断/しんだん]を[付/つ]ける。
 fn resolve_path %impure fn SelfhostSourceSpan impure fn SelfhostModulePathKind impure fn str impure fn i32 impure fn str impure fn i32 Result SelfhostResolvedModulePath SelfhostDiagnostic \span\kind\base\end\path\start:
-    let size sub (string::len path) start
+    let size sub string::len path start
     if:
         le size 0
         then: Result::Err selfhost_module_path_invalid_diag span path
         else if:
-            gt end (sub (sub 2147483647 6) size)
+            gt end sub sub 2147483647 6 size
             then: Result::Err selfhost_module_path_oom_diag span
             else:
-                let capacity add 6 (add end size)
+                let capacity add 6 add end size
                 match string_builder_with_capacity_result capacity:
                     Result::Err _: Result::Err selfhost_module_path_oom_diag span
                     Result::Ok builder:
@@ -228,7 +228,7 @@ fn resolve_path %impure fn SelfhostSourceSpan impure fn SelfhostModulePathKind i
 //: [先頭/せんとう]の `/` を[除/のぞ]いたパスを VFS のルートから[解決/かいけつ]し、[標準/ひょうじゅん]ライブラリとユーザーモジュールを[区別/くべつ]する。
 pub fn selfhost_module_path_resolve_absolute %impure fn &SelfhostModulePathMap impure fn SelfhostSourceSpan impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \map\span\spec:
     if:
-        le (string::len spec) 1
+        le string::len spec 1
         then: Result::Err selfhost_module_path_invalid_diag span spec
         else:
             let kind path_kind map spec 1
@@ -237,14 +237,14 @@ pub fn selfhost_module_path_resolve_absolute %impure fn &SelfhostModulePathMap i
 //: [標準/ひょうじゅん]ライブラリのルートから[相対/そうたい]パスを[解決/かいけつ]する。
 pub fn selfhost_module_path_resolve_stdlib %impure fn &SelfhostModulePathMap impure fn SelfhostSourceSpan impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \map\span\spec:
     let root selfhost_module_path_map_stdlib_root map
-    resolve_path span SelfhostModulePathKind::Stdlib root (string::len root) spec 0
+    resolve_path span SelfhostModulePathKind::Stdlib root string::len root spec 0
 
 //: [先頭/せんとう]の `./` と `../` を[順/じゅん]に[処理/しょり]する。`../` ごとに[親/おや]の[終端/しゅうたん]だけを[更新/こうしん]し、ルートを[越/こ]える[場合/ばあい]には[診断/しんだん]を[返/かえ]す。
 //: [基準/きじゅん]パスと[指定/してい]パスの[長/なが]さの[和/わ]に[比例/ひれい]する[時間/じかん]で[解決/かいけつ]する。
 pub fn selfhost_module_path_resolve_relative %impure fn &SelfhostModulePathMap impure fn str impure fn SelfhostSourceSpan impure fn str Result SelfhostResolvedModulePath SelfhostDiagnostic \map\current_path\span\spec:
     let kind path_kind map current_path 0
     let root selfhost_module_path_root_for_kind map kind
-    let mut end parent_end current_path (string::len current_path)
+    let mut end parent_end current_path string::len current_path
     let mut start 0
     let mut escaped false
     let mut done false
@@ -257,7 +257,7 @@ pub fn selfhost_module_path_resolve_relative %impure fn &SelfhostModulePathMap i
                     string::starts_with_at spec start "../"
                     then:
                         if:
-                            or (eq end 0) (string::range_eq current_path 0 end root)
+                            or eq end 0 string::range_eq current_path 0 end root
                             then:
                                 set done true
                                 set escaped true

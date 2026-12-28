@@ -63,17 +63,17 @@ fn inspect %impure fn &IrFunction impure fn i32 impure fn str i32 \function\mode
             let abi if eq mode 0 X86Target::AMD64SysV X86Target::WindowsX64
             let code unwrap_ok x::emit function abi
             let mut i 0
-            while lt i io_bytebuf_len &bytes:
+            while lt i len &bytes:
                 do:
-                    image unwrap io_bytebuf_byte_at &bytes i
+                    image unwrap byte_at &bytes i
                     set i add i 1
             set i 0
-            while lt i io_bytebuf_len &code:
+            while lt i len &code:
                 do:
-                    machine unwrap io_bytebuf_byte_at &code i
+                    machine unwrap byte_at &code i
                     set i add i 1
-            io_bytebuf_free code
-            io_bytebuf_free bytes
+            free code
+            free bytes
             0
 
 fn main %impure fn i32 impure fn i32 impure fn i32 i32 \mode\index\program:
@@ -215,8 +215,8 @@ const twice = imports + String.raw`
 fn attempt %fn &IrFunction fn ObjectTarget i32 \function\target:
     match object::emit function target "nepl_transform":
         Result::Ok bytes:
-            let size io_bytebuf_len &bytes
-            io_bytebuf_free bytes
+            let size len &bytes
+            free bytes
             size
         Result::Err error:
             match error:
@@ -271,18 +271,18 @@ test("ヘッダ、シンボル表、文字列表の書き込み失敗と長さ�
 test("機械語をまとめて追加する時点で失敗した場合も、両方の領域を解放する", () => {
     const file = "stdlib/alloc/io/bytebuilder/append.nepl";
     const original = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
-    const signature = String.raw`pub fn byte_builder_push_bytebuf %fn ByteBuilder fn ByteBuf Result ByteBuilder ByteBuilderByteBufError \builder\bytes:`;
+    const signature = String.raw`pub fn push %fn ByteBuilder fn ByteBuf Result ByteBuilder ByteBuilderByteBufError \builder\bytes:`;
     assert.equal(original.split(signature).length, 2);
     const injected = original.replace(signature, `#extern "test" "inject" fn inject %fn i32 i32
 ${signature}
     match inject len &builder:
         1: Result::Err ByteBuilderByteBufError builder bytes StdErrorKind::InvalidOperation
         2:
-            io_bytebuf_free bytes
+            free bytes
             Result::Ok builder
         _: push_checked builder bytes
 
-${signature.replace("pub fn byte_builder_push_bytebuf", "fn push_checked")}`);
+${signature.replace("pub fn push", "fn push_checked")}`);
     const module = compile(twice, { ...sources, ...allocatorFiles(), ["/" + file]: injected });
     for (const [target, offset] of [[0, 496], [1, 64]]) {
         for (const [fault, status] of [[1, -4], [2, -6]]) {

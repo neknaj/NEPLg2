@@ -5,6 +5,7 @@
 ## point stream item drain respects budget and terminal state
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_stream_item_drain_failures
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -100,11 +101,11 @@ fn prepare_full_storage %impure fn &GuiSfntSimpleGlyphOutlineStorageCapacity imp
                                                             push4_region_scalars storage3 y_cursor 20 25 30 35
 
 fn push_u8_or_free %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -112,9 +113,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -316,7 +317,7 @@ fn item_drain_wraps_point_step_read_failure_ok %impure fn void bool \void:
                                                             false
                                             and step_kind_ok point_error_ok
                                     and kind_ok step_ok
-                            io_bytebuf_free bytes
+                            free bytes
                             gui_sfnt_simple_glyph_outline_storage_free storage
                             result
         _:
@@ -344,7 +345,7 @@ fn item_drain_budget_states_ok %impure fn void bool \void:
                             let zero_nonterminal_ok %bool item_drain_zero_budget_nonterminal_ok &bytes glyf stream &storage
                             let zero_terminal_ok %bool item_drain_zero_budget_terminal_ok &bytes glyf stream &storage
                             let cursor_ok %bool item_drain_cursor_too_far_ok &bytes glyf stream &storage
-                            io_bytebuf_free bytes
+                            free bytes
                             gui_sfnt_simple_glyph_outline_storage_free storage
                             and full_ok and partial_ok and zero_nonterminal_ok and zero_terminal_ok cursor_ok
         _:

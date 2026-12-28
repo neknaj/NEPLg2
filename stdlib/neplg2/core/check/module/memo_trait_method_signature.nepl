@@ -52,12 +52,12 @@
 //:     let expected_placeholder %SelfhostMemoTraitMethodSignatureErrorKind SelfhostMemoTraitMethodSignatureErrorKind::NormalizedHashPlaceholder SelfhostMemoTraitSourceKind::MemoKeyTrait
 //:     let checks1 checks_push checks0 check is_ok summary.accepted_key
 //:     let checks2 checks_push checks1 check is_ok summary.accepted_value
-//:     let checks3 checks_push checks2 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.wrong_name_rejected) SelfhostMemoTraitMethodSignatureErrorKind::HeaderNameMismatch SelfhostMemoTraitMethodSignatureRole::MemoKeyEq
-//:     let checks4 checks_push checks3 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.wrong_body_rejected) SelfhostMemoTraitMethodSignatureErrorKind::DefaultBodyMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
-//:     let checks5 checks_push checks4 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.wrong_count_rejected) SelfhostMemoTraitMethodSignatureErrorKind::MethodCountMismatch SelfhostMemoTraitSourceKind::MemoKeyTrait
-//:     let checks6 checks_push checks5 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.wrong_type_rejected) SelfhostMemoTraitMethodSignatureErrorKind::HeaderTypeMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
-//:     let checks7 checks_push checks6 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.wrong_lambda_rejected) SelfhostMemoTraitMethodSignatureErrorKind::HeaderLambdaMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
-//:     let checks8 checks_push checks7 check selfhost_memo_trait_method_signature_error_kind_eq (unwrap_err summary.segment_rejected) expected_segment
+//:     let checks3 checks_push checks2 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.wrong_name_rejected SelfhostMemoTraitMethodSignatureErrorKind::HeaderNameMismatch SelfhostMemoTraitMethodSignatureRole::MemoKeyEq
+//:     let checks4 checks_push checks3 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.wrong_body_rejected SelfhostMemoTraitMethodSignatureErrorKind::DefaultBodyMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
+//:     let checks5 checks_push checks4 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.wrong_count_rejected SelfhostMemoTraitMethodSignatureErrorKind::MethodCountMismatch SelfhostMemoTraitSourceKind::MemoKeyTrait
+//:     let checks6 checks_push checks5 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.wrong_type_rejected SelfhostMemoTraitMethodSignatureErrorKind::HeaderTypeMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
+//:     let checks7 checks_push checks6 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.wrong_lambda_rejected SelfhostMemoTraitMethodSignatureErrorKind::HeaderLambdaMismatch SelfhostMemoTraitMethodSignatureRole::MemoValueMark
+//:     let checks8 checks_push checks7 check selfhost_memo_trait_method_signature_error_kind_eq unwrap_err summary.segment_rejected expected_segment
 //:     let checks9 checks_push checks8 check selfhost_memo_trait_method_signature_error_kind_eq expected_placeholder expected_placeholder
 //:     let shown checks_print_report checks9
 //:     checks_exit_code shown
@@ -107,7 +107,7 @@ enum SelfhostMemoTraitMethodSignatureTokenExpectation:
 //: - trait kind、受理した method 数、normalized signature fingerprint をまとめます。
 //:
 //: [契約/けいやく]:
-//: - `normalized_signature_hash` は `some(nonzero)` のときだけ accepted evidence です。
+//: - `normalized_signature_hash` は `some nonzero` のときだけ accepted evidence です。
 //: - hash material は role code と default body shape code だけであり、source span、range、lexeme を混ぜません。
 pub struct SelfhostMemoTraitMethodSignatureEvidence:
     kind %SelfhostMemoTraitSourceKind

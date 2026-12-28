@@ -32,7 +32,7 @@ fn main %impure fn void i32 \void:
             let c unwrap get &v 2
             let d unwrap get &v 3
             free v
-            if eq n 4 (add (mul a 1000) (add (mul b 100) (add (mul c 10) d))) 0
+            if eq n 4 add mul a 1000 add mul b 100 add mul c 10 d 0
         Result::Err _:
             free v
             0
@@ -89,7 +89,7 @@ fn main %impure fn void i32 \void:
             let c unwrap get &v 2
             let d unwrap get &v 3
             free v
-            if eq n 4 (add (mul a 1000) (add (mul b 100) (add (mul c 10) d))) 0
+            if eq n 4 add mul a 1000 add mul b 100 add mul c 10 d 0
         Result::Err _:
             free v
             0
@@ -247,7 +247,7 @@ fn main %impure fn void i32 \void:
             let c unwrap get &v 2
             let d unwrap get &v 3
             free v
-            if eq n 4 (add (mul a 1000) (add (mul b 100) (add (mul c 10) d))) 0
+            if eq n 4 add mul a 1000 add mul b 100 add mul c 10 d 0
         Result::Err _:
             free v
             0
@@ -547,7 +547,7 @@ fn main %impure fn void i32 \void:
             let c unwrap get &v 2
             let d unwrap get &v 3
             free v
-            if eq n 4 (add (mul a 1000) (add (mul b 100) (add (mul c 10) d))) 0
+            if eq n 4 add mul a 1000 add mul b 100 add mul c 10 d 0
         Result::Err _:
             free v
             0
@@ -634,7 +634,7 @@ fn main %impure fn void i32 \void:
     let b unwrap get &sorted 1
     let c unwrap get &sorted 2
     free sorted
-    add (mul 100 a) (add (mul 10 b) c)
+    add mul 100 a add mul 10 b c
 ```
 
 ## is_sorted_requires_each_adjacent_pair_to_be_ordered

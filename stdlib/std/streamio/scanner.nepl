@@ -1,12 +1,9 @@
 //: # streamio/scanner
-//: `std/streamio` の token scanner と read target API を提供する submodule
-//:
-//: ### [目的/もくてき]
-//: - `StreamScanner` の ByteBuf/cursor state、token parser、`open ReadStream`、scanner read overload を `std/streamio` facade から分離します。
-//: - scanner の typed cursor storage boundary を writer とは別 module に閉じ込め、source policy で再肥大化を検出できるようにします。
-//:
-//: ### [注意/ちゅうい]
-//: - `StreamScanner` は input `ByteBuf` と typed cursor storage を所有する handle です。`read` は borrow で呼び、`close` は owner を消費します。
+//: `StreamScanner` は入力の `ByteBuf` と読み取り位置を所有する。
+//: `read` と `read_result` は同じスキャナを借用し、式の期待型に応じて
+//: `str`、`i32`、`u32`、`i64`、`u64`、`f32`、`f64` のいずれかを読み取る。
+//: `read_result` は失敗の原因を返す。`read` は失敗時に数値のゼロまたは空文字列を返す。
+//: 失敗後も所有権は呼び出し元に残る。読み取りを終えたら `close` で一度だけ解放する。
 //:
 //: neplg2:test
 //: ```neplg2
@@ -37,7 +34,7 @@
 #import "std/stdio" as *
 #import "std/streamio/scanner/cursor" as *
 pub #import "std/streamio/scanner/error" as *
-#import "std/streamio/scanner/number" as *
+pub #import "std/streamio/scanner/number" as @merge
 pub #import "std/streamio/scanner/state" as { StreamScanner }
 #import "std/streamio/scanner/state" as *
 #import "core/field" as *
@@ -81,7 +78,7 @@ pub fn open %impure fn ReadStream Result StreamScanner StreamScannerError \targe
         ReadStream::Bytes bytes:
             scanner_from_bytes bytes
         ReadStream::Fs path:
-            match fs_read_to_bytes path:
+            match %Result ByteBuf FsError fs_read path:
                 Result::Ok bytes:
                     scanner_from_bytes bytes
                 Result::Err _e:
@@ -211,23 +208,28 @@ pub fn skip %impure fn &StreamScanner unit \sc:
         Result::Err _e:
             unit
 
-//: ## scan_token_result
-//: [次/つぎ]の token を `str` として[読/よ]む
+//: ## read_result str
+//: 空白を読み飛ばし、次の区切りまでのバイト列を UTF-8 として検査する。
+//: 入力末尾では `StreamScannerError::Eof` を返す。不正な UTF-8 を検出した場合は
+//: `StreamScannerError::InvalidUtf8` を返し、読み取り位置をトークンの先頭に保つ。
+//: 処理時間は走査するバイト数に比例し、返す文字列の長さに応じた領域を確保する。
 //:
-//: ### [契約/けいやく]
-//: - EOF は空文字ではなく `StreamScannerError::Eof` として返します。
-//: - invalid UTF-8 は `StreamScannerError::InvalidUtf8` として返し、cursor を進めません。
-//:
-//: neplg2:test[skip]
+//: neplg2:test
+//: ret: 0
 //: ```neplg2
+//:| #entry main
+//:| #target std
 //:| #import "core/result" as *
+//:| #import "core/str" as *
 //:| #import "std/iotarget" as *
 //:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "token";
-//:| let token %str unwrap_ok scan_token_result &sc;
-//:| close sc;
+//: fn main %impure fn void i32 \void:
+//:     let sc %StreamScanner unwrap_ok open ReadStream::Text "文字列"
+//:     let token %str unwrap_ok read_result &sc
+//:     close sc
+//:     if eq token "文字列" 0 1
 //: ```
-pub fn scan_token_result %impure fn &StreamScanner Result str StreamScannerError \sc:
+pub fn read_result %impure fn &StreamScanner Result str StreamScannerError \sc:
     match skip_ws_result sc:
         Result::Err e:
             Result::Err e
@@ -281,154 +283,20 @@ pub fn scan_token_result %impure fn &StreamScanner Result str StreamScannerError
                                                 Result::Ok _:
                                                     Result::Ok token
 
-//: ## scan_token_impl
-//: `scan_token_result` の互換 facade
-pub fn scan_token_impl %impure fn &StreamScanner str \sc:
-    match scan_token_result sc:
+//: ## read str
+//: `read_result` でトークンを一度読み取り、失敗時は空文字列を返す。
+//: 入力末尾と不正な UTF-8 を区別する場合は `read_result` を用いる。
+pub fn read %impure fn &StreamScanner str \sc:
+    match %Result str StreamScannerError read_result sc:
         Result::Ok token:
             token
         Result::Err _e:
             ""
-
-//: ## read
-//: `StreamScanner` から token / [数値/すうち]を[読/よ]む
-//:
-//: ### [目的/もくてき]
-//: - suffix [付/つ]き API を[残/のこ]さず、`read &sc` の 1 [個/こ]の[名前/なまえ]へ[統一/とういつ]します。
-//: - 対応型ごとの overload として定義し、未対応型は runtime trap ではなく overload 解決失敗にします。
-//:
-//: ### [注意/ちゅうい]
-//: - [受/う]け[側/がわ]の[型注釈/かたちゅうしゃく]または式の期待型で[読/よ]む[型/かた]を[決/き]めます。
-pub fn read %impure fn &StreamScanner str \sc:
-    scan_token_impl sc
-
-//: ## read_result str
-//: `str` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "word";
-//:| let word %str unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result str StreamScannerError \sc:
-    scan_token_result sc
-
-pub fn read %impure fn &StreamScanner i32 \sc:
-    scan_i32_impl sc
-
-//: ## read_result i32
-//: `i32` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "-12";
-//:| let n %i32 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result i32 StreamScannerError \sc:
-    scan_i32_result sc
-
-pub fn read %impure fn &StreamScanner i64 \sc:
-    scan_i64_impl sc
-
-//: ## read_result i64
-//: `i64` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "-12";
-//:| let n %i64 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result i64 StreamScannerError \sc:
-    scan_i64_result sc
-
-pub fn read %impure fn &StreamScanner u32 \sc:
-    scan_u32_impl sc
-
-//: ## read_result u32
-//: `u32` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "12";
-//:| let n %u32 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result u32 StreamScannerError \sc:
-    scan_u32_result sc
-
-pub fn read %impure fn &StreamScanner u64 \sc:
-    scan_u64_impl sc
-
-//: ## read_result u64
-//: `u64` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "12";
-//:| let n %u64 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result u64 StreamScannerError \sc:
-    scan_u64_result sc
-
-pub fn read %impure fn &StreamScanner f64 \sc:
-    scan_f64_impl sc
-
-//: ## read_result f64
-//: `f64` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "1.25";
-//:| let n %f64 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result f64 StreamScannerError \sc:
-    scan_f64_result sc
-
-pub fn read %impure fn &StreamScanner f32 \sc:
-    scan_f32_impl sc
-
-//: ## read_result f32
-//: `f32` token を typed error として読む
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "core/result" as *
-//:| #import "std/iotarget" as *
-//:| #import "std/streamio/scanner" as *
-//:| let sc %StreamScanner unwrap_ok open ReadStream::Text "1.25";
-//:| let n %f32 unwrap_ok read_result &sc;
-//:| close sc;
-//: ```
-pub fn read_result %impure fn &StreamScanner Result f32 StreamScannerError \sc:
-    scan_f32_result sc
 
 //: ## close
 //: `StreamScanner` を[閉/と]じて[内部/ないぶ] buffer を[解放/かいほう]する
 pub fn close %impure fn StreamScanner unit \sc:
     let bytes %ByteBuf get sc "bytes";
     let cursor %Vec i32 get sc "cursor";
-    io_bytebuf_free bytes;
+    free bytes;
     vec::free cursor

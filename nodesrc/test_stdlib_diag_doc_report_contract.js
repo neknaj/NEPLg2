@@ -52,11 +52,11 @@ const rendererDocs = [
         "diag_kind_str_by_value_doc",
     ],
     [
-        "pub fn diag_to_string %fn Diag str \\d:",
+        "pub fn format %fn Diag str \\d:",
         "diag_to_string_by_value_doc",
     ],
     [
-        "pub fn diags_to_string %impure fn Diags str \\ds:",
+        "pub fn format %impure fn Diags str \\ds:",
         "diags_to_string_by_value_doc",
     ],
     [
@@ -142,8 +142,8 @@ for (const snippet of [
 
 assert.match(
     renderer,
-    /pub\s+fn\s+diags_to_string\s+%impure\s+fn\s+Diags\s+str\s+\\ds:[\s\S]*?let\s+s\s+%str\s+diags_to_string\s+&ds[\s\S]*?diags_free\s+ds[\s\S]*?\bs\b/,
-    "by-value diags_to_string must be impure, call borrowed observer first, then close the Diags owner",
+    /pub\s+fn\s+format\s+%impure\s+fn\s+Diags\s+str\s+\\ds:\s+let\s+s\s+format\s+&ds\s+diags_free\s+ds\s+s\b/,
+    "format must call the borrowed observer before releasing the Diags owner",
 );
 
 for (const [name, valueType] of [

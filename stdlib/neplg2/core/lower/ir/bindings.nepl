@@ -1,26 +1,35 @@
-//: # entry 関数の署名と算術演算の名前解決
+//: # entry 関数の署名と演算の名前解決
 //: 関数本体の識別子はまず宣言と仮引数のスコープで検索する。未束縛の名前だけを
 //: 明示的に import した標準ライブラリの公開関数に対応付け、型と定義 ID を記録する。
 #indent 4
 
 #import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
 #import "compiler/ir/model" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/str" as text
+#import "neplg2/core/check/expr/argument" as { ascription_error_span }
 #import "neplg2/core/check/expr/call_candidate" as *
 #import "neplg2/core/check/expr/candidate_collection" as *
+#import "neplg2/core/check/expr/model" as { selfhost_call_reduce_error_new }
+#import "neplg2/core/check/expr/operand_shape" as { after_operand_annotation }
 #import "neplg2/core/check/module/function_bindings" as *
+#import "neplg2/core/check/module/prefix_operands" as { ascription_failed }
 #import "neplg2/core/check/module/signatures" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as { SelfhostToken }
 #import "neplg2/core/ty/effect" as *
 #import "neplg2/core/ty/ty" as *
 #import "./error" as *
 #import "./entry" as *
+#import "neplg2/core/check/module/conditional_operators" as control
+#import "./control" as math_types
+#import "./control" as { ControlTypes }
 
 //: 型アリーナに登録された整数型を検査する。未解決の型変数は受理しない。
 fn integer %fn &SelfhostTypeArena fn Option SelfhostTypeId bool \arena\ty:
@@ -47,58 +56,56 @@ fn supported %fn &SelfhostTypeArena fn SelfhostCallableSignature fn i32 bool \ar
         Option::Some n: eq n parameters
         Option::None: false
     let mut i 0
-    while and valid (lt i parameters):
+    while and valid lt i parameters:
         do:
-            set valid integer arena (selfhost_type_arena_function_arg arena ty i)
+            set valid integer arena selfhost_type_arena_function_arg arena ty i
             set i add i 1
     let result integer arena selfhost_type_arena_function_result arena ty
-    and (and pure concrete) (and valid result)
+    and and pure concrete and valid result
 
 //: モジュールの宣言位置から定義 ID を取得し、同じ宣言から投影した署名を取得する。
 pub fn entry_signature %fn &SelfhostModuleSignatures fn str fn Entry Result SelfhostCallableSignature NeplLowerError \module\source\entry:
     let header entry.header
     let found match header.head:
         Option::None: none
-        Option::Some head: selfhost_name_scope_find (signature_names module) head.span source
+        Option::Some head: selfhost_name_scope_find signature_names module head.span source
     let invalid failure NeplLowerErrorKind::InvalidSignature header.header_span
     match found:
         Option::None: Result::Err invalid
         Option::Some binding:
-            let collision match operation binding.name 0 (text::len binding.name):
+            let collision match operation binding.name 0 text::len binding.name:
                 Option::Some _: entry.math
                 Option::None: false
-            if or collision (not selects entry binding.name):
+            if or collision not selects entry binding.name:
                 then:
                     let kind if collision NeplLowerErrorKind::AmbiguousEntry NeplLowerErrorKind::UnknownEntry
                     Result::Err failure kind entry.directive.span
                 else:
                     let signature match binding.def_id:
                         Option::None: none
-                        Option::Some id: selfhost_callable_signature_table_find (signature_table module) id
+                        Option::Some id: selfhost_callable_signature_table_find signature_table module id
                     match signature:
                         Option::None: Result::Err invalid
                         Option::Some value:
-                            if supported (signature_arena module) value entry.signature.arity:
+                            if supported signature_arena module value entry.signature.arity:
                                 then: Result::Ok value
                                 else: Result::Err invalid
 
 //: 同一の型アリーナに i32 の二項算術関数の署名を 1 個だけ追加し、各演算で共有する。
 pub fn binary_signature %impure fn SelfhostTypeArena impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc StdErrorKind \arena\int_type:
-    match v::filled 2 int_type:
-        Result::Err e:
-            selfhost_type_arena_free arena
-            Result::Err e
-        Result::Ok args: selfhost_type_arena_add_function arena args int_type
+    math_types::binary arena int_type int_type
 
-//: core/math/i32 が公開する符号付き整数演算を対応付ける。
+//: core/math/i32 が公開する符号付き整数の算術演算と比較を対応付ける。
 //: 除算と剰余のゼロ除算、除算のオーバーフローは対象命令のトラップ条件に従う。
 fn operation %fn str fn i32 fn i32 Option IrBinaryOp \source\start\end:
     match text::byte_at_or source start 0:
-        'a': if (text::range_eq source start end "add") (some IrBinaryOp::Add) none
-        's': if (text::range_eq source start end "sub") (some IrBinaryOp::Sub) none
-        'm': if (text::range_eq source start end "mul") (some IrBinaryOp::Mul) none
-        'd': if (text::range_eq source start end "div_s") (some IrBinaryOp::DivS) none
-        'r': if (text::range_eq source start end "rem_s") (some IrBinaryOp::RemS) none
+        'e': if text::range_eq source start end "eq" some IrBinaryOp::Eq none
+        'l': if text::range_eq source start end "lt" some IrBinaryOp::LtS none
+        'a': if text::range_eq source start end "add" some IrBinaryOp::Add none
+        's': if text::range_eq source start end "sub" some IrBinaryOp::Sub none
+        'm': if text::range_eq source start end "mul" some IrBinaryOp::Mul none
+        'd': if text::range_eq source start end "div_s" some IrBinaryOp::DivS none
+        'r': if text::range_eq source start end "rem_s" some IrBinaryOp::RemS none
         _: none
 
 //: 選択した定義 ID がこの変換で導入した組み込み関数を指す場合に限り、算術命令を返す。
@@ -109,41 +116,99 @@ pub fn operation %fn &SelfhostNameScope fn SelfhostDefId Option IrBinaryOp \scop
         Option::Some binding:
             match binding.kind:
                 SelfhostDefKind::Builtin:
-                    operation binding.name 0 (text::len binding.name)
+                    operation binding.name 0 text::len binding.name
                 _: none
 
-//: 引数や関数の名前は保持する。未解決名と未対応の構文には個別のエラー位置を付ける。
-fn bind_item %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn SelfhostExprPrefixItem impure fn bool impure fn SelfhostTypeId Result SelfhostFunctionBindings NeplLowerError \bindings\arena\source\item\math\binary:
+//: 整数の比較は真偽値を返す。関数の戻り型と、引数に含まれる比較の型は別に決まる。
+fn comparison %fn IrBinaryOp bool \op:
+    match op:
+        IrBinaryOp::Eq: true
+        IrBinaryOp::LtS: true
+        _: false
+
+//: 条件式や、真偽値を引数として渡す式では、比較と制御構造の署名を用意する。
+//: 仮引数やモジュール内の関数が同名なら通常の名前解決結果を優先する。
+pub fn needs_control %fn str fn &SelfhostExprPrefixList fn bool fn &SelfhostFunctionBindings bool \source\prefix\math\bindings:
+    let count selfhost_expr_prefix_list_len prefix
+    let mut i 0
+    let mut found false
+    while and not found lt i count:
+        do:
+            let item unwrap selfhost_expr_prefix_list_get prefix i
+            set found control::marker item.kind
+            if and math not found:
+                then:
+                    match item.kind:
+                        SelfhostExprPrefixItemKind::NamedValue:
+                            match operation source item.span.start item.span.end:
+                                Option::Some op:
+                                    if comparison op:
+                                        then: set found is_none selfhost_name_scope_find names bindings item.span source
+                                        else: unit
+                                Option::None: unit
+                        _: unit
+                else: unit
+            set i add i 1
+    found
+
+//: 比較には真偽値を返す署名を、算術演算には整数を返す署名を割り当てる。
+fn builtin %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostTypeId fn Option ControlTypes Option SelfhostTypeId \source\item\math\binary\types:
     match item.kind:
         SelfhostExprPrefixItemKind::NamedValue:
-            match selfhost_name_scope_find (names &bindings) item.span source:
+            let imported if math operation source item.span.start item.span.end none
+            match imported:
+                Option::None: none
+                Option::Some op:
+                    if comparison op:
+                        then:
+                            match types:
+                                Option::None: none
+                                Option::Some control_types: some control_types.compare
+                        else: some binary
+        _:
+            match types:
+                Option::None: none
+                Option::Some control_types: control::operator control_types.branches item.kind
+
+//: 引数や関数の名前は保持する。未解決名と未対応の構文には個別のエラー位置を付ける。
+fn bind_item %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn SelfhostExprPrefixItem impure fn bool impure fn SelfhostTypeId impure fn Option ControlTypes Result SelfhostFunctionBindings NeplLowerError \bindings\arena\source\item\math\binary\types:
+    let named match item.kind:
+        SelfhostExprPrefixItemKind::NamedValue: true
+        _: control::marker item.kind
+    if named:
+        then:
+            match selfhost_name_scope_find names &bindings item.span source:
                 Option::Some _: Result::Ok bindings
                 Option::None:
-                    let imported if math (operation source item.span.start item.span.end) none
-                    match imported:
+                    match builtin source item math binary types:
                         Option::None:
                             free bindings
                             Result::Err failure NeplLowerErrorKind::UnresolvedName item.span
-                        Option::Some _:
-                            match bind_value bindings arena source item.span SelfhostDefKind::Builtin (some binary):
+                        Option::Some ty:
+                            match control::bind_builtin bindings arena source item.span ty:
                                 Result::Ok next: Result::Ok next
                                 Result::Err e: Result::Err failure e item.span
-        SelfhostExprPrefixItemKind::IntLiteral: Result::Ok bindings
-        SelfhostExprPrefixItemKind::MinusMarker: Result::Ok bindings
-        SelfhostExprPrefixItemKind::PipeOperator: Result::Ok bindings
-        _:
-            free bindings
-            Result::Err failure NeplLowerErrorKind::UnsupportedExpression item.span
+        else:
+            match item.kind:
+                SelfhostExprPrefixItemKind::IntLiteral: Result::Ok bindings
+                SelfhostExprPrefixItemKind::BoolLiteral: Result::Ok bindings
+                SelfhostExprPrefixItemKind::MinusMarker: Result::Ok bindings
+                SelfhostExprPrefixItemKind::AtMarker: Result::Ok bindings
+                SelfhostExprPrefixItemKind::PipeOperator: Result::Ok bindings
+                _:
+                    free bindings
+                    Result::Err failure NeplLowerErrorKind::UnsupportedExpression item.span
 
-//: 式中で参照した算術演算のみをスコープに追加する。対象となる定義の数は一定であり、
-//: 識別子のバイト数を含めて式の長さに比例する時間で処理する。
-pub fn bind_imports %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn &SelfhostExprPrefixList impure fn bool impure fn SelfhostTypeId impure fn SelfhostSourceSpan Result SelfhostFunctionBindings NeplLowerError \initial\arena\source\prefix\math\binary\span:
+//: 式中で参照した演算と条件式の予約語だけをスコープに追加する。
+//: 値の名前解決では型の範囲を除外する。注釈自体は式の検査器に渡し、候補の期待型と照合する。
+pub fn bind_imports %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostExprPrefixList impure fn bool impure fn SelfhostTypeId impure fn Option ControlTypes impure fn SelfhostSourceSpan Result SelfhostFunctionBindings NeplLowerError \initial\arena\source\tokens\prefix\math\binary\types\span:
     let count selfhost_expr_prefix_list_len prefix
     let mut index 0
     let mut state %Result SelfhostFunctionBindings NeplLowerError Result::Ok initial
     while lt index count:
         do:
-            let current selfhost_expr_prefix_list_get prefix index
+            let at index
+            let current selfhost_expr_prefix_list_get prefix at
             set index add index 1
             set state match state:
                 Result::Err e:
@@ -151,7 +216,19 @@ pub fn bind_imports %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeA
                     Result::Err e
                 Result::Ok bindings:
                     match current:
-                        Option::Some item: bind_item bindings arena source item math binary
+                        Option::Some item:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::TypeAnnotationMarker:
+                                    let constructors type_constructors callables &bindings
+                                    match after_operand_annotation tokens source some constructors prefix at count:
+                                        Result::Ok next:
+                                            set index next
+                                            Result::Ok bindings
+                                        Result::Err error:
+                                            free bindings
+                                            let cause selfhost_call_reduce_error_new ascription_failed error ascription_error_span error
+                                            Result::Err diagnostic cause item.span
+                                _: bind_item bindings arena source item math binary types
                         Option::None:
                             free bindings
                             Result::Err failure NeplLowerErrorKind::UnsupportedExpression span

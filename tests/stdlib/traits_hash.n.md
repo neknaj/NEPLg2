@@ -133,7 +133,7 @@ fn use_hasher_twice <.K: HashKey,.H: Hasher<.K>> %fn .H fn .K fn .K i32 \h\first
     hash_with h second
 
 fn main %fn void i32 \void:
-    use_hasher_twice (StatefulHasher @id) 1 2
+    use_hasher_twice StatefulHasher @id 1 2
 ```
 
 ## hashmap_accepts_hashkey_impl
@@ -170,7 +170,7 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i32 i32 DefaultHash32 HashMap i32 i32 DefaultHash32 \r:
     match r:
@@ -179,14 +179,14 @@ fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 HashMapUpdateError i3
         Result::Err e:
             let hm %HashMap i32 i32 DefaultHash32 hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hms %impure fn Result HashMap str i32 DefaultHash32 Diag HashMap str i32 DefaultHash32 \r:
     match r:
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hms %impure fn Result HashMap str i32 DefaultHash32 HashMapUpdateError str i32 DefaultHash32 HashMap str i32 DefaultHash32 \r:
     match r:
@@ -195,7 +195,7 @@ fn must_hms %impure fn Result HashMap str i32 DefaultHash32 HashMapUpdateError s
         Result::Err e:
             let hm %HashMap str i32 DefaultHash32 hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 struct ModKey:
     raw %i32
@@ -235,7 +235,7 @@ fn must_hmk %impure fn Result HashMap ModKey i32 ModHasher Diag HashMap ModKey i
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn must_hmk %impure fn Result HashMap ModKey i32 ModHasher HashMapUpdateError ModKey i32 ModHasher HashMap ModKey i32 ModHasher \r:
     match r:
@@ -244,7 +244,7 @@ fn must_hmk %impure fn Result HashMap ModKey i32 ModHasher HashMapUpdateError Mo
         Result::Err e:
             let hm %HashMap ModKey i32 ModHasher hashmap_update_error_owner e;
             free hm;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -267,8 +267,8 @@ fn main %impure fn void i32 \void:
     free hms;
 
     let hmk %HashMap ModKey i32 ModHasher must_hmk new ModHasher;
-    let hmk %HashMap ModKey i32 ModHasher must_hmk insert hmk (ModKey 10) 3;
-    match get &hmk (ModKey 10):
+    let hmk %HashMap ModKey i32 ModHasher must_hmk insert hmk ModKey 10 3;
+    match get &hmk ModKey 10:
         Option::Some v:
             set checks checks_push checks check_eq 3 v
         Option::None:
@@ -315,7 +315,7 @@ fn must_hs %impure fn Result HashSet i32 DefaultHash32 HashSetUpdateError i32 De
         Result::Err e:
             let hs %HashSet i32 DefaultHash32 hashset_update_error_owner e;
             free hs;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 struct ModKey:
     raw %i32
@@ -360,7 +360,7 @@ fn must_hsk %impure fn Result HashSet ModKey ModHasher HashSetUpdateError ModKey
         Result::Err e:
             let hs %HashSet ModKey ModHasher hashset_update_error_owner e;
             free hs;
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
 fn main %impure fn void i32 \void:
     let mut checks checks_new;
@@ -371,8 +371,8 @@ fn main %impure fn void i32 \void:
     free hs;
 
     let hsk %HashSet ModKey ModHasher must_hsk new ModHasher;
-    let hsk %HashSet ModKey ModHasher must_hsk insert hsk (ModKey 21);
-    set checks checks_push checks check contains &hsk (ModKey 21);
+    let hsk %HashSet ModKey ModHasher must_hsk insert hsk ModKey 21;
+    set checks checks_push checks check contains &hsk ModKey 21;
     free hsk;
 
     let shown checks_print_report checks;

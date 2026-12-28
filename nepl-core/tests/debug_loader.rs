@@ -8,7 +8,7 @@ fn show_loaded_files() {
 #indent 4
 #import "std/stdio" as *
 
-fn main <()* >()> ():
+fn main %impure fn void unit \void:
     print "ok"
 "#;
     let mut loader = Loader::new(

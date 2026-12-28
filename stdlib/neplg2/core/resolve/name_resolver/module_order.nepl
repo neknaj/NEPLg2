@@ -26,7 +26,7 @@
 //:| #import "neplg2/core/module/vfs" as *
 //:| #import "neplg2/core/resolve/name_resolver" as *
 //: fn add_node %impure fn SelfhostModuleGraph impure fn str impure fn i32 Result SelfhostModuleGraph SelfhostModuleOrderErrorKind \graph\path\file_id:
-//:     match selfhost_module_graph_push graph (SelfhostModuleGraphNode path file_id SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked file_id 0):
+//:     match selfhost_module_graph_push graph SelfhostModuleGraphNode path file_id SelfhostModuleGraphNodeStatus::Done 0 source_span_empty_unchecked file_id 0:
 //:         Result::Ok next: Result::Ok next
 //:         Result::Err _diag: Result::Err SelfhostModuleOrderErrorKind::OutOfMemory
 //: fn make_vfs %impure fn void Result SelfhostVirtualFileSystem i32 \void:
@@ -46,7 +46,7 @@
 //:                 Result::Err _e: Result::Err 1
 //:         Result::Err _e: Result::Err 1
 //: fn add_edge %impure fn SelfhostModuleGraph impure fn str impure fn str impure fn i32 Result SelfhostModuleGraph SelfhostModuleOrderErrorKind \graph\from\to\start:
-//:     match selfhost_module_graph_push graph (SelfhostModuleGraphEdge from to (source_span_new_unchecked 0 start add start 1)) (source_span_new_unchecked 0 start add start 1):
+//:     match selfhost_module_graph_push graph SelfhostModuleGraphEdge from to source_span_new_unchecked 0 start add start 1 source_span_new_unchecked 0 start add start 1:
 //:         Result::Ok next: Result::Ok next
 //:         Result::Err _diag: Result::Err SelfhostModuleOrderErrorKind::OutOfMemory
 //: fn main %impure fn void i32 \void:
@@ -112,7 +112,7 @@
 //:| #import "neplg2/core/module/vfs" as *
 //:| #import "neplg2/core/resolve/name_resolver" as *
 //: fn node %impure fn SelfhostModuleGraph impure fn str impure fn i32 Result SelfhostModuleGraph i32 \graph\path\file_id:
-//:     match selfhost_module_graph_push graph (SelfhostModuleGraphNode path file_id SelfhostModuleGraphNodeStatus::Done 0) (source_span_empty_unchecked file_id 0):
+//:     match selfhost_module_graph_push graph SelfhostModuleGraphNode path file_id SelfhostModuleGraphNodeStatus::Done 0 source_span_empty_unchecked file_id 0:
 //:         Result::Ok next: Result::Ok next
 //:         Result::Err _diag: Result::Err 1
 //: fn vfs_a_b %impure fn void Result SelfhostVirtualFileSystem i32 \void:
@@ -134,7 +134,7 @@
 //:         Result::Err _e: Result::Err 1
 //: fn edge %impure fn SelfhostModuleGraph impure fn str impure fn str impure fn i32 Result SelfhostModuleGraph i32 \graph\from\to\start:
 //:     let span %SelfhostSourceSpan source_span_new_unchecked 0 start add start 1
-//:     match selfhost_module_graph_push graph (SelfhostModuleGraphEdge from to span) span:
+//:     match selfhost_module_graph_push graph SelfhostModuleGraphEdge from to span span:
 //:         Result::Ok next: Result::Ok next
 //:         Result::Err _diag: Result::Err 1
 //: fn cycle_rejected %impure fn void bool \void:
@@ -301,7 +301,7 @@ fn duplicate_kind %fn SelfhostModuleGraphNode fn SelfhostModuleGraphNode Option 
 //: [両端/りょうたん]と[指令/しれい]のソース[範囲/はんい]が[一致/いっち]した[辺/へん]のみを[重複/ちょうふく]とする。
 fn duplicate_kind %fn SelfhostModuleGraphEdge fn SelfhostModuleGraphEdge Option SelfhostModuleOrderErrorKind \left\right:
     if:
-        and (eq left.span right.span) and (string::eq left.from right.from) (string::eq left.to right.to)
+        and eq left.span right.span and string::eq left.from right.from string::eq left.to right.to
         then: some SelfhostModuleOrderErrorKind::DuplicateExactEdge
         else: none
 
@@ -310,14 +310,14 @@ fn duplicate_kind %fn SelfhostModuleGraphEdge fn SelfhostModuleGraphEdge Option 
 fn first_duplicate <.T: Copy> %fn &SelfhostModuleGraph fn i32 fn fn &SelfhostModuleGraph fn i32 Option .T fn fn .T fn .T Option SelfhostModuleOrderErrorKind Option SelfhostModuleOrderErrorKind \graph\n\at\compare:
     let mut error %Option SelfhostModuleOrderErrorKind none
     let mut i 0
-    while and (is_none error) lt i n:
+    while and is_none error lt i n:
         do:
             match at graph i:
                 Option::None:
                     set error some SelfhostModuleOrderErrorKind::GraphInvariant
                 Option::Some left:
                     let mut j add i 1
-                    while and (is_none error) lt j n:
+                    while and is_none error lt j n:
                         do:
                             set error match at graph j:
                                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
@@ -330,7 +330,7 @@ fn first_duplicate <.T: Copy> %fn &SelfhostModuleGraph fn i32 fn fn &SelfhostMod
 fn validate_file %fn &SelfhostVirtualFileSystem fn SelfhostModuleGraphNode Option SelfhostModuleOrderErrorKind \vfs\node:
     match selfhost_vfs_find_exact vfs node.path:
         Result::Ok file:
-            if eq file.file_id node.file_id none (some SelfhostModuleOrderErrorKind::SourceFileIdMismatch)
+            if eq file.file_id node.file_id none some SelfhostModuleOrderErrorKind::SourceFileIdMismatch
         Result::Err e:
             match e:
                 SelfhostVfsExactLookupErrorKind::Missing: some SelfhostModuleOrderErrorKind::SourceFileMissing
@@ -356,20 +356,20 @@ fn validate_graph %fn &SelfhostModuleGraph fn &SelfhostVirtualFileSystem Option 
     let edges selfhost_module_graph_edge_len graph
     let mut error first_duplicate graph nodes @selfhost_module_graph_node_at @duplicate_kind
     let mut idx 0
-    while and (is_none error) lt idx nodes:
+    while and is_none error lt idx nodes:
         do:
             set error match selfhost_module_graph_node_at graph idx:
                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                 Option::Some node: validate_file vfs node
             set idx add idx 1
     set idx 0
-    while and (is_none error) lt idx edges:
+    while and is_none error lt idx edges:
         do:
             set error match selfhost_module_graph_edge_at graph idx:
                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                 Option::Some edge: validate_edge graph edge
             set idx add idx 1
-    if (is_some error) error (first_duplicate graph edges @selfhost_module_graph_edge_at @duplicate_kind)
+    if is_some error error first_duplicate graph edges @selfhost_module_graph_edge_at @duplicate_kind
 
 //: [探索/たんさく]の[再開/さいかい][位置/いち]から[頂点/ちょうてん]の[添字/そえじ]を[取得/しゅとく]する。
 fn node_index %fn VisitFrame i32 \frame:
@@ -384,12 +384,12 @@ fn position <.T: Copy> %fn &Vec .T fn i32 fn fn .T i32 Option i32 \items\wanted\
     let n v::len items
     let mut idx 0
     let mut found %Option i32 none
-    while and (is_none found) lt idx n:
+    while and is_none found lt idx n:
         do:
             match v::get items idx:
                 Option::Some item:
                     if:
-                        eq (index_of item) wanted
+                        eq index_of item wanted
                         then: set found some idx
                         else: unit
                 Option::None:
@@ -442,11 +442,11 @@ fn visit_step %fn &SelfhostModuleGraph fn VisitFrame fn &Vec VisitFrame fn &Vec 
 pub fn selfhost_module_order_build %impure fn &SelfhostModuleGraph impure fn &SelfhostVirtualFileSystem Result SelfhostModuleOrder SelfhostModuleOrderErrorKind \graph\vfs:
     let n selfhost_module_graph_node_len graph
     let mut error validate_graph graph vfs
-    let mut entries %Vec SelfhostModuleOrderEntry v::vec_empty
-    let mut active %Vec VisitFrame v::vec_empty
+    let mut entries %Vec SelfhostModuleOrderEntry v::empty
+    let mut active %Vec VisitFrame v::empty
     let mut pending %Option VisitFrame none
     let mut root 0
-    while and (is_none error) or (lt root n) (is_some pending):
+    while and is_none error or lt root n is_some pending:
         do:
             match pending:
                 Option::None:
@@ -461,9 +461,9 @@ pub fn selfhost_module_order_build %impure fn &SelfhostModuleGraph impure fn &Se
                         VisitStep::Reject e:
                             set error some e
                         VisitStep::Advance:
-                            set pending some VisitFrame frame.node_index (add frame.next_edge 1)
+                            set pending some VisitFrame frame.node_index add frame.next_edge 1
                         VisitStep::Descend target:
-                            let resume VisitFrame frame.node_index (add frame.next_edge 1)
+                            let resume VisitFrame frame.node_index add frame.next_edge 1
                             set active match v::push active resume:
                                 Result::Ok next:
                                     set pending some VisitFrame target 0
@@ -503,7 +503,7 @@ pub fn selfhost_module_order_get %fn &SelfhostModuleOrder fn i32 Option Selfhost
 
 //: グラフの[頂点/ちょうてん]の[添字/そえじ]に[対応/たいおう]する[検査/けんさ][順序/じゅんじょ]の[位置/いち]を[線形/せんけい][探索/たんさく]する。
 pub fn selfhost_module_order_position %fn &SelfhostModuleOrder fn i32 Option i32 \order\node:
-    position (field::get_ref order "entries") node @node_index
+    position field::get_ref order "entries" node @node_index
 
 //: [各/かく][要素/ようそ]が[元/もと]の[頂点/ちょうてん]の[最初/さいしょ]の[出現/しゅつげん]であり、ID とパスが[一致/いっち]することを[確認/かくにん]する。
 fn valid_order_entry %fn &SelfhostModuleGraph fn &SelfhostModuleOrder fn i32 bool \graph\order\idx:
@@ -516,7 +516,7 @@ fn valid_order_entry %fn &SelfhostModuleGraph fn &SelfhostModuleOrder fn i32 boo
                     match selfhost_module_order_position order entry.module_node_index:
                         Option::None: false
                         Option::Some first:
-                            and (eq first idx) and (eq node.file_id entry.module_file_id) (string::eq node.path entry.module_path)
+                            and eq first idx and eq node.file_id entry.module_file_id string::eq node.path entry.module_path
 
 //: [辺/へん]の[端点/たんてん]から[検査/けんさ][順序/じゅんじょ]の[位置/いち]を[取得/しゅとく]する。
 fn order_position %fn &SelfhostModuleGraph fn &SelfhostModuleOrder fn str Option i32 \graph\order\path:
@@ -532,7 +532,7 @@ fn validate_order_edge %fn &SelfhostModuleGraph fn &SelfhostModuleOrder fn Selfh
             match order_position graph order edge.to:
                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant
                 Option::Some to:
-                    if (lt to from) none (some SelfhostModuleOrderErrorKind::Cycle)
+                    if lt to from none some SelfhostModuleOrderErrorKind::Cycle
 
 //: [保存/ほぞん]された[検査/けんさ][順序/じゅんじょ]が[現在/げんざい]のグラフと VFS に[適合/てきごう]するかを[検査/けんさ]する。
 //: [要素/ようそ][数/すう]の[一致/いっち]と[重複/ちょうふく]の[排除/はいじょ]から、[全/すべ]ての[頂点/ちょうてん]が 1 [回/かい]ずつ[出現/しゅつげん]することを[確認/かくにん]する。
@@ -543,7 +543,7 @@ pub fn selfhost_module_order_validate_against %fn &SelfhostModuleGraph fn &Selfh
         then: some SelfhostModuleOrderErrorKind::GraphInvariant
         else: validate_graph graph vfs
     let mut idx 0
-    while and (is_none error) lt idx n:
+    while and is_none error lt idx n:
         do:
             if:
                 not valid_order_entry graph order idx
@@ -552,7 +552,7 @@ pub fn selfhost_module_order_validate_against %fn &SelfhostModuleGraph fn &Selfh
             set idx add idx 1
     let edges selfhost_module_graph_edge_len graph
     set idx 0
-    while and (is_none error) lt idx edges:
+    while and is_none error lt idx edges:
         do:
             set error match selfhost_module_graph_edge_at graph idx:
                 Option::None: some SelfhostModuleOrderErrorKind::GraphInvariant

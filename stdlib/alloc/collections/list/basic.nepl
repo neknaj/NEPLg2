@@ -43,7 +43,7 @@ pub fn cons <.T: Copy> %impure fn .T impure fn List .T Result List .T ListPushEr
         Result::Err e:
             let error %StdErrorKind vec::error_kind &e
             let returned_items %Vec .T vec::into_owner e
-            Result::Err ListPushError (List returned_items) (list_diag_from_vec_error error)
+            Result::Err ListPushError List returned_items list_diag_from_vec_error error
 
 //: push: pipe [向/む]けに[先頭/せんとう][追加/ついか]する
 pub fn push <.T: Copy> %impure fn List .T impure fn .T Result List .T ListPushError .T \lst\head:

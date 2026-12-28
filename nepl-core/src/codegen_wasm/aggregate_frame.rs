@@ -13,10 +13,11 @@ const HEAP: MemArg = MemArg {
     memory_index: 0,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Allocation {
     Heap(Option<u32>),
     Scoped { entry: bool },
+    Runtime(super::runtime_frame::Runtime),
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +57,11 @@ impl LocalMap {
         match allocation {
             Allocation::Heap(index) => {
                 self.set_alloc_helper_idx(index);
+                None
+            }
+            Allocation::Runtime(runtime) => {
+                self.set_alloc_helper_idx(Some(runtime.alloc));
+                self.frame = Some(Default::default());
                 None
             }
             Allocation::Scoped { entry } => {

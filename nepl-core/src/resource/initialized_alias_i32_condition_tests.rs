@@ -263,3 +263,25 @@ fn i32_condition_uses_exact_value_derived_from_offset_chain() {
         Some(true)
     );
 }
+
+#[test]
+fn exact_zero_guard_resolves_the_next_offset_without_inventing_a_length() {
+    use I32ValueCondition::{EqZero, NeZero, NonNegative, NonPositive};
+
+    let len = local("len");
+    let next = local("next");
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.add_i32_offset(&len, &next, 1);
+    aliases.add_i32_condition(&len, NonNegative);
+    assert_eq!(aliases.i32_value(&next), None);
+    let mut bounded = aliases.clone();
+    bounded.add_i32_condition(&len, NonPositive);
+    assert_eq!(bounded.i32_value(&next), Some(1));
+
+    aliases.add_i32_condition(&len, EqZero);
+    assert_eq!(aliases.i32_value(&len), Some(0));
+    assert_eq!(aliases.i32_value(&next), Some(1));
+    aliases.add_i32_condition(&len, NeZero);
+    assert_eq!(aliases.i32_value(&len), None);
+    assert_eq!(aliases.i32_value(&next), None);
+}

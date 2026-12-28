@@ -76,7 +76,7 @@ pub fn diagnostic_count <.T, .E> %fn &SelfhostOutcome .T .E i32 \state:
 
 //: [処理/しょり][結果/けっか]を[消費/しょうひ]せずに[指定/してい]した[位置/いち]の[診断/しんだん]を[取得/しゅとく]する。
 pub fn diagnostic_at <.T, .E> %fn &SelfhostOutcome .T .E fn i32 Option SelfhostDiagnostic \state\index:
-    diagnostic_at (field::get_ref state "diagnostics") index
+    diagnostic_at field::get_ref state "diagnostics" index
 
 //: [診断/しんだん][列/れつ]にエラーがあるかを[調/しら]べる。[結果/けっか]が `Err` かどうかは[判定/はんてい]に[含/ふく]めない。
 pub fn has_errors <.T, .E> %fn &SelfhostOutcome .T .E bool \state:

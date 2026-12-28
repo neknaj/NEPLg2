@@ -1,6 +1,6 @@
 use super::i32_call_facts_scale::record_i32_scale_result;
 use super::initialized_alias::RawCellAddressAliases;
-use super::model::{Place, ResourceCallTarget};
+use super::model::{I32ValueCondition, Place, ResourceCallTarget};
 use super::scalar_primitive::I32ArithmeticPrimitive;
 
 pub(super) fn record_direct_call_i32_facts(
@@ -49,6 +49,13 @@ fn record_i32_difference_result(
         return;
     };
     raw_aliases.add_i32_difference(minuend, subtrahend, output);
+    // 0 ≤ start ≤ end ≤ i32::MAX なら、差は桁あふれを起こさず非負になる。
+    // start の符号が不明な場合、大小関係だけでは差の上限を保証できない。
+    if raw_aliases.i32_condition_is_known_true(subtrahend, I32ValueCondition::NonNegative)
+        && super::i32_extent_proof::scalar_place_covers_count(raw_aliases, minuend, subtrahend)
+    {
+        raw_aliases.add_i32_condition(output, I32ValueCondition::NonNegative);
+    }
 }
 
 fn record_i32_offset_result(

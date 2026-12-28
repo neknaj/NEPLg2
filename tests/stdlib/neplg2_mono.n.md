@@ -10,6 +10,7 @@ ret: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/mono/mono" as *
 
 fn main %impure fn void i32 \void:
@@ -17,15 +18,20 @@ fn main %impure fn void i32 \void:
     let def1 %SelfhostMonoDefId selfhost_mono_def_id_new 4 13
     let args0 %SelfhostMonoTypeArgRange selfhost_mono_type_arg_range_new 20 2
     let key0 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new def0 args0
-    let key1 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 4 12) (selfhost_mono_type_arg_range_new 20 2)
+    let key1 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 4 12 selfhost_mono_type_arg_range_new 20 2
     let key2 %SelfhostMonoInstanceKey selfhost_mono_instance_key_new def1 args0
+    let different_module selfhost_mono_instance_key_new selfhost_mono_def_id_new 5 12 args0
+    let different_first selfhost_mono_instance_key_new def0 selfhost_mono_type_arg_range_new 21 2
+    let different_count selfhost_mono_instance_key_new def0 selfhost_mono_type_arg_range_new 20 3
     let seed0 %i32 selfhost_mono_instance_key_seed key0
     let seed1 %i32 selfhost_mono_instance_key_seed key1
     let seed2 %i32 selfhost_mono_instance_key_seed key2
     let ok %bool:
         and:
-            and selfhost_mono_instance_key_eq key0 key1 eq seed0 seed1
-            and not selfhost_mono_instance_key_eq key0 key2 ne seed0 seed2
+            and eq key0 key1 eq seed0 seed1
+            and:
+                and not eq key0 key2 ne seed0 seed2
+                and not eq key0 different_module and not eq key0 different_first not eq key0 different_count
     if ok 0 1
 ```
 
@@ -39,6 +45,7 @@ ret: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "neplg2/core/mono/mono" as *
 
@@ -61,9 +68,9 @@ fn main %impure fn void i32 \void:
                 false
     let ok %bool:
         and:
-            and selfhost_mono_instance_key_is_valid valid_key assigned_ok
+            and is_valid valid_key assigned_ok
             and:
-                and not selfhost_mono_instance_key_is_valid invalid_key0 not selfhost_mono_instance_key_is_valid invalid_key1
+                and not is_valid invalid_key0 not is_valid invalid_key1
                 is_none pending
     if ok 0 1
 ```
@@ -78,20 +85,21 @@ ret: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/mono/mono" as *
 
 fn main %impure fn void i32 \void:
     let def %SelfhostMonoDefId selfhost_mono_def_id_new 1 2
     let args %SelfhostMonoTypeArgRange selfhost_mono_type_arg_range_new 3 4
     let key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new def args
-    let same_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 1 2) (selfhost_mono_type_arg_range_new 3 4)
-    let other_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 1 3) args
+    let same_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 1 2 selfhost_mono_type_arg_range_new 3 4
+    let other_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 1 3 args
     let record %SelfhostMonoInstanceRecord selfhost_mono_instance_record_new key selfhost_mono_instance_id_new 9
     let record_key %SelfhostMonoInstanceKey selfhost_mono_instance_record_key record
-    let record_id %SelfhostMonoInstanceId selfhost_mono_instance_record_id record
+    let record_id instance_id record
     let ok %bool:
         and:
-            and selfhost_mono_instance_key_eq key record_key selfhost_mono_instance_record_matches_key record same_key
+            and eq key record_key selfhost_mono_instance_record_matches_key record same_key
             and not selfhost_mono_instance_record_matches_key record other_key eq 9 selfhost_mono_instance_id_index record_id
     if ok 0 1
 ```
@@ -106,6 +114,7 @@ ret: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/mono/mono" as *
@@ -114,29 +123,30 @@ fn main %impure fn void i32 \void:
     let def %SelfhostMonoDefId selfhost_mono_def_id_new 6 7
     let args %SelfhostMonoTypeArgRange selfhost_mono_type_arg_range_new 8 2
     let key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new def args
-    let same_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 6 7) (selfhost_mono_type_arg_range_new 8 2)
-    let other_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new (selfhost_mono_def_id_new 6 8) args
+    let same_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 6 7 selfhost_mono_type_arg_range_new 8 2
+    let other_key %SelfhostMonoInstanceKey selfhost_mono_instance_key_new selfhost_mono_def_id_new 6 8 args
     match selfhost_mono_instance_cache_new:
         Result::Ok cache0:
-            let missing_before %bool is_none selfhost_mono_instance_cache_lookup &cache0 key
+            let missing_before %bool is_none get &cache0 key
             match selfhost_mono_instance_cache_intern cache0 key:
                 Result::Ok intern0:
-                    let id0 %SelfhostMonoInstanceId selfhost_mono_instance_cache_intern_result_id &intern0
+                    let id0 instance_id &intern0
                     let cache1 %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern0
                     match selfhost_mono_instance_cache_intern cache1 same_key:
                         Result::Ok intern1:
-                            let id1 %SelfhostMonoInstanceId selfhost_mono_instance_cache_intern_result_id &intern1
+                            let id1 instance_id &intern1
                             let cache2 %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern1
                             match selfhost_mono_instance_cache_intern cache2 other_key:
                                 Result::Ok intern2:
-                                    let id2 %SelfhostMonoInstanceId selfhost_mono_instance_cache_intern_result_id &intern2
+                                    let id2 instance_id &intern2
                                     let cache3 %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern2
-                                    let lookup_same %Option SelfhostMonoInstanceId selfhost_mono_instance_cache_lookup &cache3 same_key
-                                    let record0 %Option SelfhostMonoInstanceRecord selfhost_mono_instance_cache_record_at &cache3 id0
+                                    let lookup_same get &cache3 same_key
+                                    let record0 get &cache3 id0
+                                    let past_end is_none get &cache3 selfhost_mono_instance_id_new len &cache3
                                     let lookup_ok %bool:
                                         match lookup_same:
                                             Option::Some lookup_id:
-                                                eq selfhost_mono_instance_id_index id0 selfhost_mono_instance_id_index lookup_id
+                                                eq id0 lookup_id
                                             Option::None:
                                                 false
                                     let record_ok %bool:
@@ -147,11 +157,11 @@ fn main %impure fn void i32 \void:
                                                 false
                                     let ok %bool:
                                         and:
-                                            and missing_before eq 2 selfhost_mono_instance_cache_len &cache3
+                                            and and missing_before past_end eq 2 len &cache3
                                             and:
-                                                and eq 0 selfhost_mono_instance_id_index id0 eq selfhost_mono_instance_id_index id0 selfhost_mono_instance_id_index id1
+                                                and eq 0 selfhost_mono_instance_id_index id0 eq id0 id1
                                                 and eq 1 selfhost_mono_instance_id_index id2 and lookup_ok record_ok
-                                    selfhost_mono_instance_cache_free cache3
+                                    free cache3
                                     if ok 0 1
                                 Result::Err _e:
                                     1
@@ -173,6 +183,7 @@ ret: 0
 #indent 4
 
 #import "core/math" as *
+#import "core/traits/eq" as *
 #import "core/result" as *
 #import "neplg2/core/mono/mono" as *
 
@@ -185,12 +196,12 @@ fn main %impure fn void i32 \void:
             match selfhost_mono_instance_cache_intern cache invalid_key:
                 Result::Ok intern:
                     let leaked %SelfhostMonoInstanceCache selfhost_mono_instance_cache_intern_result_into_cache intern
-                    selfhost_mono_instance_cache_free leaked
+                    free leaked
                     1
                 Result::Err err:
                     let ok %bool match err:
                         SelfhostMonoInstanceCacheInternError::InvalidKey rejected:
-                            selfhost_mono_instance_key_eq invalid_key rejected
+                            eq invalid_key rejected
                         SelfhostMonoInstanceCacheInternError::Storage _kind:
                             false
                     if ok 0 1

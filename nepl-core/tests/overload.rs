@@ -1,18 +1,26 @@
 mod harness;
+#[path = "overload/ascriptions.rs"]
+mod ascriptions;
 #[path = "overload/lambda_results.rs"]
 mod lambda_results;
 #[path = "overload/match_results.rs"]
 mod match_results;
 #[path = "overload/diagnostic.rs"]
 mod diagnostic;
+#[path = "overload/function_boundaries.rs"]
+mod function_boundaries;
 #[path = "overload/function_values.rs"]
 mod function_values;
-#[path = "overload/grouped_arguments.rs"]
-mod grouped_arguments;
+#[path = "overload/nested_arguments.rs"]
+mod nested_arguments;
 #[path = "overload/following_arguments.rs"]
 mod following_arguments;
+#[path = "overload/prefix_arity.rs"]
+mod prefix_arity;
 #[path = "overload/pipe_chain.rs"]
 mod pipe_chain;
+#[path = "overload/scalar_definitions.rs"]
+mod scalar_definitions;
 #[path = "overload/trait_arguments.rs"]
 mod trait_arguments;
 use harness::run_main_i32;
@@ -143,7 +151,7 @@ fn take %fn bool i32 \x: 0";
         assert!(error
             .helps
             .iter()
-            .any(|h| h.contains("let") && h.contains("%bool") && h.contains("%i32")));
+            .any(|h| h.contains("result of `read`") && h.contains("`%bool`") && h.contains("`%i32`")));
         assert_eq!(error.secondary.len(), 2, "{diagnostics:?}");
         for label in &error.secondary {
             assert_eq!(
@@ -265,19 +273,19 @@ fn test_overload_cast_like() {
 
 // val_cast: Same name, same input type, different return type.
 // Case 1: i32 -> i32 (identity)
-fn val_cast <(i32)->i32> (v):
+fn val_cast %fn i32 i32 \v:
     v
 
 // Case 2: i32 -> bool (non-zero check)
-fn val_cast <(i32)->bool> (v):
+fn val_cast %fn i32 bool \v:
     ne v 0
 
-fn main <()*>i32> ():
-    let v <i32> 10
+fn main %impure fn void i32 \void:
+    let v %i32 10
     
     // Use type annotation on variable to select overload
-    let res_i32 <i32> val_cast v
-    let res_bool <bool> val_cast v
+    let res_i32 %i32 val_cast v
+    let res_bool %bool val_cast v
     
     // res_i32 should be 10, res_bool should be true
     if:
@@ -298,16 +306,16 @@ fn test_overload_print_like() {
 
 // my_print: Same name, different input types.
 // Case 1: i32 -> i32 (returns 1 to signal "printed i32")
-fn my_print <(i32)->i32> (v):
+fn my_print %fn i32 i32 \v:
     1
 
 // Case 2: bool -> i32 (returns 2 to signal "printed bool")
-fn my_print <(bool)->i32> (v):
+fn my_print %fn bool i32 \v:
     2
 
-fn main <()*>i32> ():
-    let s1 <i32> my_print 100
-    let s2 <i32> my_print true
+fn main %impure fn void i32 \void:
+    let s1 %i32 my_print 100
+    let s2 %i32 my_print true
     
     add s1 s2
 "#;
@@ -324,21 +332,21 @@ fn test_explicit_type_annotation_prefix() {
 #import "core/math" as *
 
 // magic: Same input, different return types
-fn magic <(i32)->i32> (v):
+fn magic %fn i32 i32 \v:
     add v 1
 
-fn magic <(i32)->bool> (v):
+fn magic %fn i32 bool \v:
     true
 
-fn main <()*>i32> ():
-    // Use <type> prefix expression to explicitly select overload
-    // This is useful when type cannot be inferred from context
+fn main %impure fn void i32 \void:
+    // 式全体の期待型で、引数型が等しいオーバーロードを選択する。
+    // 同じ型の注釈を重ねた場合も選択結果を維持する。
     
-    // Force selection of (i32)->i32
-    let v1 <i32> <i32> magic 10
+    // `%i32` は結果型が `i32` の定義を選択する。
+    let v1 %i32 %i32 magic 10
     
-    // Force selection of (i32)->bool
-    let v2 <bool> <bool> magic 10
+    // `%bool` は結果型が `bool` の定義を選択する。
+    let v2 %bool %bool magic 10
     
     if:
         v2
@@ -358,13 +366,13 @@ fn unannotated_result_overload_reports_typed_ambiguity_reason() {
 #target wasm
 #no_prelude
 
-fn magic <(i32)->i32> (v):
+fn magic %fn i32 i32 \v:
     v
 
-fn magic <(i32)->bool> (v):
+fn magic %fn i32 bool \v:
     true
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     let v magic 10
     0
 "#;
@@ -398,7 +406,7 @@ fn overload_expected_result_variable_keeps_numeric_candidates() {
 #indent 4
 #import "core/math" as *
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     if:
         true
         then mul 2 3
@@ -416,16 +424,16 @@ fn grouped_argument_overload_uses_later_items_before_reduction() {
 #no_prelude
 
 struct S:
-    tag <()>
+    tag %unit
 
-fn f <(i32)->i32> (_n):
+fn f %fn i32 i32 \_n:
     1
 
-fn f <(S)->i32> (_s):
+fn f %fn S i32 \_s:
     2
 
-fn main <()->i32> ():
-    let x <i32> f S
+fn main %fn void i32 \void:
+    let x %i32 f S
     x
 "#;
     let v = run_main_i32(src);
@@ -440,12 +448,12 @@ fn unit_like_struct_constructor_is_a_value() {
 #no_prelude
 
 struct A:
-    tag <()>
+    tag %unit
 
-fn use_a <(A)->i32> (_a):
+fn use_a %fn A i32 \_a:
     1
 
-fn main <()->i32> ():
+fn main %fn void i32 \void:
     use_a A
 "#;
     let v = run_main_i32(src);
@@ -463,8 +471,8 @@ fn grouped_constructor_argument_can_flow_into_generic_new_call() {
 #import "core/traits/hash" as *
 #import "alloc/collections/hashmap" as *
 
-fn main <()*>i32> ():
-    let hm <HashMap<i32, i32, DefaultHash32>> unwrap_ok new DefaultHash32
+fn main %impure fn void i32 \void:
+    let hm %HashMap i32 i32 DefaultHash32 unwrap_ok new DefaultHash32
     free hm
     0
 "#;
@@ -484,9 +492,9 @@ fn more_specific_get_overload_beats_generic_catchall() {
 #import "core/traits/hash" as *
 #import "alloc/collections/hashmap" as *
 
-fn main <()*>i32> ():
-    let hm <HashMap<i32, i32, DefaultHash32>> unwrap_ok new DefaultHash32
-    let got <i32> match get &hm 10:
+fn main %impure fn void i32 \void:
+    let hm %HashMap i32 i32 DefaultHash32 unwrap_ok new DefaultHash32
+    let got %i32 match get &hm 10:
         Option::Some v:
             v
         Option::None:
@@ -509,17 +517,17 @@ fn annotated_let_prefers_specific_get_over_generic_field_get() {
 #import "core/traits/hash" as *
 #import "alloc/collections/hashmap" as *
 
-fn must_hm <(Result<HashMap<i32, i32, DefaultHash32>, Diag>)*>HashMap<i32, i32, DefaultHash32>> (r):
+fn must_hm %impure fn Result HashMap i32 i32 DefaultHash32 Diag HashMap i32 i32 DefaultHash32 \r:
     match r:
         Result::Ok hm:
             hm
         Result::Err _d:
-            #intrinsic "unreachable" <> ()
+            #intrinsic "unreachable"
 
-fn main <()*>i32> ():
-    let hm <HashMap<i32, i32, DefaultHash32>> must_hm new DefaultHash32
-    let got <Option<i32>> get &hm 10
-    let out <i32> match got:
+fn main %impure fn void i32 \void:
+    let hm %HashMap i32 i32 DefaultHash32 must_hm new DefaultHash32
+    let got %Option i32 get &hm 10
+    let out %i32 match got:
         Option::Some v:
             v
         Option::None:

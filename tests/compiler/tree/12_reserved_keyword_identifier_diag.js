@@ -46,7 +46,7 @@ fn main %fn void i32 \\void:
 #indent 4
 #target core
 
-fn id <(i32)->i32> (fn):
+fn id %fn i32 i32 \\fn:
     fn
 
 fn main %fn void i32 \\void:

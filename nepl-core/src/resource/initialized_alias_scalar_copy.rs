@@ -26,18 +26,36 @@ impl ScalarFactCopies {
         source: &Place,
         target: &Place,
     ) {
+        self.extend_from_aliases(aliases, source, target, &[]);
+    }
+
+    pub(super) fn extend_from_aliases(
+        &mut self,
+        aliases: &RawCellAddressAliases,
+        source: &Place,
+        target: &Place,
+        sources: &[Place],
+    ) {
+        self.i32_differences
+            .copy_from_aliases(&aliases.i32_differences, source, sources, target);
+        self.i32_relations
+            .copy_from_aliases(&aliases.i32_relations, source, sources, target);
+        self.extend_single_source(aliases, source, target);
+        for alias in sources {
+            if alias != source {
+                self.extend_single_source(aliases, alias, target);
+            }
+        }
+    }
+
+    fn extend_single_source(
+        &mut self,
+        aliases: &RawCellAddressAliases,
+        source: &Place,
+        target: &Place,
+    ) {
         self.i32_facts
             .extend(aliases.i32_facts.facts_with_replaced_prefix(source, target));
-        self.i32_differences.extend(
-            aliases
-                .i32_differences
-                .facts_with_replaced_prefix(source, target),
-        );
-        self.i32_relations.extend(
-            aliases
-                .i32_relations
-                .facts_with_replaced_prefix(source, target),
-        );
         self.i32_scales.extend(
             aliases
                 .i32_scales

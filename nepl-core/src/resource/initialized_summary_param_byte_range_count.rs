@@ -2,13 +2,17 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use super::cell_state::{place_suffix_after_address_prefix, CellTable};
+use crate::types::TypeCtx;
+
+use super::cell_state::CellTable;
+use super::cell_state_raw_access::exact_address_suffix;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary_byte_range_model::RawCellInitializationParamCount;
+use super::initialized_summary_cells::summarize_initialized_suffix;
 use super::model::{CellState, Place, ResourceLocal};
-use super::summary_projection::summary_suffix_for_params;
 
 pub(super) fn collect_param_count_sources(
+    types: &TypeCtx,
     cells: &CellTable,
     raw_aliases: &RawCellAddressAliases,
     count: &Place,
@@ -35,12 +39,11 @@ pub(super) fn collect_param_count_sources(
         for entry_alias in raw_aliases.scalar_aliases_for_value(&entry.place) {
             for (param_index, param) in params.iter().enumerate() {
                 for param_alias in raw_aliases.scalar_aliases_for_value(&param.place) {
-                    let Some(suffix) =
-                        place_suffix_after_address_prefix(&entry_alias, &param_alias)
+                    let Some(suffix) = exact_address_suffix(&entry_alias, &param_alias)
+                        .and_then(|path| {
+                            summarize_initialized_suffix(types, params, raw_aliases, path)
+                        })
                     else {
-                        continue;
-                    };
-                    let Some(suffix) = summary_suffix_for_params(params, &suffix) else {
                         continue;
                     };
                     push_unique_param_count(

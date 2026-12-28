@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const lower = fs.readFileSync(path.join(root, "stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_host_request.nepl"), "utf8");
+const lower = fs.readFileSync(path.join(root, "stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_resumed_end_frame_host_request.nepl"), "utf8");
 const adapter = fs.readFileSync(path.join(root, "stdlib/platforms/gui/web/font_registered_end_frame_executor.nepl"), "utf8");
 
 assert.match(lower, /resumed_end_frame_schedule_owner_into_host_request/);

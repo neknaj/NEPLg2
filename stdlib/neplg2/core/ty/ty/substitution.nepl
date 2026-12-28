@@ -327,7 +327,7 @@ pub fn selfhost_type_substitution_result_into_output %impure fn SelfhostTypeSubs
     let evidence %SelfhostTypeSubstitutionEvidence *field::get_ref &result "evidence"
     let output_type_id %SelfhostTypeId evidence.output_type_id
     selfhost_type_substitution_step_table_free field::get result "step_table"
-    SelfhostTypeSubstitutionOutput (field::get result "arena") output_type_id
+    SelfhostTypeSubstitutionOutput field::get result "arena" output_type_id
 
 //: [置換/ちかん][結果/けっか]からアリーナの[所有権/しょゆうけん]を O(1) で[取/と]り[出/だ]す。
 //: [置換/ちかん][後/ご]の[型/かた] ID は `output.output_type_id` から[先/さき]に[取得/しゅとく]する。
@@ -344,7 +344,7 @@ fn selfhost_type_substitution_mix2 %fn i32 fn i32 i32 \a\b:
 
 //: selfhost_type_substitution_mix4: substitution hash 用に 4 値を[混/ま]ぜる
 fn selfhost_type_substitution_mix4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
-    selfhost_type_substitution_mix2 (selfhost_type_substitution_mix2 a b) (selfhost_type_substitution_mix2 c d)
+    selfhost_type_substitution_mix2 selfhost_type_substitution_mix2 a b selfhost_type_substitution_mix2 c d
 
 //: selfhost_type_substitution_step_kind_code: step kind を hash 用 code へ[写/うつ]す
 fn selfhost_type_substitution_step_kind_code %fn SelfhostTypeSubstitutionStepKind i32 \kind:
@@ -816,7 +816,7 @@ fn selfhost_type_substitution_substitute_type_result %impure fn SelfhostTypeAren
                         SelfhostTypeRecord::Applied applied:
                             selfhost_type_substitution_substitute_applied_result arena step_table bindings type_id applied sub fuel 1
                         SelfhostTypeRecord::Reference reference:
-                            match selfhost_type_substitution_substitute_type_result arena step_table bindings reference.target (sub fuel 1):
+                            match selfhost_type_substitution_substitute_type_result arena step_table bindings reference.target sub fuel 1:
                                 Result::Err e: Result::Err e
                                 Result::Ok node:
                                     let steps node.step_table
@@ -1067,7 +1067,7 @@ fn selfhost_type_substitution_stage0_add_base_types %impure fn SelfhostTypeArena
                             let arena3 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena parameter_alloc
                             match selfhost_type_substitution_stage0_type_arg_vector parameter_id:
                                 Result::Ok applied_args:
-                                    match selfhost_type_arena_add_applied_named arena3 (selfhost_named_type_id_new 71) applied_args:
+                                    match selfhost_type_arena_add_applied_named arena3 selfhost_named_type_id_new 71 applied_args:
                                         Result::Ok applied_alloc:
                                             let applied_id %SelfhostTypeId selfhost_type_arena_alloc_type_id &applied_alloc
                                             let arena4 %SelfhostTypeArena selfhost_type_arena_alloc_into_arena applied_alloc

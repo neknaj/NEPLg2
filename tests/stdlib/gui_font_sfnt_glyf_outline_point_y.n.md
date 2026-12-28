@@ -5,6 +5,7 @@
 ## point y storage and reader preserve owner boundaries
 
 neplg2:test[stdio, normalize_newlines]
+case: glyf_point_y_storage_and_read_recovery
 exit_code: 0
 stdout: ""
 ```neplg2
@@ -35,11 +36,11 @@ fn make_point_y_bad_stream %fn GuiSfntSimpleGlyphTopology GuiSfntSimpleGlyphPoin
     gui_sfnt_simple_glyph_point_stream topology 0 1 1000 1000 1 0 2000 0
 
 fn push_byte %impure fn ByteBuilder impure fn i32 Result ByteBuilder str \builder\byte:
-    match byte_builder_push_u8 builder byte:
+    match push builder byte:
         Result::Ok next:
             Result::Ok next
         Result::Err error:
-            byte_builder_error_free error
+            free error
             Result::Err "push_u8"
 
 fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_result:
@@ -47,9 +48,9 @@ fn finish_bytes %impure fn Result ByteBuilder str Result ByteBuf str \builder_re
         Result::Err message:
             Result::Err message
         Result::Ok builder:
-            match byte_builder_finish builder:
+            match finish builder:
                 Result::Err error:
-                    byte_builder_error_free error
+                    free error
                     Result::Err "finish"
                 Result::Ok bytes:
                     Result::Ok bytes
@@ -377,20 +378,20 @@ fn point_y_read_push_success_ok %impure fn void bool \void:
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Fits capacity:
                     match prepare_point_y_storage &capacity &limit:
                         Result::Err _message:
-                            io_bytebuf_free bytes
+                            free bytes
                             false
                         Result::Ok storage0:
                             match gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::PointY:
                                 Result::Err _cursor_error:
                                     gui_sfnt_simple_glyph_outline_storage_free storage0
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     false
                                 Result::Ok y_cursor0:
                                     match gui_sfnt_glyf_read_push_point_y &bytes glyf stream storage0 y_cursor0 0:
                                         Result::Err error1:
                                             let recovered1 %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_error_storage error1
                                             gui_sfnt_simple_glyph_outline_storage_free recovered1
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             false
                                         Result::Ok y_push1:
                                             let y_cursor1 %GuiSfntSimpleGlyphOutlineScalarRegionCursor gui_sfnt_simple_glyph_point_y_read_push_cursor &y_push1
@@ -399,7 +400,7 @@ fn point_y_read_push_success_ok %impure fn void bool \void:
                                                 Result::Err error2:
                                                     let recovered2 %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_error_storage error2
                                                     gui_sfnt_simple_glyph_outline_storage_free recovered2
-                                                    io_bytebuf_free bytes
+                                                    free bytes
                                                     false
                                                 Result::Ok y_push2:
                                                     let y_cursor2 %GuiSfntSimpleGlyphOutlineScalarRegionCursor gui_sfnt_simple_glyph_point_y_read_push_cursor &y_push2
@@ -407,16 +408,16 @@ fn point_y_read_push_success_ok %impure fn void bool \void:
                                                     let len_ok %bool eq 8 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &storage2
                                                     let next_ok %bool eq 8 gui_sfnt_simple_glyph_outline_scalar_region_cursor_next_index &y_cursor2
                                                     gui_sfnt_simple_glyph_outline_storage_free storage2
-                                                    io_bytebuf_free bytes
+                                                    free bytes
                                                     and len_ok next_ok
                 GuiSfntSimpleGlyphOutlineCapacityCheck::InvalidTopology _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::CommandCountOverflow _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Rejected _rejected:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
 
 fn point_y_read_failure_recovers_owner_ok %impure fn void bool \void:
@@ -433,20 +434,20 @@ fn point_y_read_failure_recovers_owner_ok %impure fn void bool \void:
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Fits capacity:
                     match prepare_point_y_storage &capacity &limit:
                         Result::Err _message:
-                            io_bytebuf_free bytes
+                            free bytes
                             false
                         Result::Ok storage:
                             match gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::PointY:
                                 Result::Err _cursor_error:
                                     gui_sfnt_simple_glyph_outline_storage_free storage
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     false
                                 Result::Ok y_cursor:
                                     match gui_sfnt_glyf_read_push_point_y &bytes glyf stream storage y_cursor 0:
                                         Result::Ok pushed:
                                             let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_storage pushed
                                             gui_sfnt_simple_glyph_outline_storage_free recovered
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             false
                                         Result::Err error:
                                             let kind_ok %bool point_y_read_push_error_kind_is &error GuiSfntSimpleGlyphPointYReadPushErrorKind::ReadFailed
@@ -463,16 +464,16 @@ fn point_y_read_failure_recovers_owner_ok %impure fn void bool \void:
                                             let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_error_storage error
                                             let len_ok %bool eq 6 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &recovered
                                             gui_sfnt_simple_glyph_outline_storage_free recovered
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             and kind_ok and parse_some and point_none len_ok
                 GuiSfntSimpleGlyphOutlineCapacityCheck::InvalidTopology _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::CommandCountOverflow _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Rejected _rejected:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
 
 fn point_y_read_push_failure_preserves_point_ok %impure fn void bool \void:
@@ -489,20 +490,20 @@ fn point_y_read_push_failure_preserves_point_ok %impure fn void bool \void:
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Fits capacity:
                     match prepare_point_y_storage &capacity &limit:
                         Result::Err _message:
-                            io_bytebuf_free bytes
+                            free bytes
                             false
                         Result::Ok storage:
                             match gui_sfnt_simple_glyph_outline_scalar_region_cursor_try_from_capacity &capacity GuiSfntSimpleGlyphOutlineScalarRegion::PointY:
                                 Result::Err _cursor_error:
                                     gui_sfnt_simple_glyph_outline_storage_free storage
-                                    io_bytebuf_free bytes
+                                    free bytes
                                     false
                                 Result::Ok y_cursor:
                                     match gui_sfnt_glyf_read_push_point_y &bytes glyf stream storage y_cursor 1:
                                         Result::Ok pushed:
                                             let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_storage pushed
                                             gui_sfnt_simple_glyph_outline_storage_free recovered
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             false
                                         Result::Err error:
                                             let kind_ok %bool point_y_read_push_error_kind_is &error GuiSfntSimpleGlyphPointYReadPushErrorKind::PushFailed
@@ -520,16 +521,16 @@ fn point_y_read_push_failure_preserves_point_ok %impure fn void bool \void:
                                             let recovered %GuiSfntSimpleGlyphOutlineStorage gui_sfnt_simple_glyph_point_y_read_push_error_storage error
                                             let len_ok %bool eq 6 gui_sfnt_simple_glyph_outline_storage_scalar_slots_len &recovered
                                             gui_sfnt_simple_glyph_outline_storage_free recovered
-                                            io_bytebuf_free bytes
+                                            free bytes
                                             and kind_ok and parse_none and point_ok and push_kind_ok len_ok
                 GuiSfntSimpleGlyphOutlineCapacityCheck::InvalidTopology _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::CommandCountOverflow _topology:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
                 GuiSfntSimpleGlyphOutlineCapacityCheck::Rejected _rejected:
-                    io_bytebuf_free bytes
+                    free bytes
                     false
 
 fn main %impure fn void i32 \void:

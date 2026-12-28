@@ -1,9 +1,5 @@
 #indent 4
 
-#import "core/mem" as *
-#import "core/mem/raw" as *
-#import "core/math" as *
-
 //: # string/scanner
 //: `str` を byte offset で読む parser / scanner 向け helper を集める module です。
 //:
@@ -47,6 +43,11 @@
 //:     test_report_exit_code shown
 //: ```
 
+#import "core/ascii" as { is_ascii_digit, is_ascii_upper, is_ascii_lower, is_ascii_alpha, is_ascii_alnum, is_ascii_hex_digit }
+#import "core/mem" as *
+#import "core/mem/raw" as *
+#import "core/math" as *
+
 //: scanner_string_addr: `str` の内部 address を scanner module 内部で読む
 //:
 //: [目的/もくてき]:
@@ -55,7 +56,7 @@
 //: [注意/ちゅうい]:
 //: - この helper は公開しません。scanner 利用者は range helper / byte classification helper を使います。
 fn scanner_string_addr %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 //: scanner_str_byte_len: scanner 用の byte length 取得 helper
 //:
@@ -75,7 +76,7 @@ fn scanner_string_byte_at_checked_raw %fn str fn i32 i32 \s\idx:
 //: scanner_byte_is_ascii_digit: 内部 scanner 用に ASCII digit byte を判定する
 //:
 //: [目的/もくてき]:
-//: - public wrapper と range scanner が共有する ASCII digit 判定を 1 箇所に集約します。
+//: - 終端を示す -1 を含めて整数のまま比較する。文字を受け取る場合と同じ `core/ascii` の判定を使う。
 //:
 //: [契約/けいやく]:
 //: - `b` が `'0'..'9'` の byte 値なら `true` を返します。
@@ -137,7 +138,7 @@ fn scanner_string_byte_at_checked_raw %fn str fn i32 i32 \s\idx:
 //:     test_report_exit_code shown
 //: ```
 pub fn scanner_byte_is_ascii_digit %fn i32 bool \b:
-    and ge b '0' le b '9'
+    is_ascii_digit b
 
 //: scanner_byte_is_ascii_upper: 内部 scanner 用に ASCII upper-case byte を判定する
 //:
@@ -169,7 +170,7 @@ pub fn scanner_byte_is_ascii_digit %fn i32 bool \b:
 //:     test_report_exit_code shown
 //: ```
 pub fn scanner_byte_is_ascii_upper %fn i32 bool \b:
-    and ge b 'A' le b 'Z'
+    is_ascii_upper b
 
 //: scanner_byte_is_ascii_lower: 内部 scanner 用に ASCII lower-case byte を判定する
 //:
@@ -201,7 +202,7 @@ pub fn scanner_byte_is_ascii_upper %fn i32 bool \b:
 //:     test_report_exit_code shown
 //: ```
 pub fn scanner_byte_is_ascii_lower %fn i32 bool \b:
-    and ge b 'a' le b 'z'
+    is_ascii_lower b
 
 //: scanner_byte_is_ascii_alpha: 内部 scanner 用に ASCII alphabet byte を判定する
 //:
@@ -232,7 +233,7 @@ pub fn scanner_byte_is_ascii_lower %fn i32 bool \b:
 //:     test_report_exit_code shown
 //: ```
 pub fn scanner_byte_is_ascii_alpha %fn i32 bool \b:
-    or scanner_byte_is_ascii_upper b scanner_byte_is_ascii_lower b
+    is_ascii_alpha b
 
 //: scanner_byte_is_ascii_inline_space: 内部 scanner 用に同一行内空白 byte を判定する
 //:
@@ -297,6 +298,24 @@ pub fn scanner_byte_is_ascii_inline_space %fn i32 bool \b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: バイト位置を順に参照し、数字の直後に現れる入力終端を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text "1"
+//:     assert str_byte_is_ascii_digit byte_at_or text 0 -1
+//:     assert_eq false str_byte_is_ascii_digit byte_at_or text 1 -1
+//:     0
+//: ```
 pub fn str_byte_is_ascii_digit %fn i32 bool \b:
     scanner_byte_is_ascii_digit b
 
@@ -313,6 +332,24 @@ pub fn str_byte_is_ascii_digit %fn i32 bool \b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: UTF-8 の多バイト文字が先行する場合も、バイト位置を用いて英大文字を検査する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text "字A"
+//:     assert_eq false str_byte_is_ascii_upper byte_at_or text 0 -1
+//:     assert str_byte_is_ascii_upper byte_at_or text 3 -1
+//:     0
+//: ```
 pub fn str_byte_is_ascii_upper %fn i32 bool \b:
     scanner_byte_is_ascii_upper b
 
@@ -329,6 +366,24 @@ pub fn str_byte_is_ascii_upper %fn i32 bool \b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: 先頭の空白とタブを読み飛ばし、最初の文字が英小文字かを調べる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text " \tab"
+//:     let start str_skip_inline_space_range text 0 len text
+//:     assert str_byte_is_ascii_lower byte_at_or text start -1
+//:     0
+//: ```
 pub fn str_byte_is_ascii_lower %fn i32 bool \b:
     scanner_byte_is_ascii_lower b
 
@@ -340,6 +395,26 @@ pub fn str_byte_is_ascii_lower %fn i32 bool \b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: 区切り記号の前後で、数字と英字を区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text "2:B"
+//:     let offset str_find_byte_range text 0 len text ':'
+//:     assert_eq 1 offset
+//:     assert_eq false str_byte_is_ascii_alpha byte_at_or text 0 -1
+//:     assert str_byte_is_ascii_alpha byte_at_or text 2 -1
+//:     0
+//: ```
 pub fn str_byte_is_ascii_alpha %fn i32 bool \b:
     scanner_byte_is_ascii_alpha b
 
@@ -351,8 +426,27 @@ pub fn str_byte_is_ascii_alpha %fn i32 bool \b:
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: 英数字とアンダースコアを区別する。入力終端と範囲外の整数を除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     assert str_byte_is_ascii_alnum 'z'
+//:     assert str_byte_is_ascii_alnum '9'
+//:     assert_eq false str_byte_is_ascii_alnum '_'
+//:     assert_eq false str_byte_is_ascii_alnum -1
+//:     assert_eq false str_byte_is_ascii_alnum 321
+//:     0
+//: ```
 pub fn str_byte_is_ascii_alnum %fn i32 bool \b:
-    or scanner_byte_is_ascii_alpha b scanner_byte_is_ascii_digit b
+    is_ascii_alnum b
 
 //: str_byte_is_ascii_hex_digit: byte が ASCII 16 進 digit か判定する
 //:
@@ -361,14 +455,31 @@ pub fn str_byte_is_ascii_alnum %fn i32 bool \b:
 //: - `g`、`G`、prefix 文字、non-ASCII byte は `false` です。
 //:
 //: [現状/げんじょう]:
-//: - lowercase / uppercase の範囲判定を作り、最後に digit 判定と `or` で合成します。
+//: - `core/ascii` の `is_ascii_hex_digit` で英字と数字の範囲を検査する。
 //:
 //: [計算量/けいさんりょう]:
 //: - O(1)
+//:
+//: 十六進数の接頭辞に含まれる英字を数字から除く。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/string/scanner" as *
+//:| #import "core/str" as *
+//:| #import "core/test" as *
+//: fn main %fn void i32 \void:
+//:     let text "0xFa"
+//:     assert_eq false str_byte_is_ascii_hex_digit byte_at_or text 1 -1
+//:     assert str_byte_is_ascii_hex_digit byte_at_or text 2 -1
+//:     assert str_byte_is_ascii_hex_digit byte_at_or text 3 -1
+//:     0
+//: ```
 pub fn str_byte_is_ascii_hex_digit %fn i32 bool \b:
-    let lower %bool and ge b 'a' le b 'f'
-    let upper %bool and ge b 'A' le b 'F'
-    or scanner_byte_is_ascii_digit b or lower upper
+    is_ascii_hex_digit b
 
 //: str_byte_is_ascii_inline_space: 1 行内で読み飛ばす ASCII 空白 byte か判定する
 //:

@@ -116,16 +116,34 @@ impl RawValueOrigins {
         out
     }
 
-    /// raw view origin を別の summary 用 table へ materialize するための snapshot を返す。
-    ///
-    /// 通常の問い合わせは `origin_for` / `origins_for` を使う。ここでは release
-    /// may-summary が path ごとの origin を alias group へ変換するため、内部表現を
-    /// 変更可能な参照として漏らさず、値の組として返す。
-    pub(super) fn origin_pairs(&self) -> Vec<(Place, Place)> {
-        self.origins
-            .iter()
-            .map(|origin| (origin.place.clone(), origin.origin.clone()))
-            .collect()
+    /// 登録順で由来を列挙する。呼び出し側で保持する組だけを複製する。
+    pub(super) fn origin_pairs(&self) -> impl Iterator<Item = (&Place, &Place)> {
+        self.origins.iter().map(|entry| (&entry.place, &entry.origin))
+    }
+
+    /// 局所変数を経由して結果に転記した値は、スコープ外の供給元と対応付ける。
+    /// 参照先の内容は後から変化し得るため、値の射影だけをたどる。
+    pub(super) fn preserve_scalar_result(&mut self, result: &Place, locals: &[Place]) {
+        use super::initialized_alias_i32_offset::place_has_raw_address_projection;
+        let retiring = |place: &Place| {
+            locals.iter().any(|local| place.suffix_after(local).is_some())
+        };
+        for index in 0..self.origins.len() {
+            let entry = &self.origins[index];
+            if entry.place.suffix_after(result).is_none()
+                || place_has_raw_address_projection(&entry.place)
+                || place_has_raw_address_projection(&entry.origin)
+                || !retiring(&entry.origin)
+            {
+                continue;
+            }
+            let source = self.origins_for(&entry.origin).into_iter()
+                .take_while(|place| place != &entry.place && !place_has_raw_address_projection(place))
+                .find(|place| !retiring(place));
+            if let Some(source) = source.filter(value_origin_place_is_stable) {
+                self.origins[index].origin = source;
+            }
+        }
     }
 
     pub(super) fn clear_prefix(&mut self, place: &Place) {
@@ -136,22 +154,11 @@ impl RawValueOrigins {
     }
 
     pub(super) fn merge_paths<'a>(
-        paths: impl IntoIterator<Item = &'a RawValueOrigins>,
-    ) -> RawValueOrigins {
-        let paths = paths.into_iter().collect::<Vec<_>>();
-        let mut out = RawValueOrigins::default();
-        if let Some(first) = paths.first() {
-            for origin in &first.origins {
-                if paths
-                    .iter()
-                    .skip(1)
-                    .all(|path| path.origins.iter().any(|existing| existing == origin))
-                {
-                    out.set(&origin.place, &origin.origin);
-                }
-            }
+        paths: impl Iterator<Item = &'a Self> + Clone,
+    ) -> Self {
+        Self {
+            origins: super::initialized_alias::common_facts(paths.map(|p| p.origins.as_slice())),
         }
-        out
     }
 
     fn step(&self, place: &Place) -> Option<Place> {

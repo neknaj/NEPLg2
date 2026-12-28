@@ -1,5 +1,6 @@
 use super::effect_check::ResourceEffectBoundaryEngine;
-use super::effect_identity::RawIdentityTable;
+use super::effect_identity::{RawIdentitySource, RawIdentityTable};
+use super::effect_region_input::may_return_region;
 use super::effect_summary::{ParameterReturn, RawIdentityReturnProjection};
 use super::function_alias::FunctionAliasTable;
 use super::model::{Place, ResourceCallTarget};
@@ -17,9 +18,11 @@ impl ResourceEffectBoundaryEngine<'_> {
             return;
         }
         let ResourceCallTarget::User { name, .. } = target else {
+            self.mark_unknown_region_result(identities, output);
             return;
         };
         let Some(summary) = self.summaries.get(name) else {
+            self.mark_unknown_region_result(identities, output);
             return;
         };
         self.apply_internal_alloc_return_identities(
@@ -48,6 +51,7 @@ impl ResourceEffectBoundaryEngine<'_> {
             for arg in args {
                 identities.merge_identity(arg, output);
             }
+            self.mark_unknown_region_result(identities, output);
             return;
         }
         for function in functions {
@@ -60,7 +64,16 @@ impl ResourceEffectBoundaryEngine<'_> {
                 for parameter_return in &summary.parameter_returns {
                     self.copy_parameter_return_identity(identities, output, args, parameter_return);
                 }
+            } else {
+                self.mark_unknown_region_result(identities, output);
             }
+        }
+    }
+
+    // 外部関数などの未証明の戻り値は合流の際にも明示的に残す。
+    fn mark_unknown_region_result(&self, identities: &mut RawIdentityTable, output: &Place) {
+        if self.track_alloc_identities && self.types.is_some_and(|t| may_return_region(t, output.ty)) {
+            identities.mark_unproven(output);
         }
     }
 
@@ -76,7 +89,17 @@ impl ResourceEffectBoundaryEngine<'_> {
             else {
                 continue;
             };
-            identities.mark_many(&target, &returned.origins);
+            if returned.origins.iter().any(|origin| origin.source == RawIdentitySource::UnprovenRegion) {
+                // 未証明の経路は合流点に記録する。他の経路の入力まで汚染しない。
+                identities.mark_unproven(&target);
+                for origin in &returned.origins {
+                    if origin.source != RawIdentitySource::UnprovenRegion {
+                        identities.mark_many(&target, core::slice::from_ref(origin));
+                    }
+                }
+            } else {
+                identities.mark_many(&target, &returned.origins);
+            }
         }
     }
 

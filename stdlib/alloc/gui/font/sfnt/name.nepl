@@ -179,7 +179,7 @@ fn gui_sfnt_name_selection_empty %fn void GuiSfntNameSelection \void:
     gui_sfnt_name_selection none none none
 
 fn gui_sfnt_name_checked_range %fn &ByteBuf fn i32 fn i32 fn GuiSfntParseErrorKind Result unit GuiSfntParseError \bytes\offset\size\kind:
-    let total %i32 io_bytebuf_len_ref bytes
+    let total %i32 len bytes
     if:
         or lt offset 0 lt size 0
         then:
@@ -202,7 +202,7 @@ fn gui_sfnt_name_read_u8 %fn &ByteBuf fn i32 fn GuiSfntParseErrorKind Result i32
         Result::Err error:
             Result::Err error
         Result::Ok _:
-            match io_bytebuf_byte_at bytes offset:
+            match byte_at bytes offset:
                 Option::Some byte:
                     Result::Ok byte
                 Option::None:

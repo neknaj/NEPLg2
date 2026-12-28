@@ -21,23 +21,23 @@ ret: 0
 #import "core/hash/hash32" as primitive
 
 fn verify <.T: Hash&HashKey&Copy> %fn .T fn i32 unit \item\expected:
-    assert (HashKey::eq item item)
-    assert eq expected (hash32 item)
-    assert eq expected (HashKey::hash32 item)
-    assert eq expected (hash_with DefaultHash32 item)
+    assert HashKey::eq item item
+    assert eq expected hash32 item
+    assert eq expected HashKey::hash32 item
+    assert eq expected hash_with DefaultHash32 item
 
 fn main %fn void i32 \void:
     verify true 920564995
     verify false -1832243442
     verify -2147483648 -1122851478
     verify 2147483647 1449607079
-    verify (%u8 cast 42) -438702384
-    verify (%i64 cast 42) -438702384
-    verify (%i64 cast -1) -1832243442
+    verify %u8 cast 42 -438702384
+    verify %i64 cast 42 -438702384
+    verify %i64 cast -1 -1832243442
     verify "" -1421968373
     verify "AあB" -1785862355
     verify "🙂" 1074728266
-    assert eq (primitive::hash32 "日本語") -362467182
+    assert eq primitive::hash32 "日本語" -362467182
     0
 ```
 
@@ -59,12 +59,17 @@ ret: 0
 fn main %fn void i32 \void:
     let initial finalize new
     let piece new |> update "AあB" 0 2 |> update "AあB" 2 5
-    assert eq (finalize piece) -814277568
-    assert eq (new |> update "AあB" 0 2147483647 |> finalize) -814277568
-    assert eq (new |> update "AあB" -1 3 |> finalize) initial
-    assert eq (new |> update "AあB" 2 2 |> finalize) initial
-    assert eq (new |> update "AあB" 5 6 |> finalize) initial
-    assert eq (new |> update 65 |> update 0 |> update 66 |> finalize) -1809983086
+    assert eq finalize piece -814277568
+    let all_bytes new |> update "AあB" 0 2147483647 |> finalize
+    assert eq all_bytes -814277568
+    let before new |> update "AあB" -1 3 |> finalize
+    assert eq before initial
+    let short new |> update "AあB" 2 2 |> finalize
+    assert eq short initial
+    let past new |> update "AあB" 5 6 |> finalize
+    assert eq past initial
+    let split new |> update 65 |> update 0 |> update 66 |> finalize
+    assert eq split -1809983086
     0
 ```
 
@@ -98,10 +103,10 @@ impl HashKey for Key:
         key.index
 
 fn main %fn void i32 \void:
-    assert eq 42 (hash32 (Key 41))
-    assert eq 41 (HashKey::hash32 (Key 41))
-    assert eq 41 (hash_with DefaultHash32 (Key 41))
-    assert (HashKey::eq (Key 1) (Key 1))
+    assert eq 42 hash32 Key 41
+    assert eq 41 HashKey::hash32 Key 41
+    assert eq 41 hash_with DefaultHash32 Key 41
+    assert HashKey::eq Key 1 Key 1
     0
 ```
 
@@ -130,9 +135,9 @@ impl Hash for Record:
 fn main %fn void i32 \void:
     let integer %fn i32 i32 @hash32
     let record %fn Record i32 @hash32
-    assert eq (integer 42) -438702384
-    assert eq (record (Record 42)) 42
-    assert eq (hash32 42) -438702384
-    assert eq (hash32 (Record 42)) 42
+    assert eq integer 42 -438702384
+    assert eq record Record 42 42
+    assert eq hash32 42 -438702384
+    assert eq hash32 Record 42 42
     0
 ```

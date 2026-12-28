@@ -1,0 +1,80 @@
+//: # 入力とタイマーを待つタスク
+//: 1 個のタスクと 2 件分の入力に固定の領域を割り当てる。イベントループが
+//: 全状態を保持し、実行可能なタスクがない間は次の模擬通知に進む。
+//: 実機での割り込み処理と休止への移行はプラットフォーム側で同期する。
+#entry example
+#target core
+#indent 4
+#no_prelude
+
+#import "core/math/i32" as *
+#import "core/math/bool" as *
+#import "core/task/state" as task
+#import "core/task/executor" as executor
+#import "core/task/notify" as notify
+#import "core/task/timer" as timer
+
+//: 時刻 6 の期限前通知、入力 2 件、時刻 9 の期限到達を順に配送する。
+//: `stop` を指定すると期限到達前に取り消す。入力の合計と最終状態を確認し、
+//: 本体の実行回数を返す。完了時は 3 回、取消時は 2 回である。
+pub fn run %fn bool i32 \stop:
+    let input 1
+    let timeout 2
+    let mut state task::spawn task::new 0
+    let id task::token state
+    let mut inbox notify::empty
+    let mut interest or input timeout
+    let mut alarm timer::at 9
+    let mut ready executor::update 0 state
+    let mut previous -1
+    let mut first 0
+    let mut second 0
+    let mut sum 0
+    let mut polls 0
+    let mut event 0
+    while and lt polls 4 or ne ready 0 lt event 3:
+        do:
+            let selected executor::next ready previous
+            if ge selected 0:
+                then:
+                    set previous selected
+                    set state task::begin state id
+                    set ready executor::update ready state
+                    set polls add polls 1
+                    let received and interest notify::read inbox id
+                    set inbox notify::clear inbox id received
+                    if ne and received input 0:
+                        then:
+                            set sum add first second
+                            set interest timeout
+                        else: unit
+                    if ne and received timeout 0:
+                        then: set state task::complete state id
+                        else: set state notify::suspend state id inbox interest
+                else:
+                    if eq event 1:
+                        then:
+                            set first 19
+                            set inbox notify::send inbox state id input
+                            set second 23
+                            set inbox notify::send inbox state id input
+                        else:
+                            if and stop eq event 2:
+                                then:
+                                    set alarm timer::off
+                                    set state task::cancel state id
+                                else: unit
+                            let now if eq event 0 6 9
+                            if timer::due alarm now:
+                                then:
+                                    set alarm timer::off
+                                    set inbox notify::send inbox state id timeout
+                                else: unit
+                    set event add event 1
+                    set state notify::resume state inbox interest
+            set ready executor::update ready state
+    let finished if stop task::cancelled state task::completed state
+    if and finished eq sum 42 polls -1
+
+fn example %fn void i32 \void:
+    run false

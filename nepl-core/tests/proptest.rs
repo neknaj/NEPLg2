@@ -94,7 +94,7 @@ where
 
 {}
 
-fn main <()*>i32> ():
+fn main %impure fn void i32 \void:
     target_function {}
 "#,
         nepl_fn_body, input
@@ -127,7 +127,7 @@ fn prop_add_commutative() {
     runner.run(strategy, |x| {
         // NEPLコード: x + 10 を計算
         let body = r#"
-fn target_function <(i32)->i32> (x):
+fn target_function %fn i32 i32 \x:
     add x 10
 "#;
         check_nepl_property_fn(x, body, |res| {
@@ -149,8 +149,8 @@ fn prop_sub_inverse() {
 
     runner.run(strategy, |x| {
         let body = r#"
-fn target_function <(i32)->i32> (x):
-    let added <i32> add x 10
+fn target_function %fn i32 i32 \x:
+    let added %i32 add x 10
     sub added 10
 "#;
         check_nepl_property_fn(x, body, |res| {

@@ -11,6 +11,14 @@ pub(super) fn known_extent_mismatch(
     required: &Place,
 ) -> Option<super::report::OwnerExtentMismatch> {
     let required_bytes = u64::try_from(raw_aliases.i32_value(required)?).ok()?;
+    known_byte_extent_mismatch(raw_aliases, extent, required_bytes)
+}
+
+pub(super) fn known_byte_extent_mismatch(
+    raw_aliases: &RawCellAddressAliases,
+    extent: &OwnerStorageExtent,
+    required_bytes: u64,
+) -> Option<super::report::OwnerExtentMismatch> {
     let (source, scale) = match extent {
         OwnerStorageExtent::PayloadBytes { bytes } => (bytes, 1),
         OwnerStorageExtent::PayloadBytesScaled { source, scale } => (source, *scale),

@@ -20,6 +20,8 @@
 #import "core/result" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/resolve/type_resolver/constructor" as { SelfhostTypeConstructorTable, empty_constructors, fork_constructors, selfhost_type_constructor_table_free }
+#import "neplg2/core/resolve/type_resolver/label_scope" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/effect" as *
@@ -57,6 +59,48 @@ impl Copy for EnumOrigin:
     fn copy_mark %fn EnumOrigin EnumOrigin \self:
         self
 
+//: 型パラメータの推論変数は宣言順に連続して確保する。署名中の出現順とは独立に記録する。
+pub struct DeclaredParameters:
+    first %i32
+    count %i32
+    bounds %Option TypeBounds
+
+impl Clone for DeclaredParameters:
+    fn clone %fn &DeclaredParameters DeclaredParameters \self:
+        *self
+
+impl Copy for DeclaredParameters:
+    fn copy_mark %fn DeclaredParameters DeclaredParameters \self:
+        self
+
+//: バリアントの所属と、コンストラクタに割り当てた型パラメータを保持する。
+//: 同じ列挙型に属するバリアントでも、推論変数の番号はコンストラクタごとに異なる。
+pub struct VariantBinding:
+    owner %EnumOrigin
+    parameters %Option DeclaredParameters
+
+impl Clone for VariantBinding:
+    fn clone %fn &VariantBinding VariantBinding \self:
+        *self
+
+impl Copy for VariantBinding:
+    fn copy_mark %fn VariantBinding VariantBinding \self:
+        self
+
+//: 具体化した署名は使用位置と定義 ID の組で識別する。通常の名前解決は宣言の署名を参照する。
+pub enum SignatureOrigin:
+    Variant %VariantBinding
+    Parameters %DeclaredParameters
+    Application %SelfhostSourceSpan
+
+impl Clone for SignatureOrigin:
+    fn clone %fn &SignatureOrigin SignatureOrigin \self:
+        *self
+
+impl Copy for SignatureOrigin:
+    fn copy_mark %fn SignatureOrigin SignatureOrigin \self:
+        self
+
 //: SelfhostCallableSignature: DefId に対応する callable signature record
 //:
 //: [目的/もくてき]:
@@ -69,7 +113,7 @@ pub struct SelfhostCallableSignature:
     generic_state %SelfhostGenericInferenceState
     span %SelfhostSourceSpan
     visibility %SelfhostSignatureVisibility
-    origin %Option EnumOrigin
+    origin %Option SignatureOrigin
 
 impl Clone for SelfhostCallableSignature:
     fn clone %fn &SelfhostCallableSignature SelfhostCallableSignature \self:
@@ -79,6 +123,34 @@ impl Copy for SelfhostCallableSignature:
     fn copy_mark %fn SelfhostCallableSignature SelfhostCallableSignature \self:
         self
 
+//: 列挙型の宣言に由来する署名だけを修飾名の候補とする。
+pub fn variant_origin %fn SelfhostCallableSignature Option EnumOrigin \signature:
+    match signature.origin:
+        Option::None: none
+        Option::Some origin:
+            match origin:
+                SignatureOrigin::Variant variant: some variant.owner
+                _: none
+
+//: 関数、構造体、列挙型のいずれでも、明示型引数を宣言順に割り当てる。
+pub fn declared_parameters %fn SignatureOrigin Option DeclaredParameters \origin:
+    match origin:
+        SignatureOrigin::Parameters params: some params
+        SignatureOrigin::Variant variant: variant.parameters
+        SignatureOrigin::Application _: none
+
+//: 同じ定義の別の具体化や、宣言に対する通常の参照を混同しない。
+fn same_use %fn SelfhostCallableSignature fn Option SelfhostSourceSpan bool \signature\site:
+    match signature.origin:
+        Option::None: is_none site
+        Option::Some origin:
+            match origin:
+                SignatureOrigin::Application span:
+                    match site:
+                        Option::None: false
+                        Option::Some name: eq span name
+                _: is_none site
+
 //: SelfhostCallableSignatureTable: callable signature record の owning table
 //:
 //: [契約/けいやく]:
@@ -87,6 +159,8 @@ impl Copy for SelfhostCallableSignature:
 pub struct SelfhostCallableSignatureTable:
     entries %Vec SelfhostCallableSignature
     traits %Vec TraitFact
+    labels %Vec SelfhostLocalTypeLabel
+    constructors %SelfhostTypeConstructorTable
 
 //: SelfhostCallableCandidateCollectErrorKind: candidate collection の失敗分類
 //:
@@ -132,13 +206,56 @@ pub fn selfhost_callable_signature_table_new %impure fn void Result SelfhostCall
     let entries_result %Result Vec SelfhostCallableSignature StdErrorKind v::new
     match entries_result:
         Result::Ok entries:
-            Result::Ok SelfhostCallableSignatureTable entries v::vec_empty
+            Result::Ok SelfhostCallableSignatureTable entries v::empty v::empty empty_constructors
         Result::Err e:
+            Result::Err e
+
+//: モジュールの候補表を初期化する。宣言を検査する前の型ラベルは空である。
+pub fn module_signatures %fn Vec TraitFact fn SelfhostTypeConstructorTable SelfhostCallableSignatureTable \facts\constructors:
+    SelfhostCallableSignatureTable v::empty facts v::empty constructors
+
+//: 関数の署名と式内の型注釈は同じ構築子表を用いて名前と型 ID を対応付ける。
+pub fn type_constructors %fn &SelfhostCallableSignatureTable &SelfhostTypeConstructorTable \table:
+    field::get_ref table "constructors"
+
+//: 前置式のどの位置でも同じ型ラベルを参照する。最も内側の束縛は列の末尾にある。
+pub fn visible_labels %fn &SelfhostCallableSignatureTable &Vec SelfhostLocalTypeLabel \table:
+    field::get_ref table "labels"
+
+//: 関数本体で有効な型パラメータを、仮引数と同じスコープへ移動する。
+pub fn with_type_labels %impure fn SelfhostCallableSignatureTable impure fn Vec SelfhostLocalTypeLabel SelfhostCallableSignatureTable \table\labels:
+    v::free table.labels
+    SelfhostCallableSignatureTable table.entries table.traits labels table.constructors
+
+//: 初期化式で確定した型ラベルを同じスコープの後続の式から参照できるようにする。
+pub fn bind_type_label %impure fn SelfhostCallableSignatureTable impure fn SelfhostSourceSpan impure fn SelfhostTypeId Result SelfhostCallableSignatureTable StdErrorKind \table\span\ty:
+    let entries table.entries
+    let facts table.traits
+    let constructors table.constructors
+    match record_label table.labels some span some ty:
+        Result::Ok labels: Result::Ok SelfhostCallableSignatureTable entries facts labels constructors
+        Result::Err e:
+            v::free entries
+            v::free facts
+            selfhost_type_constructor_table_free constructors
             Result::Err e
 
 //: 型パラメータの制約に用いる宣言と impl を同一の有効範囲から参照する。
 pub fn trait_facts %fn &SelfhostCallableSignatureTable &Vec TraitFact \table:
     field::get_ref table "traits"
+
+//: 既に候補を確定した使用位置を検出する。同じ識別子の別の位置は別々に具体化する。
+pub fn has_application %fn &SelfhostCallableSignatureTable fn SelfhostSourceSpan bool \table\site:
+    let entries signature_entries table
+    let mut index v::len entries
+    let mut found false
+    while and not found gt index 0:
+        do:
+            set index sub index 1
+            match v::get entries index:
+                Option::None: unit
+                Option::Some entry: set found same_use entry some site
+    found
 
 //: モジュール内の宣言を登録順に検査するため、シグネチャ列を借用する。
 pub fn signature_entries %fn &SelfhostCallableSignatureTable &Vec SelfhostCallableSignature \table:
@@ -146,19 +263,34 @@ pub fn signature_entries %fn &SelfhostCallableSignatureTable &Vec SelfhostCallab
 
 //: 関数の仮引数と局所変数を追加する前に、共有のシグネチャ表を複製する。
 pub fn selfhost_callable_signature_table_fork %impure fn &SelfhostCallableSignatureTable Result SelfhostCallableSignatureTable StdErrorKind \table:
-    match v::try_clone (field::get_ref table "entries"):
+    match v::try_clone field::get_ref table "entries":
         Result::Err e: Result::Err e
         Result::Ok entries:
-            match v::try_clone (trait_facts table):
+            match v::try_clone trait_facts table:
                 Result::Err e:
                     v::free entries
                     Result::Err e
-                Result::Ok facts: Result::Ok SelfhostCallableSignatureTable entries facts
+                Result::Ok facts:
+                    match v::try_clone visible_labels table:
+                        Result::Ok labels:
+                            match fork_constructors type_constructors table:
+                                Result::Ok constructors: Result::Ok SelfhostCallableSignatureTable entries facts labels constructors
+                                Result::Err e:
+                                    v::free entries
+                                    v::free facts
+                                    v::free labels
+                                    Result::Err e
+                        Result::Err e:
+                            v::free entries
+                            v::free facts
+                            Result::Err e
 
-//: selfhost_callable_signature_table_free: signature table の buffer を[解放/かいほう]する
-pub fn selfhost_callable_signature_table_free %impure fn SelfhostCallableSignatureTable unit \table:
+//: `SelfhostCallableSignatureTable` の所有権を受け取り、関数の署名、trait、型ラベル、型構築子を保持する各列を[解放/かいほう]する。
+pub fn free %impure fn SelfhostCallableSignatureTable unit \table:
     v::free table.entries
     v::free table.traits
+    v::free table.labels
+    selfhost_type_constructor_table_free table.constructors
 
 //: selfhost_callable_signature_table_add: signature record を table に[追加/ついか]する
 //:
@@ -168,11 +300,15 @@ pub fn selfhost_callable_signature_table_free %impure fn SelfhostCallableSignatu
 pub fn selfhost_callable_signature_table_add %impure fn SelfhostCallableSignatureTable impure fn SelfhostCallableSignature Result SelfhostCallableSignatureTable StdErrorKind \table\signature:
     let entries %Vec SelfhostCallableSignature table.entries
     let facts table.traits
+    let labels table.labels
+    let constructors table.constructors
     match v::push entries signature:
         Result::Ok next_entries:
-            Result::Ok SelfhostCallableSignatureTable next_entries facts
+            Result::Ok SelfhostCallableSignatureTable next_entries facts labels constructors
         Result::Err e:
             v::free facts
+            v::free labels
+            selfhost_type_constructor_table_free constructors
             let push_error_kind %StdErrorKind field::get e "error"
             v::free v::into_owner e
             Result::Err push_error_kind
@@ -185,7 +321,7 @@ pub fn selfhost_callable_signature_table_add %impure fn SelfhostCallableSignatur
 //:
 //: [計算量/けいさんりょう]:
 //: - signature 数を s として O(s) です。
-fn selfhost_callable_signature_table_find_loop %fn &SelfhostCallableSignatureTable fn SelfhostDefId fn i32 Option SelfhostCallableSignature \table\def_id\idx:
+fn selfhost_callable_signature_table_find_loop %fn &SelfhostCallableSignatureTable fn SelfhostDefId fn Option SelfhostSourceSpan fn i32 Option SelfhostCallableSignature \table\def_id\site\idx:
     if:
         lt idx 0
         then:
@@ -195,11 +331,11 @@ fn selfhost_callable_signature_table_find_loop %fn &SelfhostCallableSignatureTab
             match v::get entries idx:
                 Option::Some signature:
                     if:
-                        eq signature.def_id def_id
+                        and eq signature.def_id def_id same_use signature site
                         then:
                             some signature
                         else:
-                            selfhost_callable_signature_table_find_loop table def_id sub idx 1
+                            selfhost_callable_signature_table_find_loop table def_id site sub idx 1
                 Option::None:
                     none
 
@@ -209,16 +345,16 @@ pub fn qualified_variant %fn &SelfhostCallableSignatureTable fn str fn SelfhostS
     let entries signature_entries table
     let mut index v::len entries
     let mut found %Option SelfhostCallableSignature none
-    while and (gt index 0) (is_none found):
+    while and gt index 0 is_none found:
         do:
             set index sub index 1
             match v::get entries index:
                 Option::None: unit
                 Option::Some signature:
-                    match signature.origin:
+                    match variant_origin signature:
                         Option::None: unit
                         Option::Some origin:
-                            if and (source_span_text_eq source origin.name owner) (source_span_text_eq source signature.span name):
+                            if and source_span_text_eq source origin.name owner source_span_text_eq source signature.span name:
                                 then: set found some signature
                                 else: unit
     found
@@ -230,7 +366,7 @@ pub fn qualified_variant %fn &SelfhostCallableSignatureTable fn str fn SelfhostS
 //: - この挙動は scope の後勝ち shadowing と揃えるためで、duplicate を許す契約ではありません。
 pub fn selfhost_callable_signature_table_find %fn &SelfhostCallableSignatureTable fn SelfhostDefId Option SelfhostCallableSignature \table\def_id:
     let entries %&Vec SelfhostCallableSignature field::get_ref table "entries"
-    selfhost_callable_signature_table_find_loop table def_id sub v::len entries 1
+    selfhost_callable_signature_table_find_loop table def_id none sub v::len entries 1
 
 //: selfhost_callable_candidate_collect_error_new: collection error payload を[作/つく]る
 pub fn selfhost_callable_candidate_collect_error_new %fn SelfhostCallableCandidateCollectErrorKind fn SelfhostSourceSpan SelfhostCallableCandidateCollectError \kind\span:
@@ -254,18 +390,21 @@ fn selfhost_callable_candidates_push_signature %impure fn Vec SelfhostCallableCa
 //:
 //: [目的/もくてき]:
 //: - 同名 function binding をすべて候補に残すため、既存 list owner に 1 件ずつ追加します。
-//: - binding と signature の不整合は caller が見逃せない compiler invariant なので、空候補へ丸めず typed error として返します。
-fn selfhost_callable_candidates_push_binding %impure fn Vec SelfhostCallableCandidate impure fn SelfhostNameBinding impure fn &SelfhostCallableSignatureTable Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \out\binding\signatures:
+//: - 通常の候補では署名の欠落を診断する。明示型引数のある使用位置では適合した署名だけを追加する。
+fn selfhost_callable_candidates_push_binding %impure fn Vec SelfhostCallableCandidate impure fn SelfhostNameBinding impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostSourceSpan Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \out\binding\signatures\site:
     match binding.def_id:
         Option::Some def_id:
-            match selfhost_callable_signature_table_find signatures def_id:
+            match selfhost_callable_signature_table_find_loop signatures def_id site sub v::len signature_entries signatures 1:
                 Option::Some signature:
                     match signature.visibility:
                         SelfhostSignatureVisibility::Hidden: Result::Ok out
                         _: selfhost_callable_candidates_push_signature out binding.name signature binding.span
                 Option::None:
-                    v::free out
-                    Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::MissingSignature binding.span
+                    match site:
+                        Option::Some _: Result::Ok out
+                        Option::None:
+                            v::free out
+                            Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::MissingSignature binding.span
         Option::None:
             v::free out
             Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding binding.span
@@ -279,7 +418,7 @@ fn selfhost_callable_candidates_push_binding %impure fn Vec SelfhostCallableCand
 //: [計算量/けいさんりょう]:
 //: - binding 数を b、signature 数を s、同名 function 数を m とすると、現実装では O(b + m*s) です。
 //: - 後続の signature table index 化により、同じ public API のまま O(b + m) へ近づけます。
-fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn i32 impure fn i32 impure fn Vec SelfhostCallableCandidate Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \name\scope\signatures\idx\end\out:
+fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostSourceSpan impure fn i32 impure fn i32 impure fn Vec SelfhostCallableCandidate Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \name\scope\signatures\site\idx\end\out:
     if:
         ge idx end
         then:
@@ -289,13 +428,13 @@ fn selfhost_callable_candidates_collect_scope_loop %impure fn str impure fn &Sel
                 Option::Some binding:
                     match and string::eq binding.name name eq binding.kind SelfhostDefKind::Function:
                         true:
-                            match selfhost_callable_candidates_push_binding out binding signatures:
+                            match selfhost_callable_candidates_push_binding out binding signatures site:
                                 Result::Ok next_out:
-                                    selfhost_callable_candidates_collect_scope_loop name scope signatures add idx 1 end next_out
+                                    selfhost_callable_candidates_collect_scope_loop name scope signatures site add idx 1 end next_out
                                 Result::Err e:
                                     Result::Err e
                         false:
-                            selfhost_callable_candidates_collect_scope_loop name scope signatures add idx 1 end out
+                            selfhost_callable_candidates_collect_scope_loop name scope signatures site add idx 1 end out
                 Option::None:
                     v::free out
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding source_span_empty_unchecked 0 0
@@ -318,15 +457,21 @@ fn search_functions %fn SelfhostCandidatePosition fn SelfhostDefKind bool \posit
 
 //: 修飾されたバリアントには対象の列挙型で宣言したコンストラクタだけを採用する。
 fn collect_variant %impure fn str impure fn &Vec SelfhostToken impure fn SelfhostExprPrefixItem impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn SelfhostSourceSpan Result Vec SelfhostCallableCandidate SelfhostCallableCandidateCollectError \source\tokens\head\scope\signatures\owner:
-    match v::get tokens (add head.token_index 2):
+    match v::get tokens add head.token_index 2:
         Option::None: Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span
         Option::Some last:
-            match qualified_variant signatures source owner last.span:
-                Option::None: Result::Ok v::vec_empty
+            let selected match qualified_variant signatures source owner last.span:
+                Option::None: none
+                Option::Some declaration:
+                    if explicit_arguments head:
+                        then: selfhost_callable_signature_table_find_loop signatures declaration.def_id some head.span sub v::len signature_entries signatures 1
+                        else: some declaration
+            match selected:
+                Option::None: Result::Ok v::empty
                 Option::Some signature:
                     match selfhost_name_scope_get scope signature.def_id:
                         Option::None: Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::PendingBinding head.span
-                        Option::Some binding: selfhost_callable_candidates_push_signature v::vec_empty binding.name signature head.span
+                        Option::Some binding: selfhost_callable_candidates_push_signature v::empty binding.name signature head.span
 
 //: 前置式の項に対応する名前と役割から呼び出し候補を収集する。
 //: `f f 1` の最初の `f` は関数、次の `f` は同名の整数変数を参照できる。
@@ -342,24 +487,26 @@ pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn 
             match v::get tokens head.token_index:
                 Option::None: Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::HeadTokenOutOfBounds head.span
                 Option::Some token:
-                    if eq head.token_count 3:
+                    let name without_type_arguments tokens head
+                    if eq name.token_count 3:
                         then: collect_variant source tokens head scope signatures token.span
                         else:
+                            let site if explicit_arguments head some head.span none
                             match selfhost_name_scope_find scope token.span source:
-                                Option::None: Result::Ok v::vec_empty
+                                Option::None: Result::Ok v::empty
                                 Option::Some latest:
                                     if eq latest.kind SelfhostDefKind::Function:
-                                        then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
+                                        then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures site 0 selfhost_name_scope_len scope v::empty
                                         else:
                                             match latest.def_id:
-                                                Option::None: Result::Ok v::vec_empty
+                                                Option::None: Result::Ok v::empty
                                                 Option::Some id:
                                                     match selfhost_callable_signature_table_find signatures id:
-                                                        Option::Some signature: selfhost_callable_candidates_push_signature v::vec_empty latest.name signature latest.span
+                                                        Option::Some signature: selfhost_callable_candidates_push_signature v::empty latest.name signature latest.span
                                                         Option::None:
                                                             if search_functions position latest.kind:
-                                                                then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures 0 (selfhost_name_scope_len scope) v::vec_empty
-                                                                else: Result::Ok v::vec_empty
+                                                                then: selfhost_callable_candidates_collect_scope_loop latest.name scope signatures site 0 selfhost_name_scope_len scope v::empty
+                                                                else: Result::Ok v::empty
 
 //: 前置式の先頭に続く項から、引数を渡す位置か単独の参照かを判定する。
 //: `x |> f` の `x` は値として扱い、パイプ右辺の `f` は左辺を第 1 引数に取る。
@@ -385,6 +532,6 @@ pub fn collect_candidates %impure fn str impure fn &Vec SelfhostToken impure fn 
                                         _: SelfhostCandidatePosition::Application
                             collect_candidates source tokens head scope signatures position
                         _:
-                            Result::Ok v::vec_empty
+                            Result::Ok v::empty
                 Option::None:
                     Result::Err selfhost_callable_candidate_collect_error_new SelfhostCallableCandidateCollectErrorKind::EmptyPrefix source_span_empty_unchecked 0 0

@@ -62,7 +62,7 @@ for (const pattern of [
     /\bfn\s+stream_writer_\w+/,
     /\bfn\s+(?:append|write|writeln|flush|close|drain|reserve|push_byte)_\w+/,
     /\bfn\s+\w+_(?:result|impl)\b/,
-    /\b(?:MemPtr|RegionToken|byte_builder_data_ptr_ref|string_data_ptr|mem_ptr_add|load_u8|store_u8)\b/,
+    /\b(?:MemPtr|RegionToken|data_ptr|ptr|string_data_ptr|mem_ptr_add|(?:load|store)(?:_u8)?)\b/,
     /\bstdio_write_(?:stderr_)?mem(?:_result)?\b/,
     /\b(?:eq|ne)\s+(?:target(?:_kind)?|destination)\s+[01]\b/,
     /\bimpl\s+(?:Copy|Clone)\s+for\s+StreamWriter(?:Error)?\b/,
@@ -92,7 +92,7 @@ assert.match(open, /WriteStream::Stdio:\s+new\s+StreamWriterTargetKind::Stdout\s
 assert.match(operation(stateCode, 'new', ['StreamWriterTargetKind'], writerResult),
     /match\s+byte_builder_with_capacity\s+4096:\s+Result::Ok\s+builder:\s+Result::Ok\s+from_buffer\s+builder\s+destination\s+Result::Err\s+_:\s+Result::Err\s+StreamWriterError::BufferAllocFailed/,
     'allocation errors must propagate without constructing an empty writer');
-assert.match(operation(stateCode, 'discard', ['StreamWriter'], 'unit'), /into_buffer\s+\|>\s+byte_builder_free/);
+assert.match(operation(stateCode, 'discard', ['StreamWriter'], 'unit'), /\bw\s+\|>\s+into_buffer\s+\|>\s+free\b/);
 assert.doesNotMatch(stateCode, /\bfn\s+close\b/, 'only the root closes writers');
 assert.match(operation(rootCode, 'close', ['StreamWriter'], 'Result unit StreamWriterError'),
     /match\s+flush\s+w:\s+Result::Ok\s+flushed:\s+discard\s+flushed\s+Result::Ok\s+unit\s+Result::Err\s+e:\s+Result::Err\s+e/,
@@ -120,10 +120,12 @@ for (const name of ['write', 'writeln']) {
     }
 }
 assert.match(operation(appendTextCode, 'append', ['StreamWriter', 'str'], writerResult),
-    /\bbyte_builder_push_str\s+builder\s+s\b/);
-assert.match(operation(appendByteBufCode, 'append', ['StreamWriter', 'ByteBuf'], writerResult),
-    /\bbyte_builder_push_bytebuf\s+builder\s+bytes\b[\s\S]*\bio_bytebuf_free\s+returned_bytes\b/,
-    'the ByteBuf append boundary must free rejected input');
+    /\bpush\s+builder\s+s\b/);
+const appendBytes = operation(appendByteBufCode, 'append', ['StreamWriter', 'ByteBuf'], writerResult);
+assert.match(appendBytes, /\bmatch\s+push\s+builder\s+bytes:[\s\S]*?\bResult::Err\s+e:\s+let\s+returned\s+%ByteBuilder\s+get\s+e\s+"builder";?\s+let\s+returned_bytes\s+%ByteBuf\s+get\s+e\s+"bytes";?\s+free\s+returned_bytes\b/,
+    'the ByteBuf append failure must free the input returned in the error');
+assert.equal(appendBytes.match(/\bfree\s+returned_bytes\b/g)?.length, 1,
+    'the rejected ByteBuf must be freed exactly once');
 assert.doesNotMatch(appendTextCode, /\bByteBuf\b/);
 assert.doesNotMatch(appendByteBufCode, /\b(?:i32|i64|u32|u64|f32|f64)\b/);
 assert.doesNotMatch(appendIntegerCode, /\b(?:f32|f64)\b/);

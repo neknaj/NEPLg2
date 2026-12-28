@@ -13,6 +13,14 @@ pub(super) struct StringDataLayout<'a> {
     values: &'a [String],
     offsets: Vec<u32>,
     heap_base: u32,
+    uses: Option<StringUses>,
+}
+
+/// 機械語に埋め込んだアドレスと、フィールド選択時に使用した文字列を区別する。
+#[derive(Debug, Clone, Default)]
+pub(super) struct StringUses {
+    addresses: Vec<(u32, u32)>,
+    selectors: Vec<u32>,
 }
 
 impl<'a> StringDataLayout<'a> {
@@ -21,6 +29,7 @@ impl<'a> StringDataLayout<'a> {
             values,
             offsets: vec![0; values.len()],
             heap_base: 8,
+            uses: None,
         }
     }
 
@@ -51,11 +60,52 @@ impl<'a> StringDataLayout<'a> {
             })?;
             *slot = start;
         }
+        if let Some(uses) = &mut self.uses {
+            uses.addresses.push((id, *slot));
+        }
         Ok(*slot)
     }
 
-    pub(super) fn literal_value(&self, idx: u32) -> Option<&str> {
+    pub(super) fn literal_value(&mut self, idx: u32) -> Option<&str> {
+        if let Some(uses) = &mut self.uses {
+            uses.selectors.push(idx);
+        }
         self.values.get(idx as usize).map(String::as_str)
+    }
+
+    pub(super) fn begin_function(&mut self) {
+        self.uses = Some(StringUses::default());
+    }
+
+    pub(super) fn finish_function(&mut self) -> StringUses {
+        self.uses.take().expect("function string recording started")
+    }
+
+    /// 現在の文字列を元の参照順で配置する。配置が異なればこの試行で割り当てた
+    /// 領域だけを戻し、通常の生成処理で診断と配置を確定する。
+    pub(super) fn replay(&mut self, uses: &StringUses, previous: &[String]) -> bool {
+        debug_assert!(self.uses.is_none());
+        for &id in &uses.selectors {
+            let id = id as usize;
+            if previous.get(id) != self.values.get(id) {
+                return false;
+            }
+        }
+        let start = self.heap_base;
+        for (i, &(id, offset)) in uses.addresses.iter().enumerate() {
+            if !matches!(self.offset(id, Span::dummy()), Ok(current) if current == offset) {
+                for &(seen, _) in &uses.addresses[..=i] {
+                    if let Some(slot) = self.offsets.get_mut(seen as usize) {
+                        if *slot >= start {
+                            *slot = 0;
+                        }
+                    }
+                }
+                self.heap_base = start;
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn min_pages(&self) -> u32 {
@@ -121,6 +171,48 @@ mod tests {
             layout.segments().collect::<Vec<_>>(),
             [(8, vec![3, 0, 0, 0, 227, 129, 130])]
         );
+    }
+
+    #[test]
+    fn replay_uses_current_data_and_rejects_changed_field_names() {
+        let original = ["field".into(), "cat".into()];
+        let mut layout = StringDataLayout::new(&original);
+        layout.begin_function();
+        assert_eq!(layout.literal_value(0), Some("field"));
+        assert_eq!(layout.offset(1, Span::dummy()).unwrap(), 8);
+        let uses = layout.finish_function();
+        let renamed = ["other".into(), "cat".into()];
+        let mut next = StringDataLayout::new(&renamed);
+        assert!(!next.replay(&uses, &original));
+        assert_eq!(next.heap_base(), 8);
+        let changed = ["field".into(), "猫".into()];
+        let mut next = StringDataLayout::new(&changed);
+        assert!(next.replay(&uses, &original));
+        assert_eq!(
+            next.segments().collect::<Vec<_>>(),
+            [(8, vec![3, 0, 0, 0, 0xe7, 0x8c, 0xab])]
+        );
+    }
+
+    #[test]
+    fn failed_replay_rolls_back_new_offsets_but_keeps_earlier_functions() {
+        let old = ["x".into(), "one".into(), "end".into()];
+        let span = Span::dummy();
+        let mut layout = StringDataLayout::new(&old);
+        layout.offset(0, span).unwrap();
+        layout.begin_function();
+        for id in [1, 0, 1, 2] {
+            layout.offset(id, span).unwrap();
+        }
+        let uses = layout.finish_function();
+        for data in [vec!["x".into(), "12345".into(), "end".into()], vec!["x".into(), "one".into()]] {
+            let mut next = StringDataLayout::new(&data);
+            assert_eq!(next.offset(0, span).unwrap(), 8);
+            assert!(!next.replay(&uses, &old));
+            assert_eq!(next.heap_base(), 16);
+            assert_eq!(next.offset(0, span).unwrap(), 8);
+            assert_eq!(next.segments().collect::<Vec<_>>(), [(8, vec![1, 0, 0, 0, b'x'])]);
+        }
     }
 
     #[test]

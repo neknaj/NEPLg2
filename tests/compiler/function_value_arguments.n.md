@@ -139,7 +139,7 @@ fn id %fn i32 i32 \x: x
 fn id %fn bool bool \x: x
 fn consume %fn fn i32 i32 i32 \f: f 9
 
-fn select %fn bool (fn i32 i32) \_: @id
+fn select %fn bool fn i32 i32 \_: @id
 fn main %fn void i32 \void:
     consume select true
 ```
@@ -412,7 +412,7 @@ fn key <.T> %fn .T .T \item: item
 
 fn main %fn void i32 \void:
     let call %fn i32 i32 @key
-    add (call 20) (key 22)
+    add call 20 key 22
 ```
 
 ## 総称関数の本体から異なる型の関数値を取得する
@@ -431,5 +431,5 @@ fn via <.T> %fn .T .T \item:
     apply item
 
 fn main %fn void i32 \void:
-    if via true (add (key 22) (via 20)) 0
+    if via true add key 22 via 20 0
 ```

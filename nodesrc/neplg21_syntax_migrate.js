@@ -188,17 +188,15 @@ function convertTypeExpr(src) {
   if (text.startsWith("&mut ")) return `&mut ${convertTypeExpr(text.slice(5))}`;
   if (text.startsWith("&")) return `&${convertTypeExpr(text.slice(1))}`;
 
+  text = stripSingleOuterParens(text);
   const arrow = findTopLevelArrow(text);
   if (arrow) {
     let left = text.slice(0, arrow.index).trim();
     const right = text.slice(arrow.index + arrow.length).trim();
     left = left === "()" || left === "(())" ? left : stripSingleOuterParens(left);
-    const resultIsFunction = findTopLevelArrow(stripSingleOuterParens(right)) !== null;
-    const result = convertTypeExpr(right);
-    return `${convertFunctionTypeParams(left, arrow.effect)} ${resultIsFunction ? `(${result})` : result}`;
+    return `${convertFunctionTypeParams(left, arrow.effect)} ${convertTypeExpr(right)}`;
   }
 
-  text = stripSingleOuterParens(text);
   if (text === "()" || text === "unit") return "unit";
 
   let out = "";
@@ -365,36 +363,30 @@ function convertLegacyUnitZeroArgMarkers(src) {
   );
 }
 
-function isIntrinsicDirectiveLine(segment, idx) {
-  return /#intrinsic\s+"[^"]+"\s*/.test(linePrefix(segment, idx));
-}
-
-function convertUnitSyntax(src) {
-  return mapOutsideStrings(src, (segment) => {
-    let out = "";
-    for (let i = 0; i < segment.length; i++) {
-      if (segment.startsWith("()", i) && !isIntrinsicDirectiveLine(segment, i)) {
-        out += "unit";
-        i++;
-        continue;
-      }
-      out += segment[i];
+// 型引数と値引数を別々に変換する。引数自体が式なら、一式ずつ字下げして配置する。
+function convertIntrinsicArguments(src) {
+  const directive = /^([ \t]*(?:\/\/:\|?[ \t]*)?)(#intrinsic[ \t]+"[^"\r\n]+")[ \t]*(<[^>\r\n]*>)?[ \t]*\((.*)\)([ \t]*;?[ \t]*)(?=\r?$)/gm;
+  return src.replace(directive, (_, indent, name, types, operands, tail) => {
+    const head = indent + name + (types && types !== "<>" ? " " + types : "");
+    if (!operands.trim()) return head + tail;
+    const args = splitTopLevel(operands, ",").map(x => stripSingleOuterParens(x.trim()));
+    if (args.every(x => /^(?:&?[\w.]+|-?\d+|"(?:[^"\\]|\\.)*")$/.test(x))) {
+      return head + " " + args.join(" ") + tail;
     }
-    return out;
+    const next = src.includes("\r\n") ? "\r\n" : "\n";
+    return head + ":" + args.map(arg => next + indent + "    " + arg).join("") + tail;
   });
 }
 
-function restoreIntrinsicArgDelimiters(src) {
-  return src.replace(/(#intrinsic\s+"[^"\r\n]+"\s+(?:<[^>\r\n]*>\s*)?)unit\b/g, "$1()");
+function convertUnitSyntax(src) {
+  return mapOutsideStrings(src, segment => segment.replaceAll("()", "unit"));
 }
 
 function migrateText(src) {
   return convertLegacyUnitZeroArgMarkers(
     convertMissingZeroArgLambdaMarker(
       convertLegacyPercentEffectSignatures(
-        restoreIntrinsicArgDelimiters(
-          convertUnitSyntax(convertFunctionParamLists(convertAngleAnnotations(src)))
-        )
+        convertUnitSyntax(convertIntrinsicArguments(convertFunctionParamLists(convertAngleAnnotations(src))))
       )
     )
   );

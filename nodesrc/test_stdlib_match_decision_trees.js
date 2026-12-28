@@ -6,13 +6,14 @@ const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
 
-function functionBlock(file, name) {
+function functionBlock(file, name, signature = '') {
     const src = fs.readFileSync(path.join(repoRoot, file), 'utf8');
     const lines = src.split(/\r?\n/);
+    const header = `fn ${name} ${signature}`;
     const start = lines.findIndex((line) =>
-        line.startsWith(`fn ${name} `) || line.startsWith(`pub fn ${name} `)
+        line.startsWith(header) || line.startsWith(`pub ${header}`)
     );
-    assert.notEqual(start, -1, `${name} not found in ${file}`);
+    assert.notEqual(start, -1, `${header} not found in ${file}`);
 
     const topLevelDef = /^(?:pub\s+)?(?:fn|struct|enum)\s+/;
     let end = lines.length;
@@ -46,8 +47,8 @@ function assertHasLiteralMatch({ file, name, scrutinee, literals }) {
     assert.match(block, /^\s*_:\s*$/m, `${name} must keep an explicit wildcard/default arm`);
 }
 
-function assertScalarKeyMatch({ file, name, scrutinee, literals }) {
-    const block = functionBlock(file, name);
+function assertScalarKeyMatch({ file, name, signature, scrutinee, literals }) {
+    const block = functionBlock(file, name, signature);
     assert.match(block, scrutinee, `${name} must dispatch through a scalar match key`);
     assert.doesNotMatch(block, /^\s+if:\s*$/m, `${name} must not regress to an if decision tree`);
     for (const literal of literals) {
@@ -146,21 +147,24 @@ assertScalarKeyMatch({
 
 assertScalarKeyMatch({
     file: 'stdlib/neplg2/cli/args/classify.nepl',
-    name: 'selfhost_cli_parse_target_value',
+    name: 'parse',
+    signature: '%fn str Result SelfhostCliTarget SelfhostCliErrorKind ',
     scrutinee: /\bmatch\s+selfhost_cli_string_match_key\s+value:/,
     literals: [1210069335, 495192238, 53171433, 1580422520, 37322532, 343592226],
 });
 
 assertScalarKeyMatch({
     file: 'stdlib/neplg2/cli/args/classify.nepl',
-    name: 'selfhost_cli_parse_emit_value',
+    name: 'parse',
+    signature: '%fn str Result SelfhostCliEmit SelfhostCliErrorKind ',
     scrutinee: /\bmatch\s+selfhost_cli_string_match_key\s+value:/,
     literals: [1210069335, 139754043, 149843404, 343592226, 1495051790, 688645933],
 });
 
 assertScalarKeyMatch({
     file: 'stdlib/neplg2/cli/args/classify.nepl',
-    name: 'selfhost_cli_parse_profile_value',
+    name: 'parse',
+    signature: '%fn str Result SelfhostCliProfile SelfhostCliErrorKind ',
     scrutinee: /\bmatch\s+selfhost_cli_string_match_key\s+value:/,
     literals: [97528863, 322158401],
 });

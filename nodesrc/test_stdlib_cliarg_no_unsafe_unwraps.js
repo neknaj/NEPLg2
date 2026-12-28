@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { legacyTypeSyntaxView } = require('./source_policy/nepl_source_view');
+const { legacyTypeSyntaxView, stripNeplComments } = require('./source_policy/nepl_source_view');
 
 const repoRoot = path.resolve(__dirname, '..');
 const relPath = 'stdlib/std/env/cliarg.nepl';
@@ -15,6 +15,7 @@ const cstrSrc = fs.readFileSync(path.join(repoRoot, cstrRelPath), 'utf8');
 
 const code = legacyTypeSyntaxView(src);
 const rawCode = legacyTypeSyntaxView(rawSrc);
+const rawImplementation = stripNeplComments(rawSrc);
 const cstrCode = legacyTypeSyntaxView(cstrSrc);
 const cstrDoc = cstrSrc
     .split(/\r?\n/)
@@ -42,8 +43,8 @@ assert.doesNotMatch(code, /#import\s+"core\/mem\/(?:raw|internal)"/, 'cliarg roo
 for (const pattern of [
     /\bmem_ptr_addr\b/,
     /\bmem_ptr_wrap\b/,
-    /\bstore_i32\b/,
-    /\bload_i32\b/,
+    /\bstore(?:_i32)?\b/,
+    /\bload(?:_i32)?\b/,
     /\bargs_get\b/,
     /\bcli_zero_i32_slots_result\b/,
     /\bcli_zero_u8_buffer_result\b/,
@@ -74,10 +75,10 @@ assert.match(cstrCode, new RegExp(String.raw`fn\s+cstr_len_bounded_result\s+<\(M
 assert.match(cstrCode, new RegExp(String.raw`fn\s+cstr_to_str_bounded_result\s+<\(MemPtr<u8>,i32\)\*>Result<str,str>>\s+\(p,\s*max_len\):[\s\S]*cstr_len_bounded_result\s+p\s+max_len[\s\S]*Result::Ok\s+([A-Za-z_][A-Za-z0-9_]*):[\s\S]*string_from_utf8_mem_result\s+p\s+\1`), 'bounded cstr conversion must preserve the caller extent and validate UTF-8 before str construction');
 assert.doesNotMatch(cstrCode, /\bstring_from_mem_unchecked_result\b/, 'cliarg cstr conversion must not construct str from external bytes without UTF-8 validation');
 assert.match(cstrDoc, /string_data_ptr\s+"nep\\0"/, 'cstr doctests must use safe string literal data pointers for NUL-terminated examples');
-assert.doesNotMatch(cstrDoc, /\b(?:alloc_region|dealloc_region|store_u8|mem_ptr_add|unwrap_ok)\b/, 'cstr doctests must not write raw memory from ordinary doctest source');
+assert.doesNotMatch(cstrDoc, /\b(?:alloc_region|dealloc_region|store(?:_u8)?|mem_ptr_add|unwrap_ok)\b/, 'cstr doctests must not write raw memory from ordinary doctest source');
 assert.doesNotMatch(allCode, /\bfn\s+cli_i32_ptr\b/, 'cliarg must not reintroduce MemPtr<i32> out-pointer projections across WASI boundaries');
 assert.match(rawCode, /\b(?:store_i32|load_i32|store_u8|load_u8|mem_ptr_addr)\b/, 'cliarg raw argv implementation must carry source-level raw memory evidence');
-assert.match(cstrCode, /\bload_u8\b/, 'cliarg cstr conversion must carry source-level checked byte-load evidence');
+assert.match(cstrCode, /\bmatch\s+load\s+mem_ptr_add\s+p\s+i:/, 'cliarg cstr conversion must carry source-level checked byte-load evidence');
 assert.doesNotMatch(rawCode, /\bpub\s+struct\s+CliArgSizes\b/, 'cliarg raw argv metadata struct must remain private to the raw boundary');
 for (const pattern of [
     /\bpub\s+fn\s+cli_args_sizes_result\b/,
@@ -95,11 +96,11 @@ for (const pattern of [
 assert.match(rawCode, /fn\s+cli_args_sizes_result\s+<\(MemPtr<u8>\)\*>Result<CliArgSizes,i32>>\s+\(meta\):[\s\S]*store_i32\s+meta_raw\s+0[\s\S]*store_i32\s+add\s+meta_raw\s+4\s+0[\s\S]*args_sizes_get\s+meta_raw\s+add\s+meta_raw\s+4[\s\S]*load_i32\s+meta_raw[\s\S]*load_i32\s+add\s+meta_raw\s+4/, 'cliarg sizes must initialize and read WASI out pointers in one raw-address boundary');
 assert.match(rawCode, /fn\s+cliarg_get_checked\s+<\(i32\)\*>Option<str>>\s+\(idx\):[\s\S]*cli_args_sizes_result\s+meta[\s\S]*cli_zero_i32_slots_result\s+argv\s+argv_size[\s\S]*cli_zero_u8_buffer_result\s+argv_buf\s+buf_size[\s\S]*store_i32\s+arg_slot_raw\s+0[\s\S]*args_get\s+argv_raw\s+argv_buf_raw[\s\S]*load_i32\s+arg_slot_raw/, 'cliarg_get_checked must initialize argv scratch and read arg slots in one raw-address boundary');
 assert.match(rawCode, /let\s+arg_offset\s+<i32>\s+sub\s+arg_ptr\s+argv_buf_raw[\s\S]*or\s+lt\s+arg_offset\s+0\s+ge\s+arg_offset\s+buf_size[\s\S]*let\s+arg_max_len\s+<i32>\s+sub\s+buf_size\s+arg_offset[\s\S]*cstr::cstr_to_str_bounded_result\s+mem_ptr_wrap\s+arg_ptr\s+arg_max_len/, 'cliarg_get_checked must pass the remaining argv byte-buffer extent to C string conversion');
-assert.match(rawCode, /fn\s+cliarg_count_result\b[\s\S]*\balloc_region<u8>\s+8[\s\S]*\blet\s+meta\s+<MemPtr<u8>>\s+region_ptr\s+&meta_region[\s\S]*\bdealloc_region<u8>\s+meta_region/, 'cliarg_count_result must own argc metadata scratch through RegionToken');
-assert.match(rawCode, /fn\s+cliarg_get_checked\b[\s\S]*\balloc_region<u8>\s+8[\s\S]*\blet\s+meta\s+<MemPtr<u8>>\s+region_ptr\s+&meta_region[\s\S]*\balloc_region<u8>\s+argv_size[\s\S]*\blet\s+argv\s+<MemPtr<u8>>\s+region_ptr\s+&argv_region[\s\S]*\balloc_region<u8>\s+buf_size[\s\S]*\blet\s+argv_buf\s+<MemPtr<u8>>\s+region_ptr\s+&argv_buf_region[\s\S]*\bdealloc_region<u8>\s+argv_buf_region[\s\S]*\bdealloc_region<u8>\s+argv_region[\s\S]*\bdealloc_region<u8>\s+meta_region/, 'cliarg_get_checked must own argv metadata and byte buffers through RegionToken');
-assert.match(rawCode, /fn\s+__cli_copy_to_cstr\s+<\(str\)\*>Result<RegionToken<u8>,i32>>[\s\S]*\balloc_region<u8>\s+size[\s\S]*\blet\s+dst\s+<MemPtr<u8>>\s+region_ptr\s+&dst_region[\s\S]*Result::Ok\s+dst_region[\s\S]*\blet\s+cpath\s+<MemPtr<u8>>\s+region_ptr\s+&cpath_region[\s\S]*\bdealloc_region<u8>\s+cpath_region/, 'LLVM cliarg cmdline C string scratch must be owned through RegionToken');
-assert.match(rawCode, /fn\s+args_sizes_get\b[\s\S]*\balloc_region<u8>\s+cap[\s\S]*\blet\s+tmp\s+<MemPtr<u8>>\s+region_ptr\s+&tmp_region[\s\S]*\bdealloc_region<u8>\s+tmp_region/, 'LLVM args_sizes_get temporary cmdline buffer must be owned through RegionToken');
-assert.match(rawCode, /fn\s+args_get\b[\s\S]*\balloc_region<u8>\s+cap[\s\S]*\blet\s+tmp\s+<MemPtr<u8>>\s+region_ptr\s+&tmp_region[\s\S]*\bdealloc_region<u8>\s+tmp_region/, 'LLVM args_get temporary cmdline buffer must be owned through RegionToken');
+assert.match(rawImplementation, /fn\s+cliarg_count_result\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+8[\s\S]*\blet\s+meta\s+%MemPtr\s+u8\s+region_ptr\s+&meta_region[\s\S]*\bmatch\s+dealloc_region\s+meta_region/, 'cliarg_count_result must own argc metadata scratch through RegionToken');
+assert.match(rawImplementation, /fn\s+cliarg_get_checked\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+8[\s\S]*\blet\s+meta\s+%MemPtr\s+u8\s+region_ptr\s+&meta_region[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+argv_size[\s\S]*\blet\s+argv\s+%MemPtr\s+u8\s+region_ptr\s+&argv_region[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+buf_size[\s\S]*\blet\s+argv_buf\s+%MemPtr\s+u8\s+region_ptr\s+&argv_buf_region[\s\S]*\bmatch\s+dealloc_region\s+argv_buf_region[\s\S]*\bmatch\s+dealloc_region\s+argv_region[\s\S]*\bmatch\s+dealloc_region\s+meta_region/, 'cliarg_get_checked must own argv metadata and byte buffers through RegionToken');
+assert.match(rawImplementation, /fn\s+__cli_copy_to_cstr\s+%impure\s+fn\s+str\s+Result\s+RegionToken\s+u8\s+i32\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+size[\s\S]*\blet\s+dst\s+%MemPtr\s+u8\s+region_ptr\s+&dst_region[\s\S]*Result::Ok\s+dst_region[\s\S]*\blet\s+cpath\s+%MemPtr\s+u8\s+region_ptr\s+&cpath_region[\s\S]*\bmatch\s+dealloc_region\s+cpath_region/, 'LLVM cliarg cmdline C string scratch must be owned through RegionToken');
+assert.match(rawImplementation, /fn\s+args_sizes_get\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+cap[\s\S]*\blet\s+tmp\s+%MemPtr\s+u8\s+region_ptr\s+&tmp_region[\s\S]*\bmatch\s+dealloc_region\s+tmp_region/, 'LLVM args_sizes_get temporary cmdline buffer must be owned through RegionToken');
+assert.match(rawImplementation, /fn\s+args_get\b[\s\S]*\bmatch\s+%Result\s+RegionToken\s+u8\s+str\s+alloc_region\s+cap[\s\S]*\blet\s+tmp\s+%MemPtr\s+u8\s+region_ptr\s+&tmp_region[\s\S]*\bmatch\s+dealloc_region\s+tmp_region/, 'LLVM args_get temporary cmdline buffer must be owned through RegionToken');
 assert.doesNotMatch(rawCode, /#import\s+"core\/mem\/pointer\/alloc"\s+as\s+\*/, 'cliarg raw boundary must not import low-level MemPtr owner allocation wrappers');
 assert.doesNotMatch(rawCode, /\b(?:alloc_ptr|realloc_ptr|dealloc_ptr)\b/, 'cliarg raw boundary must not use MemPtr as an argv scratch free-obligation owner');
 assert.match(code, /fn\s+cliarg_count\s+<\(\)\*>i32>\s+\(\):[\s\S]*cli_raw::cliarg_count_result/, 'cliarg_count must delegate to the raw argv boundary helper');

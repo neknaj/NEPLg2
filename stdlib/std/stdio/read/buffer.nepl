@@ -1,11 +1,37 @@
 //: # std/stdio/read/buffer
 //: iovec [用/よう]の[作業領域/さぎょうりょういき]を[管理/かんり]し、[入力結果/にゅうりょくけっか]を `ByteBuf` に[格納/かくのう]する。
 //: [呼/よ]び[出/だ]し[元/もと]には[格納領域/かくのうりょういき]のアドレスを[公開/こうかい]しない。
+//:
+//: 先頭の行で区切りを消費し、残りの入力に次の改行を含める。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "A\n雪\n"
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let first unwrap_ok stdio_read_line_buffer_result
+//:     let rest unwrap_ok stdio_read_all_buffer_result
+//:     assert buf::eq &first "A"
+//:     assert buf::eq &rest "雪\n"
+//:     buf::free first
+//:     buf::free rest
+//:     0
+//: ```
 
 #indent 4
 
 #import "alloc/io/bytebuf" as *
-#import "core/math/i32" as *
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
 #import "core/math/bool" as *
 #import "core/mem/layout" as *
 #import "core/mem/pointer/region" as *
@@ -21,6 +47,29 @@
 //: ## stdio_fd_read_into_result
 //: [読/よ]み[込/こ]み[先/さき]を 1 [要素/ようそ]の iovec として[渡/わた]す。
 //: [報告値/ほうこくち]が 0 から[要求量/ようきゅうりょう]までの[範囲/はんい]にある[場合/ばあい]だけ[入力/にゅうりょく]バイト[数/すう]として[返/かえ]す。
+//:
+//: 標準入力のバイト列中に NUL があっても、EOF まで取得する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "A\u0000文"
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok stdio_read_all_buffer_result
+//:     assert_eq 5 buf::len &bytes
+//:     assert buf::eq &bytes "A\x00文"
+//:     buf::free bytes
+//:     0
+//: ```
 fn stdio_fd_read_into_result %impure fn i32 impure fn MemPtr u8 impure fn MemPtr u8 impure fn MemPtr u8 impure fn i32 Result i32 StdErrorKind \fd\iov\nread\data\data_len:
     if:
         lt data_len 0
@@ -82,7 +131,7 @@ fn stdio_fd_read_into_result %impure fn i32 impure fn MemPtr u8 impure fn MemPtr
 //:| #import "core/result" as *
 //:| #import "std/stdio/read/buffer" as *
 //: fn main %impure fn void i32 \void:
-//:     match alloc_region<u8> 4:
+//:     match %Result RegionToken u8 str alloc_region 4:
 //:         Result::Ok region:
 //:             match stdio_discard_read_buffer region StdErrorKind::OutOfMemory:
 //:                 Result::Err err:
@@ -97,7 +146,7 @@ fn stdio_fd_read_into_result %impure fn i32 impure fn MemPtr u8 impure fn MemPtr
 //:             1
 //: ```
 pub fn stdio_discard_read_buffer %impure fn RegionToken u8 impure fn StdErrorKind Result ByteBuf StdErrorKind \region\err:
-    match dealloc_region<u8> region:
+    match dealloc_region region:
         Result::Ok _:
             unit
         Result::Err _:
@@ -120,6 +169,26 @@ pub fn stdio_discard_read_buffer %impure fn RegionToken u8 impure fn StdErrorKin
 //:
 //: [計算量/けいさんりょう]:
 //: - allocator の shrink に依存します。copy が発生する場合は O(data_len) です。
+//:
+//: 読取り量が確保した領域を超えている場合は、一時領域を消費して失敗を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let region unwrap_ok buf::io_bytebuf_alloc_region 2
+//:     match unwrap_err stdio_finish_read_buffer region 3:
+//:         StdErrorKind::InvalidOperation: unit
+//:         _: test_fail "一時領域を超える読取り量を受理した"
+//:     0
+//: ```
 pub fn stdio_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result ByteBuf StdErrorKind \region\data_len:
     let cap %i32 region_size &region
     let invalid_cap %bool lt cap 0
@@ -129,7 +198,7 @@ pub fn stdio_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result B
     if:
         or invalid_size len_exceeds_cap
         then:
-            match dealloc_region<u8> region:
+            match dealloc_region region:
                 Result::Ok _:
                     unit
                 Result::Err _:
@@ -139,24 +208,24 @@ pub fn stdio_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result B
             if:
                 eq data_len 0
                 then:
-                    match dealloc_region<u8> region:
+                    match dealloc_region region:
                         Result::Ok _:
                             unit
                         Result::Err _:
                             unit
-                    Result::Ok io_bytebuf_empty
+                    Result::Ok empty
                 else:
                     if:
                         eq data_len cap
                         then:
                             Result::Ok io_bytebuf_finish_region region data_len
                         else:
-                            match realloc_region_bytes_keep<u8> region data_len:
+                            match realloc_region_bytes_keep region data_len:
                                 Result::Ok exact_region:
                                     Result::Ok io_bytebuf_finish_region exact_region data_len
                                 Result::Err e:
-                                    let old_region %RegionToken u8 region_realloc_error_region<u8> e
-                                    match dealloc_region<u8> old_region:
+                                    let old_region %RegionToken u8 region_realloc_error_region e
+                                    match dealloc_region old_region:
                                         Result::Ok _:
                                             unit
                                         Result::Err _:
@@ -176,7 +245,7 @@ pub fn stdio_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result B
 //: - `MemPtr` は local owner から得る non-owning view としてだけ使い、成功時は `stdio_finish_read_buffer` で `ByteBuf` に確定します。
 //:
 //: ### [注意/ちゅうい]
-//: - 返った `ByteBuf` は caller が所有します。使い終わったら `io_bytebuf_free` してください。
+//: - 返った `ByteBuf` は caller が所有します。使い終わったら `free` してください。
 //: - text として扱う場合は、この結果を UTF-8 検証へ渡す上位 API を使います。
 //:
 //: ### [計算量/けいさんりょう]
@@ -194,27 +263,27 @@ pub fn stdio_finish_read_buffer %impure fn RegionToken u8 impure fn i32 Result B
 //: fn main %impure fn void i32 \void:
 //:     match stdio_read_all_buffer_result:
 //:         Result::Ok bytes:
-//:             let n %i32 io_bytebuf_len_ref &bytes
-//:             io_bytebuf_free bytes;
+//:             let n %i32 len &bytes
+//:             free bytes;
 //:             n
 //:         Result::Err _:
 //:             -1
 //: ```
 pub fn stdio_read_all_buffer_result %impure fn void Result ByteBuf StdErrorKind \void:
     let mut cap %i32 65536;
-    match alloc_region<u8> cap:
+    match %Result RegionToken u8 str alloc_region cap:
         Result::Err _e:
             Result::Err StdErrorKind::OutOfMemory
         Result::Ok buf0_region:
             let mut buf_region %RegionToken u8 buf0_region;
-            match alloc_region<u8> 8:
+            match %Result RegionToken u8 str alloc_region 8:
                 Result::Err _e:
                     stdio_discard_read_buffer buf_region StdErrorKind::OutOfMemory
                 Result::Ok iov_region:
                     let iov %MemPtr u8 region_ptr &iov_region
-                    match alloc_region<u8> 4:
+                    match %Result RegionToken u8 str alloc_region 4:
                         Result::Err _e:
-                            match dealloc_region<u8> iov_region:
+                            match dealloc_region iov_region:
                                 Result::Ok _:
                                     unit
                                 Result::Err _:
@@ -247,12 +316,12 @@ pub fn stdio_read_all_buffer_result %impure fn void Result ByteBuf StdErrorKind 
                                                             set failure StdErrorKind::CapacityExceeded;
                                                             set done 1;
                                                         else:
-                                                            match realloc_region_bytes_keep<u8> buf_region new_cap:
+                                                            match realloc_region_bytes_keep buf_region new_cap:
                                                                 Result::Ok new_region:
                                                                     set buf_region new_region;
                                                                     set cap new_cap;
                                                                 Result::Err e:
-                                                                    let old_region %RegionToken u8 region_realloc_error_region<u8> e
+                                                                    let old_region %RegionToken u8 region_realloc_error_region e
                                                                     set buf_region old_region;
                                                                     set failed 1;
                                                                     set failure StdErrorKind::OutOfMemory;
@@ -281,12 +350,12 @@ pub fn stdio_read_all_buffer_result %impure fn void Result ByteBuf StdErrorKind 
                                         else:
                                             unit;
 
-                            match dealloc_region<u8> nread_region:
+                            match dealloc_region nread_region:
                                 Result::Ok _:
                                     unit
                                 Result::Err _:
                                     unit
-                            match dealloc_region<u8> iov_region:
+                            match dealloc_region iov_region:
                                 Result::Ok _:
                                     unit
                                 Result::Err _:
@@ -299,24 +368,222 @@ pub fn stdio_read_all_buffer_result %impure fn void Result ByteBuf StdErrorKind 
                                 else:
                                     stdio_finish_read_buffer buf_region read_len
 
+//: 先読みがある場合は、保存した 1 バイトまたは `EOF` を使う。
+//: 先読みがない場合は標準入力から 1 バイトを読み、読み込み量を検査する。
+//: `Option::None` は `EOF`、`Option::Some 0` は入力の `NUL` を示す。
+//:
+//: 空行に続く `NUL` は次の行の先頭の 1 バイトとして保持する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "\n\u0000A\n"
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty_line unwrap_ok stdio_read_complete_line_buffer_result
+//:     let next_line unwrap_ok stdio_read_complete_line_buffer_result
+//:     assert_eq 0 buf::len &empty_line
+//:     assert buf::eq &next_line "\x00A"
+//:     buf::free empty_line
+//:     buf::free next_line
+//:     0
+//: ```
+fn read_line_byte %impure fn MemPtr u8 impure fn MemPtr u8 impure fn MemPtr u8 impure fn Option Option i32 Result Option i32 StdErrorKind \iov\nread\slot\saved:
+    match saved:
+        Option::Some prior: Result::Ok prior
+        Option::None:
+            match stdio_fd_read_into_result 0 iov nread slot 1:
+                Result::Err e: Result::Err e
+                Result::Ok count:
+                    if gt count 0:
+                        then:
+                            match load slot:
+                                Option::None: Result::Err StdErrorKind::InvalidOperation
+                                Option::Some b: Result::Ok some b
+                        else: Result::Ok none
+
+//: 作業領域に 1 バイトずつ読み込み、行に含めるバイトだけを格納する。
+//: 行全体を読む場合は `CR` の直後を先読みし、`CRLF` を除く。`LF` 以外の
+//: バイトと `EOF` は次の反復で使用する。上限付きの読み込みでは先読みを行わない。
+//: 空きが足りないときだけ、確保可能な上限まで容量を倍増する。行末の確認には
+//: 追加の確保を要しない。読み込みに失敗した場合は格納領域を解放する。
+//:
+//: 末尾の `CR` の直後に `EOF` がある場合は `CR` を行の一部として返す。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "末尾\r"
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok stdio_read_complete_line_buffer_result
+//:     assert buf::eq &bytes "末尾\r"
+//:     buf::free bytes
+//:     0
+//: ```
+fn read_line_bytes %impure fn bool impure fn MemPtr u8 impure fn MemPtr u8 impure fn MemPtr u8 Result ByteBuf StdErrorKind \whole_line\iov\nread\probe:
+    let mut cap 1024
+    match %Result RegionToken u8 str alloc_region cap:
+        Result::Err _: Result::Err StdErrorKind::OutOfMemory
+        Result::Ok initial:
+            let mut region initial
+            let mut size 0
+            let mut saved %Option Option i32 none
+            let mut reading true
+            let mut failure %Option StdErrorKind none
+            while reading:
+                do:
+                    let current read_line_byte iov nread probe saved
+                    set saved none
+                    let mut pending %Option i32 none
+                    match current:
+                        Result::Err e:
+                            set failure some e
+                            set reading false
+                        Result::Ok input:
+                            match input:
+                                Option::None: set reading false
+                                Option::Some b:
+                                    if eq b '\n':
+                                        then: set reading false
+                                        else:
+                                            if and whole_line eq b '\r':
+                                                then:
+                                                    match read_line_byte iov nread probe none:
+                                                        Result::Err e:
+                                                            set failure some e
+                                                            set reading false
+                                                        Result::Ok next:
+                                                            let crlf match next:
+                                                                Option::None: false
+                                                                Option::Some c: eq c '\n'
+                                                            if crlf:
+                                                                then: set reading false
+                                                                else:
+                                                                    set pending some b
+                                                                    set saved some next
+                                                else: set pending some b
+                    match pending:
+                        Option::None: unit
+                        Option::Some b:
+                            if eq size cap:
+                                then:
+                                    let room sub max_alloc_payload_bytes cap
+                                    let next if gt cap room max_alloc_payload_bytes add cap cap
+                                    if le next cap:
+                                        then: set failure some StdErrorKind::CapacityExceeded
+                                        else:
+                                            match realloc_region_bytes_keep region next:
+                                                Result::Err e:
+                                                    set region region_realloc_error_region e
+                                                    set failure some StdErrorKind::OutOfMemory
+                                                Result::Ok grown:
+                                                    set region grown
+                                                    set cap next
+                                else: unit
+                            if lt size cap:
+                                then:
+                                    match store mem_ptr_add region_ptr &region size b:
+                                        Result::Ok _:
+                                            set size add size 1
+                                            set reading or whole_line lt size cap
+                                        Result::Err _:
+                                            set failure some StdErrorKind::InvalidOperation
+                                            set reading false
+                                else: set reading false
+            match failure:
+                Option::Some e: stdio_discard_read_buffer region e
+                Option::None: stdio_finish_read_buffer region size
+
+//: iovec に 8 バイト、読み込み量に 4 バイト、入力に 1 バイトの作業領域を割り当てる。
+//: どの終了経路でも作業領域を解放し、次の行の先頭は読み込まない。
+//:
+//: バイト数を制限する読み込みは `CR` を保持し、行全体の読み込みは `CRLF` を除く。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "A\r\nB\r\n"
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let raw unwrap_ok stdio_read_line_buffer_result
+//:     let line unwrap_ok stdio_read_complete_line_buffer_result
+//:     assert buf::eq &raw "A\r"
+//:     assert buf::eq &line "B"
+//:     buf::free raw
+//:     buf::free line
+//:     0
+//: ```
+fn read_line_buffer %impure fn bool Result ByteBuf StdErrorKind \whole_line:
+    match %Result RegionToken u8 str alloc_region 13:
+        Result::Err _: Result::Err StdErrorKind::OutOfMemory
+        Result::Ok scratch:
+            let iov region_ptr &scratch
+            let nread mem_ptr_add iov 8
+            let probe mem_ptr_add iov 12
+            let result read_line_bytes whole_line iov nread probe
+            match dealloc_region scratch:
+                Result::Ok _: unit
+                Result::Err _: unit
+            result
+
+//: ## stdio_read_complete_line_buffer_result
+//: 標準入力の 1 行を `LF` または `EOF` まで読み、`LF` とその直前の `CR` を除く。
+//: 単独の `CR` は保持する。改行のない最終行も返す。UTF-8 の検証は呼び出し側が行う。
+//: 所要時間と領域は行のバイト数に比例する。容量の上限を超えると `CapacityExceeded`、
+//: 確保に失敗すると `OutOfMemory` を返す。失敗時に読み込んだ入力は復元しない。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "先頭\r\n次\n"
+//: stdout: "先頭|次\n"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio/read/buffer" as *
+//:| #import "std/stdio" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let bytes unwrap_ok stdio_read_complete_line_buffer_result
+//:     unwrap_ok write_stdout bytes
+//:     print "|"
+//:     print read_all
+//:     0
+//: ```
+pub fn stdio_read_complete_line_buffer_result %impure fn void Result ByteBuf StdErrorKind \void:
+    read_line_buffer true
+
 //: ## stdio_read_line_buffer_result
-//: stdin から 1 行ぶんの raw bytes を `ByteBuf` として[読/よ]み[込/こ]む
-//:
-//: ### [目的/もくてき]
-//: - 1 行読み込みでも `fd_read` scratch と buffer owner を `read/buffer` に集約し、text API から raw memory boundary を分離します。
-//: - newline は行の区切りとして消費し、返す `ByteBuf` には含めません。
-//:
-//: ### [実装/じっそう]
-//: - 最大 1024 byte の local region を確保し、1 byte ずつ `fd_read` します。
-//: - `iov_region` / `nread_region` と line buffer はこの関数が所有し、失敗時にも所有権を閉じます。
-//: - 成功時は読み込んだ長さへ `stdio_finish_read_buffer` で縮小し、caller-owned `ByteBuf` として返します。
-//:
-//: ### [注意/ちゅうい]
-//: - UTF-8 検証は行いません。text が必要な場合は `stdio_read_line_result` を使ってください。
-//: - 1024 byte を超えた部分は次回 read の対象として残ります。
-//:
-//: ### [計算量/けいさんりょう]
-//: - 行の byte [数/すう]を n として O(n) です。
+//: 標準入力から最大 1024 バイトを読み込む。`LF` を読み込んだ場合は消費し、結果に含めない。
+//: `CR` を含む他のバイトは保持する。上限に達した場合は直後の `LF` も次の読み込みに残す。
+//: UTF-8 の途中で区切ることがある。文字列が必要な場合は `stdio_read_line_result` を使う。
+//: 返された `ByteBuf` は呼び出し側が解放する。時間と領域の上限は一定である。
 //:
 //: neplg2:test
 //: stdin: "line1\nline2"
@@ -330,91 +597,11 @@ pub fn stdio_read_all_buffer_result %impure fn void Result ByteBuf StdErrorKind 
 //: fn main %impure fn void i32 \void:
 //:     match stdio_read_line_buffer_result:
 //:         Result::Ok bytes:
-//:             let n %i32 io_bytebuf_len_ref &bytes
-//:             io_bytebuf_free bytes;
+//:             let n %i32 len &bytes
+//:             free bytes;
 //:             n
 //:         Result::Err _:
 //:             -1
 //: ```
 pub fn stdio_read_line_buffer_result %impure fn void Result ByteBuf StdErrorKind \void:
-    let cap %i32 1024;
-    match alloc_region<u8> cap:
-        Result::Err _e:
-            Result::Err StdErrorKind::OutOfMemory
-        Result::Ok buf_region:
-            match alloc_region<u8> 8:
-                Result::Err _e:
-                    stdio_discard_read_buffer buf_region StdErrorKind::OutOfMemory
-                Result::Ok iov_region:
-                    let iov %MemPtr u8 region_ptr &iov_region
-                    match alloc_region<u8> 4:
-                        Result::Err _e:
-                            match dealloc_region<u8> iov_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-                            stdio_discard_read_buffer buf_region StdErrorKind::OutOfMemory
-                        Result::Ok nread_region:
-                            let nread %MemPtr u8 region_ptr &nread_region
-                            let mut line_len %i32 0;
-                            let mut done %i32 0;
-                            let mut failed %i32 0;
-                            let mut failure %StdErrorKind StdErrorKind::Failure;
-
-                            while eq done 0:
-                                do:
-                                    if:
-                                        ge line_len cap
-                                        then:
-                                            set done 1;
-                                        else:
-                                            let write_base %MemPtr u8 region_ptr &buf_region
-                                            let write_ptr %MemPtr u8 mem_ptr_add write_base line_len
-                                            match store_u8 write_ptr 0:
-                                                Result::Err _:
-                                                    set failed 1;
-                                                    set failure StdErrorKind::InvalidOperation;
-                                                    set done 1;
-                                                Result::Ok _:
-                                                    match stdio_fd_read_into_result 0 iov nread write_ptr 1:
-                                                        Result::Err e:
-                                                            set failed 1;
-                                                            set failure e;
-                                                            set done 1;
-                                                        Result::Ok n:
-                                                            if:
-                                                                eq n 0
-                                                                then:
-                                                                    set done 1;
-                                                                else:
-                                                                    match load_u8 write_ptr:
-                                                                        Option::Some b:
-                                                                            if:
-                                                                                eq b '\n'
-                                                                                then:
-                                                                                    set done 1;
-                                                                                else:
-                                                                                    set line_len add line_len 1;
-                                                                        Option::None:
-                                                                            set failed 1;
-                                                                            set failure StdErrorKind::InvalidOperation;
-                                                                            set done 1;
-
-                            match dealloc_region<u8> nread_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-                            match dealloc_region<u8> iov_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-
-                            if:
-                                eq failed 1
-                                then:
-                                    stdio_discard_read_buffer buf_region failure
-                                else:
-                                    stdio_finish_read_buffer buf_region line_len
+    read_line_buffer false

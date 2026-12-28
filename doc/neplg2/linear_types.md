@@ -55,7 +55,7 @@ fn handle %fn Result i32 Ticket i32 \result:
 
 `let r make true` の後に `let s r` と書くと、成功時の所有権も `s` に移る。`s` を処理した後に `r` を検査対象に残すと、解放済みの領域に対する誤診断が生じる。反対に、処理前の `r` を `set r make false` で上書きすると、最初の確保に成功した経路で領域を失う。[所有権の回帰テスト](../../nepl-core/tests/resource_ir/owner_discard.rs)は、同じ領域を異なるバリアントに格納する `make` を用い、この二つの経路を区別する。
 
-`ResourceDropRequirement::StateOnly` は検査上の状態を更新する。生成コードに領域の解放処理を挿入するには、実行可能な解放処理が必要となる。領域の所有者が残る場合は、呼び出し側へ返すか、解放処理に渡す。例えば `ByteBuilder` の長さと容量を読むときは `len &builder` と `cap &builder` を用いる。どちらも領域を借用し、呼び出し後の追記や `byte_builder_free builder` に同じ値を使用できる。
+`ResourceDropRequirement::StateOnly` は検査上の状態を更新する。生成コードに領域の解放処理を挿入するには、実行可能な解放処理が必要となる。領域の所有者が残る場合は、呼び出し側へ返すか、解放処理に渡す。例えば `ByteBuilder` の長さと容量を読むときは `len &builder` と `cap &builder` を用いる。どちらも領域を借用し、呼び出し後の追記や `free builder` に同じ値を使用できる。
 
 ## 保証の範囲
 

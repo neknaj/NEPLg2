@@ -4,13 +4,14 @@
 
 #import "./types" as *
 #import "compiler/ir/model" as *
+#import "compiler/backend/common/branches" as branches
 #import "compiler/backend/common/frame" as frame
 #import "compiler/backend/common/frame" as { Frame }
 #import "compiler/ir/verify" as ir
 #import "compiler/ir/verify" as { IrFunction }
 #import "alloc/io/bytebuf" as *
-#import "compiler/backend/common/output" as { Output, OutputError, active, reject, reserve, finish, half, word }
-#import "alloc/io/bytebuilder" as { byte_builder_free }
+#import "compiler/backend/common/output" as output
+#import "compiler/backend/common/output" as { Output, OutputError, reject, half, word }
 #import "core/math/i32" as *
 #import "core/math/bool" as *
 #import "core/field" as field
@@ -23,9 +24,9 @@ fn layout %fn &IrFunction Result Frame ThumbError \function:
     match frame::plan function 8:
         Result::Err reason: Result::Err ThumbError::Planning reason
         Result::Ok info:
-            let limit if gt (ir::arity function) 2 1022 1024
+            let limit if gt ir::arity function 2 1022 1024
             if gt info.slots limit:
-                then: Result::Err ThumbError::StackLimit (ThumbStackLimit info.distance limit info.span)
+                then: Result::Err ThumbError::StackLimit ThumbStackLimit info.distance limit info.span
                 else: Result::Ok info
 
 //: ## stack_size
@@ -54,8 +55,8 @@ fn layout %fn &IrFunction Result Frame ThumbError \function:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 1
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 0)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 0 span
 //:     let function unwrap_ok ir::verify code
 //:     let size thumb::stack_size &function
 //:     ir::free function
@@ -65,8 +66,8 @@ pub fn stack_size %fn &IrFunction Result i32 ThumbError \function:
     match layout function:
         Result::Err reason: Result::Err reason
         Result::Ok info:
-            let spill and (gt info.bytes 0) (gt (ir::arity function) 2)
-            Result::Ok if spill (add info.bytes 8) info.bytes
+            let spill and gt info.bytes 0 gt ir::arity function 2
+            Result::Ok if spill add info.bytes 8 info.bytes
 
 //: [共通/きょうつう]の[出力/しゅつりょく]の[失敗/しっぱい]を[公開/こうかい]する[診断型/しんだんがた]に[変換/へんかん]し、[拒否/きょひ]した[命令/めいれい]は[元/もと]の[関数/かんすう]から[取得/しゅとく]する。
 fn diagnostic %fn &IrFunction fn OutputError ThumbError \function\error:
@@ -81,23 +82,23 @@ fn diagnostic %fn &IrFunction fn OutputError ThumbError \function\error:
 
 //: 32 ビット[命令/めいれい]の[前半/ぜんはん]と[後半/こうはん]を[実行時/じっこうじ]の[読/よ]み[出/だ]し[順/じゅん]に[並/なら]べる。
 fn wide %fn Output fn i32 fn i32 Output \out\first\second:
-    word out (or first (shl second 16))
+    word out or first shl second 16
 
 //: MOVW と MOVT は[即値/そくち]を imm4、i、imm3、imm8 に[分/わ]ける。ADDW と SUBW では[下位/かい] 12 ビットを[使/つか]う。
 fn immediate %fn Output fn i32 fn i32 fn i32 Output \out\base\reg\value:
-    let i shl (and (shr_u value 11) 1) 10
-    let high and (shr_u value 12) 15
-    let mid shl (and (shr_u value 8) 7) 12
+    let i shl and shr_u value 11 1 10
+    let high and shr_u value 12 15
+    let mid shl and shr_u value 8 7 12
     let low and value 255
-    wide out (or base (or high i)) (or (shl reg 8) (or mid low))
+    wide out or base or high i or shl reg 8 or mid low
 
 //: [下位/かい] 16 ビットを[指定/してい]レジスタに[入/い]れ、[上位/じょうい] 16 ビットが 0 のときは MOVT を[省/はぶ]く。
 fn literal %fn Output fn i32 fn i32 Output \out\reg\value:
     let low and value 65535
     let high shr_u value 16
-    let small or 0x2000 (shl reg 8)
-    let first if lt low 256 (half out (or small low)) (immediate out 0xF240 reg low)
-    if eq high 0 first (immediate first 0xF2C0 reg high)
+    let small or 0x2000 shl reg 8
+    let first if lt low 256 half out or small low immediate out 0xF240 reg low
+    if eq high 0 first immediate first 0xF2C0 reg high
 
 //: SP の[変更/へんこう]は[確保/かくほ]と[解放/かいほう]で[同/おな]じ[量/りょう]を[使/つか]う。
 enum Adjustment:
@@ -112,23 +113,23 @@ fn adjust %fn Output fn Adjustment fn i32 Output \out\action\size:
             let base match action:
                 Adjustment::Reserve: 0xB080
                 Adjustment::Restore: 0xB000
-            half out (or base (shr_u size 2))
+            half out or base shr_u size 2
         else:
             match action:
                 Adjustment::Reserve:
-                    if eq size 4096 (wide out 0xF5AD 0x5D80) (immediate out 0xF2AD 13 size)
+                    if eq size 4096 wide out 0xF5AD 0x5D80 immediate out 0xF2AD 13 size
                 Adjustment::Restore:
-                    if eq size 4096 (wide out 0xF50D 0x5D80) (immediate out 0xF20D 13 size)
+                    if eq size 4096 wide out 0xF50D 0x5D80 immediate out 0xF20D 13 size
 
 //: [先頭/せんとう] 256 [語/ご]は[語単位/ごたんい]の 8 ビット[添字/そえじ]、[残/のこ]りはバイト[単位/たんい]の 12 ビット[距離/きょり]を[使/つか]う。
 fn access %fn Output fn i32 fn i32 fn i32 fn i32 Output \out\reg\index\small\large:
-    if and (lt index 256) (lt reg 8):
-        then: half out (or small (or (shl reg 8) index))
-        else: wide out large (or (shl reg 12) (shl index 2))
+    if and lt index 256 lt reg 8:
+        then: half out or small or shl reg 8 index
+        else: wide out large or shl reg 12 shl index 2
 
 //: [先行/せんこう]する[命令/めいれい]の[値/あたい]を LDR で[読/よ]む。
 fn read %fn Output fn &Frame fn i32 fn IrValueId Output \out\info\reg\id:
-    access out reg (unwrap frame::slot info id.index) 0x9800 0xF8DD
+    access out reg unwrap frame::slot info id.index 0x9800 0xF8DD
 
 //: [現在/げんざい]の[命令/めいれい]の[結果/けっか]を STR で[保存/ほぞん]する。
 fn save %fn Output fn i32 fn i32 Output \out\reg\index:
@@ -182,44 +183,61 @@ fn choose %fn Output fn &Frame fn i32 fn IrChoice Output \out\info\index\choice:
     |> read info 2 choice.when_false
     |> save 2 index
 
+//: 前方への B.W では PC が命令の末尾を指す。距離は符号付き 25 ビットの偶数である。
+//: 符号ビット S は 0 なので、J1 と J2 には変位のビット 23 と 22 の反転値を格納する。
+fn jump %fn Output fn i32 Output \out\delta:
+    if or lt delta 0 or gt delta 0x00FFFFFE ne and delta 1 0:
+        then: reject out OutputError::TooLarge
+        else:
+            let high or 0xF000 and shr_u delta 12 0x3FF
+            let i1 and shr_u delta 10 0x2000
+            let i2 and shr_u delta 11 0x0800
+            let low or xor 0xB800 or i1 i2 and shr_u delta 1 0x7FF
+            wide out high low
+
 //: IR の[各命令/かくめいれい]を[記述順/きじゅつじゅん]に[変換/へんかん]し、[末尾/まつび]で r0 に[戻/もど]り[値/ち]を[置/お]く。
-fn instruction %fn Output fn &Frame fn i32 fn IrOp Output \out\info\index\op:
+fn instruction %fn Output fn &Frame fn i32 fn IrOp fn i32 Output \out\info\index\op\delta:
+    let slot unwrap frame::slot info index
     match op:
         IrOp::Input parameter:
             match parameter:
-                0: save out 0 index
-                1: save out 12 index
+                0: save out 0 slot
+                1: save out 12 slot
                 _:
                     let slots %i32 *field::get_ref info "slots"
-                    let source add slots (sub parameter 2)
-                    out |> access 1 source 0x9800 0xF8DD |> save 1 index
-        IrOp::Const value: out |> literal 1 value |> save 1 index
-        IrOp::Binary pair: binary out info index pair
-        IrOp::Select choice: choose out info index choice
+                    let source add slots sub parameter 2
+                    out |> access 1 source 0x9800 0xF8DD |> save 1 slot
+        IrOp::Const value: out |> literal 1 value |> save 1 slot
+        IrOp::Bool flag: out |> literal 1 if flag 1 0 |> save 1 slot
+        IrOp::Binary pair: binary out info slot pair
+        IrOp::Select choice: choose out info slot choice
+        IrOp::If branch:
+            // CMP R1,#0 に続く BNE は条件が真なら 4 バイトの B.W を飛び越す。
+            out |> read info 1 branch.condition |> half 0x2900 |> half 0xD101 |> jump delta
+        IrOp::Else arm:
+            let dest unwrap frame::slot info arm.merge
+            out |> read info 1 arm.when_true |> save 1 dest |> jump delta
+        IrOp::End id: out |> read info 1 id |> save 1 slot
+        IrOp::Function _: reject out index
+        IrOp::Call _: reject out index
         IrOp::Return id: read out info 0 id
 
 //: SP を[下/さ]げて[命令列/めいれいれつ]を[実行/じっこう]し、SP を[元/もと]に[戻/もど]して BX LR で[復帰/ふっき]する。
 //: r1 は r12 に[移/うつ]し、r2 と r3 は[必要/ひつよう]なときに[限/かぎ]ってフレーム[末尾/まつび]の 2 [語/ご]に[保存/ほぞん]する。
 fn stacked %fn Output fn &IrFunction fn Frame Output \out\function\info:
     let parameters ir::arity function
-    let second if gt parameters 1 (half out 0x468C) out
-    let size if gt parameters 2 (add info.bytes 8) info.bytes
+    let second if gt parameters 1 half out 0x468C out
+    let size if gt parameters 2 add info.bytes 8 info.bytes
     let reserved adjust second Adjustment::Reserve size
-    let third if gt parameters 2 (save reserved 2 info.slots) reserved
-    let mut current if gt parameters 3 (save third 3 (add info.slots 1)) third
-    let count ir::len function
-    let mut i 0
-    while and (lt i count) (active &current):
-        do:
-            match ir::get function i:
-                Option::Some item: set current instruction current &info (unwrap frame::slot &info i) item.op
-                Option::None: set current reject current i
-            set i add i 1
+    let third if gt parameters 2 save reserved 2 info.slots reserved
+    let mut current if gt parameters 3 save third 3 add info.slots 1 third
+    set current branches::instructions current function &info info.has_branches @instruction
     current |> adjust Adjustment::Restore size |> half 0x4770
 
 //: 2 [命令/めいれい]の[検証済/けんしょうず]み[関数/かんすう]では[先頭/せんとう]は Input か Const で、Return はその[値/あたい]を[返/かえ]す。
 //: [引数/ひきすう]と[定数/ていすう]を r0 に[直接/ちょくせつ][置/お]けるため SP を[変更/へんこう]しない。
-fn body %fn Output fn &IrFunction fn Frame Output \out\function\info:
+fn body %fn Output fn &IrFunction fn &Frame Output \out\function\layout:
+    let info *layout
     if gt info.bytes 0:
         then: stacked out function info
         else:
@@ -228,28 +246,16 @@ fn body %fn Output fn &IrFunction fn Frame Output \out\function\info:
                 Option::Some first:
                     match first.op:
                         IrOp::Input parameter:
-                            let result if eq parameter 0 out (half out (or 0x4600 (shl parameter 3)))
+                            let result if eq parameter 0 out half out or 0x4600 shl parameter 3
                             half result 0x4770
                         IrOp::Const value: out |> literal 0 value |> half 0x4770
                         _: reject out 0
-
-//: [命令/めいれい]の[長/なが]さを[先/さき]に[求/もと]めて[出力先/しゅつりょくさき]を[一度/いちど]だけ[確保/かくほ]する。
-fn generate %fn &IrFunction fn Frame Result ByteBuf ThumbError \function\info:
-    match body (Output::Count 0) function info:
-        Output::Failed error: Result::Err diagnostic function error
-        Output::Write builder:
-            byte_builder_free builder
-            Result::Err ThumbError::LengthMismatch
-        Output::Count count:
-            match finish (body (reserve count) function info) count:
-                Result::Err error: Result::Err diagnostic function error
-                Result::Ok bytes: Result::Ok bytes
 
 //: ## emit
 //:
 //: ### [契約/けいやく]
 //: [検証済/けんしょうず]みの[関数/かんすう]を[借用/しゃくよう]し、[位置/いち]に[依存/いぞん]しない Thumb [命令列/めいれいれつ]を[返/かえ]す。
-//: [成功時/せいこうじ]は[呼/よ]び[出/だ]し[側/がわ]が `ByteBuf` を[所有/しょゆう]し、[利用後/りようご]に `io_bytebuf_free` で[解放/かいほう]する。
+//: [成功時/せいこうじ]は[呼/よ]び[出/だ]し[側/がわ]が `ByteBuf` を[所有/しょゆう]し、[利用後/りようご]に `free` で[解放/かいほう]する。
 //: [失敗時/しっぱいじ]は[途中/とちゅう]の[出力/しゅつりょく]を[解放/かいほう]する。[配置計算/はいちけいさん]の[失敗/しっぱい]は `Planning`、[参照距離/さんしょうきょり]の[上限超過/じょうげんちょうか]は `StackLimit`、
 //: [出力長/しゅつりょくちょう]が i32 に[収/おさ]まらないときは `TooLarge`、[命令/めいれい]の[欠落/けつらく]は `MissingInstruction`、
 //: [直接/ちょくせつ][返却/へんきゃく]できない[命令/めいれい]は `Unsupported`、[確保/かくほ]や[追加/ついか]の[失敗/しっぱい]は `Buffer`、[長/なが]さの[不一致/ふいっち]は `LengthMismatch` である。
@@ -258,7 +264,10 @@ fn generate %fn &IrFunction fn Frame Result ByteBuf ThumbError \function\info:
 //:
 //: ### [現在/げんざい]の[実装/じっそう]
 //: [命令数/めいれいすう] n に[対/たい]し、[生成時間/せいせいじかん]と[出力領域/しゅつりょくりょういき]は O(n) である。
-//: [実行時/じっこうじ]には[各命令/かくめいれい]を 1 [回/かい]ずつ[評価/ひょうか]する。
+//:
+//: `If` で[選択/せんたく]した[節/せつ]だけを[実行/じっこう]する。`Select` は[両候補/りょうこうほ]の[計算後/けいさんご]に[値/あたい]を[選/えら]ぶ。
+//: [分岐/ぶんき]のある[関数/かんすう]では[生成時/せいせいじ]に 4n バイトの[位置表/いちひょう]を[確保/かくほ]する。
+//: [位置表/いちひょう]の[長/なが]さや[分岐/ぶんき]の[変位/へんい]が[上限/じょうげん]を[超/こ]えると `TooLarge` を[返/かえ]す。
 //:
 //: neplg2:test
 //: ret: 22
@@ -276,22 +285,25 @@ fn generate %fn &IrFunction fn Frame Result ByteBuf ThumbError \function\info:
 //: fn main %impure fn void i32 \void:
 //:     let code %Vec IrInstruction unwrap_ok v::new
 //:     let span IrSpan 0 0 5
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Input 0) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Const 2) span)
-//:     let sum IrBinary IrBinaryOp::Add (IrValueId 0) (IrValueId 1)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Binary sum) span)
-//:     let code unwrap_ok v::push code (IrInstruction (IrOp::Return (IrValueId 2)) span)
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Input 0 span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Const 2 span
+//:     let sum IrBinary IrBinaryOp::Add IrValueId 0 IrValueId 1
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Binary sum span
+//:     let code unwrap_ok v::push code IrInstruction IrOp::Return IrValueId 2 span
 //:     let function unwrap_ok ir::verify code
 //:     let result thumb::emit &function
 //:     ir::free function
 //:     match result:
 //:         Result::Err _: -1
 //:         Result::Ok bytes:
-//:             let size io_bytebuf_len &bytes
-//:             io_bytebuf_free bytes
+//:             let size len &bytes
+//:             free bytes
 //:             size
 //: ```
 pub fn emit %fn &IrFunction Result ByteBuf ThumbError \function:
     match layout function:
         Result::Err error: Result::Err error
-        Result::Ok info: generate function info
+        Result::Ok info:
+            match output::encode function &info @body:
+                Result::Err error: Result::Err diagnostic function error
+                Result::Ok bytes: Result::Ok bytes

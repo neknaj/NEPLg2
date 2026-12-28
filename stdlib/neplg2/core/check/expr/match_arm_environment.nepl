@@ -64,8 +64,8 @@ impl Copy for SelfhostMatchArmEnvironmentErrorKind:
 
 //: [対象/たいしょう]の分岐のスコープと[型/かた]情報を[解放/かいほう]する。親の表と[識別子/しきべつし]の[文字列/もじれつ]の[所有権/しょゆうけん]は[呼/よ]び[出/だ]し側に残る。
 fn selfhost_match_arm_environment_free %impure fn SelfhostMatchArmEnvironment unit \environment:
-    selfhost_name_scope_free field::get environment "scope"
-    selfhost_value_type_evidence_table_free field::get environment "value_types"
+    free field::get environment "scope"
+    free field::get environment "value_types"
 
 //: 局所名の[解決/かいけつ]に用いる子スコープを借用する。親の[名前/なまえ]と分岐内の束縛を[参照/さんしょう]できる。
 fn selfhost_match_arm_environment_scope %fn &SelfhostMatchArmEnvironment &SelfhostNameScope \environment:
@@ -92,13 +92,13 @@ fn selfhost_match_arm_environment_owned_mode_fixture_result %impure fn &Selfhost
             Result::Ok scope0:
                 match selfhost_value_type_evidence_table_fork parent_values:
                     Result::Err e:
-                        selfhost_name_scope_free scope0
+                        free scope0
                         Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceFork e
                     Result::Ok values0:
                         let binding %SelfhostNameBinding selfhost_name_binding_pending name SelfhostDefKind::Local span
                         match selfhost_name_scope_add_binding scope0 binding:
                             Result::Err e:
-                                selfhost_value_type_evidence_table_free values0
+                                free values0
                                 Result::Err SelfhostMatchArmEnvironmentErrorKind::ScopeAdd e
                             Result::Ok added:
                                 let def_id %SelfhostDefId selfhost_name_scope_add_result_def_id &added
@@ -106,10 +106,10 @@ fn selfhost_match_arm_environment_owned_mode_fixture_result %impure fn &Selfhost
                                 let evidence %SelfhostValueTypeEvidence selfhost_value_type_evidence_new def_id bind_type span
                                 match selfhost_value_type_evidence_table_add values0 evidence:
                                     Result::Err e:
-                                        selfhost_name_scope_free scope
+                                        free scope
                                         Result::Err SelfhostMatchArmEnvironmentErrorKind::EvidenceAdd e
                                     Result::Ok values:
-                                        Result::Ok SelfhostMatchArmEnvironment scope values (SelfhostMatchArmLocalId arm_ordinal def_id)
+                                        Result::Ok SelfhostMatchArmEnvironment scope values SelfhostMatchArmLocalId arm_ordinal def_id
 
 //: 分岐 2 に局所名 `value` を登録し、[型/かた]と[定義/ていぎ]の対応、親への非公開、異なる分岐および異なる[定義/ていぎ]との非同一性を[検査/けんさ]する。全[条件/じょうけん]を満たすとき 0、[失敗/しっぱい]時は 1 を[返/かえ]す。
 pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
@@ -118,14 +118,14 @@ pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
         Result::Ok parent_scope:
             match selfhost_value_type_evidence_table_new:
                 Result::Err _e:
-                    selfhost_name_scope_free parent_scope
+                    free parent_scope
                     1
                 Result::Ok parent_values:
                     let span %SelfhostSourceSpan source_span_empty_unchecked 0 0
-                    match selfhost_match_arm_environment_owned_mode_fixture_result &parent_scope &parent_values 2 "value" (selfhost_type_id_new 7) span:
+                    match selfhost_match_arm_environment_owned_mode_fixture_result &parent_scope &parent_values 2 "value" selfhost_type_id_new 7 span:
                         Result::Err _e:
-                            selfhost_value_type_evidence_table_free parent_values
-                            selfhost_name_scope_free parent_scope
+                            free parent_values
+                            free parent_scope
                             1
                         Result::Ok environment:
                             let local %SelfhostMatchArmLocalId selfhost_match_arm_environment_local_id &environment
@@ -143,6 +143,6 @@ pub fn selfhost_match_arm_environment_stage0 %impure fn void i32 \void:
                             let another %SelfhostMatchArmLocalId SelfhostMatchArmLocalId 2 SelfhostDefId 1
                             let identity_ok %bool and eq local same and not eq local sibling not eq local another
                             selfhost_match_arm_environment_free environment
-                            selfhost_value_type_evidence_table_free parent_values
-                            selfhost_name_scope_free parent_scope
+                            free parent_values
+                            free parent_scope
                             if and and scope_ok type_ok and parent_ok identity_ok 0 1

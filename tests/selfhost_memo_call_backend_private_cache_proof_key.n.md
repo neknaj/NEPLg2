@@ -17,10 +17,10 @@ neplg2:test
 #import "neplg2/core/ty/ty" as *
 
 fn key %fn i32 SelfhostMemoCallBackendPrivateCacheProofKey \change:
-    let occurrence SelfhostHirExprId (if eq change 1 10 1)
-    let source SelfhostDefId (if eq change 2 20 2)
-    let ty SelfhostTypeId (if eq change 3 30 3)
-    let root SelfhostHirExprId (if eq change 4 40 4)
+    let occurrence SelfhostHirExprId if eq change 1 10 1
+    let source SelfhostDefId if eq change 2 20 2
+    let ty SelfhostTypeId if eq change 3 30 3
+    let root SelfhostHirExprId if eq change 4 40 4
     let fingerprint if eq change 5 50 5
     let request_kind SelfhostMemoCallBackendRequestKind::MemoCall
     let source_effect if eq change 6 SelfhostEffectKind::ExternalIo SelfhostEffectKind::Pure
@@ -31,12 +31,12 @@ fn key %fn i32 SelfhostMemoCallBackendPrivateCacheProofKey \change:
 
 fn main %fn void i32 \void:
     let first key 0
-    let mut valid eq first (key 0)
+    let mut valid eq first key 0
     let mut i 1
     while and valid le i 8:
         do:
             let other key i
-            set valid and (not eq first other) (not eq other first)
+            set valid and not eq first other not eq other first
             set i add i 1
     if valid 0 1
 ```

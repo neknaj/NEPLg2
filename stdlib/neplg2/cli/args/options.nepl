@@ -1,7 +1,7 @@
 //: # args/options
 //: [解析/かいせき]中に収集したオプションを `SelfhostCliOptions` にまとめる。[出力/しゅつりょく]形式の[既定値/きていち]は Wasm である。
 //: `SelfhostCompileOptions` への[変換/へんかん]ではコンパイル[対象/たいしょう]、ビルドプロファイル、詳細表示の設定を引き継ぐ。
-//: [入力/にゅうりょく]元、[出力/しゅつりょく]先、[出力/しゅつりょく]形式、実行の[指定/してい]は CLI が[管理/かんり]する。[変換/へんかん]の[計算量/けいさんりょう]は O(1) である。
+//: [入力/にゅうりょく]元、[出力/しゅつりょく]先、[出力/しゅつりょく]形式、実行の[指定/してい]は CLI が[管理/かんり]する。[変換/へんかん]には定数時間を要する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -49,11 +49,8 @@ pub fn selfhost_cli_options_new %fn bool fn bool fn bool fn bool fn bool fn Self
 pub fn selfhost_cli_default_options %fn void SelfhostCliOptions \void:
     selfhost_cli_options_new false false false false false selfhost_cli_emit_set_default none none none none none none
 
-//: selfhost_cli_target_to_compile_target: CLI target を core compile target へ[変換/へんかん]する
-//:
-//: [目的/もくてき]:
-//: - CLI parser の option record と compiler core の option record を分離したまま、driver が target override を渡せるようにします。
-pub fn selfhost_cli_target_to_compile_target %fn SelfhostCliTarget SelfhostCompileTarget \target:
+//: CLI の[指定/してい]をコンパイラの[対象/たいしょう]環境に[変換/へんかん]する。
+pub fn convert %fn SelfhostCliTarget SelfhostCompileTarget \target:
     match target:
         SelfhostCliTarget::Wasm:
             SelfhostCompileTarget::Wasm
@@ -64,19 +61,16 @@ pub fn selfhost_cli_target_to_compile_target %fn SelfhostCliTarget SelfhostCompi
         SelfhostCliTarget::Llvm:
             SelfhostCompileTarget::Llvm
 
-//: selfhost_cli_profile_to_build_profile: CLI profile を core build profile へ[変換/へんかん]する
-pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuildProfile \profile:
+//: CLI の[指定/してい]をビルドプロファイルに[変換/へんかん]する。
+pub fn convert %fn SelfhostCliProfile SelfhostBuildProfile \profile:
     match profile:
         SelfhostCliProfile::Debug:
             SelfhostBuildProfile::Debug
         SelfhostCliProfile::Release:
             SelfhostBuildProfile::Release
 
-//: selfhost_cli_options_to_compile_options: parsed CLI options から core compile options を[作/つく]る
-//:
-//: [目的/もくてき]:
-//: - driver が `SelfhostCliOptions` の内部 field を直接読まず、core pipeline に渡す option value を 1 箇所で作れるようにします。
-//: - core option は target / profile / verbose だけを持ち、emit、input、output、run は CLI/driver 層の責務として残します。
+//: [解析/かいせき]したオプションから[対象/たいしょう]環境、ビルドプロファイル、詳細表示の設定を抽出する。
+//: 入出力パス、出力形式、実行の指定は CLI で処理する。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: exit_code: 0
@@ -111,7 +105,7 @@ pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuil
 //:             let shown test_report_print_stdout report
 //:             test_report_exit_code shown
 //:         Result::Ok opts:
-//:             let compile_options %SelfhostCompileOptions selfhost_cli_options_to_compile_options opts
+//:             let compile_options convert opts
 //:             let target %SelfhostCompileTarget resolve_option compile_options none
 //:             let profile %SelfhostBuildProfile resolve_option compile_options SelfhostBuildProfile::Debug
 //:             let target_ok %bool eq target SelfhostCompileTarget::Wasi
@@ -127,16 +121,16 @@ pub fn selfhost_cli_profile_to_build_profile %fn SelfhostCliProfile SelfhostBuil
 //:             let shown test_report_print_stdout report
 //:             test_report_exit_code shown
 //: ```
-pub fn selfhost_cli_options_to_compile_options %fn SelfhostCliOptions SelfhostCompileOptions \options:
+pub fn convert %fn SelfhostCliOptions SelfhostCompileOptions \options:
     let base0 %SelfhostCompileOptions selfhost_compile_options_default
     let base1 %SelfhostCompileOptions match options.target:
         Option::Some target:
-            with_option base0 selfhost_cli_target_to_compile_target target
+            with_option base0 convert target
         Option::None:
             base0
     let base2 %SelfhostCompileOptions match options.profile:
         Option::Some profile:
-            with_option base1 selfhost_cli_profile_to_build_profile profile
+            with_option base1 convert profile
         Option::None:
             base1
     with_verbose base2 options.verbose

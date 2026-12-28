@@ -456,8 +456,8 @@ pub fn selfhost_resolved_function_arg_range_count %fn SelfhostResolvedFunctionAr
 //: - 成功時の tree owner は caller に移ります。caller は node 追加 API へ渡すか `selfhost_resolved_type_tree_free` で閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(tree)`: 空の resolved type tree owner です。
-//: - `Err(e)`: `Vec` 確保失敗の `StdErrorKind` です。
+//: - `Result::Ok tree`: 空の resolved type tree owner です。
+//: - `Result::Err e`: `Vec` 確保失敗の `StdErrorKind` です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 空 `Vec` 3 個の生成なので通常 `O(1)` です。
@@ -696,8 +696,8 @@ pub fn selfhost_resolved_type_tree_root_free %impure fn SelfhostResolvedTypeTree
 //: - `v::push` 失敗時は push error payload から node vector owner を回収して閉じ、`function_args` と `type_args` も閉じます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: 追加 node id と更新後 tree owner です。
-//: - `Err(e)`: node table 拡張に失敗した `StdErrorKind` です。
+//: - `Result::Ok alloc`: 追加 node id と更新後 tree owner です。
+//: - `Result::Err e`: node table 拡張に失敗した `StdErrorKind` です。
 //:
 //: [計算量/けいさんりょう]:
 //: - `Vec::push` の償却 `O(1)` です。再確保時は node 数に比例します。
@@ -711,7 +711,7 @@ pub fn selfhost_resolved_type_tree_push_node %impure fn SelfhostResolvedTypeTree
     let type_args %Vec SelfhostResolvedTypeNodeId field::get tree "type_args"
     match v::push nodes node:
         Result::Ok next_nodes:
-            Result::Ok selfhost_resolved_type_tree_alloc_new (SelfhostResolvedTypeTree next_nodes function_args type_args) node_id
+            Result::Ok selfhost_resolved_type_tree_alloc_new SelfhostResolvedTypeTree next_nodes function_args type_args node_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
@@ -729,8 +729,8 @@ pub fn selfhost_resolved_type_tree_push_node %impure fn SelfhostResolvedTypeTree
 //: - 追加される node variant は `SelfhostResolvedTypeNode::Primitive` です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: primitive node の追加結果です。
-//: - `Err(e)`: node table 拡張失敗です。
+//: - `Result::Ok alloc`: primitive node の追加結果です。
+//: - `Result::Err e`: node table 拡張失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - `selfhost_resolved_type_tree_push_node` と同じです。
@@ -750,8 +750,8 @@ pub fn selfhost_resolved_type_tree_add_primitive %impure fn SelfhostResolvedType
 //: - constructor-aware path では通常 `SelfhostNamedTypeId` を持つ applied / named node を使います。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: named node の追加結果です。
-//: - `Err(e)`: node table 拡張失敗です。
+//: - `Result::Ok alloc`: named node の追加結果です。
+//: - `Result::Err e`: node table 拡張失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - `selfhost_resolved_type_tree_push_node` と同じです。
@@ -774,12 +774,12 @@ pub fn selfhost_resolved_type_tree_add_named %impure fn SelfhostResolvedTypeTree
 //: - `span` は diagnostic 用であり、type parameter identity そのものではありません。
 //:
 //: [場合分/ばあいわ]け:
-//: - `Ok(alloc)`: node table への追加に成功し、追加 node id と tree owner を返します。
-//: - `Err(e)`: node table の拡張に失敗しました。caller は通常の `StdErrorKind` 経路で `OutOfMemory` などへ変換します。
+//: - `Result::Ok alloc`: node table への追加に成功し、追加 node id と tree owner を返します。
+//: - `Result::Err e`: node table の拡張に失敗しました。caller は通常の `StdErrorKind` 経路で `OutOfMemory` などへ変換します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: `Parameter` node の追加結果です。
-//: - `Err(e)`: node table 拡張失敗です。
+//: - `Result::Ok alloc`: `Parameter` node の追加結果です。
+//: - `Result::Err e`: node table 拡張失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - `Vec::push` の償却 `O(1)` です。再確保時は node 数に対して `O(n)` です。
@@ -797,9 +797,9 @@ pub fn selfhost_resolved_type_tree_add_parameter %impure fn SelfhostResolvedType
 //: - `Option::None` は caller の range invariant 破れなので `StdErrorKind::IndexOutOfBounds` として fail-closed に返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(out)`: `n` 個の node id を追加した type-arg table owner です。
-//: - `Err(StdErrorKind::IndexOutOfBounds)`: `params` の expected range が存在しません。
-//: - `Err(e)`: `v::push` が失敗した `StdErrorKind` です。
+//: - `Result::Ok out`: `n` 個の node id を追加した type-arg table owner です。
+//: - `Result::Err StdErrorKind::IndexOutOfBounds`: `params` の expected range が存在しません。
+//: - `Result::Err e`: `v::push` が失敗した `StdErrorKind` です。
 //:
 //: [計算量/けいさんりょう]:
 //: - コピーする argument 数を `n` として `O(n)` です。
@@ -836,9 +836,9 @@ fn selfhost_resolved_type_tree_copy_type_args %impure fn Vec SelfhostResolvedTyp
 //: - 型引数 node id は `type_args` table にコピーし、node payload には `SelfhostResolvedAppliedTypeArgRange` だけを保持します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: `SelfhostResolvedTypeNode::Applied` の追加結果です。
-//: - `Err(StdErrorKind::IndexOutOfBounds)`: `params` の expected range が存在しない内部不整合です。
-//: - `Err(e)`: type-arg table または node table の拡張失敗です。
+//: - `Result::Ok alloc`: `SelfhostResolvedTypeNode::Applied` の追加結果です。
+//: - `Result::Err StdErrorKind::IndexOutOfBounds`: `params` の expected range が存在しない内部不整合です。
+//: - `Result::Err e`: type-arg table または node table の拡張失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 型引数数を `n` として `O(n)` です。node 追加自体は償却 `O(1)` です。
@@ -859,7 +859,7 @@ pub fn selfhost_resolved_type_tree_add_applied_named %impure fn SelfhostResolved
             v::free params
             let args %SelfhostResolvedAppliedTypeArgRange selfhost_resolved_applied_type_arg_range_new_unchecked first_arg arg_count
             let applied %SelfhostResolvedAppliedType SelfhostResolvedAppliedType nominal_id span args
-            selfhost_resolved_type_tree_push_node (SelfhostResolvedTypeTree nodes function_args next_args) SelfhostResolvedTypeNode::Applied applied
+            selfhost_resolved_type_tree_push_node SelfhostResolvedTypeTree nodes function_args next_args SelfhostResolvedTypeNode::Applied applied
         Result::Err e:
             v::free nodes
             v::free function_args
@@ -874,12 +874,12 @@ pub fn selfhost_resolved_type_tree_add_applied_named %impure fn SelfhostResolved
 //: [契約/けいやく]:
 //: - `out` は function-arg table owner として受け取り、成功時は追加済み owner として返します。
 //: - `params` は borrow で読み、caller がこの helper の外側で解放します。
-//: - `n = 0` の場合はコピーせず `Ok(out)` を返します。後段の `add_function` が `SelfhostResolvedFunctionArgRange::Empty` を選びます。
+//: - `n = 0` の場合はコピーせず `Result::Ok out` を返します。後段の `add_function` が `SelfhostResolvedFunctionArgRange::Empty` を選びます。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(out)`: `n` 個の node id を追加した function-arg table owner です。
-//: - `Err(StdErrorKind::IndexOutOfBounds)`: `params` の expected range が存在しません。
-//: - `Err(e)`: `v::push` が失敗した `StdErrorKind` です。
+//: - `Result::Ok out`: `n` 個の node id を追加した function-arg table owner です。
+//: - `Result::Err StdErrorKind::IndexOutOfBounds`: `params` の expected range が存在しません。
+//: - `Result::Err e`: `v::push` が失敗した `StdErrorKind` です。
 //:
 //: [計算量/けいさんりょう]:
 //: - コピーする argument 数を `n` として `O(n)` です。
@@ -916,9 +916,9 @@ fn selfhost_resolved_type_tree_copy_function_args %impure fn Vec SelfhostResolve
 //: - `params` が 1 個以上なら function-arg table にコピーし、`SelfhostResolvedFunctionArgRange::Range` を使います。`fn unit T` は unit type node を含む range になります。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(alloc)`: function node の追加結果です。
-//: - `Err(StdErrorKind::IndexOutOfBounds)`: `params` の expected range が存在しない内部不整合です。
-//: - `Err(e)`: function-arg table または node table の拡張失敗です。
+//: - `Result::Ok alloc`: function node の追加結果です。
+//: - `Result::Err StdErrorKind::IndexOutOfBounds`: `params` の expected range が存在しない内部不整合です。
+//: - `Result::Err e`: function-arg table または node table の拡張失敗です。
 //:
 //: [計算量/けいさんりょう]:
 //: - 引数数を `n` として `O(n)` です。node 追加自体は償却 `O(1)` です。
@@ -941,7 +941,7 @@ pub fn selfhost_resolved_type_tree_add_function %impure fn SelfhostResolvedTypeT
             let args %SelfhostResolvedFunctionArgRange:
                 if eq arg_count 0 selfhost_resolved_function_arg_range_empty selfhost_resolved_function_arg_range_new_unchecked first_arg arg_count
             let function %SelfhostResolvedFunctionType SelfhostResolvedFunctionType args result effect
-            selfhost_resolved_type_tree_push_node (SelfhostResolvedTypeTree nodes next_args type_args) SelfhostResolvedTypeNode::Function function
+            selfhost_resolved_type_tree_push_node SelfhostResolvedTypeTree nodes next_args type_args SelfhostResolvedTypeNode::Function function
         Result::Err e:
             v::free nodes
             v::free type_args
@@ -958,7 +958,7 @@ pub fn selfhost_resolved_type_tree_add_function %impure fn SelfhostResolvedTypeT
 //: - 返す node は `Copy` payload です。tree owner や table owner は移動しません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(node)`: node id が有効です。
+//: - `some node`: node id が有効です。
 //: - `none`: node id が負または範囲外です。
 //:
 //: [計算量/けいさんりょう]:
@@ -984,7 +984,7 @@ pub fn selfhost_resolved_type_tree_get_node %fn &SelfhostResolvedTypeTree fn Sel
 //: - node が存在する場合は `selfhost_resolved_type_node_kind` に従って分類を返します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(kind)`: node id が有効です。
+//: - `some kind`: node id が有効です。
 //: - `none`: node id が範囲外です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1008,7 +1008,7 @@ pub fn selfhost_resolved_type_tree_get_node_kind %fn &SelfhostResolvedTypeTree f
 //: - node id が範囲外、または node が `SelfhostResolvedTypeNode::Primitive` 以外なら `none` です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(kind)`: primitive node です。
+//: - `some kind`: primitive node です。
 //: - `none`: 範囲外または別 variant です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1033,7 +1033,7 @@ pub fn selfhost_resolved_type_tree_primitive_kind %fn &SelfhostResolvedTypeTree 
 //: - resolved tree の指定 node が generic type parameter なら、その environment-local identity を取り出します。
 //:
 //: [場合分/ばあいわ]け:
-//: - `some(id)`: node id が有効で、node が `Parameter` variant です。
+//: - `some id`: node id が有効で、node が `Parameter` variant です。
 //: - `none`: node id が範囲外、または node が `Parameter` 以外です。
 //:
 //: [契約/けいやく]:
@@ -1062,7 +1062,7 @@ pub fn selfhost_resolved_type_tree_parameter_id %fn &SelfhostResolvedTypeTree fn
 //: - 返す `SelfhostNamedTypeId` は constructor identity であり、source spelling の文字列ではありません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(id)`: applied node の constructor identity です。
+//: - `some id`: applied node の constructor identity です。
 //: - `none`: 範囲外または別 variant です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1090,7 +1090,7 @@ pub fn selfhost_resolved_type_tree_applied_constructor_id %fn &SelfhostResolvedT
 //: - node id が範囲外、または applied node ではない場合は `none` です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(count)`: applied node の型引数数です。
+//: - `some count`: applied node の型引数数です。
 //: - `none`: 範囲外または別 variant です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1119,7 +1119,7 @@ pub fn selfhost_resolved_type_tree_applied_arg_count %fn &SelfhostResolvedTypeTr
 //: - table 自体の index lookup も `Option` で扱い、壊れた range なら `none` として projector 側の typed error に進められるようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(node_id)`: 指定型引数の resolver-local node id です。
+//: - `some node_id`: 指定型引数の resolver-local node id です。
 //: - `none`: 範囲外、別 variant、または range 不整合です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1153,8 +1153,8 @@ pub fn selfhost_resolved_type_tree_applied_arg %fn &SelfhostResolvedTypeTree fn 
 //: - node id が範囲外、または function node ではない場合は `none` です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(0)`: `SelfhostResolvedFunctionArgRange::Empty`、つまり `fn void T` の 0 引数 function です。
-//: - `some(n)`: `Range` の `arg_count` です。
+//: - `some 0`: `SelfhostResolvedFunctionArgRange::Empty`、つまり `fn void T` の 0 引数 function です。
+//: - `some n`: `Range` の `arg_count` です。
 //: - `none`: 範囲外または別 variant です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1183,7 +1183,7 @@ pub fn selfhost_resolved_type_tree_function_arg_count %fn &SelfhostResolvedTypeT
 //: - result が実際に存在するかは、返された node id を次に lookup する段階で検査します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(node_id)`: function result の resolver-local node id です。
+//: - `some node_id`: function result の resolver-local node id です。
 //: - `none`: 範囲外または別 variant です。
 //:
 //: [計算量/けいさんりょう]:
@@ -1213,7 +1213,7 @@ pub fn selfhost_resolved_type_tree_function_result %fn &SelfhostResolvedTypeTree
 //: - `none` は panic ではなく、projector / checker が typed error へ進むための fail-closed signal です。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `some(node_id)`: 指定引数の resolver-local node id です。
+//: - `some node_id`: 指定引数の resolver-local node id です。
 //: - `none`: 0 引数 function、範囲外、別 variant、または range 不整合です。
 //:
 //: [計算量/けいさんりょう]:

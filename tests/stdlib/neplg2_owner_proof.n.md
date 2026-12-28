@@ -207,7 +207,7 @@ fn main %impure fn void i32 \void:
     let span %SelfhostSourceSpan source_span_new_unchecked 0 0 4
     let storage %SelfhostOwnerStorageId selfhost_owner_storage_id_new 7
     let other %SelfhostOwnerStorageId selfhost_owner_storage_id_new 9
-    let invalid %SelfhostOwnerStorageId selfhost_owner_storage_id_new (sub 0 1)
+    let invalid %SelfhostOwnerStorageId selfhost_owner_storage_id_new sub 0 1
     let acquire %SelfhostOwnerEventFact selfhost_owner_event_fact_new SelfhostOwnerEventKind::Acquire storage span
     let move_out %SelfhostOwnerEventFact selfhost_owner_event_fact_new SelfhostOwnerEventKind::MoveOut storage span
     let release %SelfhostOwnerEventFact selfhost_owner_event_fact_new SelfhostOwnerEventKind::Release storage span
@@ -215,13 +215,13 @@ fn main %impure fn void i32 \void:
     let release_other %SelfhostOwnerEventFact selfhost_owner_event_fact_new SelfhostOwnerEventKind::Release other span
     let acquire_invalid %SelfhostOwnerEventFact selfhost_owner_event_fact_new SelfhostOwnerEventKind::Acquire invalid span
     let checks0 checks_new
-    let checks1 checks_push checks0 check_owned (selfhost_proof_owner_transition SelfhostOwnerState::NoOwner acquire) storage
-    let checks2 checks_push checks1 check_owned (selfhost_proof_owner_transition (SelfhostOwnerState::Owned storage) view) storage
-    let checks3 checks_push checks2 check_moved (selfhost_proof_owner_transition (SelfhostOwnerState::Owned storage) move_out) storage
-    let checks4 checks_push checks3 check_released (selfhost_proof_owner_transition (SelfhostOwnerState::Owned storage) release) storage
-    let checks5 checks_push checks4 check_owner_error (selfhost_proof_owner_transition (SelfhostOwnerState::Released storage) release) check_release_after_release
-    let checks6 checks_push checks5 check_owner_error (selfhost_proof_owner_transition (SelfhostOwnerState::Owned storage) release_other) check_storage_id_mismatch
-    let checks7 checks_push checks6 check_owner_error (selfhost_proof_owner_transition SelfhostOwnerState::NoOwner acquire_invalid) check_invalid_storage_id
+    let checks1 checks_push checks0 check_owned selfhost_proof_owner_transition SelfhostOwnerState::NoOwner acquire storage
+    let checks2 checks_push checks1 check_owned selfhost_proof_owner_transition SelfhostOwnerState::Owned storage view storage
+    let checks3 checks_push checks2 check_moved selfhost_proof_owner_transition SelfhostOwnerState::Owned storage move_out storage
+    let checks4 checks_push checks3 check_released selfhost_proof_owner_transition SelfhostOwnerState::Owned storage release storage
+    let checks5 checks_push checks4 check_owner_error selfhost_proof_owner_transition SelfhostOwnerState::Released storage release check_release_after_release
+    let checks6 checks_push checks5 check_owner_error selfhost_proof_owner_transition SelfhostOwnerState::Owned storage release_other check_storage_id_mismatch
+    let checks7 checks_push checks6 check_owner_error selfhost_proof_owner_transition SelfhostOwnerState::NoOwner acquire_invalid check_invalid_storage_id
     let shown checks_print_report checks7
     checks_exit_code shown
 ```

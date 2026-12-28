@@ -2,14 +2,14 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use super::cell_state::{raw_address_suffix_after_address, CellTable};
+use super::cell_state::{address_suffix, CellTable};
 use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::drop_point_path::ResourceDropPointPath;
 use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_control::{
-    initialize_control_output_path_states, invalidate_control_output_path_states,
+    append_loop, initialize_control_output_path_states, invalidate_control_output_path_states,
     invalidate_control_output_state, loop_initialized_range_candidates,
     path_alternatives_or_single,
 };
@@ -23,23 +23,27 @@ use super::initialized_summary::{
     RawCellInitializationFunctionSummary, RawCellInitializationFunctionSummaryIndex,
     RawCellReleaseParamRequirement, RawCellReleaseRequirementKind,
 };
+use super::initialized_summary_build_relevance::reference_target_type;
 use super::initialized_summary_engine::summary_check_engine;
 use super::initialized_summary_indirect_release::{
     collect_unknown_indirect_call_release_requirements, indirect_call_may_release_raw_cells,
 };
 use super::initialized_summary_raw_release::collect_raw_memory_release_requirements;
+use super::initialized_summary_read::ParamAccessRequirements;
 use super::initialized_summary_seed::summary_input_type_may_seed_raw_address_alias;
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{
-    CellState, Place, ResourceBlockId, ResourceCallTarget, ResourceConditionFact, ResourceLocal,
-    ResourceMatchArm, ResourceOp,
+    CellState, Place, PlaceProjection, ResourceBlockId, ResourceCallTarget, ResourceConditionFact,
+    ResourceLocal, ResourceMatchArm, ResourceOp,
 };
 use super::place_utils::{match_bind_payload_place, projected_place_with_concrete_type};
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceCheckOperation;
 
-pub(super) fn collect_param_release_requirements_from_ops(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+mod path;
+
+pub(super) fn collect_param_access_requirements_from_ops(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &ResourceCheckEngine<'_>,
     cells: &mut CellTable,
     collection_slots: &mut CollectionSlotStateTable,
@@ -52,7 +56,7 @@ pub(super) fn collect_param_release_requirements_from_ops(
     ops: &[ResourceOp],
 ) {
     let mut step_engine = summary_check_engine(engine);
-    collect_param_release_requirements_from_ops_with_engine(
+    collect_param_access_requirements_from_ops_with_engine(
         out,
         &mut step_engine,
         cells,
@@ -67,8 +71,8 @@ pub(super) fn collect_param_release_requirements_from_ops(
     );
 }
 
-fn collect_param_release_requirements_from_ops_with_engine(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_param_access_requirements_from_ops_with_engine(
+    out: &mut ParamAccessRequirements<'_>,
     step_engine: &mut ResourceCheckEngine<'_>,
     cells: &mut CellTable,
     collection_slots: &mut CollectionSlotStateTable,
@@ -98,6 +102,11 @@ fn collect_param_release_requirements_from_ops_with_engine(
                 pending_reallocs,
                 variant_initializations,
             );
+            // 読み出しと解放に必要な引数は合流状態で列挙する。戻り値の列挙子ごとに
+            // 初期化範囲が異なる場合、後続の操作には通常検査と同じ経路を渡す。
+            if path::preserve_ranges(&alternatives, op) {
+                step_engine.path_alternatives = ResourcePathAlternatives::Feasible(alternatives);
+            }
         }
         if let ResourceOp::Branch {
             output,
@@ -110,7 +119,7 @@ fn collect_param_release_requirements_from_ops_with_engine(
             span,
         } = op
         {
-            collect_branch_release_requirements_and_step(
+            collect_branch_access_requirements_and_step(
                 out,
                 step_engine,
                 cells,
@@ -141,7 +150,7 @@ fn collect_param_release_requirements_from_ops_with_engine(
             span,
         } = op
         {
-            collect_match_release_requirements_and_step(
+            collect_match_access_requirements_and_step(
                 out,
                 step_engine,
                 cells,
@@ -169,7 +178,7 @@ fn collect_param_release_requirements_from_ops_with_engine(
             span,
         } = op
         {
-            collect_loop_release_requirements_and_step(
+            collect_loop_access_requirements_and_step(
                 out,
                 step_engine,
                 cells,
@@ -189,7 +198,7 @@ fn collect_param_release_requirements_from_ops_with_engine(
             step_engine.auto_drop_points.clear();
             continue;
         }
-        collect_param_release_requirements_from_op(
+        collect_param_access_requirements_from_op(
             out,
             &step_engine,
             cells,
@@ -221,8 +230,8 @@ fn collect_param_release_requirements_from_ops_with_engine(
     }
 }
 
-fn collect_loop_release_requirements_and_step(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_loop_access_requirements_and_step(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &mut ResourceCheckEngine<'_>,
     cells: &mut CellTable,
     collection_slots: &mut CollectionSlotStateTable,
@@ -244,7 +253,7 @@ fn collect_loop_release_requirements_and_step(
     let mut condition_function_aliases = function_aliases.clone();
     let mut condition_pending_reallocs = pending_reallocs.clone();
     let mut condition_variant_initializations = variant_initializations.clone();
-    collect_param_release_requirements_from_ops_with_engine(
+    collect_param_access_requirements_from_ops_with_engine(
         out,
         engine,
         &mut condition_cells,
@@ -293,7 +302,9 @@ fn collect_loop_release_requirements_and_step(
     );
     let initialized_range_candidates =
         loop_initialized_range_candidates(engine, &body_aliases, condition_fact, body_ops);
-    collect_param_release_requirements_from_ops_with_engine(
+    // 内側の反復で得た候補を外側の反復に流用しない。
+    let outer_candidates = out.loop_candidates.replace(Vec::new());
+    collect_param_access_requirements_from_ops_with_engine(
         out,
         engine,
         &mut body_cells,
@@ -328,6 +339,20 @@ fn collect_loop_release_requirements_and_step(
     ));
     loop_paths.extend(body_states);
 
+    let observed = core::mem::replace(&mut out.loop_candidates, outer_candidates)
+        .unwrap_or_default();
+    append_loop::certify(
+        engine, condition_ops, body_ops, &mut loop_paths, observed, || {
+            ResourceCheckState::new(
+                cells.clone(),
+                collection_slots.clone(),
+                raw_aliases.clone(),
+                function_aliases.clone(),
+                pending_reallocs.clone(),
+                variant_initializations.clone(),
+            )
+        },
+    );
     let merged_state = merge_resource_check_states(&loop_paths);
     *cells = merged_state.cells;
     *collection_slots = merged_state.collection_slots;
@@ -346,8 +371,8 @@ fn collect_loop_release_requirements_and_step(
     }
 }
 
-fn collect_match_release_requirements_and_step(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_match_access_requirements_and_step(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &mut ResourceCheckEngine<'_>,
     cells: &mut CellTable,
     collection_slots: &mut CollectionSlotStateTable,
@@ -363,6 +388,7 @@ fn collect_match_release_requirements_and_step(
     arms: &[ResourceMatchArm],
     span: crate::span::Span,
 ) {
+    let incoming = core::mem::take(&mut engine.path_alternatives).into_feasible_states();
     let scrutinee_available = if scrutinee_is_borrow_target {
         engine.ensure_available(
             cells,
@@ -382,15 +408,39 @@ fn collect_match_release_requirements_and_step(
     let mut match_paths = Vec::new();
 
     for arm in arms {
-        let mut arm_cells = cells.clone();
-        let mut arm_collection_slots = collection_slots.clone();
-        let mut arm_aliases = raw_aliases.clone();
-        let mut arm_function_aliases = function_aliases.clone();
-        let mut arm_pending_reallocs = pending_reallocs.clone();
-        let mut arm_variant_initializations = variant_initializations.clone();
-        if !arm_variant_initializations.match_arm_reachable(scrutinee, &arm.pattern) {
+        let ResourceCheckState {
+            cells: mut arm_cells,
+            collection_slots: mut arm_collection_slots,
+            raw_aliases: mut arm_aliases,
+            function_aliases: mut arm_function_aliases,
+            pending_reallocs: mut arm_pending_reallocs,
+            variant_initializations: mut arm_variant_initializations,
+        } = if let Some(paths) = &incoming {
+            let Some(mut state) = path::enter_arm(paths, scrutinee, arm) else {
+                continue;
+            };
+            // 個別経路の状態は、上で合流状態から scrutinee を移動する前のものである。
+            if !scrutinee_is_borrow_target {
+                arms_available &= engine.consume_by_value(
+                    &mut state.cells,
+                    scrutinee,
+                    ResourceCheckOperation::MatchScrutinee,
+                    span,
+                );
+            }
+            state
+        } else if !variant_initializations.match_arm_reachable(scrutinee, &arm.pattern) {
             continue;
-        }
+        } else {
+            ResourceCheckState::new(
+                cells.clone(),
+                collection_slots.clone(),
+                raw_aliases.clone(),
+                function_aliases.clone(),
+                pending_reallocs.clone(),
+                variant_initializations.clone(),
+            )
+        };
         if let Some(bind_local) = &arm.bind_local {
             arm_cells.mark_initialized(bind_local);
             if let Some(source) = match_bind_payload_place(scrutinee, arm, bind_local) {
@@ -417,14 +467,14 @@ fn collect_match_release_requirements_and_step(
                 arm_variant_initializations.clear_result(bind_local);
             }
         }
-        arm_variant_initializations.apply_match_arm(
+        arm_variant_initializations.apply_bound_arm(
             engine.types,
             &mut arm_cells,
             &mut arm_aliases,
             scrutinee,
-            &arm.pattern,
+            arm,
         );
-        collect_param_release_requirements_from_ops_with_engine(
+        collect_param_access_requirements_from_ops_with_engine(
             out,
             engine,
             &mut arm_cells,
@@ -465,6 +515,12 @@ fn collect_match_release_requirements_and_step(
         arms_available = false;
     }
     if has_match_paths {
+        super::initialized_prefix_proof::preserve_returned_ranges(
+            engine.types, output, &mut match_paths,
+        );
+        if let Some(observed) = &mut out.loop_candidates {
+            append_loop::collect_candidates(observed, &match_paths);
+        }
         merge_path_alternatives_into(
             &match_paths,
             cells,
@@ -492,8 +548,8 @@ fn collect_match_release_requirements_and_step(
     }
 }
 
-fn collect_branch_release_requirements_and_step(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_branch_access_requirements_and_step(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &mut ResourceCheckEngine<'_>,
     cells: &mut CellTable,
     collection_slots: &mut CollectionSlotStateTable,
@@ -548,7 +604,7 @@ fn collect_branch_release_requirements_and_step(
         false,
     );
 
-    collect_param_release_requirements_from_ops_with_engine(
+    collect_param_access_requirements_from_ops_with_engine(
         out,
         engine,
         &mut then_cells,
@@ -563,7 +619,7 @@ fn collect_branch_release_requirements_and_step(
     );
     let then_path_alternatives = core::mem::take(&mut engine.path_alternatives);
 
-    collect_param_release_requirements_from_ops_with_engine(
+    collect_param_access_requirements_from_ops_with_engine(
         out,
         engine,
         &mut else_cells,
@@ -621,6 +677,12 @@ fn collect_branch_release_requirements_and_step(
 
     let has_branch_paths = !branch_paths.is_empty();
     if has_branch_paths {
+        super::initialized_prefix_proof::preserve_returned_ranges(
+            engine.types, output, &mut branch_paths,
+        );
+        if let Some(observed) = &mut out.loop_candidates {
+            append_loop::collect_candidates(observed, &branch_paths);
+        }
         merge_path_alternatives_into(
             &branch_paths,
             cells,
@@ -648,8 +710,8 @@ fn collect_branch_release_requirements_and_step(
     }
 }
 
-fn collect_param_release_requirements_from_op(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_param_access_requirements_from_op(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     collection_slots: &CollectionSlotStateTable,
@@ -663,26 +725,53 @@ fn collect_param_release_requirements_from_op(
 ) {
     match op {
         ResourceOp::RawMemory {
-            operation, args, ..
-        } => collect_raw_memory_release_requirements(
-            out,
-            engine.types,
-            operation,
-            args,
-            raw_aliases,
-            params,
-        ),
-        ResourceOp::Call { target, args, .. } => collect_call_release_requirements(
-            out,
-            engine,
-            target,
-            args,
-            raw_aliases,
-            params,
-            raw_init_summaries,
-        ),
+            operation, output, args, ..
+        } => {
+            out.record_load(
+                engine.types,
+                raw_init_summaries.read_inputs(engine.function),
+                cells,
+                raw_aliases,
+                params,
+                operation,
+                output,
+                args,
+            );
+            collect_raw_memory_release_requirements(
+                out.releases,
+                engine.types,
+                operation,
+                args,
+                raw_aliases,
+                params,
+            );
+        }
+        ResourceOp::Call { target, output, args, .. } => {
+            if let ResourceCallTarget::User { name, type_args, .. } = target {
+                out.record_call(
+                    engine,
+                    cells,
+                    raw_aliases,
+                    params,
+                    output,
+                    args,
+                    type_args,
+                    raw_init_summaries.get(name),
+                );
+            }
+            collect_call_release_requirements(
+                out.releases,
+                engine,
+                target,
+                args,
+                raw_aliases,
+                params,
+                raw_init_summaries,
+            );
+        }
         ResourceOp::IndirectCall {
             callee,
+            output,
             params: call_params,
             args,
             effect,
@@ -690,8 +779,18 @@ fn collect_param_release_requirements_from_op(
         } => {
             let functions = function_aliases.function_symbols(callee);
             for function in &functions {
+                out.record_call(
+                    engine,
+                    cells,
+                    raw_aliases,
+                    params,
+                    output,
+                    args,
+                    &[],
+                    raw_init_summaries.get(*function),
+                );
                 collect_function_summary_release_requirements(
-                    out,
+                    out.releases,
                     engine,
                     args,
                     raw_aliases,
@@ -701,7 +800,7 @@ fn collect_param_release_requirements_from_op(
             }
             if functions.is_empty() && indirect_call_may_release_raw_cells(effect) {
                 collect_unknown_indirect_call_release_requirements(
-                    out,
+                    out.releases,
                     engine.types,
                     call_params,
                     args,
@@ -713,7 +812,7 @@ fn collect_param_release_requirements_from_op(
         ResourceOp::Branch {
             then_ops, else_ops, ..
         } => {
-            collect_nested_release_requirements(
+            collect_nested_access_requirements(
                 out,
                 engine,
                 cells,
@@ -726,7 +825,7 @@ fn collect_param_release_requirements_from_op(
                 raw_init_summaries,
                 then_ops,
             );
-            collect_nested_release_requirements(
+            collect_nested_access_requirements(
                 out,
                 engine,
                 cells,
@@ -745,7 +844,7 @@ fn collect_param_release_requirements_from_op(
             body_ops,
             ..
         } => {
-            collect_nested_release_requirements(
+            collect_nested_access_requirements(
                 out,
                 engine,
                 cells,
@@ -758,7 +857,7 @@ fn collect_param_release_requirements_from_op(
                 raw_init_summaries,
                 condition_ops,
             );
-            collect_nested_release_requirements(
+            collect_nested_access_requirements(
                 out,
                 engine,
                 cells,
@@ -776,7 +875,7 @@ fn collect_param_release_requirements_from_op(
             scrutinee, arms, ..
         } => {
             for arm in arms {
-                collect_match_arm_release_requirements(
+                collect_match_arm_access_requirements(
                     out,
                     engine,
                     cells,
@@ -813,8 +912,8 @@ fn collect_param_release_requirements_from_op(
     }
 }
 
-fn collect_match_arm_release_requirements(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_match_arm_access_requirements(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     collection_slots: &CollectionSlotStateTable,
@@ -855,14 +954,14 @@ fn collect_match_arm_release_requirements(
             arm_variant_initializations.copy_result(&source, bind_local);
         }
     }
-    arm_variant_initializations.apply_match_arm(
+    arm_variant_initializations.apply_bound_arm(
         arm_engine.types,
         &mut arm_cells,
         &mut arm_aliases,
         scrutinee,
-        &arm.pattern,
+        arm,
     );
-    collect_param_release_requirements_from_ops(
+    collect_param_access_requirements_from_ops(
         out,
         &arm_engine,
         &mut arm_cells,
@@ -877,8 +976,8 @@ fn collect_match_arm_release_requirements(
     );
 }
 
-fn collect_nested_release_requirements(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
+fn collect_nested_access_requirements(
+    out: &mut ParamAccessRequirements<'_>,
     engine: &ResourceCheckEngine<'_>,
     cells: &CellTable,
     collection_slots: &CollectionSlotStateTable,
@@ -896,7 +995,7 @@ fn collect_nested_release_requirements(
     let mut path_function_aliases = function_aliases.clone();
     let mut path_pending_reallocs = pending_reallocs.clone();
     let mut path_variant_initializations = variant_initializations.clone();
-    collect_param_release_requirements_from_ops(
+    collect_param_access_requirements_from_ops(
         out,
         engine,
         &mut path_cells,
@@ -993,8 +1092,7 @@ fn collect_address_release_requirements_with_param_alias_index(
     let address = raw_aliases.canonicalize(address);
     for address_alias in raw_aliases.possible_aliases_for(&address) {
         for param_alias in &param_alias_index.entries {
-            let Some(suffix) = raw_address_suffix_after_address(&address_alias, &param_alias.alias)
-            else {
+            let Some(suffix) = param_alias.address_suffix(&address_alias) else {
                 continue;
             };
             push_unique_param_release_requirement(
@@ -1017,6 +1115,20 @@ struct RawCellReleaseParamAliasIndex {
 struct RawCellReleaseParamAliasEntry {
     param_index: usize,
     alias: Place,
+    borrowed: bool,
+}
+
+impl RawCellReleaseParamAliasEntry {
+    fn address_suffix(&self, address: &Place) -> Option<Vec<PlaceProjection>> {
+        let suffix = address_suffix(address, &self.alias)?;
+        // 借用引数の先頭の間接参照は呼び出し元の格納先を表す。
+        // 格納済みのポインタを読み出してたどる操作とは区別する。
+        let rest = match suffix {
+            [PlaceProjection::Deref, rest @ ..] if self.borrowed => rest,
+            _ => suffix,
+        };
+        (!rest.contains(&PlaceProjection::Deref)).then(|| suffix.to_vec())
+    }
 }
 
 impl RawCellReleaseParamAliasIndex {
@@ -1030,8 +1142,9 @@ impl RawCellReleaseParamAliasIndex {
             if !summary_input_type_may_seed_raw_address_alias(types, param.place.ty) {
                 continue;
             }
+            let borrowed = reference_target_type(types, param.place.ty).is_some();
             for alias in raw_aliases.possible_aliases_for(&param.place) {
-                entries.push(RawCellReleaseParamAliasEntry { param_index, alias });
+                entries.push(RawCellReleaseParamAliasEntry { param_index, alias, borrowed });
             }
         }
         Self { entries }

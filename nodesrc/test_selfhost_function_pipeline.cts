@@ -3,7 +3,7 @@
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const path: typeof import("node:path") = require("node:path");
 const { test }: typeof import("node:test") = require("node:test");
-const { loadCompilerFromCandidates } = require("./compiler_loader.js");
+const { loadCompilerFromCandidates, compilerSessionScope } = require("./compiler_loader.js");
 const { candidateDistDirs } = require("./util_paths.js");
 const { loadStdlibVfsFromFs } = require("./stdlib_vfs_cache.js");
 const { collectCases } = require("./run_selfhost_doctest_check.js");
@@ -44,6 +44,226 @@ const choose = "fn pick <.T> %fn fn .T .T fn .T i32 \\f\\x: 99\n";
 const pair = "fn pair <.T> %fn fn .T .T fn fn .T .T i32 \\f\\g: 99\n";
 const use = "fn main %fn void i32 \\void: ";
 const identities = ["fn id %fn i32 i32 \\x: x\n", "fn id %fn bool bool \\x: x\n"];
+
+function nestedGenerics(): Input[] {
+    const test = (index: number, code?: string, marked?: string) => fixture("nested_generics", index, code, marked);
+    return [
+        { ...test(1), counts: [3, 0, 0] },
+        { ...test(2, "type.return.mismatch", "x"), after: "\\_: " },
+        test(3, "type.return.mismatch", "true"),
+        {
+            ...test(4, "type.annotation.mismatch", "%.K"),
+            additional: [{ code: "type.return.mismatch", marked: "b" }],
+        },
+        { ...test(5), counts: [4, 0, 0] },
+        { ...test(6), counts: [5, 0, 0] },
+        { ...test(7), counts: [6, 0, 0] },
+        test(8, "type.function_value.capturing_unsupported", "forward"),
+        { ...test(9), counts: [4, 0, 0] },
+        test(10, "type.generic_call.unresolved_type_args", "id"),
+        test(11, "type.annotation.mismatch", "%fn bool i32"),
+        test(12, "type.argument.mismatch", "true"),
+        test(13, "type.trait_bound.unsatisfied", "display"),
+        { ...test(14), counts: [4, 0, 0] },
+    ];
+}
+
+function scopedGenerics(): Input[] {
+    const test = (index: number, code?: string, marked?: string) => fixture("scoped_generics", index, code, marked);
+    return [
+        { ...test(1), counts: [7, 0, 0] },
+        { ...test(2), counts: [4, 0, 0] },
+        { ...test(3, "type.return.mismatch", "x"), after: "\\_: " },
+        test(4, "type.function_value.capturing_unsupported", "read"),
+        { ...test(5), counts: [5, 0, 0] },
+        test(6, "type.function_value.capturing_unsupported", "forward"),
+        { ...test(7), counts: [4, 0, 0] },
+        test(8, "resolve.identifier.undefined", "hidden"),
+        test(9, "type.return.mismatch", "false"),
+        { ...test(10), counts: [5, 0, 0] },
+        test(11, "type.return.mismatch", "true"),
+        { ...test(12), counts: [7, 0, 0] },
+        { ...test(13), counts: [4, 0, 0] },
+        test(14, "resolve.identifier.undefined", "hidden"),
+        { ...test(15), counts: [5, 0, 0] },
+        { ...test(16), counts: [5, 0, 0] },
+        test(17, "type.function_value.capturing_unsupported", "pass"),
+        { ...test(18), counts: [4, 0, 0] },
+    ];
+}
+
+function indentedConditionals(): Input[] {
+    const main = use.trimEnd() + "\n";
+    const run = accepted + main;
+    const read = run + "    let x true\n    fn read %fn bool i32 \\b:\n";
+    const invoke = "    let f @read\n    f true\n";
+    const captures = "type.function_value.capturing_unsupported";
+    const branch = "type.if.branches_mismatch";
+    const source = ["fn source %fn void i32 \\void: 1\n", "fn source %fn void bool \\void: false\n"];
+    const cases: Input[] = [
+        {
+            name: "indented condition uses a generic function",
+            source: run + "    fn id <.T> %fn .T .T \\x: x\n    if id true:\n        then: id 7\n        else: 0\n",
+            counts: [2, 0, 0],
+        },
+        {
+            name: "nested else if keeps the outer expectation",
+            source: run + "    if true:\n        then: 7\n        else if false:\n            then: 3\n            else: 0\n",
+            counts: [1, 0, 0],
+        },
+        {
+            name: "indented condition captures a variable",
+            source: read + "        if x:\n            then: if b 7 0\n            else: 0\n" + invoke,
+            code: captures, marked: "read",
+        },
+        {
+            name: "indented branch captures a variable",
+            source: read + "        if b:\n            then: if x 7 0\n            else: 0\n" + invoke,
+            code: captures, marked: "read",
+        },
+        {
+            name: "indented branches use the parameter without capturing",
+            source: read + "        if b:\n            then: 7\n            else: 0\n" + invoke, counts: [4, 0, 0],
+        },
+        {
+            name: "condition block requires a boolean",
+            source: run + "    if:\n        cond: 1\n        then: 7\n        else: 0\n",
+            code: "type.if.condition_mismatch", marked: ": 1",
+        },
+        {
+            name: "indented branch mismatch before result mismatch",
+            source: run + "    if true:\n        then: false\n        else: 0\n", code: branch, marked: "0",
+        },
+        {
+            name: "nested branch location",
+            source: run + "    if true:\n        then:\n            7\n        else:\n            false\n",
+            code: branch, marked: "false",
+        },
+        {
+            name: "discarded first branch points to the semicolon",
+            source: run + "    if true:\n        then:\n            7;\n        else:\n            4\n",
+            code: branch, marked: ";",
+        },
+        {
+            name: "indented conditional conflicts with return type",
+            source: run + "    if true:\n        then: false\n        else: true\n",
+            code: "type.return.mismatch", marked: "if",
+        },
+        {
+            name: "indented conditional conflicts with its annotation",
+            source: run + "    let x %i32 if true:\n        then: false\n        else: true\n    0\n",
+            code: "type.annotation.mismatch", marked: "%i32",
+        },
+    ];
+    for (const [index, definitions] of [source, [...source].reverse()].entries()) {
+        const header = accepted + definitions.join("") + main;
+        cases.push(
+            {
+                name: "later indented branch constrains the first " + index,
+                source: header + "    let x if true:\n        then: source\n        else: 1\n    x\n",
+                counts: [4, 0, 0],
+            },
+            {
+                name: "first indented branch constrains the second " + index,
+                source: header + "    let x if true:\n        then: 1\n        else: source\n    x\n",
+                counts: [4, 0, 0],
+            },
+            {
+                name: "condition and result select distinct overloads " + index,
+                source: header + "    if:\n        cond: source\n        then: source\n        else: source\n",
+                counts: [3, 0, 0],
+            },
+            {
+                name: "unmarked indented operands retain their expected types " + index,
+                source: header + "    if:\n        source\n        source\n        source\n", counts: [3, 0, 0],
+            },
+            {
+                name: "indented annotation constrains both branches " + index,
+                source: header + "    let x %bool if source:\n        then: source\n        else: source\n    if x 7 0\n",
+                counts: [4, 0, 0],
+            },
+        );
+    }
+    return cases;
+}
+
+function conditionalScopes(): Input[] {
+    const run = accepted + use;
+    const local = run + "\n    let x 7\n";
+    const captures = "type.function_value.capturing_unsupported";
+    const branch = "type.if.branches_mismatch";
+    const read = local + "    fn read %fn bool i32 \\b: if b x 0\n";
+    const call = read + "    fn forward %fn bool i32 \\b: if b 1 read true\n";
+    const generic = run + "\n    fn inner <.T> %fn .T .T \\x: if true ";
+    const choose = accepted + "fn pick %fn bool i32 \\b: 7\nfn pick %fn i32 bool \\n: false\n" + use;
+    const source = "fn source %fn void i32 \\void: 1\nfn source %fn void bool \\void: false\n";
+    const nested = local + "    fn read %fn bool i32 \\b:\n        block:\n";
+    const invoke = "    let f @read\n    f true\n";
+    return [
+        ...indentedConditionals(),
+        { name: "generics in both branches", source: generic + "x x\n    inner 7\n", counts: [2, 0, 0] },
+        { name: "generic and concrete branch", source: generic + "x 7\n    inner 2\n", code: branch, marked: "7" },
+        { name: "concrete and generic branch", source: generic + "7 x\n    inner 2\n", code: branch, marked: "x" },
+        { name: "conditional result type", source: generic + "7 8\n    inner 2\n", code: "type.return.mismatch", marked: "if" },
+        { name: "conditional overload arguments", source: choose + "if pick 1 pick true 0\n", counts: [3, 0, 0] },
+        { name: "source type from later branch", source: accepted + source + use + "let x if true source 1; x\n", counts: [4, 0, 0] },
+        { name: "source type from earlier branch", source: accepted + source + use + "let x if true 1 source; x\n", counts: [4, 0, 0] },
+        { name: "condition and branches use result types", source: accepted + source + use + "if source source source\n", counts: [3, 0, 0] },
+        { name: "conditional ascriptions", source: accepted + source + use + "if %bool source %i32 source %i32 source\n", counts: [3, 0, 0] },
+        { name: "explicit branch markers", source: run + "if cond true then 1 else 0\n", counts: [1, 0, 0] },
+        { name: "nested conditional", source: run + "if true if false 0 1 2\n", counts: [1, 0, 0] },
+        { name: "invalid condition", source: run + "if 1 2 3\n", code: "type.if.condition_mismatch", marked: "1" },
+        { name: "branch precedes result constraint", source: run + "if true false 1\n", code: branch, marked: "1" },
+        { name: "branch location after annotation", source: run + "if true false %i32 0\n", code: branch, marked: "0" },
+        { name: "conditional capture", source: read + "    let f @read\n    f true\n", code: captures, marked: "read" },
+        { name: "transitive conditional capture", source: call + "    let f @forward\n    f true\n", code: captures, marked: "forward" },
+        { name: "direct conditional call", source: call + "    forward true\n", counts: [4, 0, 0] },
+        { name: "inferred condition result", source: local + "    let a if true x 0\n    a\n", counts: [3, 0, 0] },
+        {
+            name: "annotated condition result", source: local + "    let a %bool if true x 0\n    0\n",
+            code: "type.annotation.mismatch", marked: "%bool",
+        },
+        {
+            name: "indented block capture",
+            source: local + "    block:\n        fn read %fn i32 i32 \\_: x\n        let f @read\n        f 7\n",
+            code: captures, marked: "read",
+        },
+        {
+            name: "condition in a block reads an outer variable",
+            source: nested + "            if b x 0\n" + invoke, code: captures, marked: "read",
+        },
+        {
+            name: "condition in a block reads the shadowing variable",
+            source: nested + "            let x 9\n            if b x 0\n" + invoke, counts: [6, 0, 0],
+        },
+        {
+            name: "inferred block result", source: local + "    let y block:\n        let x 1\n        x\n    y\n",
+            counts: [5, 0, 0],
+        },
+        {
+            name: "block scope ends before next expression",
+            source: local + "    block:\n        let x false\n        1\n    x\n", counts: [5, 0, 0],
+        },
+        {
+            name: "shadow in block result", source: local + "    block:\n        let x false\n        x\n",
+            code: "type.return.mismatch", marked: "let x false\n        x",
+        },
+        {
+            name: "block constrains a local type label",
+            source: local + "    let a %.T block:\n        true\n    let b %.T 1\n    0\n",
+            code: "type.annotation.mismatch", marked: "%.T",
+        },
+        {
+            name: "local type label constrains a block",
+            source: local + "    let a %.T 1\n    let b %.T block:\n        true\n    a\n",
+            code: "type.annotation.mismatch", marked: "%.T",
+        },
+        {
+            name: "discarded block result points to the semicolon",
+            source: local + "    block:\n        7;\n", code: "type.return.mismatch", marked: ";",
+        },
+    ];
+}
 
 function genericCalls(order: string[]): Input[] {
     const source = accepted + order.join("");
@@ -183,20 +403,80 @@ function contextualCharacters(): Input[] {
     const consume = (parameter: string) => accepted + "fn consume %fn " + parameter + " i32 \\x: 7\n" + main;
     const checked: [number, number, number] = [2, 0, 0];
     const unavailable = "type.overload.no_match";
+    const outOfRange = "type.literal.char_out_of_range";
+    const overloaded = (first: string, second: string) => accepted +
+        "fn consume %fn " + first + " i32 \\x: 7\nfn consume %fn " + second + " i32 \\x: 8\n" + main;
+    const alternatives: Input[] = [];
+    for (const wide of ["char", "i32"]) {
+        for (const [first, second] of [["u8", wide], [wide, "u8"]]) {
+            const source = overloaded(first, second);
+            const order = first + " then " + second;
+            for (const expression of [
+                "consume '雪'", "'雪' |> consume", "consume %. '雪'", "consume %" + wide + " '雪'", "consume %u8 'ÿ'",
+            ]) {
+                alternatives.push({ name: order + " accepts " + expression, source: source + expression + "\n", counts: [3, 0, 0] });
+            }
+            alternatives.push({
+                name: order + " respects a fixed byte type",
+                source: source + "consume %u8 '雪'\n", code: outOfRange, marked: "'雪'",
+            });
+        }
+    }
+    for (const [first, second] of [["i32", "u8"], ["u8", "i32"]]) {
+        alternatives.push({
+            name: first + " and " + second + " both fit the byte boundary",
+            source: overloaded(first, second) + "consume 'ÿ'\n", code: "type.overload.ambiguous", marked: "consume",
+        });
+        alternatives.push({
+            name: first + " and " + second + " reject an explicit character",
+            source: overloaded(first, second) + "consume %char '雪'\n", code: unavailable, marked: "'雪'",
+        });
+        alternatives.push({
+            name: first + " and " + second + " preserve the invalid annotation",
+            source: overloaded(first, second) + "consume %i32 true\n", code: "type.annotation.mismatch", marked: "%i32",
+        });
+    }
     return [
         { name: "escaped newline fits u8", source: consume("u8") + "consume '\\n'\n", counts: checked },
         { name: "Unicode scalar fits i32", source: consume("i32") + "consume 'あ'\n", counts: checked },
         { name: "upper u8 bound", source: consume("u8") + "consume 'ÿ'\n", counts: checked },
+        { name: "char ascription conflicts with u8", source: consume("u8") + "consume %char '雪'\n", code: unavailable, marked: "'雪'" },
+        { name: "i32 ascription conflicts with u8", source: consume("u8") + "consume %i32 '雪'\n", code: unavailable, marked: "'雪'" },
+        { name: "typed literal conflicts with bool", source: consume("bool") + "consume %i32 42\n", code: unavailable, marked: "42" },
+        { name: "typed binding conflicts with u8", source: consume("u8") + "let c %char '雪'\n    consume %char c\n", code: unavailable, marked: "c" },
+        { name: "outer wildcard preserves the character", source: consume("u8") + "consume %. %char '雪'\n", code: unavailable, marked: "'雪'" },
+        { name: "wildcard forwards the callee byte range", source: consume("u8") + "consume %. '雪'\n", code: outOfRange, marked: "'雪'" },
+        { name: "wildcard retains an explicit byte range", source: consume("u8") + "consume %. %u8 '雪'\n", code: outOfRange, marked: "'雪'" },
+        { name: "wildcard keeps the byte upper bound", source: consume("u8") + "consume %. 'ÿ'\n", counts: checked },
+        { name: "wildcard accepts the annotated byte", source: consume("u8") + "consume %. %u8 'ÿ'\n", counts: checked },
+        { name: "outer wildcard preserves i32", source: consume("u8") + "consume %. %i32 '雪'\n", code: unavailable, marked: "'雪'" },
+        { name: "repeated wildcard retains the argument position", source: consume("u8") + "consume %. %. true\n", code: unavailable, marked: "true" },
+        { name: "wildcard retains the byte annotation position", source: consume("u8") + "consume %u8 %. true\n", code: "type.annotation.mismatch", marked: "%u8" },
+        { name: "inner wildcard preserves the character", source: consume("u8") + "consume %char %. '雪'\n", code: unavailable, marked: "'雪'" },
+        { name: "bool annotation rejects an integer", source: consume("bool") + "consume %bool 1\n", code: "type.annotation.mismatch", marked: "%bool" },
+        { name: "byte annotation rejects a boolean", source: consume("u8") + "consume %u8 true\n", code: "type.annotation.mismatch", marked: "%u8" },
         { name: "upper u8 escape", source: accepted + main + "let b %u8 '\\u{FF}'\n    0\n", counts: checked },
-        { name: "code point above u8", source: consume("u8") + "consume 'Ā'\n", code: unavailable, marked: "'Ā'" },
-        { name: "escape above u8", source: consume("u8") + "consume '\\u{100}'\n", code: unavailable, marked: "'\\u{100}'" },
+        { name: "code point above u8", source: consume("u8") + "consume 'Ā'\n", code: outOfRange, marked: "'Ā'" },
+        { name: "escape above u8", source: consume("u8") + "consume '\\u{100}'\n", code: outOfRange, marked: "'\\u{100}'" },
         {
-            name: "u8 annotation points to the type",
+            name: "u8 annotation points to the literal",
             source: accepted + main + "let b %u8 'Ā'\n    0\n",
-            code: "type.annotation.mismatch", marked: "%u8",
+            code: outOfRange, marked: "'Ā'",
         },
         { name: "no implicit conversion of a char binding", source: consume("i32") + "let c 'x'\n    consume c\n", code: unavailable, marked: "c" },
         { name: "char cannot become bool", source: consume("bool") + "consume '0'\n", code: unavailable, marked: "'0'" },
+        { name: "u8 pipe argument", source: consume("u8") + "'雪' |> consume\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 ascribed operand", source: consume("u8") + "consume %u8 '雪'\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 escaped annotation", source: accepted + main + "let b %u8 '\\u{100}'\n    0\n", code: outOfRange, marked: "'\\u{100}'" },
+        { name: "u8 after a UTF-8 prefix", source: accepted + main + "let c '雪'\n    let b %u8 '😀'\n    0\n", code: outOfRange, marked: "'😀'" },
+        { name: "u8 assignment", source: accepted + main + "let mut b %u8 'A'\n    set b '雪'\n    0\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 first branch", source: accepted + main + "let b %u8 if true '雪' 'A'\n    0\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 second branch", source: accepted + main + "let b %u8 if false 'A' '雪'\n    0\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 function value", source: consume("u8") + "let f %fn u8 i32 @consume\n    f '雪'\n", code: outOfRange, marked: "'雪'" },
+        { name: "u8 via function value pipe", source: consume("u8") + "let f %fn u8 i32 @consume\n    '雪' |> f\n", code: outOfRange, marked: "'雪'" },
+        { name: "char binding keeps its type", source: consume("u8") + "let c %char '雪'\n    consume c\n", code: unavailable, marked: "c" },
+        { name: "no applicable overload", source: overloaded("u8", "bool") + "consume '雪'\n", code: unavailable, marked: "'雪'" },
+        ...alternatives,
     ];
 }
 
@@ -258,7 +538,7 @@ function references(): Input[] {
         { ...fixture("pipe_reference", 1), counts: [3, 0, 0] },
         { ...fixture("pipe_reference", 2), counts: [4, 0, 0] },
         { ...fixture("pipe_reference", 3), counts: [4, 0, 0] },
-        { ...fixture("pipe_reference", 4), counts: [5, 1, 0] },
+        { ...fixture("pipe_reference", 4), counts: [6, 0, 0] },
         fixture("pipe_reference", 5, mismatch, "&x"),
         fixture("pipe_reference", 6, mismatch, "*r"),
         ...["read &x", "pass *r", "read r", "&mut x |> change"].map((expr): Input => ({
@@ -281,12 +561,32 @@ function aggregateCalls(): Input[] {
     assert.notEqual(nestedReverse, nested.source);
     const reversed = ambiguous.source.replace(first + "\n" + second, second + "\n" + first);
     assert.notEqual(reversed, ambiguous.source);
+    const partial: Input[] = [];
+    for (const [order, source] of [nested.source, nestedReverse].entries()) {
+        const integer = source.replace("%bool unpack pack unpack source", "%i32 unpack pack unpack source")
+            .replace("if x 7 9", "x");
+        const common = source.replace(first, "fn source %fn void Packed bool bool \\void: Packed::Value true")
+            .replace("unpack pack unpack source", "unpack source");
+        const repeated = source.replace(second, "fn source %fn void Packed bool bool \\void: Packed::Value false")
+            .replace("fn main ", "fn same <.A> %fn Packed .A .A i32 \\_: 1\nfn main ")
+            .replace("%bool unpack pack unpack source", "%i32 same source").replace("if x 7 9", "x");
+        const deeper = source.replace(first, "fn source %fn void Packed Packed i32 bool bool \\void: Packed::Value Packed::Value 23")
+            .replace(second, "fn source %fn void Packed Packed bool i32 bool \\void: Packed::Value Packed::Value false")
+            .replace("unpack pack unpack source", "unpack unpack source");
+        partial.push(
+            { name: "integer payload " + order, source: integer, counts: [2, 5, 0] },
+            { name: "same payload leaves two sources " + order, source: common, code: "type.overload.ambiguous", marked: "source" },
+            { name: "repeated type parameter " + order, source: repeated, counts: [3, 5, 0] },
+            { name: "nested partial payloads " + order, source: deeper, counts: [2, 5, 0] },
+        );
+    }
     const header = accepted + "enum Parcel:\n    Item %i32\n";
     const ordinary = "fn Item %fn i32 fn bool i32 \\v\\flag: v\n";
     return [
         { ...fixture("pipe_overload", 5), counts: [2, 5, 0] },
-        { ...nested, counts: [1, 6, 0] },
-        { ...nested, name: "reversed nested sources", source: nestedReverse, counts: [1, 6, 0] },
+        { ...nested, counts: [2, 5, 0] },
+        { ...nested, name: "reversed nested sources", source: nestedReverse, counts: [2, 5, 0] },
+        ...partial,
         { ...fixture("pipe_overload", 7), counts: [3, 3, 0] },
         ambiguous,
         { ...ambiguous, name: "reversed sources", source: reversed },
@@ -317,7 +617,7 @@ function singleLineBodies(): Input[] {
         { name: "integer after a literal", source: source + "1 2\n", code: extra, marked: "2" },
         { name: "variable after a literal", source: source + "let x 9; 1 x\n", code: extra, marked: "x" },
         { name: "negative second value", source: source + "1 -2\n", code: extra, marked: "-2" },
-        { name: "parenthesized extra value", source: source + "(1 2)\n", code: extra, marked: "2" },
+        { name: "extra value after a block", source: source + "block 1 2\n", code: extra, marked: "2" },
         { name: "extra block", source: source + "block 1 block 2\n", code: extra, marked: "block 2" },
         {
             name: "branch inside a single-line block", source: source + "if true block 1 else block 2\n",
@@ -325,7 +625,7 @@ function singleLineBodies(): Input[] {
         },
         { name: "separate literal statements", source: source + "1; 2\n", counts: [3, 0, 0] },
         { name: "repeated semicolons", source: source + "1;;; -2\n", counts: [3, 0, 0] },
-        { name: "separate block arguments", source: source + "second (block 1) (block 2)\n", counts: [2, 0, 0] },
+        { name: "separate block arguments", source: source + "\n    let a block 1\n    let b block 2\n    second a b\n", counts: [4, 0, 0] },
         { name: "nested single-line blocks", source: source + "block block 1\n", counts: [2, 0, 0] },
     ];
 }
@@ -370,8 +670,8 @@ function statementBoundaries(): Input[] {
         { name: "discarded last statement", source: header + "1; 2;\n", code: discarded, marked: "main" },
         { name: "discarded block", source: header + "block 1;\n", code: discarded, marked: ";" },
         { name: "block sequence", source: header + "block 1; 2; 3\n", counts: [1, 0, 0] },
-        { name: "grouped block", source: header + "(block 1; 2)\n", counts: [1, 0, 0] },
-        { name: "grouped block discards last value", source: header + "(block 1; 2;)\n", code: discarded, marked: ";" },
+        { name: "block pair", source: header + "block 1; 2\n", counts: [1, 0, 0] },
+        { name: "block pair discards last value", source: header + "block 1; 2;\n", code: discarded, marked: ";" },
         {
             name: "annotation on discarded block", source: header + "\n    let value %i32 block 1;\n    value\n",
             code: "type.annotation.mismatch", marked: "%i32",
@@ -933,7 +1233,7 @@ function captureOrder(): Input[] {
             name: "early transitive mutable capture", source: body("let a read", "let mut b 1", read + "get", get + "b"),
             code: mutable, marked: "read", after: "let a ",
         },
-        { name: "grouped capture", source: body("let a (read true)", bool), code: cycle, marked: "read", after: "let a (" },
+        { name: "captured boolean parameter", source: body("let a read false", bool), code: cycle, marked: "read", after: "let a " },
         { name: "local shadows initializer", source: body("let a read", read, "    let a 4", "    a"), counts: checked },
         { name: "new binding before captured read", source: body("let a read", "let a 3", read + "a"), counts: checked },
         {
@@ -966,7 +1266,7 @@ function forwardCaptures(): Input[] {
     const checked: [number, number, number] = [3, 0, 0];
     const cases: Input[] = [
         { name: "captured forward declaration", source: body(read + "x", "let x 4"), counts: checked },
-        { name: "captured group", source: body(read + "(x)", "let x 4"), counts: checked },
+        { name: "captured annotated declaration", source: body(read + "x", "let x %i32 4"), counts: checked },
         { name: "capture type requirement", source: body(read + "x", "let x true"), code: assignment, marked: "true" },
         { name: "capture aliases", source: body(read + "x", "let x y", "let y false"), code: assignment, marked: "false" },
         { name: "capture type annotation", source: body(read + "x", "let x %bool true"), code: returned, marked: "x", after: "\\void: " },
@@ -998,7 +1298,7 @@ function completeValues(): Input[] {
     const f = "fn f %fn i32 i32 \\value: value\n";
     const cases: Input[] = [
         { name: "value with extra literal", source: local("x 2"), code, marked: "2" },
-        { name: "value with extra group", source: local("x (2)"), code, marked: "2" },
+        { name: "value with extra boolean", source: local("x true"), code, marked: "true" },
         { name: "value with extra negative literal", source: local("x -2"), code, marked: "-2" },
         { name: "value with extra address", source: local("x @f", f), code, marked: "f" },
         { name: "value with extra annotation", source: local("x %i32 2"), code, marked: "2" },
@@ -1063,7 +1363,7 @@ function qualifiedConstructors(): Input[] {
     const call = (expr: string, more = "") => accepted + declaration + finish + more + use + expr + "\n";
     return [
         { name: "qualified constructor", source: call("finish Ticket::Open 2"), counts: [2, 0, 0] },
-        { name: "parenthesized constructor", source: call("finish (Ticket::Open 2)"), counts: [2, 0, 0] },
+        { name: "constructor with negative field", source: call("finish Ticket::Open -2"), counts: [2, 0, 0] },
         { name: "unqualified constructor", source: call("finish Open 2"), counts: [2, 0, 0] },
         { name: "constructor between pipes", source: call("2 |> Ticket::Open |> finish"), counts: [2, 0, 0] },
         { name: "constructor before pipe", source: call("Ticket::Open 2 |> finish"), counts: [2, 0, 0] },
@@ -1111,7 +1411,7 @@ function qualifiedDiagnostics(): Input[] {
         { name: "ordinary function used as a variant", source: call("Ticket::id 2"), code: unresolved, marked: "Ticket::id" },
         { name: "missing enum", source: call("finish Other::Open 2"), code: unresolved, marked: "Other::Open" },
         { name: "missing enum on a pipe", source: call("2 |> Other::Open |> finish"), code: unresolved, marked: "Other::Open" },
-        { name: "missing enum inside a group", source: call("finish (Other::Open 2)"), code: unresolved, marked: "Other::Open" },
+        { name: "missing enum with extra whitespace", source: call("finish Other :: Open 2"), code: unresolved, marked: "Other :: Open" },
         { name: "missing module alias", source: call("finish Other::Ticket::Open 2"), code: unresolved, marked: "Other::Ticket::Open" },
         { name: "unresolved qualified function", source: call("Other::id 2"), code: unresolved, marked: "Other::id" },
         { name: "qualified local", source: call("\n    let x 2\n    Other::x"), code: unresolved, marked: "Other::x" },
@@ -1124,7 +1424,7 @@ function qualifiedDiagnostics(): Input[] {
             source: call("apply @Other::Open", "fn apply %fn fn i32 Ticket i32 \\_: 1\n"), code: unresolved, marked: "Other::Open",
         },
         { name: "nested result location", source: call("finish id 2"), code: mismatch, marked: "id" },
-        { name: "parenthesized result location", source: call("finish (id 2)"), code: mismatch, marked: "id" },
+        { name: "doubly nested result location", source: call("finish id id 2"), code: mismatch, marked: "id", after: "\\void: finish " },
         { name: "nested piped result location", source: call("id Ticket::Open 2 |> id"), code: mismatch, marked: "Ticket::Open" },
         { name: "variant belongs to a different enum", source: call("finish Permit::Open 2", permit), code: mismatch, marked: "Permit::Open" },
         {
@@ -1134,7 +1434,93 @@ function qualifiedDiagnostics(): Input[] {
     ];
 }
 
+function higherOrder(): Input[] {
+    const name = "function_value_parameters";
+    return [
+        { ...fixture(name, 1), counts: [3, 0, 0] },
+        { ...fixture(name, 2), counts: [3, 0, 0] },
+        { ...fixture(name, 3), counts: [4, 0, 0] },
+        { ...fixture(name, 4), counts: [4, 0, 0] },
+        { ...fixture(name, 5), counts: [4, 0, 0] },
+        { ...fixture(name, 6), counts: [4, 0, 0] },
+        { ...fixture(name, 7), counts: [4, 0, 0] },
+        { ...fixture(name, 8), counts: [4, 0, 0] },
+        { ...fixture(name, 9), counts: [4, 0, 0] },
+        { ...fixture(name, 10), counts: [4, 0, 0] },
+        fixture(name, 11, "type.argument.arity_mismatch", "relay"),
+        fixture(name, 12, "type.function_value.capturing_unsupported", "get"),
+        fixture(name, 13, "type.stack.extra_values", "5"),
+        { ...fixture(name, 14, "type.return.mismatch", "id"), after: "@" },
+        fixture(name, 15, "type.overload.no_match", "ident"),
+        { ...fixture(name, 16), counts: [3, 0, 0] },
+        { ...fixture(name, 17), counts: [4, 0, 0] },
+    ];
+}
+
+function inlineFunctionChoice(): Input[] {
+    const declarations = [
+        "fn read %fn i32 bool \\_: true\n",
+        "fn read %fn i32 i32 \\x: x\n",
+        "fn other %fn i32 i32 \\_: 0\n",
+        "fn apply %fn fn i32 i32 fn i32 i32 \\f\\x: f x\n",
+    ];
+    const cases: Input[] = [];
+    for (const reverse of [false, true]) {
+        const order = reverse ? declarations.slice().reverse() : declarations;
+        const start = accepted + order.join("") + use;
+        for (const expr of [
+            "apply if true @read @other 42",
+            "apply %fn i32 i32 if %bool read 42 then read else other 42",
+            "apply if if true true false @read @other 42",
+        ]) {
+            cases.push({ name: "conditional argument " + reverse + " " + expr, source: start + expr + "\n", counts: [5, 0, 0] });
+        }
+    }
+    cases.push({
+        name: "inactive conditional operand in a pure caller",
+        source: accepted + identities[0] + "fn noisy %impure fn i32 i32 \\x: x\n" + use + "id if true 42 noisy 9\n",
+        code: "effect.pure.calls_impure", marked: "noisy",
+    });
+    return cases;
+}
+
+function returnedFunctions(): Input[] {
+    const identity = identities[0];
+    const zero = "fn pick %fn void fn i32 i32 \\void: @id\n";
+    const left = "fn select %fn i32 fn i32 i32 \\_: @id\n";
+    const invoke = "fn apply %fn fn i32 i32 fn i32 i32 \\f\\x: f x\n";
+    const prefix = accepted + identity + zero + left + invoke;
+    const call = (text: string) => prefix + use + text + "\n";
+    const checked: [number, number, number] = [5, 0, 0];
+    const callback = accepted + "fn emit %impure fn i32 i32 \\x: x\nfn get %fn bool impure fn i32 i32 \\_: @emit\n";
+    return [
+        { name: "zero parameters before application", source: call("pick 3"), counts: checked },
+        { name: "apply returned function", source: call("select 0 4"), counts: checked },
+        { name: "apply nested result", source: call("id select 0 5"), counts: checked },
+        { name: "result of pipe target", source: call("0 |> select 6"), counts: checked },
+        { name: "application before pipe", source: call("select 0 7 |> id"), counts: checked },
+        { name: "application inside initializer", source: call("\n    let n %i32 select 0 8\n    n"), counts: [6, 0, 0] },
+        { name: "pass result to higher-order function", source: call("apply select 0 9"), counts: checked },
+        { name: "pass returned function on a pipe", source: call("select 0 |> apply 10"), counts: checked },
+        { name: "apply with unexpected argument", source: call("pick true"), code: "type.argument.mismatch", marked: "true" },
+        { name: "extra argument after application", source: call("pick 1 2"), code: "type.stack.extra_values", marked: "2" },
+        { name: "return expects an integer", source: call("select 0"), code: "type.annotation.mismatch", marked: "select" },
+        { name: "pipe expects an integer", source: call("select 0 |> id"), code: "type.annotation.mismatch", marked: "select" },
+        {
+            name: "impure callback returned to pure caller", source: callback + use + "get true 4\n",
+            code: "effect.pure.calls_impure", marked: "get",
+        },
+        {
+            name: "impure callback returned to impure caller",
+            source: callback + "fn main %impure fn void i32 \\void: get true 4\n", counts: [3, 0, 0],
+        },
+    ];
+}
+
 const inputs: Input[] = [
+    ...higherOrder(),
+    ...returnedFunctions(),
+    ...inlineFunctionChoice(),
     ...qualifiedDiagnostics(),
     ...qualifiedConstructors(),
     ...fieldAndPipeInputs(),
@@ -1179,9 +1565,10 @@ const inputs: Input[] = [
         code: "type.function_ref.requires_callable", marked: "x",
     },
     fixture("generics", 21, "type.generic_constraint.conflict", "same"),
-    fixture("nested_generics", 11, "type.annotation.mismatch", "%fn bool i32"),
-    fixture("nested_generics", 12, "type.argument.mismatch", "true"),
-    fixture("overload", 29, "type.overload.no_match", "true"),
+    ...nestedGenerics(),
+    ...scopedGenerics(),
+    ...conditionalScopes(),
+    fixture("overload", 30, "type.overload.no_match", "true"),
     fixture("ret_f64_example", 1, "type.return.mismatch", "1.25"),
     fixture("str_i32_boundaries", 1, "type.annotation.mismatch", "%str"),
     fixture("str_i32_boundaries", 2, "type.annotation.mismatch", "%i32"),
@@ -1260,24 +1647,24 @@ fn compare_diagnostic %fn SelfhostDiagnostic fn str fn i32 fn i32 i32 \diag\code
     match diag.primary_label:
         Option::None: 3
         Option::Some label:
-            let same and (eq label.span.start start) (eq label.span.end end)
-            if (and same (eq code (selfhost_diag_code_name diag.code))) 0 4
+            let same and eq label.span.start start eq label.span.end end
+            if and same eq code selfhost_diag_code_name diag.code 0 4
 
 fn check_source %impure fn str impure fn str impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \source\code\start\end\checked\expressions\functions:
-    let vfs unwrap_ok selfhost_vfs_add (unwrap_ok selfhost_vfs_new) "main.nepl" source
-    let status match selfhost_pipeline_load_root &vfs (selfhost_compile_request_default "main.nepl"):
+    let vfs unwrap_ok selfhost_vfs_add unwrap_ok selfhost_vfs_new "main.nepl" source
+    let status match selfhost_pipeline_load_root &vfs selfhost_compile_request_default "main.nepl":
         Result::Err diag: compare_diagnostic diag code start end
         Result::Ok loaded:
             let verdict match selfhost_pipeline_check_loaded_root &loaded:
                 Result::Ok summary:
                     let body summary.functions
-                    let same and (eq body.deferred_expressions expressions) (eq body.deferred_functions functions)
-                    let count if (lt checked 0) (gt body.checked_expressions 0) (eq body.checked_expressions checked)
+                    let same and eq body.deferred_expressions expressions eq body.deferred_functions functions
+                    let count if lt checked 0 gt body.checked_expressions 0 eq body.checked_expressions checked
                     if:
                         ne code ""
                         then: 1
                         else:
-                            if (and same count) 0 2
+                            if and same count 0 2
                 Result::Err diag: compare_diagnostic diag code start end
             selfhost_pipeline_loaded_root_free loaded
             verdict
@@ -1294,14 +1681,16 @@ ${arms.join("\n")}
 test("前置式、パイプ、関数値と型ラベルをソースから検査する", async () => {
     const { api } = await loadCompilerFromCandidates(candidateDistDirs());
     const files = loadStdlibVfsFromFs(path.resolve(__dirname, "../stdlib"));
-    const session = new api.CompilerSession();
+    const checker = harness();
+    const scope = compilerSessionScope(api);
+    const { session, invoke } = scope;
     try {
-        const bytes = session.compile_source_with_vfs_and_profile("/virtual/check.nepl", harness(), files, "release");
+        const bytes = invoke(() => session.compile_source_with_vfs_and_profile("/virtual/check.nepl", checker, files, "release"));
         const module = new WebAssembly.Module(Uint8Array.from(bytes));
         assert.deepEqual(WebAssembly.Module.imports(module), []);
         for (const [index, input] of inputs.entries()) {
             const { diagnostics }: { diagnostics: Diagnostic[] } =
-                input.first ? api.analyze_parse(input.source) : api.analyze_semantics_with_vfs("/virtual/entry.nepl", input.source, {});
+                invoke(() => input.first ? api.analyze_parse(input.source) : api.analyze_semantics_with_vfs("/virtual/entry.nepl", input.source, {}));
             const errors = diagnostics.filter(d => d.severity === "error");
             if (input.code) {
                 const actual = errors.map(d => ({ code: d.code, start: d.primary.start, end: d.primary.end }));
@@ -1314,6 +1703,6 @@ test("前置式、パイプ、関数値と型ラベルをソースから検査�
             assert.equal((main as (mode: number) => number)(index), 0, "self-host " + input.name);
         }
     } finally {
-        session.free();
+        scope.free();
     }
 });

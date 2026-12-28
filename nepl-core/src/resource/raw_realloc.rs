@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use super::model::{OwnerStorageExtent, Place, ResourceConditionFact};
@@ -10,6 +11,7 @@ pub(super) struct PendingRawRealloc {
     pub(super) storage_source: Place,
     pub(super) result: Place,
     pub(super) new_extent: OwnerStorageExtent,
+    pub(super) copied_bytes: Option<Box<Place>>,
     pub(super) collection_managed_non_copy_cells: Vec<Place>,
 }
 
@@ -17,6 +19,7 @@ pub(super) struct PendingRawRealloc {
 struct CertifiedRawStorageRelocation {
     source: Place,
     result: Place,
+    new_extent: OwnerStorageExtent,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,6 +38,20 @@ impl PendingRawReallocs {
         new_extent: OwnerStorageExtent,
         collection_managed_non_copy_cells: Vec<Place>,
     ) {
+        self.mark_transfer(
+            source, storage_source, result, new_extent, None, collection_managed_non_copy_cells,
+        );
+    }
+
+    pub(super) fn mark_transfer(
+        &mut self,
+        source: &Place,
+        storage_source: &Place,
+        result: &Place,
+        new_extent: OwnerStorageExtent,
+        copied_bytes: Option<Place>,
+        collection_managed_non_copy_cells: Vec<Place>,
+    ) {
         self.remove_origin(result);
         self.remove_result_at_or_below(result);
         self.entries.push(PendingRawRealloc {
@@ -43,6 +60,7 @@ impl PendingRawReallocs {
             storage_source: storage_source.clone(),
             result: result.clone(),
             new_extent,
+            copied_bytes: copied_bytes.map(Box::new),
             collection_managed_non_copy_cells,
         });
     }
@@ -62,6 +80,7 @@ impl PendingRawReallocs {
                     storage_source: entry.storage_source.clone(),
                     result,
                     new_extent: entry.new_extent.clone(),
+                    copied_bytes: entry.copied_bytes.clone(),
                     collection_managed_non_copy_cells: entry
                         .collection_managed_non_copy_cells
                         .clone(),
@@ -76,6 +95,7 @@ impl PendingRawReallocs {
                 Some(CertifiedRawStorageRelocation {
                     source: entry.source.clone(),
                     result,
+                    new_extent: entry.new_extent.clone(),
                 })
             })
             .collect::<Vec<_>>();
@@ -102,10 +122,16 @@ impl PendingRawReallocs {
         Some(entry)
     }
 
-    pub(super) fn certify_success(&mut self, source: &Place, result: &Place) {
+    pub(super) fn certify_success(
+        &mut self,
+        source: &Place,
+        result: &Place,
+        new_extent: OwnerStorageExtent,
+    ) {
         self.push_unique_certified_relocation(CertifiedRawStorageRelocation {
             source: source.clone(),
             result: result.clone(),
+            new_extent,
         });
     }
 
@@ -123,16 +149,12 @@ impl PendingRawReallocs {
         &mut self,
         source: &Place,
         result: &Place,
-    ) -> bool {
-        let Some(index) = self
+    ) -> Option<OwnerStorageExtent> {
+        let index = self
             .certified_relocations
             .iter()
-            .position(|entry| entry.source == *source && entry.result == *result)
-        else {
-            return false;
-        };
-        self.certified_relocations.remove(index);
-        true
+            .position(|entry| entry.source == *source && entry.result == *result)?;
+        Some(self.certified_relocations.remove(index).new_extent)
     }
 
     pub(super) fn certify_release(&mut self, storage: &Place) {
@@ -166,7 +188,13 @@ impl PendingRawReallocs {
         let mut out = PendingRawReallocs::default();
         for path in paths {
             for entry in &path.entries {
-                out.push_unique_entry(entry.clone());
+                let mut shared = entry.clone();
+                if shared.copied_bytes.is_some() && !paths.iter().all(|branch| {
+                    branch.entries.iter().any(|candidate| candidate == entry)
+                }) {
+                    shared.copied_bytes = None;
+                }
+                out.push_unique_entry(shared);
             }
         }
         out.certified_relocations = merge_certified_relocation_refs(paths);
@@ -244,7 +272,7 @@ mod tests {
         let grown = Place::local("grown".to_string(), TypeId(2));
         let mut pending = PendingRawReallocs::default();
 
-        pending.certify_success(&old_storage, &realloc_result);
+        pending.certify_success(&old_storage, &realloc_result, OwnerStorageExtent::Unknown);
         pending.copy_result(&realloc_result, &field0(&region_tmp));
         pending.copy_result(&region_tmp, &grown);
 
@@ -274,12 +302,72 @@ mod tests {
     }
 
     #[test]
+    fn copied_prefix_is_preserved_only_when_shared_by_each_path() {
+        let ty = TypeId(1);
+        let source = Place::local("old".to_string(), ty);
+        let result = Place::local("new".to_string(), ty);
+        let local = Place::local("local".to_string(), ty);
+        let path = |n| {
+            let mut pending = PendingRawReallocs::default();
+            pending.mark_transfer(
+                &source,
+                &source,
+                &result,
+                OwnerStorageExtent::Unknown,
+                Some(Place::i32_constant(n, ty)),
+                Vec::new(),
+            );
+            pending.copy_result(&result, &local);
+            pending
+        };
+        for (other, expected) in [
+            (path(2), Some(Place::i32_constant(2, ty))),
+            (path(8), None),
+            (PendingRawReallocs::default(), None),
+        ] {
+            let mut merged = PendingRawReallocs::merge_paths(&[path(2), other]);
+            let copied = merged.take_for_result(&local).unwrap();
+            assert_eq!(copied.copied_bytes.as_deref(), expected.as_ref());
+        }
+    }
+
+    #[test]
+    fn successful_relocations_keep_only_a_shared_size() {
+        let old_storage = field0(&Place::local("old_region".to_string(), TypeId(2)));
+        let result = Place::local("next_raw".to_string(), TypeId(1));
+        let path = |n| {
+            let mut pending = PendingRawReallocs::default();
+            let bytes = Place::i32_constant(n, TypeId(1));
+            pending.certify_success(
+                &old_storage,
+                &result,
+                OwnerStorageExtent::payload_bytes(&bytes),
+            );
+            pending
+        };
+        for (size, extent) in [
+            (
+                4,
+                OwnerStorageExtent::payload_bytes(&Place::i32_constant(4, TypeId(1))),
+            ),
+            (8, OwnerStorageExtent::Unknown),
+        ] {
+            let mut merged = PendingRawReallocs::merge_paths(&[path(4), path(size)]);
+            assert_eq!(
+                merged.consume_certified_storage_relocation(&old_storage, &result),
+                Some(extent)
+            );
+            assert!(!merged.certified_storage_relocation_available(&old_storage, &result));
+        }
+    }
+
+    #[test]
     fn clear_result_removes_projected_relocation_under_aggregate() {
         let old_storage = field0(&Place::local("old_region".to_string(), TypeId(2)));
         let grown = Place::local("grown".to_string(), TypeId(2));
         let mut pending = PendingRawReallocs::default();
 
-        pending.certify_success(&old_storage, &field0(&grown));
+        pending.certify_success(&old_storage, &field0(&grown), OwnerStorageExtent::Unknown);
         pending.clear_result(&grown);
 
         assert!(!pending.certified_storage_relocation_available(&old_storage, &field0(&grown)));
@@ -295,11 +383,20 @@ fn merge_certified_relocation_refs(
     first
         .certified_relocations
         .iter()
-        .filter(|entry| {
-            rest.iter()
-                .all(|path| path.certified_relocations.contains(entry))
+        .filter_map(|entry| {
+            // 格納先の移送が全経路で成立しても、要求したサイズまで等しいとは限らない。
+            let mut retained = entry.clone();
+            for path in rest {
+                let other = path
+                    .certified_relocations
+                    .iter()
+                    .find(|other| other.source == entry.source && other.result == entry.result)?;
+                if retained.new_extent != other.new_extent {
+                    retained.new_extent = OwnerStorageExtent::Unknown;
+                }
+            }
+            Some(retained)
         })
-        .cloned()
         .collect()
 }
 

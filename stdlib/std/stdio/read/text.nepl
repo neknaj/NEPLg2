@@ -1,12 +1,7 @@
 //: # std/stdio/read/text
-//: stdin byte input を UTF-8 text として読み込む API
-//:
-//: ### 目的
-//: - `read/bytes` の raw byte read 結果を `std/text` の UTF-8 検証境界へ渡し、text API の失敗を `StdErrorKind` として返します。
-//: - 1 行読み込みの scratch buffer と fd read 境界は `read/buffer` に閉じ、ここでは text conversion だけを担当します。
-//:
-//: ### 注意
-//: - `read_all` / `read_line` は互換 API として失敗時に空文字列を返します。error を扱う場合は `stdio_read_all_text_result` / `stdio_read_line_result` を使ってください。
+//: 標準入力をバイト列として取得し、UTF-8 として検証してから文字列を返す。
+//: `read_all` と `read_line` は失敗時に空文字列を返す。失敗の原因を得るには
+//: `stdio_read_all_text_result` または `stdio_read_line_result` を使う。
 
 #indent 4
 
@@ -78,51 +73,44 @@ pub fn read_all %impure fn void str \void:
         Result::Err _e:
             ""
 
-//: stdio_read_line_result: 1 行を UTF-8 検証付きで読み込む
+//: ## stdio_read_line_result
+//: 標準入力を `LF` または `EOF` まで読み込み、行全体を UTF-8 として検証する。
+//: `LF` とその直前の `CR` は取り除き、単独の `CR` と改行のない最終行は保持する。
+//: 空行と入力終了時の戻り値はいずれも空文字列である。
 //:
-//: 目的:
-//: - newline か EOF まで raw bytes を読み込み、UTF-8 として妥当な場合だけ `str` として返します。
+//: 行の長さに応じて領域を拡張する。容量の上限を超えると `CapacityExceeded`、
+//: メモリの確保に失敗すると `OutOfMemory`、読み込みに失敗すると `IoError` を返す。
+//: 不正な UTF-8 はその行を消費してから `InvalidUtf8` として報告する。
+//: 処理時間と使用領域は行のバイト数に比例する。
 //:
-//: 実装(アルゴリズム):
-//: - `stdio_read_line_buffer_result` で 1 行ぶんの raw bytes を読み込み、成功時だけ `from_utf8` へ渡します。
-//: - `fd_read` scratch と raw `MemPtr` view は `read/buffer` の所有権境界に閉じています。
-//:
-//: 注意(重要):
-//: - 最大 1024 バイトまでです。
-//: - 失敗時は `StdErrorKind` を返します。互換 API の `read_line` は失敗を空文字列へ丸めます。
-//:
-//: 計算量:
-//: - O(n)
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdin: "あ\r\n\n末尾\r"
+//: stdout: "あ||末尾\r"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/stdio" as *
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     print unwrap_ok stdio_read_line_result
+//:     print "|"
+//:     print unwrap_ok stdio_read_line_result
+//:     print "|"
+//:     print unwrap_ok stdio_read_line_result
+//:     0
+//: ```
 pub fn stdio_read_line_result %impure fn void Result str StdErrorKind \void:
-    match stdio_read_line_buffer_result:
-        Result::Err e:
-            Result::Err e
-        Result::Ok bytes:
-            from_utf8 bytes
+    match stdio_read_complete_line_buffer_result:
+        Result::Err e: Result::Err e
+        Result::Ok bytes: from_utf8 bytes
 
-//: read_line: 1 行読み込む
-//:
-//: 目的:
-//: - newline か EOF まで読み込み、文字列として返します。
-//:
-//: 実装(アルゴリズム):
-//: - `stdio_read_line_result` に委譲し、raw byte 列を UTF-8 として検証してから `str` にします。
-//:
-//: 注意(重要):
-//: - 最大 1024 バイトまでです。
-//: - 失敗時は空文字列を返します。error を扱う必要がある場合は `stdio_read_line_result` を使ってください。
-//:
-//: 計算量:
-//: - O(n)
-//: read_line: 使い方の最小例
-//:
-//: [目的/もくてき]:
-//: - `read_line` の典型的な使い方を最小構成で示します。
-//: - 値を返す関数は結果の受け取り方も合わせて確認できます。
-//:
-//: [注意/ちゅうい]:
-//: - 例は用途が伝わる最短の呼び出しに絞っています。
-//: - 境界条件や詳細な正当性検証は専用テストで扱います。
+//: ## read_line
+//: `stdio_read_line_result` で標準入力の 1 行を読み、失敗時には空文字列を返す。
+//: 不正な UTF-8 と空行を区別する場合は `stdio_read_line_result` を使う。
+//: 処理時間と使用領域は行のバイト数に比例する。
 //:
 //: neplg2:test
 //: stdin: "line1\nline2"

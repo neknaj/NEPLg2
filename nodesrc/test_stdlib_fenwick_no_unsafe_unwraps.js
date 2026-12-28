@@ -103,8 +103,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'Fenwick must not expose raw MemPtr stor
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'Fenwick must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'Fenwick must not recover raw addresses for bit storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'Fenwick must not allocate bit storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_i32\b/, 'Fenwick must not read bit storage through raw i32 loads');
-assert.doesNotMatch(code, /\bstore_i32\b/, 'Fenwick must not write bit storage through raw i32 stores');
+assert.doesNotMatch(code, /\bload(?:_i32)?\b/, 'Fenwick must not read bit storage through raw i32 loads');
+assert.doesNotMatch(code, /\bstore(?:_i32)?\b/, 'Fenwick must not write bit storage through raw i32 stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'Fenwick must not deallocate bit storage through raw pointer APIs');
 assert.doesNotMatch(code, /\bdealloc_ptr\b/, 'Fenwick.free must not unwrap checked deallocation for owned storage');
 

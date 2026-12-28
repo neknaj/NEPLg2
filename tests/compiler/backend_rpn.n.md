@@ -157,9 +157,7 @@ fn invalid %impure fn str impure fn i32 impure fn i32 impure fn i32 IrErrorKind 
         RpnErrorKind::InvalidIr cause:
             assert_eq index cause.index
             cause.kind
-        _:
-            test_fail "IR check"
-            IrErrorKind::MissingReturn
+        _: test_fail "IR check"
 fn main %impure fn void i32 \void:
     match invalid "x 1 2 select" 6 12 3:
         IrErrorKind::ExpectedBool id: assert_eq 0 id.index

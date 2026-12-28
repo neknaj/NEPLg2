@@ -32,6 +32,18 @@ function instance(module: WebAssembly.Module, heap: number, imports: WebAssembly
     return { view, allocate: main as (size: number) => number };
 }
 
+test("計測では比較対象のアロケータを使い、欠落時は別の版を読み込まずに停止する", () => {
+    const bundled = { ["/" + file]: allocator };
+    const module = compile(entry, allocatorFiles(bundled));
+    const trace = observe(module, 8);
+    assert.equal(trace.result, 1);
+    assert.deepEqual(trace.requests, [8]);
+    assert.equal(trace.frees, 1);
+    assert.equal(trace.live.size, 0);
+    assert.equal(bundled["/" + file], allocator);
+    assert.throws(() => allocatorFiles({}), /allocator\.nepl/);
+});
+
 test("ヒープ終端がページ境界に一致する場合と、それを越える場合を区別する", () => {
     const module = compile(entry, { ["/" + file]: allocator });
     for (const [heap, size, start, end] of [
@@ -50,10 +62,10 @@ test("ヒープ終端がページ境界に一致する場合と、それを越�
 });
 
 test("上限超過と拡張失敗でヒープの先頭と空き領域を更新しない", () => {
-    const growth = "mem_grow (sub required_pages current_pages)";
+    const growth = "mem_grow sub required_pages current_pages";
     assert.equal(allocator.split(growth).length, 2);
     const measured = allocator.replace("fn extension_start ", '#extern "test" "grow" fn observe_growth %fn i32 i32\nfn extension_start ')
-        .replace(growth, "mem_grow (observe_growth (sub required_pages current_pages))");
+        .replace(growth, "mem_grow observe_growth sub required_pages current_pages");
     const module = compile(entry, { ["/" + file]: measured });
     const limit = 2147483640;
     for (const [heap, size, expectedEnd] of [
@@ -88,7 +100,8 @@ pub fn reuse_blocks %impure fn i32 i32 \count:
             let second alloc_raw 24
             dealloc_raw second 24
             set i add i 1
-    sub (load_i32 0) (align8 (if lt start 8 8 start))
+    let origin if lt start 8 8 start
+    sub load_i32 0 align8 origin
 `;
     const module = compile(entry.replace("allocator::try_block", "allocator::reuse_blocks"), files);
     for (const count of [1, 2, 1024]) {

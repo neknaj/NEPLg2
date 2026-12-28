@@ -1,0 +1,355 @@
+//: # alloc/fs/memory/change
+//: ファイルの[追加/ついか]、[更新/こうしん]、[削除/さくじょ]を[検査/けんさ]し、[本文/ほんぶん]を[移動/いどう]する[前/まえ]に[新/あたら]しい[索引/さくいん]を[用意/ようい]する。
+//:
+//: 同じファイルの置換では旧本文を除いた長さから上限を判定する。上限と一致する更新を許可する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let initial %Vec MemoryEntry v::empty
+//:     let entries unwrap_ok v::push initial MemoryEntry "a" "a" false 0 3
+//:     let bound MemoryLimits 1 2 4
+//:     let plan unwrap_ok change::put &entries bound "a" 3 4 false
+//:     let item plan.after
+//:     assert plan.existing
+//:     assert_eq 0 item.start
+//:     assert_eq 4 item.end
+//:     let cause unwrap_err change::put &entries bound "a" 3 5 false
+//:     match error_kind &cause:
+//:         VfsErrorKind::LimitExceeded: unit
+//:         _: test_fail "置換後の本文が上限を超えた"
+//:     v::free entries
+//:     0
+//: ```
+
+#indent 4
+
+#import "./types" as *
+#import "./index" as index
+#import "../error" as *
+#import "../path" as path
+#import "core/fs/path" as { directory_spelling }
+#import "alloc/collections/vec/types" as { Vec }
+#import "alloc/collections/vec/storage/view" as view
+#import "alloc/collections/vec/storage/api" as storage
+#import "alloc/collections/vec/access/header" as header
+#import "alloc/collections/vec/query/get" as items
+#import "alloc/collections/vec/mutation/push" as append
+#import "alloc/collections/vec/mutation/cleanup" as cleanup
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/str" as text
+#import "core/option" as *
+#import "core/result" as *
+
+//: [新規/しんき]の[項目/こうもく]には[親/おや]ディレクトリが[必要/ひつよう]である。
+//: [加算/かさん]の[前/まえ]に[残量/ざんりょう]を[比較/ひかく]し、[上限/じょうげん]を[超/こ]える[場合/ばあい]は[確保/かくほ]を[行/おこな]わない。
+//:
+//: 親が存在しない場合は新規項目を作成しない。元の索引も保持する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry v::empty
+//:     let failed unwrap_err change::put &entries MemoryLimits 2 16 8 "dir/file" 0 1 false
+//:     match error_kind &failed:
+//:         VfsErrorKind::NotFound: assert_eq 0 v::len &entries
+//:         _: test_fail "親のない項目を追加した"
+//:     v::free entries
+//:     0
+//: ```
+fn insertion %fn &Vec MemoryEntry fn MemoryLimits fn str fn i32 fn i32 fn bool fn VfsOperation Result MemoryChange VfsError \entries\bound\name\used\size\directory\op:
+    match index::require_parent entries name op:
+        Result::Err e: Result::Err e
+        Result::Ok _:
+            if or ge header::len entries bound.entries gt size sub bound.data_bytes used:
+                then: Result::Err error op VfsErrorKind::LimitExceeded
+                else:
+                    match path::name name:
+                        Result::Err e: Result::Err error op e
+                        Result::Ok leaf:
+                            let start if directory then 0 else used
+                            let item MemoryEntry name leaf directory start add start size
+                            Result::Ok MemoryChange op used item item false false
+
+//: [同名/どうめい]のファイルを[置換/ちかん]する[場合/ばあい]は[旧/きゅう][本文/ほんぶん]を[上限/じょうげん]の[計算/けいさん]から[除/のぞ]く。
+//: [親/おや]の[確認/かくにん]と[重複/ちょうふく]の[検査/けんさ]は[項目/こうもく][数/すう]に[比例/ひれい]する。
+//:
+//: 項目数の上限に達した後も、同じファイルの置換は許可する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "x" "x" false 0 2
+//:     let bound MemoryLimits 1 4 16
+//:     let plan unwrap_ok change::put &entries bound "x" 2 1 false
+//:     assert plan.existing
+//:     assert_eq 2 plan.old_size
+//:     let denied unwrap_err change::put &entries bound "y" 2 1 false
+//:     match error_kind &denied:
+//:         VfsErrorKind::LimitExceeded: unit
+//:         _: test_fail "項目数の上限を誤った"
+//:     v::free entries
+//:     0
+//: ```
+pub fn put %impure fn &Vec MemoryEntry impure fn MemoryLimits impure fn str impure fn i32 impure fn i32 impure fn bool Result MemoryChange VfsError \entries\bound\input\used\size\directory:
+    let op if directory then VfsOperation::CreateDir else VfsOperation::Write
+    match index::key bound input op:
+        Result::Err e: Result::Err e
+        Result::Ok name:
+            if lt size 0:
+                then: Result::Err error op VfsErrorKind::InvalidOperation
+                else:
+                    match index::find entries name:
+                        Option::None:
+                            insertion entries bound name used size directory op
+                        Option::Some old:
+                            if directory:
+                                then: Result::Err error op VfsErrorKind::AlreadyExists
+                                else if old.directory:
+                                    then: Result::Err error op VfsErrorKind::IsDirectory
+                                    else:
+                                        let retained sub used sub old.end old.start
+                                        if gt size sub bound.data_bytes retained:
+                                            then: Result::Err error op VfsErrorKind::LimitExceeded
+                                            else:
+                                                let item MemoryEntry name old.name false retained add retained size
+                                                Result::Ok MemoryChange op used old item true false
+
+//: ルートの[削除/さくじょ]、[種別/しゅべつ]の[不一致/ふいっち]、[子/こ]を[持/も]つディレクトリの[削除/さくじょ]を[拒否/きょひ]する。
+//:
+//: 削除対象の種別を検査し、要求に一致する種類に限って削除計画を返す。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let entries %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "d" "d" true 0 0
+//:     let bound MemoryLimits 1 8 0
+//:     let rejected unwrap_err change::deletion &entries bound "d" 0 VfsOperation::RemoveFile
+//:     match error_kind &rejected:
+//:         VfsErrorKind::IsDirectory: unit
+//:         _: test_fail "ディレクトリをファイルとして扱った"
+//:     let plan unwrap_ok change::deletion &entries bound "d" 0 VfsOperation::RemoveDir
+//:     assert plan.deleting
+//:     assert_eq 1 v::len &entries
+//:     v::free entries
+//:     0
+//: ```
+pub fn deletion %impure fn &Vec MemoryEntry impure fn MemoryLimits impure fn str impure fn i32 impure fn VfsOperation Result MemoryChange VfsError \entries\bound\input\used\op:
+    match index::lookup entries bound input op:
+        Result::Err e: Result::Err e
+        Result::Ok old:
+            let mismatch match op:
+                VfsOperation::RemoveFile: old.directory
+                VfsOperation::RemoveDir: not old.directory
+                VfsOperation::Remove: and directory_spelling input not old.directory
+                _: false
+            if text::eq old.path ".":
+                then: Result::Err error op VfsErrorKind::InvalidOperation
+                else if mismatch:
+                    then:
+                        let kind if old.directory then VfsErrorKind::IsDirectory else VfsErrorKind::NotDirectory
+                        Result::Err error op kind
+                    else if old.directory:
+                        then:
+                            match index::has_child entries old.path:
+                                Result::Err cause: Result::Err error op cause
+                                Result::Ok found:
+                                    if found:
+                                        then: Result::Err error op VfsErrorKind::DirectoryNotEmpty
+                                        else: Result::Ok MemoryChange op used old old true true
+                        else: Result::Ok MemoryChange op used old old true true
+
+//: [旧/きゅう][本文/ほんぶん]の[後/あと]にあるファイルだけ[開始/かいし]・[終了/しゅうりょう][位置/いち]を[移動/いどう]する。
+//: [空/から]ファイルは[他/ほか]のファイルと[同/おな]じ[位置/いち]を[取/と]れるため、[対象/たいしょう]をパスで[識別/しきべつ]する。
+//:
+//: 同じ開始位置にある空ファイルのうち、指定した 1 件だけを除外する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let first %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "a" "a" false 0 0
+//:     let entries unwrap_ok v::push first MemoryEntry "b" "b" false 0 0
+//:     let plan unwrap_ok change::deletion &entries MemoryLimits 2 4 0 "a" 0 VfsOperation::Remove
+//:     let kept unwrap_ok change::rebuild &entries plan 2
+//:     let file unwrap v::get &kept 0
+//:     assert_eq "b" file.path
+//:     assert_eq 1 v::len &kept
+//:     v::free kept
+//:     v::free entries
+//:     0
+//: ```
+fn adjusted %fn MemoryEntry fn MemoryChange Option MemoryEntry \entry\plan:
+    let old plan.before
+    if not plan.existing:
+        then: some entry
+        else if text::eq entry.path old.path:
+            then: if plan.deleting then none else some plan.after
+            else if or entry.directory lt entry.start old.end:
+                then: some entry
+                else:
+                    let offset sub old.end old.start
+                    some MemoryEntry entry.path entry.name false sub entry.start offset sub entry.end offset
+
+//: 通常の追加で索引の容量が上限を超える場合は、残りの項目数に合わせて拡張する。
+//: 上限と現在の容量の差を使うため、比較の途中で整数の範囲を超えない。
+//:
+//: 満杯の配列を倍増したとき、項目数の上限を超えるかどうかを判定する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/bool" as *
+//: fn main %impure fn void i32 \void:
+//:     let empty %Vec MemoryEntry unwrap_ok v::with_capacity 2
+//:     assert not change::bounded_growth &empty 3
+//:     let first unwrap_ok v::push empty MemoryEntry "a" "a" false 0 0
+//:     let full unwrap_ok v::push first MemoryEntry "b" "b" false 0 0
+//:     assert change::bounded_growth &full 3
+//:     assert not change::bounded_growth &full 4
+//:     v::free full
+//:     0
+//: ```
+pub fn bounded_growth %fn &Vec MemoryEntry fn i32 bool \entries\limit:
+    let current header::cap entries
+    and eq header::len entries current gt current sub limit current
+
+//: [元/もと]の[索引/さくいん]を[借用/しゃくよう]し、[更新後/こうしんご]の[項目/こうもく]を[別/べつ]の[配列/はいれつ]に[格納/かくのう]する。
+//: [途中/とちゅう]で[失敗/しっぱい]した[場合/ばあい]は[一時/いちじ][配列/はいれつ]だけを[解放/かいほう]する。[本文/ほんぶん]は[複製/ふくせい]しない。
+//:
+//: 先頭の項目を削除した後の位置を新しい配列で計算し、元の索引を変更しない。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/fs/memory/change" as change
+//:| #import "alloc/fs/memory/types" as *
+//:| #import "alloc/fs/error" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "alloc/collections/vec" as { Vec }
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let first %Vec MemoryEntry unwrap_ok v::push v::empty MemoryEntry "a" "a" false 0 3
+//:     let entries unwrap_ok v::push first MemoryEntry "b" "b" false 3 5
+//:     let plan unwrap_ok change::deletion &entries MemoryLimits 2 4 5 "a" 5 VfsOperation::Remove
+//:     let result unwrap_ok change::rebuild &entries plan 2
+//:     let old unwrap v::get &entries 1
+//:     let now unwrap v::get &result 0
+//:     assert_eq 3 old.start
+//:     assert_eq 0 now.start
+//:     assert_eq 2 now.end
+//:     v::free result
+//:     v::free entries
+//:     0
+//: ```
+pub fn rebuild %impure fn &Vec MemoryEntry impure fn MemoryChange impure fn i32 Result Vec MemoryEntry VfsError \entries\plan\limit:
+    let count header::len entries
+    let capacity if plan.deleting then sub count 1 else if plan.existing then count else limit
+    if eq capacity 0:
+        then: Result::Ok view::empty
+        else:
+            match %Result Vec MemoryEntry StdErrorKind storage::with_capacity capacity:
+                Result::Err e: Result::Err error plan.operation e
+                Result::Ok initial:
+                    let mut output initial
+                    let mut problem %Option StdErrorKind none
+                    let mut i 0
+                    while and lt i count is_none problem:
+                        do:
+                            match items::get entries i:
+                                Option::None: set problem some StdErrorKind::InvalidOperation
+                                Option::Some entry:
+                                    match adjusted entry plan:
+                                        Option::None: unit
+                                        Option::Some item:
+                                            match append::push output item:
+                                                Result::Ok next: set output next
+                                                Result::Err e:
+                                                    set problem some append::error_kind &e
+                                                    set output append::into_owner e
+                            set i add i 1
+                    if and not plan.existing is_none problem:
+                        then:
+                            match append::push output plan.after:
+                                Result::Ok next: set output next
+                                Result::Err e:
+                                    set problem some append::error_kind &e
+                                    set output append::into_owner e
+                        else: unit
+                    match problem:
+                        Option::None: Result::Ok output
+                        Option::Some cause:
+                            cleanup::free output
+                            Result::Err error plan.operation cause

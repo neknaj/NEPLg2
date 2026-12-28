@@ -1,0 +1,142 @@
+#indent 4
+
+//: # モジュールの前置表現
+//:
+//: 署名表と全宣言を本体より先に置く。番号は宣言順、命令の番号は各本体の評価順に決まる。
+//: 表の添字と入力位置を保持し、言語固有の名前やメモリアドレスを記録しない。
+
+#import "../types" as { PrefixOp, PrefixIrError }
+#import "compiler/ir/model" as { IrFunctionId, IrFunctionType, IrModuleError, IrRange, IrSignatureId, IrSpan, IrType }
+#import "alloc/collections/vec" as { Vec }
+#import "core/traits/copy" as *
+
+//: 第6版で保存できる引数型と結果型を判定する。関数型の署名番号を整数型に変換すると型の同一性を失う。
+pub fn scalar %fn IrType bool \kind:
+    match kind:
+        IrType::I32: true
+        IrType::Bool: true
+        IrType::Function _: false
+
+//: テキストとバイナリで、読み取った型とその直後のバイト位置を保持する。
+pub struct TypeToken:
+    kind %IrType
+    end %i32
+
+impl Clone for TypeToken:
+    fn clone %fn &TypeToken TypeToken \self: *self
+
+impl Copy for TypeToken:
+    fn copy_mark %fn TypeToken TypeToken \self: self
+
+//: call の直後の二つの整数である。実引数の個数で式の終端が決まり、
+//: 署名は定義番号から取得する。再帰呼び出しにも同じ表を使う。
+pub struct DirectCall:
+    target %IrFunctionId
+    count %i32
+
+impl Clone for DirectCall:
+    fn clone %fn &DirectCall DirectCall \self: *self
+
+impl Copy for DirectCall:
+    fn copy_mark %fn DirectCall DirectCall \self: self
+
+//: 間接呼び出しでは関数の署名番号と実引数数を記す。呼び出す関数の式は個数に含めない。
+pub struct IndirectCall:
+    signature %IrSignatureId
+    count %i32
+
+impl Clone for IndirectCall:
+    fn clone %fn &IndirectCall IndirectCall \self: *self
+
+impl Copy for IndirectCall:
+    fn copy_mark %fn IndirectCall IndirectCall \self: self
+
+//: 固定個数の引数を取る演算、束縛、参照、制御の語を単一関数と共有する。
+//: Call の実引数は左から順に並ぶ。実引数を持たない呼び出しも一つの式である。
+pub enum ModuleOp:
+    Common %PrefixOp
+    Bool %bool
+    Call %DirectCall
+    Function %IrFunctionId
+    Indirect %IndirectCall
+
+impl Clone for ModuleOp:
+    fn clone %fn &ModuleOp ModuleOp \self: *self
+
+impl Copy for ModuleOp:
+    fn copy_mark %fn ModuleOp ModuleOp \self: self
+
+//: span は命令の元のソース位置、at は読み取った語のバイト範囲である。
+//: テキストでは両者が一致する。バイナリでは位置表から span を復元する。
+pub struct ModuleWord:
+    op %ModuleOp
+    span %IrSpan
+    at %IrSpan
+
+impl Clone for ModuleWord:
+    fn clone %fn &ModuleWord ModuleWord \self: *self
+
+impl Copy for ModuleWord:
+    fn copy_mark %fn ModuleWord ModuleWord \self: self
+
+//: 一つの定義が占める語の区間を示す。span は宣言位置、eof は文が不足したときの挿入位置である。
+pub struct PrefixBody:
+    signature %IrSignatureId
+    words %IrRange
+    span %IrSpan
+    eof %IrSpan
+
+impl Clone for PrefixBody:
+    fn clone %fn &PrefixBody PrefixBody \self: *self
+
+impl Copy for PrefixBody:
+    fn copy_mark %fn PrefixBody PrefixBody \self: self
+
+//: 読み取った全署名と全定義について、確保に必要な要素数を記録する。
+pub struct ModuleCounts:
+    parameters %i32
+    signatures %i32
+    definitions %i32
+    words %i32
+
+impl Clone for ModuleCounts:
+    fn clone %fn &ModuleCounts ModuleCounts \self: *self
+
+impl Copy for ModuleCounts:
+    fn copy_mark %fn ModuleCounts ModuleCounts \self: self
+
+//: 組み立て前の四つの列を所有する。各署名、各本体は対応する列の区間を参照する。
+//: 組み立て時に仮引数型と署名の列をそのまま検証器へ移す。
+pub struct ModuleInput:
+    parameters %Vec IrType
+    signatures %Vec IrFunctionType
+    definitions %Vec PrefixBody
+    words %Vec ModuleWord
+    entry %IrFunctionId
+    entry_span %IrSpan
+
+//: 定義番号と本体内の命令番号を、元のソース位置とともに示す。
+pub struct ModulePoint:
+    function %IrFunctionId
+    index %i32
+    span %IrSpan
+
+impl Clone for ModulePoint:
+    fn clone %fn &ModulePoint ModulePoint \self: *self
+
+impl Copy for ModulePoint:
+    fn copy_mark %fn ModulePoint ModulePoint \self: self
+
+//: Prefix は前置記法、バイト列、容量に関する診断である。Verification はモジュールの検査結果を保持する。
+//: 第6版で表せない引数型と結果型には署名番号を、命令には定義番号、局所命令番号、ソース位置を返す。
+pub enum PrefixModuleError:
+    Prefix %PrefixIrError
+    Verification %IrModuleError
+    UnsupportedType %IrSignatureId
+    UnsupportedInstruction %ModulePoint
+
+impl Clone for PrefixModuleError:
+    fn clone %fn &PrefixModuleError PrefixModuleError \self: *self
+
+impl Copy for PrefixModuleError:
+    fn copy_mark %fn PrefixModuleError PrefixModuleError \self: self

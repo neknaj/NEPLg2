@@ -124,8 +124,8 @@ fn gui_web_stdout_frame_begin_is_invalid %fn i32 fn i32 fn i32 bool \window_id\w
     or invalid_window invalid_size
 
 fn gui_web_stdout_rect_is_invalid %fn &GuiRect bool \rect:
-    let width %i32 gui_rect_width rect
-    let height %i32 gui_rect_height rect
+    let width %i32 width rect
+    let height %i32 height rect
     let invalid_width %bool lt width 0
     let invalid_height %bool lt height 0
     or invalid_width invalid_height
@@ -185,14 +185,14 @@ pub fn gui_web_stdout_fill_rect %impure fn GuiRect impure fn Rgba8888 Result uni
         then:
             Result::Err GuiError::InvalidGeometry
         else:
-            let rect_x %i32 gui_rect_x &rect
-            let rect_y %i32 gui_rect_y &rect
-            let rect_width %i32 gui_rect_width &rect
-            let rect_height %i32 gui_rect_height &rect
-            let red %u8 rgba8888_r &color
-            let green %u8 rgba8888_g &color
-            let blue %u8 rgba8888_b &color
-            let alpha %u8 rgba8888_a &color
+            let rect_x %i32 x &rect
+            let rect_y %i32 y &rect
+            let rect_width %i32 width &rect
+            let rect_height %i32 height &rect
+            let red %u8 r &color
+            let green %u8 g &color
+            let blue %u8 b &color
+            let alpha %u8 a &color
             print "NEPLG2_GUI_FILL_RECT ";
             print rect_x;
             print " ";
@@ -228,8 +228,8 @@ pub fn gui_web_stdout_rgba_row_begin %impure fn GuiPoint impure fn i32 impure fn
         then:
             Result::Err GuiError::InvalidGeometry
         else:
-            let origin_x %i32 gui_point_x &origin
-            let origin_y %i32 gui_point_y &origin
+            let origin_x %i32 x &origin
+            let origin_y %i32 y &origin
             print "NEPLG2_GUI_RGBA_ROW ";
             print origin_x;
             print " ";
@@ -248,10 +248,10 @@ pub fn gui_web_stdout_rgba_row_begin %impure fn GuiPoint impure fn i32 impure fn
 //: - `gui_web_stdout_rgba_row_begin` と `gui_web_stdout_rgba_row_end` の間だけで使います。
 //: - `Rgba8888` の channel は型で 0..255 に制限されるため、ここでは stdout field への変換だけを行います。
 pub fn gui_web_stdout_rgba_row_pixel %impure fn Rgba8888 Result unit GuiError \color:
-    let red %u8 rgba8888_r &color
-    let green %u8 rgba8888_g &color
-    let blue %u8 rgba8888_b &color
-    let alpha %u8 rgba8888_a &color
+    let red %u8 r &color
+    let green %u8 g &color
+    let blue %u8 b &color
+    let alpha %u8 a &color
     print " ";
     gui_web_stdout_print_u8 red;
     print " ";
@@ -279,13 +279,13 @@ pub fn gui_web_stdout_text_run %impure fn GuiPoint impure fn i32 impure fn GuiWe
         then:
             Result::Err GuiError::InvalidGeometry
         else:
-            let origin_x %i32 gui_point_x &origin
-            let origin_y %i32 gui_point_y &origin
+            let origin_x %i32 x &origin
+            let origin_y %i32 y &origin
             let align_label %str gui_web_text_align_label align
-            let red %u8 rgba8888_r &color
-            let green %u8 rgba8888_g &color
-            let blue %u8 rgba8888_b &color
-            let alpha %u8 rgba8888_a &color
+            let red %u8 r &color
+            let green %u8 g &color
+            let blue %u8 b &color
+            let alpha %u8 a &color
             print "NEPLG2_GUI_TEXT_RUN ";
             print origin_x;
             print " ";
@@ -320,13 +320,13 @@ pub fn gui_web_stdout_text_i32 %impure fn GuiPoint impure fn i32 impure fn GuiWe
         then:
             Result::Err GuiError::InvalidGeometry
         else:
-            let origin_x %i32 gui_point_x &origin
-            let origin_y %i32 gui_point_y &origin
+            let origin_x %i32 x &origin
+            let origin_y %i32 y &origin
             let align_label %str gui_web_text_align_label align
-            let red %u8 rgba8888_r &color
-            let green %u8 rgba8888_g &color
-            let blue %u8 rgba8888_b &color
-            let alpha %u8 rgba8888_a &color
+            let red %u8 r &color
+            let green %u8 g &color
+            let blue %u8 b &color
+            let alpha %u8 a &color
             print "NEPLG2_GUI_TEXT_RUN ";
             print origin_x;
             print " ";
@@ -364,10 +364,10 @@ pub fn gui_web_stdout_action_rect %impure fn GuiRect impure fn ActionId Result u
                 then:
                     Result::Err GuiError::InvalidGeometry
                 else:
-                    let rect_x %i32 gui_rect_x &rect
-                    let rect_y %i32 gui_rect_y &rect
-                    let rect_width %i32 gui_rect_width &rect
-                    let rect_height %i32 gui_rect_height &rect
+                    let rect_x %i32 x &rect
+                    let rect_y %i32 y &rect
+                    let rect_width %i32 width &rect
+                    let rect_height %i32 height &rect
                     let action_raw %i32 action_id_raw &action
                     print "NEPLG2_GUI_ACTION_RECT ";
                     print rect_x;
@@ -387,9 +387,9 @@ pub fn gui_web_stdout_action_rect %impure fn GuiRect impure fn ActionId Result u
 //: - label の x は rect 中央、y は caller 指定 offset として扱い、各 example の重複計算を 1 箇所へ集めます。
 fn gui_web_stdout_button_text_origin %fn &GuiWebButtonConfig GuiPoint \config:
     let rect %GuiRect gui_web_button_config_rect config
-    let x %i32 gui_rect_x &rect
-    let y %i32 gui_rect_y &rect
-    let width %i32 gui_rect_width &rect
+    let x %i32 x &rect
+    let y %i32 y &rect
+    let width %i32 width &rect
     let half_width %i32 div_s width 2
     let origin_x %i32 add x half_width
     let offset %i32 gui_web_button_config_label_y_offset config

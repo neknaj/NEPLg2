@@ -1759,6 +1759,20 @@ impl NeplMetaArtifactStore {
         self.artifacts.is_empty()
     }
 
+    /// 正規化済みのディレクトリに属するモジュールの有無を、名前順の下限で判定する。
+    /// 入口ファイルの成果物だけを保管している場合、依存先の復元処理は不要である。
+    pub fn has_module_below(&self, directory: &str) -> bool {
+        if self.artifacts.is_empty() {
+            return false;
+        }
+        let mut prefix = String::from(directory.trim_end_matches('/'));
+        prefix.push('/');
+        self.artifacts
+            .range::<str, _>((core::ops::Bound::Included(prefix.as_str()), core::ops::Bound::Unbounded))
+            .next()
+            .is_some_and(|(path, _)| path.starts_with(&prefix))
+    }
+
     pub fn clear(&mut self) {
         self.artifacts.clear();
         self.stats = NeplMetaArtifactStoreStats::default();
@@ -2249,9 +2263,9 @@ pub fn nepl_meta_source_key_hash_for_source(source: &str) -> u64 {
 /// `.neplmeta` artifact の source-level invalidation key を作る。
 ///
 /// この hash は依存 module の body を typecheck する前に、artifact が同じ source に由来するか
-/// を判定するための境界である。値は lexer token stream 由来の `compiled_source_cache_key_part`
-/// から作るため、コメントや位置だけの変更では同じ key になり、構文 token や directive の
-/// 変更では変わる。`SourceMap` や module identity がない場合は artifact を事前再利用できない
+/// を判定するための境界である。`compiled_source_cache_key_part` は字句の隣接と文書コメントの
+/// 位置を保持する。通常のコメントと同じ位置の文書コメント本文の変更は無視する。
+/// `SourceMap` や module identity がない場合は artifact を事前再利用できない
 /// ので `None` にし、将来の body skip は fail-closed に通常 load/typecheck へ戻る。
 fn nepl_meta_source_key_hash(
     source_map: Option<&SourceMap>,
@@ -2439,20 +2453,11 @@ pub fn nepl_meta_compiler_identity_hash() -> u64 {
 }
 
 pub fn nepl_meta_target_hash(target: CompileTarget) -> u64 {
-    nepl_meta_hash_tag("target", target_tag(target))
+    nepl_meta_hash_tag("target", target.as_str())
 }
 
 pub fn nepl_meta_profile_hash(profile: BuildProfile) -> u64 {
     nepl_meta_hash_tag("profile", profile_tag(profile))
-}
-
-fn target_tag(target: CompileTarget) -> &'static str {
-    match target {
-        CompileTarget::Wasm => "wasm",
-        CompileTarget::Wasi => "wasi",
-        CompileTarget::Wasix => "wasix",
-        CompileTarget::Llvm => "llvm",
-    }
 }
 
 fn profile_tag(profile: BuildProfile) -> &'static str {
@@ -3478,6 +3483,30 @@ mod tests {
             artifact.materializer_import_public_surface_mvp(Some(&NeplMetaImportClause::Merge)),
             Err(super::NeplMetaMaterializerProjectionReject::UnsupportedMerge)
         );
+    }
+
+    #[test]
+    fn neplmeta_store_distinguishes_module_directories_from_path_prefixes() {
+        let mut store = NeplMetaArtifactStore::new();
+        assert!(!store.has_module_below("/stdlib"));
+        for path in ["/main.nepl", "/stdlib-local/math.nepl", "/stdlib2/core.nepl"] {
+            store.store(artifact_for_materializer_with_names(
+                module_surface_without_edges(path),
+                materializable_multi_surface_table(&["answer"]),
+                &["answer"],
+            )).unwrap();
+        }
+        assert!(!store.has_module_below("/stdlib"));
+        store.store(artifact_for_materializer_with_names(
+            module_surface_without_edges("/stdlib/core/math.nepl"),
+            materializable_multi_surface_table(&["answer"]),
+            &["answer"],
+        )).unwrap();
+        assert!(store.has_module_below("/stdlib"));
+        assert!(store.has_module_below("/stdlib/core/"));
+        assert!(!store.has_module_below("/stdlib/cor"));
+        store.clear();
+        assert!(!store.has_module_below("/stdlib"));
     }
 
     #[test]

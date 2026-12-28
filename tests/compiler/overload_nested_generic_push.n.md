@@ -56,8 +56,8 @@ stdout: "test_report name=\"nested_generic_push_pipe\" count=1 failed=0\nasserti
 fn main %impure fn void i32 \void:
     let v %Vec Result unit str:
         unwrap_ok new
-        |> push (Result::Ok unit) |> uwok
-        |> push (Result::Err "oops") |> uwok
+        |> push Result::Ok unit |> uwok
+        |> push Result::Err "oops" |> uwok
     let n %i32 len &v;
     free v;
     let actual %i32 if eq n 2 1 0

@@ -12,12 +12,14 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
+use super::model::EntryOrigin;
 use super::overload_candidate::{OverloadAmbiguityReason, OverloadCandidateStats, MAX_CANDIDATES};
 use super::signature::type_contains_unbound_var;
 use super::type_expectation::TypeExpectation;
 use super::StackEntry;
 
 mod argument;
+mod linked;
 
 pub(super) struct CallSite<'a> {
     pub(super) ctx: &'a TypeCtx,
@@ -28,6 +30,59 @@ pub(super) struct CallSite<'a> {
 }
 
 impl CallSite<'_> {
+    /// 候補の仮具体化は既に取り消しているため、宣言中の確定した型だけを保持する。
+    fn concrete_result(&self, binding: &Binding) -> Option<TypeId> {
+        let TypeKind::Function { result, .. } = self.ctx.get_ref(self.ctx.resolve_id(binding.ty))
+        else {
+            return None;
+        };
+        self.concrete_type(*result)
+    }
+
+    fn concrete_type(&self, ty: TypeId) -> Option<TypeId> {
+        let ty = self.ctx.resolve_id(ty);
+        (!type_contains_unbound_var(self.ctx, ty)
+            && !matches!(self.ctx.get_ref(ty), TypeKind::Never))
+        .then_some(ty)
+    }
+
+    /// 結果か一つの引数に型を指定すれば、すべての候補を個別に選べる場合に限る。
+    /// 候補や型名が省略された場合は、不完全な選択肢を提示しない。
+    fn annotation_choices(
+        &self,
+        ambiguity: &OverloadAmbiguityReason<'_>,
+        parameter: Option<usize>,
+    ) -> Option<String> {
+        let candidates = &ambiguity.remaining_candidates;
+        if !(2..=MAX_CANDIDATES).contains(&candidates.len()) {
+            return None;
+        }
+        let mut choices = Vec::new();
+        for candidate in candidates {
+            let binding = candidate.binding;
+            let ty = if let Some(index) = parameter {
+                let TypeKind::Function { params, .. } =
+                    self.ctx.get_ref(self.ctx.resolve_id(binding.ty))
+                else {
+                    return None;
+                };
+                self.concrete_type(*params.get(index)?)?
+            } else {
+                self.concrete_result(binding)?
+            };
+            let name = type_name(self.ctx, ty);
+            if name.contains('…') || name.contains('(') || name.contains(')') {
+                return None;
+            }
+            let annotation = format!("`%{name}`");
+            if choices.contains(&annotation) {
+                return None;
+            }
+            choices.push(annotation);
+        }
+        Some(choices.join(" or "))
+    }
+
     pub(super) fn ambiguous(&self, ambiguity: &OverloadAmbiguityReason<'_>) -> Diagnostic {
         let candidates = &ambiguity.remaining_candidates;
         let diagnostic = type_error(
@@ -40,35 +95,38 @@ impl CallSite<'_> {
             self.span,
         );
         let mut diagnostic = self.describe_call(diagnostic);
-        let mut results = Vec::new();
         for candidate in candidates.iter().take(MAX_CANDIDATES) {
             diagnostic = self.label_candidate(diagnostic, candidate.binding);
-            if let TypeKind::Function { result, .. } = self.ctx.get(candidate.binding.ty) {
-                // 呼び出し側で記述できる具体型だけを訂正候補に含める。
-                if !type_contains_unbound_var(self.ctx, result)
-                    && !matches!(self.ctx.get_ref(self.ctx.resolve_id(result)), TypeKind::Never)
-                {
-                    let name = type_name(self.ctx, result);
-                    if !name.contains('…') && !results.contains(&name) {
-                        results.push(name);
-                    }
-                }
-            }
         }
         diagnostic = note_omitted_candidates(diagnostic, candidates.len());
-        if results.len() == candidates.len() {
-            let annotations = results
-                .iter()
-                .map(|ty| format!("`%{ty}`"))
-                .collect::<Vec<_>>()
-                .join(" or ");
-            diagnostic.with_help(format!(
-                "bind the result of `{}` to a separate `let` and put {annotations} after the variable name to choose the result type",
+        if let Some(annotations) = self.annotation_choices(ambiguity, None) {
+            return diagnostic.with_help(format!(
+                "annotate the result of `{}` with {annotations}",
                 self.name,
-            ))
-        } else {
-            diagnostic.with_help("give the ambiguous argument a type annotation or qualify the function name with its module")
+            ));
         }
+        for (index, arg) in self.args.iter().enumerate() {
+            if !matches!(arg.origin, EntryOrigin::CharLiteral)
+                && !type_contains_unbound_var(self.ctx, arg.ty)
+            {
+                continue;
+            }
+            let Some(annotations) = self.annotation_choices(ambiguity, Some(index)) else {
+                continue;
+            };
+            if !arg.expr.span.is_empty() && arg.expr.span != self.span {
+                diagnostic = diagnostic.with_secondary_label(
+                    arg.expr.span,
+                    Some(String::from("the definitions require different types for this argument")),
+                );
+            }
+            return diagnostic.with_help(format!(
+                "annotate argument {} of `{}` with {annotations}",
+                index + 1,
+                self.name,
+            ));
+        }
+        diagnostic.with_help("give the ambiguous argument a type annotation or qualify the function name with its module")
     }
 
     pub(super) fn no_match(

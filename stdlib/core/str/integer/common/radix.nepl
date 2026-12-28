@@ -21,6 +21,7 @@
 
 #indent 4
 
+#import "core/ascii" as { is_ascii_digit }
 #import "core/result" as *
 #import "core/math/i32" as *
 #import "core/math/bool" as *
@@ -72,10 +73,10 @@ pub fn digit_to_char_lower %fn i32 i32 \v:
 //:| #import "core/str/integer/common/radix" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     add (digit_or 'd' 0) (digit_or '?' 2)
+//:     add digit_or 'd' 0 digit_or '?' 2
 //: ```
 pub fn digit_or %fn i32 fn i32 i32 \ch\fallback:
-    if and ge ch '0' le ch '9':
+    if is_ascii_digit ch:
         then: sub ch '0'
         else:
             if and ge ch 'a' le ch 'f':
@@ -101,7 +102,7 @@ pub fn digit_or %fn i32 fn i32 i32 \ch\fallback:
 //: ```
 pub fn digit_from_char %fn i32 Result i32 i32 \ch:
     let value digit_or ch -1
-    if lt value 0 (Result::Err 1) (Result::Ok value)
+    if lt value 0 Result::Err 1 Result::Ok value
 
 //: validate_radix: 文字列変換で使える基数かを判定する
 //:
@@ -128,7 +129,7 @@ pub fn digit_from_char %fn i32 Result i32 i32 \ch:
 //:| #import "core/result" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if is_err (validate_radix 3) (unwrap_ok (validate_radix 16)) 0
+//:     if is_err validate_radix 3 unwrap_ok validate_radix 16 0
 //: ```
 pub fn validate_radix %fn i32 Result i32 i32 \radix:
     if:

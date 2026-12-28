@@ -1,6 +1,6 @@
-//: # 推論した型引数による戻り型の具体化
-//: 候補ごとの推論結果を戻り型の構造に適用する。型引数、参照先、関数の引数と戻り値を順に処理する。
-//: 解決した型だけを呼び出し側に返し、未解決の型変数が残る場合は作業用の表を解放する。
+//: # 型変数の置換と複合型の構成
+//: 型引数、参照先、関数の引数と戻り値を順に処理する。
+//: 総称関数の具体化では未束縛の変数を拒否し、型注釈の結合では未束縛の部分を引き続き推論の対象とする。
 
 #indent 4
 
@@ -10,6 +10,43 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "neplg2/core/ty/ty" as *
+#import "./type_pattern" as { PatternLink, pattern_target, pattern_links, parameter_link, child_count, child }
+
+//: 型適用と関数の引数に未確定の推論変数が残るか調べる。
+//: 型アリーナ中の辺は先行する型だけを参照する。
+fn arguments_known %fn &SelfhostTypeArena fn Option &SelfhostInferenceBindingTable fn SelfhostTypeId fn i32 fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId bool \arena\bindings\ty\count\get_arg:
+    let mut known true
+    let mut i 0
+    while and known lt i count:
+        do:
+            set known match get_arg arena ty i:
+                Option::Some child:
+                    if lt child.index ty.index type_determined arena bindings child false
+                Option::None: false
+            set i add i 1
+    known
+
+//: 既存の制約だけで型を具体化できるかを調べる。型アリーナは更新しない。
+//: 関数値を実際に選択する前に、後続引数で型が確定した場合を識別する。
+pub fn type_determined %fn &SelfhostTypeArena fn Option &SelfhostInferenceBindingTable fn SelfhostTypeId bool \arena\bindings\ty:
+    match selfhost_type_arena_get_record arena ty:
+        Option::None: false
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::InferenceVariable variable:
+                    match bindings:
+                        Option::None: false
+                        Option::Some table: is_some lookup_binding table variable.variable_id
+                SelfhostTypeRecord::Reference reference:
+                    if lt reference.target.index ty.index type_determined arena bindings reference.target false
+                SelfhostTypeRecord::Applied applied:
+                    arguments_known arena bindings ty selfhost_applied_type_arg_range_count applied.args @selfhost_type_arena_applied_arg
+                SelfhostTypeRecord::Function function:
+                    if lt function.result.index ty.index:
+                        then:
+                            and type_determined arena bindings function.result arguments_known arena bindings ty selfhost_function_type_arg_range_count function.args @selfhost_type_arena_function_arg
+                        else: false
+                _: true
 
 //: 具体化した各引数は、同じアリーナの先行するレコードを参照する。
 struct TypeArguments:
@@ -17,9 +54,9 @@ struct TypeArguments:
     args %Vec SelfhostTypeId
 
 //: 型引数と関数の仮引数を同じ手順で処理する。参照元より新しい型を拒否して循環を防ぐ。
-fn arguments %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn i32 impure fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId Result TypeArguments SelfhostInferenceMatchErrorKind \initial\bindings\ty\count\get_arg:
+fn arguments %impure fn SelfhostTypeArena impure fn Option &SelfhostInferenceBindingTable impure fn Option &Vec PatternLink impure fn SelfhostTypeId impure fn i32 impure fn fn &SelfhostTypeArena fn SelfhostTypeId fn i32 Option SelfhostTypeId Result TypeArguments SelfhostInferenceMatchErrorKind \initial\bindings\links\ty\count\get_arg:
     let mut index 0
-    let mut current %Result TypeArguments SelfhostInferenceMatchErrorKind Result::Ok TypeArguments initial v::vec_empty
+    let mut current %Result TypeArguments SelfhostInferenceMatchErrorKind Result::Ok TypeArguments initial v::empty
     while lt index count:
         do:
             set current match current:
@@ -30,7 +67,7 @@ fn arguments %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTab
                     let arena state.arena
                     let args state.args
                     let arg get_arg &arena ty index
-                    match component arena bindings ty arg:
+                    match component arena bindings links ty arg:
                         Result::Err e:
                             v::free args
                             Result::Err e
@@ -56,11 +93,11 @@ fn registered %impure fn Result SelfhostTypeArenaAlloc StdErrorKind Result Selfh
                 _: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
 
 //: 親の型を追加する前に解決された構成要素だけを参照する。
-fn component %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn Option SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\parent\entry:
+fn component %impure fn SelfhostTypeArena impure fn Option &SelfhostInferenceBindingTable impure fn Option &Vec PatternLink impure fn SelfhostTypeId impure fn Option SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\links\parent\entry:
     match entry:
         Option::Some ty:
-            if and (ge ty.index 0) (lt ty.index parent.index):
-                then: instantiate_result arena bindings ty
+            if and ge ty.index 0 lt ty.index parent.index:
+                then: materialize arena bindings links ty
                 else:
                     selfhost_type_arena_free arena
                     Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
@@ -70,7 +107,7 @@ fn component %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTab
 
 //: 具体型は既存の ID を再利用する。複合型の処理回数は引数を展開した型構文の節点数に比例する。
 //: 推論変数ごとに候補の束縛表を 1 回検索する。
-pub fn instantiate_result %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\ty:
+fn materialize %impure fn SelfhostTypeArena impure fn Option &SelfhostInferenceBindingTable impure fn Option &Vec PatternLink impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\links\ty:
     match selfhost_type_arena_get_record &arena ty:
         Option::None:
             selfhost_type_arena_free arena
@@ -78,33 +115,190 @@ pub fn instantiate_result %impure fn SelfhostTypeArena impure fn &SelfhostInfere
         Option::Some record:
             match record:
                 SelfhostTypeRecord::InferenceVariable variable:
-                    match lookup_binding bindings variable.variable_id:
-                        Option::Some actual: Result::Ok selfhost_type_arena_alloc_new arena actual
+                    match bindings:
+                        Option::Some table:
+                            match lookup_binding table variable.variable_id:
+                                Option::Some actual: Result::Ok selfhost_type_arena_alloc_new arena actual
+                                Option::None:
+                                    selfhost_type_arena_free arena
+                                    Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
                         Option::None:
-                            selfhost_type_arena_free arena
-                            Result::Err SelfhostInferenceMatchErrorKind::UnresolvedActualInferenceVariable
+                            match links:
+                                Option::None:
+                                    selfhost_type_arena_free arena
+                                    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                                Option::Some table:
+                                    match pattern_target table variable.variable_id:
+                                        Option::None: Result::Ok selfhost_type_arena_alloc_new arena ty
+                                        Option::Some actual: materialize arena bindings links actual
                 SelfhostTypeRecord::Reference reference:
-                    match component arena bindings ty (some reference.target):
+                    match component arena bindings links ty some reference.target:
                         Result::Err e: Result::Err e
                         Result::Ok allocated:
                             let target selfhost_type_arena_alloc_type_id &allocated
-                            registered selfhost_type_arena_add_reference (selfhost_type_arena_alloc_into_arena allocated) target reference.mutable
+                            registered selfhost_type_arena_add_reference selfhost_type_arena_alloc_into_arena allocated target reference.mutable
                 SelfhostTypeRecord::Applied applied:
                     let count selfhost_applied_type_arg_range_count applied.args
-                    match arguments arena bindings ty count @selfhost_type_arena_applied_arg:
+                    match arguments arena bindings links ty count @selfhost_type_arena_applied_arg:
                         Result::Err e: Result::Err e
                         Result::Ok state: registered selfhost_type_arena_add_applied_named state.arena applied.nominal_id state.args
                 SelfhostTypeRecord::Function function:
                     let count selfhost_function_type_arg_range_count function.args
-                    match arguments arena bindings ty count @selfhost_type_arena_function_arg:
+                    match arguments arena bindings links ty count @selfhost_type_arena_function_arg:
                         Result::Err e: Result::Err e
                         Result::Ok state:
                             let params state.args
-                            match component state.arena bindings ty (some function.result):
+                            match component state.arena bindings links ty some function.result:
                                 Result::Err e:
                                     v::free params
                                     Result::Err e
                                 Result::Ok allocated:
                                     let result selfhost_type_arena_alloc_type_id &allocated
-                                    registered selfhost_type_arena_add_function (selfhost_type_arena_alloc_into_arena allocated) function.effect params result
+                                    registered selfhost_type_arena_add_function selfhost_type_arena_alloc_into_arena allocated function.effect params result
                 _: Result::Ok selfhost_type_arena_alloc_new arena ty
+
+//: 内側の呼び出しの期待型を構成する間だけ、仮引数に現れる型変数の対応を保持する。
+struct ArgumentPattern:
+    arena %SelfhostTypeArena
+    links %Vec PatternLink
+
+//: 無効な型を検出した場合は、候補の調査に使用している型と変数の対応を解放する。
+fn invalid_pattern %impure fn ArgumentPattern Result ArgumentPattern SelfhostInferenceMatchErrorKind \state:
+    selfhost_type_arena_free state.arena
+    v::free state.links
+    Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+
+//: 外側で確定した型だけを代入する。未確定の部分には呼び出しごとに新しい変数を割り当てる。
+//: 一つの型の中で同じ変数が複数回現れる場合は、最初に割り当てた変数を再利用する。
+fn include_variable %impure fn ArgumentPattern impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostInferenceVariableId Result ArgumentPattern SelfhostInferenceMatchErrorKind \state\table\ty\variable:
+    if is_some pattern_target &state.links variable:
+        then: Result::Ok state
+        else:
+            let links state.links
+            let replacement match lookup_binding table variable:
+                Option::Some bound: Result::Ok selfhost_type_arena_alloc_new state.arena bound
+                Option::None: selfhost_type_arena_add_fresh_inference_variable state.arena
+            match replacement:
+                Result::Err e:
+                    v::free links
+                    match e:
+                        StdErrorKind::OutOfMemory: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+                        _: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+                Result::Ok allocated:
+                    let target selfhost_type_arena_alloc_type_id &allocated
+                    let arena selfhost_type_arena_alloc_into_arena allocated
+                    match v::push links PatternLink variable ty target:
+                        Result::Ok next: Result::Ok ArgumentPattern arena next
+                        Result::Err e:
+                            selfhost_type_arena_free arena
+                            v::free v::into_owner e
+                            Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+
+//: 仮引数の型に含まれる変数だけを対象にする。各参照先は親の型より先に登録された型に限る。
+fn argument_variables %impure fn ArgumentPattern impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId Result ArgumentPattern SelfhostInferenceMatchErrorKind \initial\table\ty:
+    match selfhost_type_arena_get_record &initial.arena ty:
+        Option::None: invalid_pattern initial
+        Option::Some record:
+            match record:
+                SelfhostTypeRecord::InferenceVariable variable: include_variable initial table ty variable.variable_id
+                _:
+                    let count child_count record
+                    let mut i 0
+                    let mut state %Result ArgumentPattern SelfhostInferenceMatchErrorKind Result::Ok initial
+                    while lt i count:
+                        do:
+                            set state match state:
+                                Result::Err e:
+                                    set i count
+                                    Result::Err e
+                                Result::Ok current:
+                                    match child &current.arena ty record i:
+                                        Option::None: invalid_pattern current
+                                        Option::Some part: argument_variables current table part
+                            set i add i 1
+                    state
+
+//: 仮引数の型から入れ子の式の期待型を構成する。検査中の型は独立したアリーナに保持する。
+//: 型変数だけの仮引数が未確定なら、外側から伝えられる型の構造はない。
+pub fn operand_context %impure fn &SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \base\bindings\parameter:
+    match selfhost_type_arena_fork base:
+        Result::Err e:
+            match e:
+                StdErrorKind::OutOfMemory: Result::Err SelfhostInferenceMatchErrorKind::OutOfMemory
+                _: Result::Err SelfhostInferenceMatchErrorKind::InvalidTypeId
+        Result::Ok arena:
+            match selfhost_type_arena_inference_variable_id &arena parameter:
+                Option::Some variable:
+                    let ty unwrap_or lookup_binding bindings variable parameter
+                    Result::Ok selfhost_type_arena_alloc_new arena ty
+                Option::None:
+                    match argument_variables ArgumentPattern arena v::empty bindings parameter:
+                        Result::Err e: Result::Err e
+                        Result::Ok mapped:
+                            let links mapped.links
+                            let result materialize mapped.arena none some &links parameter
+                            v::free links
+                            result
+
+//: 総称関数は、必要な型変数のすべてを具体型に置換してから使用する。
+pub fn instantiate_result %impure fn SelfhostTypeArena impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\bindings\ty:
+    materialize arena some bindings none ty
+
+//: 結果型に対する制約から仮引数の型を求める。未確定の部分は実引数の検査で決定する。
+pub fn project_parameter %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\result\expected\parameter:
+    match pattern_links &arena result expected:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok links:
+            let projected materialize arena none some &links parameter
+            v::free links
+            projected
+
+//: 一方が具体型の場合は整合性を確認してその型を再利用する。
+//: 双方に未確定の部分が残るときは、型変数間の対応に従って一つの期待型を構成する。
+pub fn merge_patterns %impure fn SelfhostTypeArena impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostTypeArenaAlloc SelfhostInferenceMatchErrorKind \arena\left\right:
+    match pattern_links &arena left right:
+        Result::Err e:
+            selfhost_type_arena_free arena
+            Result::Err e
+        Result::Ok links:
+            let merged if type_determined &arena none left:
+                then: Result::Ok selfhost_type_arena_alloc_new arena left
+                else:
+                    if type_determined &arena none right:
+                        then: Result::Ok selfhost_type_arena_alloc_new arena right
+                        else: materialize arena none some &links left
+            v::free links
+            merged
+
+//: 具体型の根拠はそのまま照合する。部分的な型注釈からは、宣言中の型変数について確定した部分だけを取り込む。
+//: 残りの変数は他の実引数や期待型から推論し、具体化後に注釈全体を再度検査する。
+pub fn match_evidence %impure fn &SelfhostTypeArena impure fn SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn SelfhostTypeId Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind \arena\initial\formal\actual:
+    if type_determined arena none actual:
+        then: selfhost_inference_match_types_result arena initial formal actual
+        else:
+            match pattern_links arena formal actual:
+                Result::Err e:
+                    selfhost_inference_binding_table_free initial
+                    Result::Err e
+                Result::Ok links:
+                    let count v::len &links
+                    let mut index 0
+                    let mut state %Result SelfhostInferenceBindingTable SelfhostInferenceMatchErrorKind Result::Ok initial
+                    while lt index count:
+                        do:
+                            set state match state:
+                                Result::Err e:
+                                    set index count
+                                    Result::Err e
+                                Result::Ok table:
+                                    match parameter_link arena &links formal index:
+                                        Option::None: Result::Ok table
+                                        Option::Some link:
+                                            if type_determined arena none link.target:
+                                                then: selfhost_inference_match_types_result arena table link.source link.target
+                                                else: Result::Ok table
+                            set index add index 1
+                    v::free links
+                    state

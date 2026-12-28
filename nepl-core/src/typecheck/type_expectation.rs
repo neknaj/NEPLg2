@@ -3,7 +3,7 @@ use crate::types::TypeId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TypeExpectationSource {
-    ExplicitAscription,
+    ExplicitAscription { ends_before_pipe: bool, anonymous: bool },
     BlockResult,
     OuterConsumerArgument,
 }
@@ -20,12 +20,18 @@ pub(super) struct TypeExpectation {
 }
 
 impl TypeExpectation {
-    pub(super) fn explicit_ascription(target: TypeId, base_depth: usize, span: Span) -> Self {
+    pub(super) fn explicit_ascription(
+        target: TypeId,
+        base_depth: usize,
+        span: Span,
+        ends_before_pipe: bool,
+        anonymous: bool,
+    ) -> Self {
         Self {
             target,
             base_depth,
             span,
-            source: TypeExpectationSource::ExplicitAscription,
+            source: TypeExpectationSource::ExplicitAscription { ends_before_pipe, anonymous },
         }
     }
 
@@ -49,6 +55,21 @@ impl TypeExpectation {
 
     pub(super) fn is_block_result(self) -> bool {
         matches!(self.source, TypeExpectationSource::BlockResult)
+    }
+
+    pub(super) fn ends_before_pipe(self) -> bool {
+        matches!(
+            self.source,
+            TypeExpectationSource::ExplicitAscription { ends_before_pipe: true, .. }
+        )
+    }
+
+    /// 単独の匿名ラベル `%.` は、式に新たな型の制約を加えない。
+    pub(super) fn is_anonymous_ascription(self) -> bool {
+        matches!(
+            self.source,
+            TypeExpectationSource::ExplicitAscription { anonymous: true, .. }
+        )
     }
 
     pub(super) fn target(self) -> TypeId {
@@ -78,7 +99,7 @@ impl TypeExpectation {
 
     pub(super) fn diagnostic_span(self, expression_span: Span) -> Span {
         match self.source {
-            TypeExpectationSource::ExplicitAscription => self.span,
+            TypeExpectationSource::ExplicitAscription { .. } => self.span,
             TypeExpectationSource::BlockResult | TypeExpectationSource::OuterConsumerArgument => {
                 expression_span
             }

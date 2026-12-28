@@ -351,6 +351,7 @@ for (const moduleName of [
     'effect_return_summary_filter.rs',
     'effect_return_summary_filter_tests.rs',
     'coverage.rs',
+    'hir_definition_index.rs',
     'coverage_hir.rs',
     'coverage_hir_projection.rs',
     'coverage_hir_projection_aggregate.rs',
@@ -528,6 +529,7 @@ for (const moduleName of [
     'lower_condition.rs',
     'lower_layout_intrinsic.rs',
     'model.rs',
+    'scalar_definition.rs',
     'scalar_primitive.rs',
     'owner_control.rs',
     'owner_drop_scope.rs',
@@ -767,6 +769,7 @@ for (const moduleDecl of [
     'mod effect_return_protection;',
     'mod effect_return_summary_filter;',
     'mod coverage;',
+    'mod hir_definition_index;',
     'mod coverage_hir;',
     'mod coverage_hir_projection;',
     'mod coverage_hir_projection_aggregate;',
@@ -932,6 +935,7 @@ for (const moduleDecl of [
     'mod lower_condition;',
     'mod lower_layout_intrinsic;',
     'mod model;',
+    'mod scalar_definition;',
     'mod scalar_primitive;',
     'mod owner_control;',
     'mod owner_drop_scope;',
@@ -976,9 +980,11 @@ const effectSummaryIdentity = readResource('effect_summary_identity.rs');
 const rawPointerType = readResource('raw_pointer_type.rs');
 const resourceDump = readResource('dump.rs');
 const addressProjection = readResource('address_projection.rs');
+const scalarDefinition = readResource('scalar_definition.rs');
 const scalarPrimitive = readResource('scalar_primitive.rs');
 const scalarPrimitives = readCoreSrc('scalar_primitives.rs');
 const coverage = readResource('coverage.rs');
+const hirDefinitionIndex = readResource('hir_definition_index.rs');
 const coverageHir = readResource('coverage_hir.rs');
 const coverageHirPlace = readResource('coverage_hir_place.rs');
 const coverageHirProjection = readResource('coverage_hir_projection.rs');
@@ -1125,10 +1131,10 @@ assertNotContains(
 );
 assertNotContains(coverageHirRaw, 'is_named_struct_type', 'coverage_hir_raw.rs');
 assertContains(addressProjection, 'enum AddressProjectionPrimitive', 'address_projection.rs');
-assertContains(addressProjection, 'I32ArithmeticPrimitive::from_symbol', 'address_projection.rs');
+assertContains(addressProjection, 'I32ArithmeticPrimitive::from_codegen_intrinsic_name', 'address_projection.rs');
 assertContains(
     addressProjection,
-    'I32ArithmeticPrimitive::from_base_name',
+    'scalars.arithmetic(callee, args, expr.ty, types)',
     'address_projection.rs',
 );
 assertContains(
@@ -1151,6 +1157,42 @@ assertContains(
     'pub(super) fn storage_offset_base_and_offset',
     'address_projection.rs',
 );
+assertContains(scalarDefinition, 'HirBody::Wasm', 'verified scalar definitions');
+assertContains(scalarDefinition, 'HirBody::LlvmIr', 'verified scalar definitions');
+const selectedDefinitions = readCoreSrc(path.join('hir', 'selected_definitions.rs'));
+assertContains(selectedDefinitions, 'DefId::from_span(function.span)', 'selected function identity');
+assertContains(selectedDefinitions, 'selected.is_none() || selected == definition', 'mismatched definitions');
+assertContains(selectedDefinitions, 'entries.remove(external.local_name.as_str())', 'external symbol collisions');
+assertContains(selectedDefinitions, 'core::ptr::eq(*found, function)', 'ambiguous local declarations');
+assertContains(scalarDefinition, 'self.0.lookup(callee)', 'verified scalar definitions');
+assertContains(scalarDefinition, 'parse_wasm_line_with_lookup', 'verified Wasm operations');
+assertContains(scalarDefinition, 'types.resolve_id(result)', 'verified scalar result type');
+assertContains(scalarDefinition, 'types.resolve_id(left.ty)', 'verified first scalar operand');
+assertContains(scalarDefinition, 'types.resolve_id(right.ty)', 'verified second scalar operand');
+assertContains(lower, 'env.scalars.operation(callee, args, expr.ty, env.types)', 'direct call lowering');
+assertContains(lowerCondition, 'target.scalar()?', 'condition facts must use the selected resource call');
+assertContains(scalarPrimitive, 'target.scalar()?.arithmetic()', 'i32 facts must use certified operations');
+assertContains(coverageHirTransparent, 'context.scalars().arithmetic', 'transparent call coverage');
+assertContains(
+    readResource('resource_summary_value_cache/body_hash.rs'),
+    'op.stable_name()',
+    'the function body cache must include the verified operation',
+);
+for (const [file, source] of [
+    ['scalar_definition.rs', scalarDefinition],
+    ['scalar_primitive.rs', scalarPrimitive],
+    ['lower_condition.rs', lowerCondition],
+]) {
+    assertNotContains(source, 'helper_base_name', file);
+    assertNotContains(source, 'func_ref_base_name', file);
+}
+for (const name of resourceFiles) {
+    const code = readResource(name);
+    assert(
+        !/\b(?:BooleanPrimitive|I32ComparisonPrimitive|I32ArithmeticPrimitive|AddressProjectionPrimitive)::from_(?:symbol|base_name|func_ref)\b/.test(code),
+        name + ' must not infer scalar semantics from a symbol or method name',
+    );
+}
 assertContains(
     scalarPrimitive,
     'pub(super) use crate::scalar_primitives',
@@ -1158,17 +1200,17 @@ assertContains(
 );
 assertContains(
     scalarPrimitives,
-    'pub(crate) enum I32ArithmeticPrimitive',
+    'pub enum I32ArithmeticPrimitive',
     'scalar_primitives.rs',
 );
 assertContains(
     scalarPrimitives,
-    'pub(crate) enum I32ComparisonPrimitive',
+    'pub enum I32ComparisonPrimitive',
     'scalar_primitives.rs',
 );
 assertContains(
     scalarPrimitives,
-    'pub(crate) enum BooleanPrimitive',
+    'pub enum BooleanPrimitive',
     'scalar_primitives.rs',
 );
 assertContains(
@@ -1202,6 +1244,14 @@ assertNotContains(
     'lower_layout_intrinsic.rs must not duplicate align_of spelling outside CoreIntrinsicKind',
 );
 assertContains(coverage, 'pub fn compare_hir_resource_lowering_typed', 'coverage.rs');
+for (const name of ['SelectedDefinitions', 'ScalarDefinitions', 'MemoryDefinitions', 'CalleeEffects', 'DropCallIdentityIndex']) {
+    const constructor = name + '::new(';
+    assertContains(hirDefinitionIndex, constructor, 'hir_definition_index.rs');
+    assertNotContains(lower, constructor, 'lower.rs');
+    assertNotContains(coverageHirScope, constructor, 'coverage_hir_scope.rs');
+}
+assertContains(coverage, 'hir_function_coverage(', 'coverage.rs');
+assertContains(coverage, 'resource_function_coverage(', 'coverage.rs');
 assertContains(coverageHir, 'pub(super) fn hir_function_coverage', 'coverage_hir.rs');
 assertContains(
     coverageHirPlace,
@@ -1261,7 +1311,7 @@ assertContains(
 );
 assertContains(
     coverageHirProjection,
-    'AddressProjectionPrimitive::from_base_name',
+    'AddressProjectionPrimitive::from_intrinsic',
     'coverage_hir_projection.rs must use typed address projection classification',
 );
 assertNotContains(
@@ -1452,9 +1502,33 @@ assertContains(
 );
 assertMatches(
     lowerRawAddressReturn,
-    /fn function_has_dedicated_raw_address_lowering[\s\S]*MemoryHelperPrimitive::from_symbol\(name\)[\s\S]*MemoryHelperPrimitive::has_dedicated_raw_address_lowering/,
-    'lower_raw_address_return.rs dedicated wrapper policy',
+    /env\.memory\.operation\(callee, hir_args, output\.ty, env\.types\)[\s\S]*MemoryHelperPrimitive::has_dedicated_raw_address_lowering/,
+    'lower_raw_address_return.rs must skip transparent projection only after verifying the selected helper',
 );
+const memoryDefinitions = readResource('memory_definition.rs');
+assertContains(memoryDefinitions, 'self.0.lookup(callee)', 'selected memory helper identity');
+assertContains(memoryDefinitions, 'functions.classify(', 'unique memory helper symbols');
+assertContains(lowerLayoutIntrinsic, 'single_return(function)?', 'check the selected layout definition');
+assertContains(lowerLayoutIntrinsic, 'env.function(callee)?', 'selected layout wrapper identity');
+assertNotContains(lowerLayoutIntrinsic, 'helper_base_name', 'layout operations require a typed intrinsic');
+assertContains(lowerRawMemory, 'empty_transfer_returns_without_access(function, env)', 'empty transfer path');
+assertContains(memoryDefinitions, 'self.scalars.arithmetic(callee, args,', 'selected offset operation');
+assertContains(coverageHirTransparent, 'context.memory().operation(', 'transparent memory call coverage');
+for (const file of [
+    'memory_definition.rs',
+    'lower_raw_address.rs',
+    'lower_raw_address_return.rs',
+    'coverage_hir_projection.rs',
+    'coverage_hir_transparent.rs',
+    'owner_raw_address.rs',
+    'owner_return.rs',
+]) {
+    const source = readResource(file);
+    assertNotContains(source, 'MemoryHelperPrimitive::from_symbol', file);
+    assertNotContains(source, 'MemoryHelperPrimitive::from_base_name', file);
+    assertNotContains(source, 'Op::from_symbol', file);
+    assertNotContains(source, 'Op::from_base_name', file);
+}
 assertContains(
     lowerRawAddressReturnUtil,
     'pub(super) fn raw_address_offset_from_return_expr',
@@ -1650,7 +1724,7 @@ assertContains(
 );
 assertContains(
     lowerAggregate,
-    'AddressProjectionPrimitive::from_symbol',
+    'AddressProjectionPrimitive::from_intrinsic',
     'lower_aggregate.rs must use typed address projection classification',
 );
 assertNotContains(
@@ -1695,17 +1769,17 @@ assertNotContains(
 );
 assertContains(
     lowerRawAddress,
-    'I32ArithmeticPrimitive::from_symbol',
+    'env.scalars.arithmetic(callee, args,',
     'lower_raw_address.rs must use typed scalar arithmetic classification',
 );
 assertContains(
     lowerRawAddressReturn,
-    'I32ArithmeticPrimitive::from_symbol',
+    'env.scalars.arithmetic(callee, args,',
     'lower_raw_address_return.rs must use typed scalar arithmetic classification',
 );
 assertContains(
     lowerRawAddressReturnUtil,
-    'I32ArithmeticPrimitive::from_symbol',
+    'env.scalars.arithmetic(callee, args,',
     'lower_raw_address_return_util.rs must use typed scalar arithmetic classification',
 );
 assertContains(
@@ -1765,12 +1839,12 @@ assertNotContains(
 );
 assertContains(
     lowerCondition,
-    'BooleanPrimitive::from_base_name',
+    'ResourceScalar::Boolean',
     'lower_condition.rs must use typed boolean primitive classification',
 );
 assertContains(
     lowerCondition,
-    'I32ComparisonPrimitive::from_base_name',
+    'ResourceScalar::Comparison',
     'lower_condition.rs must use typed comparison primitive classification',
 );
 for (const conditionHelperBranch of ['"or" =>', '"and" =>', '"eq" =>', '"ne" =>', '"lt" =>']) {
@@ -2007,8 +2081,8 @@ assertContains(
 );
 assertContains(
     effectReturnSummaryFilterTests,
-    'summary_filter_hides_owner_token_inside_aggregate',
-    'effect_return_summary_filter.rs must hide structural owner-carrier summaries even when the aggregate has plain i32 fields',
+    'summary_filter_tracks_the_owner_token_and_hides_other_aggregate_fields',
+    'effect_return_summary_filter.rs must track the owner token while hiding its internal address and plain sibling fields',
 );
 assertContains(
     rawPointerType,
@@ -2032,8 +2106,13 @@ assertContains(
 );
 assertContains(
     effect,
-    'compute_raw_identity_return_summaries(module, &pointer_summaries, types)',
-    'effect.rs must pass TypeCtx into raw identity summary construction',
+    'compute_raw_pointer_return_summaries(module, types, graph)',
+    'effect.rs must share the dependency graph with raw pointer summary construction',
+);
+assertContains(
+    effect,
+    'compute_raw_identity_return_summaries(module, &pointer_summary_index, types, graph)',
+    'effect.rs must pass TypeCtx and the same graph and pointer index to raw identity summary construction',
 );
 assertUsesResourceModuleSymbol(
     effectSummaryIdentity,

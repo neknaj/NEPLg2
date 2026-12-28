@@ -125,10 +125,10 @@ pub struct SelfhostMatchPatternParseError:
 //: [範囲/はんい]外のトークン番号に最も近い端点を長さ 0 の[範囲/はんい]として[返/かえ]す。負の番号は[先頭/せんとう]の開始[位置/いち]、[末尾/まつび]以降の番号は最終トークンの終了[位置/いち]を用いる。空の列ではファイル 0 の[先頭/せんとう]を使用する。
 fn outside_pattern_span %fn &Vec SelfhostToken fn i32 SelfhostSourceSpan \tokens\index:
     let before %bool lt index 0
-    let nearest %i32 if before 0 sub (v::len tokens) 1
+    let nearest %i32 if before 0 sub v::len tokens 1
     match v::get tokens nearest:
         Option::Some token:
-            source_span_empty_unchecked token.span.file_id (if before token.span.start token.span.end)
+            source_span_empty_unchecked token.span.file_id if before token.span.start token.span.end
         Option::None:
             source_span_empty_unchecked 0 0
 

@@ -107,8 +107,8 @@ assert.doesNotMatch(code, /\bMemPtr\b/, 'AdjacencyMatrix must not expose raw Mem
 assert.doesNotMatch(code, /\bmem_ptr_wrap\b/, 'AdjacencyMatrix must not use raw pointer arithmetic');
 assert.doesNotMatch(code, /\bmem_ptr_addr\b/, 'AdjacencyMatrix must not recover raw addresses for matrix storage');
 assert.doesNotMatch(code, /\balloc_ptr\b/, 'AdjacencyMatrix must not allocate matrix storage through raw pointer APIs');
-assert.doesNotMatch(code, /\bload_u8\b/, 'AdjacencyMatrix must not read matrix storage through raw byte loads');
-assert.doesNotMatch(code, /\bstore_u8\b/, 'AdjacencyMatrix must not write matrix storage through raw byte stores');
+assert.doesNotMatch(code, /\bload(?:_u8)?\b/, 'AdjacencyMatrix must not read matrix storage through raw byte loads');
+assert.doesNotMatch(code, /\bstore(?:_u8)?\b/, 'AdjacencyMatrix must not write matrix storage through raw byte stores');
 assert.doesNotMatch(code, /\bdealloc_raw\b/, 'AdjacencyMatrix must not deallocate matrix storage through raw pointer APIs');
 assert.doesNotMatch(code, /fn\s+free\s+<\(AdjacencyMatrix\)->unit>[\s\S]*dealloc_ptr/, 'AdjacencyMatrix.free must not unwrap checked deallocation for owned storage');
 

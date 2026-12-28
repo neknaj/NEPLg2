@@ -42,6 +42,7 @@ pub #import "alloc/collections/hashmap/api" as @merge
 //:| #import "core/result" as *
 //:| #import "core/option" as *
 //:| #import "alloc/diag/error" as *
+//:| #import "core/test" as test
 //: struct Point:
 //:     x %i32
 //:     y %i32
@@ -61,7 +62,7 @@ pub #import "alloc/collections/hashmap/api" as @merge
 //:         Result::Ok v:
 //:             v
 //:         Result::Err _:
-//:             #intrinsic "unreachable" <> ()
+//:             test::test_fail "HashMap の初期化に失敗した"
 //: fn must_hmp %impure fn Result HashMap Point str DefaultHash32 HashMapUpdateError Point str DefaultHash32 HashMap Point str DefaultHash32 \r:
 //:     match r:
 //:         Result::Ok v:
@@ -69,12 +70,12 @@ pub #import "alloc/collections/hashmap/api" as @merge
 //:         Result::Err e:
 //:             let hm %HashMap Point str DefaultHash32 hashmap_update_error_owner e;
 //:             free hm;
-//:             #intrinsic "unreachable" <> ()
+//:             test::test_fail "HashMap の更新に失敗した"
 //: fn main %impure fn void i32 \void:
 //:     let map0 %HashMap Point str DefaultHash32 must_hmp new DefaultHash32;
-//:     let map1 %HashMap Point str DefaultHash32 must_hmp insert map0 (Point 10 20) "Start";
+//:     let map1 %HashMap Point str DefaultHash32 must_hmp insert map0 Point 10 20 "Start";
 //:     let ok %i32:
-//:         match get &map1 (Point 10 20):
+//:         match get &map1 Point 10 20:
 //:             Option::Some name:
 //:                 if eq string::len name 5 0 1
 //:             Option::None:

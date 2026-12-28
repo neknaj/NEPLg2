@@ -6,7 +6,8 @@
 //: 二項演算と select は先頭語から引数の個数が決まる。let に続く番号は
 //: 値を評価して得た命令の添字であり、ref で共有できる。
 //: 先行する let は未使用でも評価する。select も全入力を評価する。
-//: 対象は直線的な関数である。条件分岐や関数呼び出しのある命令列は拒否する。
+//: true と false は即値を伴わない。if は条件を一度だけ評価し、選択した枝の yield から値を得る。
+//: どちらの枝も構文と参照範囲を検査する。関数呼び出しを含む命令列には対応していない。
 
 pub #import "./prefix/types" as *
 pub #import "./prefix/binary/encode" as { encode }
@@ -57,7 +58,7 @@ pub fn parse %impure fn IrSignature impure fn i32 impure fn str Result IrFunctio
 
 //: 検証済み関数を借用し、空白区切りの UTF-8 テキストを返す。
 //: 引数の個数は関数の署名から別途渡す。元の位置を維持する用途にはバイナリを使う。
-//: 時間と作業領域の上限は命令数に比例する。出力は io_bytebuf_free で解放する。
+//: 時間と作業領域の上限は命令数に比例する。出力は free で解放する。
 pub fn format %impure fn &IrFunction Result ByteBuf PrefixIrError \function:
     match order::words function:
         Result::Err reason: Result::Err reason

@@ -8,6 +8,8 @@
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
+#import "core/str" as string
+#import "neplg2/core/syntax/lexer/token_build" as { selfhost_token_new }
 #import "neplg2/core/infra/diag" as *
 #import "neplg2/core/syntax/delimiter" as delimiter
 #import "neplg2/core/syntax/token" as *
@@ -31,25 +33,91 @@ fn parameters_end %fn str fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i
 //: [開始/かいし][位置/いち]から[読/よ]んだ[構文/こうぶん]の[直後/ちょくご]を[返/かえ]す。
 fn selfhost_parser_next_syntax %fn str fn &Vec SelfhostToken fn i32 fn SelfhostToken Result i32 SelfhostDiagnostic \source\tokens\i\token:
     match token.kind:
+        TokenKind::Ident:
+            if selfhost_parser_generic_angle_anchor source tokens add i 1:
+                then: Result::Ok add i 1
+                else: delimiter::expression_end tokens i token
         TokenKind::LAngle: parameters_end source tokens i token
-        TokenKind::RParen: Result::Err selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::UnexpectedDelimiter "unmatched ')'" "remove this ')' or add its opening '('"
         TokenKind::RAngle: Result::Err selfhost_parser_diag_at &token SelfhostParserDiagnosticCode::LegacySyntaxToken "unmatched '>'" "remove this '>' or add the missing type parameter list"
         _: delimiter::expression_end tokens i token
 
-//: [宣言/せんげん]やディレクティブの[位置/いち]を[保存/ほぞん]するため、トークン[列/れつ]を[変更/へんこう]せずに[対応/たいおう]を[検査/けんさ]する。
+//: 指令の引数は一つのトークンに含まれる。引用符の内側と行末コメントを除き、
+//: 最初の丸括弧を示すトークンを返す。指令のバイト数に比例する時間で走査する。
+//: 埋め込みコードの指令行も検査する。字下げした本文は別のトークンに属する。
+fn directive_parenthesis %fn str fn SelfhostToken Option SelfhostToken \source\decl:
+    let span decl.span
+    let mut i span.start
+    let mut quoted false
+    let mut found %Option SelfhostToken none
+    while and lt i span.end is_none found:
+        do:
+            let byte string::byte_at_or source i 0
+            if eq byte 34:
+                then: set quoted not quoted
+                else:
+                    if quoted:
+                        then:
+                            if eq byte 92:
+                                then: set i add i 1
+                                else: unit
+                        else:
+                            if and eq byte 47 eq string::byte_at_or source add i 1 0 47:
+                                then: set i span.end
+                                else:
+                                    if or eq byte 40 eq byte 41:
+                                        then:
+                                            let kind if eq byte 40 TokenKind::LParen TokenKind::RParen
+                                            set found some selfhost_token_new kind span.file_id i add i 1
+                                        else: unit
+            set i add i 1
+    found
+
+//: 旧構文の型指定にも丸括弧が含まれ得る。先行する山括弧の誤りを保留し、
+//: 最初の丸括弧を検出した時点でその位置を報告する。字句の総バイト数に比例する時間を要する。
 pub fn selfhost_parser_validate_delimiters %fn str fn &Vec SelfhostToken Result unit SelfhostDiagnostic \source\tokens:
-    let mut i %i32 0
+    let mut i 0
     let n v::len tokens
     let mut failure %Option SelfhostDiagnostic none
-    while and lt i n is_none failure:
+    let mut forbidden false
+    while and lt i n not forbidden:
         do:
             match v::get tokens i:
                 Option::None:
                     set failure some selfhost_diag_error SelfhostDiagnosticCode::Parser SelfhostParserDiagnosticCode::TokenIndex "the token index is outside the parser input"
+                    set i n
                 Option::Some token:
-                    match selfhost_parser_next_syntax source tokens i token:
-                        Result::Ok next: set i next
-                        Result::Err diag: set failure some diag
+                    let invalid match token.kind:
+                        TokenKind::LParen: some token
+                        TokenKind::RParen: some token
+                        TokenKind::DirEntry: directive_parenthesis source token
+                        TokenKind::DirIndentWidth: directive_parenthesis source token
+                        TokenKind::DirTarget: directive_parenthesis source token
+                        TokenKind::DirImport: directive_parenthesis source token
+                        TokenKind::DirUse: directive_parenthesis source token
+                        TokenKind::DirTest: directive_parenthesis source token
+                        TokenKind::DirIfTarget: directive_parenthesis source token
+                        TokenKind::DirIfProfile: directive_parenthesis source token
+                        TokenKind::DirCapability: directive_parenthesis source token
+                        TokenKind::DirWasm: directive_parenthesis source token
+                        TokenKind::DirLlvmIr: directive_parenthesis source token
+                        TokenKind::DirInclude: directive_parenthesis source token
+                        TokenKind::DirExtern: directive_parenthesis source token
+                        TokenKind::DirPrelude: directive_parenthesis source token
+                        TokenKind::DirNoPrelude: directive_parenthesis source token
+                        _: none
+                    match invalid:
+                        Option::Some paren:
+                            set failure some delimiter::parentheses_error paren
+                            set forbidden true
+                        Option::None:
+                            if is_some failure:
+                                then: set i add i 1
+                                else:
+                                    match selfhost_parser_next_syntax source tokens i token:
+                                        Result::Ok next: set i next
+                                        Result::Err diag:
+                                            set failure some diag
+                                            set i add i 1
     match failure:
         Option::Some diag: Result::Err diag
         Option::None: Result::Ok unit

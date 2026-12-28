@@ -22,7 +22,6 @@ pub(super) fn explicit_constructor_symbol(
         | PrefixItem::Block(_, _)
         | PrefixItem::Match(_, _)
         | PrefixItem::Tuple(_, _)
-        | PrefixItem::Group(_, _)
         | PrefixItem::TypeAnnotation(_, _)
         | PrefixItem::Pipe(_)
         | PrefixItem::Intrinsic(_, _) => None,

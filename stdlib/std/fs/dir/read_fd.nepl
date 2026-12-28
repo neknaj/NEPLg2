@@ -7,6 +7,39 @@
 //: ### 注意
 //: - fd の open/close は呼び出し側の責務です。
 //: - 戻り値は entry 名だけです。親 path との結合は caller が行います。
+//:
+//: 同じ記述子で再度列挙すると、先頭から読み取る。呼出し側が記述子と各配列を解放する。
+//: WASI の `fd_readdir` に未対応のホストでは `ENOSYS` が返る。空の一覧と区別する。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs" as *
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_dir "tests/fixtures/fs/dirlist"
+//:     let listing fs_read_dir_fd fd
+//:     let repeated fs_read_dir_fd_raw_errno fd
+//:     assert is_ok fs_close fd
+//:     match listing:
+//:         Result::Ok first:
+//:             let again unwrap_ok repeated
+//:             assert_eq "alpha.nepl" unwrap v::get &first 0
+//:             assert_eq "alpha.nepl" unwrap v::get &again 0
+//:             assert_eq 3 v::len &again
+//:             v::free first
+//:             v::free again
+//:         Result::Err cause:
+//:             assert_eq 52 unwrap fs_error_errno &cause
+//:             assert_eq 52 unwrap_err repeated
+//:     0
+//: ```
 
 #indent 4
 
@@ -21,7 +54,10 @@
 #import "core/mem/internal" as *
 #import "core/mem/raw" as *
 #import "core/result" as *
+#import "core/option" as { Option, is_none, some, none }
 #import "std/fs/constants" as *
+#import "./page" as page
+#import "./page" as { DirEntryBoundary }
 #import "std/fs/error" as *
 #import "std/fs/path" as *
 #import "std/fs/raw" as *
@@ -37,18 +73,54 @@
 //:
 //: 注意(重要):
 //: - この helper は fd_readdir raw ABI 境界の private helper です。任意の raw `i32` address から `MemPtr` を作る public API にはしません。
-//: - invalid UTF-8 の directory entry は errno 84 (ILSEQ 相当) として返します。
+//: - 項目名の UTF-8 検査に失敗すると `StdErrorKind::InvalidUtf8` を返す。互換 API での番号は 84 である。
 //:
 //: 計算量:
 //: - 名前長 n に対して O(n)
-fn fs_dirent_name_to_string %fn MemPtr u8 fn i32 Result str i32 \src_ptr\byte_len:
+//:
+//: 列挙で取得した UTF-8 のファイル名は、元のファイルと記述子を破棄した後も参照できる。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/fs/host" as host
+//:| #import "std/fs/os" as os
+//:| #import "alloc/collections/vec" as v
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let root "tmp/nepl_dirent_after_close"
+//:     let path "tmp/nepl_dirent_after_close/名前.txt"
+//:     let dir unwrap_ok os::create_dir host::directory root
+//:     let owner unwrap_ok os::write dir path "text"
+//:     let fd unwrap_ok fs_open_dir root
+//:     let listing fs_read_dir_fd fd
+//:     let closed fs_close fd
+//:     let empty unwrap_ok os::remove_file owner path
+//:     os::free unwrap_ok os::remove_dir empty root
+//:     assert is_ok closed
+//:     match listing:
+//:         Result::Ok names:
+//:             assert_eq 1 v::len &names
+//:             assert_eq "名前.txt" unwrap v::get &names 0
+//:             v::free names
+//:         Result::Err cause:
+//:             assert_eq 52 unwrap fs_error_errno &cause
+//:     0
+//: ```
+fn fs_dirent_name_to_string %fn MemPtr u8 fn i32 Result str StdErrorKind \src_ptr\byte_len:
     match string_utf8_validate_mem src_ptr byte_len:
         Result::Err _e:
-            Result::Err fs_errno_ilseq
+            Result::Err StdErrorKind::InvalidUtf8
         Result::Ok _:
             match string_from_mem_unchecked_result src_ptr byte_len:
                 Result::Err _e:
-                    Result::Err 12
+                    Result::Err StdErrorKind::OutOfMemory
                 Result::Ok text:
                     Result::Ok text
 
@@ -63,120 +135,35 @@ fn fs_dirent_name_to_string %fn MemPtr u8 fn i32 Result str i32 \src_ptr\byte_le
 //: - `.` / `..` を除外してから byte 辞書順に sort します。
 //: - directory entry name の蓄積で確保に失敗した場合は `Err(12)` を返します。
 //:
-//: 注意(重要):
-//: - WASI cookie は通常の directory 規模を想定し、dirent の `d_next` low 32 bit を次回 cookie として使います。
+//: バッファの末尾に項目の一部だけを受け取った場合は、直前の完全な項目の d_next を 64 ビットのまま使って読み直す。
+//: 名前の先頭と末尾がそのページの受信済み範囲に含まれることを確認し、両端の差を UTF-8 検査と複製に使う。
+//: 容量を超える報告、位置の変化がない満杯のページ、最終ページでの末尾の欠落は EINVAL とする。
+//: 一項目がバッファに収まらない場合は ENAMETOOLONG を返す。
 //:
 //: 計算量:
 //: - entry 総 byte 数 n と sort の O(k^2)
+//:
+//: 閉じた記述子を使用するとホストのエラー番号が返る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target wasi
+//:| #no_prelude
+//:| #import "std/fs" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "core/math/i32/compare" as *
+//: fn main %impure fn void i32 \void:
+//:     let fd unwrap_ok fs_open_dir "tests/fixtures/fs/dirlist"
+//:     assert is_ok fs_close fd
+//:     let reason unwrap_err fs_read_dir_fd_raw_errno fd
+//:     assert ne reason 0
+//:     0
+//: ```
 pub fn fs_read_dir_fd_raw_errno %impure fn i32 Result Vec str i32 \fd:
-    let entries_result %Result Vec str StdErrorKind v::new
-    match entries_result:
-        Result::Err _e:
-            Result::Err 12
-        Result::Ok entries0:
-            let mut entries %Vec str entries0
-            let buf_len %i32 fs_readdir_buf_size
-            match alloc_region<u8> buf_len:
-                Result::Err _e:
-                    v::free entries
-                    Result::Err 12
-                Result::Ok buf_region:
-                    match alloc_region<u8> 4:
-                        Result::Err _e:
-                            match dealloc_region<u8> buf_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-                            v::free entries
-                            Result::Err 12
-                        Result::Ok used_region:
-                            let mut cookie %i64 %i64 cast 0
-                            let mut read_dir_error %i32 0
-                            let mut done %bool false
-                            let buf_ptr %MemPtr u8 region_ptr &buf_region
-                            let used_ptr %MemPtr u8 region_ptr &used_region
-                            let buf_raw %i32 mem_ptr_addr buf_ptr
-                            let used_raw %i32 mem_ptr_addr used_ptr
-                            while and not done eq read_dir_error 0:
-                                do:
-                                    store_i32 used_raw 0
-                                    let errno %i32 wasi_fd_readdir fd buf_raw buf_len cookie used_raw
-                                    if:
-                                        ne errno 0
-                                        then:
-                                            set read_dir_error errno
-                                        else:
-                                            let used %i32 load_i32 used_raw
-                                            if:
-                                                eq used 0
-                                                then:
-                                                    set done true
-                                                else:
-                                                    let mut off %i32 0
-                                                    while and eq read_dir_error 0 and ge off 0 lt off used:
-                                                        do:
-                                                            let header_end %i32 add off fs_dirent_header_size
-                                                            if:
-                                                                gt header_end used
-                                                                then:
-                                                                    set read_dir_error fs_errno_inval
-                                                                else:
-                                                                    let rec %i32 add buf_raw off
-                                                                    let next_cookie_low %i32 load_i32 rec
-                                                                    let name_len %i32 load_i32 add rec 16
-                                                                    let name_off %i32 add header_end name_len
-                                                                    if:
-                                                                        or lt name_len 0 or lt name_off header_end gt name_off used
-                                                                        then:
-                                                                            set read_dir_error fs_errno_inval
-                                                                        else:
-                                                                            let name_ptr %MemPtr u8 mem_ptr_add buf_ptr add off fs_dirent_header_size
-                                                                            match fs_dirent_name_to_string name_ptr name_len:
-                                                                                Result::Err e:
-                                                                                    set read_dir_error e
-                                                                                Result::Ok name:
-                                                                                    if:
-                                                                                        fs_dir_name_is_dot name
-                                                                                        then:
-                                                                                            unit
-                                                                                        else:
-                                                                                            match v::push entries name:
-                                                                                                Result::Ok next_entries:
-                                                                                                    set entries next_entries
-                                                                                                Result::Err e:
-                                                                                                    set entries v::into_owner e
-                                                                                                    set read_dir_error 12
-                                                                            set cookie %i64 cast next_cookie_low
-                                                                            set off name_off
-                                                    if:
-                                                        lt used buf_len
-                                                        then:
-                                                            set done true
-                                                        else:
-                                                            unit
-                            match dealloc_region<u8> used_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-                            match dealloc_region<u8> buf_region:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    unit
-                            if:
-                                eq read_dir_error 0
-                                then:
-                                    match fs_sort_strings_raw_errno &entries:
-                                        Result::Ok _:
-                                            Result::Ok entries
-                                        Result::Err e:
-                                            v::free entries
-                                            Result::Err e
-                                else:
-                                    v::free entries
-                                    Result::Err read_dir_error
+    map_err fs_read_dir_fd fd fs_error_to_errno
 
 //: fs_read_dir_fd: directory fd から entry 名を読み出す
 //:
@@ -191,8 +178,114 @@ pub fn fs_read_dir_fd_raw_errno %impure fn i32 Result Vec str i32 \fd:
 //:| #import "std/fs/dir/read_fd" as *
 //: ```
 pub fn fs_read_dir_fd %impure fn i32 Result Vec str FsError \fd:
-    match fs_read_dir_fd_raw_errno fd:
-        Result::Ok entries:
-            Result::Ok entries
+    let entries_result %Result Vec str StdErrorKind v::new
+    match entries_result:
         Result::Err e:
-            Result::Err fs_error_from_errno FsOperation::ReadDirFd e
+            Result::Err fs_error_from_std_error FsOperation::ReadDirFd e
+        Result::Ok entries0:
+            let mut entries %Vec str entries0
+            let buf_len %i32 fs_readdir_buf_size
+            match %Result RegionToken u8 str alloc_region buf_len:
+                Result::Err _e:
+                    v::free entries
+                    Result::Err fs_error_from_std_error FsOperation::ReadDirFd StdErrorKind::OutOfMemory
+                Result::Ok buf_region:
+                    match %Result RegionToken u8 str alloc_region 4:
+                        Result::Err _e:
+                            match dealloc_region buf_region:
+                                Result::Ok _:
+                                    unit
+                                Result::Err _:
+                                    unit
+                            v::free entries
+                            Result::Err fs_error_from_std_error FsOperation::ReadDirFd StdErrorKind::OutOfMemory
+                        Result::Ok used_region:
+                            let mut cookie %i64 cast 0
+                            let mut read_dir_error %Option FsError none
+                            let mut done %bool false
+                            let buf_ptr %MemPtr u8 region_ptr &buf_region
+                            let used_ptr %MemPtr u8 region_ptr &used_region
+                            let buf_raw %i32 mem_ptr_addr buf_ptr
+                            let used_raw %i32 mem_ptr_addr used_ptr
+                            while and not done is_none read_dir_error:
+                                do:
+                                    store_i32 used_raw 0
+                                    let errno %i32 wasi_fd_readdir fd buf_raw buf_len cookie used_raw
+                                    if:
+                                        ne errno 0
+                                        then:
+                                            set read_dir_error some fs_error_from_errno FsOperation::ReadDirFd WasiErrno errno
+                                        else:
+                                            let used %i32 load_i32 used_raw
+                                            if or lt used 0 gt used buf_len:
+                                                then: set read_dir_error some fs_error_from_std_error FsOperation::ReadDirFd StdErrorKind::InvalidOperation
+                                                else: unit
+                                            let page_start cookie
+                                            let mut off 0
+                                            while and is_none read_dir_error lt off used:
+                                                do:
+                                                    // ヘッダー全体が届いた場合だけ各フィールドを読み、名前まで揃った後に位置を確定する。
+                                                    let mut name_len 0
+                                                    let mut next_cookie cookie
+                                                    if and ge off 0 ge sub used off fs_dirent_header_size:
+                                                        then:
+                                                            let rec add buf_raw off
+                                                            set name_len load_i32 add rec 16
+                                                            set next_cookie page::cookie load_i32 rec load_i32 add rec 4
+                                                        else: unit
+                                                    match page::boundary off used buf_len name_len:
+                                                        DirEntryBoundary::Invalid:
+                                                            set read_dir_error some fs_error_from_std_error FsOperation::ReadDirFd StdErrorKind::InvalidOperation
+                                                        DirEntryBoundary::TooLong:
+                                                            set read_dir_error some FsError FsOperation::ReadDirFd FsErrorKind::NameTooLong none some StdErrorKind::CapacityExceeded
+                                                        DirEntryBoundary::Retry:
+                                                            set off used
+                                                        DirEntryBoundary::Complete next:
+                                                            let start add off fs_dirent_header_size
+                                                            let parsed %Result str StdErrorKind if or lt start 0 or lt next start gt next used:
+                                                                then: Result::Err StdErrorKind::InvalidOperation
+                                                                else:
+                                                                    let name_ptr %MemPtr u8 mem_ptr_add buf_ptr start
+                                                                    fs_dirent_name_to_string name_ptr sub next start
+                                                            match parsed:
+                                                                Result::Err e:
+                                                                    set read_dir_error some fs_error_from_std_error FsOperation::ReadDirFd e
+                                                                Result::Ok name:
+                                                                    if fs_dir_name_is_dot name:
+                                                                        then: unit
+                                                                        else:
+                                                                            match v::push entries name:
+                                                                                Result::Ok next_entries:
+                                                                                    set entries next_entries
+                                                                                Result::Err e:
+                                                                                    let cause v::error_kind &e
+                                                                                    set entries v::into_owner e
+                                                                                    set read_dir_error some fs_error_from_std_error FsOperation::ReadDirFd cause
+                                                            set cookie next_cookie
+                                                            set off next
+                                            if lt used buf_len:
+                                                then: set done true
+                                                else:
+                                                    if and is_none read_dir_error eq cookie page_start:
+                                                        then: set read_dir_error some fs_error_from_std_error FsOperation::ReadDirFd StdErrorKind::InvalidOperation
+                                                        else: unit
+                            match dealloc_region used_region:
+                                Result::Ok _:
+                                    unit
+                                Result::Err _:
+                                    unit
+                            match dealloc_region buf_region:
+                                Result::Ok _:
+                                    unit
+                                Result::Err _:
+                                    unit
+                            match read_dir_error:
+                                Option::None:
+                                    match fs_sort_strings &entries:
+                                        Result::Ok _: Result::Ok entries
+                                        Result::Err cause:
+                                            v::free entries
+                                            Result::Err fs_error_with_operation FsOperation::ReadDirFd cause
+                                Option::Some cause:
+                                    v::free entries
+                                    Result::Err cause

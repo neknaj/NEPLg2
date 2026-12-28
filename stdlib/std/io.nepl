@@ -1,7 +1,7 @@
 //: # [入出力/にゅうしゅつりょく][先/さき]を[選択/せんたく]するストリーム
 //: `ReadStream` と `WriteStream` は `alloc/io` の[読/よ]み[込/こ]み、[書/か]き[込/こ]み、[終了/しゅうりょう]の trait を[実装/じっそう]する。
 //: `read` の[結果型/けっかがた]には `Result ByteBuf StdErrorKind` または `Result str StdErrorKind` を[指定/してい]する。
-//: `write` の[引数/ひきすう]はストリームと[値/あたい]のどちらを[先/さき]にしてもよい。`writeln` は[本文/ほんぶん]の[出力/しゅつりょく]に[成功/せいこう]した[後/あと]に LF を[出力/しゅつりょく]する。
+//: `write` と `writeln` の第 1 引数は出力先、第 2 引数は値である。`i32` は十進表記で出力し、`writeln` は末尾に LF を付加する。
 //: `WriteStream::Fs` への[出力/しゅつりょく]は[未対応/みたいおう]であり、`IoError` を[返/かえ]す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
@@ -29,6 +29,7 @@
 #import "alloc/diag/error" as *
 #import "alloc/io" as *
 pub #import "alloc/io/traits" as *
+pub #import "std/streamio/partial" as *
 #import "core/result" as *
 #import "std/fs" as *
 pub #import "std/iotarget" as *
@@ -41,7 +42,7 @@ impl ByteReader for ReadStream:
             ReadStream::Stdio:
                 read StdinStream unit
             ReadStream::Fs path:
-                match fs_read_to_bytes path:
+                match %Result ByteBuf FsError fs_read path:
                     Result::Ok bytes:
                         Result::Ok bytes
                     Result::Err e:
@@ -49,7 +50,7 @@ impl ByteReader for ReadStream:
             ReadStream::Text text:
                 read TextInputStream text
             ReadStream::Bytes bytes:
-                read (open bytes)
+                read open bytes
 
 //: [入力/にゅうりょく]を UTF-8 として[読/よ]む。ファイルの[読/よ]み[込/こ]みエラーは `StdErrorKind` に[変換/へんかん]する。
 impl TextReader for ReadStream:
@@ -58,7 +59,7 @@ impl TextReader for ReadStream:
             ReadStream::Stdio:
                 read StdinStream unit
             ReadStream::Fs path:
-                match fs_read_to_string_checked path:
+                match fs_read_checked path:
                     Result::Ok text:
                         Result::Ok text
                     Result::Err e:
@@ -66,14 +67,14 @@ impl TextReader for ReadStream:
             ReadStream::Text text:
                 read TextInputStream text
             ReadStream::Bytes bytes:
-                read (open bytes)
+                read open bytes
 
 //: [未読/みどく]の `Bytes` はバッファを[所有/しょゆう]する。ほかの[入力/にゅうりょく]は[読/よ]み[込/こ]み[前/まえ]に[解放/かいほう]する[資源/しげん]を[持/も]たない。
 impl Close for ReadStream:
     fn close %impure fn ReadStream Result unit StdErrorKind \target:
         match target:
             ReadStream::Bytes bytes:
-                close (open bytes)
+                close open bytes
             ReadStream::Stdio:
                 close StdinStream unit
             ReadStream::Text _:
@@ -98,7 +99,7 @@ impl ByteWriter for WriteStream:
                     Result::Err e:
                         Result::Err e
             WriteStream::Fs:
-                io_bytebuf_free value
+                free value
                 Result::Err StdErrorKind::IoError
 
 //: [指定/してい]した[出力/しゅつりょく][先/さき]に[文字列/もじれつ]を[書/か]き[込/こ]む。
@@ -119,6 +120,89 @@ impl TextWriter for WriteStream:
                         Result::Err e
             WriteStream::Fs:
                 Result::Err StdErrorKind::IoError
+
+//: 出力先に対応するストリームに整数を渡す。整数と改行は同一のバッファで送信する。
+//:
+//: 同じ整数を標準出力と標準エラー出力に振り分ける。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "17"
+//: stderr: "17\n"
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let _ unwrap_ok write WriteStream::Stdio 17
+//:     let _ unwrap_ok writeln WriteStream::Stderr 17
+//:     0
+//: ```
+fn send_decimal %impure fn WriteStream impure fn i32 impure fn bool Result WriteStream StdErrorKind \target\value\newline:
+    match target:
+        WriteStream::Stdio:
+            let sent if newline writeln StdoutStream unit value write StdoutStream unit value
+            match sent:
+                Result::Ok _: Result::Ok WriteStream::Stdio
+                Result::Err e: Result::Err e
+        WriteStream::Stderr:
+            let sent if newline writeln StderrStream unit value write StderrStream unit value
+            match sent:
+                Result::Ok _: Result::Ok WriteStream::Stderr
+                Result::Err e: Result::Err e
+        WriteStream::Fs:
+            Result::Err StdErrorKind::IoError
+
+//: 選択した出力先に整数を十進表記で書き込む。改行は付加しない。
+//:
+//: 整数を書いた後、返された出力先に文字列を続けて出力する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: "65件"
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io" as *
+//: fn main %impure fn void i32 \void:
+//:     let stream unwrap_ok write WriteStream::Stdio 65
+//:     let _ unwrap_ok write stream "件"
+//:     0
+//: ```
+pub fn write %impure fn WriteStream impure fn i32 Result WriteStream StdErrorKind \target\value:
+    send_decimal target value false
+
+//: 選択した出力先に整数の十進表記と LF を書き込む。
+//:
+//: 未対応のファイル出力先は標準出力に切り替えず、入出力の失敗を報告する。
+//:
+//: neplg2:test[stdio]
+//: exit_code: 0
+//: stdout: ""
+//: stderr: ""
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//:| #import "std/io" as *
+//: fn main %impure fn void i32 \void:
+//:     match unwrap_err writeln WriteStream::Fs 123:
+//:         StdErrorKind::IoError: unit
+//:         _: test_fail "未対応の出力先を識別できなかった"
+//:     0
+//: ```
+pub fn writeln %impure fn WriteStream impure fn i32 Result WriteStream StdErrorKind \target\value:
+    send_decimal target value true
+
 //: [出力/しゅつりょく][先/さき]の `flush` を[実行/じっこう]し、[成功/せいこう][時/じ]に[同/おな]じ[出力/しゅつりょく][先/さき]を[返/かえ]す。
 impl Flush for WriteStream:
     fn flush %impure fn WriteStream Result WriteStream StdErrorKind \target:

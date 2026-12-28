@@ -12,7 +12,7 @@
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     let s "あB"
-//:     if starts_with s "あ" (len s) 0
+//:     if starts_with s "あ" len s 0
 //: ```
 
 #indent 4
@@ -37,7 +37,7 @@
 //:     byte_at_or "A" 0 -1
 //: ```
 fn address %fn str i32 \s:
-    #intrinsic "str_addr" <> (s)
+    #intrinsic "str_addr" s
 
 //: ## len
 //: UTF-8 のバイト[数/すう]を[返/かえ]す。[先頭/せんとう]の 4 バイトから[長/なが]さを[読/よ]むため、[計算量/けいさんりょう]は O(1) である。`len "あ"` は 3 となる。
@@ -70,7 +70,30 @@ pub fn len %fn str i32 \s:
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
 //:     let s "あ"
-//:     if eq -1 (s |> byte_at_or 3 -1) (byte_at_or s 0 -1) -1
+//:     let boundary s |> byte_at_or 3 -1
+//:     if eq -1 boundary byte_at_or s 0 -1 -1
+//: ```
+//:
+//: NUL は 0 を[返/かえ]す。UTF-8 の[継続/けいぞく]バイトも[符号/ふごう]なしの[値/あたい]として[読/よ]み[取/と]る。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "core/str" as *
+//:| #import "core/math/i32/compare" as *
+//:| #import "core/math/bool" as *
+//: fn main %fn void i32 \void:
+//:     let s "\x00あ"
+//:     let before s |> byte_at_or -1 256
+//:     let end s |> byte_at_or len s -1
+//:     let bounds and eq before 256 eq end -1
+//:     let empty eq byte_at_or "" 0 99 99
+//:     let first and eq byte_at_or s 0 -1 0 eq byte_at_or s 1 -1 0xE3
+//:     let rest and eq byte_at_or s 2 -1 0x81 eq byte_at_or s 3 -1 0x82
+//:     if and bounds and empty and first rest 0 1
 //: ```
 pub fn byte_at_or %fn str fn i32 fn i32 i32 \s\index\fallback:
     if or lt index 0 ge index len s:
@@ -162,7 +185,7 @@ pub fn starts_with_at %fn str fn i32 fn str bool \s\start\prefix:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (starts_with "雪山" "雪") (starts_with "" "") 1 0
+//:     if and starts_with "雪山" "雪" starts_with "" "" 1 0
 //: ```
 pub fn starts_with %fn str fn str bool \s\prefix:
     s |> starts_with_at 0 prefix
@@ -179,7 +202,7 @@ pub fn starts_with %fn str fn str bool \s\prefix:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (ends_with "雪山" "山") (not (ends_with "山" "雪山")) 1 0
+//:     if and ends_with "雪山" "山" not ends_with "山" "雪山" 1 0
 //: ```
 pub fn ends_with %fn str fn str bool \s\suffix:
     let start sub len s len suffix
@@ -198,7 +221,7 @@ pub fn ends_with %fn str fn str bool \s\suffix:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (eq "雪" "雪") (not (eq "é" "é")) 1 0
+//:     if and eq "雪" "雪" not eq "é" "é" 1 0
 //: ```
 pub fn eq %fn str fn str bool \a\b:
     if eq len a len b then starts_with a b else false
@@ -216,7 +239,7 @@ pub fn eq %fn str fn str bool \a\b:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (ne "abc" "abd") (ne "A" "AB") 1 0
+//:     if and ne "abc" "abd" ne "A" "AB" 1 0
 //: ```
 pub fn ne %fn str fn str bool \a\b:
     not eq a b
@@ -234,7 +257,7 @@ pub fn ne %fn str fn str bool \a\b:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (range_eq "A雪B" 1 4 "雪") (not (range_eq "A雪B" 1 3 "雪")) 1 0
+//:     if and range_eq "A雪B" 1 4 "雪" not range_eq "A雪B" 1 3 "雪" 1 0
 //: ```
 pub fn range_eq %fn str fn i32 fn i32 fn str bool \s\start\end\pat:
     if or lt start 0 or lt end start gt end len s:
@@ -304,7 +327,7 @@ pub fn find %fn str fn str Option i32 \s\pat:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (is_char_boundary "あX" 3) (not (is_char_boundary "あX" 1)) 1 0
+//:     if and is_char_boundary "あX" 3 not is_char_boundary "あX" 1 1 0
 //: ```
 pub fn is_char_boundary %fn str fn i32 bool \s\idx:
     if or eq idx 0 eq idx len s:
@@ -329,7 +352,7 @@ pub fn is_char_boundary %fn str fn i32 bool \s\idx:
 //:| #import "core/str" as *
 //:| #import "core/math" as *
 //: fn main %fn void i32 \void:
-//:     if and (is_ascii_space 9) (not (is_ascii_space 11)) 1 0
+//:     if and is_ascii_space 9 not is_ascii_space 11 1 0
 //: ```
 pub fn is_ascii_space %fn i32 bool \byte:
     match byte:
@@ -371,8 +394,4 @@ pub fn is_ascii_space %fn i32 bool \byte:
 //:     test_report_exit_code shown
 //: ```
 pub fn is_ascii_space_at %fn str fn i32 bool \s\idx:
-    match byte_at s idx:
-        Option::Some byte:
-            is_ascii_space byte
-        Option::None:
-            false
+    is_ascii_space byte_at_or s idx -1

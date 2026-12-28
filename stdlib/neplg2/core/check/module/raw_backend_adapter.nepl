@@ -106,8 +106,8 @@ fn selfhost_module_raw_backend_item_fact %fn SelfhostModuleItem SelfhostRawBacke
 //: - `#wasm` / `#llvmir` block と raw text item の順序制約を proof transition に委譲します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_state)`: fact を受理し、raw backend proof state を更新しました。
-//: - `Err(refutation)`: raw text without block や empty block などを typed refutation として返します。
+//: - `Result::Ok next_state`: fact を受理し、raw backend proof state を更新しました。
+//: - `Result::Err refutation`: raw text without block や empty block などを typed refutation として返します。
 //:
 //: [計算量/けいさんりょう]:
 //: - proof transition 1 回なので O(1) です。
@@ -127,8 +127,8 @@ pub fn selfhost_module_check_raw_backend_fact %fn SelfhostRawBackendState fn Sel
 //: - raw 判定は typed item kind から行います。`#wasm` や `#llvmir` の source spelling を checker で再読してはいけません。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_state)`: item を受理した次 state です。
-//: - `Err(refutation)`: raw text without block などの typed proof refutation です。
+//: - `Result::Ok next_state`: item を受理した次 state です。
+//: - `Result::Err refutation`: raw text without block などの typed proof refutation です。
 //:
 //: [計算量/けいさんりょう]:
 //: - fact 構築と proof transition 1 回なので O(1) です。
@@ -141,8 +141,8 @@ pub fn selfhost_module_check_item_raw_state %fn SelfhostRawBackendState fn Selfh
 //: - module item stream の末尾で、開いた raw backend block が空または未完了でないかを確定します。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Ok(next_state)`: stream end を受理しました。
-//: - `Err(refutation)`: raw backend block が不正な終端状態です。
+//: - `Result::Ok next_state`: stream end を受理しました。
+//: - `Result::Err refutation`: raw backend block が不正な終端状態です。
 //:
 //: [計算量/けいさんりょう]:
 //: - stream-end fact 1 回の proof transition なので O(1) です。

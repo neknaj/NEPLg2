@@ -425,10 +425,10 @@ mod tests {
         let dep = dir.path().join("lib.nepl");
         fs::write(
             &root,
-            "pub #import \"./lib\" as *\nfn main <()*> ()> ():\n    ()\n",
+            "pub #import \"./lib\" as *\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
-        fs::write(&dep, "pub fn foo <()*> ()> ():\n    ()\n").unwrap();
+        fs::write(&dep, "pub fn foo %impure fn void unit \\void:\n    unit\n").unwrap();
 
         let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
         let g = builder.build(&root).unwrap();
@@ -449,12 +449,12 @@ mod tests {
         let dep = dir.path().join("lib.nepl");
         fs::write(
             &root,
-            "pub #import \"./lib\" as { foo as bar }\nfn main <()*> ()> ():\n    ()\n",
+            "pub #import \"./lib\" as { foo as bar }\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
         fs::write(
             &dep,
-            "pub fn foo <()*> ()> ():\n    ()\npub fn baz <()*> ()> ():\n    ()\n",
+            "pub fn foo %impure fn void unit \\void:\n    unit\npub fn baz %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
 
@@ -476,10 +476,10 @@ mod tests {
         let dep = dir.path().join("lib.nepl");
         fs::write(
             &root,
-            "#import \"./lib\" as *\n#entry main\nfn main <()*> ()> ():\n    ()\n",
+            "#import \"./lib\" as *\n#entry main\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
-        fs::write(&dep, "pub fn foo <()*> ()> ():\n    ()\n").unwrap();
+        fs::write(&dep, "pub fn foo %impure fn void unit \\void:\n    unit\n").unwrap();
 
         let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
         let g = builder.build(&root).unwrap();
@@ -497,12 +497,12 @@ mod tests {
         let dep = dir.path().join("lib.nepl");
         fs::write(
             &root,
-            "pub #import \"./lib\" as { foo as bar, baz::* }\n#entry main\nfn main <()*> ()> ():\n    ()\n",
+            "pub #import \"./lib\" as { foo as bar, baz::* }\n#entry main\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
         fs::write(
             &dep,
-            "pub fn foo <()*> ()> ():\n    ()\npub fn baz <()*> ()> ():\n    ()\n",
+            "pub fn foo %impure fn void unit \\void:\n    unit\npub fn baz %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
 
@@ -524,10 +524,10 @@ mod tests {
         let dep = dir.path().join("lib.nepl");
         fs::write(
             &root,
-            "pub #import \"./lib\" as *\n#entry main\npub fn foo <()*> ()> ():\n    ()\nfn main <()*> ()> ():\n    ()\n",
+            "pub #import \"./lib\" as *\n#entry main\npub fn foo %impure fn void unit \\void:\n    unit\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
-        fs::write(&dep, "pub fn foo <()*> ()> ():\n    ()\n").unwrap();
+        fs::write(&dep, "pub fn foo %impure fn void unit \\void:\n    unit\n").unwrap();
 
         let builder = ModuleGraphBuilder::new(dir.path().to_path_buf());
         let g = builder.build(&root).unwrap();
@@ -541,7 +541,7 @@ mod tests {
         let root = dir.path().join("main.nepl");
         fs::write(
             &root,
-            "#import \"ext/util\" as *\n#entry main\nfn main <()*> ()> ():\n    ()\n",
+            "#import \"ext/util\" as *\n#entry main\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
 
@@ -556,7 +556,7 @@ mod tests {
         let root = dir.path().join("main.nepl");
         fs::write(
             &root,
-            "#import \"std\" as *\n#entry main\nfn main <()*> ()> ():\n    ()\n",
+            "#import \"std\" as *\n#entry main\nfn main %impure fn void unit \\void:\n    unit\n",
         )
         .unwrap();
 

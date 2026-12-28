@@ -3,6 +3,8 @@
 //: [構造体/こうぞうたい]のフィールドは[名前/なまえ]または 0 から[始/はじ]まる[番号/ばんごう]で[指定/してい]する。
 //: タプルの[要素/ようそ]は[番号/ばんごう]で[指定/してい]する。リテラルの `1` と `"1"` はどちらも 2 [番目/ばんめ]の[要素/ようそ]を[表/あらわ]す。
 
+#indent 4
+
 //: get: フィールドの[値/あたい]を[取/と]り[出/だ]す
 //:
 //: `Copy` を[実装/じっそう]した[型/かた]の[値/あたい]は[複製/ふくせい]する。それ[以外/いがい]の[値/あたい]は[所有権/しょゆうけん]を[移動/いどう]する。
@@ -27,7 +29,7 @@
 //:     get pair idx
 //: ```
 pub fn get <.T,.I,.R> %fn .T fn .I .R \obj\idx:
-    #intrinsic "get_field" <> (obj,idx)
+    #intrinsic "get_field" obj idx
 
 //: get_ref: フィールドへの[共有参照/きょうゆうさんしょう]を[返/かえ]す
 //:
@@ -51,7 +53,7 @@ pub fn get <.T,.I,.R> %fn .T fn .I .R \obj\idx:
 //:     *p
 //: ```
 pub fn get_ref <.T,.I,.R> %fn &.T fn .I &.R \obj\idx:
-    #intrinsic "get_field_ref" <> (obj,idx)
+    #intrinsic "get_field_ref" obj idx
 
 //: put: [可変変数/かへんへんすう]または[可変参照/かへんさんしょう]を[介/かい]してフィールドを[更新/こうしん]する
 //:
@@ -94,4 +96,4 @@ pub fn get_ref <.T,.I,.R> %fn &.T fn .I &.R \obj\idx:
 //:     get c "value"
 //: ```
 pub fn put <.T,.I,.V> %fn .T fn .I fn .V unit \obj\idx\val:
-    #intrinsic "set_field" <> (obj,idx,val)
+    #intrinsic "set_field" obj idx val

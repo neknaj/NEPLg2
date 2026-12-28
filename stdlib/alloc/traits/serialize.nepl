@@ -13,7 +13,7 @@
 //:| #import "alloc/traits/serialize" as *
 //:| #import "core/str" as *
 //: fn main %fn void i32 \void:
-//:     if eq (serialize -42) "-42" 1 0
+//:     if eq serialize -42 "-42" 1 0
 //: ```
 
 #indent 4

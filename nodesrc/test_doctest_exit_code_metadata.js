@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { candidateDistDirs, findFirstExistingDir } = require('./util_paths');
 const { parseNmdText, parseNeplText } = require('./parser');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -24,7 +25,7 @@ exit_code: 7
 \`\`\`neplg2
 #entry main
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     7
 \`\`\`
 `;
@@ -42,7 +43,7 @@ const neplDocSource = `//: neplg2:test
 //: \`\`\`neplg2
 //:| #entry main
 //:| #target wasm
-//: fn main <()->i32> ():
+//: fn main %fn void i32 \\void:
 //:     3
 //: \`\`\`
 `;
@@ -72,8 +73,8 @@ const neplDocSource = `//: neplg2:test
     assert.doesNotMatch(aggregateExitCodeExpectation, /return_value/);
 }
 
-const distDir = path.join(repoRoot, 'web', 'dist');
-if (fs.existsSync(distDir)) {
+const distDir = findFirstExistingDir(candidateDistDirs());
+if (distDir) {
     const tmpDir = path.join(repoRoot, 'tmp');
     fs.mkdirSync(tmpDir, { recursive: true });
     const goodFixture = path.join(tmpDir, 'doctest-exit-code-good.n.md');
@@ -83,7 +84,7 @@ exit_code: EXIT_CODE_PLACEHOLDER
 \`\`\`neplg2
 #entry main
 #target wasm
-fn main <()->i32> ():
+fn main %fn void i32 \\void:
     7
 \`\`\`
 `;
@@ -164,9 +165,7 @@ fn main <()->i32> ():
     const aggregateBadJson = JSON.parse(fs.readFileSync(aggregateBadOut, 'utf8'));
     assert.equal(aggregateBadJson.summary.passed, 0);
     assert.equal(aggregateBadJson.summary.failed, 1);
-    assert.match(aggregateBadJson.results[0].error, /exit code mismatch/);
-    assert.match(aggregateBadJson.results[0].error, /expected: 8/);
-    assert.match(aggregateBadJson.results[0].error, /actual:\s+7/);
+    assert.equal(aggregateBadJson.results[0].error, 'exit code mismatch: expected 8, got 7');
 }
 
 console.log('doctest exit_code metadata regression passed');

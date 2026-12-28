@@ -43,7 +43,7 @@ fn string_from_to_roundtrip() {
 #import "core/test" as *
 
 fn roundtrip %fn i32 unit \value:
-    let restored value |> format |> to_i32 |> unwrap_ok
+    let restored %i32 value |> format |> parse |> unwrap_ok
     assert_eq value restored
 
 fn main %fn void i32 \void:

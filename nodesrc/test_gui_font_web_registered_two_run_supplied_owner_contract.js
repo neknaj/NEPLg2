@@ -7,7 +7,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "stdlib/platforms/gui/web/font_registered_two_run_supplied_owner_test.nepl"), "utf8");
-const fixture = fs.readFileSync(path.join(root, "stdlib/alloc/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain_test.nepl"), "utf8");
+const fixture = fs.readFileSync(path.join(root, "stdlib/std/gui/font/registered_face/simple_glyph/indexed/stroke_compositor_tile_rle_begin_frame_virtual_drain_test.nepl"), "utf8");
 const executor = fs.readFileSync(path.join(root, "stdlib/platforms/gui/web/font_registered_run_executor.nepl"), "utf8");
 const phaseExecutor = fs.readFileSync(path.join(root, "stdlib/platforms/gui/web/font_registered_run_phase_executor.nepl"), "utf8");
 const handoff = fs.readFileSync(path.join(root, "stdlib/platforms/gui/web/font_registered_run_phase_handoff.nepl"), "utf8");

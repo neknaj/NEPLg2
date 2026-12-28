@@ -164,7 +164,7 @@ pub fn selfhost_compiler_known_primitive_count %fn void i32 \void:
 //: - compiler-known primitive の有限集合を index lookup で走査できるようにします。
 //:
 //: [戻/もど]り[値/ち]:
-//: - `Some(kind)`: index に対応する primitive kind です。
+//: - `Option::Some kind`: index に対応する primitive kind です。
 //: - `None`: index が範囲外です。
 pub fn selfhost_compiler_known_primitive_kind_at %fn i32 Option SelfhostCompilerKnownPrimitiveKind \index:
     match index:

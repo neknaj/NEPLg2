@@ -98,3 +98,66 @@ fn main %impure fn void i32 \void:
         assert.deepEqual(requests.map(r => [r.fd, r.bytes.toString()]), [[2, full], [2, full.slice(3)]]);
     }
 });
+
+test("write と writeln は出力先と値の型から直接出力とバッファ付き出力を選ぶ", () => {
+    const module = compile(String.raw`#entry main
+#target std
+#indent 4
+#import "core/result" as *
+#import "std/stdio" as *
+#import "std/io" as *
+#import "std/streamio" as *
+
+fn main %impure fn void i32 \void:
+    let _ write StdoutStream unit "値="
+    let _ StdoutStream unit |> writeln -2147483648
+    let _ write StderrStream unit 65
+    let _ writeln StderrStream unit 0
+    let _ write WriteStream::Stdio 65
+    let _ WriteStream::Stderr |> writeln 2147483647
+    let buffered:
+        open WriteStream::Stdio
+        |> write "buffer="
+        |> writeln -42
+        |> close
+    match buffered:
+        Result::Ok _: 0
+        Result::Err e:
+            discard e
+            1
+`);
+    const direct = [[1, "値="], [1, "-2147483648\n"], [2, "65"], [2, "0\n"], [1, "65"], [2, "2147483647\n"]];
+    for (const cap of [Infinity, 1, 3]) {
+        const { requests, result, output } = run(module, ({ bytes }) => ({ count: Math.min(cap, bytes.length) }));
+        assert.equal(result, 0);
+        assert.equal(output, "値=-2147483648\n650\n652147483647\nbuffer=-42\n");
+        if (cap === Infinity) {
+            assert.deepEqual(requests.slice(0, direct.length).map(r => [r.fd, r.bytes.toString()]), direct);
+            assert.ok(requests.slice(direct.length).every(r => r.fd === 1));
+        }
+    }
+});
+
+test("writeln は部分書き込み後の停止とホストエラーを出力先のエラーとして返す", () => {
+    const module = compile(String.raw`#entry main
+#target std
+#indent 4
+#import "core/result" as *
+#import "alloc/diag/error/types" as *
+#import "std/streamio/output" as *
+
+fn main %impure fn void i32 \void:
+    match writeln StderrStream unit -123:
+        Result::Ok _: 1
+        Result::Err e:
+            match e:
+                StdErrorKind::IoError: 42
+                _: 2
+`);
+    for (const response of [{ count: 0 }, { count: 4 }, { errno: 29 }] as const) {
+        const { requests, result, output } = run(module, (_, i) => i === 0 ? { count: 2 } : response);
+        assert.equal(result, 42);
+        assert.equal(output, "-1");
+        assert.deepEqual(requests.map(r => [r.fd, r.bytes.toString()]), [[2, "-123\n"], [2, "23\n"]]);
+    }
+});

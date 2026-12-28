@@ -1,4 +1,7 @@
-use crate::hir::{FuncRef, HirExpr, HirExprKind};
+use crate::hir::{HirExpr, HirExprKind};
+use crate::types::TypeCtx;
+
+use super::scalar_definition::ScalarDefinitions;
 
 use super::{model::ResourceOffset, scalar_primitive::I32ArithmeticPrimitive};
 
@@ -9,12 +12,8 @@ pub(super) enum AddressProjectionPrimitive {
 }
 
 impl AddressProjectionPrimitive {
-    pub(super) fn from_symbol(name: &str) -> Option<Self> {
-        Self::from_arithmetic(I32ArithmeticPrimitive::from_symbol(name)?)
-    }
-
-    pub(super) fn from_base_name(base: &str) -> Option<Self> {
-        Self::from_arithmetic(I32ArithmeticPrimitive::from_base_name(base)?)
+    pub(super) fn from_intrinsic(name: &str) -> Option<Self> {
+        Self::from_arithmetic(I32ArithmeticPrimitive::from_codegen_intrinsic_name(name)?)
     }
 
     fn from_arithmetic(arithmetic: I32ArithmeticPrimitive) -> Option<Self> {
@@ -23,10 +22,6 @@ impl AddressProjectionPrimitive {
             I32ArithmeticPrimitive::Sub => Some(Self::Sub),
             I32ArithmeticPrimitive::Mul => None,
         }
-    }
-
-    fn from_callee(callee: &FuncRef) -> Option<Self> {
-        Self::from_arithmetic(I32ArithmeticPrimitive::from_func_ref(callee)?)
     }
 }
 
@@ -38,10 +33,14 @@ pub(super) fn non_negative_i32_literal(expr: &HirExpr) -> Option<usize> {
 }
 
 pub(super) fn intrinsic_is_address_projection(name: &str) -> bool {
-    AddressProjectionPrimitive::from_symbol(name) == Some(AddressProjectionPrimitive::Add)
+    AddressProjectionPrimitive::from_intrinsic(name) == Some(AddressProjectionPrimitive::Add)
 }
 
-pub(super) fn compiler_field_address_base_and_offset(expr: &HirExpr) -> Option<(&HirExpr, usize)> {
+pub(super) fn compiler_field_address_base_and_offset<'a>(
+    expr: &'a HirExpr,
+    scalars: &ScalarDefinitions<'_>,
+    types: &TypeCtx,
+) -> Option<(&'a HirExpr, usize)> {
     match &expr.kind {
         HirExprKind::Intrinsic { name, args, .. }
             if intrinsic_is_address_projection(name) && args.len() == 2 =>
@@ -50,9 +49,8 @@ pub(super) fn compiler_field_address_base_and_offset(expr: &HirExpr) -> Option<(
             Some((&args[0], offset))
         }
         HirExprKind::Call { callee, args }
-            if args.len() == 2
-                && AddressProjectionPrimitive::from_callee(callee)
-                    == Some(AddressProjectionPrimitive::Add) =>
+            if scalars.arithmetic(callee, args, expr.ty, types)
+                == Some(I32ArithmeticPrimitive::Add) =>
         {
             let offset = non_negative_i32_literal(&args[1])?;
             Some((&args[0], offset))

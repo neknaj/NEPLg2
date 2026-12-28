@@ -15,10 +15,16 @@ use super::initialized_summary_variant_model::{
 };
 use super::variant_name::normalize_variant_name;
 
+mod payload_count;
+mod returned_payload;
+
+pub(super) use returned_payload::ReturnedPayload;
+
 struct VariantWrites {
     variant: String,
     cells: Vec<RawCellInitializationParamCell>,
     ranges: Vec<RawCellInitializationParamByteRange>,
+    returned: Vec<ReturnedPayload>,
 }
 
 /// 同じバリアントを返す全経路で成立する初期化だけを呼び出し元に伝える。
@@ -26,6 +32,7 @@ struct VariantWrites {
 #[derive(Default)]
 pub(super) struct VariantReturnFacts {
     writes: Vec<VariantWrites>,
+    counted: Vec<(String, Vec<RawCellInitializationVariantParamByteRange>)>,
     pub(super) requirements: Vec<RawCellInitializationVariantParamRequirement>,
     pub(super) conditions: Vec<RawCellInitializationVariantCondition>,
     has_unknown_return: bool,
@@ -37,17 +44,20 @@ impl VariantReturnFacts {
         variant: &str,
         cells: Vec<RawCellInitializationParamCell>,
         ranges: Vec<RawCellInitializationParamByteRange>,
+        returned: ReturnedPayload,
     ) {
         let variant = normalize_variant_name(variant);
         if let Some(common) = self.writes.iter_mut().find(|path| path.variant == variant) {
             common.cells.retain(|cell| cells.contains(cell));
             common.ranges.retain(|range| ranges.contains(range));
+            common.returned.push(returned);
         } else {
             // 書き込みがない最初の経路も、空の共通部分として記録する。
             self.writes.push(VariantWrites {
                 variant,
                 cells,
                 ranges,
+                returned: alloc::vec![returned],
             });
         }
     }
@@ -64,7 +74,11 @@ impl VariantReturnFacts {
             return;
         }
         summary.variant_conditions = self.conditions;
+        for (_, ranges) in self.counted {
+            summary.variant_param_byte_ranges.extend(ranges);
+        }
         for path in self.writes {
+            ReturnedPayload::merge(&path.returned, summary);
             for cell in path.cells {
                 summary
                     .variant_param_cells

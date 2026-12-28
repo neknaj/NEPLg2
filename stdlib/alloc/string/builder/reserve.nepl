@@ -79,14 +79,14 @@ pub fn string_builder_with_capacity_result %fn i32 Result StringBuilder str \cap
 //: - 追加予定 byte 数を受け取り、builder buffer が必要 capacity を持つようにします。
 //:
 //: [実装/じっそう]:
-//: - grow と cleanup は `byte_builder_reserve` に委譲します。
+//: - grow と cleanup は `reserve` に委譲します。
 pub fn string_builder_reserve_result %fn StringBuilder fn i32 Result StringBuilder str \sb\additional:
-    match byte_builder_reserve string_builder_into_byte_builder sb additional:
+    match reserve string_builder_into_byte_builder sb additional:
         Result::Ok bytes:
             Result::Ok string_builder_from_byte_builder bytes
         Result::Err e:
-            let kind %StdErrorKind byte_builder_error_kind &e
-            byte_builder_error_free e
+            let kind %StdErrorKind error_kind &e
+            free e
             Result::Err string_builder_error kind
 
 //: string_builder_new_result: 空の StringBuilder を作る

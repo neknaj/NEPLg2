@@ -1,0 +1,123 @@
+#indent 4
+
+//: 型表、関数宣言と公開する関数を照合する。型は参照先の順に調べる。
+//: 関数の宣言を全て調べた段階で、前方参照と再帰呼び出しの署名も確定する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module/tables" as t
+#import "compiler/ir/module/tables" as { IrTables }
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 添字の下限と上限を同時に調べる。
+pub fn contains %fn i32 fn i32 bool \size\index:
+    and ge index 0 lt index size
+
+//: 終端を加算する前に範囲を検査し、符号付き整数のオーバーフローを防ぐ。
+pub fn within %fn i32 fn IrRange bool \size\items:
+    and and ge items.start 0 ge items.count 0 le items.start sub size items.count
+
+//: ファイル識別子とバイト位置は非負であり、空の範囲を許す。
+pub fn valid %fn IrSpan bool \span:
+    and ge span.file_id 0 and ge span.start 0 ge span.end span.start
+
+//: 同一の署名番号は引数列、結果型、純粋性を共有する。
+pub fn equal %fn IrType fn IrType bool \a\b:
+    match a:
+        IrType::I32:
+            match b:
+                IrType::I32: true
+                _: false
+        IrType::Bool:
+            match b:
+                IrType::Bool: true
+                _: false
+        IrType::Function left:
+            match b:
+                IrType::Function right: eq left.index right.index
+                _: false
+
+//: 引数または結果が関数値なら、すでに検査した署名だけを参照できる。
+fn preceding %fn i32 fn IrType Option IrModuleErrorKind \index\kind:
+    match kind:
+        IrType::Function id:
+            if contains index id.index none some IrModuleErrorKind::UnknownSignature id
+        _: none
+
+//: 仮引数を宣言順に調べる。型表の外にある引数型は参照しない。
+fn signature %fn &IrTables fn i32 fn IrFunctionType Option IrModuleErrorKind \data\index\item:
+    let params item.parameters
+    if within t::parameter_count data params:
+        then:
+            let mut failure preceding index item.result
+            let mut i 0
+            while and is_none failure lt i params.count:
+                do:
+                    set failure preceding index t::parameter data add params.start i
+                    set i add i 1
+            failure
+        else: some IrModuleErrorKind::InvalidParameters params
+
+//: 公開する関数の境界を整数と真偽値に限る。外部から定義番号を注入できないようにする。
+fn external %fn IrType bool \kind:
+    match kind:
+        IrType::Function _: false
+        _: true
+
+//: 関数値の入出力は、型の検査を行うモジュール内の呼び出しに限る。
+fn public_signature %fn &IrTables fn IrFunctionType bool \data\item:
+    let params item.parameters
+    let mut allowed external item.result
+    let mut i 0
+    while and allowed lt i params.count:
+        do:
+            set allowed external t::parameter data add params.start i
+            set i add i 1
+    allowed
+
+//: 一つの宣言に対応する署名、本体の範囲とソース位置を検査する。
+fn definition %fn &IrTables fn i32 fn IrDefinition Option IrModuleErrorKind \data\index\item:
+    if:
+        not valid item.span
+        then: some IrModuleErrorKind::Instruction IrErrorKind::InvalidSpan
+        else:
+            if not contains t::signature_count data item.signature.index:
+                then: some IrModuleErrorKind::UnknownSignature item.signature
+                else:
+                    if not within t::instruction_count data item.code:
+                        then: some IrModuleErrorKind::InvalidCode item.code
+                        else:
+                            let entry t::entry data
+                            if and eq entry.index index not public_signature data t::signature data item.signature.index:
+                                then: some IrModuleErrorKind::InvalidEntry entry
+                                else: none
+
+//: 各表の要素は入力の順に照合し、最初に検出した不整合の位置を返す。
+pub fn check %fn &IrTables Option IrModuleError \data:
+    let entry t::entry data
+    let empty IrSpan 0 0 0
+    let mut failure %Option IrModuleError none
+    if not contains t::definition_count data entry.index:
+        then: set failure some IrModuleError IrModuleErrorKind::InvalidEntry entry entry -1 empty
+        else: unit
+    let mut i 0
+    while and is_none failure lt i t::signature_count data:
+        do:
+            match signature data i t::signature data i:
+                Option::Some kind: set failure some IrModuleError kind IrFunctionId -1 i empty
+                Option::None: unit
+            set i add i 1
+    set i 0
+    while and is_none failure lt i t::definition_count data:
+        do:
+            let item t::definition data i
+            match definition data i item:
+                Option::Some kind: set failure some IrModuleError kind IrFunctionId i -1 item.span
+                Option::None: unit
+            set i add i 1
+    failure

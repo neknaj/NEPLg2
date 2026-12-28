@@ -323,7 +323,7 @@ fn valid %fn Item bool \_: false
 fn valid %fn &Item bool \_: true
 
 fn main %fn void i32 \void:
-    let bucket %Bucket Item Bucket (Item 0)
+    let bucket %Bucket Item Bucket Item 0
     {call}
 "#
         )
@@ -372,7 +372,7 @@ fn outer_trait_bounds_keep_both_callbacks_when_the_argument_is_copy() {
         for src in callback_programs(call) {
             let src = src
                 .replace("struct Item:\n    rank %i32", "")
-                .replace("(Item 0)", "0")
+                .replace("Item 0", "0")
                 .replace("Item", "i32");
             let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
             let errors = diagnostics

@@ -1,0 +1,26 @@
+#indent 4
+
+//: # ブラウザでのファイルの読み書き
+//:
+//: 読み込むファイルを相対パスで指定する。結果の型によって UTF-8 のテキストと任意のバイト列を選ぶ。
+//: 書き込みはホストが完了を通知した時点で成功する。失敗した場合は into_owner で所有者を回収できる。
+//: 読み取り専用の BrowserReader は更新に使用できない。
+//: 保存領域の取得には起動時に std/fs/browser/host を用いる。ホストの接続は実行ごとに独立している。
+//:
+//: neplg2:test[compile_fail]
+//: ```neplg2
+//:| #entry main
+//:| #target std
+//:| #no_prelude
+//:| #import "std/fs/browser" as *
+//:| #import "std/fs/browser/host" as host
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let reader unwrap_ok %Result BrowserReader VfsError host::directory
+//:     let output write reader "file" "x"
+//:     free unwrap_ok output
+//:     0
+//: ```
+
+pub #import "alloc/fs/error" as *
+pub #import "platforms/web/fs" as { BrowserFs, BrowserReader, read_only, into_read_only, read, write, free }

@@ -20,6 +20,7 @@ use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
 use super::binding_rules::{check_shadow, Declaration};
+use super::call_expectations::NameRole;
 use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
@@ -116,7 +117,7 @@ impl<'a> BlockChecker<'a> {
         &mut self,
         core_intrinsic: CoreIntrinsicKind,
         type_args: &[TypeId],
-        span: Span,
+        intrinsic: &IntrinsicExpr,
     ) -> TypeId {
         match core_intrinsic.result_kind() {
             CoreIntrinsicResultKind::I32 => self.ctx.i32(),
@@ -126,17 +127,23 @@ impl<'a> BlockChecker<'a> {
                 .first()
                 .copied()
                 .unwrap_or_else(|| self.ctx.unit()),
-            CoreIntrinsicResultKind::FirstTypeArgOrDiagnostic => {
-                if let [ty] = type_args {
-                    *ty
-                } else {
-                    self.diagnostics.push(type_error(
-                        TypeDiagnosticCode::IntrinsicTypeArgArityMismatch,
-                        format!("{} expects 1 type arg", core_intrinsic.intrinsic_name()),
-                        span,
-                    ));
-                    self.ctx.unit()
+            CoreIntrinsicResultKind::SourcePosition => {
+                let arity_ok = self.validate_intrinsic_arity(intrinsic, 1, 0);
+                let [ty] = type_args else { return self.ctx.unit() };
+                if arity_ok && !crate::layout::aggregate_matches_fields(self.ctx, *ty, &[self.ctx.i32(); 3]) {
+                    self.diagnostics.push(
+                        type_error(
+                            TypeDiagnosticCode::IntrinsicArgTypeMismatch,
+                            format!(
+                                "`{}` needs three `i32` fields to store a source position, found `{}`",
+                                intrinsic.name, self.ctx.type_to_string(*ty)
+                            ),
+                            intrinsic.type_args[0].span(),
+                        )
+                        .with_help("use a struct or tuple with a file ID, start byte offset and end byte offset in that order"),
+                    );
                 }
+                *ty
             }
         }
     }
@@ -602,6 +609,28 @@ impl<'a> BlockChecker<'a> {
         }
     }
 
+    /// 組み込みの前置演算も、区切りの候補を調べるときと式を検査するときに
+    /// 同じ仮引数型と結果型を使用する。型変数は出現ごとに生成する。
+    pub(super) fn prefix_operator_type(&mut self, symbol: &Symbol) -> Option<TypeId> {
+        let (params, result) = match symbol {
+            Symbol::AddrOf { mutable, .. } => {
+                let ty = self.ctx.fresh_var(None);
+                (vec![ty], self.ctx.reference(ty, *mutable))
+            }
+            Symbol::Deref(_) => {
+                let ty = self.ctx.fresh_var(None);
+                (vec![self.ctx.reference(ty, false)], ty)
+            }
+            Symbol::If(_) => {
+                let ty = self.ctx.fresh_var(None);
+                (vec![self.ctx.bool(), ty, ty], ty)
+            }
+            Symbol::While(_) => (vec![self.ctx.bool(), self.ctx.unit()], self.ctx.unit()),
+            _ => return None,
+        };
+        Some(self.ctx.function(Vec::new(), params, result, Effect::Pure))
+    }
+
     pub(super) fn check_prefix(
         &mut self,
         expr: &PrefixExpr,
@@ -639,10 +668,13 @@ impl<'a> BlockChecker<'a> {
             stack: &mut [StackEntry],
             pending: &mut Option<TypeExpectation>,
             outer: &mut Vec<TypeExpectation>,
+            before_pipe: bool,
         ) -> bool {
             let mut applied = false;
             while let Some(expectation) = *pending {
-                if !expectation.applies_at_stack_len(stack.len()) {
+                if (before_pipe && !expectation.ends_before_pipe())
+                    || !expectation.applies_at_stack_len(stack.len())
+                {
                     break;
                 }
                 let top = stack.last().unwrap();
@@ -671,24 +703,6 @@ impl<'a> BlockChecker<'a> {
                 .map_or(base_depth, |pos| base_depth.max(pos + 1))
         }
 
-        // pipe 直前でも、現在の引数式だけに付いた型注釈は次の pipe へ持ち越さない。
-        fn is_local_pending_ascription(
-            stack: &[StackEntry],
-            pending: Option<TypeExpectation>,
-            base_depth: usize,
-        ) -> bool {
-            pending
-                .map(|expectation| {
-                    let base = expectation.base_depth();
-                    base > base_depth
-                        && stack
-                            .get(base.saturating_sub(1))
-                            .map(|entry| !is_assignment(entry))
-                            .unwrap_or(true)
-                })
-                .unwrap_or(false)
-        }
-
         let leading_let = matches!(
             expr.items.first(),
             Some(PrefixItem::Symbol(Symbol::Let { .. }))
@@ -696,35 +710,47 @@ impl<'a> BlockChecker<'a> {
         for (idx, item) in expr.items.iter().enumerate() {
             // std::eprintln!("  Item: {:?}", item);
             let next_is_pipe = matches!(expr.items.get(idx + 1), Some(PrefixItem::Pipe(_)));
-            // 括弧、match、ブロックは外側の引数位置から結果の期待型を引き継ぐ。
-            // パイプの先頭では最終結果の型から各段の入力型を求める。
-            let nested_expected = if matches!(
+            // パイプの途中では、現在の段が返す値を次の段の第一引数として検査する。
+            // 注入前は左辺の入力型も末尾に残る。式全体の型注釈は最後の段で照合する。
+            let before_pipe = last_pipe.is_some_and(|pipe| idx < pipe);
+            let stage_result = if before_pipe && !matches!(
                 item,
-                PrefixItem::Group(..) | PrefixItem::Match(..) | PrefixItem::Block(..)
+                PrefixItem::Pipe(_) | PrefixItem::Symbol(Symbol::Let { .. } | Symbol::Set { .. })
             ) {
-                let pipe_source = next_is_pipe
-                    && !is_local_pending_ascription(stack, pending_ascription, base_depth);
-                if pipe_source && stack.len() == pipe_base_depth(stack, base_depth) {
+                let base = pipe_base_depth(stack, base_depth);
+                if matches!(item, PrefixItem::TypeAnnotation(..))
+                    && pipe_pending.is_none() && stack.len() == base
+                {
+                    None
+                } else {
                     let expected = pending_ascription
-                        .filter(|e| e.base_depth() == stack.len())
+                        .filter(|e| e.base_depth() == base)
                         .map(|e| e.target());
                     pipe_inputs
                         .get_or_insert_with(|| self.pipe_input_types(&expr.items[idx + 1..], expected))
-                        .last()
-                        .copied()
-                        .flatten()
-                } else {
-                    let expected = pending_ascription.filter(|_| !pipe_source);
-                    expected
-                        .filter(|e| e.base_depth() == stack.len())
-                        .map(|e| e.target())
-                        .or_else(|| self.following_argument_expectation(
-                            stack, stack.len(), base_depth, expected, &expr.items[idx + 1..],
-                        ))
-                        .or_else(|| self.infer_expected_from_outer_consumer(
-                            stack, stack.len(), base_depth, 0, expected,
-                        ))
+                        .iter().rev().nth(usize::from(pipe_pending.is_some()))
+                        .and_then(Option::as_ref)
+                        .and_then(|stage| stage.ty)
+                        .map(|ty| TypeExpectation::outer_consumer_argument(ty, base))
                 }
+            } else {
+                None
+            };
+            let segment_expectation = |pending: Option<TypeExpectation>| {
+                if before_pipe && !pending.is_some_and(TypeExpectation::ends_before_pipe) {
+                    stage_result
+                } else {
+                    pending
+                }
+            };
+            // 文字リテラルの型も、ブロックと同様に式全体の期待型と前後の引数から決まる。
+            let nested_expected = if matches!(
+                item,
+                PrefixItem::Match(..) | PrefixItem::Block(..) | PrefixItem::Literal(Literal::Char(_), _)
+            ) {
+                self.nested_expression_expectation(
+                    stack, base_depth, segment_expectation(pending_ascription), &expr.items[idx..],
+                )
             } else {
                 None
             };
@@ -762,7 +788,7 @@ impl<'a> BlockChecker<'a> {
                         }
                         Literal::Unit => (self.ctx.unit(), HirExprKind::Unit),
                     };
-                    stack.push(StackEntry {
+                    let mut entry = StackEntry {
                         ty,
                         expr: HirExpr {
                             ty,
@@ -776,8 +802,30 @@ impl<'a> BlockChecker<'a> {
                             _ => Default::default(),
                         },
                         auto_call: true,
-                    });
-                    last_expr = Some(stack.last().unwrap().expr.clone());
+                    };
+                    if let Some(target) = nested_expected {
+                        match self.char_literal_context_type(&entry, target) {
+                            Some(Ok(resolved)) => {
+                                entry.ty = resolved;
+                                entry.expr.ty = resolved;
+                            }
+                            Some(Err(_)) => {
+                                // 式全体の注釈とパイプ入力は、式の完成時に照合する。
+                                // 直接呼び出しでは候補ごとに文字の範囲を検査する。
+                                // それ以外の引数は、式の簡約でリテラルの情報を失う前に検査する。
+                                let at_boundary = segment_expectation(pending_ascription)
+                                    .is_some_and(|e| e.base_depth() == stack.len());
+                                if !at_boundary && self.pending_consumer(stack, stack.len(), base_depth)
+                                    .is_some_and(|pos| stack[pos].call_candidates().is_empty())
+                                {
+                                    self.apply_char_literal_context(&mut entry, target);
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                    last_expr = Some(entry.expr.clone());
+                    stack.push(entry);
                 }
                 PrefixItem::Symbol(sym) => match sym {
                     Symbol::Ident(id, type_args, forced_value) => {
@@ -791,15 +839,17 @@ impl<'a> BlockChecker<'a> {
                             &stack, stack.len(), 0,
                         );
                         let expected_value = pending_ascription
-                            .filter(|e| stack.len() == e.base_depth() && idx + 1 >= expr.items.len())
+                            .filter(|e| {
+                                stack.len() == e.base_depth()
+                                    && pipe_pending.is_none()
+                                    && (idx + 1 >= expr.items.len() || e.ends_before_pipe())
+                            })
                             .map(|e| e.target())
                             .or(expected_argument);
-                        let function_target = expected_value.filter(|&ty| {
-                            matches!(self.ctx.get_ref(self.ctx.resolve_id(ty)), TypeKind::Function { .. })
-                        });
+                        let function_targets = self.function_argument_targets(stack, expected_value);
                         if let Some(mut entry) = self.resolve_dotted_field_symbol(id, *forced_value) {
                             entry.auto_call = !*forced_value
-                                && !self.expects_function_value(core::iter::once(entry.ty), function_target);
+                                && !self.expects_function_value(core::iter::once(entry.ty), &function_targets);
                             entry.origin = (*forced_value).into();
                             stack.push(entry);
                             last_expr = Some(stack.last().unwrap().expr.clone());
@@ -814,65 +864,77 @@ impl<'a> BlockChecker<'a> {
                                     None
                                 }
                             } else {
-                                let explicit_callable_candidate =
-                                    if !*forced_value && !type_args.is_empty() {
-                                        let mut matching = self
-                                            .lookup_all_unqualified_callables(id)
-                                            .into_iter()
-                                            .filter(|binding| {
-                                                let ty = self.ctx.resolve_id(binding.ty);
-                                                match self.ctx.get(ty) {
-                                                    TypeKind::Function { type_params, .. } => {
-                                                        type_params.len() == type_args.len()
-                                                    }
-                                                    _ => false,
-                                                }
-                                            })
-                                            .cloned()
-                                            .collect::<Vec<_>>();
-                                        if matching.len() == 1 {
-                                            Some(matching.remove(0))
-                                        } else {
-                                            None
+                                let value_candidate = self
+                                    .lookup_unqualified_value_for_read(id, !in_let_self_init)
+                                    .cloned();
+                                // 関数型の局所変数は自身の署名で呼び出す。明示参照は
+                                // 束縛した値の自動適用を抑止し、同名の関数へ読み替えない。
+                                let local_fn = value_candidate.as_ref().is_some_and(|b| {
+                                    matches!(self.ctx.get_ref(self.ctx.resolve_id(b.ty)), TypeKind::Function { .. })
+                                });
+                                let arguments_follow = !next_is_pipe && idx + 1 < expr.items.len();
+                                let head = stack.len() == base_depth || stack.last().is_some_and(is_assignment);
+                                let mut call_position = pipe_pending.is_some() || (head && arguments_follow);
+                                if let Some(value) = value_candidate.as_ref().filter(|_| {
+                                    !*forced_value && !local_fn && !call_position && type_args.is_empty()
+                                        && (arguments_follow || !function_targets.is_empty())
+                                        && self.lookup_unqualified_callable_any(id).is_some()
+                                }) {
+                                    if !function_targets.is_empty()
+                                        && !matches!(self.ctx.get_ref(self.ctx.resolve_id(value.ty)), TypeKind::Var(_))
+                                    {
+                                        call_position = true;
+                                    } else if arguments_follow {
+                                        match self.nested_name_role(
+                                            stack, base_depth, segment_expectation(pending_ascription),
+                                            &expr.items[idx..],
+                                        ) {
+                                            NameRole::Value => {}
+                                            NameRole::Call => call_position = true,
+                                            role @ (NameRole::Ambiguous | NameRole::Limit) => {
+                                                let error = if role == NameRole::Limit {
+                                                    type_error(
+                                                        TypeDiagnosticCode::CallReductionLimitExceeded,
+                                                        "too many possible argument boundaries in this expression",
+                                                        id.span,
+                                                    )
+                                                } else {
+                                                    type_error(
+                                                        TypeDiagnosticCode::OverloadAmbiguous,
+                                                        format!("`{}` can be read as a value or a function call here", id.name),
+                                                        id.span,
+                                                    )
+                                                    .with_secondary_label(
+                                                        value.span,
+                                                        Some("this binding supplies the value".into()),
+                                                    )
+                                                };
+                                                self.diagnostics.push(error.with_help(
+                                                    "use a qualified function name or bind the intended call result separately",
+                                                ));
+                                                stack.truncate(base_depth + usize::from(leading_let));
+                                                stack.push(self.failed_call_result(id.span));
+                                                pipe_pending = None;
+                                                pending_ascription = None;
+                                                outer_ascriptions.clear();
+                                                break;
+                                            }
                                         }
-                                    } else {
-                                        None
-                                    };
-                                let value_candidate =
-                                    self.lookup_unqualified_value_for_read(id, !in_let_self_init);
-                                let has_any_value = self.lookup_unqualified_value_any(id).is_some();
-                                let value_is_function = value_candidate
-                                    .map(|b| {
-                                        let rty = self.ctx.resolve_id(b.ty);
-                                        matches!(self.ctx.get(rty), TypeKind::Function { .. })
-                                    })
-                                    .unwrap_or(false);
-                                let call_position = pipe_pending.is_some() || (
-                                    (stack.len() == base_depth || matches!(
-                                        stack.last().and_then(|entry| entry.assign.as_ref()),
-                                        Some(AssignKind::Let | AssignKind::Set)
-                                    )) && expr.items.get(idx + 1)
-                                        .is_some_and(|item| !matches!(item, PrefixItem::Pipe(_)))
-                                );
+                                    }
+                                }
+                                // 局所関数値には仮引数や戻り値を含む型が既に定まっている。
+                                // 型引数は参照先が関数宣言の場合にだけ、後段の候補選択で処理する。
                                 let preferred_callable = if !*forced_value
-                                    && call_position
-                                    && !value_is_function
+                                    && !local_fn
+                                    && (call_position || !type_args.is_empty())
                                 {
-                                    self.lookup_unqualified_callable_any(id)
+                                    self.lookup_unqualified_callable_any(id).cloned()
                                 } else {
                                     None
                                 };
-                                let selected = explicit_callable_candidate
-                                    .as_ref()
-                                    .or(preferred_callable)
+                                let selected = preferred_callable
                                     .or(value_candidate)
-                                    .or_else(|| {
-                                        if !has_any_value {
-                                            self.lookup_unqualified_callable_any(id)
-                                        } else {
-                                            None
-                                        }
-                                    })
+                                    .or_else(|| self.lookup_unqualified_callable_any(id).cloned())
                                     .and_then(|binding| {
                                         // 式末でも引数を取らない候補があり得る。取り込み順に依存せず候補を選ぶ。
                                         if binding.kind.is_callable() {
@@ -884,14 +946,24 @@ impl<'a> BlockChecker<'a> {
                                         }
                                         Some(binding)
                                     });
-                                selected.cloned()
+                                selected
                             };
                             if let Some(binding) = selected_binding {
                                 if !binding.defined {
                                     self.generated_functions.record_forward_read(binding.span, id.span, binding.ty);
                                 }
+                                // 値の束縛が右辺の末尾に達したとき、引数を必要とする関数は適用されない。
+                                let standalone = idx + 1 == expr.items.len()
+                                    && pipe_pending.is_none()
+                                    && stack.len() == base_depth + 1
+                                    && stack.last().is_some_and(is_assignment)
+                                    && matches!(
+                                        self.ctx.get_ref(self.ctx.resolve_id(binding.ty)),
+                                        TypeKind::Function { params, .. } if !params.is_empty()
+                                    );
                                 let auto_call = !*forced_value
-                                    && !self.expects_function_value(core::iter::once(binding.ty), function_target);
+                                    && !standalone
+                                    && !self.expects_function_value(core::iter::once(binding.ty), &function_targets);
                                 let explicit_args = match &binding.kind {
                                     BindingKind::Func { .. } => {
                                         self.explicit_type_arguments(&id.name, type_args, id.span)
@@ -940,7 +1012,7 @@ impl<'a> BlockChecker<'a> {
                                 if !bindings.is_empty()
                                     && bindings.iter().all(|b| b.kind.is_callable())
                                     && (*forced_value || self.expects_function_value(
-                                        bindings.iter().map(|binding| binding.ty), function_target,
+                                        bindings.iter().map(|binding| binding.ty), &function_targets,
                                     ))
                                 {
                                     let explicit = self.explicit_type_arguments(&id.name, type_args, id.span);
@@ -964,7 +1036,7 @@ impl<'a> BlockChecker<'a> {
                                         ));
                                     }
                                     let auto_call = !*forced_value
-                                        && !self.expects_function_value(core::iter::once(binding.ty), function_target);
+                                        && !self.expects_function_value(core::iter::once(binding.ty), &function_targets);
                                     stack.push(self.selected_symbol_entry(
                                         &binding, id, explicit_args, *forced_value, auto_call, true,
                                     ));
@@ -1036,7 +1108,7 @@ impl<'a> BlockChecker<'a> {
                                         .find(|b| b.kind.is_var())
                                     {
                                         let auto_call = !*forced_value
-                                            && !self.expects_function_value(core::iter::once(binding.ty), function_target);
+                                            && !self.expects_function_value(core::iter::once(binding.ty), &function_targets);
                                         if !type_args.is_empty() {
                                             self.diagnostics.push(type_error(
                                                 TypeDiagnosticCode::VariableTypeArgsNotAllowed,
@@ -1123,6 +1195,16 @@ impl<'a> BlockChecker<'a> {
                                         }
                                         last_expr = Some(stack.last().unwrap().expr.clone());
                                     }
+                                } else if super::name_lookup::unavailable_callable(
+                                    self.env, self.import_resolution, id,
+                                ) {
+                                    // 宣言に原因がある。式の残りの引数の個数は確定できない。
+                                    stack.truncate(base_depth + usize::from(leading_let));
+                                    stack.push(self.failed_call_result(id.span));
+                                    pipe_pending = None;
+                                    pending_ascription = None;
+                                    outer_ascriptions.clear();
+                                    break;
                                 } else if let Some((trait_name, method_name)) =
                                     split_qualified_name(&id.name)
                                 {
@@ -1308,11 +1390,18 @@ impl<'a> BlockChecker<'a> {
                             self.env.lookup_value_with_scope(&name.name)
                         {
                             if !binding.mutable {
-                                self.diagnostics.push(type_error(
-                                    TypeDiagnosticCode::MutationImmutable,
-                                    "cannot set immutable variable",
-                                    name.span,
-                                ));
+                                self.diagnostics.push(
+                                    type_error(
+                                        TypeDiagnosticCode::MutationImmutable,
+                                        format!("cannot assign to immutable binding `{}`", name.name),
+                                        name.span,
+                                    )
+                                    .with_secondary_label(
+                                        binding.span,
+                                        Some(format!("`{}` is declared here", name.name)),
+                                    )
+                                    .with_help("use `let mut` to declare a variable that can be reassigned"),
+                                );
                             }
                             let effect = if scope_index == 0 {
                                 Effect::Impure
@@ -1329,7 +1418,7 @@ impl<'a> BlockChecker<'a> {
                                 ty: func_ty,
                                 expr: HirExpr {
                                     ty: func_ty,
-                                    kind: HirExprKind::Var(name.name.clone()),
+                                    kind: HirExprKind::Var(binding.hir_name().into()),
                                     span: name.span,
                                 },
                                 type_args: Vec::new(),
@@ -1351,9 +1440,7 @@ impl<'a> BlockChecker<'a> {
                         if crate::log::is_verbose() {
                             prefix_check_log!("check_prefix: pushing AddrOf to stack");
                         }
-                        let a = self.ctx.fresh_var(None);
-                        let ref_a = self.ctx.reference(a, *mutable);
-                        let func_ty = self.ctx.function(Vec::new(), vec![a], ref_a, Effect::Pure);
+                        let func_ty = self.prefix_operator_type(sym)?;
                         stack.push(StackEntry {
                             ty: func_ty,
                             expr: HirExpr {
@@ -1369,9 +1456,7 @@ impl<'a> BlockChecker<'a> {
                         last_expr = Some(stack.last().unwrap().expr.clone());
                     }
                     Symbol::Deref(span) => {
-                        let a = self.ctx.fresh_var(None);
-                        let ref_a = self.ctx.reference(a, false);
-                        let func_ty = self.ctx.function(Vec::new(), vec![ref_a], a, Effect::Pure);
+                        let func_ty = self.prefix_operator_type(sym)?;
                         stack.push(StackEntry {
                             ty: func_ty,
                             expr: HirExpr {
@@ -1387,14 +1472,7 @@ impl<'a> BlockChecker<'a> {
                         last_expr = Some(stack.last().unwrap().expr.clone());
                     }
                     Symbol::If(sp) => {
-                        let t_cond = self.ctx.bool();
-                        let t_branch = self.ctx.fresh_var(None);
-                        let func_ty = self.ctx.function(
-                            Vec::new(),
-                            vec![t_cond, t_branch, t_branch],
-                            t_branch,
-                            Effect::Pure,
-                        );
+                        let func_ty = self.prefix_operator_type(sym)?;
                         stack.push(StackEntry {
                             ty: func_ty,
                             expr: HirExpr {
@@ -1413,13 +1491,7 @@ impl<'a> BlockChecker<'a> {
                         last_expr = Some(stack.last().unwrap().expr.clone());
                     }
                     Symbol::While(sp) => {
-                        let t_cond = self.ctx.bool();
-                        let func_ty = self.ctx.function(
-                            Vec::new(),
-                            vec![t_cond, self.ctx.unit()],
-                            self.ctx.unit(),
-                            Effect::Pure,
-                        );
+                        let func_ty = self.prefix_operator_type(sym)?;
                         stack.push(StackEntry {
                             ty: func_ty,
                             expr: HirExpr {
@@ -1440,9 +1512,9 @@ impl<'a> BlockChecker<'a> {
                 },
                 PrefixItem::Intrinsic(intrin, sp) => {
                     let intrin_effect = intrinsic_effect(&intrin.name);
-                    if matches!(self.current_effect, Effect::Pure)
-                        && matches!(intrin_effect, Effect::Impure)
+                    if matches!(intrin_effect, Effect::Impure)
                         && !self.raw_memory_intrinsic_allowed(&intrin.name, *sp)
+                        && !self.permits_impure()
                     {
                         self.diagnostics.push(effect_error(
                             EffectDiagnosticCode::PureCallsImpure,
@@ -1480,7 +1552,7 @@ impl<'a> BlockChecker<'a> {
                         if matches!(core_intrinsic, CoreIntrinsicKind::SizeOf | CoreIntrinsicKind::AlignOf) {
                             self.validate_intrinsic_arity(intrin, 1, 0);
                         }
-                        self.core_intrinsic_type_id(core_intrinsic, &type_args, *sp)
+                        self.core_intrinsic_type_id(core_intrinsic, &type_args, intrin)
                     } else if let Some(field_accessor) = field_accessor_intrinsic {
                         match field_accessor {
                             FieldAccessorKind::Get | FieldAccessorKind::GetRef => {
@@ -1585,7 +1657,29 @@ impl<'a> BlockChecker<'a> {
                         ty_expr,
                         &mut |ty, span| annotation_labels.push((ty, span)),
                     );
-                    let annotation = TypeExpectation::explicit_ascription(ty, stack.len(), *span);
+                    // 先頭と代入先の注釈はパイプ全体を、引数と各段の注釈は
+                    // それぞれの前置式を検査する。両者が同じ深さになる場合もある。
+                    let ends_before_pipe = pipe_pending.is_some()
+                        || (stack.len() > base_depth && stack.last().is_some_and(|e| !is_assignment(e)));
+                    // 同じ式に対する外側の制約を、注釈に残る型変数にも伝える。
+                    // 不一致の場合は本来の式の検査で各注釈の位置を診断する。
+                    if super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[]) {
+                        let expected = if ends_before_pipe {
+                            segment_expectation(pending_ascription)
+                        } else {
+                            pending_ascription
+                        };
+                        let inherited = self.nested_expression_expectation(
+                            stack, base_depth, expected, &expr.items[idx + 1..],
+                        );
+                        if let Some(expected) = inherited {
+                            self.constrain_from_known_argument(ty, expected);
+                        }
+                    }
+                    let anonymous = matches!(ty_expr.as_unspanned(), crate::ast::TypeExpr::Label(None));
+                    let annotation = TypeExpectation::explicit_ascription(
+                        ty, stack.len(), *span, ends_before_pipe, anonymous,
+                    );
                     if let Some(outer) = pending_ascription.replace(annotation) {
                         outer_ascriptions.push(outer);
                     }
@@ -1631,24 +1725,27 @@ impl<'a> BlockChecker<'a> {
                     });
                     last_expr = Some(stack.last().unwrap().expr.clone());
                 }
-                PrefixItem::Group(inner, _sp) => {
-                    let mut group_stack = Vec::new();
-                    if let Some(hexpr) = self.check_prefix(inner, 0, &mut group_stack, nested_expected) {
-                        stack.push(StackEntry {
-                            ty: hexpr.ty,
-                            expr: hexpr,
-                            type_args: Vec::new(),
-                            assign: None,
-                            origin: Default::default(),
-                            auto_call: true,
-                        });
-                        last_expr = Some(stack.last().unwrap().expr.clone());
-                    } else {
-                        return None;
-                    }
-                }
                 PrefixItem::Block(b, sp) => {
-                    let (blk, val_ty) = self.check_block(b, 0, true, nested_expected)?;
+                    let inferred = match b.items.as_slice() {
+                        [crate::ast::Stmt::FnDef(f), crate::ast::Stmt::Expr(_)]
+                            if f.is_lambda && nested_expected.is_none_or(|ty| {
+                                matches!(self.ctx.get_ref(self.ctx.resolve_id(ty)), TypeKind::Var(_))
+                                    && !self.ctx.is_rigid_parameter(self.ctx.resolve_id(ty))
+                            }) =>
+                        {
+                            let expected = pending_ascription.into_iter()
+                                .chain(outer_ascriptions.iter().rev().copied())
+                                .find(|e| e.base_depth() < stack.len());
+                            self.lambda_effect_target(
+                                stack, base_depth, segment_expectation(expected),
+                                &expr.items[idx + 1..], f.params.len(),
+                            )
+                        }
+                        _ => None,
+                    };
+                    let (blk, val_ty) = self.check_block_with_lambda(
+                        b, 0, true, inferred.or(nested_expected), inferred.is_some(),
+                    )?;
                     // 末尾の値を捨てるブロックでは、unit を生じた記号を診断位置とする。
                     let result_span = match (b.items.last(), blk.lines.last()) {
                         (Some(crate::ast::Stmt::ExprSemi(expr, Some(semi))), Some(line))
@@ -1697,11 +1794,7 @@ impl<'a> BlockChecker<'a> {
                     // target input or final expected type.
                     let pipe_base = if pending_ascription.is_some()
                         && !self.pipe_source_needs_more_args(stack, default_pipe_base)
-                        && !is_local_pending_ascription(
-                            stack.as_slice(),
-                            pending_ascription,
-                            base_depth,
-                        ) {
+                        && !pending_ascription.is_some_and(TypeExpectation::ends_before_pipe) {
                         default_pipe_base
                     } else {
                         self.pipe_pending_base(stack.as_slice(), &open_calls, default_pipe_base)
@@ -1741,7 +1834,8 @@ impl<'a> BlockChecker<'a> {
                                         expectation.applies_at_stack_len(stack.len())
                                     })
                                     .map(|expectation| expectation.target()),
-                                last_pipe.is_some_and(|pipe| pipe < idx),
+                                last_pipe.is_some_and(|pipe| pipe < idx)
+                                    || pending_ascription.is_some_and(TypeExpectation::ends_before_pipe),
                                 pipe_inputs.as_mut().and_then(Vec::pop).flatten(),
                             ) else {
                                 self.diagnostics.push(type_error(
@@ -1793,13 +1887,9 @@ impl<'a> BlockChecker<'a> {
             // Try applying pending ascription before call reduction.
             // If the next token is `|>`, defer ascription until pipe injection
             // and subsequent call reduction are completed.
-            if !next_is_pipe
-                || is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth)
-            {
-                apply_completed_ascriptions(
-                    self, stack, &mut pending_ascription, &mut outer_ascriptions,
-                );
-            }
+            apply_completed_ascriptions(
+                self, stack, &mut pending_ascription, &mut outer_ascriptions, next_is_pipe,
+            );
 
             let has_more_items = idx + 1 < expr.items.len();
             let following = if next_is_pipe { &[][..] } else { &expr.items[idx + 1..] };
@@ -1824,7 +1914,7 @@ impl<'a> BlockChecker<'a> {
             // generic constructor selection from failing before the pipe target
             // can provide the correct input type.
             let defer_for_pipe_expected = next_is_pipe
-                && !is_local_pending_ascription(stack.as_slice(), pending_ascription, base_depth)
+                && !pending_ascription.is_some_and(TypeExpectation::ends_before_pipe)
                 && (pending_ascription.is_some()
                     || self.complete_overloaded_pipe_source(
                         stack,
@@ -1839,7 +1929,7 @@ impl<'a> BlockChecker<'a> {
                 // 一つの引数が完成すると外側の呼び出しも続けて完成し得る。
                 // 各段で期待型を復帰し、最後の引数の注釈を外側の呼び出しへ渡さない。
                 loop {
-                    let local = is_local_pending_ascription(stack, pending_ascription, base_depth);
+                    let local = pending_ascription.is_some_and(TypeExpectation::ends_before_pipe);
                     let min_pos = pending_ascription
                         .map_or(0, |e| e.base_depth())
                         .max(pipe_guard.unwrap_or(0));
@@ -1847,19 +1937,19 @@ impl<'a> BlockChecker<'a> {
                         stack,
                         &mut open_calls,
                         min_pos,
-                        pending_ascription.filter(|_| !next_is_pipe || local),
+                        segment_expectation(pending_ascription).filter(|_| !next_is_pipe || local),
                         following,
                     );
                     if (next_is_pipe && !local)
                         || !apply_completed_ascriptions(
-                            self, stack, &mut pending_ascription, &mut outer_ascriptions,
+                            self, stack, &mut pending_ascription, &mut outer_ascriptions, next_is_pipe,
                         )
                     {
                         break;
                     }
                     if next_is_pipe
                         && (pipe_guard.is_some() || pending_ascription.is_some())
-                        && !is_local_pending_ascription(stack, pending_ascription, base_depth)
+                        && !pending_ascription.is_some_and(TypeExpectation::ends_before_pipe)
                     {
                         break;
                     }
@@ -1885,7 +1975,7 @@ impl<'a> BlockChecker<'a> {
                     pending_ascription,
                 );
                 if !apply_completed_ascriptions(
-                    self, stack, &mut pending_ascription, &mut outer_ascriptions,
+                    self, stack, &mut pending_ascription, &mut outer_ascriptions, false,
                 ) {
                     break;
                 }
@@ -1893,26 +1983,30 @@ impl<'a> BlockChecker<'a> {
         }
         self.check_annotation_labels(&annotation_labels, diagnostics_start);
         // `let` は束縛と初期値をスタックに残してから HIR に変換する。
-        // 括弧内、タプルの要素、match の対象、組込み関数の引数にも同じ規則を適用する。
+        // タプルの要素、match の対象、組込み関数の引数にも同じ規則を適用する。
         let expected_depth = base_depth + if leading_let { 2 } else { 1 };
         if let Some(extra) = stack.get(expected_depth) {
             if !self.diagnostics[diagnostics_start..]
                 .iter()
                 .any(|d| d.severity == crate::diagnostic::Severity::Error)
             {
-                let help = if matches!(extra.expr.kind, HirExprKind::Block(_)) {
-                    "use `(block ...)` around each block passed as a separate argument"
+                if let Some(failed) = self.diagnose_incomplete_argument_call(stack, expected_depth - 1) {
+                    stack[expected_depth - 1] = failed;
                 } else {
-                    "remove this value or start a new statement before it"
-                };
-                self.diagnostics.push(
-                    type_error(
-                        TypeDiagnosticCode::StackExtraValues,
-                        "this expression already has a value",
-                        extra.expr.span,
-                    )
-                    .with_help(help),
-                );
+                    let help = if matches!(extra.expr.kind, HirExprKind::Block(_)) {
+                        "bind each block result with `let` and pass the names as arguments"
+                    } else {
+                        "remove this value or start a new statement before it"
+                    };
+                    self.diagnostics.push(
+                        type_error(
+                            TypeDiagnosticCode::StackExtraValues,
+                            "this expression already has a value",
+                            extra.expr.span,
+                        )
+                        .with_help(help),
+                    );
+                }
             }
             stack.truncate(expected_depth);
         }
