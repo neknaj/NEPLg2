@@ -1127,53 +1127,6 @@ function preferredLlvmClangBin() {
     return null;
 }
 
-function stageLocalImportsForLlvmCase(c, tmpDir) {
-    const importRe = /#import\s+"([^"]+)"/g;
-    const stdPrefixes = ['core/', 'alloc/', 'std/', 'nm/', 'kp/', 'platform/'];
-    const caseDir = path.resolve(path.dirname(String(c?.file || '.')));
-    const stack = [{ srcDir: caseDir, source: String(c?.source || '') }];
-    const seen = new Set();
-
-    while (stack.length > 0) {
-        const { srcDir, source } = stack.pop();
-        importRe.lastIndex = 0;
-        let m;
-        while ((m = importRe.exec(source)) !== null) {
-            const spec = String(m[1] || '').trim();
-            if (!spec || path.isAbsolute(spec)) continue;
-            if (stdPrefixes.some((p) => spec.startsWith(p))) continue;
-
-            const relBase = spec.replace(/^\.\/+/, '');
-            const relCandidates = relBase.endsWith('.nepl')
-                ? [relBase]
-                : [`${relBase}.nepl`, relBase];
-
-            let copied = false;
-            for (const rel of relCandidates) {
-                const srcPath = path.resolve(srcDir, rel);
-                if (!isFile(srcPath)) continue;
-                const realSrc = fs.realpathSync(srcPath);
-                if (!seen.has(realSrc)) {
-                    seen.add(realSrc);
-                    const dstPath = path.resolve(tmpDir, rel);
-                    fs.mkdirSync(path.dirname(dstPath), { recursive: true });
-                    fs.copyFileSync(realSrc, dstPath);
-                    const nestedSource = fs.readFileSync(realSrc, 'utf8');
-                    stack.push({
-                        srcDir: path.dirname(realSrc),
-                        source: nestedSource,
-                    });
-                }
-                copied = true;
-                break;
-            }
-            if (!copied) {
-                continue;
-            }
-        }
-    }
-}
-
 async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
     const t0 = Date.now();
     if (hasTag(c.tags, 'skip')) {
@@ -1192,20 +1145,28 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
         };
     }
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nepl-llvm-cli-'));
-    const entryPath = path.join(tmpDir, 'entry.nepl');
+    const tmpDir = fs.mkdtempSync(path.resolve(os.tmpdir(), 'nepl-llvm-cli-'));
+    try {
+        return await runLlvmInDirectory(c, workerId, cliPath, options, t0, tmpDir);
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+}
+
+async function runLlvmInDirectory(c, workerId, cliPath, options, t0, tmpDir) {
+    const execute = options.runCommand ?? runCommand;
     const outputBase = path.join(tmpDir, 'out');
     const llPath = `${outputBase}.ll`;
     const distro = process.platform === 'win32' && process.env.NEPL_WSL_DISTRO;
-    const wsl = distro ? require('./llvm_wsl.cts').wslTarget(distro, runCommand) : null;
+    const wsl = distro ? require('./llvm_wsl.cts').wslTarget(distro, execute) : null;
     const exePath = process.platform === 'win32' && !wsl ? `${outputBase}.exe` : `${outputBase}.bin`;
-    fs.writeFileSync(entryPath, c.source, 'utf8');
-    stageLocalImportsForLlvmCase(c, tmpDir);
 
     const recordReturn = needsLlvmReturn(c) && !options.llvmCompileOnly;
     const observer = path.join(__dirname, 'llvm_test_main.c');
     const clangBin = preferredLlvmClangBin();
-    const child = await runCommand(
+    // 文書のディレクトリを起点に、CLI のローダーで相対 import を解決する。
+    // 本文は標準入力で渡し、一時ディレクトリには生成物だけを置く。
+    const child = await execute(
         cliPath,
         [
             '--target',
@@ -1214,16 +1175,17 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
             'debug',
             '--test-mode',
             ...(recordReturn ? ['--llvm-test-entry'] : []),
-            '--input',
-            entryPath,
             '--output',
             outputBase,
         ],
         {
+            cwd: path.dirname(path.resolve(c.file)),
+            stdinText: c.source,
             env: {
                 ...process.env,
                 NO_COLOR: 'true',
-                ...(clangBin ? { NEPL_LLVM_CLANG_BIN: clangBin } : {}),
+                ...(process.env.NEPL_STDLIB_ROOT ? { NEPL_STDLIB_ROOT: resolveStdlibRoot() } : {}),
+                ...(clangBin ? { NEPL_LLVM_CLANG_BIN: path.resolve(clangBin) } : {}),
             },
         },
     );
@@ -1295,7 +1257,7 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
         } else {
             const link = wsl
                 ? await wsl.link(clangBin || 'clang', llPath, exePath, options.optimization, recordReturn)
-                : await runCommand(
+                : await execute(
                     clangBin || 'clang',
                     [options.optimization, llPath, ...(recordReturn ? [observer] : []), '-o', exePath,
                         ...(process.platform === 'win32' ? [] : ['-lm'])],
@@ -1327,7 +1289,7 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
                 const runArgs = Array.isArray(c.argv) ? c.argv.map((v) => String(v)) : [];
                 const runWithArgs = wsl
                     ? await wsl.execute(exePath, runArgs, c.stdin || '', testCaseTimeoutMs())
-                    : await runCommand(exePath, runArgs, {
+                    : await execute(exePath, runArgs, {
                         env: { ...process.env, NO_COLOR: 'true' },
                         stdinText: c.stdin || '',
                     });
@@ -1336,11 +1298,6 @@ async function runSingleLlvmCli(c, workerId, cliPath, options = {}) {
         }
     }
 
-    try {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-    } catch {
-        // noop
-    }
     return result;
 }
 
@@ -2015,6 +1972,7 @@ module.exports = {
     llvmProgramTrapped,
     llvmExitCodeFromProcessResult,
     runCommand,
+    runSingleLlvmCli,
     runAllThreadPool,
     checkResultIds,
     waitForRunners,
