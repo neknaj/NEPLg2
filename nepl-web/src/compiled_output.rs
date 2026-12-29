@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use nepl_core::loader::OverlayText;
+use nepl_core::loader::{EntrySource, OverlayText};
 use nepl_core::source_cache_key::compiled_source_cache_key_part;
 use nepl_core::BuildProfile;
 use wasm_bindgen::{JsCast, JsValue};
@@ -182,7 +182,13 @@ impl<'a> OutputKey<'a> {
         borrowed_overlay(&self.files)
     }
 
-    fn matches(&self, other: &OutputKey<'_>, normalize: bool, lexed: &mut usize) -> bool {
+    fn matches<'b>(
+        &self,
+        other: &OutputKey<'b>,
+        normalize: bool,
+        lexed: &mut usize,
+        prepared: &mut Option<EntrySource<'b>>,
+    ) -> bool {
         if self.entry_path != other.entry_path || self.profile != other.profile
             || self.test_mode != other.test_mode || self.include_wat_comments != other.include_wat_comments
             || self.files.len() != other.files.len()
@@ -192,7 +198,17 @@ impl<'a> OutputKey<'a> {
         }
         if self.source.raw != other.source.raw
             && (!normalize || self.source.normalized(lexed, |s| compiled_source_cache_key_part(s))
-                != other.source.normalized(lexed, |s| compiled_source_cache_key_part(s)))
+                != other.source.normalized(lexed, |s| match s {
+                    // 要求側の原文を字句解析した場合だけ、ミス時の読み込みへ渡す。
+                    // 保存済みの生成物には字句列を追加しない。
+                    Cow::Borrowed(text) => {
+                        let input = EntrySource::new(*text);
+                        let key = input.compiled_cache_key();
+                        *prepared = Some(input);
+                        key
+                    }
+                    Cow::Owned(_) => compiled_source_cache_key_part(s),
+                }))
         {
             return false;
         }
@@ -231,7 +247,7 @@ impl CompiledOutputCache {
         let mut lexed = 0;
         self.entries
             .iter()
-            .find(|entry| entry.key.matches(key, false, &mut lexed))
+            .find(|entry| entry.key.matches(key, false, &mut lexed, &mut None))
             .map(|entry| entry.compiled.as_ref())
     }
 
@@ -240,7 +256,8 @@ impl CompiledOutputCache {
     pub(super) fn lookup<'a>(
         &mut self,
         key: OutputKey<'a>,
-    ) -> Result<(Rc<CompiledWasm>, bool), OutputKey<'a>> {
+    ) -> Result<(Rc<CompiledWasm>, bool), (OutputKey<'a>, Option<EntrySource<'a>>)> {
+        let mut prepared = None;
         // 後方に完全一致の項目があれば、先頭の不一致で字句解析を始める必要もない。
         for normalize in [false, true] {
             // WAT のデバッグ注釈には局所関数や変数の定義位置を含む名前がある。
@@ -249,7 +266,7 @@ impl CompiledOutputCache {
                 break;
             }
             for (index, entry) in self.entries.iter_mut().enumerate() {
-                if entry.key.matches(&key, normalize, &mut self.lexed_sources) {
+                if entry.key.matches(&key, normalize, &mut self.lexed_sources, &mut prepared) {
                     self.hits += 1;
                     let current = !normalize && self.generation_entry == Some(index);
                     if !current {
@@ -264,7 +281,7 @@ impl CompiledOutputCache {
                 }
             }
         }
-        Err(key)
+        Err((key, prepared))
     }
 
     pub(super) fn store(&mut self, key: OutputKey<'_>, compiled: CompiledWasm) -> Rc<CompiledWasm> {
@@ -279,5 +296,45 @@ impl CompiledOutputCache {
         });
         self.stores += 1;
         compiled
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &str, test_mode: bool) -> OutputKey<'_> {
+        OutputKey::new("/main.nepl", text, Files(Vec::new()), BuildProfile::Release, test_mode, false)
+    }
+
+    #[test]
+    fn exact_lookup_and_mode_mismatch_leave_both_sources_unlexed() {
+        let input = key("fn main %fn void i32 \\void: 1\n", false);
+        let old = key("fn main %fn void i32 \\void: 2\n", false).into_owned();
+        let same = key(&input.source.raw, false).into_owned();
+        let other_mode = key("fn main %fn void i32 \\void: 3\n", true).into_owned();
+        let mut lexed = 0;
+        let mut prepared = None;
+        assert!(!old.matches(&input, false, &mut lexed, &mut prepared));
+        assert!(same.matches(&input, false, &mut lexed, &mut prepared));
+        assert!(!other_mode.matches(&input, true, &mut lexed, &mut prepared));
+        assert_eq!(lexed, 0);
+        assert!(prepared.is_none());
+    }
+
+    #[test]
+    fn normalized_lookup_lexes_the_request_once_across_candidates() {
+        let text = "fn main %fn void str \\void: \"東\" // 現在\n";
+        let input = key(text, false);
+        let old = key("fn main %fn void str \\void: \"西\"\n", false).into_owned();
+        let same = key("fn main %fn void str \\void: \"東\" // 保存済み\n", false).into_owned();
+        let mut lexed = 0;
+        let mut prepared = None;
+        assert!(!old.matches(&input, true, &mut lexed, &mut prepared));
+        assert_eq!(lexed, 2);
+        assert_eq!(prepared.as_ref().unwrap().text(), text);
+        assert!(same.matches(&input, true, &mut lexed, &mut prepared));
+        assert_eq!(lexed, 3);
+        assert_eq!(prepared.unwrap().compiled_cache_key(), compiled_source_cache_key_part(text));
     }
 }

@@ -116,30 +116,30 @@ impl<T: OverlayText> Snapshot<T> {
     fn replace(
         &mut self,
         loader: &Loader,
-        cache: &LoaderSessionCache,
+        cache: &mut LoaderSessionCache,
         sources: &'static Sources,
         overlay: &BTreeMap<&Path, &T>,
         entry: &PathBuf,
         requested: &PathBuf,
-        text: &str,
+        source: &mut EntrySource<'_>,
         mode: EditMode,
-    ) -> bool {
+    ) -> Result<bool, CoreError> {
         if self.mode != mode || self.analysis_enabled != cache.bundled_analysis_enabled()
             || self.namespace != cache.namespace_hash || self.stdlib_root != loader.stdlib_root
             || !core::ptr::eq(self.sources, sources) || !self.matches_analysis(loader)
             || self.entry.as_os_str() != entry.as_os_str()
             || self.requested.as_os_str() != requested.as_os_str()
         {
-            return false;
+            return Ok(false);
         }
 
         // パスと本文を一組で比較する。再公開しない依存先も変更・削除の対象となる。
         for (id, previous) in &self.overlay {
             let Some(path) = self.loaded.source_map.path(*id) else {
-                return false;
+                return Ok(false);
             };
             if overlay.get(Path::new(path.as_str())).copied() != Some(previous) {
-                return false;
+                return Ok(false);
             }
         }
 
@@ -150,34 +150,40 @@ impl<T: OverlayText> Snapshot<T> {
             path_to_source_label(&loader.resolve_path(&PathBuf::from(from.as_str()), spec))
                 == to.as_str()
         }) {
-            return false;
+            return Ok(false);
         }
 
         let root = self.loaded.module.root.span.file_id;
-        let lex = lexer::lex(root, text);
-        if lex.diagnostics.iter().any(|d| d.severity == Severity::Error)
-            || Loader::source_outline(&lex).resolve(loader, entry) != *self.layout.surface
-        {
-            return false;
+        if root != LOCAL_FILE {
+            return Ok(false);
         }
-        let Ok(next) = Loader::parse_lexed_module(root, lex, self.layout.imported.clone()) else {
-            return false;
-        };
+        let lex = source.lexed();
+        if lex.diagnostics.iter().any(|d| d.severity == Severity::Error)
+            || Loader::source_outline(lex).resolve(loader, entry) != *self.layout.surface
+        {
+            return Ok(false);
+        }
+        let lex = source.take_tokens().expect("the current entry was just lexed");
+        let mut stats = loader.bundled_stats.get();
+        stats.parsed += 1;
+        loader.bundled_stats.set(stats);
+        cache.record_analysis(BundledAnalysisStats { parsed: 1, ..Default::default() });
+        let next = Loader::parse_lexed_module(root, lex, self.layout.imported.clone())?;
         let loaded = &mut self.loaded;
         if next.directives.len() != self.layout.directives
             || loaded.module.directives.get(..self.layout.directives) != Some(&next.directives[..])
             || Layout::body_len(&next) != Some(self.layout.items)
         {
-            return false;
+            return Ok(false);
         }
 
         // 検査が完了してからルートの本文と位置を更新する。依存先は一切移動しない。
         let items = &mut loaded.module.root.items;
         let Some(start) = items.len().checked_sub(self.layout.items) else {
-            return false;
+            return Ok(false);
         };
-        if !loaded.source_map.replace_unprivileged_source(root, text) {
-            return false;
+        if !loaded.source_map.replace_unprivileged_source(root, source.text()) {
+            return Ok(false);
         }
         let new_body = next.root.items.into_iter().skip(self.layout.directives);
         for (slot, stmt) in items[start..].iter_mut().zip(new_body) {
@@ -186,7 +192,7 @@ impl<T: OverlayText> Snapshot<T> {
         loaded.module.doc = next.doc;
         loaded.module.indent_width = next.indent_width;
         loaded.module.root.span = next.root.span;
-        true
+        Ok(true)
     }
 }
 
@@ -275,23 +281,56 @@ impl<T: OverlayText> BundledEdits<T> {
         mode: EditMode,
         missing: impl Fn(&PathBuf) -> LoaderError,
     ) -> Result<Cow<'a, LoadResult>, LoaderError> {
+        self.load_entry_with_overlay(
+            loader, cache, sources, overlay, path, EntrySource::new(text), mode, missing,
+        )
+    }
+
+    /// 生成物の照合に使った文字列と字句列を、同じ要求の読み込みへ移す。
+    pub fn load_entry_with_overlay<'a>(
+        &'a mut self,
+        loader: &mut Loader,
+        cache: &mut LoaderSessionCache,
+        sources: &'static Sources,
+        overlay: &BTreeMap<&Path, &T>,
+        path: PathBuf,
+        mut source: EntrySource<'_>,
+        mode: EditMode,
+        missing: impl Fn(&PathBuf) -> LoaderError,
+    ) -> Result<Cow<'a, LoadResult>, LoaderError> {
         let entry = canonicalize_path(&path);
         let root = canonicalize_path(&loader.stdlib_root);
         let overrides = entry.starts_with(&root)
             || overlay.keys().any(|path| path.starts_with(&root));
         let eligible = !overrides && cache.content_addressed_stdlib_namespace
-            && text.len() <= MAX_ENTRY_BYTES && !sources.contains_key(&entry);
-        if eligible && self.previous.as_mut().is_some_and(|last| {
-            last.replace(loader, cache, sources, overlay, &entry, &path, text, mode)
-        }) {
+            && source.text().len() <= MAX_ENTRY_BYTES && !sources.contains_key(&entry);
+        // 同じ Loader を連続利用するとき、前の診断用の参照を先に解放する。
+        // 呼び出し側が保存した SourceMap は引き続き共有中であり、書き換えられない。
+        if eligible && self.previous.is_some() && loader.loaded_entry_surface.is_some() {
+            loader.replace_source_map(SourceMap::new(), None);
+        }
+        let replaced = match self.previous.as_mut().filter(|_| eligible) {
+            Some(last) => last.replace(loader, cache, sources, overlay, &entry, &path, &mut source, mode),
+            None => Ok(false),
+        };
+        let replaced = match replaced {
+            Ok(hit) => hit,
+            Err(error) => {
+                // 依存先と型の引数個数を照合した後の構文エラーである。
+                // 通常の解析失敗時と同様に、現在の原文だけを診断用に保持する。
+                self.discard();
+                loader.replace_source_map(SourceMap::new(), None);
+                let _ = source.register(&mut loader.source_map, &entry);
+                return Err(error.into());
+            }
+        };
+        if replaced {
             self.hits += 1;
-            let mut stats = loader.bundled_stats.get();
-            stats.parsed += 1;
-            loader.bundled_stats.set(stats);
-            cache.record_analysis(BundledAnalysisStats { parsed: 1, ..Default::default() });
-            let loaded = &self.previous.as_ref().unwrap().loaded;
-            loader.source_map = loaded.source_map.clone();
-            return Ok(Cow::Borrowed(loaded));
+            let snapshot = self.previous.as_ref().unwrap();
+            loader.replace_source_map(
+                snapshot.loaded.source_map.clone(), Some(snapshot.layout.surface.clone()),
+            );
+            return Ok(Cow::Borrowed(&snapshot.loaded));
         }
 
         // 古い木を解放してから通常の読み込みを開始する。読み込み失敗時も保持しない。
@@ -316,12 +355,12 @@ impl<T: OverlayText> BundledEdits<T> {
             sources.get(path).map(|source| (*source).to_string()).ok_or_else(|| missing(path))
         };
         if overrides {
-            let result = loader.load_inline_with_provider(path, text.to_string(), &mut provider);
+            let result = loader.load_entry_with_provider(path, source, &mut provider);
             cache.record_stdlib_override_load(loader.bundled_analysis_stats());
             return result.map(Cow::Owned);
         }
         let loaded = loader.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
-            path.clone(), text.to_string(), &mut provider, cache, false, None,
+            path.clone(), source, &mut provider, cache, false, None,
             eligible.then_some(&mut layout),
         )?;
         let Some(layout) = layout.filter(|_| complete) else {

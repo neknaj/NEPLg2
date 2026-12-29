@@ -23,13 +23,16 @@ use crate::span::FileId;
 /// not a replacement for diagnostics caching: invalid source uses the raw text
 /// key so a previous successful compile cannot hide a later lexer error.
 pub fn compiled_source_cache_key_part(source: &str) -> String {
+    compiled_key_from_tokens(source, &lex(FileId(0), source))
+}
+
+pub(crate) fn compiled_key_from_tokens(source: &str, lexed: &crate::lexer::LexResult) -> String {
     let raw = || {
         let mut key = String::new();
         push_source_key_part(&mut key, "nepl-source-raw-v1");
         push_source_key_part(&mut key, source);
         key
     };
-    let lexed = lex(FileId(0), source);
     if !lexed.diagnostics.is_empty() {
         return raw();
     }
@@ -38,7 +41,7 @@ pub fn compiled_source_cache_key_part(source: &str) -> String {
     push_source_key_part(&mut key, "nepl-source-token-v2");
     let mut previous_end = None;
     let mut intrinsic_name = false;
-    for token in lexed.tokens {
+    for token in &lexed.tokens {
         if intrinsic_name {
             if let TokenKind::StringLiteral(name) = &token.kind {
                 if CoreIntrinsicKind::from_intrinsic_name(name)

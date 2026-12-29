@@ -33,7 +33,7 @@ use nepl_core::artifact::{
 };
 use nepl_core::lexer::{lex, Token, TokenKind};
 use nepl_core::loader::{
-    BundledEdits, EditMode, Loader, LoaderError, LoaderSessionCache, OverlayText,
+    BundledEdits, EditMode, EntrySource, Loader, LoaderError, LoaderSessionCache, OverlayText,
     NeplMetaDependencyEdgePreTypecheckProbe, SourceMap,
 };
 use nepl_core::parser::parse_tokens;
@@ -3565,7 +3565,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
     profile: Option<BuildProfile>,
     include_wat_comments: bool,
     test_mode: bool,
-    mut edits: Option<&mut BundledEdits<WebText>>,
+    mut edits: Option<(&mut BundledEdits<WebText>, Option<EntrySource<'_>>)>,
     loader_cache: Option<&mut LoaderSessionCache>,
     resource_summary_value_cache: Option<&mut ResourceSummaryValueCache>,
     proof_candidate: Option<ProofCandidate<'_>>,
@@ -3628,7 +3628,7 @@ fn compile_wasm_with_bundled_sources_and_cache(
         || has_dependency_artifacts
         || !core::ptr::eq(bundled_sources, stdlib_sources())
     {
-        if let Some(previous) = edits.take() {
+        if let Some((previous, _)) = edits.take() {
             previous.discard();
         }
     }
@@ -3664,13 +3664,13 @@ fn compile_wasm_with_bundled_sources_and_cache(
                 ).map(Cow::Owned)
             }
             _ => match edits {
-                Some(previous) => previous.load_with_overlay(
+                Some((previous, prepared)) => previous.load_entry_with_overlay(
                     &mut loader,
                     cache,
                     stdlib_sources(),
                     &overlay_sources,
                     PathBuf::from(entry_path),
-                    source,
+                    prepared.unwrap_or_else(|| EntrySource::new(source)),
                     EditMode { profile: active_profile, test_mode, include_wat_comments },
                     &missing,
                 ),
@@ -5604,12 +5604,12 @@ impl CompilerSession {
         let files = Files::new(vfs, None, Some(&self.vfs_transfers));
         let input = OutputKey::new(entry_path, source, files, parsed, test_mode, false);
         let lookup = self.compiled_output_cache.borrow_mut().lookup(input);
-        let key = match lookup {
+        let (key, prepared) = match lookup {
             Ok((compiled, current)) => {
                 self.remember_output_hit(&compiled, current);
                 return Ok(compiled.wasm.clone());
             }
-            Err(key) => key,
+            Err(miss) => miss,
         };
         let preseed_artifact = self.resource_summary_proof_artifact.borrow().clone();
         let candidate = preseed_artifact
@@ -5641,7 +5641,7 @@ impl CompilerSession {
                 Some(parsed),
                 false,
                 test_mode,
-                Some(&mut *self.bundled_edits.borrow_mut()),
+                Some((&mut *self.bundled_edits.borrow_mut(), prepared)),
                 Some(&mut cache),
                 Some(&mut resource_summary_value_cache),
                 candidate,
@@ -5732,7 +5732,7 @@ impl CompilerSession {
                 Some(parsed),
                 false,
                 test_mode,
-                Some(&mut *self.bundled_edits.borrow_mut()),
+                Some((&mut *self.bundled_edits.borrow_mut(), None)),
                 Some(&mut loader_cache),
                 Some(&mut resource_summary_value_cache),
                 None,
@@ -5783,7 +5783,7 @@ impl CompilerSession {
         let files = Files::new(Some(vfs), None, Some(&self.vfs_transfers));
         let input = OutputKey::new(entry_path, source, files, profile, false, include_wat_comments);
         let lookup = self.compiled_output_cache.borrow_mut().lookup(input);
-        let key = match lookup {
+        let (key, prepared) = match lookup {
             Ok((compiled, current)) => {
                 self.remember_output_hit(&compiled, current);
                 return compile_outputs_from_compiled(
@@ -5793,7 +5793,7 @@ impl CompilerSession {
                     error
                 });
             }
-            Err(key) => key,
+            Err(miss) => miss,
         };
         let preseed_artifact = self.resource_summary_proof_artifact.borrow().clone();
         if preseed_artifact.is_some() {
@@ -5821,7 +5821,7 @@ impl CompilerSession {
                 Some(profile),
                 include_wat_comments,
                 false,
-                Some(&mut *self.bundled_edits.borrow_mut()),
+                Some((&mut *self.bundled_edits.borrow_mut(), prepared)),
                 Some(&mut loader_cache),
                 Some(&mut resource_summary_value_cache),
                 preseed_artifact.as_deref().map(ProofCandidate::Memory),

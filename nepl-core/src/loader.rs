@@ -29,10 +29,12 @@ pub use crate::source_map::{SourceCapabilities, SourceMap, SourcePath};
 
 mod bundled;
 mod entry_edit;
+mod entry_source;
 mod preload;
 use preload::ShallowTypeArityHintCache;
 pub use bundled::{BundledAnalysis, BundledAnalysisStats};
 pub use entry_edit::{BundledEdits, EditMode, OverlayText};
+pub use entry_source::EntrySource;
 
 const LOADER_SESSION_CACHE_VERSION: &str = "neplg2-loader-session-cache-v2";
 const CACHED_MODULE_FILE_ID: FileId = FileId(u32::MAX - 1);
@@ -44,6 +46,7 @@ const LOCAL_FILE: FileId = FileId(0);
 struct LoaderSource<'a> {
     text: &'a str,
     hash: core::cell::OnceCell<u64>,
+    entry: Option<&'a EntrySource<'a>>,
 }
 
 impl<'a> LoaderSource<'a> {
@@ -51,6 +54,7 @@ impl<'a> LoaderSource<'a> {
         Self {
             text,
             hash: core::cell::OnceCell::new(),
+            entry: None,
         }
     }
 
@@ -726,6 +730,7 @@ impl CachedAritySurface {
 pub struct Loader {
     stdlib_root: PathBuf,
     source_map: SourceMap,
+    loaded_entry_surface: Option<SharedAritySurface>,
     bundled: Option<bundled::BundledRecords>,
     bundled_stats: core::cell::Cell<BundledAnalysisStats>,
     #[cfg(test)]
@@ -737,11 +742,17 @@ impl Loader {
         Self {
             stdlib_root: canonicalize_path(&stdlib_root),
             source_map: SourceMap::new(),
+            loaded_entry_surface: None,
             bundled: None,
             bundled_stats: core::cell::Cell::default(),
             #[cfg(test)]
             reused_surface_hashes: core::cell::Cell::default(),
         }
+    }
+
+    fn replace_source_map(&mut self, map: SourceMap, root: Option<SharedAritySurface>) {
+        self.source_map = map;
+        self.loaded_entry_surface = root;
     }
 
     pub fn source_map(&self) -> &SourceMap {
@@ -782,7 +793,16 @@ impl Loader {
         }
         let mut eligible = BTreeSet::new();
         eligible.insert(root_surface.canonical_module_path.clone());
-        let mut pending = eligible.iter().cloned().collect::<Vec<_>>();
+        let mut pending = Vec::new();
+        for edge in &root_surface.dependency_edges {
+            if edge.kind == NeplMetaModuleDependencyKind::Include
+                || edge.kind == NeplMetaModuleDependencyKind::Import && edge.test_dependency
+            {
+                if eligible.insert(edge.target_path.clone()) {
+                    pending.push(edge.target_path.clone());
+                }
+            }
+        }
         while let Some(path) = pending.pop() {
             let Some((file_id, source_path)) = source_map
                 .iter_paths()
@@ -832,9 +852,10 @@ impl Loader {
 
     /// 宣言一覧と構文木は一回の読み込みで取得した同じ本文と解決先を使う。
     fn load_filesystem_entry(&mut self, path: PathBuf, src: String) -> Result<LoadResult, LoaderError> {
+        let src = EntrySource::from(src);
         let mut shallow_type_arity_cache = ShallowTypeArityHintCache::for_snapshot();
         let module_surface = shallow_type_arity_cache
-            .filesystem_surface(self, &path, LOCAL_FILE, &LoaderSource::new(&src))
+            .filesystem_surface(self, &path, LOCAL_FILE, &src.source())
             .to_nepl_meta_module_surface(&path);
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
@@ -852,12 +873,12 @@ impl Loader {
         ) {
             Ok(m) => m,
             Err(e) => {
-                self.source_map = sm.clone();
+                self.replace_source_map(sm.clone(), None);
                 return Err(e);
             }
         };
         self.localize_merged_test_directives(&mut module, &sm, &module_surface);
-        self.source_map = sm.clone();
+        self.replace_source_map(sm.clone(), None);
         Ok(LoadResult {
             module,
             source_map: sm,
@@ -873,13 +894,24 @@ impl Loader {
         src: String,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
     ) -> Result<LoadResult, LoaderError> {
+        self.load_entry_with_provider(path, src.into(), provider)
+    }
+
+    fn load_entry_with_provider(
+        &mut self,
+        path: PathBuf,
+        src: EntrySource<'_>,
+        provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
+    ) -> Result<LoadResult, LoaderError> {
         loader_log!("[Loader] load_inline_with_provider: path={:?}", path);
-        let module_surface = self.nepl_meta_module_surface_for_source(&path, &src, None);
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
         let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
+        let (module_surface, _) = self.entry_surface(
+            &path, &src, &mut shallow_type_arity_cache, None,
+        );
         let mut module = match self.load_from_contents_with(
             path,
             src,
@@ -899,7 +931,7 @@ impl Loader {
             Ok(m) => m,
             Err(e) => {
                 loader_log!("[Loader] load_inline_with_provider: failed: {:?}", e);
-                self.source_map = sm.clone();
+                self.replace_source_map(sm.clone(), None);
                 return Err(e);
             }
         };
@@ -908,7 +940,7 @@ impl Loader {
             "[Loader] load_inline_with_provider: success. cache_size={}",
             cache.len()
         );
-        self.source_map = sm.clone();
+        self.replace_source_map(sm.clone(), None);
         Ok(LoadResult {
             module,
             source_map: sm,
@@ -927,7 +959,7 @@ impl Loader {
     ) -> Result<LoadResult, LoaderError> {
         self.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
             path,
-            src,
+            src.into(),
             provider,
             session_cache,
             false,
@@ -948,18 +980,21 @@ impl Loader {
         path: PathBuf,
         src: String,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
-        session_cache: Option<&mut LoaderSessionCache>,
+        mut session_cache: Option<&mut LoaderSessionCache>,
     ) -> Result<LoadResult, LoaderError> {
         loader_log!(
             "[Loader] load_dependency_inline_with_provider_and_cache: path={:?}",
             path
         );
-        let module_surface = self.nepl_meta_module_surface_for_source(&path, &src, None);
+        let src = EntrySource::from(src);
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
         let mut imported: BTreeSet<PathBuf> = BTreeSet::new();
         let mut shallow_type_arity_cache = ShallowTypeArityHintCache::new();
+        let (module_surface, _) = self.entry_surface(
+            &path, &src, &mut shallow_type_arity_cache, session_cache.as_deref_mut(),
+        );
         let mut module = match self.load_from_contents_with(
             path,
             src,
@@ -982,7 +1017,7 @@ impl Loader {
                     "[Loader] load_dependency_inline_with_provider_and_cache: failed: {:?}",
                     e
                 );
-                self.source_map = sm.clone();
+                self.replace_source_map(sm.clone(), None);
                 return Err(e);
             }
         };
@@ -991,7 +1026,7 @@ impl Loader {
             "[Loader] load_dependency_inline_with_provider_and_cache: success. cache_size={}",
             cache.len()
         );
-        self.source_map = sm.clone();
+        self.replace_source_map(sm.clone(), None);
         Ok(LoadResult {
             module,
             source_map: sm,
@@ -1016,7 +1051,7 @@ impl Loader {
     ) -> Result<LoadResult, LoaderError> {
         self.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
             path,
-            src,
+            src.into(),
             provider,
             session_cache,
             true,
@@ -1040,7 +1075,7 @@ impl Loader {
     ) -> Result<LoadResult, LoaderError> {
         self.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
             path,
-            src,
+            src.into(),
             provider,
             session_cache,
             true,
@@ -1052,7 +1087,7 @@ impl Loader {
     fn load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
         &mut self,
         path: PathBuf,
-        src: String,
+        src: EntrySource<'_>,
         provider: &mut dyn FnMut(&PathBuf) -> Result<String, LoaderError>,
         session_cache: &mut LoaderSessionCache,
         collect_nepl_meta_edge_probes: bool,
@@ -1064,8 +1099,6 @@ impl Loader {
             path
         );
         let before = self.bundled_analysis_stats();
-        let module_surface =
-            self.nepl_meta_module_surface_for_source(&path, &src, Some(session_cache));
         let mut sm = SourceMap::new();
         let mut cache: BTreeMap<PathBuf, Module> = BTreeMap::new();
         let mut processing: BTreeSet<PathBuf> = BTreeSet::new();
@@ -1076,6 +1109,10 @@ impl Loader {
         } else {
             ShallowTypeArityHintCache::new()
         };
+        let (module_surface, root) = self.entry_surface(
+            &path, &src, &mut shallow_type_arity_cache, Some(session_cache),
+        );
+        let loaded_entry_surface = capture.is_some().then_some(root);
         let mut nepl_meta_edge_probes = Vec::new();
         let mut materialized_public_surfaces = Vec::new();
         let nepl_meta_edge_probes_out =
@@ -1118,7 +1155,7 @@ impl Loader {
                     "[Loader] load_inline_with_provider_and_cache: failed: {:?}",
                     e
                 );
-                self.source_map = sm.clone();
+                self.replace_source_map(sm.clone(), None);
                 return Err(e);
             }
         };
@@ -1128,7 +1165,7 @@ impl Loader {
             "[Loader] load_inline_with_provider_and_cache: success. cache_size={}",
             cache.len()
         );
-        self.source_map = sm.clone();
+        self.replace_source_map(sm.clone(), loaded_entry_surface);
         Ok(LoadResult {
             module,
             source_map: sm,
@@ -1301,6 +1338,13 @@ impl Loader {
         let canon = canonicalize_path(&entry_path);
         let file_id = LOCAL_FILE;
         let mut shallow = ShallowTypeArityHintCache::new();
+        if let Some(root) = self.matching_entry_surface(&canon, source) {
+            shallow.insert(canon.clone(), ShallowTypeArityHintCacheEntry {
+                surface: root.clone(),
+                complete_hints: None,
+                merged_declarations: None,
+            });
+        }
         let surface = self.shallow_type_arity_surface(
             &canon, file_id, &LoaderSource::new(source), &mut shallow, Some(session_cache),
         );
@@ -1358,17 +1402,30 @@ impl Loader {
         let entry_source = match read_file_to_string(&canonical_entry) {
             Ok(source) => source,
             Err(e) => {
-                self.source_map = SourceMap::new();
+                self.replace_source_map(SourceMap::new(), None);
                 return Err(e);
             }
         };
         self.load_filesystem_entry(canonical_entry, entry_source)
     }
 
-    fn load_from_contents(
+    /// 入口の依存先とテスト権限は、型の引数個数の取得と同じ宣言から求める。
+    fn entry_surface(
+        &self,
+        path: &PathBuf,
+        src: &EntrySource<'_>,
+        shallow: &mut ShallowTypeArityHintCache,
+        cache: Option<&mut LoaderSessionCache>,
+    ) -> (NeplMetaModuleSurface, SharedAritySurface) {
+        let canon = canonicalize_path(path);
+        let root = self.shallow_type_arity_surface(&canon, LOCAL_FILE, &src.source(), shallow, cache);
+        (root.to_nepl_meta_module_surface(&canon), root)
+    }
+
+    fn load_from_contents<'a>(
         &self,
         path: PathBuf,
-        src: String,
+        src: impl Into<EntrySource<'a>>,
         sm: &mut SourceMap,
         cache: &mut BTreeMap<PathBuf, Module>,
         processing: &mut BTreeSet<PathBuf>,
@@ -1386,7 +1443,7 @@ impl Loader {
                 canon
             )));
         }
-        let (file_id, src) = LoaderSource::register(sm, &canon, src);
+        let (file_id, src, tokens) = src.into().register(sm, &canon);
         let type_arity_hints = self.imported_type_arity_hints(
             &canon,
             file_id,
@@ -1394,7 +1451,7 @@ impl Loader {
             shallow_type_arity_cache,
             is_root,
         )?;
-        let module = self.parse_source(&canon, file_id, &src, type_arity_hints)?;
+        let module = self.parse_source_with_tokens(&canon, file_id, &src, type_arity_hints, tokens)?;
         sm.set_capabilities(
             file_id,
             self.source_capabilities_for_module(&canon, &module),
@@ -1413,10 +1470,10 @@ impl Loader {
         Ok(module)
     }
 
-    fn load_from_contents_with(
+    fn load_from_contents_with<'a>(
         &self,
         path: PathBuf,
-        src: String,
+        src: impl Into<EntrySource<'a>>,
         sm: &mut SourceMap,
         cache: &mut BTreeMap<PathBuf, Module>,
         processing: &mut BTreeSet<PathBuf>,
@@ -1447,7 +1504,7 @@ impl Loader {
                 canon
             )));
         }
-        let (file_id, src) = LoaderSource::register(sm, &canon, src);
+        let (file_id, src, tokens) = src.into().register(sm, &canon);
         let type_arity_hints = self.imported_type_arity_hints_with(
             &canon,
             file_id,
@@ -1458,13 +1515,15 @@ impl Loader {
             session_cache.as_deref_mut(),
         )?;
         let module = if let Some(capture) = capture {
-            let module = self.parse_source(&canon, file_id, &src, type_arity_hints.clone())?;
+            let module = self.parse_source_with_tokens(
+                &canon, file_id, &src, type_arity_hints.clone(), tokens,
+            )?;
             *capture = shallow_type_arity_cache.get(&canon).and_then(|root| {
                 entry_edit::Layout::new(&module, &root.surface, type_arity_hints)
             });
             module
         } else {
-            self.parse_source(&canon, file_id, &src, type_arity_hints)?
+            self.parse_source_with_tokens(&canon, file_id, &src, type_arity_hints, tokens)?
         };
         sm.set_capabilities(
             file_id,
@@ -2198,7 +2257,14 @@ impl Loader {
         // diagnostics remain the responsibility of the normal parser and
         // `process_directives` path; this artifact is only kind metadata for
         // NEPLg2.1 prefix type boundaries.
-        let lex = lexer::lex(file_id, src.text);
+        let scanned;
+        let lex = match src.entry {
+            Some(entry) if file_id == LOCAL_FILE => entry.lexed(),
+            _ => {
+                scanned = entry_source::lex(file_id, src.text);
+                &scanned
+            }
+        };
         if lex
             .diagnostics
             .iter()
@@ -2215,7 +2281,7 @@ impl Loader {
             return surface;
         }
 
-        let surface = Self::source_outline(&lex).resolve_with(resolve);
+        let surface = Self::source_outline(lex).resolve_with(resolve);
         loader_stage_finish("compute_source_arity_surface", base, stage_start);
         surface
     }
@@ -2838,8 +2904,22 @@ impl Loader {
         src: &LoaderSource<'_>,
         hints: Vec<(String, usize)>,
     ) -> Result<Module, CoreError> {
+        self.parse_source_with_tokens(canon, file_id, src, hints, None)
+    }
+
+    fn parse_source_with_tokens(
+        &self,
+        canon: &PathBuf,
+        file_id: FileId,
+        src: &LoaderSource<'_>,
+        hints: Vec<(String, usize)>,
+        tokens: Option<lexer::LexResult>,
+    ) -> Result<Module, CoreError> {
         if let Some(module) = self.bundled_module(canon, file_id, src, &hints) {
             return Ok(module);
+        }
+        if let Some(tokens) = tokens {
+            return Self::parse_lexed_module(file_id, tokens, hints);
         }
         self.parse_module_with_type_arity_hints(file_id, src.text, hints)
     }
@@ -2850,7 +2930,7 @@ impl Loader {
         src: impl AsRef<str>,
         type_arity_hints: Vec<(String, usize)>,
     ) -> Result<Module, CoreError> {
-        let lex = lexer::lex(file_id, src.as_ref());
+        let lex = entry_source::lex(file_id, src.as_ref());
         Self::parse_lexed_module(file_id, lex, type_arity_hints)
     }
 

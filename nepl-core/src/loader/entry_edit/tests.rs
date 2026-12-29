@@ -328,3 +328,213 @@ fn an_overlay_of_a_bundled_path_bypasses_both_levels_of_reuse() {
     assert_eq!(edits.hits(), 0);
     assert_eq!(edits.stores(), 2);
 }
+
+fn counted<T>(text: &str, f: impl FnOnce() -> T) -> (T, usize) {
+    entry_source::WATCH.with(|watch| {
+        watch.replace(Some((text.to_string(), 0)));
+        let result = f();
+        let (_, count) = watch.take().unwrap();
+        (result, count)
+    })
+}
+
+#[test]
+fn the_entry_is_lexed_once_with_and_without_a_provider_cache() {
+    let source = "#entry main\n#no_prelude\n// 日本語\nfn main %fn void str \\void:\n    \"東西\"\n";
+    let path = PathBuf::from(MAIN);
+    let (native, calls) = counted(source, || loader().load_inline(path.clone(), source.into()).unwrap());
+    assert_eq!(calls, 1);
+    let mut cache = session();
+    for cached in [false, true, true] {
+        let (loaded, calls) = counted(source, || {
+            let mut provider = |_: &PathBuf| panic!("no imports");
+            if cached {
+                loader().load_inline_with_provider_and_cache(
+                    path.clone(), source.into(), &mut provider, &mut cache,
+                )
+            } else {
+                loader().load_inline_with_provider(path.clone(), source.into(), &mut provider)
+            }
+        });
+        let loaded = loaded.unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(loaded.module, native.module);
+        assert_eq!(loaded.module_surface, native.module_surface);
+        assert_eq!(loaded.source_map.get(LOCAL_FILE), Some(source));
+    }
+}
+
+#[test]
+fn a_missed_output_lookup_transfers_tokens_only_for_the_current_entry() {
+    let sources = bundle(false, false);
+    let mut edits = BundledEdits::<String>::default();
+    let mut cache = session();
+    let first = SIMPLE.replace("11", "12 // 編集前");
+    let next = SIMPLE.replace("11", "34 // 編集後");
+    let changed = next.replace("facade", "extra");
+    for text in [&first, &next, &changed] {
+        let reference = crate::source_cache_key::compiled_source_cache_key_part(text);
+        let (loaded, calls) = counted(text, || {
+            let source = EntrySource::new(text);
+            assert_eq!(source.compiled_cache_key(), reference);
+            edits.load_entry_with_overlay(
+                &mut loader(), &mut cache, sources, &BTreeMap::new(),
+                PathBuf::from(MAIN), source, MODE, |path| LoaderError::Io(path_to_source_label(path)),
+            ).unwrap()
+        });
+        assert_eq!(calls, 1);
+        compare_fresh(&loaded, text, sources);
+    }
+    assert_eq!(edits.hits(), 1);
+    assert_eq!(edits.stores(), 2);
+}
+
+#[test]
+fn a_prepared_entry_retains_diagnostics_and_never_revives_an_old_revision() {
+    let mut edits = BundledEdits::<String>::default();
+    let mut cache = session();
+    let sources = bundle(false, false);
+    let path = PathBuf::from(MAIN);
+    for text in [SIMPLE.replace("11", "\"語"), SIMPLE.replace("11", "let")] {
+        let _ = read(&mut edits, &mut cache, sources, SIMPLE, MODE);
+        let mut current = loader();
+        let parsed = cache.stats().bundled_analysis.parsed;
+        let (error, calls) = counted(&text, || {
+            let source = EntrySource::new(&text);
+            let _ = source.compiled_cache_key();
+            edits.load_entry_with_overlay(
+                &mut current, &mut cache, sources, &BTreeMap::new(), path.clone(),
+                source, MODE, |path| LoaderError::Io(path_to_source_label(path)),
+            ).unwrap_err()
+        });
+        let expected = loader().load_inline_with_provider(
+            path.clone(), text.clone(),
+            &mut |p| Ok(sources.get(p).expect("known dependency").to_string()),
+        ).unwrap_err();
+        assert_eq!(error.to_string(), expected.to_string());
+        assert_eq!(current.bundled_analysis_stats().parsed, 1);
+        assert_eq!(cache.stats().bundled_analysis.parsed, parsed + 1);
+        assert_eq!(current.source_map().get(LOCAL_FILE), Some(text.as_str()));
+        assert_eq!(edits.retained_files(), 0);
+        assert_eq!(calls, 1);
+    }
+}
+
+#[test]
+fn changed_test_imports_and_dependency_text_have_independent_tokens() {
+    let mut cache = session();
+    let mut edits = BundledEdits::<String>::default();
+    let path = Path::new("C:/nepl-test/user/helper.nepl");
+    let original = SIMPLE.replace("facade", "./helper");
+    let enabled = original.replace("as *", "as * with tests");
+    let old = String::from("#no_prelude\n#test\npub fn check %fn void i32 \\void:\n    3\n");
+    let new = old.replace("3", "52");
+    for (text, dependency, active) in [
+        (&original, &old, false), (&enabled, &old, true), (&enabled, &new, true),
+    ] {
+        let overlay = BTreeMap::from([(path, dependency)]);
+        let (loaded, calls) = counted(text, || {
+            let source = EntrySource::new(text);
+            let _ = source.compiled_cache_key();
+            edits.load_entry_with_overlay(
+                &mut loader(), &mut cache, bundle(false, false), &overlay,
+                PathBuf::from(MAIN), source, MODE, |p| LoaderError::Io(path_to_source_label(p)),
+            ).unwrap()
+        });
+        assert_eq!(calls, 1);
+        assert_eq!(loaded.source_map.get(FileId(1)), Some(dependency.as_str()));
+        let has_test = loaded.module.root.items.iter().any(|item| {
+            matches!(item, Stmt::Directive(Directive::Test { span }) if span.file_id == FileId(1))
+        });
+        assert_eq!(has_test, active);
+        let fresh = loader().load_inline_with_provider(
+            PathBuf::from(MAIN), text.clone(), &mut |p| {
+                assert_eq!(p, path);
+                Ok(dependency.clone())
+            },
+        ).unwrap();
+        assert_eq!(loaded.module, fresh.module);
+        assert_eq!(loaded.module_surface, fresh.module_surface);
+    }
+    assert_eq!(edits.hits(), 0);
+    assert_eq!(edits.stores(), 3);
+}
+
+fn dependency_hash(
+    current: &Loader,
+    cache: &mut LoaderSessionCache,
+    sources: &'static Sources,
+    path: &str,
+    text: &str,
+) -> u64 {
+    current.root_dependency_aggregate_public_surface_hash_for_source_with_cache(
+        PathBuf::from(path), text,
+        &mut |p| Ok(sources.get(p).expect("known dependency").to_string()), cache,
+    ).unwrap()
+}
+
+#[test]
+fn hashing_the_loaded_revision_reuses_only_its_root_outline() {
+    let mut current = loader();
+    let mut edits = BundledEdits::<String>::default();
+    let mut cache = session();
+    let sources = bundle(false, false);
+    let next = SIMPLE.replace("11", "15 // 本文の変更");
+    for text in [SIMPLE, &next] {
+        let expected = dependency_hash(&loader(), &mut session(), sources, MAIN, text);
+        let (hash, calls) = counted(text, || {
+            let _ = edits.load(
+                &mut current, &mut cache, sources, PathBuf::from(MAIN), text, MODE,
+                |p| LoaderError::Io(path_to_source_label(p)),
+            ).unwrap();
+            dependency_hash(&current, &mut cache, sources, MAIN, text)
+        });
+        assert_eq!(hash, expected);
+        assert_eq!(calls, 1);
+    }
+    assert_eq!(edits.hits(), 1);
+    // 再公開先が変われば、ルートの字句列を使い回しても依存先の識別子が変わる。
+    let previous = dependency_hash(&current, &mut session(), sources, MAIN, &next);
+    let changed = bundle(false, true);
+    let expected = dependency_hash(&loader(), &mut session(), changed, MAIN, &next);
+    let (hash, calls) = counted(&next, || {
+        dependency_hash(&current, &mut session(), changed, MAIN, &next)
+    });
+    assert_eq!(calls, 0);
+    assert_eq!(hash, expected);
+    assert_ne!(hash, previous);
+}
+
+#[test]
+fn other_sources_and_failed_loads_do_not_inherit_the_last_outline() {
+    let mut current = loader();
+    let mut edits = BundledEdits::<String>::default();
+    let sources = bundle(false, false);
+    let mut cache = session();
+    let _ = edits.load(
+        &mut current, &mut cache, sources, PathBuf::from(MAIN), SIMPLE, MODE,
+        |p| LoaderError::Io(path_to_source_label(p)),
+    ).unwrap();
+    let changed = SIMPLE.replace("facade", "extra");
+    let check = |loader_under_test: &Loader, path: &str, text: &str| {
+        let expected = dependency_hash(&loader(), &mut session(), sources, path, text);
+        let (hash, calls) = counted(text, || {
+            dependency_hash(loader_under_test, &mut session(), sources, path, text)
+        });
+        assert_eq!(hash, expected);
+        assert_eq!(calls, 1);
+    };
+    check(&current, MAIN, &changed);
+    check(&current, "C:/nepl-test/user/other.nepl", SIMPLE);
+    let broken = SIMPLE.replace("11", "\"未完");
+    assert!(edits.load(
+        &mut current, &mut cache, sources, PathBuf::from(MAIN), &broken, MODE,
+        |p| LoaderError::Io(path_to_source_label(p)),
+    ).is_err());
+    check(&current, MAIN, &broken);
+    current.load_inline_with_provider(
+        PathBuf::from(MAIN), SIMPLE.into(),
+        &mut |p| Ok(sources.get(p).expect("known dependency").to_string()),
+    ).unwrap();
+    check(&current, MAIN, SIMPLE);
+}
