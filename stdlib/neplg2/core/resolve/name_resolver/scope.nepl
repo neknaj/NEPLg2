@@ -62,12 +62,11 @@
 #import "./id" as *
 #import "./kind" as *
 
-//: SelfhostNameScope: binding table を所有する scope
-//:
-//: [注意/ちゅうい]:
-//: - `bindings` は insertion order で保持され、検索は末尾から行うことで後勝ち shadowing を表します。
+//: 束縛を登録順に保持し、後から登録した局所名を優先する。
+//: モジュール項目の位置から定義を引く表を別に保持する。名前を導入しない項目には ID がない。
 pub struct SelfhostNameScope:
     bindings %Vec SelfhostNameBinding
+    declarations %Vec Option SelfhostDefId
 
 //: SelfhostNameScopeAddResult: binding 追加後の scope と割り当てた DefId
 pub struct SelfhostNameScopeAddResult:
@@ -79,13 +78,14 @@ pub fn selfhost_name_scope_new %impure fn void Result SelfhostNameScope StdError
     let bindings_result %Result Vec SelfhostNameBinding StdErrorKind v::new
     match bindings_result:
         Result::Ok bindings:
-            Result::Ok SelfhostNameScope bindings
+            Result::Ok SelfhostNameScope bindings v::empty
         Result::Err e:
             Result::Err e
 
 //: `SelfhostNameScope` の所有権を受け取り、名前と定義の対応を保持する表を[解放/かいほう]する。
 pub fn free %impure fn SelfhostNameScope unit \scope:
-    v::free field::get scope "bindings"
+    v::free scope.bindings
+    v::free scope.declarations
 
 //: selfhost_name_scope_len: scope 内の binding 数を[返/かえ]す
 pub fn selfhost_name_scope_len %fn &SelfhostNameScope i32 \scope:
@@ -122,31 +122,80 @@ pub fn selfhost_name_scope_add_result_into_scope %impure fn SelfhostNameScopeAdd
 pub fn selfhost_name_scope_add_binding %impure fn SelfhostNameScope impure fn SelfhostNameBinding Result SelfhostNameScopeAddResult StdErrorKind \scope\binding:
     let def_id %SelfhostDefId SelfhostDefId selfhost_name_scope_len &scope
     let bindings %Vec SelfhostNameBinding field::get scope "bindings"
+    let declarations scope.declarations
     let item %SelfhostNameBinding selfhost_name_binding_new binding.name some def_id binding.kind binding.span
     match v::push bindings item:
         Result::Ok next_bindings:
-            Result::Ok selfhost_name_scope_add_result_new SelfhostNameScope next_bindings def_id
+            Result::Ok selfhost_name_scope_add_result_new SelfhostNameScope next_bindings declarations def_id
         Result::Err e:
             let error %StdErrorKind field::get e "error"
             v::free v::into_owner e
+            v::free declarations
             Result::Err error
 
-//: selfhost_name_scope_get: DefId の binding record を[返/かえ]す
-pub fn selfhost_name_scope_get %fn &SelfhostNameScope fn SelfhostDefId Option SelfhostNameBinding \scope\def_id:
-    if:
-        lt def_id.index 0
-        then:
-            none
-        else:
-            let bindings %&Vec SelfhostNameBinding field::get_ref scope "bindings"
-            v::get bindings def_id.index
+//: 名前検索では束縛の登録順を走査する。宣言順の検査ではモジュールの項目位置を参照する。
+pub fn selfhost_name_scope_binding %fn &SelfhostNameScope fn i32 Option SelfhostNameBinding \scope\position:
+    v::get field::get_ref scope "bindings" position
 
-//: 親スコープの束縛を[宣言/せんげん]順に[複製/ふくせい]し、各 `DefId` と束縛の対応を維持する。
-//: 子スコープに[追加/ついか]した[名前/なまえ]は親に影響しない。時間と[追加/ついか][領域/りょういき]は束縛の数に比例する。
+//: 定義 ID の格納位置は、モジュールの項目位置や出力順が変化しても不変である。
+pub fn selfhost_name_scope_get %fn &SelfhostNameScope fn SelfhostDefId Option SelfhostNameBinding \scope\def_id:
+    selfhost_name_scope_binding scope def_id.index
+
+//: 関数や局所ブロックに必要な束縛だけを複製する。定義 ID は保持する。
+//: 構文木の項目位置を参照する処理はモジュールの宣言表を借用する。
+pub fn selfhost_local_scope %impure fn &SelfhostNameScope Result SelfhostNameScope StdErrorKind \scope:
+    match v::try_clone field::get_ref scope "bindings":
+        Result::Err e: Result::Err e
+        Result::Ok bindings: Result::Ok SelfhostNameScope bindings v::empty
+
+//: 親スコープの束縛と宣言表を複製し、定義 ID との対応を維持する。
+//: 子への追加は親に影響しない。時間と追加領域は束縛数とモジュール項目数の和に比例する。
 pub fn selfhost_name_scope_fork %impure fn &SelfhostNameScope Result SelfhostNameScope StdErrorKind \scope:
     match v::try_clone field::get_ref scope "bindings":
         Result::Err e: Result::Err e
-        Result::Ok bindings: Result::Ok SelfhostNameScope bindings
+        Result::Ok bindings:
+            match v::try_clone field::get_ref scope "declarations":
+                Result::Ok declarations: Result::Ok SelfhostNameScope bindings declarations
+                Result::Err e:
+                    v::free bindings
+                    Result::Err e
+
+//: モジュールの項目数に合わせて未登録の宣言表を確保する。
+//: 項目の配置順と束縛の登録順は独立している。
+pub fn selfhost_module_scope %impure fn i32 Result SelfhostNameScope StdErrorKind \count:
+    match v::filled count %Option SelfhostDefId none:
+        Result::Err e: Result::Err e
+        Result::Ok declarations: Result::Ok SelfhostNameScope v::empty declarations
+
+//: 宣言表の位置は構文木の項目に対応する。局所束縛の追加で表の長さは変化しない。
+pub fn selfhost_declaration_count %fn &SelfhostNameScope i32 \scope:
+    v::len field::get_ref scope "declarations"
+
+//: 項目位置に対応する登録済みの定義 ID を返す。
+pub fn selfhost_declaration_id %fn &SelfhostNameScope fn i32 Option SelfhostDefId \scope\index:
+    match v::get field::get_ref scope "declarations" index:
+        Option::None: none
+        Option::Some id: id
+
+//: 束縛の登録時に発行した ID を指定した項目に対応付ける。
+//: 同じ位置の再登録は既存の参照を無効にするため拒否する。失敗時はスコープを解放する。
+pub fn selfhost_name_scope_add_declaration %impure fn SelfhostNameScope impure fn i32 impure fn SelfhostNameBinding Result SelfhostNameScope StdErrorKind \scope\index\binding:
+    if or lt index 0 ge index selfhost_declaration_count &scope:
+        then:
+            free scope
+            Result::Err StdErrorKind::IndexOutOfBounds
+        else if is_some selfhost_declaration_id &scope index:
+            then:
+                free scope
+                Result::Err StdErrorKind::InvalidOperation
+            else:
+                match selfhost_name_scope_add_binding scope binding:
+                    Result::Err e: Result::Err e
+                    Result::Ok added:
+                        let id selfhost_name_scope_add_result_def_id &added
+                        let next selfhost_name_scope_add_result_into_scope added
+                        v::replace field::get_ref &next "declarations" index some id
+                        Result::Ok next
 
 //: [宣言/せんげん]順の[末尾/まつび]から[名前/なまえ]と種類が一致する束縛を検索する。種類を省略すると同名の最新の束縛を優先する。
 //: `first` は最初に調べる添字である。[範囲/はんい]外の場合は `None` を[返/かえ]す。
@@ -156,7 +205,7 @@ fn find_binding %fn &SelfhostNameScope fn str fn i32 fn i32 fn Option SelfhostDe
     let mut found %Option SelfhostNameBinding none
     while and ge idx 0 is_none found:
         do:
-            match selfhost_name_scope_get scope SelfhostDefId idx:
+            match selfhost_name_scope_binding scope idx:
                 Option::None: set idx 0
                 Option::Some binding:
                     let eligible match kind:

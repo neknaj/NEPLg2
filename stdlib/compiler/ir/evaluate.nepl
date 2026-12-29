@@ -1,0 +1,244 @@
+#indent 4
+
+//: # 検査済みの直接呼び出しの部分評価
+//:
+//: 既知の引数を持つ純粋な整数・真偽値の関数について、呼び出し元の値を使って
+//: 結果が確定する命令を簡約する。関数名や入力言語には依存しない。
+//: 不明な引数の評価は元の位置に一度だけ残す。条件の確定した分岐だけを取り除く。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "./evaluate/call" as calls
+#import "./evaluate/relocate" as relocate
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 対応表の確保に先立ち、既知の値が直接呼び出しに渡る可能性を調べる。
+//: 即値に加え、同じ値同士の比較や減算から定数が生じ得る。実引数との正確な
+//: 対応は展開時に調べる。定義番号に依存するため検査済みの本体の範囲だけを読む。
+fn possible %fn &IrModule fn IrRange fn i32 bool \program\body\budget:
+    let mut known false
+    let mut found false
+    let mut i 0
+    while and not found lt i body.count:
+        do:
+            let row unwrap ir::instruction program add body.start i
+            match row.op:
+                IrOp::Const _: set known true
+                IrOp::Bool _: set known true
+                IrOp::Binary _: set known true
+                IrOp::Call call:
+                    if and known gt call.arguments.count 0:
+                        then:
+                            match call.target:
+                                IrCallee::Direct id:
+                                    let definition unwrap ir::definition program id.index
+                                    let kind unwrap ir::signature program call.signature.index
+                                    set found and kind.pure le definition.code.count budget
+                                IrCallee::Indirect _: unit
+                        else: unit
+                _: unit
+            set i add i 1
+    found
+
+//: 対応表を呼び出し元と呼び出し先の二つの区間に分ける。定義の範囲の共有により
+//: 元の命令表を超える複製が必要な場合や候補がない場合は作業領域を確保しない。
+fn capacity %fn &IrModule fn i32 i32 \program\budget:
+    let mut available ir::instruction_count program
+    let mut largest 0
+    let mut found false
+    let mut i 0
+    while and ge available 0 lt i ir::definition_count program:
+        do:
+            let definition unwrap ir::definition program i
+            let body definition.code
+            set largest max largest body.count
+            set available sub available body.count
+            if and not found ge available 0:
+                then: set found possible program body budget
+                else: unit
+            set i add i 1
+    if and found ge available 0 largest 0
+
+//: 検査済みの署名と仮引数型の列を同じ番号で複製する。変換後の本体について
+//: 参照範囲、分岐、型、effect を検査し、成功した場合に限って新しい所有者を返す。
+fn checked %impure fn &IrModule impure fn Vec IrDefinition impure fn Vec IrInstruction impure fn Vec IrValueId Option IrModule \program\definitions\code\arguments:
+    match v::filled ir::parameter_count program IrType::I32:
+        Result::Err _:
+            v::free definitions
+            v::free code
+            v::free arguments
+            none
+        Result::Ok params:
+            let initial unwrap ir::signature program 0
+            match v::filled ir::signature_count program initial:
+                Result::Err _:
+                    v::free params
+                    v::free definitions
+                    v::free code
+                    v::free arguments
+                    none
+                Result::Ok signatures:
+                    let mut i 0
+                    while lt i v::len &params:
+                        do:
+                            v::replace &params i unwrap ir::parameter program i
+                            set i add i 1
+                    set i 0
+                    while lt i v::len &signatures:
+                        do:
+                            v::replace &signatures i unwrap ir::signature program i
+                            set i add i 1
+                    match ir::verify params signatures definitions code arguments ir::entry program:
+                        Result::Ok result: some result
+                        Result::Err _: none
+
+//: 一つの呼び出しを展開する。Input と Return は値の参照だけを引き継ぐ。
+//: 呼び出し元に残る演算は呼び出し先のソース位置を保持する。
+fn expand %impure fn &IrModule impure fn Vec IrInstruction impure fn &Vec i32 impure fn i32 impure fn i32 impure fn IrRange impure fn IrRange Option Vec IrInstruction \program\initial\slots\base\site\args\body:
+    let offset sub v::len slots body.count
+    let mut code initial
+    let mut valid true
+    let mut i 0
+    while and valid lt i body.count:
+        do:
+            let row unwrap ir::instruction program add body.start i
+            match row.op:
+                IrOp::Input parameter:
+                    let id calls::argument program slots args parameter
+                    v::replace slots add offset i id.index
+                    set i add i 1
+                IrOp::Return result:
+                    let id relocate::value slots offset result
+                    v::replace slots site id.index
+                    set i add i 1
+                _:
+                    let step relocate::step &code slots base offset i row.op
+                    set i step.next
+                    match step.output:
+                        Option::None: unit
+                        Option::Some op:
+                            set code match v::push code IrInstruction op row.span:
+                                Result::Ok next: next
+                                Result::Err failure:
+                                    set valid false
+                                    v::into_owner failure
+    if valid:
+        then: some code
+        else:
+            v::free code
+            none
+
+//: 定義の順序を保って新しい命令列を組み立てる。引数表には実行時に残る呼び出し
+//: の参照だけを格納する。確保に失敗した場合は作業用の全ての列を解放する。
+fn rewrite %impure fn &IrModule impure fn i32 impure fn &Vec i32 impure fn Vec IrDefinition impure fn Vec IrValueId Option IrModule \program\budget\slots\definitions\values:
+    let mut arguments values
+    let mut code %Vec IrInstruction v::empty
+    let mut remaining budget
+    let mut available v::len &arguments
+    let mut used 0
+    let mut changed false
+    let mut valid true
+    let mut d 0
+    while and valid lt d v::len &definitions:
+        do:
+            let definition unwrap ir::definition program d
+            let body definition.code
+            let base v::len &code
+            let mut i 0
+            while and valid lt i body.count:
+                do:
+                    let row unwrap ir::instruction program add body.start i
+                    let mut output %Option IrOp none
+                    match row.op:
+                        IrOp::Call call:
+                            let args call.arguments
+                            set available sub available args.count
+                            if lt available 0:
+                                then: set valid false
+                                else:
+                                    let plan calls::plan program &code slots base call remaining
+                                    set remaining plan.remaining
+                                    match plan.body:
+                                        Option::Some selected:
+                                            set changed true
+                                            set code match expand program code slots base i args selected:
+                                                Option::Some next: next
+                                                Option::None:
+                                                    set valid false
+                                                    v::empty
+                                        Option::None:
+                                            let kept calls::retain program slots &arguments used call
+                                            set used add used args.count
+                                            v::replace slots i sub v::len &code base
+                                            set output some IrOp::Call kept
+                            set i add i 1
+                        _:
+                            let step relocate::step &code slots base 0 i row.op
+                            set i step.next
+                            set output step.output
+                    match output:
+                        Option::None: unit
+                        Option::Some op:
+                            set code match v::push code IrInstruction op row.span:
+                                Result::Ok next: next
+                                Result::Err failure:
+                                    set valid false
+                                    v::into_owner failure
+            if valid:
+                then:
+                    let range IrRange base sub v::len &code base
+                    v::replace &definitions d IrDefinition definition.signature range definition.span
+                else: unit
+            set d add d 1
+    if and valid changed:
+        then:
+            while gt v::len &arguments used:
+                do: set arguments v::drop_last arguments
+            checked program definitions code arguments
+        else:
+            v::free definitions
+            v::free code
+            v::free arguments
+            none
+
+//: 対応表は全ての呼び出しで再利用する。出力を検査し終えるまで入力を借用する。
+fn attempt %impure fn &IrModule impure fn i32 impure fn i32 Option IrModule \program\budget\largest:
+    match v::filled add largest largest -1:
+        Result::Err _: none
+        Result::Ok slots:
+            let initial unwrap ir::definition program 0
+            let result match v::filled ir::definition_count program initial:
+                Result::Err _: none
+                Result::Ok definitions:
+                    match v::filled ir::argument_count program IrValueId 0:
+                        Result::Err _:
+                            v::free definitions
+                            none
+                        Result::Ok values: rewrite program budget &slots definitions values
+            v::free slots
+            result
+
+//: 既知の実引数がある直接呼び出しを部分評価する。budget は調べる呼び出し先の
+//: 総命令数の上限である。間接呼び出し、再帰、予算を超える呼び出しを実行時に残す。
+//: 入力を消費し、最適化できなかった場合も検査済みのモジュールを返す。
+//: 時間と追加領域は入力の表の総要素数と budget の和に比例する。
+pub fn evaluate %impure fn IrModule impure fn i32 IrModule \program\budget:
+    if or le budget 0 eq ir::argument_count &program 0:
+        then: program
+        else:
+            let largest capacity &program budget
+            if eq largest 0:
+                then: program
+                else:
+                    match attempt &program budget largest:
+                        Option::None: program
+                        Option::Some result:
+                            ir::free program
+                            result

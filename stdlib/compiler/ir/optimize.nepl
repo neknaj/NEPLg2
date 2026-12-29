@@ -1,0 +1,36 @@
+#indent 4
+
+//: # 検査済みの共通 IR の最適化
+//:
+//: 入力言語と出力先に共通の設定で、関数内の簡約と直接呼び出しの部分評価を行う。
+//: ソースの名前解決、型、effect の検査は呼び出し側で完了している。
+
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "./evaluate" as partial
+#import "core/traits/copy" as *
+
+//: Disabled は入力をそのまま返す。Standard は入力の総命令数を部分評価の上限とする。
+//: Bounded では上限を明示する。0 以下の場合は関数内の簡約だけを適用する。
+pub enum IrOptimization:
+    Disabled
+    Standard
+    Bounded %i32
+
+impl Clone for IrOptimization:
+    fn clone %fn &IrOptimization IrOptimization \self: *self
+
+impl Copy for IrOptimization:
+    fn copy_mark %fn IrOptimization IrOptimization \self: self
+
+//: 関数内の簡約で確定した値を実引数にも反映する。部分評価の上限はモジュール全体で
+//: 共有し、調査する呼び出し先の本体を単位として消費する。実行器のステップ数とは独立である。
+//: 予算に収まらない呼び出しは実行時に残す。作業領域の確保や展開後の検査に失敗した場合は
+//: 関数内の簡約まで完了したモジュールを返す。返却したモジュールの所有権は呼び出し側に移る。
+pub fn optimize %impure fn IrOptimization impure fn IrModule IrModule \setting\program:
+    match setting:
+        IrOptimization::Disabled: program
+        IrOptimization::Standard:
+            let budget ir::instruction_count &program
+            partial::evaluate ir::simplify program budget
+        IrOptimization::Bounded budget: partial::evaluate ir::simplify program budget

@@ -244,13 +244,56 @@ function examples() {
     add("step read 5 |> keep", 5, [keep, ...read], varying);
     add("step read 5 7 |> keep", 7, [keep, ...read], varying);
 
+    const pipeBoundary = "パイプの引数境界 ";
+    const makeAndShow = [
+        "fn make %fn str str \\s: s",
+        "fn make %fn i32 fn str i32 \\x\\_: x",
+        "fn show %fn str i32 \\_: 42",
+        "fn show %fn i32 i32 \\x: x",
+    ];
+    for (const source of ["make \"x\"", "\"x\" |> make"]) {
+        add(source + " |> show", 42, [], makeAndShow, pipeBoundary);
+    }
+    for (const source of ["make 7 \"x\"", "7 |> make \"x\""]) {
+        add(source + " |> show", 7, [], makeAndShow, pipeBoundary);
+    }
+    for (const source of ["read 5", "5 |> read"]) {
+        add(source + " |> step", 5, read, varying, pipeBoundary);
+        add(source + " |> step 7", 7, read, varying, pipeBoundary);
+    }
+    add("5 |> read |> %i32 step", 5, read, varying, pipeBoundary);
+    add("5 |> read |> %i32 step 7", 7, read, varying, pipeBoundary);
+    add("5 |> read |> keep |> step 7", 7, [keep, ...read], varying, pipeBoundary);
+    const readText = [read[0], "fn read %fn i32 str \\_: \"x\""];
+    add("5 |> read |> show", unknownRead, readText, makeAndShow, pipeBoundary);
+    add("5 |> read |> %i32 show", unknownRead, readText, makeAndShow, pipeBoundary);
+    add("5 |> %str read |> show", 42, readText, makeAndShow, pipeBoundary);
+    add("5 |> %i32 read |> show", 5, readText, makeAndShow, pipeBoundary);
+    const takePair = [
+        "fn take %fn i32 fn i32 i32 \\x\\_: x",
+        "fn take %fn bool fn bool i32 \\b\\_: to_number b",
+    ];
+    add("5 |> read |> take true", 22, read, takePair, pipeBoundary);
+    add("5 |> read |> take 7", 5, read, takePair, pipeBoundary);
+    add("5 |> read |> take keep true", 22, [keep, ...read], takePair, pipeBoundary);
+    add("5 |> read |> take %i32 read 7", 5, read, takePair, pipeBoundary);
+
     // 二つの呼び出しの境界が変わっても式全体の引数が過不足なく対応する場合がある。
     // 候補が分かれる最も内側の式に型を指定すれば、それぞれの定義を選択できる。
     const branch = ["fn branch %fn i32 bool \\_: true", "fn branch %fn bool fn i32 i32 \\_\\_: 33"];
-    for (const prefix of ["", "%i32 keep "]) {
+    for (const prefix of ["", "%i32 keep ", "%i32 keep keep "]) {
         add(prefix + "step branch read 5 7", unknownRead, [keep, ...read, ...branch], varying);
         add(prefix + "step branch %i32 read 5 7", 7, [keep, ...read, ...branch], varying);
         add(prefix + "step branch %bool read 5 7", 33, [keep, ...read, ...branch], varying);
+    }
+    add("step branch read 5 7 |> keep", unknownRead, [keep, ...read, ...branch], varying);
+    add("step branch %i32 read 5 7 |> keep", 7, [keep, ...read, ...branch], varying);
+    add("step branch %bool read 5 7 |> keep", 33, [keep, ...read, ...branch], varying);
+    // 外側の第 2 引数では、呼び出しの境界を選択するまで各候補の式木を分離する。
+    for (const prefix of ["first 9 ", "9 |> first "]) {
+        add(prefix + "step branch read 5 7", unknownRead, [first, ...read, ...branch], varying);
+        add(prefix + "step branch %i32 read 5 7", 9, [first, ...read, ...branch], varying);
+        add(prefix + "step branch %bool read 5 7", 9, [first, ...read, ...branch], varying);
     }
 
     // 後続の呼び出しの引数の個数に応じて、先行する式の型が定まる。
@@ -537,11 +580,15 @@ function examples() {
     // 文字リテラルの既定型は、他の引数と型注釈を先に照合した後で決める。
     add("let x \"a\" |> parse |> choose 'A'\n0", ambiguousParse, [choose], parsers);
     add("let x \"a\" |> parse |> choose %i32 'A'\nx", 17, [choose], parsers);
+    add("let x parse \"a\" |> choose 'A'\n0", ambiguousParse, [choose], parsers);
+    add("let x \"a\" |> parse |> choose 'A' |> keep\n0", ambiguousParse, [choose, keep], parsers);
     // 入れ子の文字リテラルに対しても、外側の型制約を調べるまで既定型を適用しない。
     add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
     add("let x \"a\" |> parse |> keep |> choose %. keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
     add("let x \"a\" |> parse |> choose keep keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
     add("let x \"a\" |> parse |> choose first 'A' 1\n0", ambiguousParse, [choose, first], parsers);
+    add("let x parse \"a\" |> keep |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
+    add("let x parse \"a\" |> choose keep %i32 'A'\nx", 17, [choose, keep], parsers);
     const letters = [parsers[0], "fn parse %fn str char \\_: 'B'"];
     add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], letters, "文字型の候補 ");
     add("let x choose parse \"a\" keep 'A'\n0", ambiguousParse, [choose, keep], letters);

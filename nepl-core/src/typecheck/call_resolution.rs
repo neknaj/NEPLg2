@@ -235,15 +235,6 @@ impl<'a> BlockChecker<'a> {
         Some(self.ctx.resolve_id(parameter))
     }
 
-    pub(super) fn infer_expected_from_outer_consumer_next_arg(
-        &mut self,
-        stack: &[StackEntry],
-        inner_pos: usize,
-        min_func_pos: usize,
-    ) -> Option<TypeId> {
-        self.infer_expected_from_outer_consumer(stack, inner_pos, min_func_pos, None)
-    }
-
     pub(super) fn is_unresolved_overloaded_callable_entry(&self, entry: &StackEntry) -> bool {
         entry.auto_call && entry.call_candidates().len() > 1
     }

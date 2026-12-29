@@ -9,6 +9,7 @@
 #import "compiler/ir/model" as *
 #import "compiler/ir/module" as ir
 #import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/optimize" as { IrOptimization, optimize }
 #import "core/field" as field
 #import "core/math" as *
 #import "core/option" as *
@@ -30,10 +31,10 @@
 #import "./pack" as { Program }
 #import "./check" as { check_definition }
 
-//: 関数を一つ変換する。名前解決器の定義 ID を共通 IR の関数 ID として使う。
+//: 宣言表の定義 ID で署名を取得し、共通 IR の関数順に本体を変換する。
 //: 各本体は同じモジュールの全宣言を見られるため、後で宣言される関数も参照できる。
-fn definition %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Registry impure fn Program impure fn Entry impure fn i32 Result Program NeplLowerError \source\tokens\signatures\types\program\entry\i:
-    let signature unwrap registry::declaration signatures i
+fn definition %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Registry impure fn Program impure fn Entry impure fn SelfhostDefId Result Program NeplLowerError \source\tokens\signatures\types\program\entry\def_id:
+    let signature unwrap registry::declaration signatures def_id
     let id unwrap registry::lookup types signature.callable_type
     match check_definition types source tokens signatures entry signature:
         Result::Err e:
@@ -48,6 +49,7 @@ fn definition %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostMod
 fn definitions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleSignatures impure fn &Registry impure fn &Vec Entry Result Program NeplLowerError \source\tokens\signatures\types\entries:
     let mut state %Result Program NeplLowerError Result::Ok pack::empty
     let n v::len entries
+    let mut slot 0
     let mut i 0
     while lt i n:
         do:
@@ -59,7 +61,9 @@ fn definitions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostMo
                     Result::Err e
                 Result::Ok program:
                     let entry unwrap v::get entries index
-                    definition source tokens signatures types program entry index
+                    let item unwrap declarations::next_function signature_names signatures slot
+                    set slot item.next
+                    definition source tokens signatures types program entry item.id
     state
 
 //: 宣言と型の表は変換が終わった時点で解放する。
@@ -75,29 +79,34 @@ fn convert %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModule
             registry::free types
             result
 
+//: 登録済みの定義 ID を保持し、元の構文木と同じ項目順で関数を変換する。
+//: 名前表は成功時と失敗時のいずれもこの関数が消費する。
+pub fn lower_declarations %impure fn str impure fn &SelfhostLoadedModuleTokens impure fn SelfhostNameScope impure fn Directives Result IrModule NeplLowerError \source\loaded\names\settings:
+    let ast selfhost_loaded_module_ast loaded
+    let tokens selfhost_loaded_module_tokens_tokens loaded
+    match declarations::collect tokens ast &names settings:
+        Result::Err e:
+            free names
+            Result::Err e
+        Result::Ok items:
+            let result match selfhost_module_signatures source tokens ast names:
+                Result::Err e: Result::Err failure e settings.entry.span
+                Result::Ok signatures:
+                    let outcome convert source tokens &signatures &items settings.entry.span
+                    free signatures
+                    outcome
+            declarations::free items
+            result
+
 //: 指令の検査後に宣言と仮引数のスコープを構成する。構文と名前の照合に元のソース位置を使う。
 fn lower %impure fn str impure fn &SelfhostLoadedModuleTokens impure fn SelfhostSourceSpan Result IrModule NeplLowerError \source\loaded\eof:
     let ast selfhost_loaded_module_ast loaded
-    let tokens selfhost_loaded_module_tokens_tokens loaded
     match directives ast eof:
         Result::Err e: Result::Err e
         Result::Ok settings:
             match selfhost_name_scope_hoist_module_declarations source ast:
                 Result::Err e: Result::Err failure e eof
-                Result::Ok names:
-                    match declarations::collect tokens ast &names settings:
-                        Result::Err e:
-                            free names
-                            Result::Err e
-                        Result::Ok items:
-                            let result match selfhost_module_signatures source tokens ast names:
-                                Result::Err e: Result::Err failure e settings.entry.span
-                                Result::Ok signatures:
-                                    let outcome convert source tokens &signatures &items settings.entry.span
-                                    free signatures
-                                    outcome
-                            declarations::free items
-                            result
+                Result::Ok names: lower_declarations source loaded names settings
 
 //: ## compile_module
 //: [契約/けいやく]
@@ -139,3 +148,11 @@ pub fn compile_module %impure fn i32 impure fn str Result IrModule NeplLowerErro
                     let result lower source &loaded eof
                     selfhost_loaded_module_tokens_free loaded
                     result
+
+//: 最適化の設定を先頭に指定する。全ての宣言と本体の検査に成功したときだけ、
+//: 決定した定義番号、署名、ソース位置を持つモジュールを共通 IR の最適化に渡す。
+//: 設定を省略した呼び出しは検査直後の命令列を返す。
+pub fn compile_module %impure fn IrOptimization impure fn i32 impure fn str Result IrModule NeplLowerError \setting\file_id\source:
+    match compile_module file_id source:
+        Result::Err error: Result::Err error
+        Result::Ok program: Result::Ok optimize setting program

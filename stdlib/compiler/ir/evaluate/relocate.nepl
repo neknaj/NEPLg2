@@ -1,0 +1,119 @@
+#indent 4
+
+//: # 部分評価した命令の値と分岐先の対応
+//:
+//: 検査済みの関数では、値の参照は必ずその定義より後に現れる。
+//: 呼び出し元と展開中の関数で対応表の区間を分け、値を複製せず定義番号を置換する。
+//: 分岐先を格納する欄には、終端を処理するまで対応する If の位置を保持する。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/simplify" as simplify
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/option" as *
+
+//: 次に読む元の命令番号と、実行時に残る一命令を表す。
+pub struct Step:
+    next %i32
+    output %Option IrOp
+
+//: 各関数内の定義番号を呼び出し元での定義番号に変換する。
+pub fn value %fn &Vec i32 fn i32 fn IrValueId IrValueId \slots\offset\id:
+    IrValueId unwrap v::get slots add offset id.index
+
+//: 両側が残る場合は、Else に到達した時点で If の偽側の位置を確定する。
+fn alternate %impure fn &Vec IrInstruction impure fn i32 impure fn i32 impure fn i32 unit \code\base\start\here:
+    let at add base start
+    let row unwrap v::get code at
+    match row.op:
+        IrOp::If branch:
+            let jump IrBranch branch.condition here branch.merge
+            v::replace code at IrInstruction IrOp::If jump row.span
+        _:
+            #intrinsic "unreachable"
+
+//: End の位置が確定した時点で両側からの合流先を更新する。
+fn close %impure fn &Vec IrInstruction impure fn i32 impure fn i32 impure fn i32 unit \code\base\start\here:
+    let at add base start
+    let row unwrap v::get code at
+    match row.op:
+        IrOp::If branch:
+            let jump IrBranch branch.condition branch.otherwise here
+            v::replace code at IrInstruction IrOp::If jump row.span
+            let index add base branch.otherwise
+            let other unwrap v::get code index
+            match other.op:
+                IrOp::Else arm:
+                    let arm_jump IrElse arm.when_true here
+                    v::replace code index IrInstruction IrOp::Else arm_jump other.span
+                _:
+                    #intrinsic "unreachable"
+        _:
+            #intrinsic "unreachable"
+
+//: 真偽値が確定した場合は選択した節だけを処理する。対応する終端の -1 は、
+//: 制御命令が消滅し、節の結果が合流後の値を直接定義することを表す。
+fn opening %impure fn &Vec IrInstruction impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 impure fn IrBranch Step \code\slots\base\offset\next\branch:
+    let condition value slots offset branch.condition
+    let test unwrap v::get code add base condition.index
+    match test.op:
+        IrOp::Bool flag:
+            let limit if flag branch.otherwise branch.merge
+            v::replace slots add offset limit -1
+            let start if flag next add branch.otherwise 1
+            Step start none
+        _:
+            let here sub v::len code base
+            v::replace slots add offset branch.otherwise here
+            v::replace slots add offset branch.merge here
+            Step next some IrOp::If IrBranch condition branch.otherwise branch.merge
+
+//: 同じ分岐機構を呼び出し元と展開先の両方に使う。対応表と命令列の参照回数は
+//: 各命令につき一定であり、分岐の入れ子に応じた再帰や再走査を必要としない。
+pub fn step %impure fn &Vec IrInstruction impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 impure fn IrOp Step \code\slots\base\offset\index\op:
+    let next add index 1
+    let here sub v::len code base
+    let at add offset index
+    match op:
+        IrOp::If branch: opening code slots base offset next branch
+        IrOp::Else arm:
+            let id value slots offset arm.when_true
+            let start unwrap v::get slots at
+            if lt start 0:
+                then:
+                    v::replace slots add offset arm.merge id.index
+                    Step add arm.merge 1 none
+                else:
+                    alternate code base start here
+                    Step next some IrOp::Else IrElse id arm.merge
+        IrOp::End input:
+            let id value slots offset input
+            let start unwrap v::get slots at
+            if lt start 0:
+                then:
+                    v::replace slots at id.index
+                    Step next none
+                else:
+                    close code base start here
+                    v::replace slots at here
+                    Step next some IrOp::End id
+        _:
+            let relocated match op:
+                IrOp::Binary pair:
+                    let left value slots offset pair.left
+                    let right value slots offset pair.right
+                    IrOp::Binary IrBinary pair.kind left right
+                IrOp::Select choice:
+                    let condition value slots offset choice.condition
+                    let yes value slots offset choice.when_true
+                    let no value slots offset choice.when_false
+                    IrOp::Select IrChoice condition yes no
+                IrOp::Return id: IrOp::Return value slots offset id
+                _: op
+            let result match simplify::fold code base relocated none false:
+                Option::Some reduced: reduced
+                Option::None: relocated
+            v::replace slots at here
+            Step next some result

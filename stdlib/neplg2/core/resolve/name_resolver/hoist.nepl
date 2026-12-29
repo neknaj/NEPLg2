@@ -8,9 +8,11 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "./binding" as *
+#import "./id" as *
 #import "./kind" as *
 #import "./scope" as *
 
@@ -55,6 +57,19 @@ pub fn selfhost_named_declaration %fn SelfhostModuleDeclarationHeader Option Sel
                 Option::None: none
         Option::None: none
 
+//: 宣言表の ID と構文木の名前範囲および宣言種別を照合する。
+//: 異なるモジュールや古い構文木の表を参照した場合に、同じ位置の別の定義を返すことを防ぐ。
+pub fn selfhost_declared_definition %fn &SelfhostNameScope fn i32 fn SelfhostNamedDeclaration Option SelfhostDefId \scope\index\declaration:
+    match selfhost_declaration_id scope index:
+        Option::None: none
+        Option::Some id:
+            match selfhost_name_scope_get scope id:
+                Option::None: none
+                Option::Some binding:
+                    if and eq binding.kind declaration.kind eq binding.span declaration.span:
+                        then: some id
+                        else: none
+
 //: [名前/なまえ]を[導入/どうにゅう]する[宣言/せんげん]から[束縛/そくばく]を[生成/せいせい]する。UTF-8 の[境界/きょうかい][違反/いはん]と[確保/かくほ][失敗/しっぱい]を[区別/くべつ]する。
 //: [文字列/もじれつ]を[確保/かくほ]できないときは[空/から]の[識別子/しきべつし]を[登録/とうろく]せず、エラーを[返/かえ]す。
 pub fn selfhost_name_binding_from_declaration_header %fn str fn SelfhostModuleDeclarationHeader Result Option SelfhostNameBinding StdErrorKind \source\header:
@@ -72,7 +87,7 @@ pub fn selfhost_name_binding_from_declaration_header %fn str fn SelfhostModuleDe
 
 //: [宣言/せんげん][以外/いがい]の[項目/こうもく]と[名前/なまえ]を[導入/どうにゅう]しない[宣言/せんげん]はスコープを[変更/へんこう]しない。
 //: [束縛/そくばく]の[作成/さくせい]に[失敗/しっぱい]した[場合/ばあい]はスコープを[解放/かいほう]する。
-fn selfhost_name_scope_hoist_declaration_item %impure fn str impure fn SelfhostNameScope impure fn SelfhostModuleItem Result SelfhostNameScope StdErrorKind \source\scope\item:
+pub fn selfhost_name_scope_hoist_declaration_item %impure fn str impure fn SelfhostNameScope impure fn i32 impure fn SelfhostModuleItem Result SelfhostNameScope StdErrorKind \source\scope\index\item:
     match item.declaration:
         Option::Some header:
             match selfhost_name_binding_from_declaration_header source header:
@@ -81,19 +96,16 @@ fn selfhost_name_scope_hoist_declaration_item %impure fn str impure fn SelfhostN
                     Result::Err e
                 Result::Ok result:
                     match result:
-                        Option::Some binding:
-                            match selfhost_name_scope_add_binding scope binding:
-                                Result::Ok added: Result::Ok selfhost_name_scope_add_result_into_scope added
-                                Result::Err e: Result::Err e
+                        Option::Some binding: selfhost_name_scope_add_declaration scope index binding
                         Option::None: Result::Ok scope
         Option::None: Result::Ok scope
 
-//: [宣言/せんげん][順/じゅん]に ID を[割/わ]り[当/あ]てる。[項目/こうもく][数/すう]を n、[名前/なまえ]の[総/そう]バイト[数/すう]を b とすると、[所要/しょよう][時間/じかん]は O(n + b) である。
+//: 宣言を順に登録し、項目ごとの定義 ID を保存する。所要時間は項目数と名前の総バイト数の和に比例する。
 //: [登録/とうろく][件数/けんすう]にかかわらず[呼/よ]び[出/だ]しの[深/ふか]さは[一定/いってい]である。
 pub fn selfhost_name_scope_hoist_module_declarations %impure fn str impure fn &SelfhostModuleAst Result SelfhostNameScope StdErrorKind \source\ast:
     let n selfhost_module_ast_len ast
     let mut idx 0
-    let mut current selfhost_name_scope_new
+    let mut current selfhost_module_scope n
     while lt idx n:
         do:
             set current match current:
@@ -101,10 +113,11 @@ pub fn selfhost_name_scope_hoist_module_declarations %impure fn str impure fn &S
                     set idx n
                     Result::Err e
                 Result::Ok scope:
-                    let item selfhost_module_ast_get ast idx
+                    let index idx
+                    let item selfhost_module_ast_get ast index
                     set idx add idx 1
                     match item:
-                        Option::Some declaration: selfhost_name_scope_hoist_declaration_item source scope declaration
+                        Option::Some declaration: selfhost_name_scope_hoist_declaration_item source scope index declaration
                         Option::None:
                             free scope
                             Result::Err StdErrorKind::IndexOutOfBounds

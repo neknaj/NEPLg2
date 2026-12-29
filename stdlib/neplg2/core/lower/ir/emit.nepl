@@ -38,7 +38,7 @@ impl Copy for Environment:
 
 //: 仮引数と検査済みのリテラルを読み出す。整数と真偽値の種別と位置を各一命令で保持する。
 //: 入力は引数を参照した位置で生成するため、定数関数に未使用の Input は生じない。
-fn leaf %impure fn &Registry impure fn &SelfhostNameScope impure fn Parameters impure fn FunctionBody impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \types\scope\formals\code\kind\span:
+fn leaf %impure fn &Registry impure fn &SelfhostNameScope impure fn Parameters impure fn FunctionBody impure fn SelfhostCheckedArgumentKind impure fn SelfhostSourceSpan Result FunctionBody NeplLowerError \types\_\formals\code\kind\span:
     match kind:
         SelfhostCheckedArgumentKind::I32Literal value: append code IrOp::Const value span
         SelfhostCheckedArgumentKind::BoolLiteral value: append code IrOp::Bool value span
@@ -50,10 +50,9 @@ fn leaf %impure fn &Registry impure fn &SelfhostNameScope impure fn Parameters i
                     match registry::lookup types candidate.callable_type:
                         Option::None: reject code NeplLowerErrorKind::UnsupportedExpression span
                         Option::Some _:
-                            let binding unwrap selfhost_name_scope_get scope id
-                            match binding.kind:
-                                SelfhostDefKind::Function: append code IrOp::Function IrFunctionId id.index span
-                                _: reject code NeplLowerErrorKind::UnsupportedExpression span
+                            match registry::function_id types id:
+                                Option::Some target: append code IrOp::Function target span
+                                Option::None: reject code NeplLowerErrorKind::UnsupportedExpression span
         SelfhostCheckedArgumentKind::NamedValue identity:
             match identity.kind:
                 SelfhostDefKind::Param:
@@ -203,8 +202,10 @@ fn invoke %impure fn &Registry impure fn Environment impure fn FunctionBody impu
     let binding unwrap selfhost_name_scope_get scope id
     match binding.kind:
         SelfhostDefKind::Function:
-            let target IrCallee::Direct IrFunctionId id.index
-            arguments types env code tree scope call.arguments call.callee_span target signature
+            match registry::function_id types id:
+                Option::None: reject code NeplLowerErrorKind::UnsupportedCall call.callee_span
+                Option::Some target:
+                    arguments types env code tree scope call.arguments call.callee_span IrCallee::Direct target signature
         SelfhostDefKind::Param:
             match params::index env.formals id:
                 Option::None: reject code NeplLowerErrorKind::UnsupportedCall call.callee_span

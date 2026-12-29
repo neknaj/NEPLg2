@@ -101,11 +101,13 @@ pub fn bind_builtin %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeA
                     free bindings
                     Result::Err StdErrorKind::OutOfMemory
                 Result::Ok name:
-                    let id SelfhostDefId selfhost_name_scope_len names &bindings
                     let binding selfhost_name_binding_pending name SelfhostDefKind::Builtin span
-                    let state if type_determined arena none ty SelfhostGenericInferenceState::NoneRequired SelfhostGenericInferenceState::EvidenceMissing
-                    let signature selfhost_callable_signature_new id ty effect state span
-                    bind_function bindings arena binding some signature
+                    match register_binding bindings binding:
+                        Result::Err e: Result::Err e
+                        Result::Ok registered:
+                            let state if type_determined arena none ty SelfhostGenericInferenceState::NoneRequired SelfhostGenericInferenceState::EvidenceMissing
+                            let signature selfhost_callable_signature_new registered.id ty effect state span
+                            bind_function registered some signature
 
 
 //: 予約語の種類を構文解析の結果から得る。ソースの本文は判定に使わない。

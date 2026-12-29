@@ -9,13 +9,14 @@
 //:
 //: [実装/じっそう]
 //: - `compile_module` で[全関数/ぜんかんすう]の[署名/しょめい]と[本体/ほんたい]を[検査/けんさ]し、[共通/きょうつう] IR のモジュールを[構築/こうちく]する。
-//: - 検証済みの各関数で、定数演算と分岐条件から結果が確定する比較を簡約する。
+//: - 標準設定では検査済みの共通 IR で関数内の簡約と直接呼び出しの部分評価を行う。
 //: - [検査/けんさ]を[通過/つうか]したモジュールを `compiler/backend/wasm` に[貸/か]し[出/だ]す。
 //:   [処理/しょり]の[途中/とちゅう]で IR をファイルに[書/か]き[出/だ]す[必要/ひつよう]はない。
 
 #import "core/result" as *
 #import "alloc/io/bytebuf" as { ByteBuf }
 #import "compiler/ir/module" as ir
+#import "compiler/ir/optimize" as { IrOptimization }
 #import "compiler/backend/wasm" as wasm
 #import "compiler/backend/wasm" as { WasmError }
 #import "neplg2/core/lower/ir" as nepl
@@ -31,7 +32,7 @@ pub enum CompileError:
 //: `Ok` のバイト[列/れつ]は[呼/よ]び[出/だ]し[側/がわ]が[所有/しょゆう]する。
 //: [生成/せいせい]に[失敗/しっぱい]した[場合/ばあい]もモジュールを[解放/かいほう]する。
 //: IR の[構築後/こうちくご]は、[署名/しょめい]、[命令/めいれい]、[実引数/じつひきすう]の[総数/そうすう]を n、[出力/しゅつりょく]バイト[数/すう]を b として
-//: [時間/じかん] O(n + b)、[出力/しゅつりょく]の[追加領域/ついかりょういき] O(b) である。
+//: [標準設定/ひょうじゅんせってい]では部分評価の上限を入力の総命令数とし、時間と追加領域は O(n + b) である。
 //:
 //: neplg2:test
 //: ret: 45
@@ -52,10 +53,14 @@ pub enum CompileError:
 //:             size
 //: ```
 pub fn compile %impure fn i32 impure fn str Result ByteBuf CompileError \file_id\source:
-    match nepl::compile_module file_id source:
+    compile IrOptimization::Standard file_id source
+
+//: 先頭の設定で共通 IR の最適化を選択する。ソースの検査と Wasm の生成には
+//: 全ての設定で同じ処理を用いる。生成が成功した場合は呼び出し側がバイト列を所有する。
+pub fn compile %impure fn IrOptimization impure fn i32 impure fn str Result ByteBuf CompileError \setting\file_id\source:
+    match nepl::compile_module setting file_id source:
         Result::Err error: Result::Err CompileError::Source error
-        Result::Ok checked:
-            let program ir::simplify checked
+        Result::Ok program:
             let result wasm::emit &program
             ir::free program
             match result:

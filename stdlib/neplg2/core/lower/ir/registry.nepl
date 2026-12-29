@@ -2,7 +2,7 @@
 //: 登録する型は各関数の宣言から到達できる具体的な関数型に限る。
 //: 引数と戻り値の関数型を先に登録する。同じ構造と effect を持つ型は署名を共有する。
 //: 構造比較の回数は相異なる署名数と参照した関数型の数の積に比例する。
-//: 型 ID の索引と登録順の表は型アリーナの要素数に比例する。
+//: 型の索引と登録順の表は型数に、関数の出力位置の索引は束縛数に比例する。
 #indent 4
 
 #import "alloc/collections/vec" as v
@@ -19,6 +19,7 @@
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/ty/ty" as *
 #import "neplg2/core/ty/effect" as *
+#import "./declarations" as { next_function }
 #import "./entry" as { Entry }
 #import "./error" as *
 
@@ -27,10 +28,11 @@ pub struct Registry:
     positions %Vec i32
     order %Vec SelfhostTypeId
     count %i32
+    functions %Vec Option IrFunctionId
 
 //: 単一関数用の変換では宣言への呼び出しを許可せず、索引用の領域も確保しない。
 pub fn empty %fn void Registry \void:
-    Registry v::empty v::empty 0
+    Registry v::empty v::empty 0 v::empty
 
 //: 単一関数の検証器で扱えない命令は、署名を持つモジュールにだけ出力する。
 pub fn is_module %fn &Registry bool \registry:
@@ -40,6 +42,7 @@ pub fn is_module %fn &Registry bool \registry:
 pub fn free %impure fn Registry unit \registry:
     v::free registry.positions
     v::free registry.order
+    v::free registry.functions
 
 //: 呼び出し先の型を、検査済みの型アリーナに対応する局所的な ID で検索する。
 pub fn lookup %fn &Registry fn SelfhostTypeId Option IrSignatureId \registry\ty:
@@ -48,9 +51,33 @@ pub fn lookup %fn &Registry fn SelfhostTypeId Option IrSignatureId \registry\ty:
         Option::None: none
         Option::Some index: if lt index 0 none some IrSignatureId index
 
-//: 関数の宣言順と定義 ID は名前解決器が決める。名前による再検索で別の宣言を選ばない。
+//: 定義 ID に対応する関数の出力位置を返す。仮引数や組み込み演算には出力位置がない。
+pub fn function_id %fn &Registry fn SelfhostDefId Option IrFunctionId \registry\id:
+    match v::get field::get_ref registry "functions" id.index:
+        Option::None: none
+        Option::Some target: target
+
+//: 構文木から定義を確定した場合は同名の別の関数を検索しない。
+pub fn declaration %fn &SelfhostModuleSignatures fn SelfhostDefId Option SelfhostCallableSignature \module\id:
+    selfhost_callable_signature_table_find signature_table module id
+
+//: 関数順を受け取る利用者にも、構文木で確定した定義 ID に対応する署名を返す。
 pub fn declaration %fn &SelfhostModuleSignatures fn i32 Option SelfhostCallableSignature \module\index:
-    selfhost_callable_signature_table_find signature_table module SelfhostDefId index
+    let names signature_names module
+    let mut slot 0
+    let mut position 0
+    let mut result %Option SelfhostCallableSignature none
+    while and le position index lt slot selfhost_declaration_count names:
+        do:
+            match next_function names slot:
+                Option::None: set slot selfhost_declaration_count names
+                Option::Some item:
+                    set slot item.next
+                    if eq position index:
+                        then: set result declaration module item.id
+                        else: unit
+                    set position add position 1
+    result
 
 //: 署名に使用できる型を制限し、関数型なら中に現れる型を先に登録する。
 fn member %impure fn &SelfhostTypeArena impure fn &Registry impure fn i32 impure fn SelfhostTypeId Option i32 \arena\registry\used\ty:
@@ -122,9 +149,9 @@ fn discover %impure fn &SelfhostTypeArena impure fn &Registry impure fn i32 impu
                                                 Option::Some final_count: some intern arena registry final_count ty
 
 //: ラムダヘッダと型注釈の個数を照合し、型変数の残る宣言を変換前に拒否する。
-fn add_declaration %impure fn &SelfhostModuleSignatures impure fn &Registry impure fn i32 impure fn i32 impure fn Entry Option i32 \module\registry\used\index\entry:
+fn add_declaration %impure fn &SelfhostModuleSignatures impure fn &Registry impure fn i32 impure fn SelfhostDefId impure fn Entry Option i32 \module\registry\used\id\entry:
     let arena signature_arena module
-    match declaration module index:
+    match declaration module id:
         Option::None: none
         Option::Some signature:
             match signature.generic_state:
@@ -137,7 +164,35 @@ fn add_declaration %impure fn &SelfhostModuleSignatures impure fn &Registry impu
                                 else: none
                 _: none
 
-//: 各関数の署名を登録する。必要な索引は型の総数を上限として最初に確保する。
+//: 署名と呼び出し先の索引を同時に構築する。宣言表の関数だけを出力順に割り当てる。
+fn register %impure fn &SelfhostModuleSignatures impure fn &Vec Entry impure fn Registry Result Registry NeplLowerError \module\entries\registry:
+    let names signature_names module
+    let functions %&Vec Option IrFunctionId field::get_ref &registry "functions"
+    let mut used 0
+    let mut error %Option NeplLowerError none
+    let mut i 0
+    let mut slot 0
+    while and lt i v::len entries is_none error:
+        do:
+            let entry unwrap v::get entries i
+            let invalid failure NeplLowerErrorKind::InvalidSignature entry.header.header_span
+            match next_function names slot:
+                Option::None: set error some invalid
+                Option::Some item:
+                    set slot item.next
+                    match add_declaration module &registry used item.id entry:
+                        Option::Some next:
+                            v::replace functions item.id.index some IrFunctionId i
+                            set used next
+                        Option::None: set error some invalid
+            set i add i 1
+    match error:
+        Option::Some e:
+            free registry
+            Result::Err e
+        Option::None: Result::Ok Registry registry.positions registry.order used registry.functions
+
+//: 型の総数と束縛数を上限に、署名と関数の索引を一度ずつ確保する。
 pub fn build %impure fn &SelfhostModuleSignatures impure fn &Vec Entry impure fn SelfhostSourceSpan Result Registry NeplLowerError \module\entries\fallback:
     let n selfhost_type_arena_len signature_arena module
     match v::filled n -1:
@@ -148,23 +203,12 @@ pub fn build %impure fn &SelfhostModuleSignatures impure fn &Vec Entry impure fn
                     v::free positions
                     Result::Err failure e fallback
                 Result::Ok order:
-                    let registry Registry positions order 0
-                    let mut used 0
-                    let mut error %Option NeplLowerError none
-                    let mut i 0
-                    while and lt i v::len entries is_none error:
-                        do:
-                            let entry unwrap v::get entries i
-                            match add_declaration module &registry used i entry:
-                                Option::Some next: set used next
-                                Option::None:
-                                    set error some failure NeplLowerErrorKind::InvalidSignature entry.header.header_span
-                            set i add i 1
-                    match error:
-                        Option::Some e:
-                            free registry
-                            Result::Err e
-                        Option::None: Result::Ok Registry registry.positions registry.order used
+                    match v::filled selfhost_name_scope_len signature_names module %Option IrFunctionId none:
+                        Result::Err e:
+                            v::free positions
+                            v::free order
+                            Result::Err failure e fallback
+                        Result::Ok functions: register module entries Registry positions order 0 functions
 
 //: 登録済みの具体型を変換する。関数型の参照先は現在の署名より小さい番号を持つ。
 pub fn convert %fn &SelfhostTypeArena fn &Registry fn SelfhostTypeId IrType \arena\registry\ty:

@@ -1,6 +1,6 @@
 //: # モジュール内の関数シグネチャ
 //: 宣言を先に登録し、同名関数の全候補を呼び出し順によらず参照できるようにする。
-//: 名前解決と同じ順序で定義 ID を割り当てる。型の確定に別のモジュールが必要な宣言も ID を占める。
+//: 名前解決で確定した定義 ID を保存する。型の確定が保留された宣言も元の ID を維持する。
 
 #indent 4
 
@@ -532,11 +532,10 @@ fn register_constructors %impure fn SelfhostModuleSignatures impure fn str impur
                     v::free variants
                     result
 
-//: ソースにある名前付き宣言を順に数え、各関数の型を候補表と共有のアリーナに保存する。
+//: 各宣言の定義 ID を宣言表から取得し、関数の型を候補表と共有のアリーナに保存する。
 pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostNameScope Result SelfhostModuleSignatures StdErrorKind \source\tokens\ast\names:
     let n selfhost_module_ast_len ast
     let mut index 0
-    let mut ordinal 0
     let mut state match module_constructors tokens ast &names:
         Result::Err e:
             free names
@@ -544,7 +543,8 @@ pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken im
         Result::Ok constructors: empty_signatures source tokens ast constructors names
     while lt index n:
         do:
-            let current selfhost_module_ast_get ast index
+            let slot index
+            let current selfhost_module_ast_get ast slot
             set index add index 1
             set state match state:
                 Result::Err e:
@@ -562,22 +562,25 @@ pub fn selfhost_module_signatures %impure fn str impure fn &Vec SelfhostToken im
                                     match selfhost_named_declaration header:
                                         Option::None: Result::Ok module
                                         Option::Some named:
-                                            let id SelfhostDefId ordinal
-                                            set ordinal add ordinal 1
-                                            match named.kind:
-                                                SelfhostDefKind::Enum:
-                                                    match item.declaration_body:
-                                                        Option::None: Result::Ok module
-                                                        Option::Some body: register_constructors module source tokens named.span body.envelope some header.modifier
-                                                SelfhostDefKind::Struct:
-                                                    match item.declaration_body:
-                                                        Option::None: Result::Ok module
-                                                        Option::Some body: register_constructors module source tokens named.span body.envelope none
-                                                SelfhostDefKind::Function:
-                                                    let table module.signatures
-                                                    let projection project_function module.arena source tokens type_constructors &table id named.span header none
-                                                    add_signature projection table module.names
-                                                _: Result::Ok module
+                                            match selfhost_declared_definition signature_names &module slot named:
+                                                Option::None:
+                                                    free module
+                                                    Result::Err StdErrorKind::InvalidOperation
+                                                Option::Some id:
+                                                    match named.kind:
+                                                        SelfhostDefKind::Enum:
+                                                            match item.declaration_body:
+                                                                Option::None: Result::Ok module
+                                                                Option::Some body: register_constructors module source tokens named.span body.envelope some header.modifier
+                                                        SelfhostDefKind::Struct:
+                                                            match item.declaration_body:
+                                                                Option::None: Result::Ok module
+                                                                Option::Some body: register_constructors module source tokens named.span body.envelope none
+                                                        SelfhostDefKind::Function:
+                                                            let table module.signatures
+                                                            let projection project_function module.arena source tokens type_constructors &table id named.span header none
+                                                            add_signature projection table module.names
+                                                        _: Result::Ok module
     match state:
         Result::Err e: Result::Err e
         Result::Ok module:

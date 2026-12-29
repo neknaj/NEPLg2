@@ -193,17 +193,17 @@ fn collect_body %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostN
                             collect_block source tokens arena links bindings body selfhost_type_arena_function_result arena callable
                 else: Result::Ok unit
 
-//: 名前解決と署名登録に共通する名前付き宣言の出現順を用いる。型や列挙型も定義 ID を一つ占める。
+//: 関数の項目位置から名前解決済みの ID を取得し、署名と本体の対応を確認する。
 //: 条件付き宣言は本体検査と同じ位置で保留し、選択されていない本体から境界を導かない。
 fn collect_module %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn &SelfhostCallableSignatureTable impure fn &SelfhostTypeArena impure fn &Vec i32 impure fn &Vec str Result unit StdErrorKind \source\tokens\ast\scope\table\arena\links\targets:
     let count selfhost_module_ast_len ast
     let mut index 0
-    let mut ordinal 0
     let mut conditional false
     let mut failure %Option StdErrorKind none
     while and lt index count is_none failure:
         do:
-            let item unwrap selfhost_module_ast_get ast index
+            let slot index
+            let item unwrap selfhost_module_ast_get ast slot
             set index add index 1
             let active not conditional
             match item.kind:
@@ -217,18 +217,19 @@ fn collect_module %impure fn str impure fn &Vec SelfhostToken impure fn &Selfhos
                     match selfhost_named_declaration header:
                         Option::None: unit
                         Option::Some named:
-                            let id SelfhostDefId ordinal
-                            set ordinal add ordinal 1
-                            match named.kind:
-                                SelfhostDefKind::Function:
-                                    let body_range if active item.declaration_body none
-                                    match body_range:
-                                        Option::None: unit
-                                        Option::Some body:
-                                            match collect_body source tokens scope table arena links targets id header.lambda_header body.envelope:
-                                                Result::Err e: set failure some e
-                                                Result::Ok _: unit
-                                _: unit
+                            match selfhost_declared_definition scope slot named:
+                                Option::None: set failure some StdErrorKind::InvalidOperation
+                                Option::Some id:
+                                    match named.kind:
+                                        SelfhostDefKind::Function:
+                                            let body_range if active item.declaration_body none
+                                            match body_range:
+                                                Option::None: unit
+                                                Option::Some body:
+                                                    match collect_body source tokens scope table arena links targets id header.lambda_header body.envelope:
+                                                        Result::Err e: set failure some e
+                                                        Result::Ok _: unit
+                                        _: unit
     match failure:
         Option::Some e: Result::Err e
         Option::None: Result::Ok unit

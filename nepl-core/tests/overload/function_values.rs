@@ -58,6 +58,48 @@ fn compose <.T> %fn fn .T .T fn fn .T .T fn .T .T \f\g\x: f g x";
 }
 
 #[test]
+fn a_generic_result_ascription_selects_the_named_or_local_function_argument() {
+    let extra = r"fn keep <.T> %fn .T .T \x: x
+fn make %fn i32 fn i32 i32 \_: @id";
+    for other in [
+        r"fn id %fn i32 bool \_: true",
+        r"fn id %fn bool fn i32 i32 \flag\x: if flag x 9",
+    ] {
+        for (a, b) in [(INT, other), (other, INT)] {
+            for body in [
+                "let f %fn i32 i32 keep id\n    f 5",
+                "let f %fn i32 i32 id\n    let g %fn i32 i32 keep f\n    g 5",
+                "let f %fn i32 i32 keep keep id\n    f 5",
+                "let f %fn i32 i32 keep make 0\n    f 5",
+                "let f %fn i32 i32 id\n    keep f 5",
+            ] {
+                assert_eq!(run_main_i32(&program(a, b, extra, body)), 5, "{body}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_generic_result_ascription_reports_unresolved_candidates_at_the_reference() {
+    let extra = r"fn keep <.T> %fn .T .T \x: x";
+    for (target, code) in [
+        ("fn . .", TypeDiagnosticCode::OverloadAmbiguous),
+        ("fn bool i32", TypeDiagnosticCode::OverloadNoMatch),
+    ] {
+        let body = format!("let f %{target} keep id\n    0");
+        let src = program(INT, BOOL, extra, &body);
+        let errors = diagnostics_for_src_with_target(&src, CompileTarget::Wasm)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{body}: {errors:?}");
+        assert_eq!(errors[0].code, DiagnosticCode::Type(code), "{body}");
+        let span = errors[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "id");
+    }
+}
+
+#[test]
 fn producer_is_applied_when_only_its_result_matches_the_callback() {
     let extra = r"fn select %fn bool fn i32 i32 \_: @id
 fn pass %fn fn i32 i32 fn i32 i32 \f: @f

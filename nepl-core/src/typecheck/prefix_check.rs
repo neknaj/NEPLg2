@@ -835,8 +835,15 @@ impl<'a> BlockChecker<'a> {
                             matches!(e.assign, Some(AssignKind::Let))
                                 && matches!(&e.expr.kind, HirExprKind::Var(n) if n == &id.name)
                         });
-                        let expected_argument = self.infer_expected_from_outer_consumer_next_arg(
-                            &stack, stack.len(), 0,
+                        // 段の末尾では、外側の結果型を共有する仮引数にも注釈が及ぶ。
+                        // 後続の引数がある間は、関数を適用した結果を渡す可能性が残る。
+                        let argument_result = segment_expectation(pending_ascription).filter(|e| {
+                            e.base_depth() < stack.len()
+                                && pipe_pending.is_none()
+                                && (idx + 1 == expr.items.len() || next_is_pipe)
+                        });
+                        let expected_argument = self.infer_expected_from_outer_consumer(
+                            stack, stack.len(), 0, argument_result,
                         );
                         let expected_value = pending_ascription
                             .filter(|e| {

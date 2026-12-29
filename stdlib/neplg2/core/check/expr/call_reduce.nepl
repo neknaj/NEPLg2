@@ -34,7 +34,7 @@
 #import "./call_candidate" as *
 #import "./choice_diagnostic" as *
 #import "./call_choice" as { choose_call, only_matching_result, application_rank }
-#import "./function_value_order" as { Preference, FunctionRank, compare }
+#import "./function_value_order" as { Preference, FunctionRank, compare, different_arity }
 #import "./candidate_collection" as *
 #import "./qualified" as { resolved_prefix }
 #import "./model" as *
@@ -781,9 +781,8 @@ fn selfhost_call_reduce_nested_candidate_error_is_no_match %fn SelfhostCallReduc
         _:
             false
 
-//: 入れ子の呼び出しを、確定後と同じ検査器で一度試行する。
-//: 試行の型アリーナと式木はここで解放し、宣言と順位と引数の終端だけを保持する。
-fn probe_nested %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn Option &OperandContinuation Result NestedTrial SelfhostCallReduceError \tokens\source\arena\tree\prefix\scope\values\signatures\candidate\start\count\expected\head\parents:
+//: 候補を比較する間は各候補に専用の型アリーナと式木を与える。
+fn check_nested_trial %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn Option &OperandContinuation Result SelfhostCallReduceArgumentMatchState SelfhostCallReduceError \tokens\source\arena\tree\prefix\scope\values\signatures\candidate\start\count\expected\head\parents:
     match selfhost_type_arena_fork arena:
         Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
         Result::Ok trial:
@@ -792,22 +791,48 @@ fn probe_nested %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostT
                     selfhost_type_arena_free trial
                     Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
                 Result::Ok nodes:
-                    match selfhost_call_reduce_nested_single_named_candidate_with_source tokens source trial nodes prefix scope values signatures candidate start count expected head parents:
-                        Result::Err e: Result::Err e
-                        Result::Ok checked:
-                            let next checked.match_value.next_index
-                            let types checked.arena
-                            let calls checked.checked_tree
-                            let rank application_rank &types &calls candidate selfhost_checked_expr_tree_node_len tree head.span
-                            selfhost_type_arena_free types
-                            free calls
-                            match rank:
-                                Result::Ok priority: Result::Ok NestedTrial candidate priority next
-                                Result::Err e:
-                                    let kind match e:
-                                        StdErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
-                                        _: SelfhostCallReduceErrorKind::InternalInvariant
-                                    Result::Err selfhost_call_reduce_error_new kind head.span
+                    selfhost_call_reduce_nested_single_named_candidate_with_source tokens source trial nodes prefix scope values signatures candidate start count expected head parents
+
+//: 入れ子の呼び出しを、確定後と同じ検査器で一度試行する。
+//: 試行の型アリーナと式木はここで解放し、宣言と順位と引数の終端だけを保持する。
+fn probe_nested %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn Option &OperandContinuation Result NestedTrial SelfhostCallReduceError \tokens\source\arena\tree\prefix\scope\values\signatures\candidate\start\count\expected\head\parents:
+    match check_nested_trial tokens source arena tree prefix scope values signatures candidate start count expected head parents:
+        Result::Err e: Result::Err e
+        Result::Ok checked:
+            let next checked.match_value.next_index
+            let types checked.arena
+            let calls checked.checked_tree
+            let rank application_rank &types &calls candidate selfhost_checked_expr_tree_node_len tree head.span
+            selfhost_type_arena_free types
+            free calls
+            match rank:
+                Result::Ok priority: Result::Ok NestedTrial candidate priority next
+                Result::Err e:
+                    let kind match e:
+                        StdErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                        _: SelfhostCallReduceErrorKind::InternalInvariant
+                    Result::Err selfhost_call_reduce_error_new kind head.span
+
+//: 成立する境界が二つ残った場合だけ、診断に必要な式木を復元する。
+//: 正常な呼び出しでは候補ごとの式木を保持せず、確定後に選択した式だけを引き継ぐ。
+fn mixed_boundary_error %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn SelfhostCallableCandidate impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn Option &OperandContinuation SelfhostCallReduceError \tokens\source\arena\tree\prefix\scope\values\signatures\first\second\start\count\expected\head\parents:
+    match check_nested_trial tokens source arena tree prefix scope values signatures first start count expected head parents:
+        Result::Err e: e
+        Result::Ok left:
+            selfhost_type_arena_free left.arena
+            let a left.checked_argument
+            let left_tree left.checked_tree
+            let error match check_nested_trial tokens source arena tree prefix scope values signatures second start count expected head parents:
+                Result::Err e: e
+                Result::Ok right:
+                    selfhost_type_arena_free right.arena
+                    let b right.checked_argument
+                    let right_tree right.checked_tree
+                    let span unwrap_or differing_definition &left_tree &right_tree a b head.span
+                    free right_tree
+                    selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadAmbiguous span
+            free left_tree
+            error
 
 //: 内側の結果型を、直近の呼び出しの対応する仮引数に照合する。
 //: 引数を追加で取らない段でも、結果型が引数型と異なる場合がある。
@@ -945,7 +970,10 @@ fn select_nested %impure fn &Vec SelfhostToken impure fn str impure fn &Selfhost
                                                 Preference::Later:
                                                     set chosen some trial
                                                     set ambiguous false
-                                                Preference::Ambiguous: set ambiguous true
+                                                Preference::Ambiguous:
+                                                    if different_arity arena previous.candidate.callable_type trial.candidate.callable_type:
+                                                        then: set failure some mixed_boundary_error tokens source arena tree prefix scope values signatures previous.candidate trial.candidate start count expected head parents
+                                                        else: set ambiguous true
                                 else: unit
             set i add i 1
     match failure:
@@ -1750,11 +1778,23 @@ fn rejected_at %fn Option SelfhostTypeExpectation fn Option SelfhostCallReduceEr
                         _:
                             if gt current.span.start prior.span.start current prior
 
+//: 各段の型注釈と範囲を後続の候補で共有する。count は未検査の段数である。
+struct PipeRemainder:
+    stages %&Vec PipeStage
+    count %i32
+    trailing %Option SelfhostTrailingBlockArgument
+
+impl Clone for PipeRemainder:
+    fn clone %fn &PipeRemainder PipeRemainder \self: *self
+
+impl Copy for PipeRemainder:
+    fn copy_mark %fn PipeRemainder PipeRemainder \self: self
+
 //: 候補の選択を確定するまでに検査する式の範囲を示す。
-//: 通常の呼び出しでは最初の引数、パイプでは左辺の直後の位置を保持する。
+//: 各候補の引数だけで選択できない場合は、型や引数の個数を制約する後続の段も検査する。
 enum Continuation:
     Complete %CallArguments
-    Pipe %i32
+    Remaining %PipeRemainder
 
 impl Clone for Continuation:
     fn clone %fn &Continuation Continuation \self: *self
@@ -1772,7 +1812,8 @@ fn report_single %fn Continuation fn i32 fn Option SelfhostTypeExpectation fn Se
 //: [期待型/きたいがた]が未[指定/してい]の場合も、[引数/ひきすう]を過不足なく消費する[候補/こうほ]に限定する。[確保/かくほ]に[失敗/しっぱい]した場合は[検査/けんさ]を中止する。
 //: 左辺の候補ごとに、入れ子の呼び出しや後続のパイプを末尾まで検査する。末尾の期待型と後続の引数で左辺の型を決定できる。
 //: `pipe` を[指定/してい]した場合は、右辺の各[候補/こうほ]が要求する第 1 [引数/ひきすう]の[型/かた]で左辺を[検査/けんさ]する。
-//: 成功した候補のうち最も優先する試行だけを保持する。同順位の候補がある場合も後続に優先度の高い候補が残るため、曖昧性の診断は列挙の終了まで保留する。
+//: 同じ個数の引数を取る候補では、順位が確定するまで曖昧性の診断を保留する。
+//: 異なる個数で両方の呼び出しが成立した時点で式の境界は一意に定まらない。
 fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn Option LeadingArgument impure fn i32 impure fn Continuation impure fn i32 impure fn i32 impure fn Option SelfhostCallReduceError impure fn i32 impure fn Option SelfhostSourceSpan impure fn Option SelfhostCallReduceOwnedResult Result Option SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\pipe\item_count\continuation\idx\candidate_count\rejection\prior\ambiguity\selected:
     if:
         ge idx candidate_count
@@ -1836,13 +1877,19 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                             match continuation:
                                                 Continuation::Complete arguments:
                                                     selfhost_call_reduce_single_named_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures item_count head idx candidate expected trailing_block arguments
-                                                Continuation::Pipe end:
-                                                    match selfhost_call_reduce_single_named_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures end head idx candidate none none CallArguments 1 InferenceTarget::Call:
+                                                Continuation::Remaining rest:
+                                                    match selfhost_call_reduce_single_named_candidate_with_source tokens source candidate_arena candidate_tree prefix scope value_types signatures item_count head idx candidate none none CallArguments 1 InferenceTarget::Call:
                                                         Result::Err e: Result::Err e
-                                                        Result::Ok left:
-                                                            selfhost_call_reduce_pipe_chain_with_source tokens source checked_pipe_input left end prefix scope value_types signatures expected trailing_block item_count end
+                                                        Result::Ok left: continue_pipe tokens source left prefix scope value_types signatures rest
                                         Option::Some input:
-                                            check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input
+                                            let applied check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input
+                                            match continuation:
+                                                Continuation::Remaining rest:
+                                                    match applied:
+                                                        Result::Err e: Result::Err e
+                                                        Result::Ok owned:
+                                                            continue_pipe tokens source owned prefix scope value_types signatures rest
+                                                _: applied
                                     match checked:
                                         Result::Ok owned:
                                             match selected:
@@ -1869,9 +1916,19 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                                                         Option::None:
                                                                             if is_none pipe:
                                                                                 then: ambiguous_argument_span &previous &owned head.span
-                                                                                else: ambiguous_pipe_span &previous &owned head.span
+                                                                                else:
+                                                                                    match continuation:
+                                                                                        Continuation::Remaining _: head.span
+                                                                                        _: ambiguous_pipe_span &previous &owned head.span
                                                                     selfhost_call_reduce_owned_result_free owned
-                                                                    selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection prior some span some previous
+                                                                    let previous_choice unwrap v::get candidates prior
+                                                                    if different_arity arena previous_choice.callable_type candidate.callable_type:
+                                                                        then:
+                                                                            selfhost_call_reduce_owned_result_free previous
+                                                                            let kind if is_none pipe SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous
+                                                                            Result::Err selfhost_call_reduce_error_new kind span
+                                                                        else:
+                                                                            selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection prior some span some previous
                                                 Option::None:
                                                     selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation add idx 1 candidate_count rejection idx none some owned
                                         Result::Err e:
@@ -2244,13 +2301,16 @@ fn check_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure 
 
 //: 左辺を第一引数に含め、残りの引数と段の結果型を同じ候補ごとに検査する。
 //: 複数の候補がある場合は独立した型アリーナと式木を用いる。
-fn select_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn Option SelfhostCheckedArgument impure fn SelfhostExprPrefixItem impure fn i32 impure fn i32 impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\pipe_candidates\expected\trailing_block\left_argument\rhs_head\item_count\pipe_index\rhs_suffix_index:
+fn select_with_first_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn Option SelfhostCheckedArgument impure fn SelfhostExprPrefixItem impure fn i32 impure fn i32 impure fn i32 impure fn Option PipeRemainder Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\pipe_candidates\expected\trailing_block\left_argument\rhs_head\item_count\pipe_index\rhs_suffix_index\remaining:
     let count v::len &pipe_candidates
     let input LeadingArgument pipe_index rhs_suffix_index left_argument
     let reduced %Result SelfhostCallReduceOwnedResult SelfhostCallReduceError if:
         gt count 1
         then:
-            selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures &pipe_candidates expected trailing_block rhs_head some input item_count Continuation::Complete CallArguments input.suffix_index InferenceTarget::Call
+            let continuation match remaining:
+                Option::Some rest: Continuation::Remaining rest
+                Option::None: Continuation::Complete CallArguments input.suffix_index InferenceTarget::Call
+            selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures &pipe_candidates expected trailing_block rhs_head some input item_count continuation
         else:
             match v::get &pipe_candidates 0:
                 Option::None:
@@ -2267,10 +2327,11 @@ pub fn apply_checked_operand %impure fn &Vec SelfhostToken impure fn str impure 
     let ty selfhost_type_arena_alloc_type_id &checked
     let arena selfhost_type_arena_alloc_into_arena checked
     let argument selfhost_checked_argument_typed_expression 1 count ty span
-    select_with_first_argument tokens source arena selfhost_checked_expr_tree_new prefix scope values signatures candidates expected none some argument head count 1 count
+    select_with_first_argument tokens source arena selfhost_checked_expr_tree_new prefix scope values signatures candidates expected none some argument head count 1 count none
 
 //: 各段の右辺が占める範囲と、その呼び出しの結果に対する制約を保持する。
 //: 型注釈を含む段でも、入力に期待する型とは独立に結果を照合する。
+//: alternatives は、後続の段が入力候補を個別に照合するための制約を与えるかを表す。
 struct PipeStage:
     pipe %i32
     end %i32
@@ -2278,6 +2339,7 @@ struct PipeStage:
     suffix %i32
     expected %Option SelfhostTypeExpectation
     annotation %Option SelfhostSourceSpan
+    alternatives %bool
 
 impl Clone for PipeStage:
     fn clone %fn &PipeStage PipeStage \self: *self
@@ -2297,7 +2359,7 @@ fn invalid_pipe_stage %impure fn SelfhostTypeArena impure fn SelfhostCallReduceE
 
 //: 右辺の連続する型注釈を、通常の前置式と同じ規則で後続の制約に統合する。
 //: 候補の選択は左辺と残りの引数がそろった時点で行う。
-fn prepare_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn i32 impure fn i32 Result PreparedStage SelfhostCallReduceError \tokens\source\arena\prefix\signatures\expected\pipe_index\item_count:
+fn prepare_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn i32 impure fn i32 impure fn bool Result PreparedStage SelfhostCallReduceError \tokens\source\arena\prefix\signatures\expected\pipe_index\item_count\alternatives:
     let rhs_index add pipe_index 1
     if or eq pipe_index 0 ge rhs_index item_count:
         then:
@@ -2332,7 +2394,7 @@ fn prepare_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn Self
                         Option::Some item:
                             match item.kind:
                                 SelfhostExprPrefixItemKind::NamedValue:
-                                    let stage PipeStage pipe_index item_count item add index 1 requirement annotation
+                                    let stage PipeStage pipe_index item_count item add index 1 requirement annotation alternatives
                                     Result::Ok PreparedStage updated stage
                                 _: invalid_pipe_stage updated SelfhostCallReduceErrorKind::PipeRightTargetUnsupported item.span
 
@@ -2355,17 +2417,33 @@ fn checked_pipe_input %impure fn SelfhostCallReduceOwnedResult impure fn i32 Pip
     v::free checked_arguments
     PipeInput arena checked_tree some checked_left
 
-//: 左辺と右辺の引数を検査し、候補の選択と結果型の照合を行う。
+//: 分岐した候補内で後続の段を検査した場合は未処理の段数を 0 とする。
+struct CheckedPipeStage:
+    owned %SelfhostCallReduceOwnedResult
+    remaining %i32
+
+//: 後続の段に独立した候補や型の制約が残る場合に限り、先行する候補ごとに続きを検査する。
 //: 当該段の型注釈に起因する不一致のみ、その注釈を診断範囲とする。
-fn apply_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn PipeInput impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn PipeStage impure fn Option SelfhostTrailingBlockArgument Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\input\prefix\scope\value_types\signatures\stage\trailing_block:
+fn apply_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn PipeInput impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn PipeStage impure fn PipeRemainder Result CheckedPipeStage SelfhostCallReduceError \tokens\source\input\prefix\scope\value_types\signatures\stage\rest:
     let left input.argument
     let arena input.arena
     let tree input.tree
     match collect_candidates source tokens stage.head scope signatures SelfhostCandidatePosition::Application:
-        Result::Err e: reject_candidate arena tree selfhost_call_reduce_pipe_error_from_candidate_collect e
+        Result::Err e:
+            selfhost_type_arena_free arena
+            free tree
+            Result::Err selfhost_call_reduce_pipe_error_from_candidate_collect e
         Result::Ok candidates:
-            match select_with_first_argument tokens source arena tree prefix scope value_types signatures candidates stage.expected trailing_block left stage.head stage.end stage.pipe stage.suffix:
-                Result::Ok owned: Result::Ok owned
+            let determined match stage.expected:
+                Option::None: false
+                Option::Some target: type_determined &arena none target.expected_type
+            let pending and stage.alternatives and gt rest.count 0 and gt v::len &candidates 1 not determined
+            let remaining if pending some rest none
+            let trailing_block if eq rest.count 0 rest.trailing none
+            match select_with_first_argument tokens source arena tree prefix scope value_types signatures candidates stage.expected trailing_block left stage.head stage.end stage.pipe stage.suffix remaining:
+                Result::Ok owned:
+                    let count if pending 0 rest.count
+                    Result::Ok CheckedPipeStage owned count
                 Result::Err e:
                     match e.kind:
                         SelfhostCallReduceErrorKind::ExpectedTypeMismatch:
@@ -2465,15 +2543,37 @@ struct PipeSuffix:
     stages %Vec PipeStage
     end %i32
     expected %Option SelfhostTypeExpectation
+    alternatives %bool
+
+//: 入力の期待型と、前の段の未確定な候補を個別に照合する必要性を区別する。
+struct FollowingInput:
+    arena %SelfhostTypeArena
+    expected %Option SelfhostTypeExpectation
+    alternatives %bool
+
+//: 単一の制約なし型変数は入力型を制限しない。後続引数や結果から具体的な型が
+//: 得られる場合はその期待型を使い、文脈を必要とする実引数だけで先行する候補を選択しない。
+fn filters_input %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate bool \arena\candidates:
+    if ne v::len candidates 1:
+        then: true
+        else:
+            let candidate unwrap v::get candidates 0
+            match candidate.generic_state:
+                SelfhostGenericInferenceState::EvidenceMissing:
+                    match selfhost_type_arena_function_arg arena candidate.callable_type 0:
+                        Option::None: true
+                        Option::Some ty: is_none selfhost_type_arena_inference_variable_id arena ty
+                _: true
 
 //: 前置式と同様に、共通の仮引数型または結果型が一意に定める仮引数型を使う。
 //: 一意な総称関数で入力型が未確定なら、第 2 引数以降から得た制約も照合する。
-fn following_pipe_input %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn PipeStage Result OperandExpectation SelfhostCallReduceError \tokens\source\arena\prefix\scope\values\signatures\stage:
+fn following_pipe_input %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn PipeStage Result FollowingInput SelfhostCallReduceError \tokens\source\arena\prefix\scope\values\signatures\stage:
     match collect_candidates source tokens stage.head scope signatures SelfhostCandidatePosition::Application:
         Result::Err e:
             selfhost_type_arena_free arena
             Result::Err selfhost_call_reduce_pipe_error_from_candidate_collect e
         Result::Ok candidates:
+            let alternatives or stage.alternatives filters_input &arena &candidates
             let candidate if and eq v::len &candidates 1 lt stage.suffix stage.end:
                 then: v::get &candidates 0
                 else: none
@@ -2493,15 +2593,19 @@ fn following_pipe_input %impure fn &Vec SelfhostToken impure fn str impure fn Se
                         then:
                             match project_first_argument tokens source updated prefix scope values signatures unwrap candidate stage.expected stage.suffix stage.end stage.head.span operand_evaluator:
                                 Result::Err e: Result::Err e
-                                Result::Ok result: Result::Ok projected_operand result stage.head.span
-                        else: Result::Ok OperandExpectation updated known
+                                Result::Ok result:
+                                    let refined projected_operand result stage.head.span
+                                    let expectation refined.expected
+                                    Result::Ok FollowingInput into_arena refined expectation alternatives
+                        else: Result::Ok FollowingInput updated known alternatives
 
 //: 後続の制約を右辺の結果に統合し、この段の第 1 引数の型を直前の段へ渡す。
 fn prepend_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn PipeSuffix impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn i32 Result PipeSuffix SelfhostCallReduceError \tokens\source\suffix\prefix\scope\values\signatures\pipe:
     let end suffix.end
     let expected suffix.expected
+    let alternatives suffix.alternatives
     let stages suffix.stages
-    match prepare_pipe_stage tokens source suffix.arena prefix signatures expected pipe end:
+    match prepare_pipe_stage tokens source suffix.arena prefix signatures expected pipe end alternatives:
         Result::Err e:
             v::free stages
             Result::Err e
@@ -2513,9 +2617,10 @@ fn prepend_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn Pipe
                     Result::Err e
                 Result::Ok input:
                     let required input.expected
-                    let arena into_arena input
+                    let select input.alternatives
+                    let arena input.arena
                     match v::push stages stage:
-                        Result::Ok updated: Result::Ok PipeSuffix arena updated pipe required
+                        Result::Ok updated: Result::Ok PipeSuffix arena updated pipe required select
                         Result::Err e:
                             v::free v::into_owner e
                             selfhost_type_arena_free arena
@@ -2524,7 +2629,7 @@ fn prepend_pipe_stage %impure fn &Vec SelfhostToken impure fn str impure fn Pipe
 //: 先頭の演算子に続く範囲を末尾から一度走査する。
 //: 演算子の探索は式の長さに比例し、追加領域は後続の段数に比例する。
 fn pipe_suffix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn i32 impure fn i32 Result PipeSuffix SelfhostCallReduceError \tokens\source\arena\prefix\scope\values\signatures\expected\first\count:
-    let mut state %Result PipeSuffix SelfhostCallReduceError Result::Ok PipeSuffix arena v::empty count expected
+    let mut state %Result PipeSuffix SelfhostCallReduceError Result::Ok PipeSuffix arena v::empty count expected false
     let mut index sub count 1
     while gt index first:
         do:
@@ -2545,8 +2650,36 @@ fn pipe_suffix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTyp
             set index sub index 1
     state
 
-//: 各段をソース順に検査する。末尾ブロックは最後の段だけが受け取る。
+//: 各段をソース順に処理する。候補が分岐する場合に限り、残りの段を各候補から検査する。
+//: 再帰呼び出しでは未検査の段数が必ず減少する。
+fn continue_pipe %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostCallReduceOwnedResult impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn PipeRemainder Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\initial\prefix\scope\value_types\signatures\rest:
+    let stages rest.stages
+    let mut index rest.count
+    let mut state %Result SelfhostCallReduceOwnedResult SelfhostCallReduceError Result::Ok initial
+    while gt index 0:
+        do:
+            set index sub index 1
+            set state match state:
+                Result::Err e:
+                    set index 0
+                    Result::Err e
+                Result::Ok owned:
+                    match v::get stages index:
+                        Option::None:
+                            selfhost_call_reduce_owned_result_free owned
+                            Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PipeTargetInternalInvariant source_span_empty_unchecked 0 0
+                        Option::Some stage:
+                            let next checked_pipe_input owned stage.pipe
+                            let suffix PipeRemainder stages index rest.trailing
+                            match apply_pipe_stage tokens source next prefix scope value_types signatures stage suffix:
+                                Result::Err e: Result::Err e
+                                Result::Ok checked:
+                                    set index checked.remaining
+                                    Result::Ok checked.owned
+    state
+
 //: 先頭段の左辺が検査済みの場合も、同じ期待型と候補の選択規則を用いる。
+//: 末尾ブロックは最後の段だけが受け取る。
 fn selfhost_call_reduce_pipe_chain_with_source %impure fn &Vec SelfhostToken impure fn str impure fn PipeInput impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn i32 impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\input\prefix\scope\value_types\signatures\expected\trailing_block\item_count\pipe_index:
     let left input.argument
     let tree input.tree
@@ -2557,33 +2690,21 @@ fn selfhost_call_reduce_pipe_chain_with_source %impure fn &Vec SelfhostToken imp
         Result::Ok suffix:
             let end suffix.end
             let required suffix.expected
+            let alternatives suffix.alternatives
             let stages suffix.stages
-            let mut index v::len &stages
-            let mut state %Result SelfhostCallReduceOwnedResult SelfhostCallReduceError match prepare_pipe_stage tokens source suffix.arena prefix signatures required pipe_index end:
+            let rest PipeRemainder &stages v::len &stages trailing_block
+            let state %Result SelfhostCallReduceOwnedResult SelfhostCallReduceError match prepare_pipe_stage tokens source suffix.arena prefix signatures required pipe_index end alternatives:
                 Result::Err e:
                     free tree
                     Result::Err e
                 Result::Ok prepared:
                     let stage prepared.stage
                     let first PipeInput prepared.arena tree left
-                    let trailing if eq index 0 trailing_block none
-                    apply_pipe_stage tokens source first prefix scope value_types signatures stage trailing
-            while gt index 0:
-                do:
-                    set index sub index 1
-                    set state match state:
-                        Result::Err e:
-                            set index 0
-                            Result::Err e
-                        Result::Ok owned:
-                            match v::get &stages index:
-                                Option::None:
-                                    selfhost_call_reduce_owned_result_free owned
-                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::PipeTargetInternalInvariant source_span_empty_unchecked 0 0
-                                Option::Some stage:
-                                    let next checked_pipe_input owned stage.pipe
-                                    let trailing if eq index 0 trailing_block none
-                                    apply_pipe_stage tokens source next prefix scope value_types signatures stage trailing
+                    match apply_pipe_stage tokens source first prefix scope value_types signatures stage rest:
+                        Result::Err e: Result::Err e
+                        Result::Ok checked:
+                            let remaining PipeRemainder &stages checked.remaining trailing_block
+                            continue_pipe tokens source checked.owned prefix scope value_types signatures remaining
             v::free stages
             state
 
@@ -2618,7 +2739,7 @@ fn apply_unary_calls %impure fn &Vec SelfhostToken impure fn str impure fn Selfh
                                     v::free field::get parts "checked_arguments"
                                     let call reduced_call result
                                     let left selfhost_checked_argument_checked_expr add index 1 count call.result_type call.span root
-                                    select_with_first_argument tokens source arena tree prefix scope values signatures candidates expected none some left head count index count
+                                    select_with_first_argument tokens source arena tree prefix scope values signatures candidates expected none some left head count index count none
     state
 
 //: 内側の候補が決まるまで、外側のジェネリック関数の具体化を保留する。
@@ -2663,6 +2784,29 @@ fn concrete_sources %fn &Vec SelfhostCallableCandidate bool \candidates:
             set index add index 1
     concrete
 
+//: 関数から始まるパイプでも、後続の段から入力候補への制約を先に集める。
+//: 期待型を決定できる場合は、通常の前置式と同じ規則で左辺の候補を選択する。
+fn check_pipe_source %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn i32 Result SelfhostCallReduceOwnedResult SelfhostCallReduceError \tokens\source\arena\tree\prefix\scope\values\signatures\candidates\expected\trailing\head\count:
+    match pipe_suffix tokens source arena prefix scope values signatures expected 0 count:
+        Result::Err e:
+            free tree
+            Result::Err e
+        Result::Ok suffix:
+            let end suffix.end
+            let required suffix.expected
+            let alternatives and suffix.alternatives is_none required
+            let stages suffix.stages
+            let rest PipeRemainder &stages v::len &stages trailing
+            let result if alternatives:
+                then:
+                    selfhost_call_reduce_expected_candidates_with_source tokens source suffix.arena tree prefix scope values signatures candidates none none head none end Continuation::Remaining rest
+                else:
+                    match check_named_expression tokens source suffix.arena tree prefix scope values signatures candidates required none head end:
+                        Result::Err e: Result::Err e
+                        Result::Ok left: continue_pipe tokens source left prefix scope values signatures rest
+            v::free stages
+            result
+
 //: selfhost_call_reduce_prefix_with_source_in_tree: 既存 checked tree owner の中で source-backed prefix expression を[縮約/しゅくやく]する
 //:
 //: [目的/もくてき]:
@@ -2697,7 +2841,7 @@ fn selfhost_call_reduce_prefix_with_source_in_tree %impure fn &Vec SelfhostToken
                                 else: none
                             match first:
                                 Option::Some head:
-                                    selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head none item_count Continuation::Pipe index
+                                    check_pipe_source tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head item_count
                                 Option::None:
                                     selfhost_call_reduce_pipe_chain_with_source tokens source PipeInput arena checked_tree none prefix scope value_types signatures expected trailing_block item_count index
                         Option::None:

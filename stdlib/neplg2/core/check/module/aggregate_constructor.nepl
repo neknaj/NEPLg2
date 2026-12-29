@@ -24,17 +24,27 @@ fn aggregate %fn SelfhostDefKind bool \kind:
         SelfhostDefKind::Struct: true
         _: false
 
+//: モジュールでは項目の出現順を、宣言表を持たないスコープでは束縛の登録順を用いる。
+fn ordered_binding %fn &SelfhostNameScope fn i32 Option SelfhostNameBinding \names\index:
+    if eq selfhost_declaration_count names 0:
+        then: selfhost_name_scope_binding names index
+        else:
+            match selfhost_declaration_id names index:
+                Option::Some id: selfhost_name_scope_get names id
+                Option::None: none
+
 //: 型を関数より先に登録するため、同名の型同士では後の宣言を、型と関数の組では関数の宣言を指示する。
-//: 関数のオーバーロードと trait は対象から除く。宣言数 n、型の数 k に対する比較回数は最大 n × k である。
+//: 関数のオーバーロードと trait は対象から除く。項目数 n、型の数 k に対する比較回数は最大 n × k である。
 pub fn conflicting_item %fn &SelfhostNameScope Option SelfhostSourceSpan \names:
-    let count selfhost_name_scope_len names
+    let items selfhost_declaration_count names
+    let count if eq items 0 selfhost_name_scope_len names items
     let mut index 0
     let mut duplicate %Option SelfhostSourceSpan none
     let mut function %Option SelfhostSourceSpan none
     let mut limit count
     while and lt index count is_none duplicate:
         do:
-            match selfhost_name_scope_get names SelfhostDefId index:
+            match ordered_binding names index:
                 Option::None: unit
                 Option::Some item:
                     if aggregate item.kind:
@@ -42,7 +52,7 @@ pub fn conflicting_item %fn &SelfhostNameScope Option SelfhostSourceSpan \names:
                             let mut cursor 0
                             while and or lt cursor index lt cursor limit is_none duplicate:
                                 do:
-                                    match selfhost_name_scope_get names SelfhostDefId cursor:
+                                    match ordered_binding names cursor:
                                         Option::None: unit
                                         Option::Some other:
                                             if eq item.name other.name:
@@ -93,11 +103,11 @@ pub fn module_constructors %impure fn &Vec SelfhostToken impure fn &SelfhostModu
     let end v::len tokens
     let mut cursor 0
     let mut index 0
-    let mut ordinal 0
     let mut current selfhost_type_constructor_table_new
     while lt index n:
         do:
-            let item selfhost_module_ast_get ast index
+            let slot index
+            let item selfhost_module_ast_get ast slot
             set index add index 1
             set current match current:
                 Result::Err e:
@@ -115,21 +125,24 @@ pub fn module_constructors %impure fn &Vec SelfhostToken impure fn &SelfhostModu
                                     match selfhost_named_declaration header:
                                         Option::None: Result::Ok table
                                         Option::Some named:
-                                            let id SelfhostDefId ordinal
-                                            set ordinal add ordinal 1
-                                            if aggregate named.kind:
-                                                then:
-                                                    let mut search true
-                                                    while and search lt cursor end:
-                                                        do:
-                                                            match v::get tokens cursor:
-                                                                Option::None: set search false
-                                                                Option::Some token:
-                                                                    if le token.span.end header.keyword_span.start:
-                                                                        then: set cursor add cursor 1
-                                                                        else: set search false
-                                                    match declared_arity tokens header cursor:
-                                                        Option::None: Result::Ok table
-                                                        Option::Some arity: register_constructor table names id arity
-                                                else: Result::Ok table
+                                            match selfhost_declared_definition names slot named:
+                                                Option::None:
+                                                    selfhost_type_constructor_table_free table
+                                                    Result::Err StdErrorKind::InvalidOperation
+                                                Option::Some id:
+                                                    if aggregate named.kind:
+                                                        then:
+                                                            let mut search true
+                                                            while and search lt cursor end:
+                                                                do:
+                                                                    match v::get tokens cursor:
+                                                                        Option::None: set search false
+                                                                        Option::Some token:
+                                                                            if le token.span.end header.keyword_span.start:
+                                                                                then: set cursor add cursor 1
+                                                                                else: set search false
+                                                            match declared_arity tokens header cursor:
+                                                                Option::None: Result::Ok table
+                                                                Option::Some arity: register_constructor table names id arity
+                                                        else: Result::Ok table
     current

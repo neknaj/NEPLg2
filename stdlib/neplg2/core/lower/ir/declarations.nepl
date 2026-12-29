@@ -1,5 +1,5 @@
 //: # 複数の関数宣言と entry の選択
-//: 名前解決器と同じ順に宣言を並べ、仮引数と本体の構文範囲を保持する。
+//: 構文木の項目順に関数を並べ、仮引数と本体の構文範囲を保持する。
 //: 関数の外の式を見落とさないように、宣言の範囲とトークン列を一度ずつ走査する。
 #indent 4
 
@@ -10,6 +10,7 @@
 #import "core/field" as field
 #import "core/option" as *
 #import "core/result" as *
+#import "core/traits/copy" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
@@ -49,17 +50,51 @@ fn boundaries %fn &Vec SelfhostToken fn &Vec Entry Option SelfhostSourceSpan \to
             set i add i 1
     invalid
 
+//: 構文木の項目位置と関数列の位置を独立に進める。ID は登録済みの束縛から取得する。
+pub struct DeclaredFunction:
+    id %SelfhostDefId
+    name %str
+    next %i32
+
+impl Clone for DeclaredFunction:
+    fn clone %fn &DeclaredFunction DeclaredFunction \self: *self
+
+impl Copy for DeclaredFunction:
+    fn copy_mark %fn DeclaredFunction DeclaredFunction \self: self
+
+//: 指令、型宣言、局所束縛を関数列に含めず、次の関数を返す。
+pub fn next_function %fn &SelfhostNameScope fn i32 Option DeclaredFunction \names\first:
+    let count selfhost_declaration_count names
+    let mut slot first
+    let mut found %Option DeclaredFunction none
+    while and lt slot count is_none found:
+        do:
+            let current selfhost_declaration_id names slot
+            set slot add slot 1
+            match current:
+                Option::None: unit
+                Option::Some id:
+                    match selfhost_name_scope_get names id:
+                        Option::None: set slot count
+                        Option::Some binding:
+                            match binding.kind:
+                                SelfhostDefKind::Function: set found some DeclaredFunction id binding.name slot
+                                _: unit
+    found
+
 //: entry の綴りが同じ関数が複数ある場合は、指令だけで署名を選べないため診断する。
 fn choose %fn &SelfhostNameScope fn &Vec Entry fn SelfhostSourceSpan Result IrFunctionId NeplLowerError \names\entries\span:
     let mut selected %Option IrFunctionId none
     let mut ambiguous false
+    let mut slot 0
     let mut i 0
     while and lt i v::len entries not ambiguous:
         do:
             let entry unwrap v::get entries i
-            match selfhost_name_scope_get names SelfhostDefId i:
+            match next_function names slot:
                 Option::None: set ambiguous true
                 Option::Some binding:
+                    set slot binding.next
                     if selects entry binding.name:
                         then:
                             set ambiguous is_some selected

@@ -756,11 +756,24 @@ assertContainsInOrder(procedure("selfhost_call_reduce_nested_candidate_error_is_
     "SelfhostCallReduceErrorKind::OverloadNoCandidate:",
     "SelfhostCallReduceErrorKind::ExpectedTypeMismatch:",
 ], "argument, arity and expected-result conflicts must reject the current nested candidate");
-assertContainsInOrder(procedure("probe_nested"), [
+assertContainsInOrder(procedure("check_nested_trial"), [
     "fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree",
     "selfhost_type_arena_fork arena",
     "selfhost_checked_expr_tree_fork tree",
     "selfhost_call_reduce_nested_single_named_candidate_with_source tokens source trial nodes prefix scope values signatures candidate start count expected head parents",
+], "isolate nested candidates in a private type arena and expression tree");
+assertContainsInOrder(procedure("mixed_boundary_error"), [
+    "check_nested_trial tokens source arena tree prefix scope values signatures first",
+    "selfhost_type_arena_free left.arena",
+    "check_nested_trial tokens source arena tree prefix scope values signatures second",
+    "selfhost_type_arena_free right.arena",
+    "differing_definition &left_tree &right_tree a b head.span",
+    "free right_tree",
+    "SelfhostCallReduceErrorKind::OverloadAmbiguous span",
+    "free left_tree",
+], "viable parses of different widths must identify the innermost differing definition");
+assertContainsInOrder(procedure("probe_nested"), [
+    "check_nested_trial tokens source arena tree prefix scope values signatures candidate start count expected head parents",
     "let next checked.match_value.next_index",
     "application_rank &types &calls candidate",
     "selfhost_type_arena_free types",
@@ -802,7 +815,10 @@ assertContainsInOrder(procedure("select_nested"), [
     "compare arena previous.priority trial.priority source tokens declared_bounds previous.candidate declared_bounds trial.candidate",
     "Preference::Later:",
     "set ambiguous false",
-    "Preference::Ambiguous: set ambiguous true",
+    "Preference::Ambiguous:",
+    "different_arity arena previous.candidate.callable_type trial.candidate.callable_type",
+    "set failure some mixed_boundary_error tokens source",
+    "else: set ambiguous true",
     "SelfhostCallReduceErrorKind::OverloadNoCandidate",
     "SelfhostCallReduceErrorKind::OverloadAmbiguous",
 ], "different input widths must constrain nested selection before ranking and ambiguity reporting");
@@ -1375,6 +1391,8 @@ assertContainsInOrder(procedure("selfhost_call_reduce_pipe_operator_index"), [
 assertContainsInOrder(procedure("selfhost_call_reduce_expected_candidate_transaction_loop"), [
     "SelfhostCallReduceErrorKind::PipeTargetAmbiguous",
     "check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
+    "Continuation::Remaining rest:",
+    "continue_pipe tokens source owned prefix scope value_types signatures rest",
     "choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned",
 ], "pipe overloads must retain the original candidate index and the expected result throughout each trial");
 assertContainsInOrder(procedure("shared_input_type"), [
@@ -1395,6 +1413,7 @@ assertContainsInOrder(procedure("projected_operand"), [
 ], "an expected result may supply a first parameter only when its projection determines the type");
 assertContainsInOrder(procedure("following_pipe_input"), [
     "collect_candidates source tokens stage.head scope signatures SelfhostCandidatePosition::Application",
+    "let alternatives or stage.alternatives filters_input &arena &candidates",
     "operand_expectation arena &candidates stage.expected stage.head.span",
     "v::free candidates",
     "if and unresolved is_none known:",
@@ -1417,19 +1436,32 @@ assertContainsInOrder(procedure("pipe_suffix"), [
     "prepend_pipe_stage tokens source suffix prefix scope values signatures index",
     "set index sub index 1",
 ], "pipe input types must flow from the last stage to the first");
+assertContainsInOrder(procedure("check_pipe_source"), [
+    "pipe_suffix tokens source arena prefix scope values signatures expected 0 count",
+    "let alternatives and suffix.alternatives is_none required",
+    "Continuation::Remaining rest",
+    "check_named_expression tokens source suffix.arena tree prefix scope values signatures candidates required none head end",
+    "continue_pipe tokens source left prefix scope values signatures rest",
+    "v::free stages",
+], "direct calls and pipe stages must share the same constraints from later calls");
 assertContainsInOrder(procedure("selfhost_call_reduce_pipe_chain_with_source"), [
     "pipe_suffix tokens source input.arena prefix scope value_types signatures expected pipe_index item_count",
     "let required suffix.expected",
     "prepare_pipe_stage tokens source suffix.arena prefix signatures required pipe_index end",
-    "let trailing if eq index 0 trailing_block none",
     "apply_pipe_stage tokens source first",
+    "let remaining PipeRemainder &stages checked.remaining trailing_block",
+    "continue_pipe tokens source checked.owned",
+    "v::free stages",
+], "the stages remain available until each candidate and the surviving suffix have been checked");
+assertContainsInOrder(procedure("continue_pipe"), [
+    "let mut index rest.count",
     "while gt index 0:",
     "set index sub index 1",
     "checked_pipe_input owned stage.pipe",
-    "let trailing if eq index 0 trailing_block none",
+    "let suffix PipeRemainder stages index rest.trailing",
     "apply_pipe_stage tokens source next",
-    "v::free stages",
-], "execute stages in source order and attach the trailing block only to the last one");
+    "set index checked.remaining",
+], "each stage must consume the preceding value once and advance beyond any suffix checked in a trial");
 assertContainsInOrder(implementation, [
     "fn finish_with_first_argument ",
     "selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head.span",
@@ -1455,7 +1487,9 @@ assertContainsInOrder(implementation, [
 assertContainsInOrder(pipeCandidates, [
     "let input LeadingArgument pipe_index rhs_suffix_index left_argument",
     "gt count 1",
-    "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures &pipe_candidates expected trailing_block rhs_head some input item_count Continuation::Complete",
+    "Option::Some rest: Continuation::Remaining rest",
+    "Option::None: Continuation::Complete CallArguments input.suffix_index InferenceTarget::Call",
+    "selfhost_call_reduce_expected_candidates_with_source tokens source arena checked_tree prefix scope value_types signatures &pipe_candidates expected trailing_block rhs_head some input item_count continuation",
     "match v::get &pipe_candidates 0:",
     "SelfhostCallReduceErrorKind::PipeTargetUnresolved",
     "check_with_first_argument tokens source arena checked_tree prefix scope value_types signatures 0 candidate expected trailing_block rhs_head item_count input",
@@ -1478,7 +1512,11 @@ assertContainsInOrder(procedure("prepare_pipe_stage"), [
 ], "each target must retain its source range and the result constraint from its annotations");
 assertContainsInOrder(procedure("apply_pipe_stage"), [
     "collect_candidates source tokens stage.head scope signatures SelfhostCandidatePosition::Application",
-    "select_with_first_argument tokens source arena tree prefix scope value_types signatures candidates stage.expected trailing_block left stage.head stage.end stage.pipe stage.suffix",
+    "let pending and stage.alternatives",
+    "let remaining if pending some rest none",
+    "let trailing_block if eq rest.count 0 rest.trailing none",
+    "select_with_first_argument tokens source arena tree prefix scope value_types signatures candidates stage.expected trailing_block left stage.head stage.end stage.pipe stage.suffix remaining",
+    "let count if pending 0 rest.count",
     "SelfhostCallReduceErrorKind::ExpectedTypeMismatch",
     "let local match stage.annotation:",
     "Option::Some span: and eq e.span.start span.start eq e.span.end span.end",

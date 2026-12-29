@@ -12,6 +12,7 @@
 #import "core/option" as *
 #import "core/result" as *
 #import "core/str" as string
+#import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/resolve/type_resolver/label_scope" as { SelfhostLocalTypeLabel }
@@ -99,8 +100,22 @@ fn bind_signature %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeAre
                     free scope
                     Result::Err e
 
-//: 名前を登録した後に、その定義 ID に型の証拠を対応付ける。
-fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn bool impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\mutable\ty:
+//: 登録済みの名前と今回発行した定義 ID を組にして保持する。
+pub struct RegisteredBinding:
+    bindings %SelfhostFunctionBindings
+    id %SelfhostDefId
+
+//: 署名の射影に失敗した場合に束縛と型表を解放する。
+pub fn free %impure fn RegisteredBinding unit \registered:
+    free registered.bindings
+
+//: 局所関数の型パラメータを解決するため、外側の名前に対応する候補表を参照する。
+pub fn callables %fn &RegisteredBinding &SelfhostCallableSignatureTable \registered:
+    let bindings %&SelfhostFunctionBindings field::get_ref registered "bindings"
+    callables bindings
+
+//: 型の登録に先立ち、名前解決器で一度だけ ID を発行する。
+pub fn register_binding %impure fn SelfhostFunctionBindings impure fn SelfhostNameBinding Result RegisteredBinding StdErrorKind \bindings\binding:
     let context bindings.context
     let values bindings.values
     let table bindings.callables
@@ -112,10 +127,22 @@ fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena im
         Result::Ok added:
             let id selfhost_name_scope_add_result_def_id &added
             let scope selfhost_name_scope_add_result_into_scope added
+            Result::Ok RegisteredBinding SelfhostFunctionBindings scope values table context id
+
+//: 名前を登録した後に、その定義 ID に型の証拠を対応付ける。
+fn bind_name %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn bool impure fn Option SelfhostTypeId Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\mutable\ty:
+    match register_binding bindings binding:
+        Result::Err e: Result::Err e
+        Result::Ok registered:
+            let id registered.id
+            let named registered.bindings
             match ty:
-                Option::None: Result::Ok SelfhostFunctionBindings scope values table context
+                Option::None: Result::Ok named
                 Option::Some type_id:
-                    match selfhost_value_type_evidence_table_add values SelfhostValueTypeEvidence id type_id binding.span mutable:
+                    let scope named.scope
+                    let table named.callables
+                    let context named.context
+                    match selfhost_value_type_evidence_table_add named.values SelfhostValueTypeEvidence id type_id binding.span mutable:
                         Result::Ok evidence: bind_signature SelfhostFunctionBindings scope evidence table context arena id binding.span type_id
                         Result::Err e:
                             free scope
@@ -164,7 +191,7 @@ fn bind_parameters %impure fn SelfhostFunctionBindings impure fn str impure fn &
 
 //: モジュールの名前を保ったまま仮引数を導入する。他の関数の局所変数は参照できない。
 pub fn function_bindings %impure fn &SelfhostNameScope impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSyntaxRange impure fn &SelfhostTypeArena impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \module\source\tokens\parameters\arena\signatures\signature:
-    match selfhost_name_scope_fork module:
+    match selfhost_local_scope module:
         Result::Err e: Result::Err e
         Result::Ok scope:
             match selfhost_value_type_evidence_table_new:
@@ -189,7 +216,7 @@ pub fn fork_bindings %impure fn &SelfhostFunctionBindings impure fn SelfhostEffe
 
 //: 式の型引数で具体化した候補表を保ったまま、局所的な演算の署名を追加できるようにする。
 pub fn fork_bindings %impure fn &SelfhostCallableSignatureTable impure fn &SelfhostFunctionBindings impure fn SelfhostEffectKind Result SelfhostFunctionBindings StdErrorKind \signatures\outer\context:
-    match selfhost_name_scope_fork names outer:
+    match selfhost_local_scope names outer:
         Result::Err e: Result::Err e
         Result::Ok scope:
             match selfhost_value_type_evidence_table_fork value_types outer:
@@ -213,14 +240,15 @@ pub fn function_bindings %impure fn &SelfhostFunctionBindings impure fn str impu
                 SelfhostSyntaxRange::Empty: Result::Ok bindings
                 SelfhostSyntaxRange::Range range: bind_parameters bindings source tokens range arena signature.callable_type
 
-//: 巻き上げる関数の名前と解決した型を同じ定義番号で登録する。型を保留する場合にも名前の有効範囲は維持する。
-pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn Option SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \bindings\arena\binding\signature:
-    match bind_name bindings arena binding false none:
-        Result::Err e: Result::Err e
-        Result::Ok named:
-            match signature:
-                Option::None: Result::Ok named
-                Option::Some candidate:
+//: 型を保留する場合も名前の有効範囲を維持し、別の定義に属する署名の混入を拒否する。
+pub fn bind_function %impure fn RegisteredBinding impure fn Option SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \registered\signature:
+    let id registered.id
+    let named registered.bindings
+    match signature:
+        Option::None: Result::Ok named
+        Option::Some candidate:
+            if eq candidate.def_id id:
+                then:
                     let scope named.scope
                     let values named.values
                     let context named.context
@@ -230,3 +258,12 @@ pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostType
                             free values
                             free scope
                             Result::Err e
+                else:
+                    free named
+                    Result::Err StdErrorKind::InvalidOperation
+
+//: 名前と署名が同時に得られる呼び出し元でも、名前解決器の発行した ID を照合する。
+pub fn bind_function %impure fn SelfhostFunctionBindings impure fn &SelfhostTypeArena impure fn SelfhostNameBinding impure fn Option SelfhostCallableSignature Result SelfhostFunctionBindings StdErrorKind \bindings\_\binding\signature:
+    match register_binding bindings binding:
+        Result::Err e: Result::Err e
+        Result::Ok registered: bind_function registered signature

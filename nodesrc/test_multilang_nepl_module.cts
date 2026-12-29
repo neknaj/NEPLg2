@@ -9,8 +9,23 @@ const { header, unary, select, examples }: import("./higher_order_cases.cts").Hi
 const annotated = Object.fromEntries(
     Object.entries(examples).map(([name, example]) => [name, example.body]),
 ) as Record<keyof typeof examples, string>;
+const calculate = String.raw`fn calculate %fn i32 fn i32 i32 \a\b: add mul a a mul b 2
+`;
 const programs = {
     ...annotated,
+    knownLeft: calculate + String.raw`fn run %fn i32 i32 \x: calculate 3 x
+`,
+    knownExpression: calculate + String.raw`fn run %fn i32 i32 \x: calculate add 1 2 x
+`,
+    knownRight: String.raw`fn run %fn i32 i32 \x: calculate x 4
+` + calculate,
+    knownBoth: calculate + String.raw`fn run %fn i32 i32 \x: calculate 3 4
+`,
+    knownNeither: calculate + String.raw`fn run %fn i32 i32 \x: calculate x x
+`,
+    knownBranch: String.raw`fn run %fn bool i32 \flag: quotient flag 0
+fn quotient %fn bool fn i32 i32 \flag\x: if flag div_s 12 x 0
+`,
     wrongInactiveFunction: unary + String.raw`fn run %fn i32 i32 \x: apply if true @step @predicate x
 fn predicate %fn i32 bool \x: lt x 0
 `,
@@ -99,18 +114,60 @@ before(async () => {
 #import "neplg2/core/lower/ir" as nepl
 #import "neplg2/core/lower/ir" as { NeplLowerErrorKind }
 #import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "compiler/ir/model" as { IrOp, IrBinaryOp }
+#import "compiler/ir/optimize" as { IrOptimization }
 #import "compiler/ir/module/interpreter" as runtime
 #import "compiler/ir/module/interpreter" as { IrModuleRuntimeErrorKind }
 #import "compiler/ir/interpreter" as { IrRuntimeErrorKind }
+#import "core/math/i32" as *
+#import "core/option" as *
 #import "core/result" as *
 
 #extern "test" "diagnostic" fn diagnostic %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+#extern "test" "summary" fn summary %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
 
-fn main %impure fn i32 impure fn i32 i32 \id\x:
+fn inspect %impure fn &IrModule unit \program:
+    let entry ir::entry program
+    let definition unwrap ir::definition program entry.index
+    let body definition.code
+    let mut calls 0
+    let mut binary 0
+    let mut shared 0
+    let mut branches 0
+    let mut i 0
+    while lt i body.count:
+        do:
+            let row unwrap ir::instruction program add body.start i
+            match row.op:
+                IrOp::Call _: set calls add calls 1
+                IrOp::If _: set branches add branches 1
+                IrOp::Binary pair:
+                    set binary add binary 1
+                    match pair.kind:
+                        IrBinaryOp::Mul:
+                            if eq pair.left.index pair.right.index:
+                                then: set shared add shared 1
+                                else: unit
+                        _: unit
+                _: unit
+            set i add i 1
+    let _ summary calls binary shared branches
+    unit
+
+fn main %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32 \id\x\mode\budget:
     let source match id:
 ${cases}
         _: ""
-    match nepl::compile_module 17 source:
+    let compiled if eq mode 0:
+        then: nepl::compile_module 17 source
+        else:
+            let setting match mode:
+                1: IrOptimization::Disabled
+                2: IrOptimization::Standard
+                _: IrOptimization::Bounded budget
+            nepl::compile_module setting 17 source
+    match compiled:
         Result::Err failure:
             let code match failure.kind:
                 NeplLowerErrorKind::UnresolvedName: 1
@@ -122,6 +179,9 @@ ${cases}
                 _: -1
             diagnostic code failure.span.file_id failure.span.start failure.span.end
         Result::Ok module:
+            if ne mode 0:
+                then: inspect &module
+                else: unit
             let result runtime::evaluate &module x
             ir::free module
             match result:
@@ -139,20 +199,28 @@ ${cases}
 });
 
 // 同じインスタンスで連続して実行し、一時的な引数表や呼び出し履歴が次の入力に混ざらないことを確認する。
-function session() {
+function session(setting?: "disabled" | "standard" | number) {
+    const mode = setting === undefined ? 0 : setting === "disabled" ? 1 : setting === "standard" ? 2 : 3;
+    const budget = typeof setting === "number" ? setting : 0;
     const errors: Array<[number, number, number, number]> = [];
+    let summary: [number, number, number, number] | undefined;
     const { main } = new WebAssembly.Instance(compiler, {
         test: {
+            summary(calls: number, binary: number, shared: number, branches: number) {
+                summary = [calls, binary, shared, branches];
+                return 0;
+            },
             diagnostic(code: number, file: number, start: number, end: number) {
                 errors.push([code, file, start, end]);
                 return 0;
             },
         },
-    }).exports as { main(id: number, x: number): number };
+    }).exports as { main(id: number, x: number, mode: number, budget: number): number };
     return (name: Program, x: number, expected: number, code?: number, token?: string) => {
         const input = Buffer.from(header + programs[name]);
         errors.length = 0;
-        const value = main(Object.keys(programs).indexOf(name), x);
+        summary = undefined;
+        const value = main(Object.keys(programs).indexOf(name), x, mode, budget);
         if (code === undefined) assert.deepEqual(errors, [], name);
         else {
             assert.equal(errors.length, 1, name);
@@ -163,8 +231,40 @@ function session() {
             if (token !== undefined) assert.equal(input.subarray(start, end).toString(), token, name);
         }
         assert.equal(value, expected, name);
+        return summary;
     };
 }
+
+test("検査済みの直接呼び出しで既知の実引数だけを部分評価する", () => {
+    const before = session("disabled"), after = session("standard");
+    // 呼び出し、二項演算、同じ値同士の乗算、分岐の順に、入口の命令を数える。
+    for (const [name, x, expected, remaining] of [
+        ["knownLeft", 5, 19, [0, 2, 0, 0]],
+        ["knownRight", -5, 33, [0, 2, 1, 0]],
+        ["knownBoth", -1, 17, [0, 0, 0, 0]],
+        ["knownNeither", 3, 15, [1, 0, 0, 0]],
+    ] as const) {
+        assert.deepEqual(before(name, x, expected), [1, 0, 0, 0], name);
+        assert.deepEqual(after(name, x, expected), remaining, name);
+    }
+    for (const run of [before, after]) {
+        run("knownBranch", 0, 0);
+        run("knownBranch", 1, 0, 6, "div_s");
+    }
+    assert.deepEqual(after("knownBranch", 0, 0), [0, 1, 0, 1]);
+});
+
+test("最適化の設定は定義の選択、未選択の節の検査、診断の位置を維持する", () => {
+    assert.deepEqual(session("disabled")("knownExpression", 5, 19), [1, 1, 0, 0]);
+    assert.deepEqual(session(0)("knownExpression", 5, 19), [1, 0, 0, 0]);
+    assert.deepEqual(session(1)("knownExpression", 5, 19), [1, 0, 0, 0]);
+    assert.deepEqual(session(128)("knownExpression", 5, 19), [0, 2, 0, 0]);
+    const optimized = session("standard");
+    assert.deepEqual(optimized("shadowed", 43, 42), [0, 1, 0, 0]);
+    optimized("wrongInactiveFunction", 41, 0, 4, "predicate");
+    optimized("unused", 0, 0, 1, "missing");
+    optimized("impure", 0, 0, 3);
+});
 
 test("名前解決された直接呼び出しと複数の実引数の順序", () => {
     const run = session();

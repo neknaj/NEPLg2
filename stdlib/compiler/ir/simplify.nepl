@@ -46,6 +46,15 @@ fn selected %fn &Vec IrInstruction fn i32 fn IrChoice Option IrOp \code\base\cho
                 _: none
         _: none
 
+//: 検査済みの先行命令を参照して一命令を簡約する。base は関数の先頭を表す。
+//: 呼び出し先の仮引数を実引数の値に置換した直後にも、同じ数値規則を適用する。
+//: 節の条件が未確定の場合、guard に none を渡す。
+pub fn fold %fn &Vec IrInstruction fn i32 fn IrOp fn Option Expression fn bool Option IrOp \code\base\op\guard\truth:
+    match op:
+        IrOp::Binary pair: binary::fold expression code base pair guard truth
+        IrOp::Select choice: selected code base choice
+        _: none
+
 //: 区間の直下にある命令だけを定義順に処理し、最初の内側の If の位置を返す。
 //: 内側の節は合流先まで飛ばす。節の条件はその節の外へ持ち出さない。
 fn section %impure fn &Vec IrInstruction impure fn i32 impure fn i32 impure fn i32 impure fn Option Expression impure fn bool i32 \code\base\start\end\guard\truth:
@@ -56,14 +65,11 @@ fn section %impure fn &Vec IrInstruction impure fn i32 impure fn i32 impure fn i
             let offset add base i
             let row unwrap v::get code offset
             let replacement %Option IrOp match row.op:
-                IrOp::Binary pair:
-                    binary::fold expression code base pair guard truth
-                IrOp::Select choice: selected code base choice
                 IrOp::If branch:
                     set first min first i
                     set i branch.merge
                     none
-                _: none
+                _: fold code base row.op guard truth
             match replacement:
                 Option::Some op: v::replace code offset IrInstruction op row.span
                 Option::None: unit

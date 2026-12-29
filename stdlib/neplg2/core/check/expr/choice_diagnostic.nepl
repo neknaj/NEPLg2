@@ -42,10 +42,10 @@ fn argument_definition %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument O
                         _: none
         _: none
 
-//: 同じ式を検査した二つの候補が異なる定義を選んだ場合は、その関数名を示す。
-//: 同じ総称関数を経由する場合も、各試行の式木で対応する引数を順に照合する。
-fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
-    if or ne a.start_index b.start_index ne a.next_index b.next_index:
+//: 同じ位置にある呼び出しで引数の範囲が異なるときは、両方に含まれる内側の引数を照合する。
+//: 式の境界を決める戻り値の選択が見つかれば、その定義の名前を指示する。
+pub fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
+    if ne a.start_index b.start_index:
         then: none
         else:
             match argument_definition left a:
@@ -57,9 +57,15 @@ fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree
                             if not eq first.span second.span:
                                 then: none
                                 else:
-                                    if not eq first.definition second.definition:
-                                        then: some first.span
-                                        else: differing_child left right first.arguments second.arguments
+                                    let same eq first.definition second.definition
+                                    let width ne a.next_index b.next_index
+                                    let arity ne selfhost_checked_argument_range_count first.arguments selfhost_checked_argument_range_count second.arguments
+                                    let inner if or same or width arity:
+                                        then: differing_child left right first.arguments second.arguments
+                                        else: none
+                                    match inner:
+                                        Option::Some span: some span
+                                        Option::None: if same none some first.span
 
 //: 子の式は親の呼び出しより先に式木へ登録される。比較時間は調べた引数の総数に比例する。
 fn differing_child %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgumentRange fn SelfhostCheckedArgumentRange Option SelfhostSourceSpan \left\right\a\b:

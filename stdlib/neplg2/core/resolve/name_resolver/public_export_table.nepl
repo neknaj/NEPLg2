@@ -441,22 +441,6 @@ fn is_public_declaration %fn SelfhostModuleDeclarationHeader bool \header:
                 SelfhostModuleDeclarationKind::Enum: true
                 _: false
 
-//: [同名/どうめい]の[関数/かんすう]を[区別/くべつ]するため、[宣言/せんげん][名/めい]のソース[範囲/はんい]が[一致/いっち]する[束縛/そくばく]を[取得/しゅとく]する。
-fn declaration_binding %fn &SelfhostNameScope fn SelfhostSourceSpan Option SelfhostNameBinding \scope\span:
-    let n selfhost_name_scope_len scope
-    let mut idx 0
-    let mut found %Option SelfhostNameBinding none
-    while and is_none found lt idx n:
-        do:
-            match selfhost_name_scope_get scope SelfhostDefId idx:
-                Option::None: set idx n
-                Option::Some binding:
-                    if:
-                        eq binding.span span
-                        then: set found some binding
-                        else: set idx add idx 1
-    found
-
 //: [同一/どういつ]の[公開/こうかい][名/めい]を[共有/きょうゆう]できるのは[署名/しょめい]の[異/こと]なる[関数/かんすう]に[限/かぎ]る。
 //: [型/かた][注釈/ちゅうしゃく]が[欠/か]けている[場合/ばあい]は[候補/こうほ]を[区別/くべつ]できない。
 fn export_conflicts %fn SelfhostPublicExportEntry fn SelfhostPublicExportEntry bool \left\right:
@@ -514,13 +498,14 @@ fn selfhost_public_export_push %impure fn Vec SelfhostPublicExportEntry impure f
                             Result::Err SelfhostPublicExportTableErrorKind::OutOfMemory
 
 //: [宣言/せんげん]の[種別/しゅべつ]と[束縛/そくばく]の ID を[取得/しゅとく]する。[公開/こうかい][名/めい]には[登録/とうろく][済/ず]みの[文字列/もじれつ]を[再利用/さいりよう]する。
-fn direct_export %fn str fn &SelfhostNameScope fn SelfhostModuleOrderEntry fn SelfhostModuleDeclarationHeader fn SelfhostSourceSpan Option SelfhostPublicExportEntry \source\scope\module\header\span:
-    match declaration_binding scope span:
+fn direct_export %fn str fn &SelfhostNameScope fn SelfhostModuleOrderEntry fn SelfhostModuleDeclarationHeader fn i32 fn SelfhostNamedDeclaration Option SelfhostPublicExportEntry \source\scope\module\header\index\named:
+    let span named.span
+    match selfhost_declared_definition scope index named:
         Option::None: none
-        Option::Some binding:
-            match binding.def_id:
+        Option::Some def_id:
+            match selfhost_name_scope_get scope def_id:
                 Option::None: none
-                Option::Some def_id:
+                Option::Some binding:
                     match selfhost_public_export_kind_from_def_kind binding.kind:
                         Option::None: none
                         Option::Some kind:
@@ -534,16 +519,9 @@ fn direct_export %fn str fn &SelfhostNameScope fn SelfhostModuleOrderEntry fn Se
                             some SelfhostPublicExportEntry owner binding.name binding.name span owner module.module_file_id def_id kind SelfhostPublicExportProvenance::Direct none none none signature
 
 //: [公開/こうかい][宣言/せんげん]の[名前/なまえ]を[抽出/ちゅうしゅつ]する。[型/かた]ラベルと[無名/むめい]の[項目/こうもく]は[対象/たいしょう][外/がい]である。
-fn export_header %fn SelfhostModuleDeclarationHeader Option SelfhostSourceSpan \header:
-    if:
-        is_public_declaration header
-        then:
-            match header.head:
-                Option::None: none
-                Option::Some head:
-                    match head.kind:
-                        SelfhostModuleDeclarationHeadKind::Name: some head.span
-                        SelfhostModuleDeclarationHeadKind::TypeLabel: none
+fn export_header %fn SelfhostModuleDeclarationHeader Option SelfhostNamedDeclaration \header:
+    if is_public_declaration header:
+        then: selfhost_named_declaration header
         else: none
 
 //: [公開/こうかい]する[宣言/せんげん]をソース[順/じゅん]に[登録/とうろく]し、[対象/たいしょう][外/がい]の[項目/こうもく]は[表/ひょう]を[変更/へんこう]せずに[通過/つうか]する。
@@ -558,7 +536,8 @@ fn selfhost_public_export_add_local_items %impure fn str impure fn &SelfhostModu
                     set idx n
                     Result::Err e
                 Result::Ok out:
-                    let item selfhost_module_ast_get ast idx
+                    let index idx
+                    let item selfhost_module_ast_get ast index
                     set idx add idx 1
                     match item:
                         Option::None:
@@ -570,8 +549,8 @@ fn selfhost_public_export_add_local_items %impure fn str impure fn &SelfhostModu
                                 Option::Some header:
                                     match export_header header:
                                         Option::None: Result::Ok out
-                                        Option::Some span:
-                                            match direct_export source scope module header span:
+                                        Option::Some named:
+                                            match direct_export source scope module header index named:
                                                 Option::None:
                                                     v::free out
                                                     Result::Err SelfhostPublicExportTableErrorKind::BindingInvariant

@@ -425,15 +425,18 @@ pub fn selfhost_qualified_enum_import_table_build %impure fn &SelfhostModuleGrap
                             selfhost_module_ast_free ast
                             Result::Err SelfhostQualifiedEnumImportErrorKind::ScopeFailed
 
-//: [定義/ていぎ] ID、[宣言/せんげん]の[種別/しゅべつ]、[名前/なまえ]の[範囲/はんい]と[綴/つづ]りを、[登録/とうろく][済/ず]みの[束縛/そくばく]と[照合/しょうごう]する。
-fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn SelfhostDefId fn str fn SelfhostSourceSpan bool \scope\def_id\source\span:
-    match selfhost_name_scope_get scope def_id:
-        Option::None: false
-        Option::Some actual:
-            let same_id selfhost_name_binding_def_id_eq actual def_id
-            let same_kind eq actual.kind SelfhostDefKind::Enum
-            let same_name string::range_eq source span.start span.end actual.name
-            and and same_id same_kind and eq actual.span span same_name
+//: 宣言表で確定した ID の束縛について、参照先のモジュール内で列挙型の名前を照合する。
+fn selfhost_qualified_binding_matches %fn &SelfhostNameScope fn i32 fn str fn SelfhostNamedDeclaration Option SelfhostDefId \scope\slot\source\named:
+    match selfhost_declared_definition scope slot named:
+        Option::None: none
+        Option::Some id:
+            match selfhost_name_scope_get scope id:
+                Option::None: none
+                Option::Some actual:
+                    let valid and selfhost_name_binding_def_id_eq actual id eq actual.kind SelfhostDefKind::Enum
+                    if and valid string::range_eq source named.span.start named.span.end actual.name:
+                        then: some id
+                        else: none
 
 //: [公開/こうかい]された[列挙/れっきょ][型/がた]の[直接/ちょくせつ][宣言/せんげん]のみを[参照/さんしょう]する。
 //: [名前/なまえ]が[一致/いっち]する[別/べつ]の[宣言/せんげん]がある[場合/ばあい]は[種別/しゅべつ]と[公開/こうかい][範囲/はんい]にかかわらず[重複/ちょうふく]を[報告/ほうこく]する。
@@ -445,13 +448,13 @@ fn lookup_qualified_enum %fn &SelfhostQualifiedEnumImportTable fn SelfhostSource
     let target %SelfhostQualifiedEnumAliasTarget *field::get_ref table "target"
     let n selfhost_module_ast_len ast
     let mut idx 0
-    let mut def_index 0
     let mut found %Option SelfhostQualifiedEnumDefinitionOrigin none
     let mut count 0
     let mut failure %Option SelfhostQualifiedEnumImportErrorKind none
     while lt idx n:
         do:
-            let item selfhost_module_ast_get ast idx
+            let slot idx
+            let item selfhost_module_ast_get ast slot
             set idx add idx 1
             match item:
                 Option::None:
@@ -464,8 +467,6 @@ fn lookup_qualified_enum %fn &SelfhostQualifiedEnumImportTable fn SelfhostSource
                             match selfhost_named_declaration header:
                                 Option::None: unit
                                 Option::Some named:
-                                    let def_id SelfhostDefId def_index
-                                    set def_index add def_index 1
                                     if:
                                         source_span_text_eq importer query_span source named.span
                                         then:
@@ -485,10 +486,9 @@ fn lookup_qualified_enum %fn &SelfhostQualifiedEnumImportTable fn SelfhostSource
                                                 else if:
                                                     is_public_enum
                                                     then:
-                                                        if:
-                                                            selfhost_qualified_binding_matches scope def_id source named.span
-                                                            then: set found some SelfhostQualifiedEnumDefinitionOrigin target.target_node_index target.target_file_id def_id named.span
-                                                            else:
+                                                        match selfhost_qualified_binding_matches scope slot source named:
+                                                            Option::Some def_id: set found some SelfhostQualifiedEnumDefinitionOrigin target.target_node_index target.target_file_id def_id named.span
+                                                            Option::None:
                                                                 set failure some SelfhostQualifiedEnumImportErrorKind::BindingMismatch
                                                                 set idx n
                                                     else: unit

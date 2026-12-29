@@ -1,0 +1,99 @@
+#indent 4
+
+//: # 直接呼び出しの部分評価条件
+//:
+//: 呼び出し先の定義番号、引数の順序、署名、effect はモジュール検査で確定している。
+//: 呼び出し元の評価済みの値だけを参照し、引数を計算する式には立ち入らない。
+
+#import "compiler/ir/model" as *
+#import "compiler/ir/module" as ir
+#import "compiler/ir/module" as { IrModule }
+#import "./relocate" as relocate
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/math/bool" as *
+#import "core/option" as *
+
+//: 展開する本体と、後続の呼び出しに使用可能な命令数を返す。
+pub struct Plan:
+    body %Option IrRange
+    remaining %i32
+
+//: 仮引数が何回現れても同じ実引数の定義番号を返す。
+pub fn argument %fn &IrModule fn &Vec i32 fn IrRange fn i32 IrValueId \program\slots\args\index:
+    let source unwrap ir::argument program add args.start index
+    relocate::value slots 0 source
+
+//: 引数と結果は共通 IR の整数または真偽値に限る。
+fn scalar %fn IrType bool \ty:
+    match ty:
+        IrType::I32: true
+        IrType::Bool: true
+        IrType::Function _: false
+
+//: 少なくとも一つの実引数が確定しているか調べる。署名は型で照合済みである。
+fn eligible %fn &IrModule fn &Vec IrInstruction fn &Vec i32 fn i32 fn IrCall bool \program\code\slots\base\call:
+    let signature unwrap ir::signature program call.signature.index
+    let params signature.parameters
+    let mut valid and signature.pure scalar signature.result
+    let mut known false
+    let mut i 0
+    while and valid lt i params.count:
+        do:
+            set valid scalar unwrap ir::parameter program add params.start i
+            let id argument program slots call.arguments i
+            let item unwrap v::get code add base id.index
+            match item.op:
+                IrOp::Const _: set known true
+                IrOp::Bool _: set known true
+                _: unit
+            set i add i 1
+    and valid known
+
+//: 呼び出しを含まない本体を一段だけ展開する。再帰と間接呼び出しは実行時に残す。
+fn leaf %fn &IrModule fn IrRange bool \program\body:
+    let mut valid true
+    let mut i 0
+    while and valid lt i body.count:
+        do:
+            let row unwrap ir::instruction program add body.start i
+            match row.op:
+                IrOp::Call _: set valid false
+                IrOp::Function _: set valid false
+                _: unit
+            set i add i 1
+    valid
+
+//: 対象本体の走査前に予算を確保する。展開を見送る本体の走査にも同じ上限を適用する。
+pub fn plan %fn &IrModule fn &Vec IrInstruction fn &Vec i32 fn i32 fn IrCall fn i32 Plan \program\code\slots\base\call\remaining:
+    match call.target:
+        IrCallee::Indirect _: Plan none remaining
+        IrCallee::Direct id:
+            let target unwrap ir::definition program id.index
+            let body target.code
+            if gt body.count remaining:
+                then: Plan none remaining
+                else:
+                    if eligible program code slots base call:
+                        then:
+                            let after sub remaining body.count
+                            if leaf program body:
+                                then: Plan some body after
+                                else: Plan none after
+                        else: Plan none remaining
+
+//: 実行時に残す呼び出しの引数列と間接呼び出し先を現在の定義番号に対応付ける。
+//: 同じ型を持つ別の関数も元の署名番号と定義番号で区別する。
+pub fn retain %impure fn &IrModule impure fn &Vec i32 impure fn &Vec IrValueId impure fn i32 impure fn IrCall IrCall \program\slots\values\first\call:
+    let args call.arguments
+    let mut i 0
+    while lt i args.count:
+        do:
+            v::replace values add first i argument program slots args i
+            set i add i 1
+    let target match call.target:
+        IrCallee::Direct _: call.target
+        IrCallee::Indirect id: IrCallee::Indirect relocate::value slots 0 id
+    IrCall target call.signature IrRange first args.count

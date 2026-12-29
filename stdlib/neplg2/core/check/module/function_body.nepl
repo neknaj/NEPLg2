@@ -80,7 +80,7 @@ fn free %impure fn FunctionState unit \state:
     free state.bindings
     selfhost_type_arena_free state.arena
 
-//: 先に定義番号を予約し、型と名前を同じ番号で引き継ぐ。関数本体の変数はこの段階では登録しない。
+//: 局所関数の名前を登録し、発行された定義 ID で署名を構築する。仮引数は本体の検査で登録する。
 fn declare_function %impure fn FunctionState impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn SelfhostModuleDeclarationHeader Result FunctionState SelfhostDiagnostic \state\source\tokens\constructors\header:
     match selfhost_name_binding_from_declaration_header source header:
         Result::Err e:
@@ -90,22 +90,26 @@ fn declare_function %impure fn FunctionState impure fn str impure fn &Vec Selfho
             match found:
                 Option::None: Result::Ok state
                 Option::Some name:
-                    let id SelfhostDefId selfhost_name_scope_len names field::get_ref &state "bindings"
-                    let bindings state.bindings
-                    let labels visible_labels callables &bindings
                     let summary state.summary
-                    match project_function state.arena source tokens constructors id name.span header some labels:
+                    match register_binding state.bindings name:
                         Result::Err e:
-                            free bindings
+                            selfhost_type_arena_free state.arena
                             Result::Err function_check_error e name.span
-                        Result::Ok projection:
-                            let signature projected_signature &projection
-                            let arena into_arena projection
-                            match bind_function bindings &arena name signature:
-                                Result::Ok next: Result::Ok FunctionState arena next summary none state.closed
+                        Result::Ok registered:
+                            let id registered.id
+                            let labels visible_labels callables &registered
+                            match project_function state.arena source tokens constructors id name.span header some labels:
                                 Result::Err e:
-                                    selfhost_type_arena_free arena
+                                    free registered
                                     Result::Err function_check_error e name.span
+                                Result::Ok projection:
+                                    let signature projected_signature &projection
+                                    let arena into_arena projection
+                                    match bind_function registered signature:
+                                        Result::Ok next: Result::Ok FunctionState arena next summary none state.closed
+                                        Result::Err e:
+                                            selfhost_type_arena_free arena
+                                            Result::Err function_check_error e name.span
 
 //: 同じブロックの局所関数を先に登録する。前方参照と相互再帰で同一の候補表を使う。
 fn declare_functions %impure fn FunctionState impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostTypeConstructorTable impure fn &SelfhostBodySegmentList Result FunctionState SelfhostDiagnostic \initial\source\tokens\constructors\segments:
@@ -861,17 +865,17 @@ fn check_function %impure fn str impure fn &Vec SelfhostToken impure fn &Selfhos
                             free segments
                             result
 
-//: 名前解決で割り当てた ID の順に宣言を参照する。最初の確定した診断で検査を終了する。
+//: 構文木の順に各宣言の定義 ID を照合し、最初の確定した診断で検査を終了する。
 fn check_functions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn &SelfhostNameScope impure fn &SelfhostModuleSignatures Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\ast\names\module:
     let n selfhost_module_ast_len ast
     let mut index 0
-    let mut ordinal 0
     let closed closed_names ast tokens
     let mut conditional false
     let mut result %Result SelfhostFunctionCheckSummary SelfhostDiagnostic Result::Ok SelfhostFunctionCheckSummary 0 0 0
     while lt index n:
         do:
-            let current selfhost_module_ast_get ast index
+            let slot index
+            let current selfhost_module_ast_get ast slot
             set index add index 1
             set result match result:
                 Result::Err e:
@@ -893,15 +897,34 @@ fn check_functions %impure fn str impure fn &Vec SelfhostToken impure fn &Selfho
                                     match selfhost_named_declaration header:
                                         Option::None: Result::Ok summary
                                         Option::Some named:
-                                            let id SelfhostDefId ordinal
-                                            set ordinal add ordinal 1
-                                            match named.kind:
-                                                SelfhostDefKind::Function:
-                                                    if active:
-                                                        then: check_function source tokens names module id header item.declaration_body closed summary
-                                                        else: Result::Ok deferred summary
-                                                _: Result::Ok summary
+                                            match selfhost_declared_definition names slot named:
+                                                Option::None: Result::Err function_check_error StdErrorKind::InvalidOperation named.span
+                                                Option::Some id:
+                                                    match named.kind:
+                                                        SelfhostDefKind::Function:
+                                                            if active:
+                                                                then: check_function source tokens names module id header item.declaration_body closed summary
+                                                                else: Result::Ok deferred summary
+                                                        _: Result::Ok summary
     result
+
+//: 登録済みの宣言に対して署名、引数の境界、本体を同じ定義 ID で検査する。
+//: 成功時と失敗時のいずれも名前表を消費する。
+pub fn selfhost_check_declared_functions %impure fn str impure fn &Vec SelfhostToken impure fn &SelfhostModuleAst impure fn SelfhostNameScope Result SelfhostFunctionCheckSummary SelfhostDiagnostic \source\tokens\ast\names:
+    let origin source_span_empty_unchecked 0 0
+    match conflicting_item &names:
+        Option::Some span:
+            free names
+            Result::Err conflicting_declaration span
+        Option::None:
+            match selfhost_module_signatures source tokens ast names:
+                Result::Err e: Result::Err function_check_error e origin
+                Result::Ok module:
+                    let checked match check_overload_boundaries source tokens &module:
+                        Option::Some diag: Result::Err diag
+                        Option::None: check_functions source tokens ast signature_names &module &module
+                    free module
+                    checked
 
 //: モジュールの名前解決とシグネチャの収集はそれぞれ一度行う。
 //: 型の解決が保留されている関数または式を集計し、正常に検査した式と区別する。
@@ -909,17 +932,4 @@ pub fn selfhost_check_module_functions %impure fn str impure fn &Vec SelfhostTok
     let origin source_span_empty_unchecked 0 0
     match selfhost_name_scope_hoist_module_declarations source ast:
         Result::Err e: Result::Err function_check_error e origin
-        Result::Ok names:
-            match conflicting_item &names:
-                Option::Some span:
-                    free names
-                    Result::Err conflicting_declaration span
-                Option::None:
-                    match selfhost_module_signatures source tokens ast names:
-                        Result::Err e: Result::Err function_check_error e origin
-                        Result::Ok module:
-                            let checked match check_overload_boundaries source tokens &module:
-                                Option::Some diag: Result::Err diag
-                                Option::None: check_functions source tokens ast signature_names &module &module
-                            free module
-                            checked
+        Result::Ok names: selfhost_check_declared_functions source tokens ast names

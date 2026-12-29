@@ -182,17 +182,28 @@ pub enum Preference:
     Later
     Ambiguous
 
+//: 引数の個数が異なる候補は、同じ入力でも別の式境界を表し得る。
+//: 両方の境界が成立した場合、引数ごとの点数の総和で長い呼び出しを優先しない。
+pub fn different_arity %fn &SelfhostTypeArena fn SelfhostTypeId fn SelfhostTypeId bool \arena\left\right:
+    let a selfhost_type_arena_function_arg_count arena left
+    let b selfhost_type_arena_function_arg_count arena right
+    match a:
+        Option::None: false
+        Option::Some count: ne count unwrap_or b count
+
 //: 型パラメータの少ない宣言、引数が具体的な宣言の順に優先する。
 //: 型パラメータ名だけが異なる宣言は一つと数える。trait 制約が異なる宣言は区別する。
 pub fn compare %fn &SelfhostTypeArena fn FunctionRank fn FunctionRank fn str fn &Vec SelfhostToken fn Option TypeBounds fn Option TypeBounds Preference \arena\previous\current\source\tokens\left\right:
-    if ne previous.count current.count:
-        then: if lt previous.count current.count Preference::Earlier Preference::Later
-        else:
-            if ne previous.matched current.matched:
-                then: if gt previous.matched current.matched Preference::Earlier Preference::Later
-                else:
-                    if ne previous.score current.score:
-                        then: if gt previous.score current.score Preference::Earlier Preference::Later
-                        else:
-                            let duplicate and gt current.count 0 same_pattern arena previous.formal current.formal sub previous.first current.first
-                            if and duplicate same_bounds source tokens left right Preference::Earlier Preference::Ambiguous
+    if different_arity arena previous.formal current.formal:
+        then: Preference::Ambiguous
+        else if ne previous.count current.count:
+            then: if lt previous.count current.count Preference::Earlier Preference::Later
+            else:
+                if ne previous.matched current.matched:
+                    then: if gt previous.matched current.matched Preference::Earlier Preference::Later
+                    else:
+                        if ne previous.score current.score:
+                            then: if gt previous.score current.score Preference::Earlier Preference::Later
+                            else:
+                                let duplicate and gt current.count 0 same_pattern arena previous.formal current.formal sub previous.first current.first
+                                if and duplicate same_bounds source tokens left right Preference::Earlier Preference::Ambiguous

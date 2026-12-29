@@ -71,11 +71,18 @@ assert.match(
 );
 assert.doesNotMatch(bindingBlock, /\bheader\.header_span\b|\bitem\.lexeme\b/, "the resolver must not reparse header lexemes");
 
+const registration = functionBlock(source, "selfhost_name_scope_add_declaration");
+assert.match(
+    registration,
+    /selfhost_name_scope_add_binding scope binding:[\s\S]*selfhost_name_scope_add_result_def_id &added[\s\S]*v::replace .*"declarations" index some id/,
+    "store the ID returned by the binding allocator at the AST item position",
+);
+
 const entryBlock = functionBlock(source, "selfhost_name_scope_hoist_module_declarations");
 assert.match(
     entryBlock,
-    /selfhost_module_ast_len ast[\s\S]*selfhost_name_scope_new[\s\S]*while lt idx n:[\s\S]*selfhost_module_ast_get ast idx[\s\S]*selfhost_name_scope_hoist_declaration_item source scope declaration/,
-    "hoist declarations into a fresh scope in source order",
+    /selfhost_module_ast_len ast[\s\S]*selfhost_module_scope n[\s\S]*while lt idx n:[\s\S]*selfhost_module_ast_get ast index[\s\S]*selfhost_name_scope_hoist_declaration_item source scope index declaration/,
+    "hoist declarations into a fresh table in source order",
 );
 
 console.log("selfhost name resolver declaration hoist contract passed");

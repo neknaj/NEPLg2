@@ -5,6 +5,7 @@
 
 #import "alloc/collections/vec" as v
 #import "core/field" as field
+#import "core/math/bool" as { not }
 #import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
