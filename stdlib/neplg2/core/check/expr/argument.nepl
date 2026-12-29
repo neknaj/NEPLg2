@@ -10,7 +10,7 @@
 //: - prefix list 上で 1 つの実引数式がどこまでを消費したかを typed result として返し、call reducer が raw token 数を arity と誤認しないようにします。
 //:
 //: [契約/けいやく]:
-//: - `IntLiteral` は現 checkpoint の stage0 fixture と同じく `i32` として扱います。整数 suffix と expected type による numeric literal defaulting は後続 slice の責務です。
+//: - 整数リテラルは期待型を優先し、型が未確定のときは i32、値域を超える場合は i64 を選択する。
 //: - `FloatLiteral` は Rust 実装の現 checkpoint と同じく `f32` として扱います。`f64` defaulting や suffix 解決は後続の numeric literal 設計で扱います。
 //: - source-less borrowed API では `NamedValue`、block、control form、lambda、borrow、pipe などは、full expression checker が型を返せるようになるまで fail-closed にします。
 //: - source-less borrowed API は `%T expr` 形式の ascribed argument を成功扱いしません。`%` を見つけた場合、可変幅式を生の item 数へ潰さず `UnsupportedAscribedArgument` として返します。
@@ -284,21 +284,13 @@ impl Copy for SelfhostExprArgumentNamedValueEvidence:
 fn selfhost_expr_argument_named_value_evidence_new %fn SelfhostCheckedValueIdentity fn SelfhostTypeId SelfhostExprArgumentNamedValueEvidence \identity\value_type:
     SelfhostExprArgumentNamedValueEvidence identity value_type
 
-//: selfhost_expr_argument_item_literal_type_kind: literal item の直接型証拠を[返/かえ]す
-//:
-//: [目的/もくてき]:
-//: - `SelfhostExprPrefixItemKind` のうち、型検査なしで primitive type が一意に決まるものだけを `Some` にします。
-//: - これにより、call reducer は `add 1 true` のような明白な引数型不一致を HIR 生成前に拒否できます。
-//:
-//: [戻/もど]り[値/ち]:
-//: - `Option::Some kind`: item 自体から primitive type kind が一意に得られます。
-//: - `None`: full expression checker、numeric defaulting、name resolution、block typing などが必要です。
+//: 文字列を参照できない検査では、リテラルの種類に対応する既定型を返す。
 pub fn selfhost_expr_argument_item_literal_type_kind %fn SelfhostExprPrefixItem Option SelfhostTypeKind \item:
     match literal_primitive item:
         Option::Some kind: some selfhost_primitive_type_kind_to_type_kind kind
         Option::None: none
 
-//: 期待型のないリテラルに割り当てるプリミティブ型を返す。引数と初期化式で同じ規則を用いる。
+//: 字句の種類に対応する既定型を返す。整数の値域を調べるにはソースと符号を渡す。
 pub fn literal_primitive %fn SelfhostExprPrefixItem Option SelfhostPrimitiveTypeKind \item:
     match item.kind:
         SelfhostExprPrefixItemKind::UnitValue:
@@ -315,6 +307,13 @@ pub fn literal_primitive %fn SelfhostExprPrefixItem Option SelfhostPrimitiveType
             some SelfhostPrimitiveTypeKind::Str
         _:
             none
+
+//: ソースの桁列と負号から期待型のない整数の型を求める。
+//: 明示した型、仮引数の型、他の実引数による制約はこの既定型より優先する。
+pub fn literal_primitive %fn str fn SelfhostExprPrefixItem fn bool Option SelfhostPrimitiveTypeKind \source\item\negative:
+    match item.kind:
+        SelfhostExprPrefixItemKind::IntLiteral: some integer_default source item.span negative
+        _: literal_primitive item
 
 //: selfhost_expr_argument_item_matches_type: 実引数 item が expected type と一致するか[返/かえ]す
 //:
@@ -408,9 +407,16 @@ pub fn context_dependent %fn SelfhostExprPrefixItem bool \item:
         SelfhostExprPrefixItemKind::CharLiteral: true
         _: false
 
-//: 入力だけで型が確定するリテラルは、復号に先立って仮引数型に照合する。
+//: 整数は仮引数の型を選択してから桁列と符号を検査する。既に型が決まった変数の型は変えない。
 fn accepts_literal %fn &SelfhostTypeArena fn SelfhostExprPrefixItem fn SelfhostTypeId bool \arena\item\expected:
-    if context_dependent item true selfhost_expr_argument_item_matches_type arena item expected
+    match item.kind:
+        SelfhostExprPrefixItemKind::IntLiteral:
+            match unwrap_or selfhost_type_arena_get_kind arena expected SelfhostTypeKind::Error:
+                SelfhostTypeKind::I32: true
+                SelfhostTypeKind::I64: true
+                SelfhostTypeKind::U8: true
+                _: false
+        _: if context_dependent item true selfhost_expr_argument_item_matches_type arena item expected
 
 //: 復号済みの文字を期待型に照合し、整数型の引数にはコードポイントを記録する。
 //: U+00FF を超える文字は u8 の候補に限って値域外である。型の不一致と区別し、
@@ -469,7 +475,8 @@ pub fn depends_on_expectation %fn &SelfhostTypeArena fn &Vec SelfhostToken fn st
 //: - token 取得と payload record 構築は O(1)、literal lexeme 解析は token spelling 長 n に対して O(n) です。
 fn selfhost_expr_argument_match_literal_with_source %impure fn SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn SelfhostExprPrefixItem impure fn i32 impure fn i32 impure fn SelfhostTypeId Result SelfhostExprArgumentOwnedMatch SelfhostExprArgumentMatchError \arena\tokens\source\item\item_index\next_index\expected_type:
     let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new next_index
-    match selfhost_literal_argument_checked_with_source tokens source item item_index next_index expected_type:
+    let target unwrap_or selfhost_type_arena_get_kind &arena expected_type SelfhostTypeKind::Error
+    match selfhost_literal_argument_checked_with_source target tokens source item item_index next_index expected_type:
         Result::Ok checked_argument:
             match contextual_literal &arena checked_argument:
                 Result::Ok value: Result::Ok selfhost_expr_argument_owned_match_new arena match_value value
@@ -505,11 +512,12 @@ fn selfhost_expr_argument_match_negative_literal_with_source %impure fn Selfhost
                             match source_span_join_result minus_item.span operand_item.span:
                                 Result::Ok joined_span:
                                     if:
-                                        selfhost_expr_argument_item_matches_type &arena operand_item expected_type
+                                        accepts_literal &arena operand_item expected_type
                                         then:
                                             let next_index %i32 add operand_index 1
                                             let match_value %SelfhostExprArgumentMatch selfhost_expr_argument_match_new next_index
-                                            match selfhost_literal_argument_checked_with_source tokens source minus_item operand_item joined_span item_index next_index expected_type:
+                                            let target unwrap_or selfhost_type_arena_get_kind &arena expected_type SelfhostTypeKind::Error
+                                            match selfhost_literal_argument_checked_with_source target tokens source minus_item operand_item joined_span item_index next_index expected_type:
                                                 Result::Ok checked_argument:
                                                     Result::Ok selfhost_expr_argument_owned_match_new arena match_value checked_argument
                                                 Result::Err literal_error:

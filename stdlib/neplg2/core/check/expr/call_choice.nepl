@@ -13,8 +13,10 @@
 #import "core/traits/eq" as *
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
+#import "./argument_payload" as *
 #import "./call_candidate" as *
 #import "./checked_tree" as *
 #import "./checked_tree_id" as *
@@ -95,31 +97,82 @@ fn selected_type %fn &SelfhostCheckedExprTree fn i32 fn SelfhostSourceSpan fn Se
                                 _: unit
     found
 
-//: 直接呼び出しと他の関数の引数になる呼び出しで、同じ候補順位を用いる。
-pub fn application_rank %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \arena\tree\candidate\first\head:
-    let formal candidate.callable_type
-    if needs_inference candidate.generic_state:
+//: 未注釈の整数に別の幅を選択したかを調べる。数値は検査済みの引数に保持されている。
+//: 先頭の項目を確認し、型注釈で確定した値や文字の符号位置を整数の既定型と比較しない。
+fn adjusted_integer %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn SelfhostCheckedArgument bool \arena\prefix\argument:
+    let adjusted match argument.kind:
+        SelfhostCheckedArgumentKind::I64Literal value:
+            and ge value extend_s -2147483648 le value extend_s 2147483647
+        SelfhostCheckedArgumentKind::I32Literal _:
+            match selfhost_type_arena_get_kind arena argument.value_type:
+                Option::None: false
+                Option::Some kind: selfhost_type_kind_eq kind SelfhostTypeKind::U8
+        _: false
+    if adjusted:
         then:
-            match selected_type tree first head candidate.def_id:
+            match selfhost_expr_prefix_list_get prefix argument.start_index:
+                Option::None: false
+                Option::Some item:
+                    if ne item.span.start argument.span.start:
+                        then: false
+                        else:
+                            match item.kind:
+                                SelfhostExprPrefixItemKind::IntLiteral: true
+                                SelfhostExprPrefixItemKind::MinusMarker: true
+                                _: false
+        else: false
+
+//: 当該候補の試行で追加した実引数だけを調べる。前置式の内部と後続のパイプも含める。
+//: 型と値域に適合する候補間で、全整数の既定型が成立するかを比較する。追加領域は一定である。
+fn default_integers %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn &SelfhostCheckedExprTree fn i32 Result bool StdErrorKind \arena\prefix\tree\first:
+    let total selfhost_checked_expr_tree_argument_len tree
+    let count sub total first
+    if eq count 0:
+        then: Result::Ok true
+        else:
+            match selfhost_checked_argument_range_new_bounded_result first count total:
+                Result::Err _: Result::Err StdErrorKind::IndexOutOfBounds
+                Result::Ok range:
+                    let mut defaults true
+                    let mut index 0
+                    while and defaults lt index count:
+                        do:
+                            match selfhost_checked_expr_tree_get_argument tree range index:
+                                Option::None: set defaults false
+                                Option::Some argument: set defaults not adjusted_integer arena prefix argument
+                            set index add index 1
+                    Result::Ok defaults
+
+//: 直接呼び出しと他の関数の引数になる呼び出しで、同じ候補順位を用いる。
+pub fn application_rank %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn SelfhostCallableCandidate impure fn &SelfhostCheckedExprTree impure fn SelfhostSourceSpan impure fn &SelfhostExprPrefixList Result FunctionRank StdErrorKind \arena\tree\candidate\initial\head\prefix:
+    let formal candidate.callable_type
+    let priority if needs_inference candidate.generic_state:
+        then:
+            match selected_type tree selfhost_checked_expr_tree_node_len initial head candidate.def_id:
                 Option::None: Result::Err StdErrorKind::InvalidOperation
                 Option::Some actual: call_rank arena formal actual true
         else: call_rank arena formal formal false
+    match priority:
+        Result::Err e: Result::Err e
+        Result::Ok value:
+            match default_integers arena prefix tree selfhost_checked_expr_tree_argument_len initial:
+                Result::Err e: Result::Err e
+                Result::Ok defaults: Result::Ok FunctionRank value.formal value.count value.first value.matched value.score defaults
 
 //: 呼び出しの結果が所有する型と式木を参照し、宣言に対する候補の順位を求める。
-fn accepted_rank %impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn i32 impure fn SelfhostSourceSpan Result FunctionRank StdErrorKind \trial\candidate\first\head:
+fn accepted_rank %impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn &SelfhostCheckedExprTree impure fn SelfhostSourceSpan impure fn &SelfhostExprPrefixList Result FunctionRank StdErrorKind \trial\candidate\initial\head\prefix:
     let arena %&SelfhostTypeArena field::get_ref trial "arena"
-    application_rank arena selfhost_call_reduce_owned_result_checked_tree trial candidate first head
+    application_rank arena selfhost_call_reduce_owned_result_checked_tree trial candidate initial head prefix
 
 //: 型の比較は宣言を共有するアリーナで行う。選択済みの結果と現在の試行は比較後も呼び出し側が所有する。
-pub fn choose_call %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn &Vec SelfhostCallableCandidate impure fn i32 impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn &SelfhostCallReduceOwnedResult Result Preference StdErrorKind \arena\initial\source\tokens\head\candidates\index\earlier\candidate\later:
-    let first selfhost_checked_expr_tree_node_len initial
+pub fn choose_call %impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn str impure fn &Vec SelfhostToken impure fn SelfhostSourceSpan impure fn &Vec SelfhostCallableCandidate impure fn i32 impure fn &SelfhostCallReduceOwnedResult impure fn SelfhostCallableCandidate impure fn &SelfhostCallReduceOwnedResult impure fn &SelfhostExprPrefixList Result Preference StdErrorKind \arena\initial\source\tokens\head\candidates\index\earlier\candidate\later\prefix:
     match v::get candidates index:
         Option::None: Result::Err StdErrorKind::IndexOutOfBounds
         Option::Some previous:
-            match accepted_rank earlier previous first head:
+            match accepted_rank earlier previous initial head prefix:
                 Result::Err e: Result::Err e
                 Result::Ok left:
-                    match accepted_rank later candidate first head:
+                    match accepted_rank later candidate initial head prefix:
                         Result::Err e: Result::Err e
                         Result::Ok right:
                             Result::Ok compare arena left right source tokens declared_bounds previous declared_bounds candidate

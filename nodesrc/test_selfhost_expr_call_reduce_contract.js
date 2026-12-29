@@ -235,7 +235,7 @@ assert.match(
 );
 assert.match(
     source,
-    /# check\/expr\/argument_payload[\s\S]*pub struct SelfhostCheckedValueIdentity:[\s\S]*name %str[\s\S]*def_id %SelfhostDefId[\s\S]*kind %SelfhostDefKind[\s\S]*pub enum SelfhostCheckedArgumentKind:[\s\S]*UnitValue[\s\S]*BoolLiteral %bool[\s\S]*I32Literal %i32[\s\S]*F32Literal %f32[\s\S]*CharLiteral %char[\s\S]*StrLiteral %str[\s\S]*NamedValue %SelfhostCheckedValueIdentity[\s\S]*TypedExpression[\s\S]*FunctionValue %SelfhostCallableCandidate[\s\S]*CheckedExpr %SelfhostCheckedExprId[\s\S]*NestedDirectCall %SelfhostCallableCandidate[\s\S]*BlockResult[\s\S]*pub struct SelfhostCheckedArgument:[\s\S]*kind %SelfhostCheckedArgumentKind[\s\S]*start_index %i32[\s\S]*next_index %i32[\s\S]*value_type %SelfhostTypeId[\s\S]*span %SelfhostSourceSpan/,
+    /# check\/expr\/argument_payload[\s\S]*pub struct SelfhostCheckedValueIdentity:[\s\S]*name %str[\s\S]*def_id %SelfhostDefId[\s\S]*kind %SelfhostDefKind[\s\S]*pub enum SelfhostCheckedArgumentKind:[\s\S]*UnitValue[\s\S]*BoolLiteral %bool[\s\S]*I32Literal %i32[\s\S]*I64Literal %i64[\s\S]*F32Literal %f32[\s\S]*CharLiteral %char[\s\S]*StrLiteral %str[\s\S]*NamedValue %SelfhostCheckedValueIdentity[\s\S]*TypedExpression[\s\S]*FunctionValue %SelfhostCallableCandidate[\s\S]*CheckedExpr %SelfhostCheckedExprId[\s\S]*NestedDirectCall %SelfhostCallableCandidate[\s\S]*BlockResult[\s\S]*pub struct SelfhostCheckedArgument:[\s\S]*kind %SelfhostCheckedArgumentKind[\s\S]*start_index %i32[\s\S]*next_index %i32[\s\S]*value_type %SelfhostTypeId[\s\S]*span %SelfhostSourceSpan/,
     "checked argument payload must preserve literal value, function value, checked tree expression ids, nested call, block-result, range, type, and span evidence",
 );
 assert.match(
@@ -401,7 +401,7 @@ assertContainsInOrder(source, [
     "pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError",
 ], "literal argument payload creation must live in its own source-backed check/expr module with typed failures");
 for (const [type, variant] of [
-    ["bool", "BoolLiteral"], ["i32", "I32Literal"], ["f32", "F32Literal"],
+    ["bool", "BoolLiteral"], ["i32", "I32Literal"], ["i64", "I64Literal"], ["f32", "F32Literal"],
     ["char", "CharLiteral"], ["str", "StrLiteral"],
 ]) {
     const declaration = `pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn ${type} SelfhostCheckedArgument`;
@@ -443,9 +443,14 @@ assertContainsInOrder(literalPayload, [
     "fn integer_radix ",
     "fn numeric_error_span ", "IntegerParseError::InvalidDigit digit:", "SelfhostSourceSpan span.file_id digit.start digit.end",
     "IntegerParseError::UnexpectedPrefix digit:", "SelfhostSourceSpan span.file_id digit.start digit.end",
+    "fn integer_digits ", "let first if eq radix 10 body.start add body.start 2", "NumberText source first body.end negative",
+    "pub fn integer_default ", "integer_digits source body negative radix", "%Result i32 IntegerParseError string::parse radix digits",
+    "IntegerParseError::PositiveOverflow: SelfhostPrimitiveTypeKind::I64", "IntegerParseError::NegativeOverflow: SelfhostPrimitiveTypeKind::I64",
     "fn checked_number ", "source_span_contains joined_span body", "integer_radix source body", "I32RadixUnsupported",
-    "let first if eq radix 10 body.start add body.start 2", "NumberText source first body.end negative",
-    "string::parse radix digits", "selfhost_checked_argument_literal", "numeric_error_span error joined_span", "I32Invalid span",
+    "integer_digits source body negative radix", "SelfhostTypeKind::I64:", "%Result i64 IntegerParseError string::parse radix digits",
+    "selfhost_checked_argument_literal start_index next_index value_type joined_span value",
+    "SelfhostTypeKind::U8:", "%Result u8 IntegerParseError string::parse radix digits",
+    "%Result i32 IntegerParseError string::parse radix digits", "selfhost_checked_argument_literal", "numeric_error_span error joined_span", "I32Invalid span",
 ], "integer literal checking must skip a known radix prefix and keep signs and invalid-digit errors");
 assertContainsInOrder(literalPayload, [
     "fn numeric_error_span %fn FloatParseError ", "FloatParseError::InvalidCharacter part:",
@@ -504,10 +509,10 @@ for (const name of [
     assertLiteralPayloadDoc(name, literalSections);
 }
 assertLiteralPayloadDoc("numeric_error_span", literalSections, 2);
-assertLiteralPayloadDoc("selfhost_literal_argument_checked_with_source", literalSections, 2);
+assertLiteralPayloadDoc("selfhost_literal_argument_checked_with_source", literalSections, 4);
 assert.match(
     source,
-    /selfhost_expr_argument_match_literal_with_source[\s\S]*selfhost_literal_argument_checked_with_source tokens source item item_index next_index expected_type[\s\S]*selfhost_type_arena_free arena[\s\S]*selfhost_expr_argument_match_error_from_literal literal_error/,
+    /selfhost_expr_argument_match_literal_with_source[\s\S]*selfhost_type_arena_get_kind &arena expected_type[\s\S]*selfhost_literal_argument_checked_with_source target tokens source item item_index next_index expected_type[\s\S]*selfhost_type_arena_free arena[\s\S]*selfhost_expr_argument_match_error_from_literal literal_error/,
     "source-backed argument checking must convert literal payload failures into typed argument errors after freeing the arena owner",
 );
 assert.match(
@@ -517,7 +522,7 @@ assert.match(
 );
 assert.match(
     source,
-    /fn selfhost_expr_argument_match_negative_literal_with_source[\s\S]*NegativeLiteralMissingOperand[\s\S]*is_numeric_literal operand_item[\s\S]*source_span_join_result minus_item\.span operand_item\.span[\s\S]*selfhost_expr_argument_item_matches_type &arena operand_item expected_type[\s\S]*selfhost_literal_argument_checked_with_source tokens source minus_item operand_item joined_span item_index next_index expected_type/,
+    /fn selfhost_expr_argument_match_negative_literal_with_source[\s\S]*NegativeLiteralMissingOperand[\s\S]*is_numeric_literal operand_item[\s\S]*source_span_join_result minus_item\.span operand_item\.span[\s\S]*accepts_literal &arena operand_item expected_type[\s\S]*selfhost_type_arena_get_kind &arena expected_type[\s\S]*selfhost_literal_argument_checked_with_source target tokens source minus_item operand_item joined_span item_index next_index expected_type/,
     "negative literal argument matching must pass both the operand span and the joined diagnostic span",
 );
 assert.match(
@@ -1183,7 +1188,7 @@ assertContainsInOrder(
         "head idx candidate expected trailing_block",
         "Option::Some input:",
         "check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
-        "match choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned:",
+        "match choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned prefix:",
         "Preference::Later:",
         "selfhost_call_reduce_owned_result_free previous",
         "Preference::Earlier:",
@@ -1423,7 +1428,7 @@ assertContainsInOrder(procedure("selfhost_call_reduce_expected_candidate_transac
     "check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
     "Continuation::Remaining rest:",
     "continue_pipe tokens source owned prefix scope value_types signatures rest",
-    "choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned",
+    "choose_call arena checked_tree source tokens head.span candidates prior &previous candidate &owned prefix",
 ], "pipe overloads must retain the original candidate index and the expected result throughout each trial");
 assertContainsInOrder(procedure("shared_input_type"), [
     "selfhost_type_arena_function_arg arena candidate.callable_type 0",
@@ -1449,6 +1454,7 @@ assertContainsInOrder(procedure("following_pipe_input"), [
     "if and unresolved is_none known:",
     "project_first_argument tokens source updated prefix scope values signatures unwrap candidate stage.expected stage.suffix stage.end stage.head.span",
     "projected_operand result stage.head.span",
+    "let select or alternatives is_none expectation",
 ], "the next stage must use only available arguments to refine an unresolved input");
 assertContainsInOrder(procedure("prepend_pipe_stage"), [
     "prepare_pipe_stage tokens source suffix.arena prefix signatures expected pipe end",
@@ -1492,6 +1498,15 @@ assertContainsInOrder(procedure("continue_pipe"), [
     "apply_pipe_stage tokens source next",
     "set index checked.remaining",
 ], "each stage must consume the preceding value once and advance beyond any suffix checked in a trial");
+assertContainsInOrder(procedure("check_pipe_operand"), [
+    "selfhost_call_reduce_pipe_operator_index prefix 0 input.pipe_index",
+    "Option::None:",
+    "selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange 0 input.pipe_index first_arg_type rhs_head",
+    "Option::Some first:",
+    "selfhost_type_expectation_new first_arg_type SelfhostTypeExpectationSource::CandidateArgument rhs_head.span",
+    "selfhost_call_reduce_pipe_chain_with_source tokens source initial prefix scope value_types signatures some target none input.pipe_index first",
+    "checked_pipe_input owned input.pipe_index",
+], "a candidate must constrain its entire left operand, including earlier stages");
 assertContainsInOrder(implementation, [
     "fn finish_with_first_argument ",
     "selfhost_call_reduce_push_checked_argument arena checked_arguments checked_tree left_argument rhs_head.span",
@@ -1506,7 +1521,7 @@ assertContainsInOrder(implementation, [
     expressionCheck("check_with_first_argument", "&arena", "left.value_type", "first_arg_type"),
     "finish_with_first_argument tokens source arena checked_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left",
     "Option::None:",
-    "selfhost_call_reduce_argument_match_at_with_source_or_nested tokens source arena checked_tree prefix scope value_types signatures SelfhostNestedArgumentBoundary::FinalRange 0 input.pipe_index first_arg_type rhs_head",
+    "check_pipe_operand tokens source arena checked_tree prefix scope value_types signatures input first_arg_type rhs_head",
     "eq matched.next_index input.pipe_index",
     "finish_with_first_argument tokens source next_arena next_tree prefix scope value_types signatures candidate_index candidate expected trailing_block rhs_head item_count input.suffix_index param_count left",
     "SelfhostCallReduceErrorKind::PipeLeftSegmentNotSingleValue",

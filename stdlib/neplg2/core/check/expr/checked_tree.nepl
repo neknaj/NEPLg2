@@ -471,6 +471,7 @@ fn selfhost_checked_expr_node_refs_existing_before_append %fn &SelfhostCheckedEx
                 SelfhostCheckedArgumentKind::UnitValue: true
                 SelfhostCheckedArgumentKind::BoolLiteral _: true
                 SelfhostCheckedArgumentKind::I32Literal _: true
+                SelfhostCheckedArgumentKind::I64Literal _: true
                 SelfhostCheckedArgumentKind::F32Literal _: true
                 SelfhostCheckedArgumentKind::CharLiteral _: true
                 SelfhostCheckedArgumentKind::StrLiteral _: true

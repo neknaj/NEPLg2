@@ -157,7 +157,8 @@ fn main %impure fn void i32 \void:
 ## 不正な桁の位置と負号を含む診断範囲
 
 Rust 版と同じく、不正な桁だけに診断を付す。桁の不足と桁あふれには、負号から末尾までの範囲を用いる。
-十六進の `80000000` は負数では表現可能なので、後続の不正な桁を先に報告する。
+十六進の `80000000` は i32 の負数で表現できるため、後続の不正な桁を先に報告する。
+64 ビット整数では、符号を含む桁列から得た値と元のソース範囲を検査する。
 
 neplg2:test
 ret: 0
@@ -179,7 +180,7 @@ ret: 0
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
 
-fn marked %impure fn str impure fn i32 impure fn i32 bool \source\start\end:
+fn checked %impure fn str impure fn SelfhostTypeKind Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\target:
     let tokens unwrap_ok lex_all source
     let negative eq byte_at_or source 0 -1 '-'
     let index if negative 1 0
@@ -191,17 +192,29 @@ fn marked %impure fn str impure fn i32 impure fn i32 bool \source\start\end:
             let sign unwrap v::get &tokens 0
             let minus selfhost_expr_prefix_item_new SelfhostExprPrefixItemKind::MinusMarker 0 sign.span
             let joined unwrap_ok source_span_join_result sign.span token.span
-            selfhost_literal_argument_checked_with_source &tokens source minus operand joined 0 2 ty
+            selfhost_literal_argument_checked_with_source target &tokens source minus operand joined 0 2 ty
         else:
-            selfhost_literal_argument_checked_with_source &tokens source operand 0 1 ty
+            selfhost_literal_argument_checked_with_source target &tokens source operand 0 1 ty
     v::free tokens
-    match checked:
+    checked
+
+fn marked %impure fn str impure fn i32 impure fn i32 bool \source\start\end:
+    match checked source SelfhostTypeKind::I32:
         Result::Err error:
             match error.kind:
                 SelfhostLiteralArgumentErrorKind::I32Invalid:
                     and eq error.span.start start eq error.span.end end
                 _: false
         Result::Ok _: false
+
+fn value_is %impure fn str impure fn i64 bool \source\expected:
+    match checked source SelfhostTypeKind::I64:
+        Result::Err _: false
+        Result::Ok argument:
+            match argument.kind:
+                SelfhostCheckedArgumentKind::I64Literal value:
+                    and eq value expected and eq argument.span.start 0 eq argument.span.end len source
+                _: false
 
 fn main %impure fn void i32 \void:
     assert marked "0b102" 4 5
@@ -216,5 +229,10 @@ fn main %impure fn void i32 \void:
     assert marked "0x80000000g" 10 11
     assert marked "0x80000001g" 0 11
     assert marked "-0X80000001" 0 11
+    assert value_is "1" 1
+    assert value_is "2147483648" 2147483648
+    assert value_is "- 2147483649" -2147483649
+    assert value_is "0x7fffffffffffffff" 9223372036854775807
+    assert value_is "- 0x8000000000000000" -9223372036854775808
     0
 ```

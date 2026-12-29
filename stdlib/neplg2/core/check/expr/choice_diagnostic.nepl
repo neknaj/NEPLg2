@@ -42,10 +42,11 @@ fn argument_definition %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument O
                         _: none
         _: none
 
-//: 異なる定義のうち、戻り値の選択を保留したものと、実引数が決定したものを区別する。
-//: 後者では候補ごとの実引数の適否が既に判明しており、後続の引数にも型を伝えられる。
+//: 両試行が同じ定義を選んだ区間では、型変換を保留した実引数の差を外側へ伝える。
+//: 定義の選択に影響した差は、その定義を比較した時点で確定する。
 enum DefinitionDifference:
     Same
+    Deferred
     Determined
     Ambiguous %SelfhostSourceSpan
 
@@ -90,6 +91,7 @@ fn compare_children %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn 
     let mut index 0
     let mut found %Option SelfhostSourceSpan none
     let mut determined false
+    let mut provisional false
     while and is_none found lt index count:
         do:
             match selfhost_checked_expr_tree_get_argument left a index:
@@ -98,11 +100,12 @@ fn compare_children %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn 
                     match selfhost_checked_expr_tree_get_argument right b index:
                         Option::None: set index count
                         Option::Some second:
-                            if and is_some outer ne deferred left first deferred right second:
-                                then: set determined true
+                            if ne deferred left first deferred right second:
+                                then: set provisional true
                                 else: unit
                             match compare_definition left right first second:
                                 DefinitionDifference::Same: unit
+                                DefinitionDifference::Deferred: set provisional true
                                 DefinitionDifference::Determined:
                                     set determined true
                                     set index count
@@ -115,8 +118,8 @@ fn compare_children %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn 
                 then: DefinitionDifference::Determined
                 else:
                     match outer:
-                        Option::None: DefinitionDifference::Same
-                        Option::Some span: DefinitionDifference::Ambiguous span
+                        Option::None: if provisional DefinitionDifference::Deferred DefinitionDifference::Same
+                        Option::Some span: if provisional DefinitionDifference::Determined DefinitionDifference::Ambiguous span
 
 //: 式の境界を決める戻り値の選択が見つかれば、その定義の名前を指示する。
 pub fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
@@ -143,6 +146,7 @@ pub fn ambiguous_argument_span %fn &SelfhostCallReduceOwnedResult fn &SelfhostCa
                         Option::Some b:
                             match compare_definition left_tree right_tree a b:
                                 DefinitionDifference::Same: unit
+                                DefinitionDifference::Deferred: unit
                                 DefinitionDifference::Determined: set index n
                                 DefinitionDifference::Ambiguous span: set found some span
             set index add index 1

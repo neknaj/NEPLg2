@@ -681,6 +681,36 @@ function examples() {
     add("let n pair parse \"a\" transform 'A'\n0", ambiguousParse, [...pair, ...transforms], parsers);
     add("let n pair transform 'A' transform 'B'\nn", 65, pair, transforms);
     add("collapse transform %bool 'A'", { code: "type.annotation.mismatch", marked: "%bool" }, collapse, transforms);
+
+    // 型変数を共有する式を介した文字リテラルの候補
+    const ambiguousTransform = { code: "type.overload.ambiguous", marked: "transform" };
+    for (const expression of [
+        "collapse transform keep 'A'",
+        "collapse transform keep keep 'A'",
+        "transform keep 'A' |> collapse",
+        "keep 'A' |> transform |> collapse",
+        "'A' |> keep |> transform |> collapse",
+        "keep 'A' |> keep |> transform |> collapse",
+        "'A' |> keep |> keep |> transform |> collapse",
+    ]) {
+        const body = "let n " + expression + "\nn";
+        add(body, 2, [keep, ...collapse], transforms);
+        for (const type of ["char", "u8"]) {
+            const candidates = [transforms[0], "fn transform %fn " + type + " bool \\_: true"];
+            add(body, ambiguousTransform, [keep, ...collapse], candidates, type + " と i32 の選択 ");
+            if (type === "u8") {
+                add(body.replace("'A'", "'雪'"), 2, [keep, ...collapse], candidates);
+            }
+        }
+    }
+    add("collapse transform first 'A' 1", 2, [first, ...collapse], transforms);
+    add("'A' |> first 1 |> transform |> collapse", 2, [first, ...collapse], transforms);
+    add("'A' |> choose %i32 65 |> transform |> collapse", 2, [choose, ...collapse], transforms);
+    const asCharacter = [transforms[0], "fn transform %fn char bool \\_: true"];
+    add("collapse transform keep %char 'A'", 1, [keep, ...collapse], asCharacter);
+    add("'A' |> %char keep |> transform |> collapse", 1, [keep, ...collapse], asCharacter);
+    add("'A' |> %i32 keep |> transform |> collapse", 2, [keep, ...collapse], asCharacter);
+
     // 入れ子の文字リテラルに対しても、外側の型制約を調べるまで既定型を適用しない。
     add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
     add("let x \"a\" |> parse |> keep |> choose %. keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
@@ -701,6 +731,69 @@ function examples() {
     add("let n choose 'A' 8\nn", 65, [choose]);
     add("let n 'A' |> choose 8\nn", 65, [choose]);
     add("let c keep 'A'\nletter c", 9, [keep, "fn letter %fn char i32 \\_: 9"]);
+
+    // 整数の既定型、共有する型変数の制約、符号付きの値域
+    const integerConsumers = ["fn width %fn i64 i32 \\_: 64"];
+    const numericProducers = [
+        "fn read %fn i32 i32 \\_: 32",
+        "fn read %fn i32 i64 \\_: 64",
+        "fn read %fn i32 bool \\_: true",
+    ];
+    for (const expression of [
+        "2147483648", "-2147483649", "9223372036854775807", "-9223372036854775808",
+        "%i64 1", "%i64 2147483648", "%i64 choose 1 2",
+        "choose 2147483648 1", "choose 1 2147483648",
+        "choose %i64 1 2", "choose 1 %i64 2",
+        "choose 2147483648 keep 1", "choose keep 2147483648 1",
+        "choose keep 1 2147483648", "choose 1 keep 2147483648",
+        "choose -2147483649 1", "choose 1 -2147483649",
+        "2147483648 |> choose 1", "2147483648 |> keep |> choose 1",
+        "1 |> choose 2147483648 |> choose 2", "1 |> choose 2 |> choose 2147483648",
+        "choose keep wide 1", "choose 1 wide", "choose 1 wide |> choose 2",
+    ]) {
+        add("let wide %i64 3\nlet n " + expression + "\nwidth n", 64, [keep, choose], integerConsumers);
+    }
+    for (const expression of ["choose read 7 2147483648", "choose read 7 wide", "read 7 |> choose 2147483648", "%i64 choose read 7 keep 1"]) {
+        add("let wide %i64 3\nlet n " + expression + "\nwidth n", 64, [keep, choose, ...integerConsumers], numericProducers);
+    }
+    for (const expression of ["choose read 7 8", "choose read 7 keep 8", "read 7 |> choose 8", "read 7 |> choose keep 8"]) {
+        add("let n " + expression + "\nn", 32, [keep, choose], numericProducers);
+    }
+    add("width 1", 64, [], integerConsumers);
+    add("width 2147483648", 64, [], integerConsumers);
+    add("let n choose 1 2\nn", 1, [choose], [], "整数の既定型 ");
+    add("let n choose -2147483648 1\nn", -2147483648, [choose], []);
+    add("let n 1\nwidth n", { code: "type.overload.no_match", marked: "n" }, [], integerConsumers);
+
+    // 同じ戻り値を持つ候補と異なる戻り値を持つ候補の両方で整数の幅を照合する。
+    const byWidth = ["fn classify %fn i32 i32 \\_: 32", "fn classify %fn i64 i32 \\_: 64"];
+    const preserveWidth = [byWidth[0], "fn classify %fn i64 i64 \\x: x"];
+    for (const expression of [
+        "classify 1", "classify -2147483648", "classify %i32 1", "1 |> classify",
+        "classify keep 1", "classify choose 1 2",
+    ]) {
+        add("let n " + expression + "\nn", 32, [keep, choose], preserveWidth);
+    }
+    for (const expression of [
+        "classify 2147483648", "classify -2147483649", "classify %i64 1", "2147483648 |> classify",
+        "classify keep 2147483648", "classify choose 1 2147483648",
+    ]) {
+        add("let n " + expression + "\nwidth n", 64, [keep, choose, ...integerConsumers], preserveWidth);
+    }
+    add("classify 1", 32, [], byWidth);
+    add("classify 2147483648", 64, [], byWidth);
+    add("keep classify 2147483648", 64, [keep], byWidth);
+    add("classify 9223372036854775808", { code: "type.literal.int_invalid", marked: "9223372036854775808" }, [], byWidth);
+    for (const [expression, marked] of [
+        ["choose 2147483648 %i32 1", "2147483648"],
+        ["choose %i32 1 2147483648", "2147483648"],
+        ["%i32 choose 1 2147483648", "2147483648"],
+        ["%i32 -2147483649", "-2147483649"],
+        ["%i64 9223372036854775808", "9223372036854775808"],
+        ["choose 300 %u8 1", "300"], ["choose %u8 1 300", "300"],
+    ]) {
+        add("let n " + expression + "\n0", { code: "type.literal.int_invalid", marked }, [choose], []);
+    }
 
     // 無引数関数も、関数型の未確定部分を期待型との照合で補う。
     const zero = "fn zero %fn void i32 \\void: 7";

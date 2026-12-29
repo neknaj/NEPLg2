@@ -11,7 +11,7 @@
 //: - この module は HIR record を生成しません。HIR への変換は `neplg2/core/lower/hir` が担当します。
 //: - `FunctionValue` は、期待する関数型に適合する定義と具体型を保持する。
 //: - `UnitValue` は、値 payload を持たずに HIR `Unit` へ下ろせる `unit` literal argument を表します。
-//: - `BoolLiteral`、`I32Literal`、`F32Literal`、`CharLiteral` は、source-backed checker が token lexeme を一度だけ解析して得た意味値を保持します。lowering は source text を再読しません。
+//: - `BoolLiteral`、`I32Literal`、`I64Literal`、`F32Literal`、`CharLiteral` は、source-backed checker が token lexeme を一度だけ解析して得た意味値を保持します。lowering は source text を再読しません。
 //: - `StrLiteral` は、source-backed checker が quote 除去と対応済み escape decode を行って得た意味値を保持します。この payload に raw quoted lexeme を入れてはいけません。
 //: - `NamedValue` は、scope と value type evidence で照合済みの値参照を、DefId-linked identity として表します。
 //: - `TypedExpression` は、ascribed expression など、現 checkpoint で HIR child payload をまだ持たない通常の typed expression を表します。bool / i32 / f32 / char / string literal は専用 payload に分解済みなので、この variant へ戻してはいけません。
@@ -69,7 +69,7 @@ pub fn selfhost_checked_value_identity_new %fn str fn SelfhostDefId fn SelfhostD
 //: - `NamedValue`、`FunctionValue`、`NestedDirectCall` は identity payload を保持し、名前文字列だけへ戻る退行を防ぎます。
 //:
 //: [分類/ぶんるい]:
-//: - `UnitValue`、`BoolLiteral`、`I32Literal`、`F32Literal`、`CharLiteral`、`StrLiteral` は、source-backed checker が確定した literal argument payload です。
+//: - `UnitValue`、`BoolLiteral`、`I32Literal`、`I64Literal`、`F32Literal`、`CharLiteral`、`StrLiteral` は、source-backed checker が確定した literal argument payload です。
 //: - `NamedValue` は、scope lookup と value type evidence によって DefId-linked value identity が確定した argument です。
 //: - `FunctionValue` は、`ident` または `@ident` が期待型と一致し、関数値として一意に確定した引数である。
 //: - `TypedExpression` は、型照合は済んでいるが、現 checkpoint で HIR child を source 再読なしに構築する payload がまだない expression です。
@@ -84,6 +84,7 @@ pub enum SelfhostCheckedArgumentKind:
     UnitValue
     BoolLiteral %bool
     I32Literal %i32
+    I64Literal %i64
     F32Literal %f32
     CharLiteral %char
     StrLiteral %str
@@ -211,6 +212,11 @@ pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn Sel
 //: - ソースを[再読/さいどく]せず、O(1) で[構築/こうちく]する。
 pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn i32 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
     selfhost_checked_argument_new SelfhostCheckedArgumentKind::I32Literal value start_index next_index value_type span
+
+//: 解析済みの 64 ビット整数を型とソース範囲とともに保持する。
+//: 32 ビットへの切り詰めを避け、後続の処理は格納した値を直接参照する。
+pub fn selfhost_checked_argument_literal %fn i32 fn i32 fn SelfhostTypeId fn SelfhostSourceSpan fn i64 SelfhostCheckedArgument \start_index\next_index\value_type\span\value:
+    selfhost_checked_argument_new SelfhostCheckedArgumentKind::I64Literal value start_index next_index value_type span
 
 //: selfhost_checked_argument_literal: [浮動小数点数/ふどうしょうすうてんすう]リテラルの[引数/ひきすう]を[構築/こうちく]する
 //:

@@ -37,6 +37,8 @@ pub enum InferenceTarget:
     Call
     NestedArgument %Option &OperandContinuation
     NestedResult
+    IntegerRange
+    IntegerDefault
     PipeInput
 
 impl Clone for InferenceTarget:
@@ -51,6 +53,8 @@ pub fn first_parameter %fn InferenceTarget i32 \target:
         InferenceTarget::Call: 0
         InferenceTarget::NestedArgument _: 0
         InferenceTarget::NestedResult: 0
+        InferenceTarget::IntegerRange: 0
+        InferenceTarget::IntegerDefault: 0
         InferenceTarget::PipeInput: 1
 
 //: 型注釈の直後から、当該の実引数の末尾の直後までの前置式の範囲である。
@@ -86,6 +90,7 @@ pub struct OperandEvaluator:
 pub enum Operand:
     Typed %SelfhostTypeId
     Contextual %SelfhostTypeId
+    Integer %SelfhostTypeId
     Reference %SelfhostExprPrefixItem
     Deferred %OperandRange
 
@@ -150,9 +155,48 @@ enum Evidence:
     Existing %SelfhostTypeId
     Checked %SelfhostTypeArenaAlloc
 
+//: 先に明示型と値の型を照合し、次に i32 の範囲を超える整数を調べる。
+//: i32 の既定値は、同じ型変数を共有する全引数の値域を照合した後に適用する。
+//: 未確定のパイプの左辺には、右辺で必要と判明した幅だけを伝える。
+fn next_inference %fn InferenceTarget fn InferenceTarget fn bool Option InferenceTarget \limit\step\waiting:
+    match step:
+        InferenceTarget::NestedResult:
+            match limit:
+                InferenceTarget::NestedResult: none
+                _: some InferenceTarget::IntegerRange
+        InferenceTarget::IntegerRange:
+            match limit:
+                InferenceTarget::Call: some InferenceTarget::IntegerDefault
+                InferenceTarget::NestedArgument _: some InferenceTarget::IntegerDefault
+                InferenceTarget::IntegerDefault: some InferenceTarget::IntegerDefault
+                _: none
+        InferenceTarget::IntegerDefault:
+            if waiting:
+                then: none
+                else:
+                    match limit:
+                        InferenceTarget::Call: some InferenceTarget::Call
+                        InferenceTarget::NestedArgument _: some InferenceTarget::Call
+                        _: none
+        _: none
+
+//: 別の実引数で型が決まるまで整数の既定型を保留する。値域だけで必要になる幅を先に反映する。
+fn integer_evidence %fn &SelfhostTypeArena fn SelfhostTypeId fn InferenceTarget Evidence \arena\ty\step:
+    let available match step:
+        InferenceTarget::NestedResult: false
+        InferenceTarget::IntegerRange:
+            match selfhost_type_arena_get_kind arena ty:
+                Option::None: false
+                Option::Some kind: selfhost_type_kind_eq kind SelfhostTypeKind::I64
+        _: true
+    if available Evidence::Existing ty Evidence::Contextual
+
 //: 引数を一つ調べ、既に確定した仮引数は通常の適用時の検査に委ねる。
 //: 追加の型を構築する候補は独立したアリーナで検査する。
-fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn Option SelfhostTypeId impure fn Option Operand impure fn bool impure fn &OperandEvaluator Result Evidence SelfhostCallReduceError \arena\tokens\source\prefix\scope\values\signatures\table\candidate\parameter\projected\operand\defaults\evaluator:
+fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn SelfhostTypeId impure fn Option SelfhostTypeId impure fn Option Operand impure fn InferenceTarget impure fn &OperandEvaluator Result Evidence SelfhostCallReduceError \arena\tokens\source\prefix\scope\values\signatures\table\candidate\parameter\projected\operand\step\evaluator:
+    let defaults match step:
+        InferenceTarget::Call: true
+        _: false
     match operand:
         Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
         Option::Some arg:
@@ -161,6 +205,7 @@ fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken im
                 else:
                     match arg:
                         Operand::Typed _: Result::Ok Evidence::Known
+                        Operand::Integer ty: Result::Ok integer_evidence arena ty step
                         Operand::Contextual ty:
                             if defaults:
                                 then: Result::Ok Evidence::Existing ty
@@ -174,10 +219,9 @@ fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken im
                                         Option::Some ty: Result::Ok Evidence::Existing ty
                         Operand::Deferred range:
                             let run *field::get_ref evaluator "check"
-                            let target if defaults InferenceTarget::Call InferenceTarget::NestedResult
                             let trial match projected:
                                 Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant candidate.span
-                                Option::Some shape: run tokens source arena prefix scope values signatures table shape range target
+                                Option::Some shape: run tokens source arena prefix scope values signatures table shape range step
                             match trial:
                                 Result::Ok checked: Result::Ok Evidence::Checked checked
                                 Result::Err e:
@@ -252,23 +296,19 @@ fn projected_argument %impure fn SelfhostTypeArena impure fn SelfhostCallableCan
             selfhost_inference_binding_table_free table
             result
 
-//: 未確定の引数が具体化された場合に限り、保留中の候補を再検査する。
-//: 文字リテラルの既定型は、入れ子の呼び出しを含めて全引数の制約を検査してから適用する。
+//: 全引数の型制約を検査した後に整数と文字の既定型を適用する。入れ子でも同じ順序を保つ。
+//: 未確定の型の具体化または制約の段階の進行がある場合だけ再検査する。
 //: パイプの入力型の調査では曖昧さの診断を保留し、左辺と合わせて型と trait の制約を検査する。
 pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec Operand impure fn SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn &OperandEvaluator impure fn InferenceTarget Result SelfhostTypeArenaAlloc SelfhostCallReduceError \signature\tokens\source\prefix\scope\values\signatures\operands\initial\candidate\evaluator\target:
     let first first_parameter target
     let complete match target:
         InferenceTarget::PipeInput: false
         _: true
-    let allow_defaults match target:
-        InferenceTarget::Call: true
-        InferenceTarget::NestedArgument _: true
-        _: false
     let shape selfhost_type_arena_alloc_type_id &signature
     let mut arena selfhost_type_arena_alloc_into_arena signature
     let n v::len operands
     let mut retry true
-    let mut defaults false
+    let mut step InferenceTarget::NestedResult
     let mut state %Result SelfhostInferenceBindingTable SelfhostCallReduceError Result::Ok initial
     while retry:
         do:
@@ -293,7 +333,7 @@ pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec Selfhos
                                     let projected if eq shape.index candidate.callable_type.index:
                                         then: some parameter
                                         else: selfhost_type_arena_function_arg &arena shape add first index
-                                    match inspect_operand &arena tokens source prefix scope values signatures &table candidate parameter projected operand defaults evaluator:
+                                    match inspect_operand &arena tokens source prefix scope values signatures &table candidate parameter projected operand step evaluator:
                                         Result::Err e:
                                             selfhost_inference_binding_table_free table
                                             Result::Err e
@@ -320,9 +360,10 @@ pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec Selfhos
                                                     set progress true
                                                     constrain &arena table parameter ty candidate
                     set index add index 1
-            set defaults and allow_defaults and contextual is_none waiting
-            set retry or defaults and progress is_some waiting
-            if and complete and not progress is_some waiting:
+            let next if contextual next_inference target step is_some waiting none
+            set retry or is_some next and progress is_some waiting
+            set step unwrap_or next step
+            if and complete and not retry is_some waiting:
                 then:
                     set state match state:
                         Result::Err e: Result::Err e

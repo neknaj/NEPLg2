@@ -60,6 +60,20 @@ fn free %impure fn Arguments unit \arguments:
     v::free arguments.operands
     selfhost_inference_binding_table_free arguments.bindings
 
+//: リテラルの既定型を候補として保持し、他の実引数と型注釈の照合後に確定する。
+//: 負号の有無は値域の判定に使い、引数の終端は数値の直後とする。
+fn literal_argument %fn &SelfhostTypeArena fn str fn SelfhostExprPrefixItem fn bool fn i32 Option Argument \arena\source\item\negative\next:
+    match literal_primitive source item negative:
+        Option::None: none
+        Option::Some primitive:
+            match selfhost_type_arena_find_kind arena selfhost_primitive_type_kind_to_type_kind primitive:
+                Option::None: none
+                Option::Some ty:
+                    let operand match item.kind:
+                        SelfhostExprPrefixItemKind::IntLiteral: Operand::Integer ty
+                        _: if context_dependent item Operand::Contextual ty Operand::Typed ty
+                    some Argument operand next
+
 //: 関数呼び出しの境界を確定できる単独の値と `@name` だけを取り出す。
 //: 局所変数の型は名前解決と同じ定義 ID から取得する。
 fn argument_at %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn &SelfhostNameScope fn &SelfhostValueTypeEvidenceTable fn str fn i32 Option Argument \arena\prefix\scope\values\source\index:
@@ -85,15 +99,11 @@ fn argument_at %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn &SelfhostNam
                                     match selfhost_value_type_evidence_table_find values id:
                                         Option::None: none
                                         Option::Some value: some Argument Operand::Typed value.value_type next
-                _:
-                    match selfhost_expr_argument_item_literal_type_kind item:
+                SelfhostExprPrefixItemKind::MinusMarker:
+                    match selfhost_expr_prefix_list_get prefix next:
                         Option::None: none
-                        Option::Some kind:
-                            match selfhost_type_arena_find_kind arena kind:
-                                Option::None: none
-                                Option::Some ty:
-                                    let kind if context_dependent item Operand::Contextual ty Operand::Typed ty
-                                    some Argument kind next
+                        Option::Some number: literal_argument arena source number true add next 1
+                _: literal_argument arena source item false next
 
 //: 仮引数の期待型が関数なら関数値を渡し、適用が必要な場合は通常の前置式として検査する。
 //: 参照記号で関数値を指定した場合は、呼び出しの引数を消費しない。
@@ -263,6 +273,7 @@ fn collect_arguments %impure fn SelfhostTypeArena impure fn &Vec SelfhostToken i
                                                 Operand::Reference _: Result::Ok table
                                                 Operand::Deferred _: Result::Ok table
                                                 Operand::Contextual _: Result::Ok table
+                                                Operand::Integer _: Result::Ok table
                                                 Operand::Typed actual: constrain &updated table parameter actual candidate
                             match next:
                                 Result::Err e:
@@ -308,13 +319,19 @@ fn initial_bindings %impure fn &SelfhostTypeArena impure fn SelfhostCallableCand
                                 _: Result::Err e
 
 //: 対象の引数範囲に含まれるリテラル型を先に登録する。検査済みの前段は走査しない。
-fn prepare_literals %impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 Result SelfhostTypeArena StdErrorKind \initial\prefix\start\end:
+fn prepare_literals %impure fn SelfhostTypeArena impure fn str impure fn &SelfhostExprPrefixList impure fn i32 impure fn i32 Result SelfhostTypeArena StdErrorKind \initial\source\prefix\start\end:
     let mut state %Result SelfhostTypeArena StdErrorKind Result::Ok initial
     let mut index start
+    let mut negative false
     while lt index end:
         do:
             let kind match selfhost_expr_prefix_list_get prefix index:
-                Option::Some item: literal_primitive item
+                Option::Some item:
+                    let selected literal_primitive source item negative
+                    set negative match item.kind:
+                        SelfhostExprPrefixItemKind::MinusMarker: true
+                        _: false
+                    selected
                 Option::None: none
             set state match state:
                 Result::Err e:
@@ -350,7 +367,7 @@ fn collect_evidence %impure fn &Vec SelfhostToken impure fn str impure fn Selfho
     let begin match pipe:
         Option::None: start
         Option::Some input: if is_none input.left_argument 0 start
-    match prepare_literals initial_arena prefix begin end:
+    match prepare_literals initial_arena source prefix begin end:
         Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory candidate.span
         Result::Ok arena:
             let count unwrap_or selfhost_type_arena_function_arg_count &arena candidate.callable_type -1

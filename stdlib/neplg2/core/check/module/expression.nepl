@@ -399,10 +399,10 @@ fn check_prefix %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTy
                     if eq count 2:
                         then:
                             match selfhost_expr_prefix_list_get prefix 1:
-                                Option::Some item: literal_primitive item
+                                Option::Some item: literal_primitive source item true
                                 Option::None: none
                         else: none
-                _: if eq count 1 literal_primitive head none
+                _: if eq count 1 literal_primitive source head false none
             match literal:
                 Option::Some kind: check_literal tokens source arena prefix bindings signatures head kind expected trace
                 Option::None:

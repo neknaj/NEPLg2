@@ -10,6 +10,7 @@
 #import "alloc/collections/vec" as { Vec }
 #import "alloc/string" as string
 #import "core/ascii" as { is_ascii_alpha }
+#import "core/cast" as { cast }
 #import "core/str/number" as *
 #import "core/str/integer/parse" as *
 #import "core/str/float/parse" as { FloatParseError }
@@ -122,12 +123,34 @@ fn numeric_error_span %fn FloatParseError fn SelfhostSourceSpan SelfhostSourceSp
         FloatParseError::InvalidExponentDigit part: SelfhostSourceSpan span.file_id part.start part.end
         _: span
 
+//: 数値の接頭辞を除いた桁列と符号を一組にする。元の文字列を複製しない。
+fn integer_digits %fn str fn SelfhostSourceSpan fn bool fn i32 NumberText \source\body\negative\radix:
+    let first if eq radix 10 body.start add body.start 2
+    NumberText source first body.end negative
+
+//: 整数の既定型を値域から求める。i32 の範囲を超える場合だけ i64 を選択する。
+//: 不正な表記や i64 の範囲を超える値は、期待型を確定した段階で元の範囲を添えて診断する。
+//: 10 進の 9 桁と、基数の接頭辞に続く 7 桁までは、どの表記でも i32 の範囲に収まる。
+pub fn integer_default %fn str fn SelfhostSourceSpan fn bool SelfhostPrimitiveTypeKind \source\body\negative:
+    if or not source_span_is_valid source body lt sub body.end body.start 10:
+        then: SelfhostPrimitiveTypeKind::I32
+        else:
+            let radix integer_radix source body
+            let digits integer_digits source body negative radix
+            match %Result i32 IntegerParseError string::parse radix digits:
+                Result::Ok _: SelfhostPrimitiveTypeKind::I32
+                Result::Err error:
+                    match error:
+                        IntegerParseError::PositiveOverflow: SelfhostPrimitiveTypeKind::I64
+                        IntegerParseError::NegativeOverflow: SelfhostPrimitiveTypeKind::I64
+                        _: SelfhostPrimitiveTypeKind::I32
+
 //: checked_number
 //: [目的/もくてき]　[数値/すうち]トークンを[検査/けんさ]し、式木に[格納/かくのう]する[値/あたい]を確定する。
 //: [契約/けいやく]　`body` は[数値/すうち]トークンの[範囲/はんい]である。基数の接頭辞を除いた[区間/くかん]と `negative` を渡し、[結果/けっか]には `joined_span` 全体を[記録/きろく]し、不正な桁の[診断/しんだん]には該当する 1 [文字/もじ]の[範囲/はんい]を用いる。
 //: [戻/もど]り[値/ち]　[整数/せいすう]の基数、桁、[範囲/はんい]の誤りを[診断/しんだん]する。浮動小数点数の表記に誤りがあれば `F32Invalid` を[返/かえ]す。
 //: [計算量/けいさんりょう]　[計算量/けいさんりょう]はトークンの長さに比例し、[追加/ついか][領域/りょういき]は一定である。
-fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\operand\negative\joined_span\start_index\next_index\value_type:
+fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId fn SelfhostTypeKind Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\operand\negative\joined_span\start_index\next_index\value_type\target:
     let body operand.span
     let valid and source_span_is_valid source joined_span source_span_contains joined_span body
     match operand.kind:
@@ -138,11 +161,22 @@ fn checked_number %fn str fn SelfhostExprPrefixItem fn bool fn SelfhostSourceSpa
                     if eq radix 0:
                         then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32RadixUnsupported joined_span
                         else:
-                            let first if eq radix 10 body.start add body.start 2
-                            let digits NumberText source first body.end negative
-                            match %Result i32 IntegerParseError string::parse radix digits:
-                                Result::Ok value:
-                                    Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
+                            let digits integer_digits source body negative radix
+                            let parsed %Result SelfhostCheckedArgument IntegerParseError match target:
+                                SelfhostTypeKind::I64:
+                                    match %Result i64 IntegerParseError string::parse radix digits:
+                                        Result::Ok value: Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
+                                        Result::Err error: Result::Err error
+                                SelfhostTypeKind::U8:
+                                    match %Result u8 IntegerParseError string::parse radix digits:
+                                        Result::Ok value: Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span %i32 cast value
+                                        Result::Err error: Result::Err error
+                                _:
+                                    match %Result i32 IntegerParseError string::parse radix digits:
+                                        Result::Ok value: Result::Ok selfhost_checked_argument_literal start_index next_index value_type joined_span value
+                                        Result::Err error: Result::Err error
+                            match parsed:
+                                Result::Ok argument: Result::Ok argument
                                 Result::Err error:
                                     let span numeric_error_span error joined_span
                                     Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::I32Invalid span
@@ -370,7 +404,7 @@ fn char_value %fn str fn SelfhostSourceSpan Result char SelfhostLiteralArgumentE
 //: [契約/けいやく]　[呼/よ]び[出/だ]し元で[期待型/きたいがた]との一致を[検査/けんさ]する。負号を別のトークンで受け取る場合は `checked_number` に負号の有無を渡す。
 //: [戻/もど]り[値/ち]　[値/あたい]を含む[検査/けんさ]済みの[引数/ひきすう]または[解析/かいせき]に[失敗/しっぱい]した箇所を[返/かえ]す。
 //: [計算量/けいさんりょう]　[数値/すうち]と[文字列/もじれつ]は[入力/にゅうりょく]の長さに比例する。真偽[値/あたい]、文字、単位[型/かた]は O(1) である。
-fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\item\start_index\next_index\value_type:
+fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId fn SelfhostTypeKind Result SelfhostCheckedArgument SelfhostLiteralArgumentError \source\item\start_index\next_index\value_type\target:
     match item.kind:
         SelfhostExprPrefixItemKind::UnitValue:
             Result::Ok selfhost_checked_argument_unit_value start_index next_index value_type item.span
@@ -380,9 +414,9 @@ fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTy
                     Result::Ok selfhost_checked_argument_literal start_index next_index value_type item.span value
                 Result::Err e: Result::Err e
         SelfhostExprPrefixItemKind::IntLiteral:
-            checked_number source item false item.span start_index next_index value_type
+            checked_number source item false item.span start_index next_index value_type target
         SelfhostExprPrefixItemKind::FloatLiteral:
-            checked_number source item false item.span start_index next_index value_type
+            checked_number source item false item.span start_index next_index value_type target
         SelfhostExprPrefixItemKind::StringLiteral:
             match string_value source item.span:
                 Result::Ok value:
@@ -403,7 +437,7 @@ fn checked_literal %fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTy
 //: [契約/けいやく]　`operand_item.span` の[区間/くかん]だけを[数値/すうち]として[解析/かいせき]する。負号との間の空白は含めない。[診断/しんだん]には `joined_span` を用いる。
 //: [戻/もど]り[値/ち]　どちらかのトークンが存在しない場合は `TokenOutOfBounds` を[返/かえ]す。表記の誤りは[型/かた]ごとに区別する。
 //: [計算量/けいさんりょう]　[解析/かいせき]の[計算量/けいさんりょう]は[数値/すうち]の長さに比例する。符号と[数値/すうち]を連結するための[追加/ついか][領域/りょういき]を必要としない。
-pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\minus_item\operand_item\joined_span\start_index\next_index\value_type:
+pub fn selfhost_literal_argument_checked_with_source %fn SelfhostTypeKind fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \target\tokens\source\minus_item\operand_item\joined_span\start_index\next_index\value_type:
     let n v::len tokens
     if or lt minus_item.token_index 0 ge minus_item.token_index n:
         then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds minus_item.span
@@ -415,7 +449,7 @@ pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn s
                     let joined and source_span_contains joined_span minus_item.span and eq joined_span.start minus_item.span.start and le minus_item.span.end operand_item.span.start eq joined_span.end operand_item.span.end
                     let sign text::range_eq source minus_item.span.start minus_item.span.end "-"
                     if and minus and joined sign:
-                        then: checked_number source operand_item true joined_span start_index next_index value_type
+                        then: checked_number source operand_item true joined_span start_index next_index value_type target
                         else:
                             match operand_item.kind:
                                 SelfhostExprPrefixItemKind::FloatLiteral:
@@ -427,7 +461,23 @@ pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn s
 //: [契約/けいやく]　[型/かた]の一致は[呼/よ]び[出/だ]し元で[検査/けんさ]する。[入力/にゅうりょく]に含まれるトークンの添字と[範囲/はんい]を用いる。
 //: [戻/もど]り[値/ち]　トークンが存在しない場合は `TokenOutOfBounds` を[返/かえ]す。[値/あたい]の[解析/かいせき]で生じたエラーには原因の[区間/くかん]を保持する。
 //: [計算量/けいさんりょう]　トークンの[参照/さんしょう]は O(1) である。[数値/すうち]と[文字列/もじれつ]の[解析/かいせき]時間は[入力/にゅうりょく]長に比例する。
-pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\item\start_index\next_index\value_type:
+pub fn selfhost_literal_argument_checked_with_source %fn SelfhostTypeKind fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \target\tokens\source\item\start_index\next_index\value_type:
     if or lt item.token_index 0 ge item.token_index v::len tokens:
         then: Result::Err SelfhostLiteralArgumentError SelfhostLiteralArgumentErrorKind::TokenOutOfBounds item.span
-        else: checked_literal source item start_index next_index value_type
+        else: checked_literal source item start_index next_index value_type target
+
+//: selfhost_literal_argument_checked_with_source
+//: [目的/もくてき]　型アリーナを持たない呼び出し側で、負号付き数値を復号する。
+//: [契約/けいやく]　整数には i32 の範囲を用いる。型を解決した呼び出し側は先頭に型の種類を指定する。
+//: [戻/もど]り[値/ち]　復号した値または負号を含む診断を返す。
+//: [計算量/けいさんりょう]　桁数に比例する。
+pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn SelfhostExprPrefixItem fn SelfhostSourceSpan fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\minus_item\operand_item\joined_span\start_index\next_index\value_type:
+    selfhost_literal_argument_checked_with_source SelfhostTypeKind::I32 tokens source minus_item operand_item joined_span start_index next_index value_type
+
+//: selfhost_literal_argument_checked_with_source
+//: [目的/もくてき]　型アリーナを持たない呼び出し側で、単独のリテラルを復号する。
+//: [契約/けいやく]　整数には i32 の範囲を用いる。型を解決した呼び出し側は先頭に型の種類を指定する。
+//: [戻/もど]り[値/ち]　復号した値または診断を返す。
+//: [計算量/けいさんりょう]　復号する値の長さに比例する。
+pub fn selfhost_literal_argument_checked_with_source %fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn i32 fn SelfhostTypeId Result SelfhostCheckedArgument SelfhostLiteralArgumentError \tokens\source\item\start_index\next_index\value_type:
+    selfhost_literal_argument_checked_with_source SelfhostTypeKind::I32 tokens source item start_index next_index value_type
