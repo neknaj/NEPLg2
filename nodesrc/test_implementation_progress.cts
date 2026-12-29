@@ -16,6 +16,16 @@ const source = `基準日 2026-12-24
 更新する。
 `;
 
+test("判定表のパイプは一つのセル内でコードとして復元する", () => {
+    const evidence = "`s \\|> quote \\|> println`";
+    const updated = source.replace("型の比較例", evidence);
+    const report = reportFor(updated);
+    assert.equal(report.items[0].evidence, "`s |> quote |> println`");
+    assert.equal(report.total.total, 4);
+    assert.ok(refresh(updated, report).includes(evidence));
+    assert.throws(() => reportFor(source.replace("型の比較例", "余分 | な列")));
+});
+
 test("作業進捗は判定表だけを集計し、検証済みの件数を分子にする", () => {
     const report = reportFor(source);
     assert.deepEqual(report.total, { 検証済み: 1, 一部対応: 1, 未着手: 1, 未判定: 1, total: 4, remaining: 3, percent: "25.0" });

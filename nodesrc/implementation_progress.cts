@@ -26,6 +26,26 @@ const workKinds = ["修正", "新規実装"] as const;
 type WorkKind = typeof workKinds[number];
 type Item = { id: string; area: string; work: WorkKind; plan: typeof plans[number]; state: State; goal: string; evidence: string };
 
+// Markdown の表でエスケープした縦線は、NEPL のパイプなどの本文として復元する。
+function tableCells(row: string): string[] {
+    const cells: string[] = [];
+    let cell = "";
+    for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (ch === "\\" && row[i + 1] === "|") {
+            cell += "|";
+            i++;
+        } else if (ch === "|") {
+            cells.push(cell.trim());
+            cell = "";
+        } else {
+            cell += ch;
+        }
+    }
+    cells.push(cell.trim());
+    return cells;
+}
+
 function parseDocument(source: string) {
     const date = source.match(/^基準日 (\d{4}-\d{2}-\d{2})$/m)?.[1];
     if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
@@ -56,7 +76,7 @@ function parseDocument(source: string) {
             work = kind;
             continue;
         }
-        const cells = line.split("|").map(cell => cell.trim());
+        const cells = tableCells(line);
         const [, id, state, goal, evidence] = cells;
         if (cells.length !== 6 || cells[0] || cells[5] || !/^[A-Z]\d{2,}$/.test(id) ||
             !area || areas.get(id[0]) !== area || !states.includes(state as State) || !goal || !evidence) {
@@ -156,7 +176,7 @@ function performanceTables(markdown: string, requireComparison = false) {
             const row = line.trim();
             if (!row.startsWith("|")) break;
             const cells = row.endsWith("|") ? row.slice(1, -1) : row.slice(1);
-            rows.push(cells.split("|").map(s => s.trim()));
+            rows.push(tableCells(cells));
         }
         const [columns, rule, ...values] = rows;
         if (!values.length || !rule.every(v => /^:?-{3,}:?$/.test(v))
