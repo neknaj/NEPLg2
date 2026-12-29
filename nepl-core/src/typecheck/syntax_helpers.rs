@@ -1,5 +1,8 @@
 use crate::ast::{Block, Directive, Stmt};
 use crate::compiler::{BuildProfile, CompileTarget};
+use crate::diagnostic::Diagnostic;
+use crate::integer_literal::{parse_i32_literal, parse_i64_literal, IntegerError};
+use crate::span::Span;
 
 pub(super) fn split_qualified_name(name: &str) -> Option<(&str, &str)> {
     crate::qualified_name::split_leading_qualifier(name)
@@ -9,14 +12,27 @@ pub(super) fn variant_member_tail(name: &str) -> &str {
     crate::qualified_name::member_tail(name)
 }
 
+pub(super) fn checked_integer(text: &str, span: Span) -> Result<i32, Diagnostic> {
+    parse_i32_literal(text)
+        .map_err(|error| integer_diagnostic(text, span, error, "i32", i32::MIN, i32::MAX))
+}
+
+pub(super) fn checked_integer_i64(text: &str, span: Span) -> Result<i64, Diagnostic> {
+    parse_i64_literal(text)
+        .map_err(|error| integer_diagnostic(text, span, error, "i64", i64::MIN, i64::MAX))
+}
+
 /// 負号の直後に空白がある場合も、字句の末尾から不正な桁の位置を求める。
-pub(super) fn checked_integer(
+fn integer_diagnostic<T: core::fmt::Display>(
     text: &str,
-    span: crate::span::Span,
-) -> Result<i32, crate::diagnostic::Diagnostic> {
+    span: Span,
+    error: IntegerError,
+    ty: &str,
+    min: T,
+    max: T,
+) -> Diagnostic {
     use super::diagnostics::type_error;
     use crate::diagnostic_codes::TypeDiagnosticCode;
-    use crate::integer_literal::{parse_i32_literal, IntegerError};
 
     let code = TypeDiagnosticCode::LiteralIntInvalid;
     let allowed = |radix| match radix {
@@ -25,7 +41,7 @@ pub(super) fn checked_integer(
         16 => "`0` through `9` and `a` through `f` (either case)",
         _ => "`0` through `9`",
     };
-    parse_i32_literal(text).map_err(|error| match error {
+    match error {
         IntegerError::MissingDigits { radix } => type_error(
             code,
             alloc::format!("missing digits after the base-{radix} prefix"),
@@ -43,7 +59,7 @@ pub(super) fn checked_integer(
             let tail = text.len() - offset;
             let label = if tail <= span.len() as usize {
                 let start = span.end - tail as u32;
-                crate::span::Span::new(span.file_id, start, start + digit.len_utf8() as u32)
+                Span::new(span.file_id, start, start + digit.len_utf8() as u32)
             } else {
                 span
             };
@@ -57,16 +73,45 @@ pub(super) fn checked_integer(
                 allowed(radix)
             ))
         }
-        IntegerError::OutOfRange => {
-            type_error(code, "integer literal is outside the range of `i32`", span)
-                .with_help("use an integer from -2147483648 through 2147483647")
-        }
-    })
+        IntegerError::OutOfRange => type_error(
+            code,
+            alloc::format!("integer literal is outside the range of `{ty}`"),
+            span,
+        )
+        .with_help(alloc::format!("use an integer from {min} through {max}")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::span::FileId;
+
+    #[test]
+    fn integer_width_controls_range_diagnostics_but_keeps_digit_positions() {
+        let file = FileId(3);
+        let span = Span::new(file, 4, 14);
+        let narrow = checked_integer("2147483648", span).unwrap_err();
+        assert_eq!(narrow.primary.span, span);
+        assert!(narrow.message.contains("`i32`"));
+        assert_eq!(checked_integer_i64("2147483648", span), Ok(2147483648));
+
+        let span = Span::new(file, 4, 23);
+        let wide = checked_integer_i64("9223372036854775808", span).unwrap_err();
+        assert_eq!(wide.code.as_str(), "type.literal.int_invalid");
+        assert_eq!(wide.primary.span, span);
+        assert!(wide.message.contains("`i64`"));
+        assert_eq!(
+            wide.helps[0],
+            "use an integer from -9223372036854775808 through 9223372036854775807"
+        );
+
+        // 元の式は `- 0X7z` であり、構文解析で空白を除いても末尾の z だけを示す。
+        let span = Span::new(file, 4, 10);
+        let bad = checked_integer_i64("-0X7z", span).unwrap_err();
+        assert_eq!(bad.primary.span, Span::new(file, 9, 10));
+        assert_eq!(bad, checked_integer("-0X7z", span).unwrap_err());
+    }
 
     #[test]
     fn split_qualified_name_uses_first_separator() {

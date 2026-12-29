@@ -326,6 +326,7 @@ impl<'a> Monomorphizer<'a> {
                 | HirExprKind::Var(_)
                 | HirExprKind::Unit
                 | HirExprKind::LiteralI32(_)
+                | HirExprKind::LiteralI64(_)
                 | HirExprKind::LiteralF32(_)
                 | HirExprKind::LiteralBool(_)
                 | HirExprKind::LiteralStr(_)
@@ -464,6 +465,7 @@ impl<'a> Monomorphizer<'a> {
                 | HirExprKind::Var(_)
                 | HirExprKind::Unit
                 | HirExprKind::LiteralI32(_)
+                | HirExprKind::LiteralI64(_)
                 | HirExprKind::LiteralF32(_)
                 | HirExprKind::LiteralBool(_)
                 | HirExprKind::LiteralStr(_)
@@ -957,6 +959,7 @@ impl<'a> Monomorphizer<'a> {
                 }
                 HirExprKind::Unit
                 | HirExprKind::LiteralI32(_)
+                | HirExprKind::LiteralI64(_)
                 | HirExprKind::LiteralF32(_)
                 | HirExprKind::LiteralBool(_)
                 | HirExprKind::LiteralStr(_)
@@ -1144,6 +1147,7 @@ impl<'a> Monomorphizer<'a> {
         match &mut expr.kind {
             HirExprKind::Unit
             | HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_) => {}
@@ -1367,6 +1371,7 @@ fn collect_local_names_in_expr(expr: &HirExpr, out: &mut BTreeSet<String>) {
         }
         HirExprKind::Unit
         | HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::LiteralStr(_)

@@ -72,7 +72,7 @@ pub(super) fn apply_indirect_function_call(
     // can constrain its variables but cannot replace declared parameter types.
     let mut invalid = false;
     for (index, (arg, &param)) in args.iter_mut().zip(&params).enumerate() {
-        checker.apply_char_literal_context(arg, param);
+        checker.apply_literal_context(arg, param);
         let constraint =
             GenericCallConstraint::argument(index, param, param, arg.ty, arg.expr.span);
         if constraint.check(checker.ctx).is_err() {

@@ -11,6 +11,7 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 use super::ascription::char_literal_limit;
 use super::diagnostics::{resolve_error, resolve_warning, type_error};
 use super::env::{same_callable_signature_and_bounds, Binding, BindingKind, Env};
+use super::integer::IntegerRepr;
 use super::{BoundEnv, FieldAccessorKind};
 
 pub(super) enum Declaration<'a> {
@@ -253,9 +254,9 @@ fn argument_prefixes_overlap(ctx: &mut TypeCtx, left: TypeId, right: TypeId) -> 
     overlap
 }
 
-/// 文字リテラルの型は引数ごとに決まる。例えば `.T` と `Vec .T` を
-/// `char` と `Vec i32` に照合するときは、先に `Vec` の要素型を確定する。
-/// この場合、共通の引数列として文字リテラルと `Vec i32` を渡せる。
+/// 文字と整数のリテラルはそれぞれ共通の字面を持つ型の組に適合する。
+/// 例えば `.T` と `Vec .T` を `i64` と `Vec i32` に照合するときは、
+/// 先に `Vec` の要素型を確定し、残った組に共通の整数を渡せるか調べる。
 fn prefixes_accept_common_arguments(
     ctx: &mut TypeCtx,
     left: Vec<TypeId>,
@@ -266,18 +267,23 @@ fn prefixes_accept_common_arguments(
         let mut remaining = 0;
         for i in 0..pairs.len() {
             let (x, y) = pairs[i];
-            let accepts_literal = |ty| {
-                matches!(ctx.get_ref(ctx.resolve_id(ty)), TypeKind::Var(_))
-                    || char_literal_limit(ctx, ty).is_some()
+            let literal_kinds = |ty| {
+                let variable = matches!(ctx.get_ref(ctx.resolve_id(ty)), TypeKind::Var(_));
+                (
+                    variable || char_literal_limit(ctx, ty).is_some(),
+                    variable || IntegerRepr::of(ctx, ty).is_some(),
+                )
             };
-            if accepts_literal(x) && accepts_literal(y) {
+            let (x_char, x_integer) = literal_kinds(x);
+            let (y_char, y_integer) = literal_kinds(y);
+            if (x_char && y_char) || (x_integer && y_integer) {
                 pairs[remaining] = (x, y);
                 remaining += 1;
             } else if ctx.unify(x, y).is_err() {
                 return false;
             }
         }
-        // 残った型変数に char を代入すれば、どの組にも U+0000 を渡せる。
+        // 残った型変数には、文字 U+0000 と整数 0 の両方を表せる i32 を代入できる。
         if remaining == pairs.len() {
             return true;
         }

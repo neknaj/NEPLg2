@@ -427,6 +427,7 @@ fn neplobj_wasm_collect_direct_call_targets_from_expr(
 ) -> bool {
     match &expr.kind {
         HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::Unit
@@ -1725,6 +1726,7 @@ fn can_lower_simple_expr_iteratively(expr: &HirExpr) -> bool {
                 }
             }
             HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)
@@ -1865,6 +1867,9 @@ fn gen_simple_expr_iteratively(
                 match &expr.kind {
                     HirExprKind::LiteralI32(v) => {
                         insts.push(Instruction::I32Const(*v));
+                    }
+                    HirExprKind::LiteralI64(v) => {
+                        insts.push(Instruction::I64Const(*v));
                     }
                     HirExprKind::LiteralF32(v) => {
                         insts.push(Instruction::F32Const((*v).into()));
@@ -2160,6 +2165,10 @@ fn gen_expr(
         HirExprKind::LiteralI32(v) => {
             insts.push(Instruction::I32Const(*v));
             Some(ValType::I32)
+        }
+        HirExprKind::LiteralI64(v) => {
+            insts.push(Instruction::I64Const(*v));
+            Some(ValType::I64)
         }
         HirExprKind::LiteralF32(v) => {
             insts.push(Instruction::F32Const((*v).into()));
@@ -3192,6 +3201,37 @@ mod tests {
     use wasm_encoder::{
         CodeSection, Function, FunctionSection, MemorySection, MemoryType, Module, TypeSection,
     };
+
+    #[test]
+    fn i64_literals_emit_a_single_wasm_constant() {
+        use crate::backend_scalar_type::BackendScalarType;
+
+        let mut types = TypeCtx::new();
+        let ty = BackendScalarType::I64.type_id(&mut types);
+        for value in [i64::MIN, -1, 0, 0x1_0000_0001, i64::MAX] {
+            let expr = HirExpr {
+                ty,
+                kind: HirExprKind::LiteralI64(value),
+                span: Span::dummy(),
+            };
+            let mut instructions = Vec::new();
+            let result = super::gen_expr(
+                &types,
+                &expr,
+                &Default::default(),
+                &Default::default(),
+                &mut super::StringDataLayout::new(&[]),
+                &mut super::LocalMap::new(),
+                &mut instructions,
+            )
+            .unwrap();
+            assert_eq!(result, Some(wasm_encoder::ValType::I64));
+            assert!(matches!(
+                instructions.as_slice(),
+                [Instruction::I64Const(emitted)] if *emitted == value
+            ));
+        }
+    }
 
     fn link_symbol(name: &str, signature_hash: u64) -> PublicCallableLinkSymbol {
         PublicCallableLinkSymbol {

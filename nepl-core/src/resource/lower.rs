@@ -381,9 +381,10 @@ pub(super) fn lower_expr_skeleton(
                 .map_or(ResourceExprKind::Literal, ResourceExprKind::LiteralStrBytes);
             push_expr(ops, kind, expr, ctx)
         }
-        HirExprKind::LiteralF32(_) | HirExprKind::LiteralBool(_) | HirExprKind::Unit => {
-            push_expr(ops, ResourceExprKind::Literal, expr, ctx)
-        }
+        HirExprKind::LiteralI64(_)
+        | HirExprKind::LiteralF32(_)
+        | HirExprKind::LiteralBool(_)
+        | HirExprKind::Unit => push_expr(ops, ResourceExprKind::Literal, expr, ctx),
         HirExprKind::Var(name) => {
             let source = if let Some(place) = ctx.local_place_for_name(name) {
                 place.clone()
@@ -1000,6 +1001,7 @@ fn try_lower_simple_direct_call_tree(
         match frame {
             Frame::Expr(expr) => match &expr.kind {
                 HirExprKind::LiteralI32(_)
+                | HirExprKind::LiteralI64(_)
                 | HirExprKind::LiteralF32(_)
                 | HirExprKind::LiteralBool(_)
                 | HirExprKind::LiteralStr(_)
@@ -1039,6 +1041,7 @@ fn is_simple_direct_call_tree(expr: &HirExpr) -> bool {
     while let Some(expr) = stack.pop() {
         match &expr.kind {
             HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)

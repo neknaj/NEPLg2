@@ -82,6 +82,38 @@ fn binary_module(functions: Vec<HirFunction>) -> HirModule {
 }
 
 #[test]
+fn i64_literals_keep_their_type_without_creating_i32_index_facts() {
+    use super::{lower_expr_skeleton, LoweringContext, LoweringEnvironment, ResourceExprKind};
+    use crate::backend_scalar_type::BackendScalarType;
+    use crate::resource::HirDefinitionIndex;
+
+    let mut types = TypeCtx::new();
+    let ty = BackendScalarType::I64.type_id(&mut types);
+    let module = binary_module(vec![]);
+    let index = HirDefinitionIndex::new(&module, &types);
+    let env = LoweringEnvironment::new(&index);
+    let mut ctx = LoweringContext::new(&[]);
+    for value in [1, 0x1_0000_0001, i64::MIN] {
+        let expr = HirExpr {
+            ty,
+            kind: HirExprKind::LiteralI64(value),
+            span: test_span(),
+        };
+        let mut ops = Vec::new();
+        let output = lower_expr_skeleton(&expr, &mut ops, &mut ctx, &env);
+        assert!(matches!(
+            ops.as_slice(),
+            [ResourceOp::Expr {
+                kind: ResourceExprKind::Literal,
+                ty: actual,
+                output: place,
+                ..
+            }] if *actual == ty && *place == output
+        ));
+    }
+}
+
+#[test]
 fn shared_definition_index_rechecks_changed_operations_and_detects_a_missing_call() {
     use crate::resource::{
         compare_hir_resource_lowering_typed, compare_hir_resource_with_index, lower_hir_with_index,

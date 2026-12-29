@@ -25,7 +25,7 @@ use super::control_special::ControlSpecialFunction;
 use super::diagnostics::{effect_error, resolve_error, type_error};
 use super::env::{Binding, BindingKind};
 use super::model::EntryOrigin;
-use super::syntax_helpers::{checked_integer, split_qualified_name};
+use super::syntax_helpers::split_qualified_name;
 use super::trait_check::TraitSelfTypeInference;
 use super::traits::TraitId;
 use super::type_expectation::TypeExpectation;
@@ -727,7 +727,7 @@ impl<'a> BlockChecker<'a> {
                         .filter(|e| e.base_depth() == base)
                         .map(|e| e.target());
                     pipe_inputs
-                        .get_or_insert_with(|| self.pipe_input_types(&expr.items[idx + 1..], expected))
+                        .get_or_insert_with(|| self.pipe_input_types(&expr.items[idx..], expected))
                         .iter().rev().nth(usize::from(pipe_pending.is_some()))
                         .and_then(Option::as_ref)
                         .and_then(|stage| stage.ty)
@@ -743,10 +743,10 @@ impl<'a> BlockChecker<'a> {
                     pending
                 }
             };
-            // 文字リテラルの型も、ブロックと同様に式全体の期待型と前後の引数から決まる。
+            // 文字と整数の型は、ブロックと同様に式全体の期待型と前後の引数から決まる。
             let nested_expected = if matches!(
                 item,
-                PrefixItem::Match(..) | PrefixItem::Block(..) | PrefixItem::Literal(Literal::Char(_), _)
+                PrefixItem::Match(..) | PrefixItem::Block(..) | PrefixItem::Literal(Literal::Char(_) | Literal::Int(_), _)
             ) {
                 self.nested_expression_expectation(
                     stack, base_depth, segment_expectation(pending_ascription), &expr.items[idx..],
@@ -757,13 +757,7 @@ impl<'a> BlockChecker<'a> {
             match item {
                 PrefixItem::Literal(lit, span) => {
                     let (ty, hir) = match lit {
-                        Literal::Int(text) => {
-                            let v = checked_integer(text, *span).unwrap_or_else(|diagnostic| {
-                                self.diagnostics.push(diagnostic);
-                                0
-                            });
-                            (self.ctx.i32(), HirExprKind::LiteralI32(v))
-                        }
+                        Literal::Int(text) => self.integer_atom(text, *span, nested_expected),
                         Literal::Float(text) => {
                             let v = text.parse::<f32>().unwrap_or(0.0);
                             (self.ctx.f32(), HirExprKind::LiteralF32(v))
@@ -799,11 +793,16 @@ impl<'a> BlockChecker<'a> {
                         assign: None,
                         origin: match lit {
                             Literal::Char(_) => EntryOrigin::CharLiteral,
+                            Literal::Int(_) => EntryOrigin::IntegerLiteral,
                             _ => Default::default(),
                         },
                         auto_call: true,
                     };
                     if let Some(target) = nested_expected {
+                        if matches!(entry.origin, EntryOrigin::IntegerLiteral) {
+                            // 各候補の仮引数が異なるときは、実引数がそろうまで選択を保留する。
+                            self.apply_literal_context(&mut entry, target);
+                        }
                         match self.char_literal_context_type(&entry, target) {
                             Some(Ok(resolved)) => {
                                 entry.ty = resolved;

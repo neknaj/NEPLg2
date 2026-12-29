@@ -606,6 +606,93 @@ fn main %fn void i32 \void:
     compile_err_has_type_code(src, TypeDiagnosticCode::GenericConstraintConflict);
 }
 
+fn shared_parameter_error(body: &str) -> (String, nepl_core::diagnostic::Diagnostic) {
+    let src = format!(
+        r"#entry main
+#target core
+#no_prelude
+fn same <.T> %fn .T fn .T i32 \_\_: 0
+fn triple <.T> %fn .T fn .T fn .T i32 \_\_\_: 0
+fn fixed <.T> %fn bool fn .T fn .T i32 \_\_\_: 0
+fn main %fn void i32 \void:
+    {body}
+"
+    );
+    let result = compile_wasm(
+        FileId(0),
+        &src,
+        CompileOptions {
+            target: Some(CompileTarget::Wasm),
+            verbose: false,
+            profile: None,
+            test_mode: false,
+        },
+    );
+    let CoreError::Diagnostics(diags) = result.expect_err("expected diagnostics") else {
+        panic!("expected diagnostics for {src}");
+    };
+    let mut errors = diags.into_iter()
+        .filter(|diag| diag.severity == nepl_core::diagnostic::Severity::Error);
+    let error = errors.next().unwrap_or_else(|| panic!("missing error for {src}"));
+    assert!(errors.next().is_none(), "{src}\n{error:?}");
+    (src, error)
+}
+
+#[test]
+fn conflicting_arguments_identify_both_sources_in_prefix_and_pipe_calls() {
+    for (body, first, second) in [
+        ("same 1 true", ("1", "i32"), ("true", "bool")),
+        ("same true 1", ("true", "bool"), ("1", "i32")),
+        ("same %i64 1 true", ("1", "i64"), ("true", "bool")),
+        ("same 1 %bool true", ("1", "i32"), ("true", "bool")),
+        ("same true %i64 1", ("true", "bool"), ("1", "i64")),
+        ("same %i64 1 %i32 2", ("1", "i64"), ("2", "i32")),
+        ("same 'a' false", ("'a'", "char"), ("false", "bool")),
+        ("1 |> same true", ("1", "i32"), ("true", "bool")),
+        ("true |> same 1", ("true", "bool"), ("1", "i32")),
+        ("true |> same %i64 1", ("true", "bool"), ("1", "i64")),
+        ("let n %i64 1\n    n |> same true", ("n", "i64"), ("true", "bool")),
+    ] {
+        let (src, error) = shared_parameter_error(body);
+        assert_eq!(error.code, DiagnosticCode::Type(TypeDiagnosticCode::GenericConstraintConflict),
+            "{src}\n{error:?}");
+        let call = src.rfind("same").unwrap();
+        let span = error.primary.span;
+        assert_eq!((span.start as usize, span.end as usize), (call, call + 4), "{src}");
+        for (idx, (token, ty)) in [first, second].into_iter().enumerate() {
+            let start = src.rfind(token).unwrap();
+            let message = format!("argument {} requires `{}` to be `{}`", idx + 1, ".T", ty);
+            assert!(error.secondary.iter().any(|label| {
+                label.span.start as usize == start
+                    && label.span.end as usize == start + token.len()
+                    && label.message.as_deref() == Some(message.as_str())
+            }), "{src}\n{error:?}");
+        }
+    }
+}
+
+#[test]
+fn fixed_arguments_take_precedence_over_a_literal_default_in_a_conflict() {
+    let (src, error) = shared_parameter_error("triple 1 %i64 2 true");
+    assert_eq!(error.code, DiagnosticCode::Type(TypeDiagnosticCode::GenericConstraintConflict),
+        "{src}\n{error:?}");
+    assert!(error.message.contains("i64") && error.message.contains("bool"), "{error:?}");
+    let labels = error.secondary.iter().map(|label| {
+        &src[label.span.start as usize..label.span.end as usize]
+    }).collect::<Vec<_>>();
+    assert!(labels.contains(&"2") && labels.contains(&"true"), "{src}\n{error:?}");
+    assert!(!labels.contains(&"1"), "{src}\n{error:?}");
+}
+
+#[test]
+fn a_later_generic_conflict_preserves_an_unrelated_argument_diagnostic() {
+    let (src, error) = shared_parameter_error("fixed 1 true %i64 2");
+    assert_eq!(error.code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadNoMatch),
+        "{src}\n{error:?}");
+    let span = error.primary.span;
+    assert_eq!(&src[span.start as usize..span.end as usize], "1", "{src}");
+}
+
 #[test]
 fn generics_enum_payload_mismatch_is_error() {
     let src = r#"

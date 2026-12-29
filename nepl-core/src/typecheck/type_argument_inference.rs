@@ -50,10 +50,15 @@ impl TypeArgumentConflict {
         }
     }
 
-    pub(super) fn explains(self, ctx: &TypeCtx, constraint: TypeArgumentConstraint) -> bool {
-        constraint
-            .infer_for_type_param(ctx, self.type_param)
-            .is_some_and(|ty| ctx.same_type(ty, self.second))
+    /// 矛盾する二つの型のいずれかを要求した制約だけを診断に用いる。
+    pub(super) fn requirement(
+        self,
+        ctx: &TypeCtx,
+        constraint: TypeArgumentConstraint,
+    ) -> Option<(TypeId, TypeId)> {
+        let ty = constraint.infer_for_type_param(ctx, self.type_param)?;
+        (ctx.same_type(ty, self.first) || ctx.same_type(ty, self.second))
+            .then_some((self.type_param, ty))
     }
 
     pub(super) fn diagnostic_message(self, ctx: &TypeCtx) -> String {

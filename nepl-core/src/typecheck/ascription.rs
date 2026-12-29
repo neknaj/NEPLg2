@@ -71,10 +71,10 @@ impl<'a> BlockChecker<'a> {
                     return;
                 }
             } else {
-                if self.apply_char_literal_context(top, target) {
+                if self.apply_literal_context(top, target) {
                     return;
                 }
-                if matches!(top.origin, EntryOrigin::CharLiteral) {
+                if top.is_contextual_literal() {
                     top.origin = EntryOrigin::Implicit;
                 }
             }

@@ -245,6 +245,7 @@ fn check_llvm_expr(expr: &HirExpr, out: &mut Vec<Diagnostic>) {
         HirExprKind::Drop { .. } => {}
         HirExprKind::Unit
         | HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::LiteralStr(_)
@@ -383,6 +384,7 @@ fn check_indirect_sig_expr(
             HirExprKind::Drop { .. } => {}
             HirExprKind::Unit
             | HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)

@@ -1913,6 +1913,10 @@ fn lower_hir_expr_into(
             ty: LlTy::I32,
             repr: format!("{}", v),
         })),
+        HirExprKind::LiteralI64(v) => Ok(Lowered::Value(LlValue {
+            ty: LlTy::I64,
+            repr: format!("{}", v),
+        })),
         HirExprKind::LiteralF32(v) => Ok(Lowered::Value(LlValue {
             ty: LlTy::F32,
             repr: llvm_f32_literal(*v),
@@ -3417,6 +3421,29 @@ mod tests {
             .any(|d| matches!(d.severity, Severity::Error));
         assert!(!has_error, "parse diagnostics: {:?}", parsed.diagnostics);
         parsed.module.expect("module should parse")
+    }
+
+    #[test]
+    fn i64_literals_lower_to_llvm_immediates() {
+        let mut types = TypeCtx::new();
+        let ty = BackendScalarType::I64.type_id(&mut types);
+        let sigs = BTreeMap::new();
+        let reachable = BTreeSet::new();
+        let mut module = ModuleLowering::new(&sigs, None, "");
+        let mut ctx = LowerCtx::new("f", &sigs, &reachable, &[], &mut module);
+        for value in [i64::MIN, -1, 0, 0x1_0000_0001, i64::MAX] {
+            let expr = HirExpr {
+                ty,
+                kind: HirExprKind::LiteralI64(value),
+                span: Span::dummy(),
+            };
+            let Lowered::Value(immediate) = lower_hir_expr(&types, &mut ctx, &expr).unwrap() else {
+                panic!("expected an LLVM value");
+            };
+            assert_eq!(immediate.ty, LlTy::I64);
+            assert_eq!(immediate.repr, format!("{value}"));
+            assert!(ctx.out.is_empty());
+        }
     }
 
     #[test]

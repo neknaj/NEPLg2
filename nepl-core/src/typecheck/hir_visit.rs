@@ -53,6 +53,7 @@ pub(super) fn visit_exprs<'a>(
             | HirExprKind::AddrOf(value)
             | HirExprKind::Deref(value) => pending.push(value),
             HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)

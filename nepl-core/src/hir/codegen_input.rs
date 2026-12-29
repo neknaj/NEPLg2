@@ -89,6 +89,7 @@ fn same_node<'a>(a: &'a HirExpr, b: &'a HirExpr, pending: &mut Pending<'a>) -> b
     match kind {
         LiteralF32(value) => matches!(old, LiteralF32(other) if value.to_bits() == other.to_bits()),
         LiteralI32(_)
+        | LiteralI64(_)
         | LiteralBool(_)
         | LiteralStr(_)
         | Unit

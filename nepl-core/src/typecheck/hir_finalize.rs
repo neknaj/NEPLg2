@@ -138,6 +138,7 @@ pub(super) fn resolve_type_ids_in_expr(ctx: &TypeCtx, expr: &mut HirExpr) {
             HirExprKind::Var(_)
             | HirExprKind::Unit
             | HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)
@@ -313,6 +314,7 @@ pub(super) fn unresolved_generic_call_type_arg_diagnostics_in_expr(
         HirExprKind::Var(_)
         | HirExprKind::Unit
         | HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::LiteralStr(_)

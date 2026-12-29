@@ -6,17 +6,21 @@
 
 mod alternatives;
 mod argument_shape;
+mod effect_constraints;
 mod name_role;
 
 use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::ast::{Effect, PrefixItem, Symbol};
-use crate::types::{TypeId, TypeKind};
+use crate::span::Span;
+use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::env::{Binding, BindingKind};
-use super::model::EntryOrigin;
+use super::integer::{IntegerArgument, IntegerCheck};
+use super::overload_narrowing::signature_effect;
 use super::overload_candidate::CandidateTraitFailure;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, StackEntry};
@@ -37,11 +41,38 @@ pub(super) enum CallSignature<'a> {
     Value(TypeId),
 }
 
+impl CallSignature<'_> {
+    fn effect(self, ctx: &TypeCtx) -> Option<Effect> {
+        let ty = match self {
+            Self::Declared(binding, _) => binding.ty,
+            Self::Value(ty) => ty,
+        };
+        signature_effect(ctx, ty)
+    }
+}
+
+/// パイプまたは前置式の残りの呼び出しが受け取れる型と、その経路の effect。
+#[derive(Clone, Copy)]
+pub(super) struct ParameterAlternative {
+    ty: TypeId,
+    effect: Option<Effect>,
+    consumer: Span,
+}
+
+fn combined_effect(a: Option<Effect>, b: Option<Effect>) -> Option<Effect> {
+    match (a, b) {
+        (Some(Effect::Impure), _) | (_, Some(Effect::Impure)) => Some(Effect::Impure),
+        (Some(Effect::Pure), Some(Effect::Pure)) => Some(Effect::Pure),
+        _ => None,
+    }
+}
+
 /// 内側の結果を要求する呼び出しの制約。単一の期待型を求められない
 /// 場合も、後続引数が除外した候補を再び選択しないように保持する。
 pub(super) struct ConsumerConstraints {
     result: Option<TypeId>,
     known: Vec<(usize, TypeId)>,
+    integers: Vec<IntegerArgument>,
     arity: Option<usize>,
 }
 
@@ -49,17 +80,125 @@ pub(super) struct ConsumerConstraints {
 pub(super) struct PipeInput {
     pub(super) ty: Option<TypeId>,
     pub(super) constraints: Option<ConsumerConstraints>,
-    pub(super) alternatives: Vec<TypeId>,
+    pub(super) alternatives: Vec<ParameterAlternative>,
+}
+
+/// 先に入力から得られる制約を集め、結果の期待型が分かってから各段を照合する。
+struct PipeStage {
+    span: Span,
+    bindings: Vec<Binding>,
+    value: Option<TypeId>,
+    annotation: Option<TypeId>,
+    input: Option<TypeId>,
+    known: Vec<(usize, TypeId)>,
+    integers: Vec<IntegerArgument>,
+    arity: Option<usize>,
+}
+
+impl PipeStage {
+    fn signatures(&self) -> Vec<CallSignature<'_>> {
+        if let Some(ty) = self.value {
+            vec![CallSignature::Value(ty)]
+        } else {
+            self.bindings.iter().map(|binding| CallSignature::Declared(binding, &[])).collect()
+        }
+    }
+}
+
+#[derive(Default)]
+struct ProjectedArgument {
+    ty: Option<TypeId>,
+    integer: Option<IntegerArgument>,
+}
+
+impl ProjectedArgument {
+    fn append_integer(&mut self, index: usize, integers: &mut Vec<IntegerArgument>) {
+        if let Some(mut arg) = self.integer.take() {
+            arg.index = index;
+            integers.push(arg);
+        }
+    }
 }
 
 fn earlier_argument_types(args: &[StackEntry]) -> impl Iterator<Item = (usize, TypeId)> + '_ {
     args.iter()
         .enumerate()
-        .filter(|(_, arg)| !matches!(arg.origin, EntryOrigin::CharLiteral))
+        .filter(|(_, arg)| !arg.is_contextual_literal())
         .map(|(i, arg)| (i, arg.ty))
 }
 
+fn integer_arguments(args: &[StackEntry]) -> impl Iterator<Item = IntegerArgument> + '_ {
+    args.iter().enumerate().filter_map(|(index, arg)| {
+        Some(IntegerArgument::new(index, arg.integer_value()?, arg.expr.span))
+    })
+}
+
 impl BlockChecker<'_> {
+    /// 戻り値と仮引数が同じ未束縛の型変数なら、外側の型が決まるまでは
+    /// 整数の必要幅だけを伝える。複数の値のうち最も広い表現を要する値を残す。
+    fn forwarded_argument(
+        &mut self,
+        signatures: &[CallSignature<'_>],
+        known: &[(usize, TypeId)],
+        integers: &[IntegerArgument],
+        arity: Option<usize>,
+    ) -> ProjectedArgument {
+        let &[signature] = signatures else {
+            return ProjectedArgument::default();
+        };
+        let ty = match signature {
+            CallSignature::Declared(binding, _) => binding.ty,
+            CallSignature::Value(ty) => ty,
+        };
+        let TypeKind::Function { params, result, .. } = self.ctx.get_ref(self.ctx.resolve_id(ty)) else {
+            return ProjectedArgument::default();
+        };
+        let result = self.ctx.resolve_id(*result);
+        if known.is_empty() && integers.is_empty()
+            || !matches!(self.ctx.get_ref(result), TypeKind::Var(_))
+            || !params.iter().any(|&p| self.ctx.resolve_id(p) == result)
+        {
+            return ProjectedArgument::default();
+        }
+        let mark = self.ctx.checkpoint();
+        let mut projected = ProjectedArgument::default();
+        if let Some((params, result)) = self.projected_signature(signature, None, None, known, arity) {
+            let result = self.ctx.resolve_id(result);
+            if matches!(self.ctx.get_ref(result), TypeKind::Var(_)) && !self.ctx.is_rigid_parameter(result) {
+                let shared = integers.iter().filter(|arg| {
+                    params.get(arg.index).is_some_and(|&ty| self.ctx.resolve_id(ty) == result)
+                });
+                projected.integer = shared.clone().max_by_key(|arg| {
+                    (i32::try_from(arg.value).is_err(), u8::try_from(arg.value).is_err())
+                }).cloned();
+                if let Some(integer) = &mut projected.integer {
+                    for other in shared {
+                        if other.index != integer.index {
+                            integer.checks.extend(other.checks.iter().cloned());
+                        }
+                    }
+                    if let CallSignature::Declared(binding, explicit) = signature {
+                        if matches!(&binding.kind, BindingKind::Func { type_param_bounds, .. }
+                            if !type_param_bounds.is_empty())
+                        {
+                            integer.checks.push(Rc::new(IntegerCheck {
+                                declaration: binding.clone(),
+                                explicit: explicit.to_vec(),
+                                known: known.to_vec(),
+                            }));
+                        }
+                    }
+                }
+            } else if !super::hir_finalize::type_contains_unbound_var_outside(self.ctx, result, &[]) {
+                self.ctx.commit(mark);
+                projected.ty = Some(result);
+                return projected;
+            }
+        }
+        self.ctx.rollback(mark);
+        projected
+    }
+
     /// Return input types in reverse pipe order, ready for the forward sweep.
     /// The result of a stage constrains its input only through its signature.
     pub(super) fn pipe_input_types(
@@ -67,30 +206,31 @@ impl BlockChecker<'_> {
         items: &[PrefixItem],
         mut expected: Option<TypeId>,
     ) -> Vec<Option<PipeInput>> {
-        let mut inputs = Vec::new();
-        let mut end = items.len();
-        for (pos, item) in items.iter().enumerate().rev() {
-            if !matches!(item, PrefixItem::Pipe(_)) {
-                continue;
-            }
+        let mut parts = items.split(|item| matches!(item, PrefixItem::Pipe(_)));
+        let mut incoming = self.expression_argument(parts.next().unwrap_or_default());
+        let mut stages = Vec::new();
+        for part in parts {
+            let (stage, output) = self.pipe_stage(part, incoming).unzip();
+            incoming = output.flatten().unwrap_or_default();
+            stages.push(stage);
+        }
+        let mut inputs = Vec::with_capacity(stages.len());
+        for stage in stages.into_iter().rev() {
             let downstream = inputs.last().and_then(Option::as_ref)
                 .map_or(&[][..], |stage: &PipeInput| stage.alternatives.as_slice());
-            let input = self.pipe_stage_input(&items[pos + 1..end], expected, downstream);
+            let input = stage.map(|stage| self.pipe_stage_input(stage, expected, downstream));
             expected = input.as_ref().and_then(|stage| stage.ty);
             inputs.push(input);
-            end = pos;
         }
         inputs
     }
 
-    fn pipe_stage_input(
+    fn pipe_stage(
         &mut self,
         items: &[PrefixItem],
-        expected: Option<TypeId>,
-        downstream: &[TypeId],
-    ) -> Option<PipeInput> {
+        mut incoming: ProjectedArgument,
+    ) -> Option<(PipeStage, Option<ProjectedArgument>)> {
         let (count, annotation) = self.leading_ascriptions(items)?;
-        let expected = annotation.or(expected);
         let (PrefixItem::Symbol(Symbol::Ident(id, type_args, false)), args) =
             items[count..].split_first()?
         else {
@@ -100,36 +240,65 @@ impl BlockChecker<'_> {
             return None;
         }
         let lookup = self.lookup_callable_apply_bindings(&id.name, false, id.span);
-        let signatures = if lookup.has_function_value_binding {
-            vec![CallSignature::Value(
-                self.lookup_unqualified_value_for_read(id, true)?.ty,
-            )]
+        let value = if lookup.has_function_value_binding {
+            Some(self.lookup_unqualified_value_for_read(id, true)?.ty)
         } else {
-            lookup
-                .bindings
-                .iter()
-                .map(|binding| CallSignature::Declared(binding, &[]))
-                .collect()
+            None
         };
+        let mut stage = PipeStage {
+            span: id.span, bindings: lookup.bindings, value, annotation, input: incoming.ty,
+            known: Vec::new(), integers: Vec::new(), arity: None,
+        };
+        let signatures = stage.signatures();
         let mut known = Vec::new();
+        let mut integers = Vec::new();
+        incoming.append_integer(0, &mut integers);
         let mut rest = args;
-        let arity =
-            self.collect_argument_types(&mut rest, 1..args.len() + 1, &signatures, &mut known, None);
-        let ty = self.consumer_input_type(&signatures, 0, expected, &known, arity);
+        let arity = self.collect_argument_types(
+            &mut rest, 1..args.len() + 1, &signatures, &mut known, &mut integers, None,
+        );
+        let output = annotation.is_none().then(|| {
+            let len = known.len();
+            known.extend(incoming.ty.map(|ty| (0, ty)));
+            let output = self.forwarded_argument(&signatures, &known, &integers, arity);
+            known.truncate(len);
+            output
+        });
+        stage.known = known;
+        stage.integers = integers;
+        stage.arity = arity;
+        Some((stage, output))
+    }
+
+    fn pipe_stage_input(
+        &mut self,
+        stage: PipeStage,
+        expected: Option<TypeId>,
+        downstream: &[ParameterAlternative],
+    ) -> PipeInput {
+        let expected = stage.annotation.or(expected);
+        let arity = stage.arity;
+        let signatures = stage.signatures();
+        let ty = self.consumer_input_type(
+            &signatures, 0, stage.input, expected, &stage.known, &stage.integers, arity,
+        );
         let alternatives = if ty.is_none_or(|ty| {
             super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[])
         }) {
-            let targets = if annotation.is_some() { &[] } else { downstream };
-            self.parameter_alternatives(&signatures, 0, expected, targets, &known, arity)
+            let targets = if stage.annotation.is_some() { &[] } else { downstream };
+            self.parameter_alternatives(
+                &signatures, 0, expected, targets, &stage.known, &stage.integers, arity, stage.span,
+            )
         } else {
             Vec::new()
         };
         let constraints = (signatures.len() > 1).then_some(ConsumerConstraints {
             result: expected,
-            known,
+            known: stage.known,
+            integers: stage.integers,
             arity,
         });
-        Some(PipeInput { ty, constraints, alternatives })
+        PipeInput { ty, constraints, alternatives }
     }
 
     /// `f g x y` で後続引数 y の型から `g x` の結果型を求める。
@@ -142,8 +311,9 @@ impl BlockChecker<'_> {
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
         following: &[PrefixItem],
+        current: Option<IntegerArgument>,
     ) -> Option<TypeId> {
-        self.following_argument_constraints(stack, inner_pos, min_func_pos, expected, following).0
+        self.argument_constraints(stack, inner_pos, min_func_pos, expected, following, current).0
     }
 
     pub(super) fn following_argument_constraints(
@@ -152,7 +322,19 @@ impl BlockChecker<'_> {
         inner_pos: usize,
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
+        following: &[PrefixItem],
+    ) -> (Option<TypeId>, Option<ConsumerConstraints>) {
+        self.argument_constraints(stack, inner_pos, min_func_pos, expected, following, None)
+    }
+
+    fn argument_constraints(
+        &mut self,
+        stack: &[StackEntry],
+        inner_pos: usize,
+        min_func_pos: usize,
+        expected: Option<TypeExpectation>,
         mut following: &[PrefixItem],
+        current: Option<IntegerArgument>,
     ) -> (Option<TypeId>, Option<ConsumerConstraints>) {
         let original = following;
         let at_end = matches!(following.first(), None | Some(PrefixItem::Pipe(_)));
@@ -167,6 +349,20 @@ impl BlockChecker<'_> {
         let mut end = inner_pos;
         let mut calls = Vec::new();
         let mut known = Vec::new();
+        let mut integers = Vec::new();
+        let mut incoming = ProjectedArgument { ty: None, integer: current };
+        if incoming.integer.is_none() && inner_pos < stack.len() {
+            let args = &stack[inner_pos + 1..];
+            // 式末でも、同じ型変数を共有する整数は外側の候補で照合する。
+            if !args.is_empty() && (!at_end || args.iter().any(|arg| arg.integer_value().is_some())) {
+                incoming = self.forwarded_argument(
+                    &stack[inner_pos].call_signatures(),
+                    &earlier_argument_types(args).collect::<Vec<_>>(),
+                    &integer_arguments(args).collect::<Vec<_>>(),
+                    Some(args.len()),
+                );
+            }
+        }
         // 内側の呼び出しから順に、後続の各引数がどの呼び出しに属するかを求める。
         while let Some(pos) = self.pending_consumer(stack, end, operand_base) {
             let entry = &stack[pos];
@@ -190,26 +386,39 @@ impl BlockChecker<'_> {
                 break;
             }
             // 式末でも外側の候補に引数の個数の違いがあれば、残数 0 が制約となる。
-            if at_end {
+            if at_end && incoming.integer.is_none() {
                 end = pos;
                 continue;
             }
-            calls.push((pos, end, known.len()));
+            let (start, integer_start) = (known.len(), integers.len());
+            calls.push((pos, end, start, integer_start, incoming.ty));
+            let signatures = entry.call_signatures();
+            let earlier = &stack[pos + 1..end];
+            known.extend(earlier_argument_types(earlier));
+            integers.extend(integer_arguments(earlier));
+            incoming.append_integer(earlier.len(), &mut integers);
             if first < arity
                 && self.collect_argument_types(
                     &mut following,
                     first..arity,
-                    &entry.call_signatures(),
+                    &signatures,
                     &mut known,
+                    &mut integers,
                     Some((&stack[..pos], operand_base)),
                 ) != Some(arity)
             {
                 break;
             }
+            let len = known.len();
+            known.extend(incoming.ty.map(|ty| (earlier.len(), ty)));
+            incoming = self.forwarded_argument(
+                &signatures, &known[start..], &integers[integer_start..], Some(arity),
+            );
+            known.truncate(len);
             end = pos;
         }
         // 後続引数の型が未確定でも、外側の関数の仮引数が結果型を指定し得る。
-        if known.is_empty() && calls.len() < 2 {
+        if known.is_empty() && integers.is_empty() && calls.len() < 2 {
             return (None, None);
         }
         // 結果の期待型は外側から内側へ伝える。各段ではその呼び出しの引数だけを使う。
@@ -217,25 +426,30 @@ impl BlockChecker<'_> {
             .filter(|e| {
                 calls
                     .last()
-                    .is_some_and(|&(pos, _, _)| pos == e.base_depth())
+                    .is_some_and(|&(pos, ..)| pos == e.base_depth())
             })
             .map(|e| e.target());
-        for (pos, end, start) in calls.into_iter().rev() {
+        for (pos, end, start, integer_start, inferred) in calls.into_iter().rev() {
             let earlier = &stack[pos + 1..end];
-            known.extend(earlier_argument_types(earlier));
+            let signatures = stack[pos].call_signatures();
             let input = self.consumer_input_type(
-                &stack[pos].call_signatures(),
+                &signatures,
                 earlier.len(),
+                inferred,
                 result,
                 &known[start..],
+                &integers[integer_start..],
                 None,
             );
             if end == inner_pos {
                 debug_assert_eq!(start, 0);
-                return (input, Some(ConsumerConstraints { result, known, arity: None }));
+                return (input, Some(ConsumerConstraints {
+                    result, known, integers, arity: None,
+                }));
             }
             result = input;
             known.truncate(start);
+            integers.truncate(integer_start);
         }
         (result, None)
     }
@@ -283,7 +497,8 @@ impl BlockChecker<'_> {
     ) -> Option<TypeId> {
         let signatures = entry.call_signatures();
         let known = earlier_argument_types(previous).collect::<Vec<_>>();
-        self.consumer_input_type(&signatures, previous.len(), expected, &known, None)
+        let integers = integer_arguments(previous).collect::<Vec<_>>();
+        self.consumer_input_type(&signatures, previous.len(), None, expected, &known, &integers, None)
     }
 
     /// 後続引数の先読みが期待型と矛盾する場合、検査済みの引数と期待型を優先する。
@@ -293,11 +508,17 @@ impl BlockChecker<'_> {
         &mut self,
         signatures: &[CallSignature<'_>],
         index: usize,
+        inferred: Option<TypeId>,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
+        integers: &[IntegerArgument],
         arity: Option<usize>,
     ) -> Option<TypeId> {
-        let projected = self.project_argument_type(signatures, index, expected, known, arity);
+        let viable = self.complete_literal_candidates(signatures, index, expected, known, integers, arity);
+        let signatures = viable.as_deref().unwrap_or(signatures);
+        let projected = self.project_call_type(
+            signatures, Some(index), inferred, expected, known, integers, arity,
+        );
         if projected.is_some() || expected.is_none() {
             return projected;
         }
@@ -363,6 +584,7 @@ impl BlockChecker<'_> {
         ConsumerConstraints {
             result,
             known: earlier_argument_types(&stack[pos + 1..]).collect(),
+            integers: integer_arguments(&stack[pos + 1..]).collect(),
             arity: None,
         }
     }
@@ -435,80 +657,27 @@ impl BlockChecker<'_> {
         args: &[StackEntry],
         hint: Option<TypeId>,
         context: Option<ConsumerConstraints>,
+        complete_pipe: bool,
     ) -> Option<TypeId> {
         let pos = self.pending_consumer(stack, stack.len(), min_func_pos)?;
         let outer = &stack[pos];
         if !self.is_unresolved_overloaded_callable_entry(outer) {
             return None;
         }
-        let previous = &stack[pos + 1..];
-        let index = previous.len();
-        let ConsumerConstraints { result, mut known, arity } = context
+        let index = stack.len() - pos - 1;
+        let ConsumerConstraints { result, mut known, integers, arity } = context
             .unwrap_or_else(|| self.consumer_constraints(stack, pos, min_func_pos, expected));
         if let Some(ty) = hint {
             known.push((index, ty));
         }
-        let mut targets = Vec::new();
-        for consumer in outer.call_signatures() {
-            let Some((params, _)) =
-                self.projected_signature(consumer, Some(index), result, &known, arity)
-            else {
-                continue;
-            };
-            targets.push(self.ctx.resolve_id(params[index]));
-        }
-        self.match_producer_targets(inner, args, &targets)
-    }
-
-    /// 結果を受け取れる型と実引数を同時に照合し、適合する宣言だけを残す。
-    fn match_producer_targets(
-        &mut self,
-        inner: &mut StackEntry,
-        args: &[StackEntry],
-        targets: &[TypeId],
-    ) -> Option<TypeId> {
-        let arguments = earlier_argument_types(args).collect::<Vec<_>>();
-        let producers = inner.call_signatures();
-        let mut viable = vec![false; producers.len()];
-        let mut common = None;
-        let mut found = false;
-        for &target in targets {
-            let mut accepts = false;
-            for (&producer, keep) in producers.iter().zip(&mut viable) {
-                let mark = self.ctx.checkpoint();
-                let matches = self
-                    .projected_signature(producer, None, Some(target), &arguments, Some(args.len()))
-                    .is_some();
-                self.ctx.rollback(mark);
-                *keep |= matches;
-                accepts |= matches;
-            }
-            if accepts {
-                common = if found {
-                    common.and_then(|ty| self.merge_expected_argument_type(ty, target))
-                } else {
-                    Some(target)
-                };
-                found = true;
-            }
-        }
-        // 適合する組がない場合は、通常の選択処理に全候補を渡して不一致を診断する。
-        if !found {
-            return None;
-        }
-        if viable.contains(&false) {
-            if let EntryOrigin::CallCandidates(bindings) = &mut inner.origin {
-                *bindings = core::mem::take(bindings)
-                    .into_vec()
-                    .into_iter()
-                    .zip(viable)
-                    .filter_map(|(binding, keep)| keep.then_some(binding))
-                    .collect();
-            }
-        }
-        common.filter(|&ty| {
-            !matches!(self.ctx.get(ty), TypeKind::Var(_)) || self.ctx.is_rigid_parameter(ty)
-        })
+        let targets = self.parameter_alternatives(
+            &outer.call_signatures(), index, result, &[], &known, &integers, arity, outer.expr.span,
+        );
+        // 外側にも未解決の候補があれば、全経路を照合するまで effect の選択を保留する。
+        let complete = complete_pipe && !stack[min_func_pos..pos].iter().any(|entry| {
+            self.is_unresolved_overloaded_callable_entry(entry)
+        });
+        self.match_producer_targets(inner, args, &targets, complete)
     }
 
     pub(super) fn project_argument_type(
@@ -519,7 +688,7 @@ impl BlockChecker<'_> {
         known: &[(usize, TypeId)],
         arity: Option<usize>,
     ) -> Option<TypeId> {
-        self.project_call_type(signatures, Some(index), expected, known, arity)
+        self.project_call_type(signatures, Some(index), None, expected, known, &[], arity)
     }
 
     /// 引数に適合する候補がすべて関数を返すとき、残りの引数はその関数に属する。
@@ -547,7 +716,7 @@ impl BlockChecker<'_> {
             return false;
         }
         let known = earlier_argument_types(args).collect::<Vec<_>>();
-        self.project_call_type(&entry.call_signatures(), None, None, &known, Some(args.len()))
+        self.project_call_type(&entry.call_signatures(), None, None, None, &known, &[], Some(args.len()))
             .is_some_and(|ty| matches!(
                 self.ctx.get_ref(self.ctx.resolve_id(ty)),
                 TypeKind::Function { .. }
@@ -559,8 +728,10 @@ impl BlockChecker<'_> {
         &mut self,
         signatures: &[CallSignature<'_>],
         index: Option<usize>,
+        inferred: Option<TypeId>,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
+        integers: &[IntegerArgument],
         arity: Option<usize>,
     ) -> Option<TypeId> {
         let mut common = None;
@@ -570,7 +741,21 @@ impl BlockChecker<'_> {
             else {
                 continue;
             };
+            // 唯一の署名では、範囲外の字面にも仮引数型を伝えてその位置で診断する。
+            if !self.integer_arguments_fit(integers, &params)
+                && (signatures.len() != 1 || index.is_none()
+                    || integers.iter().any(|arg| arg.index >= params.len()))
+            {
+                continue;
+            }
             let input = self.ctx.resolve_id(index.map_or(result, |i| params[i]));
+            // 内側の呼び出しから仮に得た型は、同じ型変数を共有する整数の
+            // 既定幅を補う。結果の期待型や他の実引数による束縛を優先する。
+            let input = inferred.filter(|_| {
+                matches!(self.ctx.get_ref(input), TypeKind::Var(_))
+                    && !self.ctx.is_rigid_parameter(input)
+                    && integers.iter().any(|arg| self.ctx.resolve_id(params[arg.index]) == input)
+            }).unwrap_or_else(|| self.projected_integer_type(input, integers, &params));
             common = Some(match common {
                 None => input,
                 Some(previous) => self.merge_expected_argument_type(previous, input)?,
@@ -583,13 +768,27 @@ impl BlockChecker<'_> {
 
     /// 呼び出しの可否と、具体化した仮引数型および結果型を取得する。
     /// 引数の境界判定と、単一の期待型を求める処理で同じ制約を使う。
-    fn projected_signature(
+    pub(super) fn projected_signature(
         &mut self,
         signature: CallSignature<'_>,
         index: Option<usize>,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
         arity: Option<usize>,
+    ) -> Option<(Vec<TypeId>, TypeId)> {
+        self.projected_signature_with_literals(signature, index, expected, known, arity, &[])
+    }
+
+    /// 具体型の引数と期待型を先に照合し、リテラルを残った型変数に照合する。
+    /// trait の成否は、引数から決まる型変数をすべて具体化した時点で判定する。
+    fn projected_signature_with_literals(
+        &mut self,
+        signature: CallSignature<'_>,
+        index: Option<usize>,
+        expected: Option<TypeId>,
+        known: &[(usize, TypeId)],
+        arity: Option<usize>,
+        args: &[StackEntry],
     ) -> Option<(Vec<TypeId>, TypeId)> {
         let checkpoint = self.ctx.checkpoint();
         let (original, explicit, bounds) = match signature {
@@ -633,6 +832,20 @@ impl BlockChecker<'_> {
                     .get(pos)
                     .is_some_and(|&param| self.ctx.unify(param, ty).is_ok())
             });
+        if matches {
+            self.constrain_literal_parameters(args, &params);
+        }
+        let matches = matches && args.iter().zip(&params).all(|(arg, &parameter)| {
+            if !arg.is_contextual_literal() {
+                return true;
+            }
+            let actual = match self.literal_context_type(arg, parameter) {
+                Some(Ok(ty)) => ty,
+                Some(Err(_)) => return false,
+                None => arg.ty,
+            };
+            self.ctx.unify(actual, parameter).is_ok()
+        });
         // 残る引数から型が決まる場合がある。制約違反が確定した候補だけを除く。
         if !matches
             || bounds.is_some_and(|bounds| {

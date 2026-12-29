@@ -402,21 +402,107 @@ fn matching_argument_prefixes_conflict_in_either_declaration_order() {
     }
 }
 
+fn assert_literal_prefix_conflict(types: &str, short: &str, long: &str) {
+    for pair in [[short, long], [long, short]] {
+        let declarations = format!("{types}\n{}\n{}", pair[0], pair[1]);
+        let source = mixed_source(&declarations, "0");
+        let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors.len(), 1, "{source}\n{diagnostics:?}");
+        let d = errors[0];
+        assert_eq!(
+            d.code,
+            DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
+        );
+        assert_eq!(d.secondary.len(), 1, "{d:?}");
+        let first = source.find("select").unwrap();
+        let second = source.rfind("select").unwrap();
+        for (label, offset) in [(&d.secondary[0], first), (&d.primary, second)] {
+            let span = label.span;
+            assert_eq!((span.start as usize, span.end as usize), (offset, offset + 6));
+        }
+    }
+}
+
 #[test]
 fn character_literals_can_make_distinct_parameter_types_overlap() {
     for (a, b) in [("char", "i32"), ("u8", "char"), ("i32", "u8")] {
         let short = format!(r"fn select %fn {a} i32 \a: 1");
         let long = format!(r"fn select %fn {b} fn i32 i32 \a\b: b");
-        for pair in [[&short, &long], [&long, &short]] {
-            let declarations = format!("{}\n{}", pair[0], pair[1]);
-            let source = mixed_source(&declarations, "0");
-            let diagnostics = diagnostics_for_src_with_target(&source, CompileTarget::Wasm);
-            let errors: Vec<_> = diagnostics
-                .iter()
-                .filter(|d| d.severity == Severity::Error)
-                .map(|d| d.code.as_str())
-                .collect();
-            assert_eq!(errors, ["type.overload.ambiguous"], "{diagnostics:?}");
+        assert_literal_prefix_conflict("", &short, &long);
+    }
+}
+
+#[test]
+fn integer_literals_can_make_distinct_parameter_types_overlap() {
+    for (a, b) in [("i32", "i64"), ("i64", "i32"), ("u8", "i64"), ("i64", "u8")] {
+        let short = format!(r"fn select %fn {a} i32 \_: 1");
+        let long = format!(r"fn select %fn {b} fn i32 i32 \_\b: b");
+        assert_literal_prefix_conflict("", &short, &long);
+    }
+    assert_literal_prefix_conflict(
+        "struct Pack<.T>:\n    x %.T",
+        r"fn select <.T> %fn .T fn Pack .T i32 \_\_: 32",
+        r"fn select %fn i64 fn Pack i32 fn i32 i32 \_\_\_: 64",
+    );
+    assert_literal_prefix_conflict(
+        "",
+        r"fn select <.T> %fn .T fn .T i32 \_\_: 32",
+        r"fn select %fn char fn i64 fn i32 i32 \_\_\_: 64",
+    );
+}
+
+#[test]
+fn distinct_literal_kinds_or_other_arguments_identify_the_end_of_a_call() {
+    let short = r"fn select %fn char i32 \_: 1";
+    let long = r"fn select %fn i64 fn i32 i32 \_\b: b";
+    for pair in [[short, long], [long, short]] {
+        for (expr, expected) in [
+            ("select 'a'", 1),
+            ("'a' |> select", 1),
+            ("select 1 9", 9),
+            ("1 |> select 9", 9),
+        ] {
+            let src = mixed_source(&pair.join("\n"), expr);
+            assert_eq!(run_main_i32(&src), expected, "{src}");
+        }
+    }
+    let short = r"fn select %fn i32 fn bool i32 \_\_: 1";
+    let long = r"fn select %fn i64 fn i32 fn i32 i32 \_\_\c: c";
+    for pair in [[short, long], [long, short]] {
+        for (expr, expected) in [("third select 1 true 3 4", 4), ("1 |> select 2 5", 5)] {
+            let src = mixed_source(&pair.join("\n"), expr);
+            assert_eq!(run_main_i32(&src), expected, "{src}");
+        }
+    }
+    let short = r"fn select <.T> %fn .T fn Pack .T i32 \_\_: 32";
+    let long = r"fn select %fn i64 fn Pack char fn i32 i32 \_\_\_: 64";
+    for pair in [[short, long], [long, short]] {
+        let decls = format!("struct Pack<.T>:\n    x %.T\n{}\n{}", pair[0], pair[1]);
+        let src = mixed_source(&decls, "0");
+        assert_eq!(run_main_i32(&src), 0, "{src}");
+    }
+}
+
+#[test]
+fn equal_arity_integer_overloads_respect_ascriptions_and_range() {
+    let byte = r"fn select %fn u8 i32 \_: 8";
+    let narrow = r"fn select %fn i32 i32 \_: 32";
+    let wide = r"fn select %fn i64 i32 \_: 64";
+    for decls in [[byte, narrow, wide], [wide, narrow, byte]] {
+        for (expr, expected) in [
+            ("select 1", 32),
+            ("select %i32 1", 32),
+            ("select %u8 1", 8),
+            ("select %i64 1", 64),
+            ("let n %i64 1\n    n |> select", 64),
+            ("2147483648 |> select", 64),
+        ] {
+            let src = mixed_source(&decls.join("\n"), expr);
+            assert_eq!(run_main_i32(&src), expected, "{src}");
         }
     }
 }
@@ -443,6 +529,65 @@ fn a_later_argument_can_exclude_a_longer_prefix() {
             ] {
                 let source = mixed_source(&declarations, &expr);
                 assert_eq!(run_main_i32(&source), expected, "{source}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_generic_result_propagates_the_possible_character_types() {
+    let first = r"fn transform %fn i32 i32 \x: x";
+    let second = r"fn transform %fn bool bool \x: x";
+    for pair in [[first, second], [second, first]] {
+        let defs = format!(r"{}
+fn keep <.T> %fn .T .T \x: x
+fn show %fn i32 i32 \x: x
+fn show %fn bool i32 \b: if b 1 0", pair.join("\n"));
+        for expr in [
+            "show transform keep 'A'",
+            "transform keep 'A' |> show",
+            "keep 'A' |> transform |> show",
+            "'A' |> keep |> transform |> show",
+            "show transform keep keep 'A'",
+        ] {
+            let src = pipeline_source(&defs, expr, "x");
+            typecheck_src_with_target(&src, CompileTarget::Llvm);
+            assert_eq!(run_main_i32(&src), 65, "{expr}");
+            let typed = pipeline_source(&defs, &expr.replace("'A'", "%char 'A'"), "0");
+            let ds = diagnostics_for_src_with_target(&typed, CompileTarget::Wasm);
+            assert!(ds.iter().any(|d| d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadNoMatch)), "{typed}\n{ds:?}");
+        }
+    }
+}
+
+#[test]
+fn a_character_passed_through_a_generic_call_respects_ranges_and_reports_the_consumer() {
+    for other in ["u8", "char"] {
+        let defs = format!(r"fn keep <.T> %fn .T .T \x: x
+fn transform %fn i32 i32 \x: x
+fn transform %fn {other} bool \_: true
+fn show %fn i32 i32 \x: x
+fn show %fn bool i32 \b: if b 1 0");
+        for expr in [
+            "show transform keep 'A'",
+            "transform keep 'A' |> show",
+            "keep 'A' |> transform |> show",
+            "'A' |> keep |> transform |> show",
+        ] {
+            let src = pipeline_source(&defs, expr, "0");
+            let errors = diagnostics_for_src_with_target(&src, CompileTarget::Wasm)
+                .into_iter().filter(|d| d.severity == Severity::Error).collect::<Vec<_>>();
+            assert_eq!(errors.len(), 1, "{src}\n{errors:?}");
+            let diagnostic = &errors[0];
+            assert_eq!(diagnostic.code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+            let span = diagnostic.primary.span;
+            assert_eq!(&src[span.start as usize..span.end as usize], "transform");
+            assert!(diagnostic.secondary.iter().any(|label| {
+                &src[label.span.start as usize..label.span.end as usize] == "'A'"
+            }));
+            if other == "u8" {
+                let wide = pipeline_source(&defs, &expr.replace('A', "雪"), "x");
+                assert_eq!(run_main_i32(&wide), '雪' as i32, "{wide}");
             }
         }
     }

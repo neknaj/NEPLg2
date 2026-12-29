@@ -74,7 +74,8 @@ impl<'a> BlockChecker<'a> {
         // パイプの左辺は右辺の第一引数である。左辺の実引数がそろった段階で、
         // 通常の前置式と同じ規則により両側の呼び出しの候補を照合する。
         if self.complete_overloaded_pipe_source(&pending, 0)
-            && self.is_unresolved_overloaded_callable_entry(target)
+            && (self.is_unresolved_overloaded_callable_entry(target)
+                || projected.as_ref().is_some_and(|stage| stage.constraints.is_some()))
             && pending[1..].iter().all(|entry| !self.stack_entry_is_open_call(entry))
             && expected_input.is_none_or(|ty| {
                 super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[])
@@ -89,6 +90,7 @@ impl<'a> BlockChecker<'a> {
                 args,
                 expected_input,
                 projected.as_mut().and_then(|stage| stage.constraints.take()),
+                projected.as_ref().is_none_or(|stage| stage.alternatives.is_empty()),
             )
             .or(expected_input);
         }

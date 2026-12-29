@@ -12,7 +12,6 @@ use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::diagnostics::type_error;
 use super::env::{Binding, BindingKind};
-use super::model::EntryOrigin;
 use super::overload_candidate::{OverloadAmbiguityReason, OverloadCandidateStats, MAX_CANDIDATES};
 use super::signature::type_contains_unbound_var;
 use super::type_expectation::TypeExpectation;
@@ -106,7 +105,7 @@ impl CallSite<'_> {
             ));
         }
         for (index, arg) in self.args.iter().enumerate() {
-            if !matches!(arg.origin, EntryOrigin::CharLiteral)
+            if !arg.is_contextual_literal()
                 && !type_contains_unbound_var(self.ctx, arg.ty)
             {
                 continue;

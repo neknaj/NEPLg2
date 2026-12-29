@@ -126,7 +126,10 @@ impl BlockChecker<'_> {
         } else {
             // 修飾名と別名は、既に可視性を検査した候補を直接適用する。
             // 公開シグネチャから復元した宣言も、関数値の定義 ID なしで呼び出せる。
-            if binding.kind.is_callable() && (qualified || binding.name != id.name) {
+            // 単独の総称関数でも、仮引数の型だけから trait 制約を復元できない。
+            let bounded = matches!(&binding.kind, BindingKind::Func { type_param_bounds, .. }
+                if !type_param_bounds.is_empty());
+            if binding.kind.is_callable() && (qualified || binding.name != id.name || bounded) {
                 origin = EntryOrigin::CallCandidates(vec![binding.clone()].into_boxed_slice());
             }
             (binding.ty, HirExprKind::Var(binding.hir_name().into()))

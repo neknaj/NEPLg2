@@ -54,8 +54,16 @@ pub(crate) fn visit_block(block: &HirBlock, mut accept: impl FnMut(&HirExpr) -> 
             }
             StructConstruct { fields, .. } | TupleConstruct { items: fields } => pending.extend(fields),
             EnumConstruct { payload, .. } => pending.extend(payload.as_deref()),
-            Var(_) | FnValue(_) | MemoizedFunctionValue(_) | LiteralI32(_) | LiteralF32(_)
-            | LiteralBool(_) | LiteralStr(_) | Unit | Drop { .. } => {}
+            Var(_)
+            | FnValue(_)
+            | MemoizedFunctionValue(_)
+            | LiteralI32(_)
+            | LiteralI64(_)
+            | LiteralF32(_)
+            | LiteralBool(_)
+            | LiteralStr(_)
+            | Unit
+            | Drop { .. } => {}
         }
     }
     true

@@ -9,7 +9,7 @@
 #import "core/math/saturating" as saturating
 #import "core/traits/copy/primitive" as *
 
-//: `Saturating .T` は値を一つ保持する。整数リテラルを直接包むと `Saturating i32` になる。
+//: `Saturating .T` は値を一つ保持する。整数幅を指定すると、式全体と各引数に同じ型を適用する。
 //: 飽和演算を終えた後に通常の整数を取り出しても、各段階で適用した制限は維持される。
 //:
 //: neplg2:test
@@ -21,13 +21,20 @@
 //:| #import "core/math" as *
 //:| #import "core/math/saturating/value" as *
 //: fn main %fn void i32 \void:
-//:     let top Saturating 2147483647
-//:     let one Saturating 1
-//:     let result sub add top one one
+//:     let result %Saturating i32 sub add 2147483647 1 1
 //:     result.value
 //: ```
 pub struct Saturating<.T>:
     value %.T
+
+//: 32 ビットの範囲に収まる整数リテラルを、飽和演算の初期値として保持する。
+//: リテラル自体が範囲を超えた場合は型検査で診断する。
+pub fn from_integer_literal %fn i32 Saturating i32 \x:
+    Saturating x
+
+//: 64 ビットの範囲に収まる整数リテラルを、上位ビットを保って格納する。
+pub fn from_integer_literal %fn i64 Saturating i64 \x:
+    Saturating x
 
 //: 中の値が `Copy` のとき、共有参照から同じ型の値を複製できる。
 impl<.T: Copy> Clone for Saturating<.T>:

@@ -194,8 +194,9 @@ impl<'a> BlockChecker<'a> {
             }
             generic_constraints.push(constraint);
         }
+        self.constrain_literal_parameters(&args, user_params);
         for (idx, (arg, param_ty)) in args.iter_mut().zip(user_params.iter()).enumerate() {
-            if self.apply_char_literal_context(arg, *param_ty) {
+            if self.apply_literal_context(arg, *param_ty) {
                 continue;
             }
             let declared_param_ty = declared_func_data
@@ -226,21 +227,14 @@ impl<'a> BlockChecker<'a> {
                 resolved_args = resolution.resolved_args;
                 let has_conflicts = !resolution.conflicts.is_empty();
                 for conflict in resolution.conflicts {
-                    let mut error = type_error(
+                    let error = type_error(
                         TypeDiagnosticCode::GenericConstraintConflict,
                         format!("in `{name}`, {}", conflict.diagnostic_message(self.ctx)),
                         span,
                     );
-                    for (constraint, violation) in &argument_errors {
-                        if conflict.explains(self.ctx, constraint.type_argument_constraint()) {
-                            error = error.with_secondary_label(
-                                violation.span(),
-                                Some(constraint.error(self.ctx, name).message),
-                            );
-                        }
-                    }
+                    let error = conflict.label_arguments(self.ctx, error, &generic_constraints);
                     argument_errors.retain(|(constraint, _)| {
-                        !conflict.explains(self.ctx, constraint.type_argument_constraint())
+                        conflict.requirement(self.ctx, constraint.type_argument_constraint()).is_none()
                     });
                     self.diagnostics.push(error);
                 }

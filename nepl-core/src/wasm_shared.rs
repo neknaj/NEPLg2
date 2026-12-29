@@ -209,6 +209,7 @@ fn collect_called_functions_from_expr(
             }
             HirExprKind::Unit
             | HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)

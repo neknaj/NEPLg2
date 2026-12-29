@@ -93,6 +93,8 @@ pub(super) enum EntryOrigin {
     Explicit,
     /// 型注釈のない文字リテラルだけが、引数や代入先の型に応じて整数になる。
     CharLiteral,
+    /// 既定の型で記録した整数。候補を選ぶまで値を表現できる他の型も受理する。
+    IntegerLiteral,
     /// 名前解決で可視性と型引数の個数を確認した、直接呼び出しの候補を保持する。
     CallCandidates(Box<[Binding]>),
     /// 各候補を結果型で一意に識別できる場合、外側の呼び出しで診断の関連を検査する。

@@ -187,6 +187,7 @@ fn callee_def_id(callee: &FuncRef) -> Option<DefId> {
 fn hir_kind_name(kind: &HirExprKind) -> &'static str {
     match kind {
         HirExprKind::LiteralI32(_) => "LiteralI32",
+        HirExprKind::LiteralI64(_) => "LiteralI64",
         HirExprKind::LiteralF32(_) => "LiteralF32",
         HirExprKind::LiteralBool(_) => "LiteralBool",
         HirExprKind::LiteralStr(_) => "LiteralStr",
@@ -337,6 +338,7 @@ fn collect_semantic_expr(
             collect_semantic_expr(inner, function_name, types, Some(id), out);
         }
         HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::LiteralStr(_)

@@ -1,11 +1,18 @@
 //! 呼び出しの結果型が複数の候補を持つときの、仮引数型の射影。
-//! 外側から次の引数に必要な型だけを伝え、同じ型に至る経路は区別しない。
+//! 同じ型を受け取る候補も、外側の呼び出しの effect が異なる間は区別する。
 
+use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::vec::Vec;
 
+use crate::diagnostic::{type_display::type_name, Diagnostic};
+use crate::diagnostic_codes::TypeDiagnosticCode;
+use crate::span::Span;
+use crate::typecheck::diagnostics::type_error;
+
 use super::{
-    earlier_argument_types, BlockChecker, CallSignature, StackEntry, TypeExpectation, TypeId,
-    TypeKind,
+    combined_effect, earlier_argument_types, integer_arguments, BlockChecker, CallSignature, ConsumerConstraints,
+    Effect, IntegerArgument, ParameterAlternative, StackEntry, TypeExpectation, TypeId, TypeKind,
 };
 use crate::typecheck::model::AssignKind;
 
@@ -18,34 +25,48 @@ impl BlockChecker<'_> {
         signatures: &[CallSignature<'_>],
         index: usize,
         result: Option<TypeId>,
-        alternatives: &[TypeId],
+        alternatives: &[ParameterAlternative],
         known: &[(usize, TypeId)],
+        integers: &[IntegerArgument],
         arity: Option<usize>,
-    ) -> Vec<TypeId> {
+        span: Span,
+    ) -> Vec<ParameterAlternative> {
         if alternatives.is_empty() && signatures.len() < 2 {
             return Vec::new();
         }
-        let mut inputs = Vec::new();
+        let mut inputs = Vec::<ParameterAlternative>::new();
         let targets = alternatives
             .iter()
-            .copied()
-            .map(Some)
-            .chain(alternatives.is_empty().then_some(result));
-        for target in targets {
+            .map(|target| (Some(target.ty), target.effect, target.consumer))
+            .chain(alternatives.is_empty().then_some((result, Some(Effect::Pure), span)));
+        for (target, downstream, origin) in targets {
+            // 総称関数を経由しても、最も近い候補の分岐点を診断に使う。
+            let consumer = if signatures.len() > 1 { span } else { origin };
             for &signature in signatures {
                 let Some((params, _)) =
                     self.projected_signature(signature, Some(index), target, known, arity)
                 else {
                     continue;
                 };
+                if !self.integer_arguments_fit(integers, &params) {
+                    continue;
+                }
                 let input = self.ctx.resolve_id(params[index]);
                 if matches!(self.ctx.get_ref(input), TypeKind::Var(_))
                     && !self.ctx.is_rigid_parameter(input)
                 {
                     return Vec::new();
                 }
-                if !inputs.iter().any(|&ty| self.ctx.same_type(ty, input)) {
-                    inputs.push(input);
+                let effect = if params.iter().enumerate().all(|(pos, _)| {
+                    pos == index || known.iter().any(|&(i, _)| i == pos)
+                        || integers.iter().any(|arg| arg.index == pos)
+                }) {
+                    combined_effect(signature.effect(self.ctx), downstream)
+                } else {
+                    None
+                };
+                if !inputs.iter().any(|other| other.effect == effect && self.ctx.same_type(other.ty, input)) {
+                    inputs.push(ParameterAlternative { ty: input, effect, consumer });
                 }
             }
         }
@@ -59,13 +80,15 @@ impl BlockChecker<'_> {
         stack: &[StackEntry],
         base: usize,
         expected: Option<TypeExpectation>,
-        pipe: &[TypeId],
+        pipe: &[ParameterAlternative],
         hint: Option<TypeId>,
         producer: &mut StackEntry,
         args: &[StackEntry],
-    ) -> Option<TypeId> {
+        character: Option<Span>,
+        context: Option<&ConsumerConstraints>,
+    ) -> Option<Result<TypeId, Diagnostic>> {
         let mut pos = expected.map_or(base, |e| base.max(e.base_depth()));
-        if pipe.is_empty() {
+        if pipe.is_empty() && character.is_none() {
             // 直上の呼び出しだけの制約は nested_result_expectation が検査した。
             let immediate = self.pending_consumer(stack, stack.len(), pos)?;
             if !stack[pos..immediate]
@@ -96,15 +119,19 @@ impl BlockChecker<'_> {
                 .find(|&i| self.stack_entry_is_open_call(&stack[i]))
                 .unwrap_or(stack.len());
             let previous = &stack[pos + 1..next];
-            let known = earlier_argument_types(previous).collect::<Vec<_>>();
-            inputs = self.parameter_alternatives(
-                &entry.call_signatures(),
-                previous.len(),
-                result,
-                &inputs,
-                &known,
-                None,
-            );
+            let signatures = entry.call_signatures();
+            inputs = if let Some(context) = context.filter(|_| next == stack.len()) {
+                self.parameter_alternatives(
+                    &signatures, previous.len(), result.or(context.result), &inputs, &context.known,
+                    &context.integers, context.arity, entry.expr.span,
+                )
+            } else {
+                let known = earlier_argument_types(previous).collect::<Vec<_>>();
+                let integers = integer_arguments(previous).collect::<Vec<_>>();
+                self.parameter_alternatives(
+                    &signatures, previous.len(), result, &inputs, &known, &integers, None, entry.expr.span,
+                )
+            };
             result = if inputs.is_empty() {
                 self.next_parameter_type(entry, previous, result)
             } else {
@@ -117,20 +144,43 @@ impl BlockChecker<'_> {
         if let Some(hint) = hint {
             inputs.retain_mut(|input| {
                 let mark = self.ctx.checkpoint();
-                let candidate = self.independent_type(*input);
+                let candidate = self.independent_type(input.ty);
                 let required = self.independent_type(hint);
                 if self.ctx.unify(candidate, required).is_err() {
                     self.ctx.rollback(mark);
                     return false;
                 }
                 self.ctx.commit(mark);
-                *input = self.ctx.resolve_id(candidate);
+                input.ty = self.ctx.resolve_id(candidate);
                 true
             });
         }
         if inputs.is_empty() {
             return None;
         }
-        self.match_producer_targets(producer, args, &inputs)
+        let Some(literal) = character else {
+            return self.match_producer_targets(producer, args, &inputs, true).map(Ok);
+        };
+        // 戻り値と文字の仮引数が同じ型変数ならば、各結果型を指定して
+        // 署名、実引数、文字の範囲と effect を照合してから型を決める。
+        let mut matches = self.matching_inputs(producer, args, &inputs, true)?;
+        let first = matches.next()?;
+        let mut alternatives = BTreeSet::new();
+        for other in matches {
+            if !self.ctx.same_type(first.ty, other.ty) {
+                alternatives.insert(format!("`%{}`", type_name(self.ctx, other.ty)));
+            }
+        }
+        if alternatives.is_empty() {
+            return Some(Ok(first.ty));
+        }
+        alternatives.insert(format!("`%{}`", type_name(self.ctx, first.ty)));
+        let choices = alternatives.into_iter().collect::<Vec<_>>().join(" or ");
+        Some(Err(type_error(
+            TypeDiagnosticCode::OverloadAmbiguous,
+            "multiple definitions accept this generic call with different character types",
+            first.consumer,
+        ).with_secondary_label(literal, Some(format!("this character can have multiple types")))
+            .with_help(format!("annotate the character literal with {choices}"))))
     }
 }

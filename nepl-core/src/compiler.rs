@@ -1653,6 +1653,7 @@ fn collect_materialized_codegen_dependencies_in_expr(
             collect_materialized_codegen_dependencies_in_expr(inner, dependencies);
         }
         HirExprKind::LiteralI32(_)
+        | HirExprKind::LiteralI64(_)
         | HirExprKind::LiteralF32(_)
         | HirExprKind::LiteralBool(_)
         | HirExprKind::LiteralStr(_)
@@ -5923,6 +5924,7 @@ fn collect_called_functions_from_expr(
             );
         }
         crate::hir::HirExprKind::LiteralI32(_)
+        | crate::hir::HirExprKind::LiteralI64(_)
         | crate::hir::HirExprKind::LiteralF32(_)
         | crate::hir::HirExprKind::LiteralBool(_)
         | crate::hir::HirExprKind::LiteralStr(_)
@@ -6325,6 +6327,7 @@ fn collect_expr_locals(
         | crate::hir::HirExprKind::FnValue(_)
         | crate::hir::HirExprKind::MemoizedFunctionValue(_)
         | crate::hir::HirExprKind::LiteralI32(_)
+        | crate::hir::HirExprKind::LiteralI64(_)
         | crate::hir::HirExprKind::LiteralF32(_)
         | crate::hir::HirExprKind::LiteralBool(_)
         | crate::hir::HirExprKind::LiteralStr(_)

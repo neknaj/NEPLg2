@@ -320,7 +320,7 @@ impl<'a> BlockChecker<'a> {
                     if self.stack_entry_is_open_call(arg) {
                         return true;
                     }
-                    let actual = match self.char_literal_context_type(arg, param) {
+                    let actual = match self.literal_context_type(arg, param) {
                         Some(Ok(ty)) => ty,
                         Some(Err(_)) => return false,
                         None => arg.ty,

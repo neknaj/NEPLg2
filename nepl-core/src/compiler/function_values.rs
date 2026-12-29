@@ -187,6 +187,7 @@ pub(super) fn only_invoked(function: &HirFunction, index: usize) -> bool {
             Block(body) => pending.extend(body.lines.iter().map(|line| &line.expr)),
             AddrOf(inner) | Deref(inner) => pending.push(inner),
             LiteralI32(_)
+            | LiteralI64(_)
             | LiteralF32(_)
             | LiteralBool(_)
             | LiteralStr(_)

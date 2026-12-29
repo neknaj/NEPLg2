@@ -114,7 +114,7 @@ impl BlockChecker<'_> {
         }
         let signatures = func.call_signatures();
         let known = args.iter().enumerate()
-            .filter(|(_, arg)| !matches!(arg.origin, EntryOrigin::CharLiteral)
+            .filter(|(_, arg)| !arg.is_contextual_literal()
                 && !self.failed_call_results.contains(&arg.ty))
             .map(|(i, arg)| (i, arg.ty))
             .collect();

@@ -57,7 +57,7 @@ impl CallSite<'_> {
         let error = |message: String| {
             type_error(TypeDiagnosticCode::OverloadNoMatch, message, arg.expr.span)
         };
-        if rejected.out_of_range {
+        if rejected.out_of_range && arg.integer_value().is_none() {
             if let HirExprKind::LiteralI32(value) = arg.expr.kind {
                 // 選択肢が一つなら、前置式とパイプのどちらでも同じ範囲違反を示す。
                 let code = if overloaded {

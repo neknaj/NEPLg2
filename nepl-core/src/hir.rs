@@ -179,6 +179,7 @@ pub enum HirExprKind {
     Drop {
         name: String,
     },
+    LiteralI64(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

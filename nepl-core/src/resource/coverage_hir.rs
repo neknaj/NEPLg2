@@ -115,6 +115,7 @@ impl HirCoverageContext<'_> {
     ) {
         match &expr.kind {
             HirExprKind::LiteralI32(_)
+            | HirExprKind::LiteralI64(_)
             | HirExprKind::LiteralF32(_)
             | HirExprKind::LiteralBool(_)
             | HirExprKind::LiteralStr(_)

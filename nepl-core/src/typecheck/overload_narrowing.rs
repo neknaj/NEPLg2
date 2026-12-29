@@ -1,9 +1,10 @@
 use alloc::vec::Vec;
 
 use crate::ast::Effect;
-use crate::types::{TypeCtx, TypeKind};
+use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::env::{same_callable_signature_and_bounds, BindingKind};
+use super::integer::IntegerPreference;
 use super::overload_candidate::{
     OverloadAmbiguityReason, OverloadCandidate, OverloadCandidateNarrowingStage,
 };
@@ -22,33 +23,72 @@ macro_rules! overload_narrowing_log {
     }};
 }
 
+pub(super) fn signature_effect(ctx: &TypeCtx, signature: TypeId) -> Option<Effect> {
+    match ctx.get_ref(ctx.resolve_id(signature)) {
+        TypeKind::Function { effect, .. } => Some(*effect),
+        _ => None,
+    }
+}
+
+pub(super) fn has_pure_candidate(
+    current_effect: Effect,
+    mut effects: impl Iterator<Item = Option<Effect>>,
+) -> bool {
+    current_effect == Effect::Pure && effects.any(|effect| effect == Some(Effect::Pure))
+}
+
+/// 純粋な候補が確定した場合だけ、effect が不適合と分かる候補を除く。
+/// 全候補が不適合なら、通常の呼び出し位置で診断するために候補を残す。
+pub(super) fn prefer_pure<T>(
+    current_effect: Effect,
+    candidates: &mut Vec<T>,
+    effect: impl Fn(&T) -> Option<Effect>,
+) -> OverloadCandidateNarrowingStage {
+    if candidates.len() <= 1 || !matches!(current_effect, Effect::Pure) {
+        return OverloadCandidateNarrowingStage::InitialCandidates;
+    }
+    if has_pure_candidate(current_effect, candidates.iter().map(&effect)) {
+        candidates.retain(|candidate| effect(candidate) != Some(Effect::Impure));
+    }
+    OverloadCandidateNarrowingStage::PreferPureFunction
+}
+
+/// 型、値域、trait、effect の制約を満たした候補の間で整数の既定型を適用する。
+/// 型変数を元に戻した後も、候補の照合時に記録した各実引数の適合度を使用する。
+pub(super) fn narrow_call_candidates<'b>(
+    ctx: &TypeCtx,
+    current_effect: Effect,
+    name: &str,
+    mut candidates: Vec<(OverloadCandidate<'b>, IntegerPreference)>,
+) -> Result<OverloadCandidate<'b>, OverloadAmbiguityReason<'b>> {
+    let stage = prefer_pure(current_effect, &mut candidates, |(c, _)| signature_effect(ctx, c.binding.ty));
+    let preference = candidates.iter()
+        .map(|(_, rank)| *rank)
+        .max()
+        .unwrap_or(IntegerPreference::Other);
+    let candidates = candidates
+        .into_iter()
+        .filter_map(|(candidate, rank)| (rank == preference).then_some(candidate))
+        .collect();
+    finish_narrowing(ctx, name, candidates, stage)
+}
+
 pub(super) fn narrow_overload_candidates<'b>(
     ctx: &TypeCtx,
     current_effect: Effect,
     name: &str,
     mut candidates: Vec<OverloadCandidate<'b>>,
 ) -> Result<OverloadCandidate<'b>, OverloadAmbiguityReason<'b>> {
-    let mut last_narrowing_stage = OverloadCandidateNarrowingStage::InitialCandidates;
-    if candidates.len() > 1 && matches!(current_effect, Effect::Pure) {
-        let pure_only: Vec<OverloadCandidate<'_>> = candidates
-            .iter()
-            .filter(|c| {
-                matches!(
-                    ctx.get(c.binding.ty),
-                    TypeKind::Function {
-                        effect: Effect::Pure,
-                        ..
-                    }
-                )
-            })
-            .cloned()
-            .collect();
-        if !pure_only.is_empty() {
-            candidates = pure_only;
-        }
-        last_narrowing_stage = OverloadCandidateNarrowingStage::PreferPureFunction;
-    }
+    let stage = prefer_pure(current_effect, &mut candidates, |c| signature_effect(ctx, c.binding.ty));
+    finish_narrowing(ctx, name, candidates, stage)
+}
 
+fn finish_narrowing<'b>(
+    ctx: &TypeCtx,
+    name: &str,
+    mut candidates: Vec<OverloadCandidate<'b>>,
+    mut last_narrowing_stage: OverloadCandidateNarrowingStage,
+) -> Result<OverloadCandidate<'b>, OverloadAmbiguityReason<'b>> {
     if candidates.len() > 1 {
         // 同じ実体への複数の参照だけをまとめる。異なるモジュールの定義は
         // シグネチャと trait 制約が一致しても別の候補として扱う。

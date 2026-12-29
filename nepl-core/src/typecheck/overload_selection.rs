@@ -11,12 +11,13 @@ use super::env::{Binding, BindingKind};
 use super::generic_call_constraints::{
     resolve_generic_type_args_from_constraints, GenericCallConstraint,
 };
+use super::integer::integer_preference;
 use super::model::EntryOrigin;
 use super::overload_candidate::{
     CandidateTraitFailure, OverloadCandidate, OverloadCandidateRejection, OverloadCandidateStats,
 };
 use super::overload_diagnostic::CallSite;
-use super::overload_narrowing::narrow_overload_candidates;
+use super::overload_narrowing::narrow_call_candidates;
 use super::signature::function_signature_string;
 use super::traits::insert_substitution_mapping;
 use super::type_expectation::TypeExpectation;
@@ -74,7 +75,7 @@ impl<'a> BlockChecker<'a> {
             }
         }
 
-        let mut candidates: Vec<OverloadCandidate<'_>> = Vec::new();
+        let mut candidates = Vec::new();
         let mut first_generic_conflict = None;
         let mut stats = OverloadCandidateStats::default();
         for binding in bindings {
@@ -198,6 +199,7 @@ impl<'a> BlockChecker<'a> {
             let user_params = &c_params;
             let mut ok = true;
             let mut generic_constraints = Vec::new();
+            let mut rejected_argument = None;
             if use_expected {
                 if let Some(expectation) = expected_ret {
                     let constraint =
@@ -219,16 +221,17 @@ impl<'a> BlockChecker<'a> {
                 }
             }
             if ok {
+                self.constrain_literal_parameters(args, user_params);
                 for (idx, (arg, pty)) in args.iter().zip(user_params.iter()).enumerate() {
                     // 失敗した引数の部分的な単一化を、先行する引数の制約判定に使わない。
                     let before_arg = (bounds.is_some() && idx > 0 && candidates.is_empty())
                         .then(|| self.ctx.checkpoint());
-                    let actual = match self.char_literal_context_type(arg, *pty) {
+                    let actual = match self.literal_context_type(arg, *pty) {
                         Some(Ok(resolved)) => Some(resolved),
                         Some(Err(_)) => {
                             if crate::log::is_verbose() {
                                 overload_selection_log!(
-                                    "overload debug: skip '{}' candidate {} reason=char_context arg={} param={}",
+                                    "overload debug: skip '{}' candidate {} reason=literal_context arg={} param={}",
                                     name,
                                     function_signature_string(self.ctx, binding.ty),
                                     self.ctx.type_to_string(arg.ty),
@@ -285,6 +288,11 @@ impl<'a> BlockChecker<'a> {
                             rejection = OverloadCandidateRejection::ArgumentAndBound;
                         }
                     }
+                    if actual.is_some() && !type_params.is_empty() && explicit_type_args.is_empty() {
+                        rejected_argument = GenericCallConstraint::complete_argument_evidence(
+                            &mut generic_constraints, args, &params, user_params, idx,
+                        );
+                    }
                     stats.record_rejection(rejection);
                     ok = false;
                     break;
@@ -297,7 +305,10 @@ impl<'a> BlockChecker<'a> {
                     instantiated_type_args,
                     &generic_constraints,
                 );
-                if let Some(conflict) = resolution.conflicts.first().copied() {
+                // 後続引数に独立した矛盾があっても、棄却の原因になった引数を優先する。
+                if let Some(conflict) = resolution.conflicts.into_iter().find(|conflict| {
+                    rejected_argument.is_none_or(|arg| conflict.requirement(self.ctx, arg).is_some())
+                }) {
                     if crate::log::is_verbose() {
                         overload_selection_log!(
                             "overload debug: skip '{}' candidate {} reason=generic_constraint_conflict message={}",
@@ -308,13 +319,16 @@ impl<'a> BlockChecker<'a> {
                     }
                     if first_generic_conflict.is_none() {
                         // The instantiated type ids belong to the candidate's checkpoint.
-                        first_generic_conflict = Some(type_error(
+                        let error = type_error(
                             TypeDiagnosticCode::GenericConstraintConflict,
                             format!(
                                 "in call to `{name}`, {}",
                                 conflict.diagnostic_message(self.ctx)
                             ),
                             span,
+                        );
+                        first_generic_conflict = Some(conflict.label_arguments(
+                            self.ctx, error, &generic_constraints,
                         ));
                     }
                     stats.record_rejection(OverloadCandidateRejection::GenericConstraintConflict);
@@ -341,8 +355,10 @@ impl<'a> BlockChecker<'a> {
                     );
                 }
                 stats.record_accepted();
-                candidates.push(OverloadCandidate::from_instantiation(
-                    self.ctx, binding, inst_ty, args.len(),
+                let rank = integer_preference(self.ctx, args, user_params);
+                candidates.push((
+                    OverloadCandidate::from_instantiation(self.ctx, binding, inst_ty, args.len()),
+                    rank,
                 ));
             }
             self.ctx.rollback(checkpoint);
@@ -413,7 +429,7 @@ impl<'a> BlockChecker<'a> {
             return Err(EntryOrigin::Implicit);
         }
 
-        match narrow_overload_candidates(self.ctx, self.current_effect, name, candidates) {
+        match narrow_call_candidates(self.ctx, self.current_effect, name, candidates) {
             Ok(candidate) => Ok((candidate.binding.clone(), expected_ret)),
             Err(ambiguity) => {
                 if crate::log::is_verbose() {

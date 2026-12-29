@@ -2,7 +2,7 @@
 
 ## 通常の整数と飽和演算の併用
 
-整数リテラルの和は通常の `i32` になる。`Saturating` で包んだカウンタは加算の時点で上限に達し、その後に 1 を引くと上限より 1 小さくなる。
+以下の例では、型を指定しない加算に `i32` を用いる。`Saturating` で包んだカウンタは加算の時点で上限に達し、その後に 1 を引くと上限より 1 小さくなる。
 
 neplg2:test
 ret: 2147483646
@@ -19,7 +19,7 @@ fn update %fn Saturating i32 fn Saturating i32 Saturating i32 \count\step:
 fn main %fn void i32 \void:
     let ordinary add 2147483647 1
     assert eq ordinary -2147483648
-    let result update Saturating 2147483647 Saturating 1
+    let result update 2147483647 1
     result.value
 ```
 
@@ -68,12 +68,12 @@ ret: 0
 #import "core/test" as *
 
 fn main %fn void i32 \void:
-    let low shl extend_s 1 extend_s 63
-    let high shr_u extend_s -1 extend_s 1
+    let low -9223372036854775808
+    let high 9223372036854775807
     let minimum Saturating low
     let maximum Saturating high
-    let minus_one Saturating extend_s -1
-    let zero Saturating extend_s 0
+    let minus_one %Saturating i64 -1
+    let zero %Saturating i64 0
     let left mul minimum minus_one
     let right mul minus_one minimum
     let difference sub zero minimum
@@ -87,9 +87,33 @@ fn main %fn void i32 \void:
     0
 ```
 
-## 通常の整数と飽和演算の引数の混在
+## 整数リテラルの文脈
 
-第 2 引数の整数を暗黙に包まない。
+第 1 引数の型が `Saturating i32` なら、裸の `1` にも同じ型を適用できる。式全体の型を指定した場合は、入れ子の演算とパイプの各段にも整数幅が伝わる。
+
+neplg2:test
+ret: 4
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/math" as *
+#import "core/math/saturating/value" as *
+#import "core/test" as *
+
+fn main %fn void i32 \void:
+    let count Saturating 3
+    let result add count 1
+    let narrow %Saturating i32 sub add 2147483647 1 1
+    let wide %Saturating i64 9223372036854775807 |> add 1 |> sub 1
+    assert eq narrow.value 2147483646
+    assert eq wide.value 9223372036854775806
+    result.value
+```
+
+## 型が確定した整数の引き渡し
+
+`step` の型は `i32` に確定している。`Saturating i32` と組み合わせる場合は明示的な構築または変換を要する。
 
 neplg2:test[compile_fail]
 diag_code: type.overload.no_match
@@ -102,7 +126,8 @@ diag_code: type.overload.no_match
 
 fn main %fn void i32 \void:
     let count Saturating 3
-    let result add count 1
+    let step %i32 1
+    let result add count step
     result.value
 ```
 
@@ -121,7 +146,7 @@ diag_code: type.overload.no_match
 
 fn main %fn void i32 \void:
     let small Saturating 3
-    let wide Saturating extend_s 2
+    let wide %Saturating i64 2
     let result mul small wide
     result.value
 ```

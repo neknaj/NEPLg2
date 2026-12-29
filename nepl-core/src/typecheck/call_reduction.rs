@@ -9,8 +9,10 @@ use crate::hir::{HirExpr, HirExprKind};
 use crate::span::Span;
 use crate::types::{TypeId, TypeKind};
 
+use super::call_expectations::ParameterAlternative;
 use super::diagnostics::type_error;
 use super::env::BindingKind;
+use super::model::EntryOrigin;
 use super::type_expectation::TypeExpectation;
 use super::{BlockChecker, FieldAccessorKind, StackEntry};
 
@@ -213,7 +215,7 @@ impl<'a> BlockChecker<'a> {
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
         following: &[PrefixItem],
-        pipe_alternatives: &[TypeId],
+        pipe_alternatives: &[ParameterAlternative],
     ) {
         let label = if min_func_pos == 0 {
             "reduce_calls"
@@ -316,7 +318,7 @@ impl<'a> BlockChecker<'a> {
             } else {
                 (min_func_pos, expected)
             };
-            let (from_following, context) = if (expected_ret.is_none() || partial.is_some())
+            let (from_following, mut context) = if (expected_ret.is_none() || partial.is_some())
                 && func_pos > 0
                 && stack.len() == func_pos + 1 + args_to_take
                 && (self.is_unresolved_overloaded_callable_entry(&stack[func_pos])
@@ -380,7 +382,8 @@ impl<'a> BlockChecker<'a> {
                     &mut func_entry,
                     &args[..needed_args],
                     expected_ret.map(|e| e.target()),
-                    context,
+                    context.take(),
+                    pipe_alternatives.is_empty(),
                 );
                 if let (Some(annotation), Some(target)) = (partial, projection) {
                     self.constrain_from_known_argument(annotation.target(), target);
@@ -393,8 +396,24 @@ impl<'a> BlockChecker<'a> {
             } else {
                 expected_ret
             };
+            // 一つの総称宣言でも、戻り値と同じ型変数を持つ文字の型は
+            // 外側の各候補と照合できる。明示的な型注釈を持つ値は対象から外す。
+            let overloaded = self.is_unresolved_overloaded_callable_entry(&func_entry);
+            let character = if !overloaded && !apply_result && !direct_result
+                && matches!(self.ctx.get_ref(self.ctx.resolve_id(result)), TypeKind::Var(_))
+                && !self.ctx.is_rigid_parameter(self.ctx.resolve_id(result))
+            {
+                args.iter().zip(&params).find_map(|(arg, &parameter)| {
+                    (matches!(arg.origin, EntryOrigin::CharLiteral)
+                        && self.ctx.resolve_id(parameter) == self.ctx.resolve_id(result))
+                        .then_some(arg.expr.span)
+                })
+            } else {
+                None
+            };
+            let mut conflict = None;
             let expected_ret = if !apply_result
-                && self.is_unresolved_overloaded_callable_entry(&func_entry)
+                && (overloaded || character.is_some())
                 && expected_ret.is_none_or(|e| {
                     super::hir_finalize::type_contains_unbound_var_outside(self.ctx, e.target(), &[])
                 })
@@ -407,7 +426,16 @@ impl<'a> BlockChecker<'a> {
                     expected_ret.map(|e| e.target()),
                     &mut func_entry,
                     &args[..needed_args],
+                    character,
+                    context.as_ref().filter(|_| character.is_some()),
                 );
+                let projection = match projection.transpose() {
+                    Ok(ty) => ty,
+                    Err(diagnostic) => {
+                        conflict = Some(diagnostic);
+                        None
+                    }
+                };
                 if let (Some(annotation), Some(target)) = (expected_ret, projection) {
                     self.constrain_from_known_argument(annotation.target(), target);
                     expected_ret
@@ -440,15 +468,20 @@ impl<'a> BlockChecker<'a> {
                     call_reduction_log!("      stack before guarded apply [{}]", before);
                 }
             }
-            let applied = self.apply_function(
-                func_entry,
-                params,
-                result,
-                effect,
-                args,
-                explicit_type_args,
-                expected_ret,
-            );
+            let applied = if let Some(diagnostic) = conflict {
+                self.diagnostics.push(diagnostic);
+                Some(self.failed_call_result(func_entry.expr.span))
+            } else {
+                self.apply_function(
+                    func_entry,
+                    params,
+                    result,
+                    effect,
+                    args,
+                    explicit_type_args,
+                    expected_ret,
+                )
+            };
 
             if let Some(mut val) = applied {
                 // memo_call は専用の記憶領域を持つ関数値であり、直後の実引数を受理しない。

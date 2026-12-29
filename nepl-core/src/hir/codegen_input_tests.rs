@@ -54,6 +54,16 @@ fn different(a: &HirFunction, b: &HirFunction) {
 }
 
 #[test]
+fn i64_immediates_compare_every_bit_and_the_operand_width() {
+    different(
+        &function(LiteralI64(1)),
+        &function(LiteralI64(0x1_0000_0001)),
+    );
+    different(&function(LiteralI64(0)), &function(LiteralI64(i64::MIN)));
+    different(&function(LiteralI64(-1)), &function(LiteralI32(-1)));
+}
+
+#[test]
 fn floating_point_immediates_compare_every_bit_without_changing_partial_eq() {
     let positive = function(LiteralF32(0.0));
     let negative = function(LiteralF32(-0.0));
