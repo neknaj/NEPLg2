@@ -40,8 +40,8 @@
 #import "./model" as *
 #import "./argument" as *
 #import "./generic_candidate" as *
-#import "./argument_evidence" as evidence
-#import "./generic_operands" as { OperandEvaluator, OperandRange, OperandSite, OperandContinuation, InferenceTarget }
+#import "./generic_operands" as { SharedInput, OperandContext, OperandEvaluator, OperandRange, OperandSite, OperandContinuation, InferenceTarget }
+#import "./shared_parameter" as { OperandProbe, CheckedOperand, shared_type }
 #import "./generic_result" as { type_determined, project_parameter, operand_context }
 #import "./unary_chain" as *
 #import "./argument_payload" as *
@@ -946,7 +946,7 @@ fn select_nested %impure fn &Vec SelfhostToken impure fn str impure fn &Selfhost
     let mut i 0
     let mut chosen %Option NestedTrial none
     let mut failure %Option SelfhostCallReduceError none
-    let mut alternative %Option SelfhostCallableCandidate none
+    let mut ambiguous false
     while and lt i n is_none failure:
         do:
             match v::get trials i:
@@ -973,11 +973,11 @@ fn select_nested %impure fn &Vec SelfhostToken impure fn str impure fn &Selfhost
                                                 Preference::Earlier: unit
                                                 Preference::Later:
                                                     set chosen some trial
-                                                    set alternative none
+                                                    set ambiguous false
                                                 Preference::Ambiguous:
                                                     if different_arity arena previous.candidate.callable_type trial.candidate.callable_type:
                                                         then: set failure some mixed_boundary_error tokens source arena tree prefix scope values signatures previous.candidate trial.candidate start count expected head parents
-                                                        else: set alternative some trial.candidate
+                                                        else: set ambiguous true
                                 else: unit
             set i add i 1
     match failure:
@@ -986,24 +986,9 @@ fn select_nested %impure fn &Vec SelfhostToken impure fn str impure fn &Selfhost
             match chosen:
                 Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate head.span
                 Option::Some selected:
-                    match alternative:
-                        Option::None: Result::Ok selected
-                        Option::Some other:
-                            if is_some evidence_scope tree:
-                                then: Result::Err mixed_boundary_error tokens source arena tree prefix scope values signatures selected.candidate other start count expected head parents
-                                else: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadAmbiguous head.span
-
-//: 入れ子の呼び出しを同じ範囲と外側の制約で照合し、内側の定義が変わる場合だけ曖昧性を返す。
-//: 試行には独立した式木を使う。試行の対象となる実引数と元の引数列は同じ入力を参照する。
-fn nested_evidence %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn SelfhostNestedArgumentBoundary impure fn i32 impure fn i32 impure fn SelfhostTypeId impure fn SelfhostExprPrefixItem impure fn Option &OperandContinuation impure fn SelfhostSourceSpan Option SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\boundary\item_index\item_count\expected_type\head\parents\range:
-    match fork_for_evidence checked_tree range:
-        Result::Err _: some selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
-        Result::Ok probe:
-            let compared nested_candidates tokens source arena &probe prefix scope value_types signatures candidates boundary item_index item_count expected_type head parents
-            free probe
-            match compared:
-                Result::Ok _: none
-                Result::Err e: evidence::diagnostic e head.span false
+                    if ambiguous:
+                        then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadAmbiguous head.span
+                        else: Result::Ok selected
 
 //: 戻り値だけでは候補を一意にできない場合、引数の型と消費範囲を候補ごとに求める。
 //: 型の不一致は候補を除外する。メモリの不足や内部の不整合は上位へ報告する。
@@ -1056,23 +1041,11 @@ fn nested_candidates %impure fn &Vec SelfhostToken impure fn str impure fn &Self
     match state:
         Result::Err e: Result::Err e
         Result::Ok trials:
-            let rejected lt v::len &trials count
             let result if and eq v::len &trials 0 is_some integer_error:
                 then: Result::Err unwrap integer_error
                 else: select_nested tokens source arena checked_tree prefix scope value_types signatures &trials varying parents item_count head item_index expected_type
             v::free trials
-            match result:
-                Result::Err e: Result::Err e
-                Result::Ok chosen:
-                    let proof if rejected:
-                        then: evidence::scope checked_tree prefix add item_index 1 chosen.next
-                        else: none
-                    match proof:
-                        Option::None: Result::Ok chosen
-                        Option::Some range:
-                            match nested_evidence tokens source arena checked_tree prefix scope value_types signatures candidates boundary item_index item_count expected_type head parents range:
-                                Option::None: Result::Ok chosen
-                                Option::Some e: Result::Err e
+            result
 
 //: [目的/もくてき]　入れ子の呼び出しを引数として検査し、外側の関数が受け取る次の項を求める。
 //: [契約/けいやく]　局所変数は束縛の型を用いる。関数は仮引数と期待型で候補を選ぶ。
@@ -1255,12 +1228,7 @@ fn selfhost_call_reduce_argument_match_at_with_source_or_nested %impure fn &Vec 
                             free checked_tree
                             Result::Err selfhost_call_reduce_error_from_candidate_collect collect_error
                 _:
-                    match evidence::parameter &checked_tree &arena tokens source item item_index expected_type:
-                        Option::None:
-                            selfhost_call_reduce_argument_match_direct_with_source tokens source arena checked_tree prefix scope value_types signatures item_index item_count expected_type head
-                        Option::Some formal:
-                            let consumed selfhost_expr_argument_match_new formal.next_index
-                            Result::Ok selfhost_call_reduce_argument_match_state_new arena checked_tree consumed formal
+                    selfhost_call_reduce_argument_match_direct_with_source tokens source arena checked_tree prefix scope value_types signatures item_index item_count expected_type head
         Option::None:
             selfhost_type_arena_free arena
             free checked_tree
@@ -1823,40 +1791,6 @@ fn report_single %fn Continuation fn i32 fn Option SelfhostTypeExpectation fn Se
         Continuation::Complete _: false
         _: or eq count 1 result_mismatch expected failure
 
-//: 候補の選択が文脈依存の実引数だけで変わるかを照合する。
-//: 右側の段が入力に制約を与える場合は、まずその段の実引数を独立に扱う。
-//: 試行で確定した定義は採用せず、検査済みの候補と比較した診断だけを返す。
-fn application_evidence %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostCheckedExprTree impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn Option SelfhostTrailingBlockArgument impure fn SelfhostExprPrefixItem impure fn Option LeadingArgument impure fn i32 impure fn Continuation Option SelfhostCallReduceError \tokens\source\arena\checked_tree\prefix\scope\value_types\signatures\candidates\expected\trailing_block\head\pipe\item_count\continuation:
-    let later match continuation:
-        Continuation::Complete _: none
-        Continuation::Remaining _: evidence::scope checked_tree prefix item_count selfhost_expr_prefix_list_len prefix
-    let range match later:
-        Option::Some downstream: some downstream
-        Option::None:
-            let first match pipe:
-                Option::None:
-                    match continuation:
-                        Continuation::Complete arguments: arguments.first
-                        Continuation::Remaining _: 1
-                Option::Some input: if is_some input.left_argument input.suffix_index 0
-            evidence::scope checked_tree prefix first item_count
-    match range:
-        Option::None: none
-        Option::Some window:
-            match fork_for_evidence checked_tree window:
-                Result::Err _: some selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
-                Result::Ok probe:
-                    let count v::len candidates
-                    let compared selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena &probe prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation 0 count none 0 none none
-                    free probe
-                    match compared:
-                        Result::Err e: evidence::diagnostic e head.span is_some later
-                        Result::Ok result:
-                            match result:
-                                Option::None: unit
-                                Option::Some ignored: selfhost_call_reduce_owned_result_free ignored
-                            none
-
 //: [型/かた]情報と[検査/けんさ]済みの式木を[候補/こうほ]ごとに[複製/ふくせい]し、[実引数/じつひきすう]、[末尾/まつび]ブロック、[戻/もど]り[値/ち]を[検査/けんさ]する。
 //: [期待型/きたいがた]が未[指定/してい]の場合も、[引数/ひきすう]を過不足なく消費する[候補/こうほ]に限定する。[確保/かくほ]に[失敗/しっぱい]した場合は[検査/けんさ]を中止する。
 //: 左辺の候補ごとに、入れ子の呼び出しや後続のパイプを末尾まで検査する。末尾の期待型と後続の引数で左辺の型を決定できる。
@@ -1870,15 +1804,7 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
             match selected:
                 Option::Some chosen:
                     match ambiguity:
-                        Option::None:
-                            let conflict if is_some rejection:
-                                then: application_evidence tokens source arena checked_tree prefix scope value_types signatures candidates expected trailing_block head pipe item_count continuation
-                                else: none
-                            match conflict:
-                                Option::None: Result::Ok some chosen
-                                Option::Some e:
-                                    selfhost_call_reduce_owned_result_free chosen
-                                    Result::Err e
+                        Option::None: Result::Ok some chosen
                         Option::Some span:
                             selfhost_call_reduce_owned_result_free chosen
                             let kind if is_none pipe SelfhostCallReduceErrorKind::OverloadAmbiguous SelfhostCallReduceErrorKind::PipeTargetAmbiguous
@@ -1892,21 +1818,19 @@ fn selfhost_call_reduce_expected_candidate_transaction_loop %impure fn &Vec Self
                                 SelfhostCallReduceErrorKind::TraitBoundUnsatisfied: Result::Err failure
                                 SelfhostCallReduceErrorKind::ArgumentLiteralI32Invalid: Result::Err failure
                                 _:
-                                    match pipe:
-                                        Option::Some _: Result::Ok none
-                                        Option::None:
-                                            if report_single continuation candidate_count expected failure:
-                                                then: Result::Err failure
-                                                else:
-                                                    let span match failure.kind:
-                                                        SelfhostCallReduceErrorKind::ArgumentTypeMismatch: failure.span
-                                                        SelfhostCallReduceErrorKind::ArgumentLiteralCharOutOfRange: failure.span
-                                                        SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: failure.span
-                                                        SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: failure.span
-                                                        SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: failure.span
-                                                        SelfhostCallReduceErrorKind::OverloadNoCandidate: failure.span
-                                                        _: head.span
-                                                    Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate span
+                                    if and is_none pipe report_single continuation candidate_count expected failure:
+                                        then: Result::Err failure
+                                        else:
+                                            let kind if is_none pipe SelfhostCallReduceErrorKind::OverloadNoCandidate SelfhostCallReduceErrorKind::PipeTargetNoApplicableCandidate
+                                            let span match failure.kind:
+                                                SelfhostCallReduceErrorKind::ArgumentTypeMismatch: failure.span
+                                                SelfhostCallReduceErrorKind::ArgumentLiteralCharOutOfRange: failure.span
+                                                SelfhostCallReduceErrorKind::ArgumentNegativeLiteralTypeMismatch: failure.span
+                                                SelfhostCallReduceErrorKind::ArgumentFunctionValueExpectedFunctionType: failure.span
+                                                SelfhostCallReduceErrorKind::ArgumentFunctionValueTypeMismatch: failure.span
+                                                SelfhostCallReduceErrorKind::OverloadNoCandidate: failure.span
+                                                _: head.span
+                                            Result::Err selfhost_call_reduce_error_new kind span
         else:
             match v::get candidates idx:
                 Option::None:
@@ -2083,10 +2007,44 @@ fn selfhost_call_reduce_named_prefix_with_source_and_trailing_block %impure fn &
                             free checked_tree
                             selfhost_call_reduce_free_error_new arena SelfhostCallReduceErrorKind::InternalInvariant head.span
 
+//: 同じ型変数の候補を、各実引数の通常の型検査で検証する。
+//: 候補ごとに型アリーナを独立させ、確保失敗や内部エラーを型の不一致と区別する。
+fn accepts_operand %impure fn OperandContext impure fn OperandRange impure fn SelfhostTypeId Result Option CheckedOperand SelfhostCallReduceError \context\range\ty:
+    match selfhost_expr_prefix_list_get context.prefix range.first:
+        Option::None: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::InternalInvariant source_span_empty_unchecked 0 0
+        Option::Some head:
+            match selfhost_type_arena_fork context.arena:
+                Result::Err _: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory head.span
+                Result::Ok arena:
+                    let checked if eq range.first 0:
+                        then:
+                            let input LeadingArgument range.end range.end none
+                            check_pipe_operand context.tokens context.source arena selfhost_checked_expr_tree_new context.prefix context.scope context.values context.signatures input ty head
+                        else:
+                            selfhost_call_reduce_argument_match_at_with_source_or_nested context.tokens context.source arena selfhost_checked_expr_tree_new context.prefix context.scope context.values context.signatures SelfhostNestedArgumentBoundary::FinalRange range.first range.end ty head
+                    match checked:
+                        Result::Err e:
+                            if selfhost_call_reduce_candidate_error_is_retryable e:
+                                then: Result::Ok none
+                                else: Result::Err e
+                        Result::Ok value:
+                            let next value.match_value.next_index
+                            let argument value.checked_argument
+                            selfhost_type_arena_free value.arena
+                            if eq next range.end:
+                                then: Result::Ok some CheckedOperand value.checked_tree argument
+                                else:
+                                    free value.checked_tree
+                                    Result::Ok none
+
+//: 各型で検査した式木を比較し、同じ型変数の具体化と候補の曖昧性を判定する。
+fn intersect_operands %impure fn SharedInput Result Option SelfhostTypeId SelfhostCallReduceError \query:
+    shared_type query OperandProbe @accepts_operand
+
 //: 期待型の制約を集約した後にも型が未確定の実引数を検査する。
 //: 総称関数の型推論から、通常の呼び出しと同じ引数検査を利用する。
 fn operand_evaluator %fn void OperandEvaluator \void:
-    OperandEvaluator @probe_operand @probe_boundary
+    OperandEvaluator @probe_operand @probe_boundary @intersect_operands
 
 //: 仮引数の型を一括して具体化し、候補ごとに消費位置が異なるときは後続の引数も同じ型で照合する。
 //: 調査用の式木と型アリーナは解放し、候補の選択結果から消費した範囲だけを残す。
@@ -2701,7 +2659,7 @@ fn following_pipe_input %impure fn &Vec SelfhostToken impure fn str impure fn Se
                             and needs_inference selected.generic_state gt count 1
                     if and unresolved is_none known:
                         then:
-                            match project_first_argument tokens source updated prefix scope values signatures unwrap candidate stage.expected stage.suffix stage.end stage.head.span operand_evaluator:
+                            match project_first_argument tokens source updated prefix scope values signatures unwrap candidate stage.expected stage.suffix stage.end stage.head.span operand_evaluator stage.pipe:
                                 Result::Err e: Result::Err e
                                 Result::Ok result:
                                     let refined projected_operand result stage.head.span

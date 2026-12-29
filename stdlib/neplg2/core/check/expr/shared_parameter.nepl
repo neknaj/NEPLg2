@@ -1,0 +1,255 @@
+//: # 総称関数の実引数に共通する型
+//:
+//: 一つの仮引数の型が複数の定義に対応する場合、同じ型変数を共有する実引数を
+//: 各候補の結果型で検査する。推論表に反映する型は、全実引数が受理する唯一の型に限る。
+#indent 4
+
+#import "alloc/collections/vec" as v
+#import "alloc/collections/vec" as { Vec }
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/ty/ty" as *
+#import "./argument_payload" as *
+#import "./call_candidate" as *
+#import "./candidate_collection" as *
+#import "./checked_tree" as *
+#import "./choice_diagnostic" as { differing_definition }
+#import "./generic_operands" as { SharedInput, Operand, OperandContext, OperandRange, InferenceTarget, first_parameter }
+#import "./generic_result" as { type_determined }
+#import "./model" as *
+#import "./operand_shape" as { operand_end, after_operand_annotation, annotation_failure, OperandBoundaryError }
+
+//: 型の選択によって呼び出す定義が変化した箇所を、検査済みの式木から特定する。
+pub struct CheckedOperand:
+    tree %SelfhostCheckedExprTree
+    argument %SelfhostCheckedArgument
+
+//: パイプと通常の引数をそれぞれの評価規則で検査する。失敗した型候補の式木は保持しない。
+pub struct OperandProbe:
+    run %impure fn OperandContext impure fn OperandRange impure fn SelfhostTypeId Result Option CheckedOperand SelfhostCallReduceError
+
+//: 一時的な検査結果を解放する。候補が残らない経路でも各式木を一度だけ解放する。
+fn release %impure fn Option CheckedOperand unit \trial:
+    match trial:
+        Option::None: unit
+        Option::Some value: free value.tree
+
+//: 値域や定義の選択が未確定な実引数だけを再検査する。注釈や既知の型は
+//: すでに推論表に反映されているため、仮引数が未確定ならこの範囲には含まれない。
+fn actual_range %fn Operand Option OperandRange \operand:
+    match operand:
+        Operand::Contextual literal: some OperandRange literal.index add literal.index 1
+        Operand::Deferred range: some range
+        _: none
+
+//: 同じ型変数を参照するすべての実引数で、提案した型のもとで式全体を受理できるかを調べる。
+//: パイプの入力も第 1 引数として扱い、曖昧性の診断用に最初の実引数の式木を保存する。
+fn accepts_shared_type %impure fn SharedInput impure fn &OperandProbe impure fn SelfhostTypeId Result Option CheckedOperand SelfhostCallReduceError \query\probe\ty:
+    let context query.context
+    let check *field::get_ref probe "run"
+    let first first_parameter query.target
+    let count add first v::len query.operands
+    let mut index 0
+    let mut selected %Option CheckedOperand none
+    let mut valid true
+    let mut error %Option SelfhostCallReduceError none
+    while and valid lt index count:
+        do:
+            let formal unwrap selfhost_type_arena_function_arg context.arena query.callable index
+            if selfhost_type_arena_types_equal context.arena query.parameter formal:
+                then:
+                    let range if lt index first:
+                        then:
+                            match query.target:
+                                InferenceTarget::PipeInput end: some OperandRange 0 end
+                                _: none
+                        else: actual_range unwrap v::get query.operands sub index first
+                    match range:
+                        Option::None: unit
+                        Option::Some actual:
+                            match check context actual ty:
+                                Result::Err e:
+                                    set error some e
+                                    set valid false
+                                Result::Ok result:
+                                    match result:
+                                        Option::None: set valid false
+                                        Option::Some checked:
+                                            set selected match selected:
+                                                Option::None: some checked
+                                                Option::Some prior:
+                                                    free checked.tree
+                                                    some prior
+                else: unit
+            set index add index 1
+    if valid:
+        then: Result::Ok selected
+        else:
+            release selected
+            match error:
+                Option::None: Result::Ok none
+                Option::Some e: Result::Err e
+
+//: 戻り値の型変数を共有する実引数の範囲を求める。戻り値に寄与しない別の型変数を除外する。
+//: 最後の実引数の末尾は、外側の呼び出しで確定した位置を再利用する。
+fn forwarded_range %impure fn OperandContext impure fn OperandRange impure fn SelfhostTypeId Result Option OperandRange SelfhostCallReduceError \context\range\callable:
+    let count unwrap_or selfhost_type_arena_function_arg_count context.arena callable 0
+    let result selfhost_type_arena_function_result context.arena callable
+    let mut index 0
+    let mut start add range.first 1
+    let mut selection %Result Option OperandRange SelfhostCallReduceError Result::Ok none
+    match result:
+        Option::None: unit
+        Option::Some ty:
+            if is_some selfhost_type_arena_inference_variable_id context.arena ty:
+                then:
+                    while and lt index count lt start range.end:
+                        do:
+                            let formal unwrap selfhost_type_arena_function_arg context.arena callable index
+                            let head unwrap selfhost_expr_prefix_list_get context.prefix start
+                            let boundary if eq add index 1 count:
+                                then: Result::Ok range.end
+                                else: operand_end context.tokens context.source some type_constructors context.signatures context.arena context.scope context.values context.signatures context.prefix start range.end head.span
+                            match boundary:
+                                Result::Err e:
+                                    set index count
+                                    match e:
+                                        OperandBoundaryError::Annotation error: set selection Result::Err annotation_failure error
+                                        OperandBoundaryError::Resolution error:
+                                            match error.kind:
+                                                SelfhostCallableCandidateCollectErrorKind::OutOfMemory:
+                                                    set selection Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory error.span
+                                                _: unit
+                                        _: unit
+                                Result::Ok next:
+                                    if selfhost_type_arena_types_equal context.arena ty formal:
+                                        then:
+                                            set selection Result::Ok some OperandRange start next
+                                            set index count
+                                        else: set start next
+                            set index add index 1
+                else: unit
+    selection
+
+//: 結果型の候補を供給する呼び出しを探す。宣言が一つで戻り値が仮引数と型変数を
+//: 共有するときは、その実引数へ進む。毎回範囲が狭まるため、再帰関数の本体は参照しない。
+//: 型注釈は候補の抽出時だけ読み飛ばす。型の照合には注釈を含む元の式を用いる。
+fn producer_candidates %impure fn OperandContext impure fn OperandRange Result Vec SelfhostCallableCandidate SelfhostCallReduceError \context\range:
+    let item unwrap selfhost_expr_prefix_list_get context.prefix range.first
+    match item.kind:
+        SelfhostExprPrefixItemKind::TypeAnnotationMarker:
+            match after_operand_annotation context.tokens context.source some type_constructors context.signatures context.prefix range.first range.end:
+                Result::Err e: Result::Err annotation_failure e
+                Result::Ok next:
+                    if lt next range.end:
+                        then: producer_candidates context OperandRange next range.end
+                        else: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed item.span
+        SelfhostExprPrefixItemKind::NamedValue:
+            match collect_candidates context.source context.tokens item context.scope context.signatures SelfhostCandidatePosition::Operand:
+                Result::Err e:
+                    match e.kind:
+                        SelfhostCallableCandidateCollectErrorKind::OutOfMemory: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OutOfMemory e.span
+                        _: Result::Ok v::empty
+                Result::Ok overloads:
+                    let inner if eq v::len &overloads 1:
+                        then:
+                            let candidate unwrap v::get &overloads 0
+                            forwarded_range context range candidate.callable_type
+                        else: Result::Ok none
+                    match inner:
+                        Result::Err e:
+                            v::free overloads
+                            Result::Err e
+                        Result::Ok forwarded:
+                            match forwarded:
+                                Option::None: Result::Ok overloads
+                                Option::Some next:
+                                    v::free overloads
+                                    producer_candidates context next
+        _: Result::Ok v::empty
+
+//: 最初に異なる定義を指す式へ診断を付ける。文字などの値に定義がない場合は、
+//: 推論を保留した呼び出しの診断を用いる。
+fn ambiguity %impure fn CheckedOperand impure fn CheckedOperand impure fn SelfhostCallReduceError SelfhostCallReduceError \prior\current\failure:
+    let a prior.argument
+    let b current.argument
+    let left prior.tree
+    let right current.tree
+    let earlier differing_definition &left &right a b
+    free left
+    free right
+    match earlier:
+        Option::Some span: selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadAmbiguous span
+        Option::None: failure
+
+//: 具体的な戻り値型についてのみ共通部分を判定する。型を一意に決められないときに
+//: 宣言順で候補を選択しない。式木の保持数は比較中の二つを上限とする。
+fn intersect_results %impure fn SharedInput impure fn &OperandProbe impure fn &Vec SelfhostCallableCandidate Result Option SelfhostTypeId SelfhostCallReduceError \query\probe\overloads:
+    let context query.context
+    let n v::len overloads
+    let mut i 0
+    let mut selected %Option SelfhostTypeId none
+    let mut previous %Option CheckedOperand none
+    let mut error %Option SelfhostCallReduceError none
+    let mut resolved gt n 0
+    while and and resolved is_none error lt i n:
+        do:
+            let candidate unwrap v::get overloads i
+            let result selfhost_type_arena_function_result context.arena candidate.callable_type
+            set resolved match result:
+                Option::None: false
+                Option::Some ty: type_determined context.arena none ty
+            if resolved:
+                then:
+                    let ty unwrap result
+                    let seen match selected:
+                        Option::None: false
+                        Option::Some prior: selfhost_type_arena_types_equal context.arena prior ty
+                    if not seen:
+                        then:
+                            match accepts_shared_type query probe ty:
+                                Result::Err e: set error some e
+                                Result::Ok value:
+                                    match value:
+                                        Option::None: unit
+                                        Option::Some current:
+                                            set previous match previous:
+                                                Option::None:
+                                                    set selected some ty
+                                                    some current
+                                                Option::Some prior:
+                                                    set error some ambiguity prior current query.failure
+                                                    none
+                        else: unit
+                else: unit
+            set i add i 1
+    release previous
+    match error:
+        Option::Some e: Result::Err e
+        Option::None:
+            if not resolved:
+                then: Result::Ok none
+                else:
+                    if is_none selected:
+                        then: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::OverloadNoCandidate query.failure.span
+                        else: Result::Ok selected
+
+//: 推論表の更新前に、同じ型変数を共有する未確定の実引数を照合する。
+//: 候補の抽出に用いた内側の式を含め、元の実引数全体を通常の型検査に渡す。
+pub fn shared_type %impure fn SharedInput impure fn OperandProbe Result Option SelfhostTypeId SelfhostCallReduceError \query\probe:
+    let context query.context
+    if is_none selfhost_type_arena_inference_variable_id context.arena query.parameter:
+        then: Result::Ok none
+        else:
+            match unwrap v::get query.operands query.index:
+                Operand::Deferred range:
+                    match producer_candidates context range:
+                        Result::Err e: Result::Err e
+                        Result::Ok overloads:
+                            let result intersect_results query &probe &overloads
+                            v::free overloads
+                            result
+                _: Result::Ok none

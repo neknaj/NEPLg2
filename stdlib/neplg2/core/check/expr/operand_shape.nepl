@@ -13,6 +13,9 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/resolve/type_resolver/constructor" as *
+#import "neplg2/core/resolve/type_resolver/model" as *
+#import "neplg2/core/resolve/type_resolver/project" as *
+#import "neplg2/core/resolve/type_resolver/reduce/model" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
 #import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
@@ -22,6 +25,7 @@
 #import "./ascription" as *
 #import "./call_candidate" as *
 #import "./candidate_collection" as *
+#import "./model" as { SelfhostCallReduceError, SelfhostCallReduceErrorKind, selfhost_call_reduce_error_new }
 #import "./value_evidence" as *
 
 //: 範囲を確定できなかった原因を呼び出し側の診断へ渡す。
@@ -38,6 +42,25 @@ impl Clone for OperandBoundaryError:
 impl Copy for OperandBoundaryError:
     fn copy_mark %fn OperandBoundaryError OperandBoundaryError \self:
         self
+
+//: 型注釈が不完全な場合と、検査のための領域を確保できない場合を区別する。
+pub fn annotation_failure %fn SelfhostExprAscriptionError SelfhostCallReduceError \error:
+    let fallback SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed
+    let kind match error:
+        SelfhostExprAscriptionError::TypePrefixBuildFailed e:
+            match e.kind:
+                SelfhostTypePrefixBuildErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        SelfhostExprAscriptionError::TypeReduceFailed e:
+            match e.kind:
+                SelfhostTypeReduceErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        SelfhostExprAscriptionError::TypeProjectFailed e:
+            match e.kind:
+                SelfhostTypeProjectErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
+                _: fallback
+        _: fallback
+    selfhost_call_reduce_error_new kind ascription_error_span error
 
 //: 先頭の候補による決め打ちを避け、すべての候補が同じ個数の引数を取る場合に限り採用する。
 fn common_arity %fn &SelfhostTypeArena fn &Vec SelfhostCallableCandidate Option i32 \arena\candidates:

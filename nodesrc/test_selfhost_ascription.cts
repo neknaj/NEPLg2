@@ -626,36 +626,137 @@ function examples() {
     add("let x \"a\" |> parse |> choose read 1\n0", ambiguousParse, [choose, ...read], parsers);
 
     // 文字リテラルの既定型は、他の引数と型注釈を先に照合した後で決める。
-    add("let x \"a\" |> parse |> choose 'A'\n0", ambiguousParse, [choose], parsers);
+    add("let x \"a\" |> parse |> choose 'A'\nx", 17, [choose], parsers);
     add("let x \"a\" |> parse |> choose %i32 'A'\nx", 17, [choose], parsers);
-    add("let x parse \"a\" |> choose 'A'\n0", ambiguousParse, [choose], parsers);
-    add("let x \"a\" |> parse |> choose 'A' |> keep\n0", ambiguousParse, [choose, keep], parsers);
+    add("let x parse \"a\" |> choose 'A'\nx", 17, [choose], parsers);
+    add("let x \"a\" |> parse |> choose 'A' |> keep\nx", 17, [choose, keep], parsers);
 
-    // 未注釈の文字だけで、異なる戻り値を持つ内側の呼び出しを選択しない。
+    // 未注釈の文字は bool と両立しない。残る i32 の候補だけが呼び出し全体を満たす。
     const pair = [
         "fn pair %fn i32 fn i32 i32 \\n\\_: n",
         "fn pair %fn bool fn bool i32 \\b\\_: if b 1 0",
     ];
-    for (const expression of [
-        "pair parse \"a\" 'A'",
-        "pair 'A' parse \"a\"",
-        "pair parse \"a\" %. 'A'",
-        "pair parse \"a\" 'あ'",
-        "pair keep parse \"a\" 'A'",
-        "pair parse \"a\" keep 'A'",
-        "first 9 pair parse \"a\" 'A'",
-        "9 |> first pair parse \"a\" 'A'",
-        "parse \"a\" |> pair 'A'",
-        "\"a\" |> parse |> pair 'A'",
-        "pair parse \"a\" 'A' |> keep",
-        "pair parse \"a\" 'A' |> collapse",
-        "collapse choose parse \"a\" 'A'",
-        "choose parse \"a\" 'A' |> collapse",
-        "parse \"a\" |> choose 'A' |> collapse",
-        "\"a\" |> parse |> choose 'A' |> collapse",
-    ]) {
-        add("let n " + expression + "\n0", ambiguousParse, [keep, first, choose, ...pair, ...collapse], parsers);
+    for (const [expression, value] of [
+        ["pair parse \"a\" 'A'", 17],
+        ["pair 'A' parse \"a\"", 65],
+        ["pair parse \"a\" %. 'A'", 17],
+        ["pair parse \"a\" 'あ'", 17],
+        ["pair keep parse \"a\" 'A'", 17],
+        ["pair parse \"a\" keep 'A'", 17],
+        ["first 9 pair parse \"a\" 'A'", 9],
+        ["9 |> first pair parse \"a\" 'A'", 9],
+        ["parse \"a\" |> pair 'A'", 17],
+        ["\"a\" |> parse |> pair 'A'", 17],
+        ["pair parse \"a\" 'A' |> keep", 17],
+        ["pair parse \"a\" 'A' |> collapse", 2],
+        ["collapse choose parse \"a\" 'A'", 2],
+        ["choose parse \"a\" 'A' |> collapse", 2],
+        ["parse \"a\" |> choose 'A' |> collapse", 2],
+        ["\"a\" |> parse |> choose 'A' |> collapse", 2],
+        ["pair keep 'A' parse \"a\"", 65],
+        ["pair keep keep 'A' parse \"a\"", 65],
+        ["keep 'A' |> pair parse \"a\"", 65],
+        ["'A' |> keep |> pair parse \"a\"", 65],
+        ["choose parse \"a\" 'A'", 17],
+        ["choose 'A' parse \"a\"", 65],
+        ["choose parse \"a\" keep 'A'", 17],
+        ["choose keep 'A' parse \"a\"", 65],
+        ["'A' |> choose parse \"a\"", 65],
+        ["'A' |> keep |> choose parse \"a\"", 65],
+    ] as const) {
+        add("let n " + expression + "\nn", value, [keep, first, choose, ...pair, ...collapse], parsers);
     }
+
+    // 同じ文字を受理する候補が複数残る場合、parse の結果型を一意に決定できない。
+    const letters = [parsers[0], "fn parse %fn str char \\_: 'B'"];
+    const octets = [parsers[0], "fn parse %fn str u8 \\_: %u8 66"];
+    for (const [type, candidates] of [["char", letters], ["u8", octets]] as const) {
+        const helpers = [keep, choose, pair[0], "fn pair %fn " + type + " fn " + type + " i32 \\_\\_: 1"];
+        for (const expression of [
+            "pair parse \"a\" 'A'",
+            "pair 'A' parse \"a\"",
+            "pair parse \"a\" keep 'A'",
+            "pair keep 'A' parse \"a\"",
+            "parse \"a\" |> pair 'A'",
+            "\"a\" |> parse |> pair 'A'",
+            "keep 'A' |> pair parse \"a\"",
+            "'A' |> keep |> pair parse \"a\"",
+            "%i32 'A' |> pair parse \"a\"",
+            "%i32 'A' |> keep |> pair parse \"a\"",
+            "'A' |> keep |> choose parse \"a\"",
+            "choose parse \"a\" 'A'",
+            "choose 'A' parse \"a\"",
+            "\"a\" |> parse |> choose 'A'",
+        ]) {
+            add("let n " + expression + "\n0", ambiguousParse, helpers, candidates, type + " と i32 の選択 ");
+        }
+        for (const expression of ["pair parse \"a\" '雪'", "\"a\" |> parse |> pair '雪'"]) {
+            const body = "let n " + expression + (type === "char" ? "\n0" : "\nn");
+            add(body, type === "char" ? ambiguousParse : 17, helpers, candidates, type + " の値域 ");
+        }
+    }
+    // 総称関数の結果型を経由する制約も、直接の呼び出しと同じ候補に適用する。
+    for (const [pattern, fromLiteral] of [
+        ["choose keep parse \"a\" 'A'", false],
+        ["choose keep 'A' keep parse \"a\"", true],
+        ["choose keep keep parse \"a\" keep 'A'", false],
+        ["choose keep parse \"a\" keep 'A'", false],
+        ["'A' |> keep |> choose keep parse \"a\"", true],
+    ] as const) {
+        for (const letter of ["A", "雪"]) {
+            const expression = pattern.replace("'A'", "'" + letter + "'");
+            const result = fromLiteral ? letter.codePointAt(0)! : 17;
+            for (const [type, candidates] of [["bool", parsers], ["char", letters], ["u8", octets]] as const) {
+                const ambiguous = type === "char" || type === "u8" && letter === "A";
+                const body = "let n " + expression + (ambiguous ? "\n0" : "\nn");
+                add(body, ambiguous ? ambiguousParse : result, [keep, choose], candidates, type + " と i32 の入れ子 ");
+            }
+        }
+    }
+
+    // 戻り値の制約を共有する呼び出しの内外で、未確定の型注釈は同じ候補を残す。
+    const secondValue = "fn second <.T> %fn i32 fn .T .T \\_\\x: x";
+    const wrappers = [first, secondValue, keep, choose];
+    for (const [expression, result] of [
+        ["choose keep %. parse \"a\" 'A'", 17],
+        ["choose %. keep parse \"a\" 'A'", 17],
+        ["choose keep %. %. parse \"a\" 'A'", 17],
+        ["choose keep %. keep parse \"a\" 'A'", 17],
+        ["choose keep %. parse \"a\" keep 'A'", 17],
+        ["'A' |> choose keep %. parse \"a\"", 65],
+        ["'A' |> keep |> choose keep %. parse \"a\"", 65],
+        ["choose second %. 1 %. parse \"a\" 'A'", 17],
+        ["choose keep %. first parse \"a\" 1 'A'", 17],
+    ] as const) {
+        add("let n " + expression + "\nn", result, wrappers, parsers);
+        add("let n " + expression + "\n0", ambiguousParse, wrappers, letters, "char との選択 ");
+        add("let n " + expression + "\n0", ambiguousParse, wrappers, octets, "u8 との選択 ");
+    }
+    for (const [type, candidates] of [["bool", parsers], ["char", letters], ["u8", octets]] as const) {
+        add("let n choose keep %i32 parse \"a\" 'A'\nn", 17, wrappers, candidates, type + " と i32 の注釈 ");
+    }
+
+    // 共通の型変数を持たない実引数は、別の引数の候補を限定しない。
+    const split = "fn split <.T, .U> %fn .T fn .U .T \\x\\_: x";
+    for (const expression of ["split parse \"a\" 'A'", "split 'A' parse \"a\"", "'A' |> keep |> split parse \"a\""]) {
+        add("let n " + expression + "\n0", ambiguousParse, [keep, split], parsers);
+    }
+
+    // 同じ型変数を持つ二つの式に対する許容範囲の共通部分
+    for (const [expression, value] of [
+        ["choose 'ÿ' parse \"a\"", 256],
+        ["choose keep 'ÿ' parse \"a\"", 256],
+        ["'ÿ' |> choose parse \"a\"", 256],
+        ["'ÿ' |> keep |> choose parse \"a\"", 256],
+        ["choose parse \"a\" 'ÿ'", 17],
+        ["choose parse \"a\" keep 'ÿ'", 17],
+        ["parse \"a\" |> choose 'ÿ'", 17],
+        ["\"a\" |> parse |> choose 'ÿ'", 17],
+    ] as const) {
+        add("let n " + expression + "\n0", ambiguousParse, [choose, keep], octets, "u8 の上限 ");
+        add("let n " + expression.replace("ÿ", "Ā") + "\nn", value, [choose, keep], octets, "u8 の上限超過 ");
+    }
+
     // 入力が一意な候補と、別の実引数から型が確定する候補を保持する。
     add("pair 'A' 'A'", 65, pair, parsers);
     add("pair parse \"a\" %i32 'A'", 17, pair, parsers);
@@ -665,6 +766,21 @@ function examples() {
     add("collapse choose parse \"a\" %i32 'A'", 2, [choose, ...collapse], parsers);
     add("pair true 'A'", { code: "type.overload.no_match", marked: "'A'" }, pair, parsers);
     add("pair %bool parse \"a\" 'A'", { code: "type.overload.no_match", marked: "'A'" }, pair, parsers);
+
+    // パイプでも、型が一致しなかった実引数を指示する。
+    for (const [left, right, marked] of [
+        ["'A'", "false", "false"],
+        ["true", "'B'", "'B'"],
+        ["false", "1", "1"],
+        ["12", "false", "false"],
+        ["true", "\"雪\"", "\"雪\""],
+        ["\"雪\"", "true", "\"雪\""],
+        ["false", "2147483648", "2147483648"],
+    ]) {
+        const error = { code: "type.overload.no_match", marked };
+        add("pair " + left + " " + right, error, pair, parsers);
+        add(left + " |> pair " + right, error, pair, parsers);
+    }
     // 実引数の受理条件で決まる定義と、戻り値だけで決まる定義を区別する。
     for (const expression of [
         "collapse transform 'A'",
@@ -678,7 +794,12 @@ function examples() {
         add("let n " + expression + "\nn", 2, [keep, ...collapse], transforms);
     }
     add("let n pair transform 'A' parse \"a\"\nn", 65, [...pair, ...transforms], parsers);
-    add("let n pair parse \"a\" transform 'A'\n0", ambiguousParse, [...pair, ...transforms], parsers);
+    add("let n pair parse \"a\" transform 'A'\nn", 17, [...pair, ...transforms], parsers);
+    add("let n pair transform keep 'A' parse \"a\"\nn", 65, [keep, ...pair, ...transforms], parsers);
+    add("let n pair parse \"a\" transform keep 'A'\nn", 17, [keep, ...pair, ...transforms], parsers);
+    add("let n 'A' |> keep |> transform |> pair parse \"a\"\nn", 65, [keep, ...pair, ...transforms], parsers);
+    add("let n parse \"a\" |> pair transform keep 'A'\nn", 17, [keep, ...pair, ...transforms], parsers);
+    add("let n \"a\" |> parse |> pair transform keep 'A'\nn", 17, [keep, ...pair, ...transforms], parsers);
     add("let n pair transform 'A' transform 'B'\nn", 65, pair, transforms);
     add("collapse transform %bool 'A'", { code: "type.annotation.mismatch", marked: "%bool" }, collapse, transforms);
 
@@ -712,13 +833,12 @@ function examples() {
     add("'A' |> %i32 keep |> transform |> collapse", 2, [keep, ...collapse], asCharacter);
 
     // 入れ子の文字リテラルに対しても、外側の型制約を調べるまで既定型を適用しない。
-    add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
-    add("let x \"a\" |> parse |> keep |> choose %. keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
-    add("let x \"a\" |> parse |> choose keep keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
-    add("let x \"a\" |> parse |> choose first 'A' 1\n0", ambiguousParse, [choose, first], parsers);
-    add("let x parse \"a\" |> keep |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
+    add("let x \"a\" |> parse |> choose keep 'A'\nx", 17, [choose, keep], parsers);
+    add("let x \"a\" |> parse |> keep |> choose %. keep 'A'\nx", 17, [choose, keep], parsers);
+    add("let x \"a\" |> parse |> choose keep keep 'A'\nx", 17, [choose, keep], parsers);
+    add("let x \"a\" |> parse |> choose first 'A' 1\nx", 17, [choose, first], parsers);
+    add("let x parse \"a\" |> keep |> choose keep 'A'\nx", 17, [choose, keep], parsers);
     add("let x parse \"a\" |> choose keep %i32 'A'\nx", 17, [choose, keep], parsers);
-    const letters = [parsers[0], "fn parse %fn str char \\_: 'B'"];
     add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], letters, "文字型の候補 ");
     add("let x choose parse \"a\" keep 'A'\n0", ambiguousParse, [choose, keep], letters);
 

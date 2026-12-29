@@ -39,7 +39,7 @@ pub enum InferenceTarget:
     NestedResult
     IntegerRange
     IntegerDefault
-    PipeInput
+    PipeInput %i32
 
 impl Clone for InferenceTarget:
     fn clone %fn &InferenceTarget InferenceTarget \self: *self
@@ -55,7 +55,7 @@ pub fn first_parameter %fn InferenceTarget i32 \target:
         InferenceTarget::NestedResult: 0
         InferenceTarget::IntegerRange: 0
         InferenceTarget::IntegerDefault: 0
-        InferenceTarget::PipeInput: 1
+        InferenceTarget::PipeInput _: 1
 
 //: 型注釈の直後から、当該の実引数の末尾の直後までの前置式の範囲である。
 pub struct OperandRange:
@@ -80,16 +80,44 @@ pub struct OperandSite:
     pipe_left %bool
     parents %Option &OperandContinuation
 
+//: 候補ごとに実引数の型を検査する間、構文列と型アリーナを同じ版のまま参照する。
+pub struct OperandContext:
+    tokens %&Vec SelfhostToken
+    source %str
+    arena %&SelfhostTypeArena
+    prefix %&SelfhostExprPrefixList
+    scope %&SelfhostNameScope
+    values %&SelfhostValueTypeEvidenceTable
+    signatures %&SelfhostCallableSignatureTable
+
+impl Clone for OperandContext:
+    fn clone %fn &OperandContext OperandContext \self: *self
+
+impl Copy for OperandContext:
+    fn copy_mark %fn OperandContext OperandContext \self: self
+
+//: リテラルの既定型と位置を保持し、別の型を仮定する場合は元の値で照合する。
+pub struct ContextualLiteral:
+    ty %SelfhostTypeId
+    index %i32
+
+impl Clone for ContextualLiteral:
+    fn clone %fn &ContextualLiteral ContextualLiteral \self: *self
+
+impl Copy for ContextualLiteral:
+    fn copy_mark %fn ContextualLiteral ContextualLiteral \self: self
+
 //: 内側の式の終端と結果型は、通常の引数検査と同じ候補選択で求める。
 //: 終端の調査では位置だけを返し、結果型の調査では独立した型アリーナを返す。
 pub struct OperandEvaluator:
     check %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn SelfhostTypeId impure fn OperandRange impure fn InferenceTarget Result SelfhostTypeArenaAlloc SelfhostCallReduceError
     boundary %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &SelfhostInferenceBindingTable impure fn OperandSite Result i32 SelfhostCallReduceError
+    intersect %impure fn SharedInput Result Option SelfhostTypeId SelfhostCallReduceError
 
 //: 型が既知の値、文脈に依存する文字、関数値、未確定の呼び出しを区別する。
 pub enum Operand:
     Typed %SelfhostTypeId
-    Contextual %SelfhostTypeId
+    Contextual %ContextualLiteral
     Integer %SelfhostTypeId
     Reference %SelfhostExprPrefixItem
     Deferred %OperandRange
@@ -101,6 +129,23 @@ impl Clone for Operand:
 impl Copy for Operand:
     fn copy_mark %fn Operand Operand \self:
         self
+
+//: 推論が保留された実引数と、同じ型変数を参照する仮引数を特定する。
+//: 型候補を検証する間、各実引数は呼び出し元の構文列と型表を共有する。
+pub struct SharedInput:
+    context %OperandContext
+    operands %&Vec Operand
+    callable %SelfhostTypeId
+    parameter %SelfhostTypeId
+    target %InferenceTarget
+    index %i32
+    failure %SelfhostCallReduceError
+
+impl Clone for SharedInput:
+    fn clone %fn &SharedInput SharedInput \self: *self
+
+impl Copy for SharedInput:
+    fn copy_mark %fn SharedInput SharedInput \self: self
 
 //: 型推論を進める根拠が不足している場合は元の候補の状態を保存する。
 pub fn pending %fn SelfhostCallableCandidate SelfhostCallReduceError \candidate:
@@ -206,9 +251,9 @@ fn inspect_operand %impure fn &SelfhostTypeArena impure fn &Vec SelfhostToken im
                     match arg:
                         Operand::Typed _: Result::Ok Evidence::Known
                         Operand::Integer ty: Result::Ok integer_evidence arena ty step
-                        Operand::Contextual ty:
+                        Operand::Contextual literal:
                             if defaults:
-                                then: Result::Ok Evidence::Existing ty
+                                then: Result::Ok Evidence::Existing literal.ty
                                 else: Result::Ok Evidence::Contextual
                         Operand::Reference name:
                             match choose_reference arena tokens source scope signatures table parameter name candidate:
@@ -301,9 +346,7 @@ fn projected_argument %impure fn SelfhostTypeArena impure fn SelfhostCallableCan
 //: パイプの入力型の調査では曖昧さの診断を保留し、左辺と合わせて型と trait の制約を検査する。
 pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn &Vec Operand impure fn SelfhostInferenceBindingTable impure fn SelfhostCallableCandidate impure fn &OperandEvaluator impure fn InferenceTarget Result SelfhostTypeArenaAlloc SelfhostCallReduceError \signature\tokens\source\prefix\scope\values\signatures\operands\initial\candidate\evaluator\target:
     let first first_parameter target
-    let complete match target:
-        InferenceTarget::PipeInput: false
-        _: true
+    let complete eq first 0
     let shape selfhost_type_arena_alloc_type_id &signature
     let mut arena selfhost_type_arena_alloc_into_arena signature
     let n v::len operands
@@ -315,6 +358,7 @@ pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec Selfhos
             let mut contextual false
             let mut progress false
             let mut waiting %Option SelfhostCallReduceError none
+            let mut stalled 0
             let mut index 0
             while lt index n:
                 do:
@@ -345,7 +389,9 @@ pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec Selfhos
                                                     Result::Ok table
                                                 Evidence::Pending e:
                                                     if is_none waiting:
-                                                        then: set waiting some e
+                                                        then:
+                                                            set stalled index
+                                                            set waiting some e
                                                         else: unit
                                                     Result::Ok table
                                                 Evidence::Existing ty:
@@ -363,13 +409,34 @@ pub fn resolve_operands %impure fn SelfhostTypeArenaAlloc impure fn &Vec Selfhos
             let next if contextual next_inference target step is_some waiting none
             set retry or is_some next and progress is_some waiting
             set step unwrap_or next step
-            if and complete and not retry is_some waiting:
+            if and not retry is_some waiting:
                 then:
+                    let failure unwrap waiting
                     set state match state:
                         Result::Err e: Result::Err e
                         Result::Ok table:
-                            selfhost_inference_binding_table_free table
-                            Result::Err unwrap waiting
+                            let parameter unwrap selfhost_type_arena_function_arg &arena candidate.callable_type add first stalled
+                            let context OperandContext tokens source &arena prefix scope values signatures
+                            let choice if or contextual not complete:
+                                then:
+                                    let intersect *field::get_ref evaluator "intersect"
+                                    intersect SharedInput context operands candidate.callable_type parameter target stalled failure
+                                else: Result::Ok none
+                            match choice:
+                                Result::Err e:
+                                    selfhost_inference_binding_table_free table
+                                    Result::Err e
+                                Result::Ok result:
+                                    match result:
+                                        Option::Some ty:
+                                            set retry true
+                                            constrain &arena table parameter ty candidate
+                                        Option::None:
+                                            if complete:
+                                                then:
+                                                    selfhost_inference_binding_table_free table
+                                                    Result::Err failure
+                                                else: Result::Ok table
                 else: unit
     if complete:
         then: complete_inference arena tokens source signatures candidate state

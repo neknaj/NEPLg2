@@ -223,12 +223,10 @@ impl Copy for SelfhostCheckedExprNode:
 //: [目的/もくてき]:
 //: - direct call / block result / block sequence の複合 expression node と、その child argument payload / block child root id payload を所有します。
 //: - `SelfhostCheckedArgumentKind` には Copy 可能な node id だけを入れ、owner を持つ Vec はこの root に閉じます。
-//: - 定義の候補を照合するための試行では、実引数の型を確定しない範囲も保持する。
 pub struct SelfhostCheckedExprTree:
     nodes %Vec SelfhostCheckedExprNode
     arguments %Vec SelfhostCheckedArgument
     exprs %Vec SelfhostCheckedExprId
-    evidence %Option SelfhostSourceSpan
 
 //: SelfhostCheckedExprNodeAlloc: checked expression node 追加結果
 //:
@@ -293,7 +291,7 @@ pub fn selfhost_checked_expr_node_new %fn SelfhostTypeId fn SelfhostSourceSpan f
 //: selfhost_checked_expr_tree_new: [空/から]の[式木/しきぎ]を O(1) で[構築/こうちく]する。
 //: ノード、[引数/ひきすう]、[式/しき] ID の[各表/かくひょう]には[初回/しょかい]の[追加/ついか][時/じ]に[領域/りょういき]を[確保/かくほ]する。
 pub fn selfhost_checked_expr_tree_new %fn void SelfhostCheckedExprTree \void:
-    SelfhostCheckedExprTree v::empty v::empty v::empty none
+    SelfhostCheckedExprTree v::empty v::empty v::empty
 
 //: `SelfhostCheckedExprTree` の所有権を受け取り、ノード、引数、式 ID の各列を[解放/かいほう]する。
 pub fn free %impure fn SelfhostCheckedExprTree unit \tree:
@@ -328,19 +326,7 @@ pub fn selfhost_checked_expr_tree_fork %impure fn &SelfhostCheckedExprTree Resul
                             v::free arguments
                             Result::Err e
                         Result::Ok exprs:
-                            Result::Ok SelfhostCheckedExprTree nodes arguments exprs *field::get_ref tree "evidence"
-
-//: 検査済みの式木を複製し、指定範囲の実引数が候補の選択に必要かを調べる。
-//: この試行の式木は診断に限って使用し、通常の検査結果と独立に解放する。
-pub fn fork_for_evidence %impure fn &SelfhostCheckedExprTree impure fn SelfhostSourceSpan Result SelfhostCheckedExprTree StdErrorKind \tree\span:
-    match selfhost_checked_expr_tree_fork tree:
-        Result::Err e: Result::Err e
-        Result::Ok trial:
-            Result::Ok SelfhostCheckedExprTree trial.nodes trial.arguments trial.exprs some span
-
-//: 候補の照合中にだけ、文脈依存の実引数を保留できる範囲を返す。
-pub fn evidence_scope %fn &SelfhostCheckedExprTree Option SelfhostSourceSpan \tree:
-    *field::get_ref tree "evidence"
+                            Result::Ok SelfhostCheckedExprTree nodes arguments exprs
 
 //: 候補選択の完了後に、検査済みの式木を評価順に参照する。
 //: 子の呼び出しは親より前に格納されるため、最初の impure 関数呼び出しを O(n) で検出できる。
@@ -500,7 +486,7 @@ fn selfhost_checked_expr_node_refs_existing_before_append %fn &SelfhostCheckedEx
 
 //: [引数/ひきすう][列/れつ]の[追記/ついき][結果/けっか]から[範囲/はんい]を[構築/こうちく]する。[空/から]の[範囲/はんい]の[開始/かいし][位置/いち]は 0 とする。
 //: [追記/ついき]または[範囲/はんい]の[検査/けんさ]に[失敗/しっぱい]した[場合/ばあい]は[木/き]の[全領域/ぜんりょういき]を[解放/かいほう]する。
-fn finish_arguments %impure fn Vec SelfhostCheckedExprNode impure fn Vec SelfhostCheckedExprId impure fn i32 impure fn i32 impure fn Result Vec SelfhostCheckedArgument StdErrorKind impure fn Option SelfhostSourceSpan Result SelfhostCheckedArgumentRangeAlloc StdErrorKind \nodes\exprs\first\count\appended\evidence:
+fn finish_arguments %impure fn Vec SelfhostCheckedExprNode impure fn Vec SelfhostCheckedExprId impure fn i32 impure fn i32 impure fn Result Vec SelfhostCheckedArgument StdErrorKind Result SelfhostCheckedArgumentRangeAlloc StdErrorKind \nodes\exprs\first\count\appended:
     match appended:
         Result::Err e:
             v::free nodes
@@ -510,7 +496,7 @@ fn finish_arguments %impure fn Vec SelfhostCheckedExprNode impure fn Vec Selfhos
             let start if eq count 0 0 first
             match selfhost_checked_argument_range_new_bounded_result start count v::len &arguments:
                 Result::Ok argument_range:
-                    Result::Ok SelfhostCheckedArgumentRangeAlloc SelfhostCheckedExprTree nodes arguments exprs evidence argument_range
+                    Result::Ok SelfhostCheckedArgumentRangeAlloc SelfhostCheckedExprTree nodes arguments exprs argument_range
                 Result::Err _:
                     v::free nodes
                     v::free arguments
@@ -529,9 +515,8 @@ pub fn selfhost_checked_expr_tree_add_argument_range %impure fn SelfhostCheckedE
             Result::Err StdErrorKind::InvalidOperation
         else:
             let first selfhost_checked_expr_tree_argument_len &tree
-            let evidence tree.evidence
             let appended append_elements tree.arguments arguments_to_add
-            finish_arguments tree.nodes tree.exprs first count appended evidence
+            finish_arguments tree.nodes tree.exprs first count appended
 
 //: [借用/しゃくよう]した[引数/ひきすう][列/れつ]を[検査/けんさ]し、[式木/しきぎ]の[表/ひょう]に[直接/ちょくせつ][追記/ついき]する。
 //: [失敗/しっぱい][時/じ]は[式木/しきぎ]を[解放/かいほう]する。[元/もと]の[列/れつ]は[呼/よ]び[出/だ]し[側/がわ]が[保持/ほじ]する。
@@ -545,9 +530,8 @@ pub fn selfhost_checked_expr_tree_add_argument_range %impure fn SelfhostCheckedE
             Result::Err StdErrorKind::InvalidOperation
         else:
             let first selfhost_checked_expr_tree_argument_len &tree
-            let evidence tree.evidence
             let appended append_elements tree.arguments arguments_to_add
-            finish_arguments tree.nodes tree.exprs first count appended evidence
+            finish_arguments tree.nodes tree.exprs first count appended
 
 //: selfhost_checked_expr_tree_add_expr_range: block child expression id list を tree に[追加/ついか]する
 //:
@@ -574,7 +558,6 @@ pub fn selfhost_checked_expr_tree_add_expr_range %impure fn SelfhostCheckedExprT
                     Result::Ok SelfhostCheckedExprRangeAlloc tree selfhost_checked_expr_range_empty
                 else:
                     let first_expr %i32 selfhost_checked_expr_tree_expr_len &tree
-                    let evidence tree.evidence
                     let nodes %Vec SelfhostCheckedExprNode tree.nodes
                     let arguments %Vec SelfhostCheckedArgument tree.arguments
                     let exprs %Vec SelfhostCheckedExprId tree.exprs
@@ -582,7 +565,7 @@ pub fn selfhost_checked_expr_tree_add_expr_range %impure fn SelfhostCheckedExprT
                         Result::Ok next_exprs:
                             match selfhost_checked_expr_range_new_bounded_result first_expr expr_count v::len &next_exprs:
                                 Result::Ok expr_range:
-                                    Result::Ok SelfhostCheckedExprRangeAlloc SelfhostCheckedExprTree nodes arguments next_exprs evidence expr_range
+                                    Result::Ok SelfhostCheckedExprRangeAlloc SelfhostCheckedExprTree nodes arguments next_exprs expr_range
                                 Result::Err _e:
                                     v::free nodes
                                     v::free arguments
@@ -606,13 +589,12 @@ pub fn selfhost_checked_expr_tree_add_node %impure fn SelfhostCheckedExprTree im
         else:
             match selfhost_checked_expr_id_new_result selfhost_checked_expr_tree_node_len &tree:
                 Result::Ok expr_id:
-                    let evidence tree.evidence
                     let nodes %Vec SelfhostCheckedExprNode tree.nodes
                     let arguments %Vec SelfhostCheckedArgument tree.arguments
                     let exprs %Vec SelfhostCheckedExprId tree.exprs
                     match v::push nodes node:
                         Result::Ok next_nodes:
-                            Result::Ok SelfhostCheckedExprNodeAlloc SelfhostCheckedExprTree next_nodes arguments exprs evidence expr_id
+                            Result::Ok SelfhostCheckedExprNodeAlloc SelfhostCheckedExprTree next_nodes arguments exprs expr_id
                         Result::Err e:
                             let error v::error_kind &e
                             v::free v::into_owner e

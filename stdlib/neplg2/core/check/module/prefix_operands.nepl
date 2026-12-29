@@ -14,15 +14,11 @@
 #import "neplg2/core/infra/span" as *
 #import "neplg2/core/resolve/name_resolver" as *
 #import "neplg2/core/resolve/type_resolver/constructor" as *
-#import "neplg2/core/resolve/type_resolver/model" as *
-#import "neplg2/core/resolve/type_resolver/project" as *
-#import "neplg2/core/resolve/type_resolver/reduce/model" as *
 #import "neplg2/core/syntax/ast/module_ast" as *
 #import "neplg2/core/syntax/ast/prefix_expr" as *
 #import "neplg2/core/syntax/parser/range" as { selfhost_parser_syntax_range_from_indices }
 #import "neplg2/core/syntax/token" as *
 #import "neplg2/core/ty/ty" as *
-#import "../expr/argument" as { ascription_error_span }
 #import "../expr/ascription" as *
 #import "../expr/call_candidate" as *
 #import "../expr/call_reduce" as { selfhost_call_reduce_error_from_candidate_collect }
@@ -34,21 +30,8 @@
 
 //: 型注釈が不完全な場合と、検査のための領域を確保できない場合を区別する。
 pub fn ascription_failed %fn SelfhostExprAscriptionError SelfhostCallReduceErrorKind \error:
-    let fallback SelfhostCallReduceErrorKind::ArgumentAscriptionProjectionFailed
-    match error:
-        SelfhostExprAscriptionError::TypePrefixBuildFailed e:
-            match e.kind:
-                SelfhostTypePrefixBuildErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
-                _: fallback
-        SelfhostExprAscriptionError::TypeReduceFailed e:
-            match e.kind:
-                SelfhostTypeReduceErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
-                _: fallback
-        SelfhostExprAscriptionError::TypeProjectFailed e:
-            match e.kind:
-                SelfhostTypeProjectErrorKind::OutOfMemory: SelfhostCallReduceErrorKind::OutOfMemory
-                _: fallback
-        _: fallback
+    let diagnostic annotation_failure error
+    diagnostic.kind
 
 //: 先頭から一つの式を読み取った位置を保持する。複数トークンを占める名前も一項として数える。
 struct Operand:
@@ -81,7 +64,7 @@ fn operand %impure fn &Vec SelfhostToken impure fn str impure fn &SelfhostTypeCo
         Result::Err error:
             match error:
                 OperandBoundaryError::Resolution e: Result::Err selfhost_call_reduce_error_from_candidate_collect e
-                OperandBoundaryError::Annotation e: Result::Err selfhost_call_reduce_error_new ascription_failed e ascription_error_span e
+                OperandBoundaryError::Annotation e: Result::Err annotation_failure e
                 OperandBoundaryError::VaryingArity at: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem at
                 OperandBoundaryError::Unsupported at: Result::Err selfhost_call_reduce_error_new SelfhostCallReduceErrorKind::UnsupportedPrefixItem at
 

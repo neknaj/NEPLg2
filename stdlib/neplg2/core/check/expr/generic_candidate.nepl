@@ -23,7 +23,7 @@
 #import "./argument_payload" as *
 #import "./call_candidate" as *
 #import "./candidate_collection" as *
-#import "./generic_operands" as { Operand, OperandRange, OperandSite, OperandContinuation, OperandEvaluator, InferenceTarget, first_parameter, pending, constrain, resolve_operands }
+#import "./generic_operands" as { Operand, ContextualLiteral, OperandRange, OperandSite, OperandContinuation, OperandEvaluator, InferenceTarget, first_parameter, pending, constrain, resolve_operands }
 #import "./expectation" as *
 #import "./model" as *
 #import "./value_evidence" as *
@@ -71,7 +71,7 @@ fn literal_argument %fn &SelfhostTypeArena fn str fn SelfhostExprPrefixItem fn b
                 Option::Some ty:
                     let operand match item.kind:
                         SelfhostExprPrefixItemKind::IntLiteral: Operand::Integer ty
-                        _: if context_dependent item Operand::Contextual ty Operand::Typed ty
+                        _: if context_dependent item Operand::Contextual ContextualLiteral ty sub next 1 Operand::Typed ty
                     some Argument operand next
 
 //: 関数呼び出しの境界を確定できる単独の値と `@name` だけを取り出す。
@@ -428,5 +428,5 @@ pub fn infer_callable %impure fn &Vec SelfhostToken impure fn str impure fn Self
             checked
 
 //: 後続の引数と結果型から、パイプの左辺が満たすべき第 1 引数の型を求める。
-pub fn project_first_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn i32 impure fn i32 impure fn SelfhostSourceSpan impure fn OperandEvaluator Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\initial_arena\prefix\scope\values\signatures\definition\expected\start\end\call_span\evaluator:
-    infer_callable tokens source initial_arena prefix scope values signatures definition expected none start end call_span evaluator InferenceTarget::PipeInput
+pub fn project_first_argument %impure fn &Vec SelfhostToken impure fn str impure fn SelfhostTypeArena impure fn &SelfhostExprPrefixList impure fn &SelfhostNameScope impure fn &SelfhostValueTypeEvidenceTable impure fn &SelfhostCallableSignatureTable impure fn SelfhostCallableCandidate impure fn Option SelfhostTypeExpectation impure fn i32 impure fn i32 impure fn SelfhostSourceSpan impure fn OperandEvaluator impure fn i32 Result SelfhostTypeArenaAlloc SelfhostCallReduceError \tokens\source\initial_arena\prefix\scope\values\signatures\definition\expected\start\end\call_span\evaluator\pipe:
+    infer_callable tokens source initial_arena prefix scope values signatures definition expected none start end call_span evaluator InferenceTarget::PipeInput pipe
