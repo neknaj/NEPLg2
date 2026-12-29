@@ -42,17 +42,16 @@
 <body>
     <div class="app-container">
         <header class="app-header">
-            <div class="logo">
-                <span class="logo-text">NEPLg2</span>
-                <span class="badge">Playground</span>
+            <div class="logo">NEPLg2<span>Playground</span></div>
+            <div class="control-group run-controls">
+                <button id="run-button" class="btn" title="Run the program">Run</button>
+                <button id="stop-button" class="btn btn-danger" title="Stop execution">Stop</button>
+                <button id="compile-button" class="btn" title="Compile to WAT">Compile</button>
             </div>
-            <div class="controls">
-                <a href="./tests.html" target="_blank" class="header-link" title="Compiler Tests">Tests</a>
-                <a href="./metrics.html" target="_blank" class="header-link" title="Repository Metrics">Metrics</a>
-                <a href="./tutorials/getting_started/00_index.html" target="_blank" class="header-link" title="Getting Started Tutorial">Tutorial</a>
-                <a href="./doc/stdlib/index.html" target="_blank" class="header-link" title="Standard Library Documentation">Stdlib</a>
+            <button id="tools-button" class="btn" aria-expanded="false" aria-controls="tools">Menu</button>
+            <div id="tools" class="controls">
                 <div class="control-group">
-                    <label for="font-size-select">Size:</label>
+                    <label for="font-size-select">Size</label>
                     <select id="font-size-select">
                         <option value="12">12px</option>
                         <option value="14" selected>14px</option>
@@ -63,22 +62,31 @@
                     </select>
                 </div>
                 <div class="control-group">
-                    <label for="compiler-mode-select">Compiler:</label>
+                    <label for="compiler-mode-select">Compiler</label>
                     <select id="compiler-mode-select">
                         <option value="rust" selected>Rust</option>
                         <option value="selfhost">Selfhost experimental</option>
                     </select>
                 </div>
                 <div class="control-group">
-                    <button id="run-button" class="btn" title="Run the program">Run</button>
-                    <button id="compile-button" class="btn" title="Compile to WAT">Compile</button>
+                    <button id="clear-button" class="btn" title="Clear terminal">Clear</button>
+                    <button id="reset-layout-button" class="btn" title="Reset workspace layout">Layout</button>
                     <button id="help-button" class="btn" title="Show help">Help</button>
                     <button id="editor-help-button" class="btn" title="Editor feature help">Editor</button>
-                    <button id="reset-layout-button" class="btn" title="Reset workspace layout">Layout</button>
-                    <button id="clear-button" class="btn" title="Clear terminal">Clear</button>
-                    <button id="stop-button" class="btn btn-danger" title="Stop execution">Stop</button>
                 </div>
+                <nav aria-label="References">
+                    <a href="./tests.html" target="_blank" class="header-link" title="Compiler Tests">Tests</a>
+                    <a href="./metrics.html" target="_blank" class="header-link" title="Repository Metrics">Metrics</a>
+                    <a href="./tutorials/getting_started/00_index.html" target="_blank" class="header-link" title="Getting Started Tutorial">Tutorial</a>
+                    <a href="./doc/stdlib/index.html" target="_blank" class="header-link" title="Standard Library Documentation">Stdlib</a>
+                </nav>
             </div>
+            <button id="theme-button" class="btn" title="Switch to light theme" aria-label="Light theme" aria-pressed="false">
+                <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
+                    <circle cx="9" cy="9" r="7"/>
+                    <path fill="currentColor" stroke="none" d="M9 2a7 7 0 0 0 0 14Z"/>
+                </svg>
+            </button>
         </header>
 
         <main class="workspace-shell">

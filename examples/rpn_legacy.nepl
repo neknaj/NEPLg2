@@ -1,5 +1,8 @@
+//: # 逆ポーランド記法の電卓 互換版
+//: 整数と演算子を半角空白で区切った式を読み取り、各行の最終結果を表示する。対応する演算子は `+`、`-`、`*` の 3 種である。
+//: `rpn.nepl` は各演算の途中経過も表示する。空行または入力終了で対話を終了する。
+//:
 //: neplg2:test[rpn_legacy_simple, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: 互換 RPN REPL で基本加算が動くことを確認する
 //: stdin: "1 2 +\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -7,21 +10,6 @@
 //:     ##:
 //:     ##: > ok: result = 3
 //:     ##: > bye
-//:
-//: rpn_legacy: 互換用の簡潔な RPN REPL
-//:
-//: [目的/もくてき]:
-//: - 標準ライブラリの公開 API で従来の RPN REPL の計算結果とエラーの表示形式を再現する。
-//: - `rpn.nepl` より表示を控えめにし、tokenize / stack / result 表示の最小構成を読みやすく保ちます。
-//:
-//: [実装/じっそう]:
-//: - 入力行は space 区切りで走査し、token ごとに `str_slice_result` で取り出します。
-//: - 計算スタックは `Stack i32` を使い、`push` / `pop_top` の更新後 owner を受け取り直します。
-//: - 数値は `parse` の結果に `Result i32 IntegerParseError` を指定して読み取る。
-//:
-//: [注意/ちゅうい]:
-//: - 対応演算子は `+` `-` `*` の 3 種です。
-//: - EOF 相当の空行を受け取ると `bye` を表示して終了します。
 #entry main
 #indent 4
 #target std
@@ -40,21 +28,15 @@
 #import "alloc/collections/stack" as { Stack }
 #import "alloc/diag/error" as *
 
-//: RpnLegacyOp: 互換 RPN REPL が対応する二項演算子
-//:
-//: [目的/もくてき]:
-//: - 演算子 token の文字列比較を処理本体へ散らさず、分類済み enum として扱います。
-//: - `apply_op` は `match` で演算を選び、演算子追加時の修正漏れを見つけやすくします。
+//: ## RpnLegacyOp
+//: 数式中の `+` を `Add`、`-` を `Sub`、`*` を `Mul` として表す。
 enum RpnLegacyOp:
     Add
     Sub
     Mul
 
-//: operator_from_token: token を互換 RPN 演算子へ分類する
-//:
-//: [契約/けいやく]:
-//: - `+` / `-` / `*` は対応する `RpnLegacyOp` を返します。
-//: - `-5` のような負数 literal は `Option::None` として数値 parser へ渡します。
+//: ## operator_from_token
+//: トークン全体が演算子と一致すれば対応する `RpnLegacyOp` を返す。`-5` のような負数には `Option::None` を返し、呼び出し側で整数として解析する。
 fn operator_from_token %fn str Option RpnLegacyOp \token:
     if:
         string::eq token "+"
@@ -73,10 +55,8 @@ fn operator_from_token %fn str Option RpnLegacyOp \token:
                         else:
                             Option::None
 
-//: apply_op_values: 分類済み演算子を 2 つの値へ適用する
-//:
-//: [目的/もくてき]:
-//: - Stack owner flow と i32 演算選択を分離します。
+//: ## apply_op_values
+//: `a` を左辺、`b` を右辺として、指定された `i32` の演算を行う。減算の結果は `sub a b` である。
 fn apply_op_values %fn RpnLegacyOp fn i32 fn i32 i32 \op\a\b:
     match op:
         RpnLegacyOp::Add:
@@ -86,28 +66,22 @@ fn apply_op_values %fn RpnLegacyOp fn i32 fn i32 i32 \op\a\b:
         RpnLegacyOp::Mul:
             mul a b
 
-//: print_error: エラーメッセージを赤色で表示する
-//:
-//: [目的/もくてき]:
-//: - REPL の利用者向けエラーを `error: <msg>` 形式で標準出力へ出します。
+//: ## print_error
+//: `error:` を赤の太字で、続くメッセージを赤で標準出力に表示する。
 fn print_error %impure fn str unit \msg:
     let label_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Red;
     print_style label_style "error:";
     print " ";
     println_color AnsiColor::Red msg;
 
-//: print_prompt: 入力待ちプロンプトを表示する
-//:
-//: [目的/もくてき]:
-//: - 各入力行の先頭に `> ` を表示します。
+//: ## print_prompt
+//: 式の入力位置を示すため、改行を加えずに `> ` を緑の太字で表示する。
 fn print_prompt %impure fn void unit \void:
     let prompt_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Green;
     print_style prompt_style "> ";
 
-//: print_result: 計算結果を表示する
-//:
-//: [目的/もくてき]:
-//: - `ok: result = <val>` 形式で 1 行の結果を出力します。
+//: ## print_result
+//: `ok: result = ` に続けて整数の計算結果を表示する。値の表示後に端末の文字装飾を解除し、改行する。
 fn print_result %impure fn i32 unit \val:
     let ok_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Green;
     let value_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
@@ -118,12 +92,9 @@ fn print_result %impure fn i32 unit \val:
     print_style_reset;
     print "\n";
 
-//: push_or_report: stack への追加失敗を REPL のエラー表示に変換する
-//:
-//: [目的/もくてき]:
-//: - 計算途中の `push` 失敗を panic にせず、利用者へ `out of memory` として表示します。
-//: - `push` は Stack owner を消費して更新後 owner を返すため、成功時だけ次の owner を返します。
-//: - 失敗時は `StackPushError` から owner を回収して閉じ、REPL 状態には失敗だけを残します。
+//: ## push_or_report
+//: `push` にスタックの所有権を渡し、成功時に更新後のスタックを返す。
+//: 失敗時は `StackPushError` からスタックを回収して解放し、`out of memory` を表示して `Err` を返す。
 fn push_or_report %impure fn Stack i32 impure fn i32 Result Stack i32 str \stack\val:
     match stk::push stack val:
         Result::Ok next_stack:
@@ -134,11 +105,9 @@ fn push_or_report %impure fn Stack i32 impure fn i32 Result Stack i32 str \stack
             print_error "out of memory";
             err "out of memory"
 
-//: apply_op: stack 上の 2 値へ二項演算を適用する
-//:
-//: [目的/もくてき]:
-//: - `+` `-` `*` を適用し、結果を同じ stack に積み直します。
-//: - stack が不足する場合はエラーを表示し、stack をそのまま返します。
+//: ## apply_op
+//: スタックの最上位から右辺、左辺の順に値を取り出して演算し、結果を積み直す。
+//: 要素が 2 個に満たない場合は `stack underflow` を表示し、元のスタックを返す。
 fn apply_op %impure fn Stack i32 impure fn RpnLegacyOp Result Stack i32 str \stack\op:
     if:
         lt stk::len &stack 2
@@ -165,11 +134,10 @@ fn apply_op %impure fn Stack i32 impure fn RpnLegacyOp Result Stack i32 str \sta
                     print_error "stack underflow";
                     ok stack_b
 
-//: process_token: 1 token を数値または演算子として処理する
-//:
-//: [目的/もくてき]:
-//: - 数値 token は stack に積み、演算子 token は `apply_op` へ渡します。
-//: - 空 token や解析不能 token は、REPL 全体を落とさず値として処理します。
+//: ## process_token
+//: 空のトークンを読み飛ばし、演算子なら `apply_op` を呼び出す。
+//: その他のトークンは `parse` の結果を `Result i32 IntegerParseError` として受け取り、整数をスタックに積む。
+//: 整数の解析に失敗した場合は `unknown token` を表示し、スタックを維持する。
 fn process_token %impure fn Stack i32 impure fn str Result Stack i32 str \stack\token:
     if:
         string::eq token ""
@@ -187,11 +155,8 @@ fn process_token %impure fn Stack i32 impure fn str Result Stack i32 str \stack\
                             print_error "unknown token";
                             ok stack
 
-//: process_token_state: 失敗済みの評価状態では追加 token を処理しない
-//:
-//: [目的/もくてき]:
-//: - token 走査 loop から `Result Stack i32 str` を安全に更新する小さな境界です。
-//: - 一度 Err になった状態は、その後の token で上書きせず Err のまま伝播します。
+//: ## process_token_state
+//: 評価状態が `Ok` の場合に次のトークンを処理する。すでに失敗した場合は最初の `Err` を返す。
 fn process_token_state %impure fn Result Stack i32 str impure fn str Result Stack i32 str \state\token:
     match state:
         Result::Ok stack:
@@ -199,10 +164,8 @@ fn process_token_state %impure fn Result Stack i32 str impure fn str Result Stac
         Result::Err msg:
             err msg
 
-//: token_error_state: token slicing error 時に stack owner を閉じる
-//:
-//: [目的/もくてき]:
-//: - 文字列 slice に失敗した場合、保持中の stack を解放して Err 状態へ移します。
+//: ## token_error_state
+//: トークンの切り出しに失敗した場合、保持しているスタックを解放し、失敗の理由を `Err` に格納する。評価状態がすでに `Err` ならその理由を保持する。
 fn token_error_state %impure fn Result Stack i32 str impure fn str Result Stack i32 str \state\msg:
     match state:
         Result::Ok stack:
@@ -211,11 +174,9 @@ fn token_error_state %impure fn Result Stack i32 str impure fn str Result Stack 
         Result::Err old_msg:
             err old_msg
 
-//: eval_line: 1 行の RPN 式を評価する
-//:
-//: [目的/もくてき]:
-//: - スペース区切りの RPN 式を評価し、結果または stack 個数エラーを表示します。
-//: - token 配列を作らず、処理中の `Stack i32` owner だけを明示的に受け渡します。
+//: ## eval_line
+//: 行頭と行末の ASCII 空白文字を除き、半角空白を区切りに `str_slice_result` で各トークンを取り出す。
+//: 行末に値が 1 個残れば計算結果を表示し、複数残れば個数を報告する。評価の終了時にスタックを解放する。
 fn eval_line %impure fn str unit \line:
     let trimmed string_slice::str_trim line;
     let n string::len trimmed;
@@ -281,10 +242,8 @@ fn eval_line %impure fn str unit \line:
         Result::Err _:
             print_error "out of memory";
 
-//: main: RPN REPL のエントリーポイント
-//:
-//: [目的/もくてき]:
-//: - 初期バナーを表示し、EOF 相当の空入力まで 1 行ずつ評価します。
+//: ## main
+//: 案内を表示し、`read_line` で読み取った各行を独立に評価する。空文字列を受け取ると `bye` を表示して終了する。
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "RPN REPL";

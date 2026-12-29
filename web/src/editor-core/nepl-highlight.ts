@@ -116,7 +116,7 @@ function quotedEnd(text: string, start: number, end: number): number {
 // 入力中の強調表示と、コンパイル指令の引数の表示に同じ字句規則を使う。
 // NEPL の引用符とコメントは行内で完結し、複行文字列は各行に ##: を持つ。
 // 位置は Canvas と同じ UTF-16 の添字で保持し、未入力の閉じ引用符も許容する。
-function scanLine(text: string, start: number, end: number, output: EditorToken[]): void {
+export function scanLine(text: string, start: number, end: number, output: EditorToken[]): void {
     let i = start;
     let previous = '';
     let declaration = false;

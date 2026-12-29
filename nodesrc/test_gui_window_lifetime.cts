@@ -26,8 +26,11 @@ type Example = keyof typeof windows;
 type Input =
     | { kind: "timeout" | "unsupported" | "invalid" }
     | { kind: "close" | "tick"; windowId: number }
+    | { kind: "resize"; windowId: number; width: number; height: number }
     | { kind: "action"; windowId: number; actionId: number };
-type Output = { kind: "frame"; frame: { windowId: number } }
+type Output = { kind: "frame"; frame: { windowId: number; width: number; height: number; commands: Array<{
+    kind: "text-run"; origin: { x: number; y: number }; size: number; writingMode: string;
+} | { kind: "fill-rect" | "rgba-row" }> } }
     | { kind: "animation-timer"; windowId: number; timerId: number; intervalMs: number };
 type Parse = (stdout: string) => Output[];
 
@@ -56,7 +59,7 @@ function execute(program: WebAssembly.Module, name: Example, events: Input[], ar
             assert.ok(index < events.length, "unexpected wait after the window closed");
             const event = events[index++];
             calls.push(event.kind);
-            return { timeout: 0, action: 1, close: 5, tick: 6, unsupported: -1, invalid: -2 }[event.kind];
+            return { timeout: 0, action: 1, close: 5, resize: 5, tick: 6, unsupported: -1, invalid: -2 }[event.kind];
         },
         last_event_window_id() {
             const event = current();
@@ -70,9 +73,15 @@ function execute(program: WebAssembly.Module, name: Example, events: Input[], ar
         },
         last_event_point_x_milli: () => 0,
         last_event_point_y_milli: () => 0,
-        last_event_window_kind: () => 4,
-        last_event_window_width: () => 8,
-        last_event_window_height: () => 2,
+        last_event_window_kind: () => current().kind === "resize" ? 1 : 4,
+        last_event_window_width() {
+            const event = current();
+            return event.kind === "resize" ? event.width : 8;
+        },
+        last_event_window_height() {
+            const event = current();
+            return event.kind === "resize" ? event.height : 2;
+        },
         last_event_timer_id: () => 1,
         last_event_timer_tick: () => 1,
     };
@@ -160,6 +169,31 @@ function verify(program: WebAssembly.Module, name: Example, parse: Parse) {
     } else if (name === "gui_vertical_text") {
         assert.deepEqual(execute(program, name, [], ["--once"]), { exit: 0, text: result.text, calls: [] });
         assert.equal(execute(program, name, [{ kind: "unsupported" }]).exit, 2);
+        const resize = (width: number, height: number): Input => ({ kind: "resize", windowId, width, height });
+        const changed = execute(program, name, [
+            resize(1040, 584), resize(260, 146), resize(300, 584), resize(300, 584),
+            resize(1, 1), resize(520, 292), close,
+        ]);
+        assert.equal(changed.exit, 0);
+        const frames = parse(changed.text).map(item => {
+            assert.equal(item.kind, "frame");
+            return item.frame;
+        });
+        assert.deepEqual(frames.map(f => [f.width, f.height]), [
+            [520, 292], [1040, 584], [260, 146], [300, 584], [1, 1], [520, 292],
+        ]);
+        const labels = frames.map(f => f.commands.filter(c => c.kind === "text-run"));
+        assert.deepEqual(labels.map(row => row.length), [9, 9, 9, 9, 0, 9]);
+        for (const [index, scale] of [[1, 2], [2, 0.5]]) {
+            assert.deepEqual(labels[index], labels[0].map(label => ({
+                ...label, size: label.size * scale,
+                origin: { x: Math.round(label.origin.x * scale), y: Math.round(label.origin.y * scale) },
+            })));
+        }
+        for (const label of labels[3]) {
+            assert.equal(label.origin.y >= 292, label.writingMode === "vertical-rl");
+        }
+        assert.deepEqual(frames[0], frames.at(-1));
     }
 }
 

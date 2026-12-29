@@ -27,6 +27,18 @@ function styledLine(spans: Span[]): string {
     return spans.map(span => color(38, span.color) + color(48, span.bg) + span.text + reset).join('');
 }
 
+function terminalTheme(light: boolean) {
+    return light ? {
+        background: '#ffffff', foreground: '#151515', cursor: '#a64a00',
+        selectionBackground: '#cdeaff', red: '#aa2030', green: '#006620', yellow: '#805000',
+        blue: '#005980', magenta: '#6c3893', cyan: '#006468', white: '#333333', brightWhite: '#151515',
+    } : {
+        background: '#000000', foreground: '#eeeeee', cursor: '#ffa500',
+        selectionBackground: '#123345', red: '#ff7b72', green: '#7ee787', yellow: '#d29922',
+        blue: '#9cdbff', magenta: '#bc8cff', cyan: '#39c5cf', white: '#eeeeee',
+    };
+}
+
 export type CommandOrigin = 'terminal' | 'run-button';
 
 export class PlaygroundTerminal {
@@ -56,11 +68,8 @@ export class PlaygroundTerminal {
             fontFamily: '"HackGenConsoleNF", "JetBrains Mono", Consolas, monospace',
             lineHeight: 1.2,
             scrollback: 5000,
-            theme: {
-                background: '#0d1117', foreground: '#c9d1d9', cursor: '#58a6ff',
-                red: '#ff7b72', green: '#7ee787', yellow: '#d29922', blue: '#58a6ff',
-                magenta: '#bc8cff', cyan: '#39c5cf', white: '#f0f6fc',
-            },
+            minimumContrastRatio: 4.5,
+            theme: terminalTheme(document.documentElement.dataset.theme === 'light'),
         });
         this.screen.loadAddon(this.fit);
         this.screen.loadAddon(new UnicodeGraphemesAddon());
@@ -101,6 +110,10 @@ export class PlaygroundTerminal {
         if (this.disposed) return;
         if (this.pendingResize) this.pendingResize.push(text);
         else this.screen.write(text);
+    }
+
+    setTheme(light: boolean) {
+        this.screen.options.theme = terminalTheme(light);
     }
 
     setFontSize(size: number) {

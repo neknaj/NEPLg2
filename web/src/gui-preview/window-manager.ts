@@ -71,10 +71,6 @@ type DebugPanelMode =
     | { kind: 'collapsed' }
     | { kind: 'expanded' };
 
-type ApplyRectOptions = {
-    emitResize: boolean;
-};
-
 type GuiWindowDebugRecord =
     | GuiPreviewDebugRecord
     | { kind: 'window-event-queued'; windowId: number; windowKind: GuiWebWindowEventKind; width: number; height: number }
@@ -255,7 +251,7 @@ export class GuiFloatingWindowManager {
         frameEl.addEventListener('pointerdown', () => this.focusWindow(id));
         this.windows.set(id, windowState);
         this.updateTitle(windowState);
-        this.applyRect(windowState, rect, { emitResize: false });
+        this.applyRect(windowState, rect, size);
         return windowState;
     }
 
@@ -559,8 +555,8 @@ export class GuiFloatingWindowManager {
         return windowState.source.title;
     }
 
-    private applyRect(windowState: FloatingGuiWindow, rect: GuiWindowRect, options: ApplyRectOptions = { emitResize: true }) {
-        const previousSurfaceSize = windowState.preview.drawableSurfaceCssSize();
+    private applyRect(windowState: FloatingGuiWindow, rect: GuiWindowRect, requested?: GuiPreviewDrawableSurfaceSize) {
+        const previousSurfaceSize = requested ?? windowState.preview.drawableSurfaceCssSize();
         const next = this.clampRect(rect);
         windowState.rect = next;
         windowState.frameEl.style.left = `${next.left}px`;
@@ -569,7 +565,11 @@ export class GuiFloatingWindowManager {
         windowState.frameEl.style.height = `${next.height}px`;
         windowState.preview.resizeEditor();
         const nextSurfaceSize = windowState.preview.drawableSurfaceCssSize();
-        if (options.emitResize && (previousSurfaceSize.width !== nextSurfaceSize.width || previousSurfaceSize.height !== nextSurfaceSize.height)) {
+        // 初回は要求寸法を収容できない場合に限って実寸を通知する。最小ウィンドウの余白は拡大要求に含めない。
+        const resized = requested
+            ? nextSurfaceSize.width < requested.width || nextSurfaceSize.height < requested.height
+            : nextSurfaceSize.width !== previousSurfaceSize.width || nextSurfaceSize.height !== previousSurfaceSize.height;
+        if (resized) {
             this.queueHostWindowEvent(windowState, 'resized', nextSurfaceSize);
         }
     }

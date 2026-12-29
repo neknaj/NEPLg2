@@ -47,6 +47,70 @@ for (const visibility of ["", "pub "]) {
     assert.deepEqual(parsed.doctests[0].hiddenMap, [true, true, false]);
 }
 
+// 実際の CLI 例の引数と複数行出力を、文書テストと同じ改行位置で表示する。
+{
+    const parsed = parseFile(path.resolve(__dirname, "../examples/nm.nepl"));
+    const help = parsed.doctests.find(test => test.tags.includes("nm_help"));
+    assert.deepEqual(help.argv, ["--help"]);
+    assert.match(help.stdout, /\n\nUsage:\n  nm \[--ast\|--html\]\n/);
+    const html = renderHtml(parseNmdAst(parsed.docText));
+    assert.match(html, />argv<\/span><pre[^>]*><code>\[&quot;--help&quot;\]<\/code><\/pre>/);
+    assert.ok(html.includes("<samp>" + help.stdout + "</samp>"));
+    assert.doesNotMatch(html, />mlstr:<\/samp>/);
+}
+
+// 引数と複数の入出力欄が連続しても、空行、字下げ、末尾の空白を維持する。
+{
+    const text = [
+        "neplg2:test[stream]",
+        'argv: ["", "冬 空", "<&>"]',
+        "stdin: mlstr:",
+        "    ##:",
+        "    ##:   A & B ",
+        "stdout: mlstr:",
+        "    ##: <雪>",
+        "    ##:     `code`",
+        "    ##:",
+        "stderr: mlstr:",
+        "    ##: a & b",
+        "exit_code: 7",
+        "```neplg2",
+        "| #entry main",
+        "| #target std",
+        "fn main %fn void i32 \\void: 7",
+        "```",
+    ].join("\r\n");
+    const [test] = parseNmdText(text).doctests;
+    assert.deepEqual(test.argv, ["", "冬 空", "<&>"]);
+    assert.equal(test.stdin, "\n  A & B \n");
+    assert.equal(test.stdout, "<雪>\n    `code`\n\n");
+    assert.equal(test.stderr, "a & b\n");
+    const html = renderHtml(parseNmdAst(text));
+    assert.ok(html.includes('[&quot;&quot;,&quot;冬 空&quot;,&quot;&lt;&amp;&gt;&quot;]'));
+    assert.ok(html.includes("<code>\n  A &amp; B \n</code>"));
+    assert.ok(html.includes("&lt;雪&gt;\n    `code`\n\n</samp>"));
+    assert.ok(html.includes("a &amp; b\n</samp>"));
+    assert.match(html, />exit_code<\/span><pre[^>]*><code>7<\/code><\/pre>/);
+    assert.equal(html.match(/class="nm-hidden"/g)?.length, 2);
+}
+
+// 文書中の空行を省いた場合も、隣り合うテストを別の欄に表示する。
+{
+    const parsed = parseNeplText([
+        "//: # 復帰文字",
+        "//: neplg2:test[first]",
+        '//: stdin: "A\\rB"',
+        "//: neplg2:test[second]",
+        '//: stdin: "C"',
+        "#entry main",
+    ].join("\n"));
+    assert.deepEqual(parsed.doctests.map(t => t.stdin), ["A\rB", "C"]);
+    const html = renderHtml(parseNmdAst(parsed.docText));
+    assert.equal(html.match(/class="nm-badge-main">TEST/g)?.length, 2);
+    assert.match(html, /<code>A&#13;B<\/code>/);
+    assert.match(html, /<code>C<\/code>/);
+}
+
 // 関数の別名、線型の列挙型、trait、impl でも直前の条件列を維持する。
 for (const [decl, kind] of [
     ["pub fn example sample", "fn"],

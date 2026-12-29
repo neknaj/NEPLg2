@@ -269,7 +269,8 @@ async function main() {
 
     const payload = bridge.buildEditorUpdatePayloadFromAnalysis(source, analysis);
 
-    assertHighlighted(source, payload, "//: current syntax", "comment");
+    assertHighlighted(source, payload, "//:", "doc-marker");
+    assertHighlighted(source, payload, "current syntax", "comment");
     assertHighlighted(source, payload, "#entry", "keyword");
     assertHighlighted(source, payload, "@", "keyword");
     assertHighlighted(source, payload, "\"core/result\"", "literal-string");
@@ -513,6 +514,7 @@ async function main() {
         );
     }
 
+    require("./test_editor_documentation_highlighting.js")(bridge);
     await require("./test_editor_highlight_updates.js")(bridge);
     await require("./test_editor_cursor_analysis.js")();
     console.log("editor current syntax highlighting regression passed");

@@ -1,5 +1,25 @@
+//: # Neknaj Markdown の変換
+//:
+//: 標準入力から Neknaj Markdown を読み、構文木を JSON 形式で標準出力に書き出す。
+//: `--html` を指定すると、同じ構文木から HTML を生成する。
+//:
+//: ### [実装/じっそう]
+//:
+//: - `std/env/cliarg` で引数を順に調べ、最後の `--ast` または `--html` を採用する。
+//: - `-h` と `--help` は使用方法を表示する。未知の引数には警告も表示する。
+//:   いずれの場合も標準入力を読まずに終了する。
+//: - 変換時には `read_all` で入力全体を読み、`parse_markdown` で解析する。
+//:
+//: ### [注意/ちゅうい]
+//:
+//: 入力全体と構文木をメモリに保持する。`read_all` は読み込みに失敗すると
+//: 空文字列を返すため、この例では空の文書と読み込み失敗を区別できない。
+//:
+//: ### 使用方法の表示
+//:
+//: `--help` で標準出力に表示する内容を検査する。
+//:
 //: neplg2:test[nm_help, normalize_newlines]
-//: [目的/もくてき]: help オプションが usage を表示して終了することを確認する
 //: argv: ["--help"]
 //: stdout: mlstr:
 //:     ##: Neknaj Markdown (Neknaj Prefix Language) CLI
@@ -13,20 +33,6 @@
 //:     ##:   --ast   Output AST (default)
 //:     ##:   --html  Output HTML
 //:     ##:
-//:
-//: nm: Neknaj Markdown を変換する CLI サンプル
-//:
-//: [目的/もくてき]:
-//: - `std/env/cliarg` と `read_all` を使う CLI 例を示します。
-//: - Markdown パーサと HTML 生成器を組み合わせる、少し大きめの example です。
-//:
-//: [実装/じっそう]:
-//: - 引数で `--ast` / `--html` / `--help` を解釈します。
-//: - 実行モードのときだけ stdin を読み、AST JSON か HTML を出力します。
-//:
-//: [注意/ちゅうい]:
-//: - `--help` と未知オプションでは usage を表示して終了します。
-//: - `read_all` の上限は stdlib 側の仕様に従います。
 #entry main
 #indent 4
 #target std
@@ -40,31 +46,24 @@
 #import "nm/parser" as *
 #import "nm/html_gen" as *
 
-//: NmOutputMode: nm example の出力形式
-//:
-//: [目的/もくてき]:
-//: - `--ast` / `--html` という CLI 表層の文字列を、変換本体では enum として扱います。
-//: - 出力分岐は `match` に集約し、mode 追加時の分岐漏れを検出しやすくします。
+//: ## NmOutputMode
+//: 構文木の出力形式を表す。`Ast` は JSON、`Html` は HTML を選択する。
 enum NmOutputMode:
     Ast
     Html
 
-//: NmCliArg: nm example が認識する option token
-//:
-//: [目的/もくてき]:
-//: - raw option string の比較を引数分類境界へ閉じ込めます。
-//: - 未知オプションは `Unknown` として明示し、usage 表示へつなげます。
+//: ## NmCliArg
+//: コマンドライン引数を出力形式の指定、使用方法の表示、未知の引数に分類する。
+//: `Help` と `Unknown` を区別し、未知の引数にだけ警告を出す。
 enum NmCliArg:
     Ast
     Html
     Help
     Unknown
 
-//: nm_cli_arg_from_string: argv token を typed option へ分類する
-//:
-//: [契約/けいやく]:
-//: - `--ast` / `--html` / `-h` / `--help` は対応する variant を返します。
-//: - それ以外は `Unknown` を返し、呼び出し側が warning と usage 表示を行います。
+//: ## nm_cli_arg_from_string
+//: 引数を既知のオプションと照合する。`-h` と `--help` はいずれも `Help` に対応する。
+//: どのオプションにも一致しない場合は `Unknown` を返す。
 fn nm_cli_arg_from_string %fn str NmCliArg \arg:
     if:
         eq arg "--html"
@@ -83,10 +82,8 @@ fn nm_cli_arg_from_string %fn str NmCliArg \arg:
                         else:
                             NmCliArg::Unknown
 
-//: print_usage: 利用方法を標準出力へ表示する
-//:
-//: [目的/もくてき]:
-//: - CLI の引数一覧と基本用途をまとめて表示します。
+//: ## print_usage
+//: 起動方法と出力形式の一覧を標準出力に書き出す。
 fn print_usage %impure fn void unit \void:
     println "Neknaj Markdown (Neknaj Prefix Language) CLI";
     println "";
@@ -101,10 +98,9 @@ fn print_usage %impure fn void unit \void:
     println "";
     unit
 
-//: main: 引数に応じて AST か HTML を出力する
-//:
-//: [目的/もくてき]:
-//: - help 表示と通常変換の分岐を行います。
+//: ## main
+//: プログラム名を除く引数を先頭から調べ、使用方法の表示または文書の変換を行う。
+//: 出力形式の指定を省略した場合は構文木を JSON 形式で出力する。
 fn main %impure fn void unit \void:
     let argc %i32 cliarg_count;
     let mut mode %NmOutputMode NmOutputMode::Ast;

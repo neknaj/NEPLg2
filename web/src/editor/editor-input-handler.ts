@@ -41,7 +41,18 @@ class EditorInputHandler {
             this.lastHoverIndex = -1;
         });
         on(window, 'mouseup', this.onMouseUp.bind(this));
-        on(this.canvas, 'wheel', this.onWheel.bind(this));
+        const port = this.editor.scrollPort;
+        if (port) {
+            // ホイール、スクロールバー、タッチの移動量はブラウザが同じ座標で管理する。
+            on(port, 'scroll', () => {
+                if (this.editor.scrollX === port.scrollLeft && this.editor.scrollY === port.scrollTop) return;
+                this.editor.scrollX = port.scrollLeft;
+                this.editor.scrollY = port.scrollTop;
+                this.dismissPointerHints();
+            });
+        } else {
+            on(this.canvas, 'wheel', this.onWheel.bind(this));
+        }
         on(document, 'click', (e) => {
             const editorContainer = this.canvas.closest('.panel');
             const problemsContainer = this.editor.domUI.problemsPanel ? this.editor.domUI.problemsPanel.parentElement : null;
@@ -179,22 +190,26 @@ class EditorInputHandler {
         this.editor.preferredCursorX = -1;
         this.editor.scheduleCursorDerivedHighlights();
     }
-    onWheel(e) {
-        e.preventDefault();
+    dismissPointerHints() {
+        clearTimeout(this.hoverTimeout);
+        this.lastHoverIndex = -1;
+        this.editor.domUI.hidePopup();
         this.editor.domUI.hideCompletion();
-        if (e.shiftKey) {
-            // Treat vertical wheel as horizontal scroll when shift is held
-            this.editor.scrollX += e.deltaY;
-            this.editor.scrollX = Math.max(0, this.editor.scrollX);
-        }
-        else {
-            const newScrollY = this.editor.scrollY + e.deltaY;
-            const maxScrollY = Math.max(0, this.editor.lines.length * this.editor.geom.lineHeight - this.canvas.height + this.editor.geom.padding * 2);
-            this.editor.scrollY = Math.max(0, Math.min(newScrollY, maxScrollY));
-            // Standard horizontal scroll if device supports it
-            this.editor.scrollX += e.deltaX;
-            this.editor.scrollX = Math.max(0, this.editor.scrollX);
-        }
+    }
+    // 単独で組み込まれた CanvasEditor でも本文の寸法と同じ単位を使用する。
+    onWheel(e) {
+        if (e.ctrlKey || e.metaKey) return;
+        e.preventDefault();
+        this.dismissPointerHints();
+        this.editor.renderer.recalculateLinePositions();
+        const { width, height } = this.canvas.getBoundingClientRect();
+        const unit = e.deltaMode === 1 ? this.editor.geom.lineHeight : 1;
+        const x = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+        const y = e.shiftKey ? 0 : e.deltaY;
+        this.editor.setScrollPosition(
+            this.editor.scrollX + x * (e.deltaMode === 2 ? width : unit),
+            this.editor.scrollY + y * (e.deltaMode === 2 ? height : unit),
+        );
     }
     onInput(e) {
         if (this.editor.isComposing)
@@ -211,7 +226,7 @@ class EditorInputHandler {
         }
     }
     async onKeydown(e) {
-        if (this.editor.isComposing)
+        if (this.editor.isComposing || e.isComposing)
             return;
         const isEditable = !this.editor.getEditable || this.editor.getEditable();
         const coreBridge = this.editor.getCoreBridge ? this.editor.getCoreBridge() : null;
@@ -340,6 +355,13 @@ class EditorInputHandler {
                 break;
             case 'Home':
             case 'End':
+                if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    this.editor.setCursor(e.key === 'Home' ? 0 : this.editor.text.length);
+                    if (!e.shiftKey) this.editor.selectionStart = this.editor.cursor;
+                    this.editor.selectionEnd = this.editor.cursor;
+                    return;
+                }
                 if (this.editor.applyCoreStateCommand({
                     kind: 'move_cursor_line_boundary',
                     boundary: e.key === 'Home' ? 'home' : 'end',

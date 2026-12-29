@@ -312,7 +312,9 @@ async function checkUpdates(bridge) {
     assert.equal(workers.length, 0);
     assert.equal(rebuilds, 1, "a document replacement publishes its new text once");
     checkTokens(fib, editor.tokens);
-    assertType(fib, editor.tokens, fib.split("\n")[0], "comment");
+    assertType(fib, editor.tokens, "//:", "doc-marker");
+    assertType(fib, editor.tokens, "neplg2:test", "doc-key");
+    assertType(fib, editor.tokens, "normalize_newlines", "doc-option");
     assertType(fib, editor.tokens, "#entry", "keyword");
     assertType(fib, editor.tokens, "main", "function", fib.indexOf("fn main"));
     assertType(fib, editor.tokens, "\"fib = \"", "literal-string");

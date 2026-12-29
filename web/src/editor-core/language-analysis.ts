@@ -1,4 +1,5 @@
 import { byTokenIndex, indexExpressions, indexReferences, indexTokens, walkAnalysisNodes } from './analysis-indices.js';
+import { DOCUMENTATION_TYPES, documentationEditRange, highlightDocumentation } from './documentation-highlight.js';
 import { containsRawBlock, highlightDirective, highlightLines, normalizeTokenType } from './nepl-highlight.js';
 
 export type AnalysisSpan = {
@@ -125,6 +126,7 @@ export type EditorTokenType =
     | 'literal-string'
     | 'literal-char'
     | 'comment'
+    | typeof DOCUMENTATION_TYPES[number]
     | 'function'
     | 'number'
     | 'literal-number'
@@ -611,6 +613,7 @@ const EDITOR_TOKEN_TYPE_VALUES = new Set<EditorTokenType>([
     'literal-string',
     'literal-char',
     'comment',
+    ...DOCUMENTATION_TYPES,
     'function',
     'number',
     'literal-number',
@@ -793,7 +796,8 @@ function buildEditorTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
     }
 
     output.sort((left, right) => left.startIndex - right.startIndex || left.endIndex - right.endIndex);
-    return output.filter((token, i) => i === 0 || token.startIndex >= output[i - 1].endIndex);
+    const ordered = output.filter((token, i) => i === 0 || token.startIndex >= output[i - 1].endIndex);
+    return highlightDocumentation(prepared.text, ordered);
 }
 
 function buildSemanticHighlightTokens(prepared: PreparedLanguageAnalysis): EditorToken[] {
@@ -808,7 +812,8 @@ function buildSemanticHighlightTokens(prepared: PreparedLanguageAnalysis): Edito
     for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
         const token = tokens[tokenIndex];
         const kind = String(token?.kind ?? '');
-        if (skipKinds.has(kind) || kind.startsWith('Dir')) {
+        // DocComment の行全体を意味分類の comment で上書きすると、文書内の分類が失われる。
+        if (skipKinds.has(kind) || kind.startsWith('Dir') || kind === 'DocComment') {
             continue;
         }
         const span = spanFromPrepared(prepared, token);
@@ -913,24 +918,26 @@ export function buildEditorUpdatePayloadFromAnalysis(text: string, snapshot?: La
 }
 
 // 表示に必要な字句だけを直ちに返す。編集範囲の両端を行境界に広げ、
-// 結合・分割された行だけを読み直す。前の版の意味解析結果には依存しない。
+// 結合・分割された行と、その編集の影響を受ける文書行を読み直す。
 export function previewTokens(text: string, previousText?: string, previous?: EditorToken[] | null): EditorToken[] {
-    const out: EditorToken[] = [];
+    let out: EditorToken[] = [];
     // 埋め込み命令の範囲は指令と後続行の字下げで決まる。指令の削除時にも
     // 表示を残さないよう、埋め込みを含む版の更新は先頭から状態を求める。
     if (previousText == null || !previous || containsRawBlock(text) || containsRawBlock(previousText)) {
         highlightLines(text, 0, text.length, out);
-        return out;
+        return highlightDocumentation(text, out);
     }
     const diff = diffTexts(previousText, text);
     if (!diff) return previous;
-    const start = diff.start === 0 ? 0 : text.lastIndexOf('\n', diff.start - 1) + 1;
+    const first = diff.start === 0 ? 0 : text.lastIndexOf('\n', diff.start - 1) + 1;
     const newline = text.indexOf('\n', diff.nextEnd);
-    const end = newline < 0 ? text.length : newline;
+    const { start, end } = documentationEditRange(text, previousText, first, newline < 0 ? text.length : newline, diff.delta);
     const previousEnd = end - diff.delta;
     let i = 0;
     while (i < previous.length && previous[i].endIndex <= start) out.push(previous[i++]);
+    const changed = out.length;
     highlightLines(text, start, end, out);
+    out = highlightDocumentation(text, out, changed);
     while (i < previous.length && previous[i].startIndex < previousEnd) i++;
     for (; i < previous.length; i++) {
         const token = previous[i];

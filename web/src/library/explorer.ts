@@ -2,6 +2,8 @@ export class FileExplorer {
     container: HTMLElement;
     vfs: any;
     onFileClick: (path: string) => void;
+    private selectedPath: string | null = null;
+    private readonly items = new Map<string, HTMLElement>();
     onFileDragStart: ((path: string, event: DragEvent) => void) | null;
     expandedFolders: Set<string> = new Set(['/', '/examples', '/stdlib']);
 
@@ -21,20 +23,37 @@ export class FileExplorer {
         this.render();
     }
 
-    render() {
-        this.container.innerHTML = "";
-        const rootItems = this.vfs.listDir('/');
-        rootItems.forEach((name: string) => {
-            this.renderItem('/', name, this.container);
-        });
+    selectPath(path: string | null) {
+        if (this.selectedPath) this.items.get(this.selectedPath)?.removeAttribute('aria-current');
+        this.selectedPath = path;
+        if (path) this.items.get(path)?.setAttribute('aria-current', 'true');
     }
 
-    renderItem(parentPath: string, name: string, parentEl: HTMLElement) {
+    render() {
+        const { scrollTop, scrollLeft } = this.container;
+        const active = document.activeElement;
+        const focused = active instanceof HTMLElement && this.container.contains(active) ? active.dataset.path : null;
+        this.items.clear();
+        const list = document.createDocumentFragment();
+        for (const name of this.vfs.listDir('/')) this.renderItem('/', name, list);
+        this.container.replaceChildren(list);
+        this.selectPath(this.selectedPath);
+        if (focused) this.items.get(focused)?.focus({ preventScroll: true });
+        this.container.scrollTop = scrollTop;
+        this.container.scrollLeft = scrollLeft;
+    }
+
+    renderItem(parentPath: string, name: string, parentEl: HTMLElement | DocumentFragment) {
         const fullPath = (parentPath === '/' ? '/' : parentPath + '/') + name;
         const isDir = this.vfs.isDir(fullPath);
         const isOpen = isDir && this.expandedFolders.has(fullPath);
 
-        const itemEl = document.createElement('div');
+        const itemEl = document.createElement('button');
+        itemEl.type = 'button';
+        itemEl.title = fullPath;
+        itemEl.dataset.path = fullPath;
+        if (isDir) itemEl.setAttribute('aria-expanded', String(isOpen));
+        this.items.set(fullPath, itemEl);
         itemEl.className = `explorer-item ${isDir ? 'folder' : 'file'}`;
         if (isOpen) {
             itemEl.classList.add('open');

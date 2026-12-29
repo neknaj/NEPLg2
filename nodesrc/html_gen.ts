@@ -8,7 +8,7 @@
 // - 依存を増やさず、Node 標準ライブラリだけで完結させる
 // - 外部ライブラリを使用しない
 
-import type { BlockNode, InlineNode } from "./parser";
+import { parseDoctestMeta, type BlockNode, type InlineNode } from "./parser";
 
 // ===== HTML Utilities =====
 
@@ -199,13 +199,7 @@ function renderCodeBlock(text: string): string {
 // ===== ANSI to HTML =====
 
 function ansiToHtml(text: string): string {
-  const esc = escapeHtml(text);
-  let out = esc
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+  let out = escapeHtml(text);
 
   out = out.replace(/\\x1b\[0m/g, "</span>");
   out = out.replace(/\\x1b\[31m/g, '<span style="color:var(--err)">');
@@ -222,84 +216,7 @@ function ansiToHtml(text: string): string {
 
 // ===== Doctest Rendering =====
 
-function decodeDoctestValue(raw: string): string {
-  const s = String(raw ?? "").trim();
-  if (s.startsWith('"') && s.endsWith('"')) {
-    try {
-      return JSON.parse(s);
-    } catch {
-      return s.slice(1, -1);
-    }
-  }
-  if (s.startsWith("'") && s.endsWith("'")) {
-    return s.slice(1, -1);
-  }
-  return s.replace(/\\n/g, "\n").replace(/\\r/g, "\r").replace(/\\t/g, "\t");
-}
-
-interface DoctestRow {
-  key: string;
-  value: string;
-}
-
-interface DoctestMeta {
-  caseId?: string;
-  head: string;
-  flags: string[];
-  rows: DoctestRow[];
-}
-
-function parseDoctestMeta(rawText: string): DoctestMeta | null {
-  const raw = String(rawText ?? "").replace(/\r\n/g, "\n");
-  const firstNl = raw.indexOf("\n");
-  const head = (firstNl >= 0 ? raw.slice(0, firstNl) : raw).trim();
-
-  const match = head.match(/^\s*neplg2:test(?:\[(.*?)\])?\s*$/);
-  if (!match) return null;
-  const flagsStr = match[1] ?? "";
-  const flags = flagsStr.split(",").map(s => s.trim()).filter(s => s.length > 0);
-
-  const tail = firstNl >= 0 ? raw.slice(firstNl + 1) : "";
-  const lines = tail.split("\n");
-  let caseId: string | undefined;
-  const rows: DoctestRow[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    let ln = String(lines[i] ?? "").trim();
-    if (!ln) continue;
-    const id = ln.match(/^case\s*:\s*([a-z][a-z0-9]*(?:_[a-z0-9]+)*)$/);
-    if (id) { caseId = id[1]; continue; }
-    const m = ln.match(/^(stdin|stdout|stderr|ret|exit_code|diag_code|diag_codes)\s*:\s*([\s\S]*)$/);
-    if (!m) continue;
-    const key = m[1];
-    let valueRaw = m[2] ?? "";
-
-    const q = valueRaw.startsWith('"') ? '"' : valueRaw.startsWith("'") ? "'" : "";
-    if (q) {
-      let esc = false;
-      let closed = false;
-      for (let p = 1; p < valueRaw.length; p++) {
-        const ch = valueRaw[p];
-        if (esc) { esc = false; continue; }
-        if (ch === "\\") { esc = true; continue; }
-        if (ch === q) { closed = true; break; }
-      }
-      while (!closed && i + 1 < lines.length) {
-        i += 1;
-        valueRaw += "\n" + lines[i];
-        esc = false;
-        for (let p = 1; p < valueRaw.length; p++) {
-          const ch = valueRaw[p];
-          if (esc) { esc = false; continue; }
-          if (ch === "\\") { esc = true; continue; }
-          if (ch === q) { closed = true; break; }
-        }
-      }
-    }
-    rows.push({ key, value: decodeDoctestValue(valueRaw) });
-  }
-
-  return { head, flags, rows, caseId };
-}
+type DoctestMeta = NonNullable<ReturnType<typeof parseDoctestMeta>>;
 
 interface CodeNodeForDoctest {
   lang?: string;
@@ -312,7 +229,7 @@ function renderDoctestBlock(meta: DoctestMeta, codeNode: CodeNodeForDoctest | nu
 
   out += `<div class="nm-code-header">`;
   out += `<span class="nm-badge-main">TEST</span>`;
-  for (const flag of meta.flags) {
+  for (const flag of meta.tags) {
     out += `<span class="nm-badge-flag">${escapeHtml(flag)}</span>`;
   }
   out += `</div>`;
@@ -329,14 +246,15 @@ function renderDoctestBlock(meta: DoctestMeta, codeNode: CodeNodeForDoctest | nu
     out += `<div class="nm-code-footer">`;
     for (const row of meta.rows) {
       const key = row.key;
-      const value = row.value;
+      const value = typeof row.value === "string" ? row.value : JSON.stringify(row.value);
       if (key === "ret") {
         out += `<div class="nm-doctest-row"><span class="nm-doctest-badge">${escapeHtml(key)}</span><code class="nm-doctest-inline">${escapeHtml(value)}</code></div>`;
-      } else if (key === "stdout" || key === "stderr") {
-        const htmlVal = ansiToHtml(value);
-        out += `<div class="nm-doctest-row"><span class="nm-doctest-badge">${escapeHtml(key)}</span><pre class="nm-doctest-pre">${htmlVal}</pre></div>`;
       } else {
-        out += `<div class="nm-doctest-row"><span class="nm-doctest-badge">${escapeHtml(key)}</span><pre class="nm-doctest-pre">${escapeHtml(value)}</pre></div>`;
+        // pre の直後の改行と CR は HTML の構文解析時に変化する。入力を再利用できる形で保持する。
+        const output = key === "stdout" || key === "stderr";
+        const tag = output ? "samp" : "code";
+        const content = (output ? ansiToHtml(value) : escapeHtml(value)).replace(/\r/g, "&#13;");
+        out += `<div class="nm-doctest-row"><span class="nm-doctest-badge">${escapeHtml(key)}</span><pre class="nm-doctest-pre"><${tag}>${content}</${tag}></pre></div>`;
       }
     }
     out += `</div>`;

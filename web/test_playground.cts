@@ -582,6 +582,12 @@ async function checkVectorText(page: Page) {
 async function checkCompactLayout(page: Page) {
     for (const width of [390, 764, 1024]) {
         await page.setViewportSize({ width, height: 720 });
+        const menu = page.locator("#tools-button");
+        const compact = await menu.isVisible();
+        if (compact) {
+            await menu.click();
+            assert.equal(await menu.getAttribute("aria-expanded"), "true");
+        }
         const positions = await page.evaluate(() => {
             const logo = document.querySelector(".logo")!.getBoundingClientRect();
             const link = document.querySelector(".header-link")!.getBoundingClientRect();
@@ -589,10 +595,16 @@ async function checkCompactLayout(page: Page) {
             const header = document.querySelector(".app-header")!.getBoundingClientRect();
             const debug = document.querySelector(".gui-debug-toggle")!.getBoundingClientRect();
             const terminal = document.querySelector(".terminal-content")!.getBoundingClientRect();
-            return [logo.right <= link.left || logo.bottom <= link.top, stop.right <= innerWidth,
+            return [link.width > 0 && link.left >= 0 && link.right <= innerWidth && link.bottom <= innerHeight,
+                logo.right <= link.left || logo.bottom <= link.top, stop.right <= innerWidth,
                 stop.bottom <= header.bottom, debug.top >= terminal.bottom];
         });
         assert.ok(positions.every(Boolean), JSON.stringify({ width, positions }));
+        if (compact) {
+            await page.keyboard.press("Escape");
+            assert.equal(await menu.getAttribute("aria-expanded"), "false");
+            assert.equal(await page.locator(".header-link").first().isVisible(), false);
+        }
     }
 }
 

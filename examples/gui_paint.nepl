@@ -1,18 +1,10 @@
+//: # マス目への描画と色の選択
+//: 16 列 12 行の描画領域に、選択した色でマスを塗る。主ボタンを押したときと、押したまま移動したときに描画位置を判定する。
+//: 最大 3 回の描画を記録する。同じマスへの描画も 1 回と数える。消去すると描画記録を空にし、最初の色に戻す。
+//: `--once` を指定すると、左上を起点に右へ 2 マス、下へ 3 マスの位置を塗った画面を出力して終了する。
+//:
 //: neplg2:test[gui_paint, normalize_newlines]
-//: [目的/もくてき]: Paint GUI app が pointer event と ActionId を NEPL 側の update で処理できることを確認する
 //: argv: ["--once"]
-//:
-//: gui_paint: pointer input を使う小さな paint app example
-//:
-//: [目的/もくてき]:
-//: - button action だけでなく、full `GuiWebEvent` の pointer position を model update に使います。
-//: - model は `Option PaintCell` の bounded stroke storage、選択色、stroke count を field として保持します。
-//: - host の raw `ActionId` は `PaintAction` へ decode し、application update は enum と `match` で扱います。
-//: - capacity overflow や canvas 外 pointer は `PaintUpdateError` として返し、event loop 側で owner を回収します。
-//:
-//: [注意/ちゅうい]:
-//: - 現在は stdout fallback の軽量 example なので、stroke storage は固定容量です。
-//: - 任意長 stroke buffer は `alloc/gui` の collection-backed widget state が安定した後に拡張します。
 #entry main
 #indent 4
 #target std
@@ -34,11 +26,8 @@
 fn main_window %fn void i32 \void:
     12
 
-//: PaintColor: palette で選択できる色
-//:
-//: [目的/もくてき]:
-//: - 0 / 1 / 2 の raw code を model の意味として扱わず、選択色を enum で表します。
-//: - Web stdout protocol へ出す直前だけ、palette index として i32 code へ変換します。
+//: ## PaintColor
+//: パレットの 3 色を `A`、`B`、`C` で区別する。初期状態では `A` を選択する。
 enum PaintColor:
     A
     B
@@ -52,11 +41,8 @@ impl Copy for PaintColor:
     fn copy_mark %fn PaintColor PaintColor \color:
         color
 
-//: PaintAction: paint tool の control action
-//:
-//: [目的/もくてき]:
-//: - palette 選択と clear を enum として表し、raw `ActionId` 比較を update 本体から外します。
-//: - `Select` は payload として `PaintColor` を持つため、色追加時の分岐漏れを見つけやすくします。
+//: ## PaintAction
+//: `Select` は色の選択、`Clear` はすべての描画の消去を表す。未知の操作 `Unknown` では状態を維持する。
 enum PaintAction:
     Select %PaintColor
     Clear
@@ -70,11 +56,8 @@ impl Copy for PaintAction:
     fn copy_mark %fn PaintAction PaintAction \action:
         action
 
-//: PaintCell: canvas 上の 1 stroke point
-//:
-//: [目的/もくてき]:
-//: - cell index と描画時点の色をまとめ、現在選択中の色とは独立して stroke を再描画します。
-//: - 欠如は `Option PaintCell` で表し、数値 sentinel は使いません。
+//: ## PaintCell
+//: 描画したマスの通し番号 `slot` と描画時の色 `color` を保持する。番号は左上を 0 とし、行ごとに左から右へ割り当てる。
 struct PaintCell:
     slot %i32
     color %PaintColor
@@ -87,10 +70,8 @@ impl Copy for PaintCell:
     fn copy_mark %fn PaintCell PaintCell \cell:
         cell
 
-//: PaintUpdateErrorKind: paint model update の失敗理由
-//:
-//: [目的/もくてき]:
-//: - capacity overflow と pointer outside canvas を enum として分け、呼び出し側が `match` で扱えるようにします。
+//: ## PaintUpdateErrorKind
+//: `CapacityFull` は記録数が上限に達した状態、`PointerOutsideCanvas` は指定したマスが描画領域の外にある状態を表す。
 enum PaintUpdateErrorKind:
     CapacityFull
     PointerOutsideCanvas
@@ -103,6 +84,8 @@ impl Copy for PaintUpdateErrorKind:
     fn copy_mark %fn PaintUpdateErrorKind PaintUpdateErrorKind \kind:
         kind
 
+//: ## PaintModel
+//: 描画記録を追加順に 3 個の `Option PaintCell` に保持する。`count` は使用中の記録数、`color` は次の描画に使う色である。
 struct PaintModel:
     slot0 %Option PaintCell
     slot1 %Option PaintCell
@@ -110,6 +93,8 @@ struct PaintModel:
     color %PaintColor
     count %i32
 
+//: ## PaintUpdateError
+//: 更新に失敗した理由と更新前の状態を保持する。イベントループはこの状態から描画を継続できる。
 struct PaintUpdateError:
     model %PaintModel
     kind %PaintUpdateErrorKind
@@ -248,11 +233,11 @@ fn paint_slot_x %fn i32 i32 \slot:
 fn paint_slot_y %fn i32 i32 \slot:
     div_s slot 16
 
-//: paint_set_cell_result: stroke point を model に追加する
+//: ## paint_set_cell_result
+//: 指定された位置と現在の色を空き領域に記録し、記録数を 1 増やす。
 //:
-//: [契約/けいやく]:
-//: - capacity に空きがある場合は、現在選択中の色を持つ `PaintCell` を `Option::Some` として格納します。
-//: - capacity が尽きている場合は model owner を `PaintUpdateError` へ入れて返し、caller が回収できるようにします。
+//: ### [注意/ちゅうい]
+//: 呼び出し側で列と行の範囲を検査する。記録が 3 個ある場合は、変更前の状態を `CapacityFull` とともに返す。
 fn paint_set_cell_result %fn PaintModel fn i32 fn i32 Result PaintModel PaintUpdateError \model\cell_x\cell_y:
     let slot_value %i32 paint_slot_from_cell cell_x cell_y
     let color %PaintColor paint_color &model

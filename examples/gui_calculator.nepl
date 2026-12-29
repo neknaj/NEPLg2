@@ -1,18 +1,9 @@
+//: # 整数の四則電卓
+//: 4 行 4 列のボタンで整数を入力し、加減乗除を行う。演算を続けて入力すると、保留中の計算を入力順に実行する。
+//: `--once` を指定すると、7 に 5 を加え、結果の 12 を表示する画面を出力して終了する。
+//:
 //: neplg2:test[gui_calculator, normalize_newlines]
-//: [目的/もくてき]: 電卓 GUI app が NEPL 側の model / update / view だけで入力と再描画を扱えることを確認する
 //: argv: ["--once"]
-//:
-//: gui_calculator: The Elm Architecture 風の四則電卓 example
-//:
-//: [目的/もくてき]:
-//: - button closure ではなく `ActionId` を view に埋め込み、update が action を解釈します。
-//: - Web backend の action / pointer host detail は `platforms/gui/web` に閉じ、example は typed event だけを読みます。
-//:
-//: [実装/じっそう]:
-//: - `CalculatorModel` は表示値、保留値、演算子、入力中フラグを型付き field として持ちます。
-//: - `ActionId` の raw 数値は `CalculatorAction` へ decode し、以降の update は enum と `match` で扱います。
-//: - `calculator_update_action` は数字、四則演算、等号、clear を純粋に model 変換します。
-//: - `calculator_present_frame` は display と 4x4 button grid を stdout protocol へ出力します。
 #entry main
 #indent 4
 #target std
@@ -34,11 +25,8 @@
 fn main_window %fn void i32 \void:
     10
 
-//: CalculatorOp: 電卓が保留できる二項演算
-//:
-//: [目的/もくてき]:
-//: - `1` / `2` のような raw code を model 内部へ持ち込まず、演算の意味を enum として表します。
-//: - `match` の網羅性により、演算追加時に update と表示側の修正漏れを見つけやすくします。
+//: ## CalculatorOp
+//: `Add`、`Sub`、`Mul`、`Div` は保留中の四則演算を表す。`None` は演算が未指定の状態である。
 enum CalculatorOp:
     None
     Add
@@ -54,11 +42,8 @@ impl Copy for CalculatorOp:
     fn copy_mark %fn CalculatorOp CalculatorOp \op:
         op
 
-//: CalculatorAction: GUI button から update へ渡す typed action
-//:
-//: [目的/もくてき]:
-//: - Web host 境界の `ActionId` と application logic を分離します。
-//: - 数字 button は payload として digit を持ち、演算 button は variant で意味を持ちます。
+//: ## CalculatorAction
+//: 数字の入力は `Digit` に値を付けて表す。四則演算、等号、消去はそれぞれ独立した操作である。
 enum CalculatorAction:
     Digit %i32
     Add
@@ -77,6 +62,8 @@ impl Copy for CalculatorAction:
     fn copy_mark %fn CalculatorAction CalculatorAction \action:
         action
 
+//: ## CalculatorModel
+//: 表示値 `value`、保留中の左辺 `pending`、演算 `op`、数値の入力中かどうかを示す `entering` を保持する。
 struct CalculatorModel:
     value %i32
     pending %i32
@@ -91,11 +78,8 @@ impl Copy for CalculatorModel:
     fn copy_mark %fn CalculatorModel CalculatorModel \model:
         model
 
-//: calculator_model_new: typed model を構築する
-//:
-//: [目的/もくてき]:
-//: - packed i32 ではなく、各 field の意味を型で保持します。
-//: - 表示上の制限は入力 update 側の clamp で扱い、model accessor は単純な読取に保ちます。
+//: ## calculator_model_new
+//: 4 個の引数から電卓の状態を構成する。`entering` が真のとき、次の数字を現在の表示値の末尾に追加する。
 fn calculator_model_new %fn i32 fn i32 fn CalculatorOp fn bool CalculatorModel \value\pending\op\entering:
     CalculatorModel value pending op entering
 
@@ -146,11 +130,8 @@ fn calculator_action_clear %fn void ActionId \void:
 fn calculator_action_raw %fn ActionId i32 \action:
     action_id_value action
 
-//: calculator_decode_action: host 境界の ActionId を typed action へ変換する
-//:
-//: [目的/もくてき]:
-//: - raw action number の比較を update 本体から隔離します。
-//: - 未知の id は `Unknown` として扱い、silent no-op の理由を enum variant として残します。
+//: ## calculator_decode_action
+//: ボタンの識別子を `CalculatorAction` に変換する。1 から 9 は同じ数字を、10 は数字の 0 を表す。未登録の識別子は `Unknown` とする。
 fn calculator_decode_action %fn ActionId CalculatorAction \action:
     let raw %i32 calculator_action_raw action
     match raw:
@@ -208,6 +189,8 @@ fn calculator_encode_action %fn CalculatorAction ActionId \action:
         CalculatorAction::Unknown:
             action_id 0
 
+//: ## calculator_safe_div
+//: 右辺が 0 の場合は左辺の値を維持する。それ以外の場合は `div_s` で符号付き整数の商を求める。
 fn calculator_safe_div %fn i32 fn i32 i32 \left\right:
     if:
         eq right 0
@@ -259,6 +242,8 @@ fn calculator_update_digit %fn CalculatorModel fn i32 CalculatorModel \model\dig
     let op %CalculatorOp calculator_model_op &model
     calculator_model_new next_value pending op true
 
+//: ## calculator_start_op
+//: 右辺の入力中に別の演算を選択すると、保留していた計算の結果を次の左辺とする。右辺の入力前なら、演算の選択だけを変更する。
 fn calculator_start_op %fn CalculatorModel fn CalculatorOp CalculatorModel \model\next_op:
     let value %i32 calculator_model_value &model
     let pending %i32 calculator_model_pending &model
@@ -399,11 +384,8 @@ fn calculator_digit_label %fn i32 str \digit:
         _:
             "?"
 
-//: calculator_button_action_model: button grid index を typed action へ写像する
-//:
-//: [目的/もくてき]:
-//: - 画面上の index は view layout の都合であり、update へは `CalculatorAction` として渡します。
-//: - raw `ActionId` 生成、label、色分けはこの typed action から派生させます。
+//: ## calculator_button_action_model
+//: 左上を 0 として行ごとに右へ数え、ボタンの位置を操作に対応付ける。0 から 15 までの範囲外には `Unknown` を返す。
 fn calculator_button_action_model %fn i32 CalculatorAction \index:
     match index:
         0:

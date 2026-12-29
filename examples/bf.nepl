@@ -1,5 +1,16 @@
+//: # Brainfuck の対話型インタープリタ
+//: 標準入力の各行を独立したプログラムとして解釈する。各行の実行前に 30,000 個のセルを 0 で初期化する。
+//: 左右の端を越えると反対側の端に移動する。セルの値は 0 から 255 の範囲で循環する。
+//:
+//: ## [入出力/にゅうしゅつりょく]
+//: `.` は現在の値を 1 バイト出力する。`,` は標準入力を消費せず、現在のセルに 0 を書き込む。
+//: 空行または入力終了で対話を終了する。Web Playground では `Ctrl+D` で入力を終了できる。
+//:
+//: ## [実行例/じっこうれい]
+//:
+//: ループで隣のセルに 64 を加え、さらに 1 を加えて `A` を出力する。
+//:
 //: neplg2:test[bf_loop_output, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: loop を使った転送と出力が正しく動くことを確認する
 //: stdin: "++++++++[>++++++++<-]>+.\n"
 //: stdout: mlstr:
 //:     ##: Brainfuck Runner
@@ -8,8 +19,9 @@
 //:     ##: > A
 //:     ##: > bye
 //:
+//: 対応する `[` がない `]` は実行前に検出する。
+//:
 //: neplg2:test[bf_unmatched_right_bracket, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: 不正なジャンプ対応がエラーとして報告されることを確認する
 //: stdin: "]\n"
 //: stdout: mlstr:
 //:     ##: Brainfuck Runner
@@ -17,20 +29,6 @@
 //:     ##:
 //:     ##: > error: unmatched ']'
 //:     ##: > bye
-//:
-//: bf: Brainfuck 実行器のサンプル
-//:
-//: [目的/もくてき]:
-//: - 文字列を簡単な VM で逐次解釈する例を示します。
-//: - `Vec` / `Stack` / 文字列 byte API を組み合わせる、少し大きめの example です。
-//:
-//: [実装/じっそう]:
-//: - `[` と `]` の対応をジャンプ表に記録する。ジャンプ表とテープは `v::filled` で全要素を 0 に初期化し、確保失敗時はエラーを報告する。
-//: - 実行時は `pc` と `dp` を進めながら 1 命令ずつ解釈します。
-//:
-//: [注意/ちゅうい]:
-//: - `,` は簡略化のため常に 0 を読み込みます。
-//: - メモリテープは固定長 30000 セルで、左右端は循環します。
 
 #entry main
 #indent 4
@@ -48,14 +46,8 @@
 #import "alloc/collections/vec" as v
 #import "alloc/collections/vec" as { Vec }
 
-//: BfCommand: Brainfuck の 1 byte 命令を分類した値
-//:
-//: [目的/もくてき]:
-//: - `43` や `91` のような ASCII 数値を VM 本体へ散らさず、命令の意味を enum として保持します。
-//: - 実行 loop と jump table compiler は `match` で全命令を扱い、分岐漏れを見つけやすくします。
-//:
-//: [注意/ちゅうい]:
-//: - Brainfuck 以外の文字は comment として扱うため `Other` に分類します。
+//: ## BfCommand
+//: 値の増減、位置の移動、入出力、ループの開始と終了を表す。命令に該当しないバイトは `Other` として読み飛ばす。
 enum BfCommand:
     Inc
     Dec
@@ -67,11 +59,9 @@ enum BfCommand:
     LoopEnd
     Other
 
-//: bf_command_from_byte: 入力 byte を Brainfuck 命令 enum へ分類する
-//:
-//: [契約/けいやく]:
-//: - `+ - > < . , [ ]` は対応する `BfCommand` を返します。
-//: - それ以外の byte は `Other` を返し、実行時は no-op comment として扱います。
+//: ## bf_command_from_byte
+//: `+`、`-`、`>`、`<`、`.`、`,`、`[`、`]` の ASCII コードを対応する `BfCommand` に変換する。
+//: ジャンプ表の作成時と命令の実行時に同じ分類を使う。
 fn bf_command_from_byte %fn i32 BfCommand \byte:
     match byte:
         43:
@@ -93,42 +83,38 @@ fn bf_command_from_byte %fn i32 BfCommand \byte:
         _:
             BfCommand::Other
 
-//: print_error: Brainfuck 実行時エラーを赤色で表示する
-//:
-//: [目的/もくてき]:
-//: - ジャンプ対応不整合などを利用者へ分かりやすく伝えます。
+//: ## print_error
+//: エラーの内容を `error: ` に続けて標準出力に表示する。端末では接頭辞を赤の太字、本文を赤で示す。
 fn print_error %impure fn str unit \msg:
     let label_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Red;
     print_style label_style "error: ";
     println_color AnsiColor::Red msg
 
-//: print_prompt: REPL の入力待ちプロンプトを表示する
-//:
-//: [目的/もくてき]:
-//: - 各入力行の先頭を視認しやすくします。
+//: ## print_prompt
+//: 次のプログラムの入力位置を示すため、緑の太字で `> ` を表示する。末尾には改行を加えない。
 fn print_prompt %impure fn void unit \void:
     let prompt_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Green;
     print_style prompt_style "> "
 
-//: cell_inc: Brainfuck cell を 1 増やす
-//:
-//: [目的/もくてき]:
-//: - byte cell として 0..255 の範囲で循環させます。
+//: ## cell_inc
+//: セルの値を 1 増やす。255 の次は 0 とする。
 fn cell_inc %fn i32 i32 \v:
     let next %i32 add v 1
     if ge next 256 0 next
 
-//: cell_dec: Brainfuck cell を 1 減らす
-//:
-//: [目的/もくてき]:
-//: - byte cell として 0..255 の範囲で循環させます。
+//: ## cell_dec
+//: セルの値を 1 減らす。0 の次は 255 とする。
 fn cell_dec %fn i32 i32 \v:
     if eq v 0 255 sub v 1
 
-//: compile_jumps: '[' と ']' のジャンプ先を事前計算する
+//: ## compile_jumps
+//: ソースを先頭から走査し、`[` のバイト位置をスタックに積む。`]` に到達すると直近の `[` の位置を取り出し、互いの位置をジャンプ表に記録する。
 //:
-//: [目的/もくてき]:
-//: - ループ命令の対応位置を `Vec i32` に保存し、実行時の分岐を O(1) にします。
+//: ### [注意/ちゅうい]
+//: 対応する命令がない場合やメモリの確保に失敗した場合は、確保済みの領域を解放して `Err` を返す。成功時は呼び出し側がジャンプ表を所有する。
+//:
+//: ### [計算量/けいさんりょう]
+//: 表の作成時間と必要な領域はソースのバイト数に比例する。実行時のジャンプ先は一定時間で取得できる。
 fn compile_jumps %impure fn str Result Vec i32 str \code:
     let code_len string::len code
     match v::filled code_len 0:
@@ -216,10 +202,8 @@ fn compile_jumps %impure fn str Result Vec i32 str \code:
                                     v::free jump_table;
                                     err msg
 
-//: current_cell: テープの現在セルを読む
-//:
-//: [目的/もくてき]:
-//: - 範囲外を 0 として扱い、VM ループ側を簡潔に保ちます。
+//: ## current_cell
+//: テープを借用し、`idx` 番目のセルの値を返す。添字が範囲外の場合は 0 を返す。
 fn current_cell %fn &Vec i32 fn i32 i32 \tape\idx:
     match v::get tape idx:
         Option::Some cell:
@@ -227,10 +211,8 @@ fn current_cell %fn &Vec i32 fn i32 i32 \tape\idx:
         Option::None:
             0
 
-//: jump_target: ジャンプ表から移動先を読む
-//:
-//: [目的/もくてき]:
-//: - ジャンプ表が不正な場合は現在位置に留め、範囲外アクセスを避けます。
+//: ## jump_target
+//: ジャンプ表を借用し、`pc` に対応するループ命令の位置を返す。`pc` が範囲外の場合は引数の `pc` を返す。
 fn jump_target %fn &Vec i32 fn i32 i32 \jump_table\pc:
     match v::get jump_table pc:
         Option::Some target:
@@ -238,13 +220,12 @@ fn jump_target %fn &Vec i32 fn i32 i32 \jump_table\pc:
         Option::None:
             pc
 
-//: eval_line: 1 行の Brainfuck プログラムを実行する
+//: ## eval_line
+//: 長さ `tape_len` のテープとジャンプ表を用意し、命令位置 `pc` とセルの位置 `ptr_idx` を更新しながら実行する。
+//: `[` でセルが 0 のとき、または `]` でセルが 0 以外のとき、対応する命令の直後へ移動する。
 //:
-//: [目的/もくてき]:
-//: - ジャンプ表を準備し、1 命令ずつ解釈して出力します。
-//:
-//: [注意点/ちゅういてん]:
-//: - テープ長は呼び出し側から明示的に受け取り、内部表現には `Vec i32` を使います。
+//: ### [注意/ちゅうい]
+//: `tape_len` には正の値を指定する。プログラムが末尾に達すると改行を出力し、ジャンプ表とテープを解放する。実行する命令数に上限はない。
 fn eval_line %impure fn i32 impure fn str unit \tape_len\code:
     let code_len string::len code;
     match v::filled tape_len 0:
@@ -317,10 +298,9 @@ fn eval_line %impure fn i32 impure fn str unit \tape_len\code:
 
             v::free tape
 
-//: main: Brainfuck REPL のエントリーポイント
-//:
-//: [目的/もくてき]:
-//: - バナーを表示し、1 行ごとに Brainfuck プログラムを受け付けます。
+//: ## main
+//: 案内を表示し、`read_line` で 1 行ずつ読み取る。命令の対応に誤りがあっても、次の行を受け付ける。
+//: `read_line` が空文字列を返した時点で `bye` を表示して終了する。
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "Brainfuck Runner";

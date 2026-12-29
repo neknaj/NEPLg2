@@ -90,6 +90,34 @@ export function startApp() {
         analysisSpan,
         terminalStatusSpan,
     });
+    const toolsButton = document.getElementById('tools-button') as HTMLButtonElement;
+    const tools = document.getElementById('tools') as HTMLElement;
+    const showTools = (show: boolean) => toolsButton.setAttribute('aria-expanded', String(show));
+    toolsButton.addEventListener('click', () => showTools(toolsButton.getAttribute('aria-expanded') !== 'true'));
+    document.addEventListener('click', event => {
+        if (event.target !== toolsButton && !(event.target instanceof HTMLSelectElement)) showTools(false);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && toolsButton.getAttribute('aria-expanded') === 'true') {
+            showTools(false);
+            toolsButton.focus({ preventScroll: true });
+        }
+    });
+    tools.addEventListener('focusout', event => {
+        if (event.relatedTarget instanceof Node && !tools.contains(event.relatedTarget)
+            && event.relatedTarget !== toolsButton) showTools(false);
+    });
+    const themeButton = document.getElementById('theme-button') as HTMLButtonElement;
+    const setTheme = (light: boolean) => {
+        panelManager.setTheme(light);
+        themeButton.setAttribute('aria-pressed', String(light));
+        themeButton.title = light ? 'Switch to dark theme' : 'Switch to light theme';
+    };
+    setTheme(localStorage.getItem('nepl-playground-theme') === 'light');
+    themeButton.addEventListener('click', () => {
+        setTheme(document.documentElement.dataset.theme !== 'light');
+        localStorage.setItem('nepl-playground-theme', document.documentElement.dataset.theme!);
+    });
     panelManager.redraw();
     previewFont.then(font => panelManager.floatingGui.setFont(font));
     guiFontResourceMountPromise.then((result) => {
@@ -231,9 +259,7 @@ export function startApp() {
     (window as any).executeCommand = executeCommand;
     (window as any).panelManager = panelManager;
 
-    setTimeout(() => {
-        updateFontSize();
-        updateCompilerMode();
-        panelManager.focusDefaultEditor();
-    }, 100);
+    updateFontSize();
+    updateCompilerMode();
+    if (document.activeElement === document.body) panelManager.focusDefaultEditor();
 }

@@ -61,9 +61,40 @@ class EditorRenderer {
             this.layout = { count: lineCount, height: lineHeight, padding, folded: [...folds], ranges, rows };
         }
 
+        const { gutterWidth, h_width } = this.editor.geom;
+        const current = this.layout;
+        if (current.lines !== this.editor.lines || current.half !== h_width || current.gutter !== gutterWidth) {
+            // 折り畳んだ本文はスクロール範囲に含めない。最大幅を超え得る行だけを計測する。
+            let maxWidth = 0;
+            const count = current.rows?.length ?? lineCount;
+            for (let row = 0; row < count; row++) {
+                const i = current.rows?.[row] ?? row;
+                const range = folds.has(i) && ranges?.get?.(i);
+                const line = this.editor.lines[i] + this.foldPlaceholder(range);
+                if (line.length * 2 * h_width > maxWidth) {
+                    maxWidth = Math.max(maxWidth, this.editor.utils.measureText(line));
+                }
+            }
+            current.lines = this.editor.lines;
+            current.half = h_width;
+            current.gutter = gutterWidth;
+            current.width = Math.ceil(gutterWidth + padding * 2 + maxWidth);
+            current.totalHeight = padding * 2 + count * lineHeight;
+            const extent = this.editor.scrollExtent;
+            if (extent) {
+                extent.style.width = current.width + 'px';
+                extent.style.height = current.totalHeight + 'px';
+                this.editor.setScrollPosition(this.editor.scrollX, this.editor.scrollY);
+            }
+        }
+
         const dpr = window.devicePixelRatio || 1;
         const cssHeight = this.editor.canvas.height / dpr;
-        this.editor.visibleLines = Math.ceil(cssHeight / this.editor.geom.lineHeight);
+        this.editor.visibleLines = Math.max(1, Math.floor(cssHeight / lineHeight));
+    }
+
+    foldPlaceholder(range) {
+        return range ? ' ... (' + (range.endLine - range.startLine) + ' lines)' : '';
     }
 
     /**
@@ -187,11 +218,11 @@ class EditorRenderer {
 
             if (isFoldable) {
                 this.ctx.fillStyle = this.editor.foldedLines.has(i) ? this.editor.colors.foldMarker : this.editor.colors.foldMarkerHover;
-                this.ctx.fillText(this.editor.foldedLines.has(i) ? '+' : '-', gutterWidth - 45, textY);
+                this.ctx.fillText(this.editor.foldedLines.has(i) ? '+' : '-', gutterWidth - 3, textY);
             }
 
-            this.ctx.fillStyle = this.editor.colors.lineNumber;
-            this.ctx.fillText((i + 1).toString(), gutterWidth - 10, textY);
+            this.ctx.fillStyle = i === cursorPos.row ? this.editor.colors.lineNumberActive : this.editor.colors.lineNumber;
+            this.ctx.fillText((i + 1).toString(), gutterWidth - 13, textY);
         }
         this.ctx.restore();
 
@@ -237,7 +268,7 @@ class EditorRenderer {
                 : this.editor.foldingRanges.find(r => r.startLine === i);
 
             const isFolded = this.editor.foldedLines.has(i) && foldRange;
-            const placeholder = isFolded ? ` ... (${foldRange.endLine - foldRange.startLine} lines)` : '';
+            const placeholder = this.foldPlaceholder(isFolded);
 
             // IME の未確定文字は表示列だけを消費する。入力中の文字に
             // 後続の字句や診断を重ねず、確定済みの文字は元の位置で照合する。
@@ -312,17 +343,12 @@ class EditorRenderer {
                 const token = tokenSegments[tokenSegIdx];
                 const tokenType = !composing && token && col >= token.startCol ? token.type : null;
                 const inSelection = !composing && selection && charIndex >= selection.start && charIndex < selection.end;
-                const isCurrentChar = !composing && charIndex === this.editor.cursor && this.editor.cursorBlinkState && this.editor.isFocused;
                 const isOccurrence = !composing && inOccurrence(charIndex);
                 const isBracket = !composing && inBracket(charIndex);
                 const isTrailing = col >= lastNonSpaceIndex;
 
                 if (inSelection) {
                     this.ctx.fillStyle = this.editor.colors.selection;
-                    this.ctx.fillRect(currentX, y, charWidth, lineHeight);
-                }
-                else if (isCurrentChar) {
-                    this.ctx.fillStyle = this.editor.colors.cursor;
                     this.ctx.fillRect(currentX, y, charWidth, lineHeight);
                 }
                 else if (isOccurrence) {

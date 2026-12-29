@@ -1,5 +1,15 @@
+//: # 逆ポーランド記法の電卓
+//: 標準入力から 1 行ずつ式を読み取り、二項演算のたびにスタックの内容を表示する。行末に値が 1 個残れば、その値が計算結果である。
+//:
+//: ## [入力形式/にゅうりょくけいしき]
+//: 整数と演算子を ASCII の空白文字で区切る。演算子は `+`、`-`、`*` の 3 種である。整数の先頭に付けた `-` は負号を表す。
+//: 空行または入力終了で対話を終了する。Web Playground では `Ctrl+D` で入力を終了できる。
+//:
+//: ## [実行例/じっこうれい]
+//:
+//: `1 2 +` の結果は 3 である。
+//:
 //: neplg2:test[rpn_repl_simple, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: `1 2 +` を評価し、結果が 3 になることを確認する。
 //: stdin: "1 2 +\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -9,8 +19,9 @@
 //:     ##: ok: result = 3
 //:     ##: > bye
 //:
+//: `2 7 -` では 2 から 7 を引く。
+//:
 //: neplg2:test[rpn_repl_negative, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: `2 7 -` を評価し、結果が -5 になることを確認する。
 //: stdin: "2 7 -\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -19,9 +30,10 @@
 //:     ##: > -5
 //:     ##: ok: result = -5
 //:     ##: > bye
-
+//:
+//: `1 2` は演算子を含まないため、2 個の値が残る。
+//:
 //: neplg2:test[rpn_repl_stack_count_error, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: 値が複数残ったときの error path が stack 要素数を直接表示することを確認する
 //: stdin: "1 2\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -30,9 +42,10 @@
 //:     ##: > 1 2
 //:     ##: error: stack has 2 values
 //:     ##: > bye
-
+//:
+//: 連続する空白、タブ、復帰文字も区切りとして扱う。
+//:
 //: neplg2:test[rpn_repl_ascii_whitespace, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: token scanner が tab / CR / 余分な空白を separator として扱うことを確認する
 //: stdin: "\t 1\t2\r + \n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -41,9 +54,10 @@
 //:     ##: > 3
 //:     ##: ok: result = 3
 //:     ##: > bye
-
+//:
+//: `3 -2 -` では、負号と減算の演算子を区別する。
+//:
 //: neplg2:test[rpn_repl_signed_literal, normalize_newlines, strip_ansi]
-//: [目的/もくてき]: 数値の負号と減算の演算子を区別する。
 //: stdin: "3 -2 -\n"
 //: stdout: mlstr:
 //:     ##: RPN REPL
@@ -52,13 +66,6 @@
 //:     ##: > 5
 //:     ##: ok: result = 5
 //:     ##: > bye
-
-//: # 逆ポーランド記法の電卓
-//: ASCII の空白で区切った数値と演算子を順に評価し、各行のスタックと計算結果を表示する。
-//: `number_text` は入力行のバイト区間から負号を分離する。`parse` は部分文字列を作成せずに符号付き十進整数を読み取る。
-//: 演算子は `+`、`-`、`*` の 3 種である。単独の `-` は減算を表す。
-//: `Stack i32` を `push` と `pop_top` で更新し、`len` と `get` で借用する。
-//: トークンの分割と数値の解析に要する時間は入力行のバイト数に比例する。
 
 #entry main
 #indent 4
@@ -82,22 +89,16 @@
 #import "alloc/collections/stack/api" as stk
 #import "alloc/diag/error/types" as *
 
-//: print_error: エラーメッセージを赤色太字で出力する
-//:
-//: [目的/もくてき]:
-//: - `error: <msg>` 形式で標準出力に赤色で表示します。
+//: ## print_error
+//: `error:` を赤の太字で、続くメッセージを赤で標準出力に表示する。
 fn print_error %impure fn str unit \msg:
     let label_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Red;
     print_style label_style "error:";
     print " ";
     println_color AnsiColor::Red msg;
 
-//: print_stack_count_error: 残った stack 要素数を allocation なしでエラー表示する
-//:
-//: [目的/もくてき]:
-//: - `stack has <n> values` を、整数文字列の確保や文字列連結なしで表示します。
-//: - 正常な RPN 入力では通らない error path でも、formatting stdlib の大きい proof graph を
-//:   この example へ引き込まないようにします。
+//: ## print_stack_count_error
+//: 行末に値が複数残った場合に、その個数を標準出力に表示する。整数を直接 `print` に渡すため、表示用の文字列を連結する必要がない。
 fn print_stack_count_error %impure fn i32 unit \count:
     let label_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Red;
     let msg_style %AnsiTextStyle ansi_color_style AnsiColor::Red;
@@ -110,18 +111,14 @@ fn print_stack_count_error %impure fn i32 unit \count:
     print_style_reset;
     print "\n";
 
-//: print_prompt: REPL のプロンプトを表示する
-//:
-//: [目的/もくてき]:
-//: - 入力行の先頭に `> ` を太字緑色で出力します。
+//: ## print_prompt
+//: 式の入力位置を示すため、改行を加えずに `> ` を緑の太字で表示する。
 fn print_prompt %impure fn void unit \void:
     let prompt_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Green;
     print_style prompt_style "> ";
 
-//: print_result: 計算結果を色付きで出力する
-//:
-//: [目的/もくてき]:
-//: - `ok: result = <val>` 形式で結果を表示します。
+//: ## print_result
+//: `ok: result = ` に続けて整数の計算結果を表示する。値の表示後に端末の文字装飾を解除し、改行する。
 fn print_result %impure fn i32 unit \val:
     let ok_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Green;
     let value_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
@@ -132,12 +129,9 @@ fn print_result %impure fn i32 unit \val:
     print_style_reset;
     print "\n";
 
-//: push_or_report: stack への追加失敗を REPL のエラー表示に変換する
-//:
-//: [目的/もくてき]:
-//: - `push` の `Result` を明示的に扱い、allocation failure を panic にしません。
-//: - `push` は Stack owner を消費して更新後 owner を返すため、成功時だけ次の owner を返します。
-//: - 失敗時は `StackPushError` から owner を回収して閉じ、REPL 状態には失敗だけを残します。
+//: ## push_or_report
+//: `push` にスタックの所有権を渡し、成功時に更新後のスタックを返す。
+//: 失敗時は `StackPushError` からスタックを回収して解放し、`out of memory` を表示して `Err` を返す。
 fn push_or_report %impure fn Stack i32 impure fn i32 Result Stack i32 str \stack\val:
     match stk::push stack val:
         Result::Ok next_stack:
@@ -148,11 +142,8 @@ fn push_or_report %impure fn Stack i32 impure fn i32 Result Stack i32 str \stack
             print_error "out of memory";
             err "out of memory"
 
-//: print_stack_prefix: スタック内容を次の値の手前に表示する
-//:
-//: [目的/もくてき]:
-//: - 演算結果の前に、現在のスタック要素を先頭から順に表示します。
-//: - `Stack` の内部表現は読まず、`len` と `get` だけを使います。
+//: ## print_stack_prefix
+//: スタックを借用し、底から順に各要素と半角空白を出力する。行末には演算結果が続く。
 fn print_stack_prefix %impure fn &Stack i32 unit \stack:
     let stk_len stk::len stack;
     let mut j %i32 0;
@@ -166,10 +157,8 @@ fn print_stack_prefix %impure fn &Stack i32 unit \stack:
                     unit;
             set j add j 1;
 
-//: print_stack_line: スタック内容を 1 行として表示する
-//:
-//: [目的/もくてき]:
-//: - 最終的に値が複数残ったとき、エラー前に現在のスタック全体を表示します。
+//: ## print_stack_line
+//: 行末に複数の値が残った場合に、スタックを借用して全要素を底から順に 1 行に表示する。空白は要素の間にだけ挿入する。
 fn print_stack_line %impure fn &Stack i32 unit \stack:
     let stk_len stk::len stack;
     let mut j %i32 0;
@@ -190,24 +179,16 @@ fn print_stack_line %impure fn &Stack i32 unit \stack:
 
     print "\n";
 
-//: RpnOp: RPN が対応する二項演算子
-//:
-//: [目的/もくてき]:
-//: - token 文字列の分類結果を enum として保持し、演算適用側が文字列比較を繰り返さないようにします。
-//: - `apply_op` は分類済みの operator だけを受け取り、Stack owner flow と演算結果の push に集中します。
+//: ## RpnOp
+//: `Add` は加算、`Sub` は減算、`Mul` は乗算を表す。入力を一度分類すると、演算の選択には元の文字列を必要としない。
 enum RpnOp:
     Add
     Sub
     Mul
 
-//: operator_from_span: byte 範囲の token を RPN 演算子へ分類する
-//:
-//: [目的/もくてき]:
-//: - `+` `-` `*` の判定を 1 か所に集め、数値 token の parse と演算適用の前提を明確にします。
-//: - token 用の `str` を切り出さず、元の行と byte 範囲だけで operator 判定を行います。
-//:
-//: [注意/ちゅうい]:
-//: - `-5` のような負数 literal は `-` だけと一致しないため、`Option::None` として数値 parse 側へ渡します。
+//: ## operator_from_span
+//: 入力行の `start` から `end` の直前までを 3 種の演算子と照合する。位置はバイト単位で指定する。
+//: `-5` など演算子と一致しない範囲には `Option::None` を返す。呼び出し側はその範囲を整数として解析する。
 fn operator_from_span %fn str fn i32 fn i32 Option RpnOp \line\start\end:
     if:
         string::range_eq line start end "+"
@@ -226,11 +207,8 @@ fn operator_from_span %fn str fn i32 fn i32 Option RpnOp \line\start\end:
                         else:
                             Option::None
 
-//: apply_op_values: 分類済み operator を 2 つの値へ適用する
-//:
-//: [目的/もくてき]:
-//: - Stack owner の pop / push と、純粋な i32 演算選択を分けます。
-//: - `apply_op` は所有権を扱い、この helper は `RpnOp` に対応する計算だけを担当します。
+//: ## apply_op_values
+//: `a` を左辺、`b` を右辺として、指定された `i32` の演算を行う。減算の結果は `sub a b` である。
 fn apply_op_values %fn RpnOp fn i32 fn i32 i32 \op\a\b:
     match op:
         RpnOp::Add:
@@ -240,10 +218,8 @@ fn apply_op_values %fn RpnOp fn i32 fn i32 i32 \op\a\b:
         RpnOp::Mul:
             mul a b
 
-//: print_step_after: 途中計算の適用後状態を表示する
-//:
-//: [目的/もくてき]:
-//: - `[stack] [res]` の形式で演算子適用後の状態を出力します。
+//: ## print_step_after
+//: 演算に使った 2 値を取り出した後のスタックを表示し、末尾に計算結果 `res` を緑で表示する。スタック自体は変更しない。
 fn print_step_after %impure fn &Stack i32 impure fn i32 unit \stack\res:
     print_stack_prefix stack;
     let step_style %AnsiTextStyle ansi_color_style AnsiColor::Green;
@@ -253,12 +229,12 @@ fn print_step_after %impure fn &Stack i32 impure fn i32 unit \stack\res:
 
     print "\n";
 
-//: apply_op: スタックから 2 値を取り出して二項演算を適用する
+//: ## apply_op
+//: `pop_top2` で上位 2 要素を取り出し、上から 2 番目の値を左辺、最上位の値を右辺とする。計算結果を表示した後、スタックに積む。
 //:
-//: [目的/もくてき]:
-//: - `+` `-` `*` のいずれかの演算を適用し、結果をスタックに積みます。
-//: - `pop_top2` で更新後 owner と 2 つの値を同時に受け取り、二項演算の owner flow を 1 つの境界にまとめます。
-//: - token 範囲の分類は `operator_from_span` に閉じ、ここでは分類済み `RpnOp` だけを扱います。
+//: ### [注意/ちゅうい]
+//: 要素が 2 個に満たない場合は `stack underflow` を表示し、元のスタックを返す。
+//: 結果の追加に失敗した場合は `push_or_report` がスタックを解放する。
 fn apply_op %impure fn Stack i32 impure fn RpnOp Result Stack i32 str \stack\op:
     let popped stk::pop_top2 stack
     let a_opt stk::stack_pop2_lower &popped
@@ -278,11 +254,9 @@ fn apply_op %impure fn Stack i32 impure fn RpnOp Result Stack i32 str \stack\op:
             print_error "stack underflow";
             ok stack_after_pop
 
-//: process_token_span: 1 つの token 範囲を分類して処理する
-//:
-//: [目的/もくてき]:
-//: - 演算子か数値かを判定しスタックに反映させ、トレースを表示します。
-//: - token は `line[start..end]` として扱い、slice 用の文字列確保を行いません。
+//: ## process_token_span
+//: 入力行の指定範囲を演算子、整数の順に判定する。`number_text` は負号と数字の範囲を区別し、`parse` が部分文字列を作成せずに十進整数を読み取る。
+//: 空の範囲は読み飛ばす。整数の解析に失敗した場合は `unknown token` を表示し、スタックを維持する。
 fn process_token_span %impure fn Stack i32 impure fn str impure fn i32 impure fn i32 Result Stack i32 str \stack\line\start\end:
     if:
         eq start end
@@ -300,6 +274,8 @@ fn process_token_span %impure fn Stack i32 impure fn str impure fn i32 impure fn
                             print_error "unknown token";
                             ok stack
 
+//: ## process_token_state_span
+//: 評価状態が `Ok` の場合に限り、次のトークンを処理する。スタックを解放済みの `Err` はそのまま返す。
 fn process_token_state_span %impure fn Result Stack i32 str impure fn str impure fn i32 impure fn i32 Result Stack i32 str \state\line\start\end:
     match state:
         Result::Ok stack:
@@ -307,16 +283,12 @@ fn process_token_state_span %impure fn Result Stack i32 str impure fn str impure
         Result::Err msg:
             err msg
 
-//: eval_line: 1 行の RPN 式を評価する
+//: ## eval_line
+//: 入力行をバイト単位で走査し、`is_ascii_space_at` が認識した区切りごとにトークンの範囲を評価する。
+//: 行末に複数の値が残った場合は全要素と個数を表示する。評価の終了時にスタックを解放する。
 //:
-//: [目的/もくてき]:
-//: - ASCII 空白区切りの入力行をトークン化し、すべて適用して結果を出力します。
-//:
-//: [実装/じっそう]:
-//: - `Stack` を new し、ASCII 空白区切り token の byte 範囲を `process_token_span` へ渡します。
-//: - separator 判定は `is_ascii_space_at` に閉じ、token 用の trim / slice 文字列は作りません。
-//: - 最終的なスタック長が 1 であれば結果を表示し、超過時はエラーを出力します。
-//: - `Stack` は関数終了時に正しく `free` します。
+//: ### [計算量/けいさんりょう]
+//: トークンの分割と数値の解析に要する時間は入力行のバイト数に比例する。途中経過の表示には各演算後の要素数に応じた追加の時間を要する。
 fn eval_line %impure fn str unit \line:
     let n string::len line;
 
@@ -374,10 +346,8 @@ fn eval_line %impure fn str unit \line:
         Result::Err _:
             print_error "out of memory";
 
-//: main: RPN TUI REPL のエントリーポイント
-//:
-//: [目的/もくてき]:
-//: - 初期バナーを表示後、対話式の無限ループを開始します。
+//: ## main
+//: 式の入力方法を表示してから、`read_line` で読み取った各行を独立に評価する。空文字列を受け取ると `bye` を表示して終了する。
 fn main %impure fn void unit \void:
     let title_style %AnsiTextStyle ansi_bold_color_style AnsiColor::Cyan;
     println_style title_style "RPN REPL";

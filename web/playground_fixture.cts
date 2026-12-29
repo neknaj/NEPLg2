@@ -10,7 +10,7 @@ function serve(dist: string, wasmDelayMs = 0, beforeMain?: () => Promise<void> |
     const root = path.resolve(dist);
     const mime: Record<string, string> = {
         ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
-        ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json", ".ttf": "font/ttf",
+        ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json", ".ttf": "font/ttf", ".woff2": "font/woff2",
     };
     const base = "/NEPLg2/";
     return http.createServer((req, res) => {

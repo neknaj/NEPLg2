@@ -38,8 +38,11 @@ class NEPLg2LanguageProvider {
             'fn', 'impure', 'pub', 'let', 'mut', 'set',
             'if', 'cond', 'then', 'else', 'while', 'do', 'match',
             'trait', 'impl', 'for', 'enum', 'struct',
-            'unit', 'bool', 'char', 'str', 'i32',
-            '#entry', '#target', '#indent', '#import', '#intrinsic', '@merge',
+            'noshadow', 'as', 'block', 'Tuple', 'mlstr', 'unit', 'void', 'true', 'false',
+            'bool', 'char', 'str', 'i32', 'i64', 'u8', 'u32', 'u64', 'f32', 'f64',
+            '#entry', '#target', '#indent', '#import', '#intrinsic', '#use', '#if',
+            '#test', '#capability', '#wasm', '#llvmir', '#include', '#extern',
+            '#prelude', '#no_prelude', '@merge',
         ];
     }
 
@@ -775,14 +778,30 @@ class NEPLg2LanguageProvider {
         return this._query('getOccurrences', index);
     }
 
-    _wordAt(index) {
-        const s = this.text || '';
-        let l = index;
-        let r = index;
-        const isWord = (c) => /[A-Za-z0-9_#]/.test(c);
-        while (l > 0 && isWord(s[l - 1])) l--;
-        while (r < s.length && isWord(s[r])) r++;
-        return { start: l, end: r, text: s.slice(l, r) };
+    // 入力中の字句列は現在の本文と同じ UTF-16 座標を持つ。
+    // 意味解析の完了前も文字列とコメントを補完対象から除外できる。
+    _tokenBefore(index) {
+        const tokens = this.preview;
+        if (!tokens?.length || index <= 0) return null;
+        let low = 0, high = tokens.length;
+        while (low < high) {
+            const mid = (low + high) >>> 1;
+            if (tokens[mid].startIndex < index) low = mid + 1;
+            else high = mid;
+        }
+        const token = tokens[low - 1];
+        return token?.endIndex >= index ? token : null;
+    }
+
+    _completionRange(index) {
+        const text = this.text;
+        let start = index;
+        let end = index;
+        while (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1])) start--;
+        while (end < text.length && /[A-Za-z0-9_]/.test(text[end])) end++;
+        const marker = text[start - 1];
+        if (marker === '#' || marker === '@') start--;
+        return { start, end, prefix: text.slice(start, index).toLowerCase() };
     }
 
     async getNextWordBoundary(index, direction) {
@@ -834,27 +853,55 @@ class NEPLg2LanguageProvider {
         return [...names.values()];
     }
 
-    async getCompletions(index) {
-        const word = this._wordAt(index);
-        const prefix = (word?.text || '').toLowerCase();
-        const items = [];
+    async getCompletions(index, { automatic = false } = {}) {
+        const { start, end, prefix } = this._completionRange(index);
+        if (automatic && !prefix) return [];
+        const kind = this._tokenBefore(index)?.type;
+        if (kind === 'comment' || kind?.startsWith('doc-') || kind === 'literal-string'
+            || kind === 'literal-char' || kind === 'default') return [];
+
+        // 候補の抽出と確定で同じ字句範囲を使う。カーソルの右側に残る
+        // 同じ識別子も置換する。関数値を表す @ は関数名の外に残す。
+        const candidates = new Map();
+        const add = (item, from = start) => {
+            const label = item.label;
+            const typed = from === start ? prefix : prefix.slice(1);
+            if (!label.toLowerCase().startsWith(typed)) return;
+            const replacement = this.text.slice(start, from) + item.insertText;
+            if (automatic && replacement === this.text.slice(start, end)) return;
+            candidates.set(replacement, { ...item, range: { start: from, end } });
+        };
         for (const kw of this.keywordCompletions) {
-            items.push({ label: kw, type: 'keyword', insertText: kw });
+            add({ label: kw, type: 'keyword', insertText: kw });
         }
-        items.push(...this._collectCompletionSymbols());
-        if (!prefix) return items;
-        return items.filter((it) => String(it.label || '').toLowerCase().startsWith(prefix));
+        if (!prefix.startsWith('#')) {
+            for (const item of this._collectCompletionSymbols()) {
+                if (prefix.startsWith('@')) {
+                    if (item.type === 'function') add(item, start + 1);
+                } else {
+                    add(item);
+                }
+            }
+        }
+        return [...candidates.values()];
     }
 
     async getIndentation(index) {
-        const lineStart = this.text.lastIndexOf('\n', index - 1) + 1;
+        const lineStart = index > 0 ? this.text.lastIndexOf('\n', index - 1) + 1 : 0;
         const line = this.text.slice(lineStart, index);
-        const indent = (line.match(/^\s*/) || [''])[0];
-        const trimmed = line.trim();
-        if (trimmed.endsWith(':')) {
-            return { textToInsert: `\n${indent}    `, cursorOffset: indent.length + 5 };
+        const indent = line.match(/^[ \t]*/)[0];
+        let next = indent;
+        // 見かけ上の // を含む文字列と、実際のコメントを字句で区別する。
+        // 文書テストの非表示行では | とその内側の字下げも次行へ引き継ぐ。
+        for (let at = line.indexOf('//'); at >= 0; at = line.indexOf('//', at + 2)) {
+            const token = this._tokenBefore(lineStart + at + 2);
+            if (token?.type !== 'comment' && token?.type !== 'doc-marker') continue;
+            const [, marker, spaces] = line.slice(at).match(/^(\/\/(?:[:\/]\|?)?)([ \t]*)/);
+            next += marker + (spaces || ' ');
+            return { textToInsert: '\n' + next, cursorOffset: next.length + 1 };
         }
-        return { textToInsert: `\n${indent}`, cursorOffset: indent.length + 1 };
+        if (line.trimEnd().endsWith(':')) next += '    ';
+        return { textToInsert: '\n' + next, cursorOffset: next.length + 1 };
     }
 
     async toggleComment(selectionStart, selectionEnd) {

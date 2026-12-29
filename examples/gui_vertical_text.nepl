@@ -1,8 +1,6 @@
 //: # 星空観察会の案内
-//: 左に横書きの会場と定員、右に縦書きの案内と集合時刻を描く。
-//: 改行すると横書きは下へ、縦書きは左へ進む。定員と時刻は整数のまま渡す。
-//: Web ではウィンドウの閉鎖要求を受け取ると終了する。
-//: CLI で --once を指定すると、描画命令を一度出力して終了する。
+//: 横長の画面では左に会場と定員を横書きで、右に案内文と集合時刻を縦書きで表示する。縦長の画面では上下に配置する。
+//: Web Playground ではウィンドウを閉じるまで表示する。最初の引数に `--once` を指定すると、描画命令を一度出力して終了する。
 
 #entry main
 #target std
@@ -10,11 +8,13 @@
 #no_prelude
 
 #import "core/cast" as *
-#import "core/gui" as { GuiError, GuiWritingMode, Rgba8888, gui_point_new, gui_rect_new, rgba8888_new }
+#import "core/field" as field
+#import "core/gui" as *
+#import "core/math" as *
 #import "core/option" as { Option }
 #import "core/result" as *
 #import "core/str" as { eq }
-#import "platforms/gui/web/input" as { wait_for_close }
+#import "platforms/gui/web/input" as { GuiWebEvent, gui_web_event_window, next_window_event }
 #import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as { cliarg_get }
 
@@ -32,65 +32,148 @@ fn navy %fn void Rgba8888 \void: rgb 17 41 61
 fn paper %fn void Rgba8888 \void: rgb 250 244 222
 fn gold %fn void Rgba8888 \void: rgb 255 196 92
 
-//: 左右の領域を塗り分ける。
-fn panels %impure fn unit Result unit GuiError \_:
-    gui_web_stdout_fill_rect gui_rect_new 0 0 300 292 navy
-    |> and_then \_:
-        gui_web_stdout_fill_rect gui_rect_new 300 0 220 292 paper
+//: ## 配置
+//: 横長の画面では左右に、縦長の画面では上下に分割する。分割位置の端数は後半の領域に含める。
+fn details %fn &GuiSize GuiRect \size:
+    let w %i32 width size
+    let h %i32 height size
+    if lt w h:
+        then gui_rect_new 0 0 w div_s h 2
+        else gui_rect_new 0 0 div_s mul w 300 520 h
 
-//: 主催者名と催事名を文字の大きさで区別する。
-fn heading %impure fn unit Result unit GuiError \_:
-    text gui_point_new 32 28 16 GuiWebTextAlign::Left gold "市民天文台"
-    |> and_then \_:
-        text gui_point_new 30 56 38 GuiWebTextAlign::Left paper "星空観察会"
+fn message %fn &GuiSize fn &GuiRect GuiRect \size\first:
+    let w %i32 width size
+    let h %i32 height size
+    if lt w h:
+        then gui_rect_new 0 height first w sub h height first
+        else gui_rect_new width first 0 sub w width first h
 
-//: 横書きの原点は先頭行の左上に置く。
-fn location %impure fn unit Result unit GuiError \_:
-    gui_web_stdout_fill_rect gui_rect_new 32 116 232 2 gold
-    |> and_then \_:
-        text gui_point_new 32 144 20 GuiWebTextAlign::Left paper "会場　丘の上公園\n集合　東口の広場"
+//: 各領域の中央に、原寸の縦横比を保って文字を配置する。座標と文字サイズには同じ倍率を用いる。
+struct Panel:
+    left %i32
+    top %i32
+    extent %i32
 
-//: 定員を整数のまま渡し、単位を右に配置する。
-fn capacity %impure fn unit Result unit GuiError \_:
-    text gui_point_new 32 224 20 GuiWebTextAlign::Left paper "定員"
-    |> and_then \_:
-        text gui_point_new 84 214 34 GuiWebTextAlign::Left gold 24
-    |> and_then \_:
-        text gui_point_new 130 224 20 GuiWebTextAlign::Left paper "名"
+fn panel %fn &GuiRect fn i32 Panel \area\design_width:
+    let extent %i32 min height area div_s mul width area 292 design_width
+    let used %i32 div_s mul design_width extent 292
+    let left %i32 add x area div_s sub width area used 2
+    let top %i32 add y area div_s sub height area extent 2
+    Panel left top extent
 
-//: 縦書きの原点は右端の列の左上に置く。次の列は 1 文字分だけ左に移る。
-fn invitation %impure fn unit Result unit GuiError \_:
-    text gui_point_new 452 44 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "夜空を見上げて\n月と星を探そう"
+fn offset %fn &Panel fn i32 i32 \layout\n:
+    div_s add 146 mul n *field::get_ref layout "extent" 292
 
-fn meeting %impure fn unit Result unit GuiError \_:
-    text gui_point_new 349 44 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left rgb 172 55 36 19
-    |> and_then \_:
-        text gui_point_new 351 108 24 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "時集合"
+fn position %fn &Panel fn i32 fn i32 GuiPoint \layout\px\py:
+    let left %i32 *field::get_ref layout "left"
+    let top %i32 *field::get_ref layout "top"
+    gui_point_new add left offset layout px add top offset layout py
 
-//: 直前の命令が成功したときだけ、次の命令を出力する。
-fn poster %impure fn void Result unit GuiError \void:
-    gui_web_stdout_frame_begin main_window 520 292 "星空観察会"
-    |> and_then @panels
-    |> and_then @heading
-    |> and_then @location
-    |> and_then @capacity
-    |> and_then @invitation
-    |> and_then @meeting
-    |> and_then \_:
-        gui_web_stdout_frame_end
+fn length %fn &Panel fn i32 i32 \layout\n:
+    max 1 offset layout n
+
+fn rule %fn &Panel GuiRect \layout:
+    let point %GuiPoint position layout 32 116
+    gui_rect_new x &point y &point length layout 232 length layout 2
+
+//: ## 横書き
+//: 会場と集合場所は改行で分け、定員の数値と単位は個別に配置する。
+fn horizontal %impure fn &Panel Result unit GuiError \layout:
+    let mut status %Result unit GuiError text position layout 32 28 length layout 16 GuiWebTextAlign::Left gold "市民天文台"
+    if is_ok &status:
+        then set status text position layout 30 56 length layout 38 GuiWebTextAlign::Left paper "星空観察会"
+        else unit
+    if is_ok &status:
+        then set status gui_web_stdout_fill_rect rule layout gold
+        else unit
+    if is_ok &status:
+        then set status text position layout 32 144 length layout 20 GuiWebTextAlign::Left paper "会場　丘の上公園\n集合　東口の広場"
+        else unit
+    if is_ok &status:
+        then set status text position layout 32 224 length layout 20 GuiWebTextAlign::Left paper "定員"
+        else unit
+    if is_ok &status:
+        then set status text position layout 84 214 length layout 34 GuiWebTextAlign::Left gold 24
+        else unit
+    if is_ok &status:
+        then set status text position layout 130 224 length layout 20 GuiWebTextAlign::Left paper "名"
+        else unit
+    status
+
+//: ## 縦書き
+//: 案内文の改行で左隣の列へ移る。集合時刻を別の列に配置する。
+fn vertical %impure fn &Panel Result unit GuiError \layout:
+    let mut status %Result unit GuiError text position layout 152 44 length layout 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "夜空を見上げて\n月と星を探そう"
+    if is_ok &status:
+        then set status text position layout 49 44 length layout 28 GuiWritingMode::VerticalRl GuiWebTextAlign::Left rgb 172 55 36 19
+        else unit
+    if is_ok &status:
+        then set status text position layout 51 108 length layout 24 GuiWritingMode::VerticalRl GuiWebTextAlign::Left navy "時集合"
+        else unit
+    status
+
+//: ## 描画
+//: 最小の文字が 1 画素に満たないときは背景のみを描く。
+fn poster %impure fn &GuiSize Result unit GuiError \size:
+    let first %GuiRect details size
+    let second %GuiRect message size &first
+    let info %Panel panel &first 300
+    let invitation %Panel panel &second 220
+    let mut status %Result unit GuiError gui_web_stdout_frame_begin main_window width size height size "星空観察会"
+    if and is_ok &status and gt width &first 0 gt height &first 0:
+        then set status gui_web_stdout_fill_rect first navy
+        else unit
+    if is_ok &status:
+        then set status gui_web_stdout_fill_rect second paper
+        else unit
+    if and is_ok &status gt offset &info 16 0:
+        then set status horizontal &info
+        else unit
+    if and is_ok &status gt offset &invitation 24 0:
+        then set status vertical &invitation
+        else unit
+    if is_ok &status:
+        then gui_web_stdout_frame_end
+        else status
 
 fn once %impure fn void bool \void:
     match cliarg_get 1:
         Option::Some arg: eq arg "--once"
         Option::None: false
 
+fn resized %fn &GuiWebEvent fn GuiSize GuiSize \event\previous:
+    match gui_web_event_window event:
+        Option::Some window:
+            match window_event_kind &window:
+                WindowEventKind::Resized: window_event_size &window
+                _: previous
+        Option::None: previous
+
+//: ## 入力待機
+//: 描画領域の寸法が変化した場合に再描画する。描画失敗時は 1、入力失敗時は 2 を返す。
 fn main %impure fn void i32 \void:
-    match poster:
-        Result::Err _: 1
-        Result::Ok _:
-            if once:
-                then: 0
-                else:
-                    match wait_for_close main_window:
-                        Result::Ok _: 0
-                        Result::Err _: 2
+    let mut size %GuiSize gui_size_new 520 292
+    let mut status %Result unit GuiError poster &size
+    let mut running %bool and is_ok &status not once
+    let mut failed %bool false
+    while running:
+        do:
+            match next_window_event main_window:
+                Result::Ok pending:
+                    match pending:
+                        Option::Some event:
+                            let next %GuiSize resized &event size
+                            if or ne width &next width &size ne height &next height &size:
+                                then:
+                                    set size next
+                                    set status poster &size
+                                    set running is_ok &status
+                                else unit
+                        Option::None:
+                            set running false
+                Result::Err _:
+                    set failed true
+                    set running false
+    if failed:
+        then 2
+        else if is_ok &status 0 1

@@ -580,13 +580,13 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(webInputSource, /pub fn next_window_event %impure fn i32 Result Option GuiWebEvent GuiError/);
     for (const source of [
         counterSource, lifeSource, mandelbrotSource, calculatorSource,
-        scientificCalculatorSource, paintSource, breakoutSource,
+        scientificCalculatorSource, paintSource, breakoutSource, readRepoFile("examples", "gui_vertical_text.nepl"),
     ]) {
         assert.match(source, /gui_web_stdout_frame_begin main_window /);
         assert.match(source, /match next_window_event main_window:[\s\S]*Option::None:\s+set running false/);
     }
-    for (const file of ["gui_vertical_text.nepl", "gui_video_memory_rows.nepl"]) {
-        const source = readRepoFile("examples", file);
+    {
+        const source = readRepoFile("examples", "gui_video_memory_rows.nepl");
         assert.match(source, /wait_for_close (?:main_window|window)/);
         assert.doesNotMatch(source, /stdio_read_line/);
     }

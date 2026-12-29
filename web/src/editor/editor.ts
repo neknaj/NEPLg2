@@ -29,6 +29,7 @@
  * @property {string} label - 候補リストに表示されるテキスト
  * @property {string} type - 'keyword', 'variable', 'function', 'snippet'など
  * @property {string} insertText - 実際に挿入されるテキスト
+ * @property {{start:number,end:number}} [range] - 候補に対応する本文の置換範囲
  * @property {string} [detail] - 補完候補の追加情報
  */
 /**
@@ -53,6 +54,8 @@ class CanvasEditor {
         this.canvas = canvas;
         this.textarea = textarea;
         this.ctx = canvas.getContext('2d');
+        this.scrollPort = options.scrollPort;
+        this.scrollExtent = options.scrollExtent;
         // Options
         this.options = {
             autoRender: options.autoRender !== false,
@@ -73,58 +76,7 @@ class CanvasEditor {
             h_width: h_width,
             z_width: h_width * 2
         };
-        this.colors = {
-            background: '#050a0cff', text: '#abb2bf', cursor: '#528bff',
-            selection: 'rgba(58, 67, 88, 0.8)', imeUnderline: '#abb2bf',
-            occurrenceHighlight: 'rgba(92, 99, 112, 0.5)',
-            indentation: ['rgba(255, 255, 255, 0.07)', 'rgba(255, 255, 255, 0.04)'],
-            trailingSpace: 'rgba(255, 82, 82, 0.4)',
-            fullWidthSpace: 'rgba(100, 150, 200, 0.2)',
-            tab: 'rgba(100, 150, 200, 0.2)',
-            whitespaceSymbol: '#4a505e', overwriteCursor: 'rgba(82, 139, 255, 0.5)',
-            errorUnderline: 'red', warningUnderline: '#d19a66',
-            gutterBackground: '#171a22ff', lineNumber: '#41454eff', lineNumberActive: '#bfc9daff',
-            cursorLineBorder: 'rgba(255, 255, 255, 0.49)',
-            tokenColors: {
-                'keyword': '#f3a2a6', 'string': '#f4bf8c', 'literal-string': '#f4bf8c',
-                'literal-char': '#f6caa2', 'comment': '#7b8493',
-                'function': '#f4df9a', 'number': '#d7e99d', 'literal-number': '#d7e99d',
-                'boolean': '#f4b99d', 'literal-bool': '#f4b99d',
-                'literal-unit': '#f2add4', 'literal-void': '#f2add4',
-                'operator': '#93d4dc', 'regex': '#e6ba87', 'property': '#e9a2a8',
-                'punctuation': '#c9c0c8ff', 'variable': '#9ee4ec',
-                'constant': '#a5c2ff', 'namespace': '#aeb8c7', 'type': '#c7ebcf',
-                'type-constructor': '#84bf94',
-                'heading': '#e06c75', 'bold': '#d19a66', 'italic': '#c678dd',
-                'list': '#56b6c2', 'link': '#61afef', 'inline-code': '#98c379',
-                'code-block': '#5c6370', 'default': '#b5b7bbff'
-            }
-        };
-        // renderer 側が参照する「別名キー」を用意する
-        // ガター
-        this.colors.gutterBg = this.colors.gutterBackground;
-        this.colors.foldMarker = this.colors.lineNumberActive;
-        this.colors.foldMarkerHover = this.colors.lineNumber;
-
-        // カレント行の下線（元の見た目に寄せて薄めにする）
-        this.colors.currentLine = 'rgba(255, 255, 255, 0.18)';
-
-        // 選択/一致/括弧など
-        this.colors.bracketHighlight = this.colors.occurrenceHighlight;
-
-        // 空白ハイライト（キー名の互換）
-        this.colors.trailingSpaceHighlight = this.colors.trailingSpace;
-        this.colors.fullWidthSpaceHighlight = this.colors.fullWidthSpace;
-        this.colors.tabHighlight = this.colors.tab;
-        this.colors.whitespaceHighlight = this.colors.whitespaceSymbol;
-
-        // 診断（エラー/警告）
-        this.colors.diagnosticError = this.colors.errorUnderline;
-        this.colors.diagnosticWarning = this.colors.warningUnderline;
-
-        // インデント帯（白すぎ対策：白系ではなく、落ち着いた青みグレーで薄く）
-        this.colors.indentHighlight1 = 'rgba(58, 67, 88, 0.18)';
-        this.colors.indentHighlight2 = 'rgba(58, 67, 88, 0.10)';
+        this.setTheme(window.document?.documentElement?.dataset.theme === 'light');
 
         // Editor State
         this.text = '';
@@ -164,6 +116,7 @@ class CanvasEditor {
         this.foldingRanges = [];
         this.cursorDerivedHighlightTimer = null;
         this.cursorDerivedHighlightVersion = 0;
+        this.completionVersion = 0;
         this.cursorDerivedHighlightDelayMs = 45;
         // Sub-components
         this.utils = new EditorUtils(this.geom);
@@ -175,6 +128,67 @@ class CanvasEditor {
             ? options.onDefinitionNavigation
             : null;
         this.init();
+    }
+    setTheme(light) {
+        const colors = this.colors = {
+            background: light ? '#fff' : '#000',
+            text: light ? '#151515' : '#eee',
+            cursor: light ? '#a64a00' : '#ffa500',
+            selection: light ? '#cdeaff' : '#123345',
+            occurrenceHighlight: light ? '#e2eff4' : '#1f3842',
+            gutterBg: light ? '#f5f5f5' : '#0b0b0b',
+            lineNumber: light ? '#595959' : '#aaa',
+            lineNumberActive: light ? '#000' : '#fff',
+            currentLine: light ? '#ccc' : '#444',
+            imeUnderline: light ? '#005980' : '#9cdbff',
+            trailingSpaceHighlight: light ? '#ffc8c8' : '#722323',
+            fullWidthSpaceHighlight: light ? '#d7e7f1' : '#223549',
+            tabHighlight: light ? '#d7e7f1' : '#223549',
+            whitespaceHighlight: light ? '#606060' : '#999',
+            indentHighlight1: light ? '#f5f5f5' : '#101010',
+            indentHighlight2: light ? '#fafafa' : '#080808',
+            diagnosticError: light ? '#a01620' : '#ff7676',
+            diagnosticWarning: light ? '#895600' : '#ffd17d',
+            tokenColors: light ? {
+                'keyword': '#982745', 'string': '#914700', 'literal-string': '#914700',
+                'literal-char': '#884310', 'comment': '#52655e',
+                'function': '#755000', 'number': '#506500', 'literal-number': '#506500',
+                'boolean': '#823716', 'literal-bool': '#823716',
+                'literal-unit': '#852164', 'literal-void': '#852164',
+                'operator': '#00616a', 'regex': '#804600', 'property': '#842241',
+                'punctuation': '#474347', 'variable': '#085e73',
+                'constant': '#19499b', 'namespace': '#424961', 'type': '#1d653b',
+                'type-constructor': '#00562c', 'heading': '#a11d31', 'bold': '#724000',
+                'italic': '#72147d', 'list': '#14636a', 'link': '#005980', 'inline-code': '#395918',
+                'code-block': '#515860', 'default': '#151515',
+                'doc-marker': '#497267', 'doc-key': '#085a69', 'doc-option': '#593997',
+                'doc-string': '#785127', 'doc-ruby': '#765478', 'doc-code': '#295e42',
+                'doc-list': '#006f65', 'doc-heading': '#124e45', 'doc-link': '#005980',
+                'doc-keyword': '#8b324d', 'doc-type': '#16663a', 'doc-number': '#506500',
+                'doc-function': '#765009',
+            } : {
+                'keyword': '#f3a2a6', 'string': '#f4bf8c', 'literal-string': '#f4bf8c',
+                'literal-char': '#f6caa2', 'comment': '#8ea49b',
+                'function': '#f4df9a', 'number': '#d7e99d', 'literal-number': '#d7e99d',
+                'boolean': '#f4b99d', 'literal-bool': '#f4b99d',
+                'literal-unit': '#f2add4', 'literal-void': '#f2add4',
+                'operator': '#93d4dc', 'regex': '#e6ba87', 'property': '#e9a2a8',
+                'punctuation': '#c9c0c8', 'variable': '#9ee4ec',
+                'constant': '#a5c2ff', 'namespace': '#aeb8c7', 'type': '#c7ebcf',
+                'type-constructor': '#84bf94',
+                'heading': '#e06c75', 'bold': '#d19a66', 'italic': '#c678dd',
+                'list': '#56b6c2', 'link': '#9cdbff', 'inline-code': '#98c379',
+                'code-block': '#a1a8b1', 'default': '#ddd',
+                'doc-marker': '#779789', 'doc-key': '#84c8ce', 'doc-option': '#c6a6da',
+                'doc-string': '#cfb18c', 'doc-ruby': '#bda3c7', 'doc-code': '#a7d7ab',
+                'doc-list': '#84c8bf', 'doc-heading': '#cde9e0', 'doc-link': '#91c6e2',
+                'doc-keyword': '#da9fa7', 'doc-type': '#98cfb0', 'doc-number': '#bdce97',
+                'doc-function': '#d8c590',
+            },
+        };
+        colors.foldMarker = colors.lineNumberActive;
+        colors.foldMarkerHover = colors.lineNumber;
+        colors.bracketHighlight = colors.occurrenceHighlight;
     }
     init() {
         this.ctx.font = this.font;
@@ -192,6 +206,7 @@ class CanvasEditor {
         this.cursorDerivedHighlightVersion++;
         clearTimeout(this.cursorDerivedHighlightTimer);
         this.cursorDerivedHighlightTimer = null;
+        this.completionVersion++;
         this.languageProvider = null;
         this.inputHandler.dispose();
         this.renderer.dispose();
@@ -337,20 +352,23 @@ class CanvasEditor {
             return;
         const dpr = window.devicePixelRatio || 1;
         const rect = container.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         const newWidth = Math.round(rect.width * dpr);
         const newHeight = Math.round(rect.height * dpr);
-        if (this.canvas.width === newWidth && this.canvas.height === newHeight) {
+        if (this.canvas.width === newWidth && this.canvas.height === newHeight && this.pixelRatio === dpr) {
             return;
         }
-        this.canvas.style.width = `${rect.width}px`;
-        this.canvas.style.height = `${rect.height}px`;
+        this.pixelRatio = dpr;
         this.canvas.width = newWidth;
         this.canvas.height = newHeight;
         this.renderer.restoreContext();
-        this.visibleLines = Math.floor((rect.height - this.geom.padding * 2) / this.geom.lineHeight);
-        this.scrollToCursor();
+        this.renderer.recalculateLinePositions();
+        this.setScrollPosition?.(this.scrollX, this.scrollY);
     }
     setFontSize(size) {
+        const { padding, lineHeight, h_width: oldWidth } = this.geom;
+        const top = Math.max(0, this.scrollY - padding) / lineHeight;
+        const left = Math.max(0, this.scrollX - padding) / oldWidth;
         this.fontSize = size;
         this.font = `${this.fontSize}px ${this.fontFamily}`;
         this.ctx.font = this.font;
@@ -361,6 +379,9 @@ class CanvasEditor {
         this.geom.lineHeight = Math.round(this.fontSize * 1.4);
         this.geom.gutterWidth = Math.round(h_width * 4.5);
         this.utils.clearCache();
+        this.renderer.recalculateLinePositions();
+        this.setScrollPosition(left ? padding + left * h_width : this.scrollX,
+            top ? padding + top * this.geom.lineHeight : this.scrollY);
         this.resizeEditor();
     }
     setFocusState(isFocused) {
@@ -377,7 +398,7 @@ class CanvasEditor {
     focus() {
         this.setFocusState(true);
         if (typeof document === 'undefined' || document.activeElement !== this.textarea) {
-            this.textarea.focus();
+            this.textarea.focus({ preventScroll: true });
         }
     }
     blur() {
@@ -420,6 +441,7 @@ class CanvasEditor {
         }
         const normalizedText = nextState.text === this.text ? this.text : this.normalizeEditorText(nextState.text);
         const textChanged = normalizedText !== this.text;
+        this.domUI?.hideCompletion?.();
         this.text = normalizedText;
         this.cursor = Math.max(0, Math.min(this.text.length, Number(nextState.cursor ?? 0)));
         this.selectionStart = Math.max(0, Math.min(this.text.length, Number(nextState.selectionStart ?? this.cursor)));
@@ -457,7 +479,7 @@ class CanvasEditor {
             this.highlightedOccurrences = [];
             this.bracketHighlights = [];
         }
-        this.scrollToCursor();
+        if (options.revealCursor !== false) this.scrollToCursor();
         this.resetCursorBlink();
         if (textChanged && options.notifyProvider !== false) {
             if (options.replaceDocumentText) {
@@ -525,6 +547,7 @@ class CanvasEditor {
         this.replaceTextRange(start, end, '', start, start, { recordHistory: false });
     }
     setCursor(index, resetX = true) {
+        this.domUI?.hideCompletion?.();
         this.cursor = Math.max(0, Math.min(this.text.length, index));
         if (resetX) {
             this.preferredCursorX = -1;
@@ -867,24 +890,36 @@ class CanvasEditor {
         }
         this.bracketHighlights = (matches || []).slice().sort((a, b) => a.startIndex - b.startIndex);
     }
+    // スクロール量と本文の寸法には CSS ピクセルを使う。端末の画素密度は
+    // キャンバスの描画解像度にだけ反映する。
+    setScrollPosition(x, y) {
+        const port = this.scrollPort;
+        if (port) {
+            if (!port.clientWidth || !port.clientHeight) return;
+            if (x !== port.scrollLeft) port.scrollLeft = x;
+            if (y !== port.scrollTop) port.scrollTop = y;
+            this.scrollX = port.scrollLeft;
+            this.scrollY = port.scrollTop;
+            return;
+        }
+        const { width, height } = this.canvas.parentElement.getBoundingClientRect();
+        const layout = this.renderer.layout;
+        this.scrollX = Math.max(0, Math.min(x, layout.width - width));
+        this.scrollY = Math.max(0, Math.min(y, layout.totalHeight - height));
+    }
     scrollToCursor() {
+        this.renderer.recalculateLinePositions();
         const rect = this.canvas.parentElement.getBoundingClientRect();
-        const { x: cursorX, y: cursorY } = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions, this.indexToRowCol(this.cursor));
-        if (cursorY < 0)
-            return; // Cursor is in a folded line
-        const visibleTop = this.scrollY;
-        const visibleBottom = this.scrollY + rect.height;
-        if (cursorY < visibleTop)
-            this.scrollY = cursorY;
-        else if (cursorY + this.geom.lineHeight > visibleBottom)
-            this.scrollY = cursorY + this.geom.lineHeight - rect.height;
-        const visibleLeft = this.scrollX + this.geom.gutterWidth;
-        const visibleRight = this.scrollX + rect.width - this.geom.padding;
-        if (cursorX < visibleLeft)
-            this.scrollX = cursorX - this.geom.gutterWidth - this.geom.padding;
-        else if (cursorX > visibleRight)
-            this.scrollX = cursorX - rect.width + this.geom.padding;
-        this.scrollX = Math.max(0, this.scrollX);
+        if (!rect.width || !rect.height) return;
+        const { x, y } = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions, this.indexToRowCol(this.cursor));
+        if (y < 0) return;
+        const { gutterWidth, padding, lineHeight } = this.geom;
+        let left = this.scrollX, top = this.scrollY;
+        if (y < top) top = y - padding;
+        else if (y + lineHeight > top + rect.height) top = y + lineHeight + padding - rect.height;
+        if (x < left + gutterWidth) left = x - gutterWidth - padding;
+        else if (x >= left + rect.width - padding) left = x - rect.width + padding;
+        this.setScrollPosition(left, top);
     }
     resetCursorBlink() { this.cursorBlinkState = true; this.renderer.lastBlinkTime = performance.now(); }
     updateTextareaPosition() {
@@ -893,16 +928,22 @@ class CanvasEditor {
         const coords = this.utils.getCursorCoords(this.cursor, this.lines, this.lineYPositions, this.indexToRowCol(this.cursor));
         if (coords.y < 0)
             return; // Cursor is in folded code, hide textarea
-        const relativeX = coords.x - this.scrollX;
-        const relativeY = coords.y - this.scrollY;
+        const { width, height } = this.canvas.parentElement.getBoundingClientRect();
+        const relativeX = Math.max(0, Math.min(width - 1, coords.x - this.scrollX));
+        const relativeY = Math.max(0, Math.min(height - this.geom.lineHeight, coords.y - this.scrollY));
         this.textarea.style.left = `${relativeX}px`;
         this.textarea.style.top = `${relativeY}px`;
         this.textarea.style.height = `${this.geom.lineHeight}px`;
         this.textarea.style.lineHeight = `${this.geom.lineHeight}px`;
         this.textarea.style.font = this.font;
         if (this.domUI.isCompletionVisible) {
-            this.domUI.completionList.style.left = `${relativeX}px`;
-            this.domUI.completionList.style.top = `${relativeY + this.geom.lineHeight}px`;
+            const list = this.domUI.completionList;
+            const below = relativeY + this.geom.lineHeight;
+            const space = height - below;
+            const above = space < Math.min(list.scrollHeight, 280) && relativeY > space;
+            list.style.maxHeight = Math.max(0, Math.min(280, above ? relativeY : space)) + 'px';
+            list.style.left = Math.max(0, Math.min(relativeX, width - list.offsetWidth)) + 'px';
+            list.style.top = (above ? relativeY - list.offsetHeight : below) + 'px';
         }
     }
     // --- Undo/Redo ---
@@ -990,25 +1031,30 @@ class CanvasEditor {
         }
     }
     async triggerCompletion() {
-        if (!this.languageProvider)
-            return;
-        const suggestions = await this.languageProvider.getCompletions(this.cursor);
-        if (suggestions && suggestions.length > 0) {
-            this.domUI.showCompletion(suggestions);
-        }
-        else {
-            this.domUI.hideCompletion();
-        }
+        const provider = this.languageProvider;
+        this.domUI.hideCompletion();
+        if (!provider || !this.isFocused || this.isComposing || !this.isEditable || this.hasSelection()) return;
+        const version = this.completionVersion;
+        const { text, cursor } = this;
+        const suggestions = await provider.getCompletions(cursor, { automatic: true });
+        if (version !== this.completionVersion || this.languageProvider !== provider
+            || this.text !== text || this.cursor !== cursor || this.hasSelection()
+            || !this.isFocused || this.isComposing || !this.isEditable) return;
+        if (suggestions?.length) this.domUI.showCompletion(suggestions);
     }
     acceptCompletion() {
         const selected = this.domUI.completionSuggestions[this.domUI.selectedSuggestionIndex];
-        if (!selected) {
-            this.domUI.hideCompletion();
-            return;
-        }
-        let startIndex = this.cursor;
-        while (startIndex > 0 && /[\w$]/.test(this.text[startIndex - 1])) {
-            startIndex--;
+        this.domUI.hideCompletion();
+        if (!selected || !this.isEditable || this.isComposing || this.hasSelection()) return;
+        let startIndex = selected.range?.start ?? this.cursor;
+        const endIndex = selected.range?.end ?? this.cursor;
+        if (selected.range) {
+            if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex)
+                || startIndex < 0 || startIndex > this.cursor || endIndex < this.cursor
+                || endIndex > this.text.length) return;
+        } else {
+            // 置換範囲を指定しない言語では、直前の識別子を補完する。
+            while (startIndex > 0 && /[\w$]/.test(this.text[startIndex - 1])) startIndex--;
         }
         const rawInsertText = selected.insertText || selected.label;
         const cursorPlaceholder = '$0';
@@ -1016,8 +1062,7 @@ class CanvasEditor {
         const finalInsertText = placeholderIndex !== -1 ? rawInsertText.replace(cursorPlaceholder, '') : rawInsertText;
         const finalCursorOffset = placeholderIndex !== -1 ? placeholderIndex : rawInsertText.length;
         const newCursorPos = startIndex + finalCursorOffset;
-        this.replaceTextRange(startIndex, this.cursor, finalInsertText, newCursorPos, newCursorPos);
-        this.domUI.hideCompletion();
+        this.replaceTextRange(startIndex, endIndex, finalInsertText, newCursorPos, newCursorPos);
     }
 }
 //# sourceMappingURL=editor.js.map

@@ -1,23 +1,9 @@
+//: # ボタン操作によるカウンタ
+//: 初期値は 0 である。Web Playground で `Increment` を押すたびに、値を 1 増やして再描画する。
+//: `--once` を指定すると、入力を待たずに 1 回分の操作を適用し、値が 1 の画面を出力して終了する。
+//:
 //: neplg2:test[gui_counter, normalize_newlines]
-//: [目的/もくてき]: ButtonConfig の ActionId が update へ渡り counter model を更新し、Web Playground host protocol へ frame を出力できることを確認する
 //: argv: ["--once"]
-//:
-//: gui_counter: button action で数字を increment する GUI app model の例
-//:
-//: [目的/もくてき]:
-//: - button が closure ではなく `ActionId` を持つ設計を実行例として示します。
-//: - `GuiEvent::Action` を `update` で受け取り、model と `GuiEffect` を data として返します。
-//: - `next_window_event` でウィンドウの入力を受け取り、ボタンの操作で値を更新して再描画する。
-//: - button rect は `ActionId` 付き hit target として出力し、Web backend の input event bridge が click を action event として渡せるようにします。
-//:
-//: [実装/じっそう]:
-//: - `counter_view` は increment 用 button を返します。
-//: - `counter_update` は action id を `match` と比較で扱い、counter を 1 増やして redraw effect を返します。
-//:
-//: [注意/ちゅうい]:
-//: - doctest は `--once` で 1 回だけ update/render して終了します。
-//: - 通常実行では Web Playground の worker 内で event loop を続け、button click ごとに再描画します。
-//: - Web stdout protocol は `platforms/gui/web` の presentation fallback であり、正式 host import presentation ABI へ置き換える予定です。
 #entry main
 #indent 4
 #target std
@@ -39,14 +25,14 @@
 fn main_window %fn void i32 \void:
     3
 
+//: ## CounterModel
+//: 画面に表示する整数を `value` に保持する。
 struct CounterModel:
     value %i32
 
-//: CounterAction: counter button から update へ渡す typed action
-//:
-//: [目的/もくてき]:
-//: - `ActionId` の raw number を update 本体から分離します。
-//: - 未知の action は `Unknown` として保持し、no-op の理由を enum として明示します。
+//: ## CounterAction
+//: `Increment` は加算、`Unknown` は未登録の操作を表す。
+//: `counter_decode_action` は識別子 1 を `Increment` に変換する。
 enum CounterAction:
     Increment
     Unknown
@@ -100,6 +86,8 @@ fn counter_view %fn CounterModel ViewNode \model:
     let config %ButtonConfig button_config id text action
     button config
 
+//: ## counter_update
+//: `GuiEvent::Action` から加算の指示を受けると、更新後の値と再描画要求を返す。ほかのイベントでは値を維持し、再描画を要求しない。
 fn counter_update %fn CounterModel fn GuiEvent Update CounterModel \model\event:
     match event:
         GuiEvent::Action action:
@@ -212,6 +200,8 @@ fn counter_present_panel_rect %impure fn GuiRect impure fn GuiRect impure fn Gui
         Result::Err err:
             Result::Err err
 
+//: ## counter_present_frame
+//: 220 × 142 の画面に数値と `Increment` ボタンを配置する。ボタンの領域と操作の識別子を描画命令とともに標準出力へ送る。
 fn counter_present_frame %impure fn CounterModel Result unit GuiError \model:
     let value %i32 counter_model_value &model
     let panel_rect %GuiRect gui_rect_new 0 0 220 142
@@ -260,6 +250,8 @@ fn counter_run_once %impure fn CounterModel unit \model:
         Result::Err _:
             println "counter gui protocol error"
 
+//: ## counter_event_loop
+//: ウィンドウの操作を `counter_update` に渡す。更新した画面の送信に成功すると、次の操作に用いる値を確定する。
 fn counter_event_loop %impure fn CounterModel unit \initial_model:
     let mut model %CounterModel initial_model
     let mut running %bool true

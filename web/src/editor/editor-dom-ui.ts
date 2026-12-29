@@ -144,6 +144,7 @@ class EditorDOMUI {
     }
 
     hideCompletion() {
+        this.editor.completionVersion++;
         if (!this.isCompletionVisible) return;
         this.isCompletionVisible = false;
         this.completionSuggestions = [];
@@ -161,6 +162,11 @@ class EditorDOMUI {
         items[this.selectedSuggestionIndex].classList.remove('selected');
         this.selectedSuggestionIndex = newIndex;
         items[this.selectedSuggestionIndex].classList.add('selected');
-        items[this.selectedSuggestionIndex].scrollIntoView({ block: 'nearest' });
+        const selected = items[this.selectedSuggestionIndex];
+        const top = selected.offsetTop;
+        const bottom = top + selected.offsetHeight;
+        const list = this.completionList;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
     }
 }

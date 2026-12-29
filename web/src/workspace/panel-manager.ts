@@ -128,7 +128,7 @@ export class PlaygroundPanelManager {
     leafRuntimeMap: Map<string, LeafRuntime>;
     splitDomMap: Map<string, { first: HTMLElement; second: HTMLElement }>;
     dragPayload: WorkspaceDragPayload | null;
-    resizeState: { splitId: string; dir: 'h' | 'v'; rect: DOMRect } | null;
+    resizeState: { splitId: string; horizontal: boolean; rect: DOMRect; pointer: number } | null;
     currentFontSize: number;
     zoomBadgeTimerMap: Map<string, number>;
     pinchState: { leafId: string; initialZoom: number; initialDist: number } | null;
@@ -165,8 +165,10 @@ export class PlaygroundPanelManager {
     }
 
     bindWindowEvents() {
-        window.addEventListener('mousemove', (event) => this.handleResizeMove(event));
-        window.addEventListener('mouseup', () => this.stopResize());
+        window.addEventListener('pointermove', (event) => this.handleResizeMove(event));
+        window.addEventListener('pointerup', (event) => this.stopResize(event));
+        window.addEventListener('pointercancel', (event) => this.stopResize(event));
+        window.addEventListener('blur', () => this.stopResize());
         document.addEventListener('dragend', () => {
             this.dragPayload = null;
             this.clearAllDropHighlights();
@@ -228,10 +230,15 @@ export class PlaygroundPanelManager {
     }
 
     redraw() {
-        this.root.innerHTML = '';
+        // 分割の変更では、接続中のペインを新しい配置に移す。
+        // 再生成に伴う入力の中断とスクロール位置の初期化を防ぐ。
         this.splitDomMap.clear();
         this.disposeRemovedRuntimes();
-        this.root.appendChild(this.renderNode(this.snapshot.root));
+        const previousRoot = this.root.firstElementChild;
+        const currentRoot = this.renderNode(this.snapshot.root, this.root);
+        if (previousRoot && previousRoot !== currentRoot && previousRoot.parentElement === this.root) {
+            previousRoot.remove();
+        }
         this.syncFocusedClasses();
         this.syncStatusBar();
         this.resizeAll();
@@ -253,9 +260,26 @@ export class PlaygroundPanelManager {
         }
     }
 
-    renderNode(node: WorkspaceNode): HTMLElement {
+    renderNode(node: WorkspaceNode, parent: HTMLElement): HTMLElement {
         if (node.kind === 'leaf') {
-            return this.ensureLeafRuntime(node).rootEl;
+            const pane = this.ensureLeafRuntime(node).rootEl;
+            if (pane.parentElement === parent) return pane;
+            if (!pane.isConnected) {
+                parent.appendChild(pane);
+            } else if (typeof parent.moveBefore === 'function') {
+                parent.moveBefore(pane, null);
+            } else {
+                const focused = document.activeElement;
+                const positions = Array.from(pane.querySelectorAll('.explorer-content, .tabbar, .editor-scroll'),
+                    element => ({ element, top: element.scrollTop, left: element.scrollLeft }));
+                parent.appendChild(pane);
+                for (const { element, top, left } of positions) {
+                    element.scrollTop = top;
+                    element.scrollLeft = left;
+                }
+                if (focused instanceof HTMLElement && pane.contains(focused)) focused.focus({ preventScroll: true });
+            }
+            return pane;
         }
         const splitEl = document.createElement('div');
         splitEl.className = `split-node ${node.dir === 'v' ? 'split-v' : 'split-h'}`;
@@ -268,13 +292,28 @@ export class PlaygroundPanelManager {
 
         const handle = document.createElement('div');
         handle.className = `pane-split ${node.dir === 'v' ? 'split-v' : 'split-h'}`;
-        handle.addEventListener('mousedown', (event) => this.startResize(event, node.id, node.dir));
+        handle.tabIndex = 0;
+        handle.setAttribute('role', 'separator');
+        handle.setAttribute('aria-label', 'Resize panels');
+        handle.setAttribute('aria-valuemin', String(clampSplitRatio(0) * 100));
+        handle.setAttribute('aria-valuemax', String(clampSplitRatio(1) * 100));
+        handle.addEventListener('pointerdown', event => this.startResize(event, node.id));
+        handle.addEventListener('lostpointercapture', event => this.stopResize(event));
+        handle.addEventListener('keydown', event => {
+            const across = getComputedStyle(splitEl).flexDirection === 'row';
+            const keys = across ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+            if (!keys.includes(event.key)) return;
+            event.preventDefault();
+            node.ratio = clampSplitRatio(node.ratio + (event.key === keys[0] ? -0.05 : 0.05));
+            this.applySplitRatio(node.id, node.ratio);
+            this.resizeAll();
+            this.saveWorkspaceSnapshot();
+        });
 
-        firstSlot.appendChild(this.renderNode(node.first));
-        secondSlot.appendChild(this.renderNode(node.second));
-        splitEl.appendChild(firstSlot);
-        splitEl.appendChild(handle);
-        splitEl.appendChild(secondSlot);
+        splitEl.append(firstSlot, handle, secondSlot);
+        parent.appendChild(splitEl);
+        this.renderNode(node.first, firstSlot);
+        this.renderNode(node.second, secondSlot);
         this.splitDomMap.set(node.id, { first: firstSlot, second: secondSlot });
         return splitEl;
     }
@@ -341,7 +380,9 @@ export class PlaygroundPanelManager {
     createPanelButton(label: string, title: string, onClick: () => void): HTMLButtonElement {
         const button = document.createElement('button');
         button.className = 'panel-btn';
-        button.textContent = label;
+        button.type = 'button';
+        button.setAttribute('aria-label', title);
+        button.dataset.action = label;
         button.title = title;
         button.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -473,7 +514,7 @@ export class PlaygroundPanelManager {
     }
 
     handleZoomWheel(event: WheelEvent) {
-        if (!event.ctrlKey) {
+        if (!event.ctrlKey || !event.deltaY) {
             return;
         }
         const leafId = this.getLeafIdFromEventTarget(event.target);
@@ -559,11 +600,18 @@ export class PlaygroundPanelManager {
 
         const contentEl = document.createElement('div');
         contentEl.className = 'panel-content';
+        const scrollPort = document.createElement('div');
+        scrollPort.className = 'editor-scroll';
+        scrollPort.tabIndex = -1;
+        const scrollExtent = document.createElement('div');
+        scrollExtent.className = 'editor-extent';
+        scrollExtent.setAttribute('aria-hidden', 'true');
         const canvasContainer = document.createElement('div');
         canvasContainer.className = 'canvas-container';
         const canvas = document.createElement('canvas');
         const textarea = document.createElement('textarea');
         textarea.className = 'hidden-input';
+        textarea.setAttribute('aria-label', 'Source editor');
         textarea.autocomplete = 'off';
         textarea.setAttribute('autocorrect', 'off');
         textarea.autocapitalize = 'off';
@@ -573,7 +621,8 @@ export class PlaygroundPanelManager {
         canvasContainer.appendChild(canvas);
         canvasContainer.appendChild(textarea);
         canvasContainer.appendChild(completionList);
-        contentEl.appendChild(canvasContainer);
+        scrollPort.append(scrollExtent, canvasContainer);
+        contentEl.appendChild(scrollPort);
         shell.rootEl.appendChild(contentEl);
 
         const runtime: EditorRuntime = {
@@ -598,6 +647,7 @@ export class PlaygroundPanelManager {
             problemsPanel: null,
             completionList,
             languageProviders: { nepl: this.createNeplProvider() },
+            editorOptions: { scrollPort, scrollExtent },
             initialLanguage: 'nepl',
             onCursorChange: (index: number) => {
                 if (this.snapshot.focusedLeafId !== leaf.id) {
@@ -639,9 +689,9 @@ export class PlaygroundPanelManager {
             },
         });
 
-        shell.actions.appendChild(this.createPanelButton('R', 'Split right', () => this.splitPanel(leaf.id, 'h')));
-        shell.actions.appendChild(this.createPanelButton('D', 'Split down', () => this.splitPanel(leaf.id, 'v')));
-        shell.actions.appendChild(this.createPanelButton('x', 'Close panel', () => this.closePanel(leaf.id)));
+        shell.actions.appendChild(this.createPanelButton('split-right', 'Split right', () => this.splitPanel(leaf.id, 'h')));
+        shell.actions.appendChild(this.createPanelButton('split-down', 'Split down', () => this.splitPanel(leaf.id, 'v')));
+        shell.actions.appendChild(this.createPanelButton('close', 'Close panel', () => this.closePanel(leaf.id)));
 
         runtime.tabManager.restoreTabs(leaf.paths || [], leaf.activePath || null, leaf.pathZooms || {});
         runtime.editor.setFontSize(Math.round(this.currentFontSize * this.resolveLeafZoom(leaf.id)));
@@ -671,9 +721,9 @@ export class PlaygroundPanelManager {
             terminal,
         };
 
-        shell.actions.appendChild(this.createPanelButton('R', 'Split right', () => this.splitPanel(leaf.id, 'h')));
-        shell.actions.appendChild(this.createPanelButton('D', 'Split down', () => this.splitPanel(leaf.id, 'v')));
-        shell.actions.appendChild(this.createPanelButton('x', 'Close panel', () => this.closePanel(leaf.id)));
+        shell.actions.appendChild(this.createPanelButton('split-right', 'Split right', () => this.splitPanel(leaf.id, 'h')));
+        shell.actions.appendChild(this.createPanelButton('split-down', 'Split down', () => this.splitPanel(leaf.id, 'v')));
+        shell.actions.appendChild(this.createPanelButton('close', 'Close panel', () => this.closePanel(leaf.id)));
         terminal.setFontSize(Math.round(this.currentFontSize * this.resolveLeafZoom(leaf.id)));
         return runtime;
     }
@@ -702,8 +752,8 @@ export class PlaygroundPanelManager {
             ),
         };
 
-        shell.actions.appendChild(this.createPanelButton('Rf', 'Refresh explorer', () => runtime.explorer.refresh()));
-        shell.actions.appendChild(this.createPanelButton('x', 'Close panel', () => this.closePanel(leaf.id)));
+        shell.actions.appendChild(this.createPanelButton('refresh', 'Refresh explorer', () => runtime.explorer.refresh()));
+        shell.actions.appendChild(this.createPanelButton('close', 'Close panel', () => this.closePanel(leaf.id)));
         runtime.explorer.render();
         return runtime;
     }
@@ -737,6 +787,9 @@ export class PlaygroundPanelManager {
 
     syncStatusBar() {
         const runtime = this.getFocusedEditorRuntime();
+        for (const pane of this.leafRuntimeMap.values()) {
+            if (pane.panelKind === 'explorer') pane.explorer.selectPath(runtime?.tabManager.activeTab?.path ?? null);
+        }
         if (!runtime) {
             this.cursorSpan.textContent = 'No editor';
             this.analysisSpan.textContent = '';
@@ -788,6 +841,13 @@ export class PlaygroundPanelManager {
     }
 
     resizeAll() {
+        for (const { first } of this.splitDomMap.values()) {
+            const handle = first.nextElementSibling;
+            if (!handle || !first.parentElement) continue;
+            const horizontal = getComputedStyle(first.parentElement).flexDirection === 'row';
+            handle.setAttribute('aria-orientation', horizontal ? 'vertical' : 'horizontal');
+            handle.setAttribute('aria-valuenow', String(Math.round(parseFloat(first.style.flexBasis))));
+        }
         for (const runtime of this.leafRuntimeMap.values()) {
             if (runtime.panelKind === 'editor') {
                 runtime.editor.resizeEditor();
@@ -796,6 +856,14 @@ export class PlaygroundPanelManager {
             }
         }
         this.floatingGui.resizeAll();
+    }
+
+    setTheme(light: boolean) {
+        document.documentElement.dataset.theme = light ? 'light' : 'dark';
+        for (const runtime of this.leafRuntimeMap.values()) {
+            if (runtime.panelKind === 'editor') runtime.editor.getRawEditor().setTheme(light);
+            if (runtime.panelKind === 'terminal') runtime.terminal.setTheme(light);
+        }
     }
 
     setFontSize(size: number) {
@@ -947,13 +1015,17 @@ export class PlaygroundPanelManager {
         if (location.node.panelKind === 'editor' && location.node.activePath) {
             newLeaf.pathZooms = { [location.node.activePath]: this.resolveLeafZoom(leafId) };
         }
+        const source = this.leafRuntimeMap.get(leafId);
         const activePath = location.node.activePath || null;
+        const view = source?.panelKind === 'editor' ? source.editor.captureView() : null;
+        if (source?.panelKind === 'editor') source.tabManager.saveCurrentTab();
         this.snapshot.root = splitLeaf(this.snapshot.root, leafId, dir, newLeaf, 'after');
         this.snapshot.focusedLeafId = newLeaf.id;
         this.redraw();
         const runtime = this.leafRuntimeMap.get(newLeaf.id);
         if (runtime && runtime.panelKind === 'editor' && activePath) {
             runtime.tabManager.openFile(activePath);
+            if (view) runtime.editor.restoreView(view);
             runtime.editor.focus();
         }
     }
@@ -1262,31 +1334,34 @@ export class PlaygroundPanelManager {
         }
     }
 
-    startResize(event: MouseEvent, splitId: string, dir: 'h' | 'v') {
+    startResize(event: PointerEvent, splitId: string) {
+        if (event.button !== 0 || this.resizeState) return;
         event.preventDefault();
         const handle = event.currentTarget as HTMLElement;
         const splitNode = handle.parentElement;
         if (!splitNode) {
             return;
         }
+        handle.setPointerCapture(event.pointerId);
         this.resizeState = {
             splitId,
-            dir,
+            pointer: event.pointerId,
+            horizontal: getComputedStyle(splitNode).flexDirection === 'row',
             rect: splitNode.getBoundingClientRect(),
         };
         handle.classList.add('active');
         document.body.classList.add('is-resizing-panels');
     }
 
-    handleResizeMove(event: MouseEvent) {
-        if (!this.resizeState) {
+    handleResizeMove(event: PointerEvent) {
+        if (this.resizeState?.pointer !== event.pointerId) {
             return;
         }
         const split = findNode(this.snapshot.root, this.resizeState.splitId)?.node;
         if (!split || split.kind !== 'split') {
             return;
         }
-        const ratio = this.resizeState.dir === 'h'
+        const ratio = this.resizeState.horizontal
             ? (event.clientX - this.resizeState.rect.left) / this.resizeState.rect.width
             : (event.clientY - this.resizeState.rect.top) / this.resizeState.rect.height;
         split.ratio = clampSplitRatio(ratio);
@@ -1294,8 +1369,8 @@ export class PlaygroundPanelManager {
         this.resizeAll();
     }
 
-    stopResize() {
-        if (!this.resizeState) {
+    stopResize(event?: PointerEvent) {
+        if (!this.resizeState || event && this.resizeState.pointer !== event.pointerId) {
             return;
         }
         document.querySelectorAll('.pane-split.active').forEach((node) => node.classList.remove('active'));

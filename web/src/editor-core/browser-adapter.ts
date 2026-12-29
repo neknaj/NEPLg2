@@ -1,4 +1,16 @@
+import type { CoreEditorRuntimeState } from './types.js';
+
 declare const CanvasEditor: any;
+
+// 異なるペインで同じ文書を開いても閲覧位置を共有しない。
+// 選択範囲と編集履歴は本文が一致するときだけ再利用する。
+export type EditorView = {
+    state: CoreEditorRuntimeState;
+    left: number;
+    top: number;
+    folds: number[];
+    ranges: { startLine: number; endLine: number }[];
+};
 
 type PlaygroundEditorOptions = {
     canvas: HTMLCanvasElement;
@@ -113,6 +125,30 @@ export class PlaygroundEditor {
             provider.setPath(nextPath);
         }
         this.inner.setText(document.text);
+    }
+
+    captureView(): EditorView {
+        const editor = this.inner;
+        return {
+            state: editor.getCoreState(),
+            left: editor.scrollX / editor.geom.h_width,
+            top: editor.scrollY / editor.geom.lineHeight,
+            folds: [...editor.foldedLines],
+            ranges: editor.foldingRanges,
+        };
+    }
+
+    restoreView(view: EditorView): void {
+        const editor = this.inner;
+        if (view.state.text !== editor.text) return;
+        if (view.folds.length) {
+            editor.foldedLines = new Set(view.folds);
+            editor.foldingRanges = view.ranges;
+            editor.foldingRangeByStartLine = new Map(view.ranges.map(range => [range.startLine, range]));
+        }
+        editor.applyResolvedEditorState(view.state, { revealCursor: false, notifyProvider: false });
+        editor.renderer.recalculateLinePositions();
+        editor.setScrollPosition(view.left * editor.geom.h_width, view.top * editor.geom.lineHeight);
     }
 
     getText(): string {

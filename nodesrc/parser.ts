@@ -76,12 +76,7 @@ interface Doctest {
 
 // ===== Doctest Utilities =====
 
-function parseTags(s: string): string[] {
-  const m = s.match(/neplg2:test(?:\[([^\]]+)\])?/);
-  if (!m) return [];
-  if (!m[1]) return [];
-  return m[1].split(",").map(x => x.trim()).filter(Boolean);
-}
+const doctestDirective = /^\s*neplg2:test(?:\[([^\]]+)\])?\s*$/;
 
 function stripHiddenPrefix(line: string): string {
   if (line.startsWith("|")) {
@@ -145,8 +140,7 @@ function parseDiagSpanEntry(raw: unknown): DiagSpan | null {
   return null;
 }
 
-function parseDiagSpanList(raw: unknown): DiagSpan[] {
-  const parsed = parseMetaValue(raw);
+function parseDiagSpanList(parsed: unknown): DiagSpan[] {
   const vals: unknown[] = Array.isArray(parsed)
     ? parsed
     : String(parsed).split(",").map(x => x.trim()).filter(Boolean);
@@ -187,6 +181,53 @@ interface ScanOptions {
   fallbackCode?: string | null;
 }
 
+const markdownScan: ScanOptions = {
+  lineTransform: raw => raw,
+  isHiddenLine: raw => raw.startsWith("|"),
+};
+
+// 引数の配列や複数行の入出力は、テスト実行時と文書表示時に同じ規則で読む。
+// 同じ診断項目を複数指定できるため、各項目を出現順に保持する。
+function readDoctestMeta(lines: string[], start: number, opts: ScanOptions, ids?: Set<string>) {
+  const match = doctestDirective.exec(opts.lineTransform(lines[start]));
+  if (!match) return null;
+  const tags = (match[1] ?? "").split(",").map(s => s.trim()).filter(Boolean);
+  const rows: { key: string; value: unknown }[] = [];
+  let caseId: string | undefined;
+  let i = start + 1;
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = opts.lineTransform(raw);
+    if (doctestDirective.test(line) || /^\s*```\s*neplg2\s*$/.test(line)) break;
+    if (opts.isDocLine && !opts.isDocLine(raw)) break;
+    const field = line.match(
+      /^\s*(case|stdin|argv|stdout|stderr|ret|exit_code|diag_code|diag_codes|diag_span|diag_spans)\s*:\s*(.*?)\s*$/,
+    );
+    i++;
+    if (!field) continue;
+    const [, key, rawValue] = field;
+    if (key === "case") {
+      if (caseId || !exampleName.test(rawValue) || ids?.has(rawValue)) {
+        throw new Error("invalid or duplicate doctest case at line " + i + ": " + rawValue);
+      }
+      ids?.add(rawValue);
+      caseId = rawValue;
+    } else if ((key === "stdin" || key === "stdout" || key === "stderr") && rawValue === "mlstr:") {
+      const parsed = parseMlstrMeta(lines, i, opts);
+      rows.push({ key, value: parsed.value });
+      i = parsed.nextIndex;
+    } else {
+      const value = key === "ret" || key === "exit_code" ? parseRetValue(rawValue) : parseMetaValue(rawValue);
+      rows.push({ key, value });
+    }
+  }
+  return { caseId, tags, rows, nextIndex: i };
+}
+
+export function parseDoctestMeta(text: string) {
+  return readDoctestMeta(text.split(/\r?\n/), 0, markdownScan);
+}
+
 function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
   const doctests: Doctest[] = [];
   const ids = new Set<string>();
@@ -201,20 +242,10 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
     if (fence) continue;
     const heading = line.match(/^\s*#{1,6}\s+(.+?)\s*$/);
     if (heading) title = heading[1];
-    if (!/^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(line)) continue;
-
-    let caseId: string | undefined;
-    const tags = parseTags(line);
-    const meta: {
-      stdin: string | null;
-      argv: string | null;
-      stdout: string | null;
-      stderr: string | null;
-      ret: unknown;
-      exit_code: unknown;
-      diag_codes: string[];
-      diag_spans: DiagSpan[];
-    } = {
+    const header = readDoctestMeta(lines, i, opts, ids);
+    if (!header) continue;
+    const { caseId, tags, rows } = header;
+    const meta: Omit<Doctest, "tags" | "code" | "hiddenMap" | "example" | "origin"> = {
       stdin: null,
       argv: null,
       stdout: null,
@@ -224,60 +255,25 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
       diag_codes: [],
       diag_spans: [],
     };
-
-    let j = i + 1;
-    while (j < lines.length) {
-      const raw2 = lines[j];
-      const l2 = opts.lineTransform(raw2);
-      if (/^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(l2)) break;
-      const mm = l2.match(
-        /^\s*(case|stdin|argv|stdout|stderr|ret|exit_code|diag_code|diag_codes|diag_span|diag_spans)\s*:\s*(.*?)\s*$/,
-      );
-      if (mm) {
-        const k = mm[1];
-        const rawValue = mm[2] ?? "";
-        if (k === "case") {
-          if (caseId || !exampleName.test(rawValue) || ids.has(rawValue)) {
-            throw new Error("invalid or duplicate doctest case at line " + (j + 1) + ": " + rawValue);
-          }
-          ids.add(rawValue);
-          caseId = rawValue;
-        } else if ((k === "stdin" || k === "stdout" || k === "stderr") && String(rawValue).trim() === "mlstr:") {
-          const parsed = parseMlstrMeta(lines, j + 1, opts);
-          meta[k] = parsed.value;
-          j = parsed.nextIndex - 1;
-        } else if (k === "diag_code") {
-          const v = String(parseMetaValue(rawValue)).trim();
-          if (v) meta.diag_codes.push(v);
-        } else if (k === "diag_codes") {
-          const rawVals = parseMetaValue(rawValue);
-          const vals: unknown[] = Array.isArray(rawVals)
-            ? rawVals
-            : String(rawVals).split(",").map(x => x.trim()).filter(Boolean);
-          for (const x of vals) {
-            const v = String(x).trim();
-            if (v) meta.diag_codes.push(v);
-          }
-        } else if (k === "diag_span") {
-          const one = parseDiagSpanEntry(parseMetaValue(rawValue));
-          if (one) meta.diag_spans.push(one);
-        } else if (k === "diag_spans") {
-          meta.diag_spans.push(...parseDiagSpanList(rawValue));
-        } else {
-          const mk = k as "stdin" | "argv" | "stdout" | "stderr" | "ret" | "exit_code";
-          if (mk === "ret") {
-            meta.ret = parseRetValue(rawValue);
-          } else if (mk === "exit_code") {
-            meta.exit_code = parseRetValue(rawValue);
-          } else {
-            meta[mk] = parseMetaValue(rawValue) as string | null;
-          }
+    for (const { key, value } of rows) {
+      if (key === "diag_code" || key === "diag_codes") {
+        const codes = key === "diag_code" ? [value] : Array.isArray(value) ? value : String(value).split(",");
+        for (const entry of codes) {
+          const code = String(entry).trim();
+          if (code) meta.diag_codes.push(code);
         }
+      } else if (key === "diag_span") {
+        const span = parseDiagSpanEntry(value);
+        if (span) meta.diag_spans.push(span);
+      } else if (key === "diag_spans") {
+        meta.diag_spans.push(...parseDiagSpanList(value));
+      } else if (key === "ret" || key === "exit_code" || key === "argv") {
+        meta[key] = value;
+      } else if (key === "stdin" || key === "stdout" || key === "stderr") {
+        meta[key] = value as string | null;
       }
-      if (/^\s*```\s*neplg2\s*$/.test(l2)) break;
-      if (opts.isDocLine && !opts.isDocLine(raw2)) break;
-      j++;
     }
+    let j = header.nextIndex;
     const hasFence = j < lines.length && /^\s*```\s*neplg2\s*$/.test(opts.lineTransform(lines[j]));
     if (!hasFence) {
       if (caseId) throw new Error("missing code fence for doctest case " + caseId);
@@ -288,14 +284,7 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
           tags,
           code: fallbackCode,
           hiddenMap: fallbackHiddenMap,
-          stdin: meta.stdin,
-          argv: meta.argv,
-          stdout: meta.stdout,
-          stderr: meta.stderr,
-          ret: meta.ret,
-          exit_code: meta.exit_code,
-          diag_codes: meta.diag_codes,
-          diag_spans: meta.diag_spans,
+          ...meta,
         });
         i = j - 1;
       }
@@ -328,14 +317,7 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
       tags,
       code: codeLines.join("\n") + "\n",
       hiddenMap,
-      stdin: meta.stdin,
-      argv: meta.argv,
-      stdout: meta.stdout,
-      stderr: meta.stderr,
-      ret: meta.ret,
-      exit_code: meta.exit_code,
-      diag_codes: meta.diag_codes,
-      diag_spans: meta.diag_spans,
+      ...meta,
     });
 
     i = j;
@@ -348,11 +330,7 @@ function scanForDoctests(lines: string[], opts: ScanOptions): Doctest[] {
 
 function parseNmdText(text: string): { doctests: Doctest[] } {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const doctests = scanForDoctests(lines, {
-    lineTransform: (raw) => raw,
-    isHiddenLine: (raw) => raw.startsWith("|"),
-    isDocLine: () => true,
-  });
+  const doctests = scanForDoctests(lines, markdownScan);
   return { doctests };
 }
 
@@ -962,13 +940,13 @@ function parseNmdAstFromLines(lines: string[]): BlockNode[] {
     while (j < lines.length) {
       const ln = lines[j];
       const nextLn = lines[j + 1];
-      if (isBlockStarter(ln, nextLn)) break;
+      if (isBlockStarter(ln, nextLn) || j > i && doctestDirective.test(ln)) break;
       para.push(ln);
       j++;
     }
     if (para.length > 0) {
       const content = para.join("\n");
-      const inlines: InlineNode[] = /^\s*neplg2:test(?:\[[^\]]+\])?\s*$/.test(para[0])
+      const inlines: InlineNode[] = doctestDirective.test(para[0])
         ? [{ type: "text", text: content }] : parseInlines(content);
       curContainer().children.push({ type: "paragraph", inlines });
     }
@@ -997,6 +975,7 @@ function parseFile(filePath: string): { kind: "nmd" | "nepl" | "unknown"; doctes
 
 module.exports = {
   parseFile,
+  parseDoctestMeta,
   parseNeplDocumentation,
   parseNmdText,
   parseNeplText,

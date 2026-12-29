@@ -1,4 +1,7 @@
+import type { EditorView } from '../editor-core/browser-adapter.js';
+
 export interface Tab {
+    view?: EditorView;
     path: string;
     content: string;
     isPermanent: boolean;
@@ -20,6 +23,7 @@ export interface TabDragInfo {
 export class TabManager {
     tabs: Tab[] = [];
     activeTabIndex = -1;
+    private readonly previews = new Map<string, EditorView>();
     container: HTMLElement;
     editor: any;
     vfs: any;
@@ -121,7 +125,6 @@ export class TabManager {
     openFile(path: string) {
         const index = this.tabs.findIndex((tab) => tab.path === path);
         if (index !== -1) {
-            this.saveCurrentTab();
             this.setActiveTab(index);
             return;
         }
@@ -135,6 +138,13 @@ export class TabManager {
             if (!currentTab.isPermanent) {
                 const currentEditorText = this.normalizeText(typeof this.editor.getText === 'function' ? this.editor.getText() : this.editor.text);
                 if (currentEditorText === currentTab.content) {
+                    const preview = this.editor.captureView?.();
+                    if (preview) {
+                        this.previews.set(currentTab.path, preview);
+                        if (this.previews.size > 16) this.previews.delete(this.previews.keys().next().value!);
+                    }
+                    currentTab.view = this.previews.get(path);
+                    this.previews.delete(path);
                     currentTab.path = path;
                     currentTab.content = contentStr;
                     currentTab.isPermanent = false;
@@ -146,8 +156,8 @@ export class TabManager {
             }
         }
 
-        this.saveCurrentTab();
-        this.tabs.push({ path, content: contentStr, isPermanent: false, isEditable, zoom: 1 });
+        this.tabs.push({ path, content: contentStr, isPermanent: false, isEditable, zoom: 1, view: this.previews.get(path) });
+        this.previews.delete(path);
         this.setActiveTab(this.tabs.length - 1);
     }
 
@@ -156,7 +166,9 @@ export class TabManager {
             return;
         }
         const currentTab = this.tabs[this.activeTabIndex];
-        if (!currentTab || !currentTab.isEditable) {
+        if (!currentTab) return;
+        currentTab.view = this.editor.captureView?.();
+        if (!currentTab.isEditable) {
             return;
         }
         const text = this.normalizeText(typeof this.editor.getText === 'function' ? this.editor.getText() : this.editor.text);
@@ -180,7 +192,11 @@ export class TabManager {
             return;
         }
         const shouldPersistCurrent = options.persistCurrent !== false;
-        if (shouldPersistCurrent && this.activeTabIndex >= 0 && this.activeTabIndex !== index) {
+        if (shouldPersistCurrent && this.activeTabIndex === index) {
+            if (options.focusEditor !== false) this.editor.focus?.();
+            return;
+        }
+        if (shouldPersistCurrent && this.activeTabIndex >= 0) {
             this.saveCurrentTab();
         }
         this.activeTabIndex = index;
@@ -191,6 +207,7 @@ export class TabManager {
         if (this.onActiveTabChange) {
             this.onActiveTabChange(tab);
         }
+        if (tab.view) this.editor.restoreView?.(tab.view);
         if (options.focusEditor !== false && typeof this.editor.focus === 'function') {
             this.editor.focus();
         }
@@ -246,6 +263,7 @@ export class TabManager {
     }
 
     attachTab(tab: Tab, options: { activate?: boolean; focusEditor?: boolean } = {}) {
+        this.saveCurrentTab();
         const normalizedTab: Tab = {
             ...tab,
             content: this.normalizeText(tab.content),
@@ -286,6 +304,7 @@ export class TabManager {
     }
 
     render() {
+        const left = this.container.scrollLeft;
         this.container.innerHTML = '';
         this.tabs.forEach((tab, index) => {
             const el = document.createElement('div');
@@ -315,6 +334,12 @@ export class TabManager {
             });
             this.container.appendChild(el);
         });
+        this.container.scrollLeft = left;
+        const active = this.container.children?.[this.activeTabIndex] as HTMLElement | undefined;
+        if (!active) return;
+        const right = active.offsetLeft + active.offsetWidth;
+        if (active.offsetLeft < left) this.container.scrollLeft = active.offsetLeft;
+        else if (right > left + this.container.clientWidth) this.container.scrollLeft = right - this.container.clientWidth;
     }
 
     get activeTab(): Tab | null {

@@ -1,19 +1,13 @@
+//: # ビデオメモリへの画像の行単位転送
+//: 8 × 2 ピクセルの画像を作成し、Web Playground のビデオメモリに 1 行ずつ書き込む。画素は RGBA の順で、各成分に 1 バイトを割り当てる。
+//: 通常はウィンドウの閉鎖を待って描画領域を解放する。`--once` を指定すると表示を要求した直後に解放する。
+//:
+//: ## [検査範囲/けんさはんい]
+//: `--contract` は画像の幅と高さ、1 行のバイト数、フレームの保持数を検査する。この場合、ホストへの書き込みや画面表示は行わない。
+//:
 //: neplg2:test[gui_video_memory_rows_contract, normalize_newlines]
-//: [目的/もくてき]: Web video memory row example が formal row host import 用の寸法 contract を保つことを確認する
 //: argv: ["--contract"]
 //: stdout: "video memory rows contract ok\n"
-//:
-//: gui_video_memory_rows: Web video memory row writer を使う最小 GUI example
-//:
-//: [目的/もくてき]:
-//: - stdout `rgba-row` transport ではなく、Web video memory surface の row host import を使います。
-//: - row payload は `ByteBuilder` / `ByteBuf` owner で構築し、借用 `MemPtr u8` だけを host import へ渡します。
-//: - host import の失敗は `Result` と `GuiError` で扱い、途中失敗では write frame を discard します。
-//:
-//: [注意/ちゅうい]:
-//: - `--contract` は CI 向けの有限テストであり、Web host import の happy path は実行しません。
-//: - Web Playground ではウィンドウの閉鎖要求を受け取るまで画像を表示する。
-//: - `--once` を指定すると、画像の表示を要求した直後に描画領域を解放する。
 #entry main
 #indent 4
 #target std
@@ -93,6 +87,8 @@ fn vm_rows_builder_error %fn ByteBuilderError GuiError \error:
     free error
     GuiError::ResourceExhausted
 
+//: ## vm_rows_build_row
+//: 座標から各画素の色を計算し、`ByteBuilder` に 1 行分の 32 バイトを追加する。成功時は完成した `ByteBuf` を呼び出し側に渡す。
 fn vm_rows_build_row %fn i32 Result ByteBuf GuiError \y:
     match byte_builder_new:
         Result::Err _error:
@@ -108,6 +104,8 @@ fn vm_rows_build_row %fn i32 Result ByteBuf GuiError \y:
                         Result::Err error:
                             Result::Err vm_rows_builder_error error
 
+//: ## vm_rows_write_row_bytes
+//: `ByteBuf` から借用したポインタをホストに渡し、指定した行へ書き込む。成功と失敗のいずれの場合も `ByteBuf` を解放する。
 fn vm_rows_write_row_bytes %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn ByteBuf Result unit GuiError \surface\frame\y\bytes:
     match ptr &bytes:
         Option::Some row_ptr:
@@ -138,6 +136,8 @@ fn vm_rows_write_all_rows %impure fn &GuiWebVideoMemorySurface impure fn FrameId
                 Result::Err error:
                     Result::Err error
 
+//: ## vm_rows_close_with_result
+//: 描画領域を解放する。先行する処理と解放の両方が失敗した場合は、先行する処理のエラーを返す。
 fn vm_rows_close_with_result %impure fn &GuiWebVideoMemorySurface impure fn Result unit GuiError Result unit GuiError \surface\result:
     match gui_web_video_memory_close_surface surface:
         Result::Ok _:
@@ -179,6 +179,8 @@ fn vm_rows_publish_present_close %impure fn &GuiWebVideoMemorySurface impure fn 
                                     let outcome %Result unit GuiError wait_for_close window
                                     vm_rows_close_with_result surface outcome
 
+//: ## vm_rows_present_surface
+//: 書き込み用のフレームを取得し、すべての行を書き込んでから画像を公開する。書き込みや公開に失敗した場合は、そのフレームを破棄して描画領域を解放する。
 fn vm_rows_present_surface %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
     match gui_web_video_memory_acquire_write_frame surface:
         Result::Err error:

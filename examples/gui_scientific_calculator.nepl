@@ -1,16 +1,9 @@
+//: # 整数の関数電卓
+//: 表示値に対して二乗、整数平方根、符号反転、2 倍、2 分の 1 のいずれかを適用する。消去すると初期値の 0 に戻る。
+//: `--once` を指定すると、9 を二乗した後、整数平方根を求めて結果の 9 を表示する。
+//:
 //: neplg2:test[gui_scientific_calculator, normalize_newlines]
-//: [目的/もくてき]: 関数電卓 GUI app が NEPL 側の ActionId update で数値関数を適用できることを確認する
 //: argv: ["--once"]
-//:
-//: gui_scientific_calculator: 整数関数を持つ GUI app model の例
-//:
-//: [目的/もくてき]:
-//: - The Elm Architecture の `Model -> View` と `Model + Action -> Model` を小さい関数電卓で示します。
-//: - square、integer sqrt、negate、double、half を backend から独立した純粋関数として実装します。
-//: - host の raw `ActionId` は `ScientificAction` へ decode し、update は enum と `match` で分岐します。
-//:
-//: [注意/ちゅうい]:
-//: - 現段階の stdout fallback example なので、表示値は small integer に収めます。
 #entry main
 #indent 4
 #target std
@@ -32,14 +25,14 @@
 fn main_window %fn void i32 \void:
     11
 
+//: ## ScientificCalculatorModel
+//: 数字の入力と各演算に共通の表示値を `i32` で保持する。
 struct ScientificCalculatorModel:
     value %i32
 
-//: ScientificAction: 関数電卓 button の typed action
-//:
-//: [目的/もくてき]:
-//: - Web host 境界の `ActionId` を application logic から分離します。
-//: - digit は payload、関数 button は variant として表し、update は `match` で網羅的に扱います。
+//: ## ScientificAction
+//: 数字の入力は `Digit` に 1 桁の値を付けて表す。
+//: `Square`、`Sqrt`、`Negate`、`Double`、`Half` は演算を、`Clear` は消去を表す。未登録の操作には `Unknown` を使う。
 enum ScientificAction:
     Digit %i32
     Square
@@ -161,6 +154,8 @@ fn sci_encode_action %fn ScientificAction ActionId \action:
         ScientificAction::Unknown:
             action_id 0
 
+//: ## sci_clamp
+//: 数字の追加、二乗、2 倍の結果を −4096 から 4096 までの範囲に制限する。範囲を超えた場合は近い方の端点を返す。
 fn sci_clamp %fn i32 i32 \value:
     if:
         lt value -4096
@@ -192,6 +187,11 @@ fn sci_sqrt_loop %fn i32 fn i32 i32 \target\candidate:
             let next %i32 add candidate 1
             sci_sqrt_loop target next
 
+//: ## sci_integer_sqrt
+//: 入力の絶対値に対する平方根の整数部分を求める。0 から順に候補を増やし、二乗が絶対値を超えた時点で直前の候補を返す。
+//:
+//: ### [計算量/けいさんりょう]
+//: 表示値の絶対値は最大 4096 であるため、調べる候補は 0 から 65 までの最大 66 個である。
 fn sci_integer_sqrt %fn i32 i32 \value:
     let positive %i32 sci_abs value
     sci_sqrt_loop positive 0
