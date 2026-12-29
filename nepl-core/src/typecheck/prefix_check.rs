@@ -954,21 +954,25 @@ impl<'a> BlockChecker<'a> {
                                     });
                                 selected
                             };
+                            // 式末の関数名に渡す引数がなく、呼び出しに引数を要する場合は、
+                            // 値の利用先が束縛でも破棄でも、定義を保持する関数値にする。
+                            let standalone = idx + 1 == expr.items.len()
+                                && pipe_pending.is_none()
+                                && (stack.len() == base_depth
+                                    || (stack.len() == base_depth + 1
+                                        && stack.last().is_some_and(is_assignment)));
+                            let takes_arguments = |ctx: &crate::types::TypeCtx, binding: &Binding| {
+                                matches!(
+                                    ctx.get_ref(ctx.resolve_id(binding.ty)),
+                                    TypeKind::Function { params, .. } if !params.is_empty()
+                                )
+                            };
                             if let Some(binding) = selected_binding {
                                 if !binding.defined {
                                     self.generated_functions.record_forward_read(binding.span, id.span, binding.ty);
                                 }
-                                // 値の束縛が右辺の末尾に達したとき、引数を必要とする関数は適用されない。
-                                let standalone = idx + 1 == expr.items.len()
-                                    && pipe_pending.is_none()
-                                    && stack.len() == base_depth + 1
-                                    && stack.last().is_some_and(is_assignment)
-                                    && matches!(
-                                        self.ctx.get_ref(self.ctx.resolve_id(binding.ty)),
-                                        TypeKind::Function { params, .. } if !params.is_empty()
-                                    );
                                 let auto_call = !*forced_value
-                                    && !standalone
+                                    && !(standalone && takes_arguments(self.ctx, &binding))
                                     && !self.expects_function_value(core::iter::once(binding.ty), &function_targets);
                                 let explicit_args = match &binding.kind {
                                     BindingKind::Func { .. } => {
@@ -1017,9 +1021,11 @@ impl<'a> BlockChecker<'a> {
                                 }
                                 if !bindings.is_empty()
                                     && bindings.iter().all(|b| b.kind.is_callable())
-                                    && (*forced_value || self.expects_function_value(
-                                        bindings.iter().map(|binding| binding.ty), &function_targets,
-                                    ))
+                                    && (*forced_value
+                                        || (standalone && bindings.iter().all(|b| takes_arguments(self.ctx, b)))
+                                        || self.expects_function_value(
+                                            bindings.iter().map(|binding| binding.ty), &function_targets,
+                                        ))
                                 {
                                     let explicit = self.explicit_type_arguments(&id.name, type_args, id.span);
                                     let wait_for_call = next_is_pipe || open_calls.iter().rev()

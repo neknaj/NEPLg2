@@ -15,6 +15,8 @@ source policy labels:
 
 ## import and host sample smoke
 
+検査用ホストは起点の時刻として 0 ミリ秒を返す。Wasm 版はテストランナーのホスト関数を使用し、LLVM 版は同じ戻り値を持つ関数をこの例の内部で定義する。
+
 neplg2:test[stdio, normalize_newlines]
 stdout: "test_report name=\"gui_platform_web_clock\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"web backend clock sample\" expected=\"0\" actual=\"0\" message=\"\"\n"
 exit_code: 0
@@ -28,6 +30,13 @@ exit_code: 0
 #import "platforms/gui/web/clock" as *
 #import "std/gui/tile_present_host_span_operation_presenter_executor_session_turn_virtual_scheduler_backend_clock" as *
 #import "std/test" as test
+
+#if[target=llvm]
+#llvmir:
+    define i32 @monotonic_clock_ms() {
+    entry:
+        ret i32 0
+    }
 
 // platform_web_clock_facade_ok
 // platform_web_clock_import_ok

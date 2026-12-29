@@ -274,6 +274,59 @@ fn callback_effect_is_independent_of_the_callers_effect() {
 }
 
 #[test]
+fn discarded_function_values_keep_the_definition_selected_at_the_reference() {
+    use nepl_core::hir::{HirBody, HirExprKind};
+
+    let source = r#"#entry main
+#target core
+#no_prelude
+
+fn first %fn i32 fn i32 i32 \a\b: a
+fn last %fn i32 fn i32 i32 \a\b: b
+fn identity <.T> %fn .T .T \x: x
+fn alternate @first;
+fn value %fn void i32 \void: 17
+
+fn select %fn bool fn i32 fn i32 i32 \flag:
+    if flag:
+        then:
+            first;
+            @first
+        else:
+            last
+            @last
+
+fn main %fn void i32 \void:
+    alternate;
+    identity<i32>
+    let f select false
+    f 11 value
+"#;
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let checked = typecheck_src_with_target(source, target);
+        let module = checked.module.unwrap();
+        let main = module.functions.iter().find(|f| f.origin_name == "main").unwrap();
+        let HirBody::Block(block) = &main.body else {
+            panic!("expected a function body")
+        };
+        for (line, name) in block.lines[..2].iter().zip(["first", "identity"]) {
+            assert!(line.drop_result);
+            let HirExprKind::FnValue(value) = &line.expr.kind else {
+                panic!("expected a function reference to {name}")
+            };
+            let selected = module.functions.iter().find(|f| f.origin_name == name).unwrap();
+            assert!(value.def_id.is_some());
+            assert_eq!(value.symbol(), selected.name);
+        }
+    }
+    assert_eq!(run_main_i32(source), 17);
+    let loaded = Loader::new(stdlib_root())
+        .load_inline(PathBuf::from("discarded.nepl"), source.to_owned())
+        .expect("load");
+    nepl_core::codegen_llvm::emit_ll_from_module(&loaded.module).expect("emit LLVM IR");
+}
+
+#[test]
 fn missing_context_reports_only_the_reference_and_lists_both_candidates() {
     let extra = r"fn ignore <.T> %fn fn .T .T i32 \_: 0";
     for body in [
@@ -281,6 +334,8 @@ fn missing_context_reports_only_the_reference_and_lists_both_candidates() {
         "let f @id\n    consume @f",
         "let f %fn . . @id\n    f 7",
         "ignore @id",
+        "id;\n    0",
+        "let f id\n    f 7",
     ] {
         let src = program(INT, BOOL, extra, body);
         let diagnostics = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);

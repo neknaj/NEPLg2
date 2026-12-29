@@ -17,6 +17,8 @@ source policy labels:
 
 ## framebuffer adapter contract
 
+検査用ホストは表示セッションの各操作に -1 を返す。開始に失敗したとき、アダプタは未対応の操作を表すエラーと更新前の状態を返す。Wasm 版はテストランナーのホスト関数を使用し、LLVM 版は同じ戻り値を持つ関数をこの例の内部で定義する。
+
 neplg2:test[stdio, normalize_newlines]
 stdout: "test_report name=\"gui_platform_bare_framebuffer\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"return value\" expected=\"0\" actual=\"0\" message=\"\"\n"
 exit_code: 0
@@ -38,6 +40,21 @@ exit_code: 0
 #import "std/gui/tile_present_run_span" as *
 #import "std/gui/window" as *
 #import "std/test" as test
+
+#if[target=llvm]
+#llvmir:
+    define i32 @display_presenter_session_begin(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) {
+    entry:
+        ret i32 -1
+    }
+    define i32 @display_presenter_session_run(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) {
+    entry:
+        ret i32 -1
+    }
+    define i32 @display_presenter_session_end(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) {
+    entry:
+        ret i32 -1
+    }
 
 // platform_bare_framebuffer_facade_ok
 // platform_bare_framebuffer_state_machine_ok
