@@ -13,7 +13,7 @@ function verifyFacade(name, folder, parts) {
     }
 }
 
-const shared = ["btree/search", "btree/slots"].map(implementation);
+const shared = ["btree/search", "btree/slots", "btree/index", "btree/probe", "btree/insert", "btree/remove"].map(implementation);
 for (const map of [true, false]) {
     const type = map ? "BTreeMap" : "BTreeSet";
     const collection = type.toLowerCase();
@@ -50,7 +50,20 @@ for (const map of [true, false]) {
     assert.ok(storage.includes("pub fn free " + copy + " %impure fn " + type + "Storage " + args + " unit"));
     assert.ok(at("api/cleanup").includes("pub fn free " + copy + " " + params + " unit"));
 
-    const code = [...shared, types, insert, storage, ...["search", "api/create", "api/observer",
+    const array = implementation(map ? "sorted_array_map" : "sorted_array_set");
+    assert.match(array, /rows::shift_right &storage idx len0/);
+    assert.match(array, /rows::shift_left_after_remove &storage idx len0/);
+    assert.match(array, /Result::Err d: Result::Err SortedArray(?:Map|Set)InsertError (?:hm|set0) d/);
+    assert.match(types, /index %Vec i32/);
+    assert.match(at("api/create"), /match tree::allocate cap:\s+Result::Err d:\s+free storage\s+err d/);
+    assert.match(at("api/cleanup"), /vec::free field::get (?:hm|set0) "index"\s+free storage/);
+    assert.match(insert, /insertion::attach &table idx len0/);
+    assert.match(at("api/remove"), /removal::detach &table idx last/);
+    for (const code of [insert, at("api/observer"), at("api/remove")]) {
+        assert.match(code, /\bprobe::locate\b/);
+        assert.doesNotMatch(code, /\b(?:lower_bound|shift_right|shift_left_after_remove)\b/);
+    }
+    const code = [...shared, array, types, insert, storage, ...["search", "api/create", "api/observer",
         "api/remove", "api/cleanup"].map(at)].join("\n");
     assert.doesNotMatch(code, /\b(?:unwrap|unwrap_ok|unwrap_err|uwok|uwerr|unreachable)\b/);
     assert.doesNotMatch(code, /\b(?:MemPtr|alloc_raw|dealloc_raw|alloc_ptr|realloc_ptr|(?:load|store)(?:_i32)?|mem_ptr_addr|keys_ptr|values_ptr)\b/);

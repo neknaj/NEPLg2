@@ -1,0 +1,148 @@
+//: # `SortedArraySet`
+//: キーを[重複/ちょうふく]なく[整列/せいれつ][済/ず]みの[配列/はいれつ]に[保持/ほじ]する。
+//: キーには `Ord` と `Copy` を[要求/ようきゅう]する。
+//: [要素/ようそ][数/すう]を n とすると、[二分探索/にぶんたんさく]は O(log n)、[新規/しんき][挿入/そうにゅう]と[削除/さくじょ]は[最悪/さいあく] O(n) である。
+//:
+//: neplg2:test
+//: ret: 2
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/sorted_array_set" as sorted_array_set
+//:| #import "alloc/collections/sorted_array_set" as { SortedArraySet }
+//:| #import "core/result" as *
+//: fn main %impure fn void i32 \void:
+//:     let c %SortedArraySet i32:
+//:         unwrap_ok sorted_array_set::new
+//:         |> sorted_array_set::insert 7 |> unwrap_ok
+//:         |> sorted_array_set::insert 2 |> unwrap_ok
+//:     let answer sorted_array_set::len &c
+//:     sorted_array_set::free c
+//:     answer
+//: ```
+
+#indent 4
+
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/ord" as *
+#import "core/traits/copy" as *
+#import "alloc/diag/error" as *
+#import "alloc/collections/vec" as { Vec }
+#import "./btree/search" as *
+#import "./btree/slots" as slots
+#import "./btreeset/types" as { BTreeSetStorage }
+#import "./btreeset/storage" as rows
+
+//: 使用中のキーは `[0, len)` に整列して保持し、未使用の欄を `None` とする。
+pub struct SortedArraySet<.T>:
+    len %i32
+    cap %i32
+    storage %BTreeSetStorage .T
+
+//: 挿入に失敗した場合の所有者と診断を保持する。
+pub struct SortedArraySetInsertError<.T>:
+    owner %SortedArraySet .T
+    diag %Diag
+
+//: 所有者を消費せずに失敗理由を返す。
+pub fn diagnostic <.T> %fn &SortedArraySetInsertError .T Diag \e:
+    *field::get_ref e "diag"
+
+//: エラーを消費し、変更前の所有者を取り出す。
+pub fn into_owner <.T: Copy> %fn SortedArraySetInsertError .T SortedArraySet .T \e:
+    field::get e "owner"
+
+//: 容量 8 の空の配列を確保する。確保できない場合は診断を返す。
+pub fn new <.T: Copy> %impure fn void Result SortedArraySet .T Diag \void:
+    let cap %i32 8
+    match %Result BTreeSetStorage .T Diag rows::allocate cap:
+        Result::Err d:
+            err d
+        Result::Ok storage:
+            ok SortedArraySet 0 cap storage
+
+//: 借用した配列の要素数を O(1) で返す。
+pub fn len <.T> %fn &SortedArraySet .T i32 \set0:
+    *field::get_ref set0 "len"
+
+//: 二分探索で同順位のキーが存在するかを O(log n) で判定する。
+pub fn contains <.T: Ord&Copy> %fn &SortedArraySet .T fn .T bool \set0\key:
+    let len0 %i32 *field::get_ref set0 "len"
+    let storage %&BTreeSetStorage .T field::get_ref set0 "storage"
+    let keys %&Vec Option .T rows::key_slots storage
+    let idx %i32 lower_bound keys key 0 len0
+    is_at keys len0 idx key
+
+//: 容量を 2 倍に拡張し、使用中の要素を複製してから元の領域を解放する。失敗時は元の所有者を返す。
+fn grow <.T: Copy> %impure fn SortedArraySet .T Result SortedArraySet .T SortedArraySetInsertError .T \set0:
+    let cap0 *field::get_ref &set0 "cap"
+    match slots::next_capacity cap0:
+        Result::Err _: Result::Err SortedArraySetInsertError set0 diag_capacity_exceeded
+        Result::Ok cap1:
+            match %Result BTreeSetStorage .T Diag rows::allocate cap1:
+                Result::Err d: Result::Err SortedArraySetInsertError set0 d
+                Result::Ok next_storage:
+                    let len0 *field::get_ref &set0 "len"
+                    let storage field::get set0 "storage"
+                    rows::copy_live_slots &storage &next_storage len0
+                    rows::free storage
+                    Result::Ok SortedArraySet len0 cap1 next_storage
+
+//: 空きがある配列で、挿入位置から末尾までを後ろへ 1 個ずつ移動する。
+fn insert_vacant <.T: Copy> %impure fn SortedArraySet .T impure fn i32 impure fn .T SortedArraySet .T \owner\idx\key:
+    let len0 *field::get_ref &owner "len"
+    let cap *field::get_ref &owner "cap"
+    let storage field::get owner "storage"
+    rows::shift_right &storage idx len0
+    rows::store_key &storage idx some key
+    SortedArraySet add len0 1 cap storage
+
+//: 同順位のキーがあれば元の集合を返す。新規挿入は最悪 O(n) である。
+//: 比較不能、容量超過、確保失敗の場合は元の所有者を伴うエラーを返す。
+pub fn insert <.T: Ord&Copy> %impure fn SortedArraySet .T impure fn .T Result SortedArraySet .T SortedArraySetInsertError .T \set0\key:
+    let len0 *field::get_ref &set0 "len"
+    let storage field::get_ref &set0 "storage"
+    match insertion_point rows::key_slots storage len0 key:
+        InsertionPoint::Unordered:
+            let error diag_error StdErrorKind::InvalidOperation "SortedArraySet requires an ordered key. Use a key that can be compared with itself and the stored keys."
+            Result::Err SortedArraySetInsertError set0 error
+        InsertionPoint::Existing _:
+            Result::Ok set0
+        InsertionPoint::Vacant idx:
+            if eq len0 *field::get_ref &set0 "cap":
+                then:
+                    match grow set0:
+                        Result::Err e: Result::Err e
+                        Result::Ok grown: Result::Ok insert_vacant grown idx key
+                else Result::Ok insert_vacant set0 idx key
+
+//: 同順位のキーを取り除き、後続の要素を前へ 1 個ずつ移動する。最悪 O(n) である。
+pub fn remove <.T: Ord&Copy> %impure fn SortedArraySet .T impure fn .T SortedArraySet .T \set0\key:
+    let len0 %i32 *field::get_ref &set0 "len"
+    let cap0 %i32 *field::get_ref &set0 "cap"
+    let storage %BTreeSetStorage .T field::get set0 "storage"
+    let idx %i32 lower_bound rows::key_slots &storage key 0 len0
+    if:
+        not is_at rows::key_slots &storage len0 idx key
+        then SortedArraySet len0 cap0 storage
+        else:
+            let last %i32 sub len0 1
+            rows::shift_left_after_remove &storage idx len0
+            SortedArraySet last cap0 storage
+
+//: 容量を維持して使用中の要素を O(n) で取り除く。
+pub fn clear <.T: Copy> %impure fn SortedArraySet .T SortedArraySet .T \set0:
+    let len0 %i32 *field::get_ref &set0 "len"
+    let cap0 %i32 *field::get_ref &set0 "cap"
+    let storage %BTreeSetStorage .T field::get set0 "storage"
+    rows::clear_slots &storage len0 0
+    SortedArraySet 0 cap0 storage
+
+//: 所有権を受け取り、要素配列を解放する。
+pub fn free <.T: Copy> %impure fn SortedArraySet .T unit \set0:
+    let storage %BTreeSetStorage .T field::get set0 "storage"
+    rows::free storage

@@ -113,7 +113,7 @@ NEPLg2 の stdlib に置く `//:` documentation comment は、利用者向け説
 
 - `bitset/layout.nepl`、`adjacency_matrix/layout.nepl`、`binary_heap/order.nepl`、各 storage helper など、計算量・index 変換・slot invariant が重要な public/internal helper に declaration doc 欠落が残る。
 - `BitSet` / `AdjacencyMatrix` / `Fenwick` / `SegmentTree` の facade は module doctest が薄い、または不足している。new / query / update / error owner recovery / free の lifecycle を代表例で示す必要がある。
-- `BinaryHeap`、`BTreeMap`、`Deque` のように `Vec<Option<T>>` で slot state を表す collection は、`Some` prefix、empty slot、heap order、sorted key/value alignment、ring index などの不変条件を type doc と algorithm doc の両方に書く必要がある。
+- `BinaryHeap`、`BTreeMap`、`Deque` のように `Vec<Option<T>>` で slot state を表す collection は、`Some` prefix、empty slot、heap order、B 木の節点ごとのキー数と葉の深さ、整列配列のキーと値の対応、ring index などの不変条件を type doc と algorithm doc の両方に書く必要がある。
 - `.T: Copy`、`Ord`、将来の `Hash` / `Eq` / allocator capability などの trait 制約は、単なる実装都合として隠さず、静的検査上の API 契約として書く。
 
 collection documentation では、次を必須観点にする。
@@ -123,7 +123,7 @@ collection documentation では、次を必須観点にする。
 - create / update / query / cleanup の owner flow。特に update が失敗した場合に元 owner を返すか、消費するか、変更済み owner を返すか。
 - layout helper の index formula。bit index、byte index、heap parent/child、ring buffer physical index、tree node index は、`n` の意味と範囲外入力の扱いを明記する。
 - algorithm doc。heap sift、lower_bound、union-find、Fenwick tree、segment tree、bitset bulk fill などは、標準名だけでなく、どの storage invariant を保つかを書く。
-- 計算量。`Vec.push` の償却 O(1)、`BinaryHeap.push/pop` の O(log n)、sorted-array `BTreeMap` の O(n)、bitset update の O(1)、bulk clear/fill の O(nbytes) など、`n` が何を指すかを明示する。
+- 計算量。`Vec.push` の償却 O(1)、`BinaryHeap.push/pop` の O(log n)、`BTreeMap` の償却 O(log n) の挿入、`SortedArrayMap` の最悪 O(n) の挿入、bitset update の O(1)、bulk clear/fill の O(nbytes) など、`n` が何を指すかを明示する。
 - doctest。通常例は stdout/assertion を含め、owner-bearing collection は最後に `free` する。誤用例は compile_fail にし、move-after-free、non-Copy payload、失敗時 owner 回収忘れなど、静的検査で守る契約を示す。
 
 #### `stdlib/std/test/types.nepl`

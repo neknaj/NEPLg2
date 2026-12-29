@@ -1,4 +1,4 @@
-# 整列済み配列による BTreeMap と BTreeSet の探索および挿入
+# BTreeMap と BTreeSet の順序と挿入
 
 ## BTreeMap は f32 の NaN を拒否し、既存のキーを保持する
 

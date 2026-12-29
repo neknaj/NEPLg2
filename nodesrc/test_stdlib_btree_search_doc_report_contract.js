@@ -14,15 +14,15 @@ for (const collection of ["btreemap", "btreeset"]) {
     }
     const code = implementation(name);
     assert.match(code, /pub #import "\.\.\/btree\/search" as \*/);
-    assert.match(code, /lower_bound \(key_slots storage\) key low high/);
-    assert.match(code, /is_at \(key_slots storage\) len0 idx key/);
+    assert.match(code, /lower_bound key_slots storage key low high/);
+    assert.match(code, /is_at key_slots storage len0 idx key/);
     assert.doesNotMatch(code, /\b(?:while|ord::lt|ord::le)\b/, "array search belongs in the shared module");
 }
 
 const shared = implementation("btree/search");
 assert.match(shared, /pub fn equivalent <\.T: Ord&Copy> %fn \.T fn \.T bool/);
 assert.match(shared, /ord::le a b then ord::le b a/);
-assert.match(shared, /add left \(div_s \(sub right left\) 2\)/);
+assert.match(shared, /add left div_s sub right left 2/);
 assert.match(shared, /Option::None:\s+set left mid\s+set right mid/);
 assert.doesNotMatch(shared, /\b(?:btreemap|btreeset)_/);
 console.log("stdlib btree search doc report contract passed");

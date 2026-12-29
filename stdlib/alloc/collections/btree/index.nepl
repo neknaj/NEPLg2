@@ -1,0 +1,172 @@
+//: # B 木の節点と要素番号
+//: 最小次数 4 の B 木を `Vec i32` に格納する。節点の先頭位置と要素番号は別に扱う。
+//: 先頭の 3 語には根、再利用する節点の先頭、未使用領域の先頭を置く。
+//: 各節点はキー数、親、7 個の要素番号、8 個の子の順に 17 語を占める。
+//: 末尾からは要素番号の昇順に、各要素を指す欄の位置を格納する。
+//: キーと値は別の配列で先頭から保持する。辞書と集合は同じ索引を用いる。
+
+#indent 4
+
+#import "alloc/collections/vec" as vec
+#import "alloc/collections/vec" as { Vec }
+#import "alloc/diag/error" as *
+#import "core/math" as *
+#import "core/mem/layout" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: 根以外の各節点は 3 個以上のキーを持つ。要素数が容量以下なら、根を含めて
+//: `1 + floor(capacity / 3)` 個の節点で足りる。乗算の前に全体のバイト数を検査する。
+pub fn fits %fn i32 bool \capacity:
+    let spare sub div_s max_alloc_payload_bytes 4 20
+    if or lt capacity 0 gt capacity spare:
+        then false
+        else le div_s capacity 3 div_s sub spare capacity 17
+
+//: 確保済みの語を読む。子の位置と親の位置では 0 が接続先のないことを表す。
+pub fn read %fn &Vec i32 fn i32 i32 \table\position:
+    match vec::get table position:
+        Option::Some word: word
+        Option::None: 0
+
+//: 確保済み領域の 1 語を更新する。位置は節点の境界と使用数に従って計算する。
+fn write %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\position\word:
+    vec::replace table position word
+
+//: 根の節点の先頭位置を返す。空の木にもキー数 0 の根を一つ置く。
+pub fn root %fn &Vec i32 i32 \table:
+    read table 0
+
+//: 最初の節点からの相対位置を 17 語単位に丸め、所属する節点を求める。
+pub fn node_of %fn i32 i32 \cell:
+    sub cell rem_s sub cell 3 17
+
+//: 節点内で左から数えたキーの位置を返す。満杯の葉の末尾に挿入する場合も扱う。
+pub fn ordinal %fn i32 i32 \cell:
+    sub sub cell node_of cell 2
+
+//: 先頭の 2 語を除いたキー欄の位置を返す。末尾の挿入位置への書き込みは分割後に行う。
+pub fn key_cell %fn i32 fn i32 i32 \node\pos:
+    add add node 2 pos
+
+//: 要素番号に対応する逆索引の位置を配列の末尾から求める。
+fn reverse_cell %fn &Vec i32 fn i32 i32 \table\id:
+    sub sub vec::len table 1 id
+
+//: 要素番号から、その番号を保持している節点内の欄を O(1) で返す。
+pub fn location %fn &Vec i32 fn i32 i32 \table\id:
+    read table reverse_cell table id
+
+//: 使用中のキー数を返す。通常は 3 以上 7 以下であり、根だけは 0 から 7 までを許す。
+pub fn count %fn &Vec i32 fn i32 i32 \table\node:
+    read table node
+
+//: 節点の使用数を変更する。削除時にキーが 2 個に減った節点は直ちに再平衡化する。
+pub fn set_count %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\node\n:
+    write table node n
+
+//: 親を返す。根の親は 0 である。
+pub fn parent %fn &Vec i32 fn i32 i32 \table\node:
+    read table add node 1
+
+//: 指定位置のキーに対応する、キー配列と値配列に共通の要素番号を返す。
+pub fn entry %fn &Vec i32 fn i32 fn i32 i32 \table\node\pos:
+    read table key_cell node pos
+
+//: 節点のキーと逆索引を同時に更新する。
+pub fn put_entry %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 unit \table\node\pos\id:
+    let cell key_cell node pos
+    write table cell id
+    write table reverse_cell table id cell
+
+//: 左から `pos` 番目の子を返す。葉では 0 番目だけを参照する。
+pub fn child %fn &Vec i32 fn i32 fn i32 i32 \table\node\pos:
+    read table add add node 9 pos
+
+//: 子への接続と親への逆向きの接続を同時に更新する。
+pub fn put_child %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 unit \table\node\pos\branch:
+    write table add add node 9 pos branch
+    if ne branch 0 then write table add branch 1 node else unit
+
+//: 最初の子を持たない節点を葉とする。未使用の欄は参照しない。
+pub fn leaf %fn &Vec i32 fn i32 bool \table\node:
+    eq child table node 0 0
+
+//: 親の子の列から節点の位置を求める。比較対象は最大 8 個である。
+pub fn rank_in %fn &Vec i32 fn i32 fn i32 i32 \table\above\node:
+    let used count table above
+    let mut pos 0
+    while and lt pos used ne child table above pos node:
+        do:
+            set pos add pos 1
+    pos
+
+//: 根を切り替え、新しい根の親を空にする。
+pub fn set_root %impure fn &Vec i32 impure fn i32 unit \table\node:
+    write table 0 node
+    write table add node 1 0
+
+//: 解放済みの節点を優先し、なければ未使用領域の先頭から 17 語を切り出す。
+//: 新規キー 1 個分の空き容量を確保してから分割を開始する。
+pub fn take_node %impure fn &Vec i32 i32 \table:
+    let spare read table 1
+    let node:
+        if eq spare 0:
+            then:
+                let fresh read table 2
+                write table 2 add fresh 17
+                fresh
+            else:
+                write table 1 read table spare
+                spare
+    set_count table node 0
+    write table add node 1 0
+    put_child table node 0 0
+    node
+
+//: 使わなくなった節点を空き列の先頭につなぐ。先頭語に次の空き節点を保存する。
+pub fn release_node %impure fn &Vec i32 impure fn i32 unit \table\node:
+    write table node read table 1
+    write table 1 node
+
+//: 容量を保ったまま空の木に戻す。未使用欄の初期化は次回の節点取得時に行う。
+pub fn reset %impure fn &Vec i32 unit \table:
+    write table 1 0
+    write table 2 3
+    let initial take_node table
+    set_root table initial
+
+//: 容量に応じて節点と逆索引を一括確保する。必要な時間と領域は O(capacity) である。
+pub fn allocate %impure fn i32 Result Vec i32 Diag \capacity:
+    if fits capacity:
+        then:
+            let words add add 20 capacity mul 17 div_s capacity 3
+            match vec::filled words 0:
+                Result::Err _: diag_err diag_out_of_memory
+                Result::Ok table:
+                    reset &table
+                    Result::Ok table
+        else diag_err diag_capacity_exceeded
+
+//: 節点位置と空き列を維持し、逆索引だけを新しい末尾に移す。容量の倍増時に一度だけ行う。
+pub fn transfer %impure fn &Vec i32 impure fn &Vec i32 impure fn i32 unit \src\dst\length:
+    let stop read src 2
+    let mut i 0
+    while lt i stop:
+        do:
+            write dst i read src i
+            set i add i 1
+    set i 0
+    while lt i length:
+        do:
+            write dst reverse_cell dst i location src i
+            set i add i 1
+
+//: 削除した要素の位置を末尾の要素に引き継ぐ。節点全体を走査する必要はない。
+pub fn compact %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\id\last:
+    if ne id last:
+        then:
+            let cell location table last
+            put_entry table node_of cell ordinal cell id
+        else unit
+    write table reverse_cell table last 0

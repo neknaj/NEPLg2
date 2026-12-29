@@ -1,0 +1,60 @@
+//: # B 木の比較と探索
+//: キーを保持する配列を借用し、根から葉へ 1 本の経路をたどる。
+//: 同順位と比較不能を区別し、比較が終わるまで索引にも所有者にも変更を加えない。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+#import "core/traits/ord" as ord
+#import "./index" as tree
+#import "./search" as *
+#import "./slots" as slots
+
+//: 既存のキーには配列上の要素番号を、新しいキーには葉の挿入位置を返す。
+//: 各節点で最大 7 個のキーを参照する。時間計算量は O(log n)、追加領域は O(1) である。
+//: 自己比較できないキー、または探索位置のキーと比較できない場合は `Unordered` を返す。
+pub fn locate <.T: Ord&Copy> %fn &Vec i32 fn &Vec Option .T fn .T InsertionPoint \table\items\key:
+    let mut valid ord::le key key
+    let mut hit -1
+    let mut hole 0
+    let mut cursor tree::root table
+    while and valid gt cursor 0:
+        do:
+            let used tree::count table cursor
+            let mut pos 0
+            let mut scanning true
+            while and scanning lt pos used:
+                do:
+                    let id tree::entry table cursor pos
+                    match slots::get items id:
+                        Option::None:
+                            set valid false
+                            set scanning false
+                        Option::Some saved:
+                            if ord::lt saved key:
+                                then set pos add pos 1
+                                else:
+                                    set scanning false
+                                    if ord::lt key saved:
+                                        then unit
+                                        else:
+                                            if equivalent saved key:
+                                                then set hit id
+                                                else set valid false
+            if or not valid ge hit 0:
+                then set cursor 0
+                else:
+                    if tree::leaf table cursor:
+                        then:
+                            set hole tree::key_cell cursor pos
+                            set cursor 0
+                        else set cursor tree::child table cursor pos
+    if not valid:
+        then InsertionPoint::Unordered
+        else:
+            if ge hit 0:
+                then InsertionPoint::Existing hit
+                else InsertionPoint::Vacant hole

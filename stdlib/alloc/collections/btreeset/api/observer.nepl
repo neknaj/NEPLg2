@@ -1,5 +1,5 @@
 //: 集合を[借用/しゃくよう]し、[要素数/ようそすう]とキーの[有無/うむ]を[調/しら]べる。
-//: [要素数/ようそすう]の[取得/しゅとく]は O(1)、キーの[二分探索/にぶんたんさく]は O(log n) である。
+//: [要素数/ようそすう]の[取得/しゅとく]は O(1)、B 木の検索は O(log n) である。
 //:
 //: neplg2:test
 //: ret: 3
@@ -31,11 +31,10 @@
 #import "core/field" as field
 #import "core/traits/ord" as *
 #import "core/traits/copy" as *
-#import "alloc/collections/vec" as vec
-#import "alloc/collections/vec" as { Vec }
 #import "../types" as *
 #import "../storage" as *
 #import "../search" as *
+#import "../../btree/probe" as probe
 #import "core/field" as *
 #import "core/math" as *
 
@@ -84,8 +83,8 @@ pub fn len <.T> %fn &BTreeSet .T i32 \set0:
 //:     if ok 1 0
 //: ```
 pub fn contains <.T: Ord&Copy> %fn &BTreeSet .T fn .T bool \set0\key:
-    let len0 %i32 *field::get_ref set0 "len"
-    let storage %&BTreeSetStorage .T field::get_ref set0 "storage"
-    let keys %&Vec Option .T key_slots storage
-    let idx %i32 lower_bound keys key 0 len0
-    is_at keys len0 idx key
+    let storage field::get_ref set0 "storage"
+    let table field::get_ref set0 "index"
+    match probe::locate table key_slots storage key:
+        InsertionPoint::Existing _: true
+        _: false

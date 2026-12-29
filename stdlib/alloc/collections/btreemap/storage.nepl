@@ -54,6 +54,7 @@
 #import "alloc/collections/vec" as { Vec }
 #import "./types" as *
 #import "../btree/slots" as slots
+#import "../btree/index" as tree
 
 //: キーの配列を借用する。`Copy` を満たす要素に限り、配列を複製せず O(1) で参照を返す。
 //: `slots::get` は範囲外と未使用の位置で `Option::None` を返す。`vec::replace` には範囲内の位置を渡す。
@@ -638,7 +639,7 @@ pub fn shift_left_after_remove <.K: Copy,.V: Copy> %impure fn &BTreeMapStorage .
     slots::shift_left_after_remove key_slots storage idx len0
     slots::shift_left_after_remove value_slots storage idx len0
 
-//: 容量を 2 倍に拡張する。容量 0 の場合は 1 とする。確保と複製が完了してから元の配列を解放する。
+//: 容量を 2 倍に拡張する。容量 0 の場合は 1 とする。要素配列と索引をともに確保してから元の領域を解放する。
 //: 容量が i32 の範囲を超える場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` の診断を返す。
 //: 失敗時は `BTreeMapInsertError` が元の所有者を保持する。時間計算量と追加領域は O(cap) である。
 //:
@@ -709,11 +710,22 @@ pub fn grow <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V Result BTreeMap .K .V 
     match slots::next_capacity cap0:
         Result::Err _: Result::Err BTreeMapInsertError hm diag_capacity_exceeded
         Result::Ok cap1:
-            match %Result BTreeMapStorage .K .V Diag allocate cap1:
-                Result::Err d: Result::Err BTreeMapInsertError hm d
-                Result::Ok next_storage:
-                    let len0 *field::get_ref &hm "len"
-                    let storage field::get hm "storage"
-                    copy_live_slots &storage &next_storage len0
-                    free storage
-                    Result::Ok BTreeMap len0 cap1 next_storage
+            if tree::fits cap1:
+                then:
+                    match %Result BTreeMapStorage .K .V Diag allocate cap1:
+                        Result::Err d: Result::Err BTreeMapInsertError hm d
+                        Result::Ok next_storage:
+                            match tree::allocate cap1:
+                                Result::Err d:
+                                    free next_storage
+                                    Result::Err BTreeMapInsertError hm d
+                                Result::Ok next_table:
+                                    let len0 *field::get_ref &hm "len"
+                                    let storage field::get hm "storage"
+                                    let table field::get hm "index"
+                                    copy_live_slots &storage &next_storage len0
+                                    tree::transfer &table &next_table len0
+                                    vec::free table
+                                    free storage
+                                    Result::Ok BTreeMap len0 cap1 next_storage next_table
+                else Result::Err BTreeMapInsertError hm diag_capacity_exceeded

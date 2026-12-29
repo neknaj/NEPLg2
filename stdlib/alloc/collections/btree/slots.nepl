@@ -1,5 +1,7 @@
-//: # 整列済み配列の要素と容量
-//: `BTreeMap` と `BTreeSet` は、使用中の範囲を `Option::Some` で初期化し、後続の未使用部分を `Option::None` とする。
+//: # 順序付きの辞書と集合の要素配列
+//: `SortedArrayMap` と `SortedArraySet` はキーを順に並べ、挿入と削除で後続の要素を移す。
+//: `BTreeMap` と `BTreeSet` は B 木の索引で順序を管理し、要素配列の物理順を問わない。
+//: いずれも使用中の範囲を `Option::Some` で初期化し、後続の未使用部分を `Option::None` とする。
 //:
 //: neplg2:test
 //: ret: 5

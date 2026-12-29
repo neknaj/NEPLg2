@@ -59,8 +59,15 @@ assert.doesNotMatch(pipeSetSection[0], /\b(?:new|insert|remove)<i32>/, 'pipe BTr
 const costFixture = fs.readFileSync(path.join(repoRoot, 'tests/stdlib/btree_array_cost.n.md'), 'utf8');
 for (const kind of ['map', 'set']) {
     const name = 'sorted_array_' + kind;
-    const path = 'alloc/collections/btree' + kind;
-    assert.ok(costFixture.includes('#import "' + path + '" as ' + name));
+    const type = kind === 'map' ? 'SortedArrayMap' : 'SortedArraySet';
+    const importPath = 'alloc/collections/' + name;
+    assert.ok(costFixture.includes('#import "' + importPath + '" as ' + name));
+    assert.ok(costFixture.includes('%' + type + ' i32'));
+    const code = implementation(name);
+    assert.ok(code.includes('pub struct ' + type + '<'));
+    assert.match(code, /pub fn contains <[^>]+> %fn &SortedArray(?:Map|Set)/);
+    assert.match(code, /pub fn len <[^>]+> %fn &SortedArray(?:Map|Set)/);
+    assert.doesNotMatch(code, /fn\s+(?:len_ref|contains_ref|get_ref)\b/);
     assert.ok(costFixture.includes(name + '::new'));
     assert.ok(costFixture.includes(name + '::insert'));
     assert.ok(costFixture.includes(name + '::free'));

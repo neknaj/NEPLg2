@@ -48,6 +48,8 @@ const collectionUnwrapPostfixFixturePaths = [
     'stdlib/alloc/collections/btreeset/api/insert.nepl',
     'stdlib/alloc/collections/btreeset/api/observer.nepl',
     'stdlib/alloc/collections/btreeset/api/remove.nepl',
+    'stdlib/alloc/collections/sorted_array_map.nepl',
+    'stdlib/alloc/collections/sorted_array_set.nepl',
     'stdlib/alloc/collections/counting_bloom_filter/api.nepl',
     'stdlib/alloc/collections/deque/api.nepl',
     'stdlib/alloc/collections/hashmap/api.nepl',
@@ -90,6 +92,7 @@ const collectionUnwrapPostfixFixturePaths = [
     'tests/stdlib/binary_heap_collections.n.md',
     'tests/stdlib/bloom_filter_collections.n.md',
     'tests/stdlib/btree_array_cost.n.md',
+    'tests/stdlib/btree_structure.n.md',
     'tests/stdlib/collection_cleanup_contract.n.md',
     'tests/stdlib/counting_bloom_filter_collections.n.md',
     'tests/stdlib/deque_collections.n.md',
@@ -315,6 +318,8 @@ for (const expected of [
     'stdlib/alloc/collections/vec/storage/cleanup.nepl:vec_free_storage',
     'stdlib/alloc/collections/hashmap/api.nepl:free',
     'stdlib/alloc/collections/hashset/api.nepl:free',
+    'stdlib/alloc/collections/sorted_array_map.nepl:free',
+    'stdlib/alloc/collections/sorted_array_set.nepl:free',
     'stdlib/alloc/collections/queue/api.nepl:clear',
     'stdlib/alloc/collections/queue/api.nepl:free',
     'stdlib/alloc/collections/deque/api.nepl:clear',
@@ -370,6 +375,8 @@ for (const expected of [
     'stdlib/alloc/collections/list/types.nepl:list_transform_error_list',
     'stdlib/alloc/collections/btreemap/types.nepl:into_owner',
     'stdlib/alloc/collections/btreeset/types.nepl:into_owner',
+    'stdlib/alloc/collections/sorted_array_map.nepl:into_owner',
+    'stdlib/alloc/collections/sorted_array_set.nepl:into_owner',
     'stdlib/alloc/collections/hashmap/types.nepl:hashmap_update_error_owner',
     'stdlib/alloc/collections/hashset/types.nepl:hashset_update_error_owner',
 ]) {
@@ -444,6 +451,8 @@ for (const expected of [
 for (const expected of [
     'stdlib/alloc/collections/list/transform.nepl:map',
     'stdlib/alloc/collections/list/transform.nepl:filter',
+    'stdlib/alloc/collections/sorted_array_map.nepl:insert',
+    'stdlib/alloc/collections/sorted_array_set.nepl:insert',
 ]) {
     assert.ok(
         fallibleOwnerConsumerInspected.some((entry) => entry.includes(expected)),
@@ -472,6 +481,8 @@ for (const expected of [
     'stdlib/alloc/collections/hashset/api.nepl:insert',
     'stdlib/alloc/collections/btreemap/api/insert.nepl:insert',
     'stdlib/alloc/collections/btreeset/api/insert.nepl:insert',
+    'stdlib/alloc/collections/sorted_array_map.nepl:insert',
+    'stdlib/alloc/collections/sorted_array_set.nepl:insert',
     'stdlib/alloc/collections/stack/api.nepl:push',
     'stdlib/alloc/collections/queue/api.nepl:push',
     'stdlib/alloc/collections/deque/api.nepl:push_front',
@@ -534,6 +545,8 @@ for (const expected of [
     'stdlib/alloc/collections/list/query.nepl:is_empty',
     'stdlib/alloc/collections/btreemap/api/observer.nepl:len',
     'stdlib/alloc/collections/btreeset/api/observer.nepl:len',
+    'stdlib/alloc/collections/sorted_array_map.nepl:len',
+    'stdlib/alloc/collections/sorted_array_set.nepl:len',
     'stdlib/alloc/collections/hashmap/api.nepl:len',
     'stdlib/alloc/collections/hashset/api.nepl:len',
     'stdlib/alloc/collections/bloom_filter/api.nepl:len',
@@ -577,6 +590,7 @@ for (const expected of [
     'stdlib/alloc/collections/binary_heap/api/observer.nepl:peek',
     'stdlib/alloc/collections/list/query.nepl:get',
     'stdlib/alloc/collections/btreemap/api/observer.nepl:get',
+    'stdlib/alloc/collections/sorted_array_map.nepl:get',
 ]) {
     assert.ok(
         borrowedPayloadCopyObserverInspected.some((entry) => entry.includes(expected)),
@@ -1759,6 +1773,8 @@ function isOwnerAggregateName(typeName) {
         'BTreeMapStorage',
         'BTreeSet',
         'BTreeSetStorage',
+        'SortedArrayMap',
+        'SortedArraySet',
         'HashMap',
         'HashMapStorage',
         'HashSet',

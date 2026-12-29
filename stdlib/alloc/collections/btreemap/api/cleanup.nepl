@@ -1,4 +1,4 @@
-//: マップが[所有/しょゆう]する[配列/はいれつ]を[解放/かいほう]する。
+//: マップが[所有/しょゆう]する要素配列と索引を解放する。
 //: [個別/こべつ]に[構築/こうちく]したマップは[独立/どくりつ]した[領域/りょういき]を[所有/しょゆう]する。
 //:
 //: neplg2:test
@@ -31,9 +31,10 @@
 #import "core/traits/copy" as *
 #import "../types" as *
 #import "../storage" as *
+#import "alloc/collections/vec" as vec
 #import "core/field" as *
 
-//: `free` はマップの[所有権/しょゆうけん]を[受/う]け[取/と]り、[配列/はいれつ]を[解放/かいほう]する。
+//: `free` はマップの[所有権/しょゆうけん]を[受/う]け[取/と]り、要素配列と索引を解放する。
 //: [解放/かいほう]したマップへの[参照/さんしょう]は[型検査/かたけんさ]で[拒否/きょひ]される。
 //:
 //: neplg2:test[compile_fail]
@@ -51,4 +52,5 @@
 //: ```
 pub fn free <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V unit \hm:
     let storage %BTreeMapStorage .K .V field::get hm "storage"
+    vec::free field::get hm "index"
     free storage

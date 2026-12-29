@@ -14,8 +14,8 @@ const code = verifyStorage("btreemap", [
 
 assert.match(code, /Result::Err _:\s+vec::free keys\s+diag_err diag_out_of_memory/);
 assert.match(code, /Result::Err d: Result::Err BTreeMapInsertError hm d/);
-assert.match(code, /slots::copy_live_slots \(value_slots src\) \(value_slots dst\) len0/);
-assert.match(code, /slots::clear_slots \(value_slots storage\) i end/);
-assert.match(code, /slots::shift_right \(value_slots storage\) idx len0/);
-assert.match(code, /slots::shift_left_after_remove \(value_slots storage\) idx len0/);
+assert.match(code, /slots::copy_live_slots value_slots src value_slots dst len0/);
+assert.match(code, /slots::clear_slots value_slots storage i end/);
+assert.match(code, /slots::shift_right value_slots storage idx len0/);
+assert.match(code, /slots::shift_left_after_remove value_slots storage idx len0/);
 console.log("stdlib btreemap storage doc report contract passed");

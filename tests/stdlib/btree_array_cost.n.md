@@ -11,14 +11,14 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreemap" as sorted_array_map
-#import "alloc/collections/btreemap" as { BTreeMap }
+#import "alloc/collections/sorted_array_map" as sorted_array_map
+#import "alloc/collections/sorted_array_map" as { SortedArrayMap }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
-    let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map::new;
+fn build_desc_map %impure fn i32 SortedArrayMap i32 i32 \n:
+    let mut m %SortedArrayMap i32 i32 unwrap_ok sorted_array_map::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -28,7 +28,7 @@ fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     m
 
 fn main %impure fn void i32 \void:
-    let m %BTreeMap i32 i32 build_desc_map 32;
+    let m %SortedArrayMap i32 i32 build_desc_map 32;
     let ok %bool eq sorted_array_map::len &m 32;
     sorted_array_map::free m;
     if ok 0 1
@@ -43,14 +43,14 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreemap" as sorted_array_map
-#import "alloc/collections/btreemap" as { BTreeMap }
+#import "alloc/collections/sorted_array_map" as sorted_array_map
+#import "alloc/collections/sorted_array_map" as { SortedArrayMap }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
-    let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map::new;
+fn build_desc_map %impure fn i32 SortedArrayMap i32 i32 \n:
+    let mut m %SortedArrayMap i32 i32 unwrap_ok sorted_array_map::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -60,7 +60,7 @@ fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     m
 
 fn main %impure fn void i32 \void:
-    let m %BTreeMap i32 i32 build_desc_map 128;
+    let m %SortedArrayMap i32 i32 build_desc_map 128;
     let ok %bool eq sorted_array_map::len &m 128;
     sorted_array_map::free m;
     if ok 0 1
@@ -75,15 +75,15 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreemap" as sorted_array_map
-#import "alloc/collections/btreemap" as { BTreeMap }
+#import "alloc/collections/sorted_array_map" as sorted_array_map
+#import "alloc/collections/sorted_array_map" as { SortedArrayMap }
 #import "alloc/diag/error" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
-    let mut m %BTreeMap i32 i32 unwrap_ok sorted_array_map::new;
+fn build_desc_map %impure fn i32 SortedArrayMap i32 i32 \n:
+    let mut m %SortedArrayMap i32 i32 unwrap_ok sorted_array_map::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -93,7 +93,7 @@ fn build_desc_map %impure fn i32 BTreeMap i32 i32 \n:
     m
 
 fn main %impure fn void i32 \void:
-    let m %BTreeMap i32 i32 build_desc_map 128;
+    let m %SortedArrayMap i32 i32 build_desc_map 128;
     let value %Option i32 sorted_array_map::get &m 64;
     sorted_array_map::free m;
     match value:
@@ -112,14 +112,14 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreeset" as sorted_array_set
-#import "alloc/collections/btreeset" as { BTreeSet }
+#import "alloc/collections/sorted_array_set" as sorted_array_set
+#import "alloc/collections/sorted_array_set" as { SortedArraySet }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_set %impure fn i32 BTreeSet i32 \n:
-    let mut s %BTreeSet i32 unwrap_ok sorted_array_set::new;
+fn build_desc_set %impure fn i32 SortedArraySet i32 \n:
+    let mut s %SortedArraySet i32 unwrap_ok sorted_array_set::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -129,7 +129,7 @@ fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     s
 
 fn main %impure fn void i32 \void:
-    let s %BTreeSet i32 build_desc_set 32;
+    let s %SortedArraySet i32 build_desc_set 32;
     let ok %bool eq sorted_array_set::len &s 32;
     sorted_array_set::free s;
     if ok 0 1
@@ -144,14 +144,14 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreeset" as sorted_array_set
-#import "alloc/collections/btreeset" as { BTreeSet }
+#import "alloc/collections/sorted_array_set" as sorted_array_set
+#import "alloc/collections/sorted_array_set" as { SortedArraySet }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_set %impure fn i32 BTreeSet i32 \n:
-    let mut s %BTreeSet i32 unwrap_ok sorted_array_set::new;
+fn build_desc_set %impure fn i32 SortedArraySet i32 \n:
+    let mut s %SortedArraySet i32 unwrap_ok sorted_array_set::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -161,7 +161,7 @@ fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     s
 
 fn main %impure fn void i32 \void:
-    let s %BTreeSet i32 build_desc_set 128;
+    let s %SortedArraySet i32 build_desc_set 128;
     let ok %bool eq sorted_array_set::len &s 128;
     sorted_array_set::free s;
     if ok 0 1
@@ -176,14 +176,14 @@ ret: 0
 #indent 4
 #target std
 
-#import "alloc/collections/btreeset" as sorted_array_set
-#import "alloc/collections/btreeset" as { BTreeSet }
+#import "alloc/collections/sorted_array_set" as sorted_array_set
+#import "alloc/collections/sorted_array_set" as { SortedArraySet }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 
-fn build_desc_set %impure fn i32 BTreeSet i32 \n:
-    let mut s %BTreeSet i32 unwrap_ok sorted_array_set::new;
+fn build_desc_set %impure fn i32 SortedArraySet i32 \n:
+    let mut s %SortedArraySet i32 unwrap_ok sorted_array_set::new;
     let mut i %i32 n;
     while gt i 0:
         do:
@@ -193,7 +193,7 @@ fn build_desc_set %impure fn i32 BTreeSet i32 \n:
     s
 
 fn main %impure fn void i32 \void:
-    let s %BTreeSet i32 build_desc_set 128;
+    let s %SortedArraySet i32 build_desc_set 128;
     let ok %bool sorted_array_set::contains &s 64;
     sorted_array_set::free s;
     if ok 0 1

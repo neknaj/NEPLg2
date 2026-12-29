@@ -28,11 +28,26 @@
 | `alloc/collections/Vec` | `Vec<T>` は public facade として `buffer: OwnedBuffer<T>` だけを保持する。`OwnedBuffer<T>` が `len/initialized_len/cap/storage` を持ち、`VecStorage<T>::Empty/Owned(RegionToken<T>)` で storage state と free obligation owner を同じ enum に束ねる。`len` は public API の live length、`initialized_len` は drop / move state の対象になる initialized prefix である。現行 Copy-only API では両者を同じ値に保つが、field は分離済みなので後続の moved slot / drop traversal が接続できる。型定義は `vec/types`、storage allocation/free は `vec/storage`、borrowed observer は `vec/access`、owner-consuming transform は `vec/transform`、borrowed query は `vec/query`、mutation/cleanup は `vec/mutation` が所有する。raw load/store は `vec/raw` のような直接 import 可能な helper module に置かず、len・initialized_len・storage variant・capacity を検査する操作の同じ source file 内に閉じる。allocation constructor、typed data view observer、raw element operation、`push` / `pop` / `sort` / `clear` / `free` / `vec_free_storage` は、raw storage identity / raw copy / storage-only cleanup / raw swap に依存するため `.T: Copy` に限定済み。`data_mem_view<T>(&Vec<T>) -> VecDataView<T>` は `Empty | Data(MemPtr<T>) | Invalid(VecCopyInvariantInvalid)` を返し、`MemPtr<T>` は `VecDataView::Data` payload としてだけ raw boundary に渡す。 | 改善済みの過渡。collection facade と backing storage owner の責務分離は入った。`MemPtr` owner field、split `RegionToken<T>` field、`Vec<T>` 直下の `len/initialized_len/cap/storage` は消え、`Empty` と allocated token の相関は型で表せる。public `vec/raw` bypass も削除済み。ただし `RegionToken<T>` が forgeable である点と、non-Copy payload collection の owner-preserving update / move-out / drop traversal は moved slot / initialized cell state まで残る。 | `OwnedBuffer<T>` の `initialized_len` に moved slot / drop traversal を接続し、read/copy/move/drop/free を分離する。 |
 | `Stack` / `Queue` / `Deque` / `RingBuffer` / `BinaryHeap` | raw header は廃止済みで、`len/cap/head/items: Vec<Option<T>>` 系へ移行済み。live/inactive slot は `Some` / `None` で表す。`Stack` / `Queue` / `Deque` / `RingBuffer` / `BinaryHeap` の pop は、更新後 owner と item を同時に返す owner-preserving result を持つ。`Deque.push_front` / `push_back` と `BinaryHeap.push` の grow failure も専用 error payload に元 owner と `Diag` を入れて返す。 | 良い方向。ただし現行 `Vec` は `OwnedBuffer<T>` facade へ移った段階で、compiler-issued owner token と initialized prefix / moved slot / drop traversal は未完である。 | `OwnedBuffer<T>` の initialized cell state 実装後、`Vec<Option<T>>` 依存を新 buffer model に移す。 |
 | `HashMap` / `HashSet` | `BucketState` enum と typed bucket storage を導入済み。key/value/key-only storage は `Vec<Option<...>>` で初期化状態を表す。 | 良い方向。Copy payload 前提では Resource IR が storage owner と initialized slot を追いやすい。 | source policy で raw header / numeric sentinel への退行を防ぎ、非 Copy payload は別設計で扱う。 |
-| `BTreeMap` / `BTreeSet` | キーを整列済みの配列に格納し、[共通の二分探索](../../stdlib/alloc/collections/btree/search.nepl)を用いる。`equivalent` は両方向の `le` で同順位を判定する。キーの型には `Ord&Copy` を要求する。 | 比較不能なキーの挿入や領域の拡張に失敗したときは、`BTreeMapInsertError` または `BTreeSetInsertError` に元のコレクションと `Diag` を格納して返す。 | `Copy` を実装しないキーと値に対し、借用による比較と所有権を保持する更新を設計する。 |
+| `BTreeMap` / `BTreeSet` | [最小次数 4 の B 木](../../stdlib/alloc/collections/btree/index.nepl)が、キーと値の格納位置を順序付ける。`equivalent` は両方向の `le` で同順位を判定する。キーの型には `Ord&Copy` を要求する。 | 比較不能なキーの挿入や領域の拡張に失敗したときは、`BTreeMapInsertError` または `BTreeSetInsertError` に元のコレクションと `Diag` を格納して返す。 | `Copy` を実装しないキーと値に対し、借用による比較と所有権を保持する更新を設計する。 |
 | bitset 系 collection | `BitSet` / `AdjacencyMatrix` / BloomFilter / CountingBloomFilter は `Vec<u8>` storage へ移行済み。 | 良い方向。byte collection 固有の raw owner field は解消済み。 | `Vec` の基礎 owner model を `OwnedBuffer` へ移行し、byte collection もそれに追従する。 |
 | `List` | raw node chain を廃止し、`items: Vec<T>` storage へ移行済み。論理先頭は `Vec` 末尾で、`tail` は `Vec.pop` により owner を返す。`cons` / `push` の grow failure は `ListPushError<T>`、`map` / `filter` の transform failure は `ListTransformError<T>` に入力 owner を戻す。 | 良い方向。raw node owner と bare `Diag` failure に owner を隠す入口は解消したが、Copy payload 前提と `Vec` 基礎 owner model の制約は残る。 | `OwnedBuffer<T>` 化後に borrowed observer と non-Copy payload contract を追加する。 |
 | Rust Resource IR | `CellState` / `OwnerState` / `BorrowState` / `StorageOrigin` があり、raw memory op、aggregate projection、enum payload、branch merge を追跡している。 | 方向は正しい。現状は stdlib の曖昧な所有権表現を補うための alias 処理が多い。 | stdlib 側の owner wrapper 化に合わせ、特例的 alias summary を減らす。 |
 | self-host stdlib 利用 | ByteBuf / builders / Copy-only Vec / typed slot collection は使えるが、non-Copy payload collection や fallible update は危険。 | 制限付き開始は可能。ただし ResourceIR / typecheck 実装で raw collection discipline を増やしてはいけない。 | token stream / diagnostics / symbol table は安全 subset か専用 typed collection を使う。 |
+
+## 順序付きの辞書と集合
+
+`Ord` と `Copy` を満たすキーに対して、辞書と集合は両方向の `le` が成立する場合に同順位と判定する。辞書の値にも `Copy` が必要である。挿入が失敗した場合は `diagnostic &e` で診断を読み、`into_owner e` で元の所有者を回収できる。
+
+| 格納方法 | 探索と既存キーの更新 | 新規挿入 | 削除 |
+|---|---|---|---|
+| [BTreeMap](../../stdlib/alloc/collections/btreemap.nepl) と [BTreeSet](../../stdlib/alloc/collections/btreeset.nepl) | O(log n) | 償却 O(log n)、容量の倍増時は O(n) | O(log n) |
+| [SortedArrayMap](../../stdlib/alloc/collections/sorted_array_map.nepl) と [SortedArraySet](../../stdlib/alloc/collections/sorted_array_set.nepl) | O(log n) | 最悪 O(n) | 最悪 O(n) |
+
+n は要素数であり、キーの比較と 1 要素の複製にかかる時間を定数とする。文字列などで比較時間が長さに依存する場合は、表の探索の計算量を比較回数として読む。B 木の節点は最大 7 個のキーと 8 個の子を持つ。キーと値を先頭から連続して格納し、節点には要素番号を置く。削除で生じた空きには末尾の要素を移し、逆索引を使って該当する欄だけを更新する。容量の倍増時には、要素配列と索引を確保した後で元の領域を解放する。[構造の検査](../../tests/stdlib/btree_structure.n.md)では各節点の使用数、全葉の深さ、キーの範囲、親子関係、逆索引、再利用可能な節点を照合する。
+
+B 木の `insert` は満杯のときに新規キーを追加すると容量を倍増する。削除で容量は縮小しない。初期容量 8 から始め、最後に容量を倍増する直前の容量を c とすると、それまでの各拡張前の容量の総和は 8 + 16 + … + c < 2c となる。新規挿入の成功回数は c を超えるため、初期化と複製の費用は新規挿入 1 回当たり償却 O(1) である。確保に失敗した操作と、利用者が直接呼び出す `grow` はこの償却計算に含めない。
+
+整列配列は[二分探索](../../stdlib/alloc/collections/btree/search.nepl)で位置を求め、挿入と削除で後続の要素を移動する。[降順挿入と検索の例](../../tests/stdlib/btree_array_cost.n.md)はこの実装を対象とする。
 
 ## `Vec` のエラーからの所有権の回収
 
@@ -259,7 +274,7 @@ collections は self-host に必要な基礎構造だが、現状は安全設計
 
 - `HashMap` / `HashSet` は `Empty` / `Full` / `Tombstone` の enum と typed storage へ移行済みで、raw bucket status に戻さない source policy を持つ。
 - `Queue` / `Deque` / `RingBuffer` / `Stack` / `BinaryHeap` は raw header を廃止し、`Vec<Option<T>>` storage へ移行済みである。live slot と inactive slot は `Some` / `None` で表す。`Stack` / `Queue` / `Deque` / `RingBuffer` / `BinaryHeap` の pop は更新後 owner と item を同時に返し、`Deque.push_front` / `push_back` と `BinaryHeap.push` の grow failure は元 owner と diagnostic を専用 error payload で返す。
-- `BTreeMap` / `BTreeSet` は sorted-array 形式の typed `Vec<Option<T>>` storage へ移行済みであり、raw key/value pointer layout ではない。
+- `BTreeMap` と `BTreeSet` は `Vec Option .T` で要素の有無を表し、共有の B 木で順序を管理する。`SortedArrayMap` と `SortedArraySet` は要素配列自体を整列して保持する。
 - `List` は raw node chain を廃止し、`items: Vec<T>` storage へ移行済みである。論理先頭を `Vec` 末尾に置くことで先頭追加と `tail` を owner-preserving に実装している。`map` / `filter` の failure も `ListTransformError<T>` に入力 owner を戻すため、fallible transform が `Diag` だけへ owner を隠す入口は閉じた。
 - CountingBloomFilter / BitSet / AdjacencyMatrix / BloomFilter / SparseSet / Fenwick / SegmentTree / DisjointSet は `Vec<u8>` / `Vec<i32>` storage へ移行済みである。payload は主に Copy だが、基礎 `Vec` 自体はまだ raw memory backed storage boundary を持つ。
 - `Vec<T>` は `buffer: OwnedBuffer<T>` だけを持ち、`OwnedBuffer<T>` が `len/initialized_len/cap/storage` を束ねる。空 Vec は `VecStorage<T>::Empty`、allocated storage は `VecStorage<T>::Owned(RegionToken<T>)` で表す。型/storage/access/transform/query/mutation/sort の責務は submodule に分離済みで、`MemPtr<T>` は `data_mem_view<T>(&Vec<T>)` の `VecDataView::Data` payload からだけ得る。`VecDataView::Empty` と `VecDataView::Invalid(reason)` は enum branch として分離し、null pointer sentinel で同一視しない。ただし基礎型 `OwnedBuffer<T>` はまだ forgeable `RegionToken<T>` と Copy-only raw element helper に依存するため、owner model の完成には compiler-issued owner token と initialized cell state が必要である。
@@ -514,7 +529,7 @@ Resource IR / typecheck / match check は次を必須にする。
 - `Stack` / `Queue` / `Deque` / `BinaryHeap` は raw header ではなく `Vec` / `OwnedBuffer` wrapper へ戻す。
 - bitset / bloom filter / adjacency matrix は `OwnedBytes` を使う。
 - `HashMap` / `HashSet` は移行済みの `BucketState` enum と typed bucket storage 契約を維持する。
-- `BTreeMap` / `BTreeSet` の sorted-array 実装は小規模 ordered table 用であることを名前と doc に出す。
+- 要素を連続した整列配列に格納する用途には `SortedArrayMap` と `SortedArraySet` を使用する。
 
 ### Stage F: Resource IR special-case の削減
 
@@ -531,7 +546,7 @@ Resource IR / typecheck / match check は次を必須にする。
 - `ByteBuf` / `ByteBuilder` / `StringBuilder` の current Result API。
 - `str` の UTF-8 / char / prefix / slice 系 API。ただし unchecked raw conversion を compiler core に持ち込まない。
 - `Vec<T>` は `T: Copy` の token id / type id / span id などに限定して使う。
-- 小規模の ordered table は `sorted_array_*` と明示した用途に限定する。
+- 順序を保ちながら頻繁に更新する表には `BTreeMap` と `BTreeSet` を使う。小規模で連続した整列配列が必要な場合は `SortedArrayMap` と `SortedArraySet` を使う。
 
 使用を避けるもの:
 

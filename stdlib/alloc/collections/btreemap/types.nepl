@@ -52,7 +52,8 @@ pub struct BTreeMapStorage<.K,.V>:
     keys %Vec Option .K
     values %Vec Option .V
 
-//: `BTreeMap .K .V` は[要素数/ようそすう]、[容量/ようりょう]、[整列済/せいれつず]みの[配列/はいれつ]を[保持/ほじ]する。
+//: `BTreeMap .K .V` は[要素数/ようそすう]、[容量/ようりょう]、要素配列と B 木の索引を保持する。
+//: 配列の添字は要素番号である。順序は索引の中間順走査で定まる。
 //: [同順位/どうじゅんい]のキーは 1 [個/こ]に[限/かぎ]る。[重複/ちょうふく]するキーの[挿入/そうにゅう]では[値/あたい]だけを[更新/こうしん]する。
 //:
 //: neplg2:test
@@ -76,6 +77,7 @@ pub struct BTreeMap<.K,.V>:
     len %i32
     cap %i32
     storage %BTreeMapStorage .K .V
+    index %Vec i32
 
 //: `BTreeMapInsertError` は[挿入/そうにゅう]に[失敗/しっぱい]した[理由/りゆう]と[元/もと]のマップを[保持/ほじ]する。
 //: `diagnostic` で[診断/しんだん]を[確認/かくにん]し、`into_owner` でマップを[取得/しゅとく]する。

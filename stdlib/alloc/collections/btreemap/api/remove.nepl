@@ -1,5 +1,5 @@
 //: マップからキーを[削除/さくじょ]する。
-//: [該当/がいとう]するキーがある[場合/ばあい]は[後続/こうぞく]の[要素/ようそ]を 1 [個/こ]ずつ[前方/ぜんぽう]に[移動/いどう]する。[最悪/さいあく][計算量/けいさんりょう]は O(n) である。
+//: 該当するキーがあれば O(log n) で削除し、末尾の要素で使用中の配列の空きを埋める。
 //:
 //: neplg2:test
 //: ret: 2
@@ -37,6 +37,9 @@
 #import "../types" as *
 #import "../storage" as *
 #import "../search" as *
+#import "../../btree/probe" as probe
+#import "../../btree/remove" as removal
+#import "../../btree/index" as tree
 #import "core/field" as *
 #import "core/math" as *
 
@@ -63,20 +66,26 @@
 //:     if ok 1 0
 //: ```
 pub fn remove <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K BTreeMap .K .V \hm\key:
-    let len0 %i32 *field::get_ref &hm "len"
-    let cap0 %i32 *field::get_ref &hm "cap"
-    let storage %BTreeMapStorage .K .V field::get hm "storage"
-    let idx %i32 lower_bound &storage key 0 len0
-    if:
-        not is_at &storage len0 idx key
-        then BTreeMap len0 cap0 storage
-        else:
-            let last %i32 sub len0 1
-            shift_left_after_remove &storage idx len0
-            BTreeMap last cap0 storage
+    let len0 *field::get_ref &hm "len"
+    let cap0 *field::get_ref &hm "cap"
+    let storage field::get hm "storage"
+    let table field::get hm "index"
+    match probe::locate &table key_slots &storage key:
+        InsertionPoint::Existing idx:
+            let last sub len0 1
+            removal::detach &table idx last
+            if ne idx last:
+                then:
+                    store_key &storage idx key_at &storage last
+                    store_value &storage idx value_at &storage last
+                else unit
+            store_key &storage last none
+            store_value &storage last none
+            BTreeMap last cap0 storage table
+        _: BTreeMap len0 cap0 storage table
 
 //: ## clear
-//: [容量/ようりょう]を[維持/いじ]して[全要素/ぜんようそ]を[削除/さくじょ]する。
+//: 容量を維持して全要素を O(n) で削除し、索引を空の根に戻す。
 //:
 //: neplg2:test
 //: ret: 1
@@ -101,5 +110,7 @@ pub fn clear <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V BTreeMap .K .V \hm:
     let len0 %i32 *field::get_ref &hm "len"
     let cap0 %i32 *field::get_ref &hm "cap"
     let storage %BTreeMapStorage .K .V field::get hm "storage"
+    let table field::get hm "index"
     clear_slots &storage len0 0
-    BTreeMap 0 cap0 storage
+    tree::reset &table
+    BTreeMap 0 cap0 storage table

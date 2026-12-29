@@ -53,10 +53,12 @@ function verifyStorage(collection, reports, rejected) {
         assert.ok(source(name).includes(text), "missing storage contract " + text);
     }
     assert.match(code, /match slots::next_capacity cap0:/);
-    assert.match(code, /Result::Ok next_storage:\s+let len0 [^\n]+\s+let storage [^\n]+\s+copy_live_slots &storage &next_storage len0\s+free storage/);
-    assert.match(code, /slots::clear_slots \(key_slots storage\) i end/);
-    assert.match(code, /slots::shift_right \(key_slots storage\) idx len0/);
-    assert.match(code, /slots::shift_left_after_remove \(key_slots storage\) idx len0/);
+    assert.match(code, /if tree::fits cap1:/);
+    assert.match(code, /Result::Ok next_storage:\s+match tree::allocate cap1:\s+Result::Err d:\s+free next_storage\s+Result::Err BTree(?:Map|Set)InsertError (?:hm|set0) d/);
+    assert.match(code, /Result::Ok next_table:\s+let len0 [^\n]+\s+let storage [^\n]+\s+let table [^\n]+\s+copy_live_slots &storage &next_storage len0\s+tree::transfer &table &next_table len0\s+vec::free table\s+free storage/);
+    assert.match(code, /slots::clear_slots key_slots storage i end/);
+    assert.match(code, /slots::shift_right key_slots storage idx len0/);
+    assert.match(code, /slots::shift_left_after_remove key_slots storage idx len0/);
     return code;
 }
 

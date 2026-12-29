@@ -1,5 +1,6 @@
 //: # 整列済み配列の二分探索
-//: `BTreeMap` と `BTreeSet` のキーを探索する。キーの同順位は `Ord` の比較から決定する。
+//: `SortedArrayMap` と `SortedArraySet` は整列済みのキーを二分探索する。
+//: `BTreeMap` と `BTreeSet` は `btree/probe` で節点をたどる。両方式とも `equivalent` で同順位を判定する。
 //: 既存のキーは互いに比較可能で、[推移律/すいいりつ]を満たす順序で整列していることを前提とする。
 //:
 //: neplg2:test

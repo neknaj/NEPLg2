@@ -1,4 +1,4 @@
-//: 集合が[所有/しょゆう]する[配列/はいれつ]を[解放/かいほう]する。
+//: 集合が[所有/しょゆう]する要素配列と索引を解放する。
 //: [個別/こべつ]に[構築/こうちく]した集合は[独立/どくりつ]した[領域/りょういき]を[所有/しょゆう]する。
 //:
 //: neplg2:test
@@ -31,9 +31,10 @@
 #import "core/traits/copy" as *
 #import "../types" as *
 #import "../storage" as *
+#import "alloc/collections/vec" as vec
 #import "core/field" as *
 
-//: `free` は集合の[所有権/しょゆうけん]を[受/う]け[取/と]り、[配列/はいれつ]を[解放/かいほう]する。
+//: `free` は集合の[所有権/しょゆうけん]を[受/う]け[取/と]り、要素配列と索引を解放する。
 //: [解放/かいほう]した集合への[参照/さんしょう]は[型検査/かたけんさ]で[拒否/きょひ]される。
 //:
 //: neplg2:test[compile_fail]
@@ -51,4 +52,5 @@
 //: ```
 pub fn free <.T: Copy> %impure fn BTreeSet .T unit \set0:
     let storage %BTreeSetStorage .T field::get set0 "storage"
+    vec::free field::get set0 "index"
     free storage

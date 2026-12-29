@@ -226,8 +226,8 @@ node nodesrc/tests.js -i stdlib/neplg2 --no-tree -o tmp/neplg2-selfhost-placehol
 - `check/expr_reduce.nepl` に現行 `reduce_calls` を移植する。
 - overload は `TypeCtx` checkpoint / rollback 相当を NEPLg2.0 で表現する。
 - trait capability と Copy / Clone / Drop 判定を現行 stdlib と合わせる。
-- scope、symbol、module、diagnostic のような大規模 mutable table には `BTreeMap` / `BTreeSet` 互換実装を使わない。これらは sorted-array 実装で、更新が O(n) になる。
-- 安定順序が必要な出力では、構築中は `HashMap` / `HashSet` を主構造にし、最終出力段階だけ key list を整列する。要素数が少ない場合は、`#import "alloc/collections/btreemap" as sorted_array_map` または `#import "alloc/collections/btreeset" as sorted_array_set` と記述する。例えば `sorted_array_map::insert` と明示すると、整列済み配列への新規挿入に最悪 O(n) の時間がかかることを利用箇所から確認できる。
+- scope、symbol、module、diagnostic のように頻繁に更新する大きな表には、更新ごとに要素の移動が最悪 O(n) となる `SortedArrayMap` と `SortedArraySet` を用いない。更新と並行してキーの順序を保持する場合は、挿入が償却 O(log n)、削除が O(log n) の `BTreeMap` と `BTreeSet` を使う。
+- 安定順序が必要な出力では、構築中は `HashMap` / `HashSet` を主構造にし、最終出力段階だけ key list を整列する。要素数が少ない場合は、`#import "alloc/collections/sorted_array_map" as sorted_array_map` または `#import "alloc/collections/sorted_array_set" as sorted_array_set` と記述する。例えば `sorted_array_map::insert` と明示すると、整列済み配列への新規挿入に最悪 O(n) の時間がかかることを利用箇所から確認できる。
 
 ### S4: HIR / resource / mono
 

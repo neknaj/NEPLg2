@@ -1,0 +1,86 @@
+//: # B 木への挿入
+//: 探索済みの葉から親へ分割を伝播する。比較とメモリ確保は呼び出し元で完了している。
+//: 要素番号と子の接続先だけを移動し、キーと値を複製しない。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "./index" as tree
+
+//: 空きのある節点へキーとその右の子を挿入する。左の子は保持する。
+//: 右から移動するため、移動待ちの要素を上書きしない。移動回数は最大 6 回である。
+pub fn place %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 unit \table\node\pos\id\right:
+    let used tree::count table node
+    let internal not tree::leaf table node
+    let mut j used
+    while gt j pos:
+        do:
+            let previous sub j 1
+            tree::put_entry table node j tree::entry table node previous
+            if internal:
+                then tree::put_child table node add j 1 tree::child table node j
+                else unit
+            set j previous
+    tree::put_entry table node pos id
+    if internal then tree::put_child table node add pos 1 right else unit
+    tree::set_count table node add used 1
+
+//: 満杯の節点を 3 キーずつに分け、右の節点を返す。
+//: 呼び出し元が中央のキーを保持し、新しいキーの挿入後に親へ渡す。
+fn split %impure fn &Vec i32 impure fn i32 i32 \table\node:
+    let right tree::take_node table
+    let internal not tree::leaf table node
+    let mut i 0
+    while lt i 3:
+        do:
+            tree::put_entry table right i tree::entry table node add i 4
+            set i add i 1
+    if internal:
+        then:
+            set i 0
+            while lt i 4:
+                do:
+                    tree::put_child table right i tree::child table node add i 4
+                    set i add i 1
+        else unit
+    tree::set_count table node 3
+    tree::set_count table right 3
+    right
+
+//: 分割が根に到達したときだけ新しい根を作る。全葉の深さは同時に 1 増える。
+fn raise_root %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 unit \table\left\middle\right:
+    let next tree::take_node table
+    tree::put_child table next 0 left
+    place table next 0 middle right
+    tree::set_root table next
+
+//: `hole` は探索直後の葉の挿入位置、`id` は追加する要素番号である。
+//: 各段で高々 1 回分割し、親への接続を使って上る。時間は O(log n)、追加領域は O(1) である。
+pub fn attach %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\hole\id:
+    let mut cursor tree::node_of hole
+    let mut pos tree::ordinal hole
+    let mut pending id
+    let mut branch 0
+    while ne cursor 0:
+        do:
+            if lt tree::count table cursor 7:
+                then:
+                    place table cursor pos pending branch
+                    set cursor 0
+                else:
+                    let above tree::parent table cursor
+                    let median tree::entry table cursor 3
+                    let right split table cursor
+                    if le pos 3:
+                        then place table cursor pos pending branch
+                        else place table right sub pos 4 pending branch
+                    if eq above 0:
+                        then:
+                            raise_root table cursor median right
+                            set cursor 0
+                        else:
+                            set pos tree::rank_in table above cursor
+                            set pending median
+                            set branch right
+                            set cursor above

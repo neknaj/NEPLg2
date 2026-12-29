@@ -34,10 +34,12 @@
 #import "../types" as *
 #import "../storage" as *
 #import "../search" as *
+#import "../../btree/probe" as probe
+#import "../../btree/insert" as insertion
 #import "core/math" as *
 
-//: 空きがある配列で、探索済みの位置以降を末尾から一つずつ移動する。
-//: `0 <= idx <= len < cap` を前提とし、移動回数は `len - idx` である。
+//: 新しい要素を配列の末尾に格納し、探索済みの葉から根まで必要な箇所を分割する。
+//: 移動するのは節点内の要素番号と子の位置である。追加のメモリ確保は発生しない。
 //:
 //: neplg2:test
 //: ret: 3
@@ -68,16 +70,17 @@ fn insert_vacant <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn i32 imp
     let len0 *field::get_ref &owner "len"
     let cap *field::get_ref &owner "cap"
     let storage field::get owner "storage"
-    shift_right &storage idx len0
-    store_key &storage idx some key
-    store_value &storage idx some value
-    BTreeMap add len0 1 cap storage
+    let table field::get owner "index"
+    insertion::attach &table idx len0
+    store_key &storage len0 some key
+    store_value &storage len0 some value
+    BTreeMap add len0 1 cap storage table
 
 //: 既存のキーと同順位なら値だけを更新する。
 //: 必要な容量が表現できない場合は `CapacityExceeded`、確保失敗時は `OutOfMemory` を返す。
 //: 自身または挿入位置のキーと比較できない場合は `InvalidOperation` を返す。
 //: 失敗時は `BTreeMapInsertError` が元の所有者と診断を保持する。
-//: 既存のキーは O(log n) で処理し、新しいキーの挿入は最悪 O(n) である。
+//: 既存のキーの処理は O(log n)、新規挿入は償却 O(log n) である。容量の倍増時には O(n) の複製が生じる。
 //:
 //: neplg2:test
 //: ret: 1
@@ -101,7 +104,8 @@ fn insert_vacant <.K: Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn i32 imp
 pub fn insert <.K: Ord&Copy,.V: Copy> %impure fn BTreeMap .K .V impure fn .K impure fn .V Result BTreeMap .K .V BTreeMapInsertError .K .V \hm\key\value:
     let len0 *field::get_ref &hm "len"
     let storage field::get_ref &hm "storage"
-    match insertion_point key_slots storage len0 key:
+    let table field::get_ref &hm "index"
+    match probe::locate table key_slots storage key:
         InsertionPoint::Unordered:
             let error diag_error StdErrorKind::InvalidOperation "BTreeMap requires an ordered key. Use a key that can be compared with itself and the stored keys."
             Result::Err BTreeMapInsertError hm error

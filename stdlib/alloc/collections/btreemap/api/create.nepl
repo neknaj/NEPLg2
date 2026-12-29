@@ -27,6 +27,7 @@
 #import "alloc/diag/error" as *
 #import "../types" as *
 #import "../storage" as *
+#import "../../btree/index" as tree
 #import "core/math" as *
 
 //: ## new
@@ -54,4 +55,8 @@ pub fn new <.K: Copy,.V: Copy> %impure fn void Result BTreeMap .K .V Diag \void:
         Result::Err d:
             err d
         Result::Ok storage:
-            ok BTreeMap 0 cap storage
+            match tree::allocate cap:
+                Result::Err d:
+                    free storage
+                    err d
+                Result::Ok table: ok BTreeMap 0 cap storage table

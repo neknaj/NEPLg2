@@ -1,0 +1,128 @@
+//: # B 木からの削除
+//: 内部節点のキーを左部分木の最大キーと置き換え、葉から 1 個を取り除く。
+//: キー数が下限を割る節点には、兄弟からの移動または併合を適用する。
+//: 新たな記憶領域を確保せず、空いた節点は次の分割で再利用する。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "./index" as tree
+#import "./insert" as insertion
+
+//: 節点内のキーとその右の子を取り除く。移動するのは同じ節点内の後続の欄だけである。
+fn erase_at %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\node\pos:
+    let last sub tree::count table node 1
+    let internal not tree::leaf table node
+    let mut j pos
+    while lt j last:
+        do:
+            let next add j 1
+            tree::put_entry table node j tree::entry table node next
+            if internal:
+                then tree::put_child table node next tree::child table node add next 1
+                else unit
+            set j next
+    tree::set_count table node last
+
+//: 内部節点では左の子から右端の葉へ降り、直前のキーを昇格させる。
+//: 葉で削除する欄の位置を返す。元のキーが葉にあればその位置をそのまま使う。
+fn leaf_cell %impure fn &Vec i32 impure fn i32 i32 \table\cell:
+    let node tree::node_of cell
+    if tree::leaf table node:
+        then cell
+        else:
+            let pos tree::ordinal cell
+            let mut before tree::child table node pos
+            while not tree::leaf table before:
+                do:
+                    set before tree::child table before tree::count table before
+            let last sub tree::count table before 1
+            tree::put_entry table node pos tree::entry table before last
+            tree::key_cell before last
+
+//: 左の兄弟の末尾を親へ移し、親の区切りを対象の先頭に置く。
+//: 内部節点では左の兄弟の末尾の子も対象へ移す。
+fn borrow_left %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 unit \table\above\pos\left\node:
+    let used tree::count table left
+    let last sub used 1
+    let sep sub pos 1
+    let internal not tree::leaf table node
+    insertion::place table node 0 tree::entry table above sep tree::child table node 0
+    if internal then tree::put_child table node 0 tree::child table left used else unit
+    tree::put_entry table above sep tree::entry table left last
+    tree::set_count table left last
+
+//: 右の兄弟の先頭を親へ移し、親の区切りを対象の末尾に置く。
+//: 右の兄弟に残る最初の子を設定してから、不要になった欄を詰める。
+fn borrow_right %impure fn &Vec i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 unit \table\above\pos\node\right:
+    let used tree::count table node
+    insertion::place table node used tree::entry table above pos tree::child table right 0
+    tree::put_entry table above pos tree::entry table right 0
+    if tree::leaf table right:
+        then unit
+        else tree::put_child table right 0 tree::child table right 1
+    erase_at table right 0
+
+//: 兄弟と親の区切りを左の節点にまとめる。キー数は 2 + 1 + 3 = 6 となる。
+//: 右の節点を解放し、親には子が 1 個減ったことを反映する。
+fn merge %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\above\pos:
+    let left tree::child table above pos
+    let right tree::child table above add pos 1
+    let used tree::count table right
+    let internal not tree::leaf table right
+    insertion::place table left tree::count table left tree::entry table above pos tree::child table right 0
+    let mut i 0
+    while lt i used:
+        do:
+            let branch if internal then tree::child table right add i 1 else 0
+            insertion::place table left tree::count table left tree::entry table right i branch
+            set i add i 1
+    erase_at table above pos
+    tree::release_node table right
+
+//: 兄弟のキー数が下限を超えていれば、1 個を移動してその段で処理を終える。
+//: どちらも下限なら併合後の親を次の検査対象として返す。
+fn repair %impure fn &Vec i32 impure fn i32 impure fn i32 i32 \table\above\node:
+    let pos tree::rank_in table above node
+    let left if gt pos 0 then tree::child table above sub pos 1 else 0
+    let right if lt pos tree::count table above then tree::child table above add pos 1 else 0
+    let spare_left if eq left 0 then false else gt tree::count table left 3
+    let spare_right if eq right 0 then false else gt tree::count table right 3
+    if spare_left:
+        then:
+            borrow_left table above pos left node
+            0
+        else:
+            if spare_right:
+                then:
+                    borrow_right table above pos node right
+                    0
+                else:
+                    let sep if gt pos 0 then sub pos 1 else pos
+                    merge table above sep
+                    above
+
+//: 逆索引から削除位置を特定し、根までの経路だけを再平衡化する。
+//: 空の内部根は唯一の子に置き換える。時間は O(log n)、追加領域は O(1) である。
+pub fn detach %impure fn &Vec i32 impure fn i32 impure fn i32 unit \table\id\last:
+    let cell leaf_cell table tree::location table id
+    let mut cursor tree::node_of cell
+    erase_at table cursor tree::ordinal cell
+    while ne cursor 0:
+        do:
+            let above tree::parent table cursor
+            let used tree::count table cursor
+            if eq above 0:
+                then:
+                    if and eq used 0 not tree::leaf table cursor:
+                        then:
+                            tree::set_root table tree::child table cursor 0
+                            tree::release_node table cursor
+                        else unit
+                    set cursor 0
+                else:
+                    if ge used 3:
+                        then set cursor 0
+                        else set cursor repair table above cursor
+    tree::compact table id last

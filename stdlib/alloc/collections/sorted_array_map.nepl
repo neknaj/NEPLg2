@@ -1,0 +1,163 @@
+//: # `SortedArrayMap`
+//: キーと[値/あたい]を[対/つい]にして[整列/せいれつ][済/ず]みの[配列/はいれつ]に[保持/ほじ]する。
+//: キーには `Ord` と `Copy` を[要求/ようきゅう]する。[値/あたい]にも `Copy` が[必要/ひつよう]である。
+//: [要素/ようそ][数/すう]を n とすると、[二分探索/にぶんたんさく]は O(log n)、[新規/しんき][挿入/そうにゅう]と[削除/さくじょ]は[最悪/さいあく] O(n) である。
+//:
+//: neplg2:test
+//: ret: 41
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/collections/sorted_array_map" as sorted_array_map
+//:| #import "alloc/collections/sorted_array_map" as { SortedArrayMap }
+//:| #import "core/result" as *
+//:| #import "core/option" as *
+//: fn main %impure fn void i32 \void:
+//:     let c %SortedArrayMap i32 i32:
+//:         unwrap_ok sorted_array_map::new
+//:         |> sorted_array_map::insert 7 41 |> unwrap_ok
+//:         |> sorted_array_map::insert 2 12 |> unwrap_ok
+//:     let answer unwrap sorted_array_map::get &c 7
+//:     sorted_array_map::free c
+//:     answer
+//: ```
+
+#indent 4
+
+#import "core/field" as field
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/ord" as *
+#import "core/traits/copy" as *
+#import "alloc/diag/error" as *
+#import "alloc/collections/vec" as { Vec }
+#import "./btree/search" as *
+#import "./btree/slots" as slots
+#import "./btreemap/types" as { BTreeMapStorage }
+#import "./btreemap/storage" as rows
+
+//: 使用中のキーは `[0, len)` に整列して保持し、未使用の欄を `None` とする。
+pub struct SortedArrayMap<.K,.V>:
+    len %i32
+    cap %i32
+    storage %BTreeMapStorage .K .V
+
+//: 挿入に失敗した場合の所有者と診断を保持する。
+pub struct SortedArrayMapInsertError<.K,.V>:
+    owner %SortedArrayMap .K .V
+    diag %Diag
+
+//: 所有者を消費せずに失敗理由を返す。
+pub fn diagnostic <.K,.V> %fn &SortedArrayMapInsertError .K .V Diag \e:
+    *field::get_ref e "diag"
+
+//: エラーを消費し、変更前の所有者を取り出す。
+pub fn into_owner <.K: Copy,.V: Copy> %fn SortedArrayMapInsertError .K .V SortedArrayMap .K .V \e:
+    field::get e "owner"
+
+//: 容量 8 の空の配列を確保する。確保できない場合は診断を返す。
+pub fn new <.K: Copy,.V: Copy> %impure fn void Result SortedArrayMap .K .V Diag \void:
+    let cap %i32 8
+    match %Result BTreeMapStorage .K .V Diag rows::allocate cap:
+        Result::Err d:
+            err d
+        Result::Ok storage:
+            ok SortedArrayMap 0 cap storage
+
+//: 借用した配列の要素数を O(1) で返す。
+pub fn len <.K,.V> %fn &SortedArrayMap .K .V i32 \hm:
+    *field::get_ref hm "len"
+
+//: 二分探索で同順位のキーが存在するかを O(log n) で判定する。
+pub fn contains <.K: Ord&Copy,.V: Copy> %fn &SortedArrayMap .K .V fn .K bool \hm\key:
+    let len0 %i32 *field::get_ref hm "len"
+    let storage %&BTreeMapStorage .K .V field::get_ref hm "storage"
+    let keys %&Vec Option .K rows::key_slots storage
+    let idx %i32 lower_bound keys key 0 len0
+    is_at keys len0 idx key
+
+//: 二分探索で対応する値を O(log n) で取得する。見つからなければ `None` を返す。
+pub fn get <.K: Ord&Copy,.V: Copy> %fn &SortedArrayMap .K .V fn .K Option .V \hm\key:
+    let len0 %i32 *field::get_ref hm "len"
+    let storage %&BTreeMapStorage .K .V field::get_ref hm "storage"
+    let keys %&Vec Option .K rows::key_slots storage
+    let values %&Vec Option .V rows::value_slots storage
+    let idx %i32 lower_bound keys key 0 len0
+    if:
+        is_at keys len0 idx key
+        then slots::get values idx
+        else none
+
+//: 容量を 2 倍に拡張し、使用中の要素を複製してから元の領域を解放する。失敗時は元の所有者を返す。
+fn grow <.K: Copy,.V: Copy> %impure fn SortedArrayMap .K .V Result SortedArrayMap .K .V SortedArrayMapInsertError .K .V \hm:
+    let cap0 *field::get_ref &hm "cap"
+    match slots::next_capacity cap0:
+        Result::Err _: Result::Err SortedArrayMapInsertError hm diag_capacity_exceeded
+        Result::Ok cap1:
+            match %Result BTreeMapStorage .K .V Diag rows::allocate cap1:
+                Result::Err d: Result::Err SortedArrayMapInsertError hm d
+                Result::Ok next_storage:
+                    let len0 *field::get_ref &hm "len"
+                    let storage field::get hm "storage"
+                    rows::copy_live_slots &storage &next_storage len0
+                    rows::free storage
+                    Result::Ok SortedArrayMap len0 cap1 next_storage
+
+//: 空きがある配列で、挿入位置から末尾までを後ろへ 1 個ずつ移動する。
+fn insert_vacant <.K: Copy,.V: Copy> %impure fn SortedArrayMap .K .V impure fn i32 impure fn .K impure fn .V SortedArrayMap .K .V \owner\idx\key\value:
+    let len0 *field::get_ref &owner "len"
+    let cap *field::get_ref &owner "cap"
+    let storage field::get owner "storage"
+    rows::shift_right &storage idx len0
+    rows::store_key &storage idx some key
+    rows::store_value &storage idx some value
+    SortedArrayMap add len0 1 cap storage
+
+//: 同順位のキーがあれば値だけを更新する。新規挿入は最悪 O(n) である。
+//: 比較不能、容量超過、確保失敗の場合は元の所有者を伴うエラーを返す。
+pub fn insert <.K: Ord&Copy,.V: Copy> %impure fn SortedArrayMap .K .V impure fn .K impure fn .V Result SortedArrayMap .K .V SortedArrayMapInsertError .K .V \hm\key\value:
+    let len0 *field::get_ref &hm "len"
+    let storage field::get_ref &hm "storage"
+    match insertion_point rows::key_slots storage len0 key:
+        InsertionPoint::Unordered:
+            let error diag_error StdErrorKind::InvalidOperation "SortedArrayMap requires an ordered key. Use a key that can be compared with itself and the stored keys."
+            Result::Err SortedArrayMapInsertError hm error
+        InsertionPoint::Existing idx:
+            rows::store_value storage idx some value
+            Result::Ok hm
+        InsertionPoint::Vacant idx:
+            if eq len0 *field::get_ref &hm "cap":
+                then:
+                    match grow hm:
+                        Result::Err e: Result::Err e
+                        Result::Ok grown: Result::Ok insert_vacant grown idx key value
+                else Result::Ok insert_vacant hm idx key value
+
+//: 同順位のキーを取り除き、後続の要素を前へ 1 個ずつ移動する。最悪 O(n) である。
+pub fn remove <.K: Ord&Copy,.V: Copy> %impure fn SortedArrayMap .K .V impure fn .K SortedArrayMap .K .V \hm\key:
+    let len0 %i32 *field::get_ref &hm "len"
+    let cap0 %i32 *field::get_ref &hm "cap"
+    let storage %BTreeMapStorage .K .V field::get hm "storage"
+    let idx %i32 lower_bound rows::key_slots &storage key 0 len0
+    if:
+        not is_at rows::key_slots &storage len0 idx key
+        then SortedArrayMap len0 cap0 storage
+        else:
+            let last %i32 sub len0 1
+            rows::shift_left_after_remove &storage idx len0
+            SortedArrayMap last cap0 storage
+
+//: 容量を維持して使用中の要素を O(n) で取り除く。
+pub fn clear <.K: Copy,.V: Copy> %impure fn SortedArrayMap .K .V SortedArrayMap .K .V \hm:
+    let len0 %i32 *field::get_ref &hm "len"
+    let cap0 %i32 *field::get_ref &hm "cap"
+    let storage %BTreeMapStorage .K .V field::get hm "storage"
+    rows::clear_slots &storage len0 0
+    SortedArrayMap 0 cap0 storage
+
+//: 所有権を受け取り、要素配列を解放する。
+pub fn free <.K: Copy,.V: Copy> %impure fn SortedArrayMap .K .V unit \hm:
+    let storage %BTreeMapStorage .K .V field::get hm "storage"
+    rows::free storage
