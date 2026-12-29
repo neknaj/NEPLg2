@@ -6,7 +6,8 @@ const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
 const relPath = 'nodesrc/tests.js';
-const code = fs.readFileSync(path.join(repoRoot, relPath), 'utf8');
+const code = [relPath, 'nodesrc/doctest_progress.js']
+    .map(file => fs.readFileSync(path.join(repoRoot, file), 'utf8')).join('\n');
 
 assert.match(code, /function\s+writeJsonFileAtomic\s*\(outAbs,\s*obj\)/, 'tests.js must write JSON through an atomic temp-file rename helper');
 assert.doesNotMatch(code, /fs\.writeFileSync\(outAbs\s*,/, 'tests.js must not write output JSON directly to the final path');

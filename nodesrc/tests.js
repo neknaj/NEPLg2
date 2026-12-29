@@ -19,6 +19,10 @@ const { Worker } = require('node:worker_threads');
 const { parseFile } = require('./parser');
 const { createRunner, runSingle } = require('./run_test');
 const { runTreeSuite } = require('../tests/compiler/tree/run');
+const {
+    isTimeoutResult, summarize, pickTopIssues, stripAnsi, collectResolvedDistDirs,
+    writeJsonFileAtomic, createPartialOutput, hasDoctestFailures,
+} = require('./doctest_progress');
 
 const DEFAULT_TEST_CASE_TIMEOUT_MS = 60000;
 
@@ -1366,52 +1370,9 @@ async function runAllLlvm(cases, jobs, options = {}) {
     return results;
 }
 
-function isTimeoutResult(result) {
-    return Boolean(result && typeof result.timeout === 'object' && result.timeout !== null);
-}
-
-function summarize(results) {
-    let passed = 0;
-    let failed = 0;
-    let errored = 0;
-    let timedOut = 0;
-    let timeoutFailed = 0;
-    let timeoutErrored = 0;
-    let nonTimeoutFailed = 0;
-    let nonTimeoutErrored = 0;
-    for (const r of results) {
-        const isTimeout = isTimeoutResult(r);
-        if (isTimeout) timedOut++;
-        if (r.status === 'pass') {
-            passed++;
-        } else if (r.status === 'fail') {
-            failed++;
-            if (isTimeout) timeoutFailed++;
-            else nonTimeoutFailed++;
-        } else {
-            errored++;
-            if (isTimeout) timeoutErrored++;
-            else nonTimeoutErrored++;
-        }
-    }
-    return {
-        total: results.length,
-        passed,
-        failed,
-        errored,
-        timed_out: timedOut,
-        timeout_failed: timeoutFailed,
-        timeout_errored: timeoutErrored,
-        non_timeout_failed: nonTimeoutFailed,
-        non_timeout_errored: nonTimeoutErrored,
-    };
-}
-
 function hasOnlyTimeoutFailures(results) {
     const summary = summarize(results);
-    return (summary.failed > 0 || summary.errored > 0)
-        && summary.non_timeout_failed === 0
-        && summary.non_timeout_errored === 0;
+    return hasDoctestFailures(summary, false) && !hasDoctestFailures(summary, true);
 }
 
 function escapeGitHubAnnotationValue(value) {
@@ -1506,62 +1467,6 @@ function buildCaseMap(cases) {
     return map;
 }
 
-function ensureDir(p) {
-    fs.mkdirSync(p, { recursive: true });
-}
-
-function writeJsonFileAtomic(outAbs, obj) {
-    const dir = path.dirname(outAbs);
-    ensureDir(dir);
-    const base = path.basename(outAbs);
-    const tmp = path.join(
-        dir,
-        `.${base}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`,
-    );
-    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
-    fs.renameSync(tmp, outAbs);
-}
-
-function pickTopIssues(results, limit) {
-    const failed = results.filter(r => r.status === 'fail');
-    const errored = results.filter(r => r.status === 'error');
-    const ordered = [...errored, ...failed];
-    return ordered.slice(0, limit).map((r) => ({
-        id: r.id,
-        status: r.status,
-        phase: r.phase || null,
-        error: summarizeError(r.error),
-    }));
-}
-
-function stripAnsi(s) {
-    return String(s || '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
-}
-
-function summarizeError(raw) {
-    if (!raw) return null;
-    const lines = stripAnsi(raw)
-        .replace(/\r\n/g, '\n')
-        .split('\n')
-        .map((l) => l.trim())
-        .filter((l) => l.length > 0);
-    if (lines.length === 0) return null;
-    const explicit = lines.find((l) => /^Error:\s+/i.test(l));
-    if (explicit) return explicit.slice(0, 240);
-    const fatal = lines.find((l) => /\berror\b/i.test(l));
-    if (fatal) return fatal.slice(0, 240);
-    return lines.slice(0, 3).join(' | ').slice(0, 240);
-}
-
-function collectResolvedDistDirs(results) {
-    const dirs = new Set();
-    for (const r of results) {
-        const d = r?.compiler?.distDir;
-        if (typeof d === 'string' && d.length > 0) dirs.add(d);
-    }
-    return Array.from(dirs).sort();
-}
-
 function progressFlushEvery() {
     const raw = parseInt(process.env.NEPL_TEST_PROGRESS_FLUSH_EVERY || '10', 10);
     return Number.isFinite(raw) && raw > 0 ? raw : 10;
@@ -1642,7 +1547,6 @@ async function main() {
             },
         };
         const outAbs = path.resolve(outPath);
-        ensureDir(path.dirname(outAbs));
         writeJsonFileAtomic(outAbs, out);
         console.log(JSON.stringify({
             dist: { hint: distHint || null, resolved: [] },
@@ -1702,7 +1606,6 @@ async function main() {
             results: [],
         };
         const outAbs = path.resolve(outPath);
-        ensureDir(path.dirname(outAbs));
         writeJsonFileAtomic(outAbs, out);
         console.log(JSON.stringify({
             dist: { hint: distHint || null, resolved: [] },
@@ -1757,7 +1660,6 @@ async function main() {
             results,
         };
         const outAbs = path.resolve(outPath);
-        ensureDir(path.dirname(outAbs));
         writeJsonFileAtomic(outAbs, out);
         const topIssues = pickTopIssues(results, 5);
         console.log(JSON.stringify({
@@ -1786,36 +1688,17 @@ async function main() {
         include_tree: effectiveIncludeTree,
         shard: shardSummary(shard, allCasesBeforeShard, allCasesAfterShard),
     };
-    const writePartialOutput = (reason) => {
-        ensureDir(path.dirname(outAbs));
-        const last = partialResults.length > 0 ? partialResults[partialResults.length - 1] : null;
-        const out = {
-            schema: 'neplg2-doctest/v1',
-            generated_at: new Date().toISOString(),
-            partial: true,
-            partial_reason: reason,
-            jobs,
-            runner,
-            llvm_all: llvmAll,
-            assert_io: assertIo,
-            strict_dual: strictDual,
-            llvm_compile_only: llvmCompileOnly,
-            dist_hint: distHint || null,
-            resolved_dist_dirs: collectResolvedDistDirs(partialResults),
-            scan: scanSummary,
-            progress: {
-                completed_results: partialResults.length,
-                expected_results: expectedProgressResults,
-                last_result_id: last?.id || null,
-                last_result_status: last?.status || null,
-                last_result_phase: last?.phase || null,
-            },
-            summary: summarize(partialResults),
-            top_issues: pickTopIssues(partialResults, 5),
-            results: partialResults,
-        };
-        writeJsonFileAtomic(outAbs, out);
-    };
+    const { writePartialOutput, writeFinalOutput } = createPartialOutput(outAbs, {
+        schema: 'neplg2-doctest/v1',
+        jobs,
+        runner,
+        llvm_all: llvmAll,
+        assert_io: assertIo,
+        strict_dual: strictDual,
+        llvm_compile_only: llvmCompileOnly,
+        dist_hint: distHint || null,
+        scan: scanSummary,
+    }, partialResults, expectedProgressResults);
     const recordProgress = (result) => {
         partialResults.push(result);
         const shouldFlushFailure = result?.status === 'fail' || result?.status === 'error';
@@ -1931,8 +1814,7 @@ async function main() {
         results,
     };
 
-    ensureDir(path.dirname(outAbs));
-    writeJsonFileAtomic(outAbs, out);
+    writeFinalOutput(out);
 
     const topIssues = pickTopIssues(results, 5);
     console.log(JSON.stringify({
@@ -1945,12 +1827,10 @@ async function main() {
         top_issues: topIssues,
     }, null, 2));
 
-    if (summary.failed > 0 || summary.errored > 0) {
-        if (timeoutNonfatal && hasOnlyTimeoutFailures(results)) {
-            reportNonfatalTimeouts(summary, results);
-        } else {
-            process.exitCode = 1;
-        }
+    if (hasDoctestFailures(summary, timeoutNonfatal)) {
+        process.exitCode = 1;
+    } else if (hasDoctestFailures(summary, false)) {
+        reportNonfatalTimeouts(summary, results);
     }
 }
 

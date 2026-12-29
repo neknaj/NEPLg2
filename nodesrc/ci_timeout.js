@@ -4,6 +4,9 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const {
+    doctestCommand, supervisedJournal, recoverPartialOutput, summarize, hasDoctestFailures,
+} = require("./doctest_progress");
 
 function usage(exitCode) {
     console.log("Usage: node nodesrc/ci_timeout.js --minutes <n> [--label <name>] [--timeout-marker <path>] [--timeout-nonfatal] [--fail-on-timeout] -- <command> [args...]");
@@ -119,14 +122,46 @@ function killChild(child, signal) {
     }
 }
 
-function runWithTimeout(options) {
-    return new Promise((resolve) => {
+function reportStamp(output) {
+    const stat = fs.statSync(output, { bigint: true, throwIfNoEntry: false });
+    return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs].join("/");
+}
+
+// 外側の時間切れを許容しても、先に確定した失敗は子プロセスと同じ規則で判定する。
+function timedOutDoctestVerdict({ output, timeoutNonfatal }, previous) {
+    const stamp = reportStamp(output);
+    if (!stamp || stamp === previous) {
+        throw new Error(`[ci-timeout] missing current doctest report: ${output}`);
+    }
+    const report = JSON.parse(fs.readFileSync(output, "utf8"));
+    if (report?.schema !== "neplg2-doctest/v1" || !Array.isArray(report.results) ||
+        !report.results.every(row => ["pass", "fail", "error"].includes(row?.status) &&
+            (row.timeout == null || (typeof row.timeout === "object" && !Array.isArray(row.timeout))))) {
+        throw new Error(`[ci-timeout] invalid doctest report: ${output}`);
+    }
+    const summary = summarize(report.results);
+    if (Object.keys(summary).some(key => report.summary?.[key] !== summary[key])) {
+        throw new Error(`[ci-timeout] inconsistent doctest summary: ${output}`);
+    }
+    return { code: hasDoctestFailures(summary, timeoutNonfatal) ? 1 : 0, summary };
+}
+
+async function runWithTimeout(options, env = process.env) {
+    const doctest = !options.failOnTimeout && doctestCommand(options);
+    const previous = doctest && reportStamp(doctest.output);
+    const journal = supervisedJournal(options, env);
+    const childEnv = { ...env };
+    if (journal) childEnv.NEPL_TEST_PROGRESS_JOURNAL = JSON.stringify(journal);
+    else delete childEnv.NEPL_TEST_PROGRESS_JOURNAL;
+
+    let timedOut = false;
+    const code = await new Promise((resolve) => {
         const child = spawn(options.command, options.args, {
             stdio: "inherit",
+            env: childEnv,
             shell: false,
             detached: process.platform !== "win32",
         });
-        let timedOut = false;
         let settled = false;
 
         const killTimer = setTimeout(() => {
@@ -166,12 +201,20 @@ function runWithTimeout(options) {
             resolve(Number.isInteger(code) ? code : 1);
         });
     });
+    if (journal) recoverPartialOutput(journal);
+    if (!timedOut || !doctest) return code;
+    const verdict = timedOutDoctestVerdict(doctest, previous);
+    if (verdict.code !== 0) {
+        const { failed, errored, timed_out } = verdict.summary;
+        console.error(
+            `[ci-timeout] ${doctest.output} contains ${failed} failed and ${errored} errored tests (${timed_out} timeouts)`,
+        );
+    }
+    return verdict.code;
 }
 
 async function main() {
-    const options = parseArgs(process.argv.slice(2));
-    const code = await runWithTimeout(options);
-    process.exitCode = code;
+    process.exitCode = await runWithTimeout(parseArgs(process.argv.slice(2)));
 }
 
 if (require.main === module) {
@@ -184,4 +227,6 @@ if (require.main === module) {
 module.exports = {
     parseArgs,
     runWithTimeout,
+    reportStamp,
+    timedOutDoctestVerdict,
 };

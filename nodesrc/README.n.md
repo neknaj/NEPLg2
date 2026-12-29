@@ -17,7 +17,8 @@ NEPLg2 の Node.js [系/けい]ツールを[目的別/もくてきべつ]にま�
 - `--assert-io` は[明示的/めいじてき]に I/O [厳格/げんかく][確認/かくにん]を[示/しめ]したいときの補助で、I/O [期待値/きたいち]が[書/か]かれた case を[有効化/ゆうこうか]するための必須 flag ではありません。
 - timeout [調査/ちょうさ]では JSON の `timing.compile_ms` / `timing.run_ms` と `timeout.last_phase` を[見/み]て、compiler [側/がわ]の[遅/おそ]さと runtime [側/がわ]の[遅/おそ]さを[分/わ]けて[扱/あつか]います。
 - `--timeout-nonfatal` は CI [用/よう]の flag です。timeout は JSON の `summary.timed_out` / `summary.timeout_errored` と各 result の `timeout` に[記録/きろく]しつつ、timeout のみで[非通過/ひつうか]になった[場合/ばあい]だけ exit code を 0 にします。compile error や assertion failure など timeout ではない[失敗/しっぱい]は `summary.non_timeout_failed` / `summary.non_timeout_errored` に[分/わ]け、この flag があっても exit code 1 のままです。
-- CI の[外側/そとがわ]の[時間/じかん][制限/せいげん]は `nodesrc/ci_timeout.js` で[包/つつ]みます。command が timeout した[場合/ばあい]は GitHub warning として[検出/けんしゅつ]し、既定では exit code 124 を[返/かえ]します。`--timeout-nonfatal` を wrapper に[明示/めいじ]した[場合/ばあい]だけ exit code 0 にし、timeout ではない command [失敗/しっぱい]は常に元の exit code を[保/たも]ちます。
+- `nodesrc/ci_timeout.js` はコマンド全体の時間を制限する。時間切れの終了コードは既定で 124 とする。監督側の `--timeout-nonfatal` はこの時間切れを許容する。配下の `nodesrc/tests.js` が `-o` に出力した今回の JSON を再集計し、通常の失敗、報告の欠落、集計の不一致があれば 1 を返す。個々の検査の時間切れを許容するには `tests.js` 側にも同じ指定が必要である。
+- GitHub Actions で監督下の検査結果を毎回保存する場合、大きなキャッシュ統計は追記ログに分離する。監視用 JSON には判定、診断、所要時間を残す。正常終了時は全項目を含む最終 JSON を保存する。中断時は最後の改行までの記録を照合して復元する。
 
 ### [主/おも]な[用途/ようと]
 

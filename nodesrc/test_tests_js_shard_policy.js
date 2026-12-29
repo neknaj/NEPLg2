@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const { collectTestCases } = require("./tests.js");
 
 const repoRoot = path.resolve(__dirname, "..");
 const testsJsPath = path.join(repoRoot, "nodesrc", "tests.js");
@@ -16,8 +17,6 @@ function hashShardKey(s) {
 }
 
 assert.match(testsJs, /\[--shard INDEX\/TOTAL\]/, "tests.js help must document shard syntax");
-assert.match(testsJs, /allCases\s*=\s*sortCasesForSharding\(allCases\);[\s\S]*allCases\s*=\s*applyCaseShard\(allCases,\s*shard\);[\s\S]*const wasmCases = allCases\.filter/, "tests.js must shard the stable original doctest set before deriving wasm and LLVM cases");
-assert.match(testsJs, /shard:\s*shardSummary\(shard,\s*allCasesBeforeShard,\s*allCasesAfterShard\)/, "tests.js JSON scan metadata must record shard bounds");
 
 const tmpDir = path.join(repoRoot, "tmp", `tests-js-shard-policy-${process.pid}`);
 fs.mkdirSync(tmpDir, { recursive: true });
@@ -70,6 +69,42 @@ assert.deepEqual(emptyJson.summary, {
 });
 assert.equal(emptyJson.scan.shard.cases_before, 1);
 assert.equal(emptyJson.scan.shard.cases_after, 0);
+
+// 入力の順序やディレクトリとの重複にかかわらず、同じ ID を一度だけ割り当てる。
+const otherPath = path.join(tmpDir, "a_wasm_skip.n.md");
+fs.writeFileSync(otherPath, fs.readFileSync(fixturePath, "utf8").replace("neplg2:test", "neplg2:test[skip_wasm]"));
+const ordered = [otherPath, fixturePath];
+const known = ordered.map(file => {
+    const rel = path.relative(repoRoot, file);
+    return hashShardKey(`${rel}::1::${rel}::doctest#1`) % 2 + 1;
+});
+for (const inputs of [[fixturePath, otherPath], [otherPath, fixturePath, tmpDir, otherPath]]) {
+    assert.deepEqual(
+        collectTestCases(inputs).map(c => c.id),
+        ordered.map(file => `${path.relative(process.cwd(), file)}::doctest#1`),
+    );
+    for (const index of [1, 2]) {
+        // LLVM の実行対象を含まない入力から、実行前の分割と Wasm の対象件数を検査する。
+        const expected = known.filter(shard => shard === index).length;
+        const reportPath = path.join(tmpDir, `partition-${inputs.length}-${index}.json`);
+        const probe = spawnSync(process.execPath, [
+            testsJsPath, ...inputs.flatMap(file => ["-i", file]),
+            "--no-tree", "--no-stdlib", "--runner", "llvm", "--shard", `${index}/2`, "-o", reportPath,
+        ], { cwd: repoRoot, encoding: "utf8" });
+        assert.equal(probe.status, expected ? 1 : 0, probe.stderr);
+        const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+        assert.deepEqual(report.scan.shard, {
+            spec: `${index}/2`, index, total: 2, cases_before: 2, cases_after: expected,
+        });
+        if (expected) {
+            assert.equal(report.results[0].id, "nodesrc/tests/no-runnable-doctests");
+            assert.equal(report.results[0].detail.llvm_cases, 0);
+            assert.equal(report.results[0].detail.wasm_cases, Number(known[1] === index));
+        } else {
+            assert.deepEqual(report.results, []);
+        }
+    }
+}
 
 const invalidShard = spawnSync(process.execPath, [
     testsJsPath,

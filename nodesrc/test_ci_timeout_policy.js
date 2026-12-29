@@ -22,8 +22,8 @@ function jobBlock(name) {
     return workflow.slice(start, end);
 }
 
-function runWrapper(args, env = {}) {
-    return spawnSync(process.execPath, [wrapper, ...args], {
+function runWrapper(args, env = {}, script = wrapper) {
+    return spawnSync(process.execPath, [script, ...args], {
         cwd: repoRoot,
         encoding: "utf8",
         env: {
@@ -159,5 +159,78 @@ assert.match(
 const timeoutMarker = JSON.parse(fs.readFileSync(path.join(tmpDir, "timeout-success.json"), "utf8"));
 assert.equal(timeoutMarker.timed_out, true, "ci_timeout.js must write an explicit timeout marker when requested");
 assert.equal(timeoutMarker.label, "timeout nonfatal");
+
+// コマンドの時間切れと各テストの時間切れを独立に扱う。
+const { doctestCommand, summarize } = require("./doctest_progress");
+const { reportStamp, timedOutDoctestVerdict } = require("./ci_timeout");
+const reportPath = path.join(tmpDir, "result.json");
+const command = { output: reportPath, timeoutNonfatal: true };
+const passed = { id: "ok", status: "pass" };
+const timeout = { id: "limit", status: "error", phase: "compile", timeout: { after_ms: 20 } };
+const failed = { id: "wrong", status: "fail", phase: "run" };
+const errored = { id: "error", status: "error", error: "timeout in an assertion" };
+
+function report(results, changes = {}) {
+    fs.writeFileSync(reportPath, JSON.stringify({
+        schema: "neplg2-doctest/v1", partial: true, results, summary: summarize(results), ...changes,
+    }));
+}
+
+assert.equal(doctestCommand({
+    command: process.execPath,
+    args: [path.join(repoRoot, "nodesrc", "run_selfhost_doctest_check.js"), "-o", reportPath, "--failure-nonfatal"],
+}), null, "selfhost investigations have a separate failure policy");
+report([passed]);
+assert.equal(timedOutDoctestVerdict(command).code, 0);
+assert.throws(() => timedOutDoctestVerdict(command, reportStamp(reportPath)), /missing current/);
+assert.throws(() => timedOutDoctestVerdict({ output: path.join(tmpDir, "absent.json") }), /missing current/);
+report([timeout]);
+assert.equal(timedOutDoctestVerdict(command).code, 0);
+assert.equal(timedOutDoctestVerdict({ output: reportPath, timeoutNonfatal: false }).code, 1);
+report([failed, timeout], { partial: false });
+assert.equal(timedOutDoctestVerdict(command).code, 1);
+report([errored]);
+assert.equal(timedOutDoctestVerdict(command).code, 1, "a message containing timeout is not a structured timeout");
+report([{ ...failed, timeout: [] }]);
+assert.throws(() => timedOutDoctestVerdict(command), /invalid doctest report/);
+report([failed], { summary: summarize([passed]) });
+assert.throws(() => timedOutDoctestVerdict(command), /inconsistent doctest summary/);
+fs.writeFileSync(reportPath, "{");
+assert.throws(() => timedOutDoctestVerdict(command), SyntaxError);
+
+// 実際に子プロセスを停止させ、監視用 JSON より新しい追記も終了判定に使う。
+const localWrapper = path.join(tmpDir, "ci_timeout.js");
+fs.copyFileSync(wrapper, localWrapper);
+fs.copyFileSync(path.join(__dirname, "doctest_progress.js"), path.join(tmpDir, "doctest_progress.js"));
+const localRunner = path.join(tmpDir, "tests.js");
+fs.writeFileSync(localRunner, `
+    const fs = require("node:fs");
+    const { createPartialOutput } = require("./doctest_progress");
+    const rows = [];
+    const output = process.argv[3];
+    const { writePartialOutput } = createPartialOutput(output, { schema: "neplg2-doctest/v1" }, rows, 3);
+    writePartialOutput("started");
+    rows.push(${JSON.stringify(timeout)});
+    writePartialOutput("progress");
+    if (process.env.MIXED === "1") {
+        const previous = fs.readFileSync(output);
+        rows.push({ ...${JSON.stringify(failed)}, timing: { compiler_session_cache_before: { files: 1 } } });
+        writePartialOutput("progress");
+        fs.writeFileSync(output, previous);
+    }
+    setTimeout(() => process.exit(17), 10000);
+`);
+for (const mixed of [false, true]) {
+    const run = runWrapper([
+        "--timeout-ms", "1500", "--timeout-nonfatal", "--",
+        process.execPath, localRunner, "-o", reportPath, "--timeout-nonfatal",
+    ], { GITHUB_ACTIONS: "true", NEPL_TEST_PROGRESS_FLUSH_EVERY: "1", MIXED: mixed ? "1" : "0" }, localWrapper);
+    assert.equal(run.status, mixed ? 1 : 0, run.stderr);
+    assert.match(run.stdout, /timed out/);
+    const recovered = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+    assert.equal(recovered.summary.non_timeout_failed, Number(mixed));
+    assert.equal(recovered.summary.timeout_errored, 1);
+    if (mixed) assert.equal(recovered.results[1].timing.compiler_session_cache_before.files, 1);
+}
 
 console.log("CI timeout policy regression passed");
