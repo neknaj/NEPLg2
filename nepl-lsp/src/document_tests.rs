@@ -314,9 +314,9 @@ fn cli_examples_keep_utf16_ranges_related_locations_and_repairs() {
             3,
             include_str!("../../nepl-cli/tests/fixtures/diagnostics/shared.nepl"),
             "resource.borrow.assign_during_shared",
-            (10, 4),
+            (10, 8),
             (10, 9),
-            "last use",
+            "after the last use of the conflicting borrow",
             Some((13, 15)),
         ),
         (
@@ -325,7 +325,7 @@ fn cli_examples_keep_utf16_ranges_related_locations_and_repairs() {
             "resource.borrow.borrow_during_unique",
             (10, 14),
             (10, 16),
-            "last use",
+            "after the last use of the conflicting borrow",
             Some((13, 19)),
         ),
     ] {

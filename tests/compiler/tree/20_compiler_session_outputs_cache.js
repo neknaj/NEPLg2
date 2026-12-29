@@ -229,6 +229,11 @@ function wasmBytes(outputs) {
     return Array.from(outputs.wasm);
 }
 
+function runMain(outputs) {
+    const module = new WebAssembly.Module(outputs.wasm);
+    return new WebAssembly.Instance(module).exports.main();
+}
+
 module.exports = {
     id: 'compiler_session_outputs_cache_profile_and_vfs_key',
     async run(api) {
@@ -287,8 +292,9 @@ fn main %fn void i32 \\void:
             { attempts: 0, projected: 0, missing: 0, compatibilityRejects: 0, projectionRejects: 0, rejectKind: 0, rejectCode: 0, projectionBlockerReasonCode: 0, projectionBlockerEntryKindCode: 0 },
             'first compile must expose pre-typecheck probe stats without probing an empty artifact store',
         );
+        const emptyEdgeProbe = neplMetaPreTypecheckEdgeProbeStats(cacheSession);
         assert.deepEqual(
-            neplMetaPreTypecheckEdgeProbeStats(cacheSession),
+            emptyEdgeProbe,
             { attempts: 0, projected: 0, missing: 0, compatibilityRejects: 0, projectionRejects: 0, rejectKind: 0, rejectCode: 0, projectionBlockerReasonCode: 0, projectionBlockerEntryKindCode: 0 },
             'first compile must expose edge probe stats without probing an empty artifact store',
         );
@@ -390,9 +396,10 @@ fn main %fn void i32 \\void:
             'changed imported VFS content must not be treated as a compiled-output cache hit',
         );
         assert.equal(cacheStores(cacheSession), firstStores + 1, 'changed VFS content must store a new output');
-        assert.ok(
-            neplMetaStoreStats(cacheSession).stores > firstMetaStore.stores,
-            'changed VFS content compile must refresh the root .neplmeta store and may populate stdlib dependency artifacts',
+        assert.deepEqual(
+            neplMetaStoreStats(cacheSession),
+            { entries: 1, stores: firstMetaStore.stores + 1, rejects: 0 },
+            'changing a VFS body must refresh only the entry artifact',
         );
         assert.notDeepEqual(
             wasmBytes(changedOutput),
@@ -404,100 +411,40 @@ fn main %fn void i32 \\void:
             { attempts: 1, projected: 1, missing: 0, compatibilityRejects: 0, projectionRejects: 0, rejectKind: 0, rejectCode: 0, projectionBlockerReasonCode: 0, projectionBlockerEntryKindCode: 0 },
             'dependency body-only edit may project the root artifact surface but must still compile against changed dependency content',
         );
-        const dependencyEditEdgeProbe = neplMetaPreTypecheckEdgeProbeStats(cacheSession);
-        assert.ok(
-            dependencyEditEdgeProbe.attempts > 0,
-            'dependency body-only edit must probe stdlib import/prelude edges after the root artifact store is populated',
-        );
-        assert.equal(
-            dependencyEditEdgeProbe.missing,
-            dependencyEditEdgeProbe.attempts,
-            'edge probe must report missing target artifacts instead of treating dependency edges as reusable',
+        assert.equal(runMain(firstOutput), 1);
+        assert.equal(runMain(changedOutput), 2);
+        assert.deepEqual(
+            neplMetaPreTypecheckEdgeProbeStats(cacheSession),
+            emptyEdgeProbe,
+            'an entry artifact alone cannot supply a stdlib dependency',
         );
 
         const stdlibDependencyArtifactSession = newSession(api);
-        const stdlibDependencySourceOne = `#entry main
-#import "std/prelude_base" as *
-fn main %fn void i32 \\void:
-    1
-`;
-        const stdlibDependencySourceTwo = `#entry main
-#import "std/prelude_base" as *
-fn main %fn void i32 \\void:
-    2
-`;
-        const stdlibDependencySourceThree = `#entry main
-#import "std/prelude_base" as *
-fn main %fn void i32 \\void:
-    3
-`;
-        stdlibDependencyArtifactSession.compile_outputs_with_vfs(
+        const compileStdlib = value => stdlibDependencyArtifactSession.compile_outputs_with_vfs(
             '/virtual/stdlib_dependency_artifact.nepl',
-            stdlibDependencySourceOne,
+            `#entry main
+#import "std/prelude_base" as *
+fn main %fn void i32 \\void:
+    ${value}
+`,
             {},
             ['wasm'],
             false,
         );
-        assert.deepEqual(
-            neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession),
-            { attempts: 0, projected: 0, missing: 0, compatibilityRejects: 0, projectionRejects: 0, rejectKind: 0, rejectCode: 0, projectionBlockerReasonCode: 0, projectionBlockerEntryKindCode: 0 },
-            'the initial compile must not expand the empty .neplmeta store into dependency edge probes',
-        );
-        stdlibDependencyArtifactSession.compile_outputs_with_vfs(
-            '/virtual/stdlib_dependency_artifact.nepl',
-            stdlibDependencySourceTwo,
-            {},
-            ['wasm'],
-            false,
-        );
-        const secondStdlibEdgeProbe = neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession);
-        const secondStdlibMetaStore = neplMetaStoreStats(stdlibDependencyArtifactSession);
-        assert.ok(
-            secondStdlibEdgeProbe.attempts > 0,
-            'the first real edge probe must observe stdlib dependency artifact candidates',
-        );
-        assert.equal(
-            secondStdlibEdgeProbe.missing,
-            secondStdlibEdgeProbe.attempts,
-            'before dependency artifacts are produced, every stdlib edge probe must fail by missing artifact',
-        );
-        assert.equal(
-            secondStdlibMetaStore.entries,
-            1,
-            'normal compile must keep stdlib .neplmeta production explicit and only store the root artifact',
-        );
-        stdlibDependencyArtifactSession.compile_outputs_with_vfs(
-            '/virtual/stdlib_dependency_artifact.nepl',
-            stdlibDependencySourceThree,
-            {},
-            ['wasm'],
-            false,
-        );
-        const thirdStdlibEdgeProbe = neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession);
-        assert.ok(
-            thirdStdlibEdgeProbe.attempts > secondStdlibEdgeProbe.attempts,
-            'a later body edit must keep probing the same stdlib dependency edges',
-        );
-        assert.equal(
-            thirdStdlibEdgeProbe.missing,
-            thirdStdlibEdgeProbe.attempts,
-            'without explicit preseed, later edge probes must continue failing by missing artifact',
-        );
-        assert.equal(
-            thirdStdlibEdgeProbe.projected,
-            0,
-            'normal compile must not project dependency artifacts that were never explicitly preseeded',
-        );
-        assert.equal(
-            thirdStdlibEdgeProbe.projectionRejects,
-            0,
-            'missing dependency artifacts must be reported as missing, not as projection rejects',
-        );
-        assert.equal(
-            thirdStdlibEdgeProbe.compatibilityRejects,
-            0,
-            'missing dependency artifacts must not be counted as compatibility rejects',
-        );
+        for (const value of [1, 2, 3]) {
+            assert.equal(runMain(compileStdlib(value)), value);
+            assert.deepEqual(
+                neplMetaStoreStats(stdlibDependencyArtifactSession),
+                { entries: 1, stores: value, rejects: 0 },
+                'ordinary edits must store only the entry artifact',
+            );
+            assert.deepEqual(
+                neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession),
+                emptyEdgeProbe,
+                'edits with no stored stdlib artifacts must skip all dependency probes',
+            );
+            assert.equal(stats(stdlibDependencyArtifactSession).loader_entry_edit_hits, value - 1);
+        }
         const thirdMaterializedCompile = neplMetaMaterializedCompileStats(stdlibDependencyArtifactSession);
         assert.equal(
             thirdMaterializedCompile.attempts,
@@ -514,6 +461,31 @@ fn main %fn void i32 \\void:
             0,
             'normal compile must not fall back from a materialized dependency compile that it did not attempt',
         );
+
+        // 入口の成果物だけを保持する場合と、依存先に該当しない成果物がある場合を区別する。
+        const seeded = stdlibDependencyArtifactSession.preseed_nepl_meta_artifacts_for_source(
+            '/virtual/unrelated.nepl',
+            `#entry main
+#no_prelude
+#import "core/math/f32/unary" as *
+fn main %fn void i32 \\void: 0
+`,
+        );
+        assert.ok(seeded > 0);
+        const missingArtifact = 1;
+        let prior = neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession);
+        for (const value of [4, 5]) {
+            assert.equal(runMain(compileStdlib(value)), value);
+            const current = neplMetaPreTypecheckEdgeProbeStats(stdlibDependencyArtifactSession);
+            assert.ok(current.attempts > prior.attempts, 'each edit must probe the dependency edges');
+            assert.deepEqual(
+                current,
+                { ...emptyEdgeProbe, attempts: current.attempts, missing: current.attempts, rejectKind: missingArtifact },
+                'every dependency probe must report a missing artifact for these imports',
+            );
+            assert.equal(neplMetaMaterializedCompileStats(stdlibDependencyArtifactSession).attempts, 0);
+            prior = current;
+        }
 
         const neplObjStoreSession = newSession(api);
         function charDependencyBodySource(value) {
@@ -605,13 +577,8 @@ fn main %fn void i32 \\void:
             'object candidate availability must keep the materialized compile probe open instead of hiding it behind the body-missing skip cache',
         );
 
-        function runChar(outputs) {
-            const module = new WebAssembly.Module(outputs.wasm);
-            const instance = new WebAssembly.Instance(module);
-            return instance.exports.main();
-        }
-        assert.equal(runChar(originalObjectOutput), 129);
-        assert.equal(runChar(reusedObjectOutput), 130);
+        assert.equal(runMain(originalObjectOutput), 129);
+        assert.equal(runMain(reusedObjectOutput), 130);
         assert.equal(neplObjHitStore.lookupContextRejects, 0);
         // core/char が使う and と or は別モジュールで定義される。
         // 定義元だけを一時的に置き換え、同一セッションの再配置先を検査する。
@@ -624,13 +591,13 @@ fn main %fn void i32 \\void:
         const compileChar = (value, files) => neplObjStoreSession.compile_outputs_with_vfs(
             '/virtual/neplobj_char_dependency.nepl', charDependencyBodySource(value), files, ['wasm'], false,
         );
-        assert.equal(runChar(compileChar(3, { [`/stdlib/${binaryPath}`]: replacement })), 0);
+        assert.equal(runMain(compileChar(3, { [`/stdlib/${binaryPath}`]: replacement })), 0);
         assert.equal(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).lookupHits, neplObjHitStore.lookupHits);
-        assert.equal(runChar(compileChar(3, {})), 131);
+        assert.equal(runMain(compileChar(3, {})), 131);
         assert.ok(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).lookupHits > neplObjHitStore.lookupHits);
         neplObjStoreSession.clear_loader_cache();
         assert.equal(neplObjDirectCallFragmentStoreStats(neplObjStoreSession).entries, 0);
-        assert.equal(runChar(compileChar(4, {})), 132);
+        assert.equal(runMain(compileChar(4, {})), 132);
 
         const proofPreseedSession = newSession(api);
         assert.deepEqual(
@@ -866,6 +833,6 @@ fn main %fn void i32 \\void:
             '#include must not be treated as a dependency artifact edge',
         );
 
-        return { checked: 15 };
+        return { checked: 16 };
     },
 };

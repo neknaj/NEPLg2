@@ -1,49 +1,40 @@
 const { assert } = require('./_shared');
 
-function collectWarnings(result) {
-    const diags = Array.isArray(result?.diagnostics) ? result.diagnostics : [];
-    return diags.filter((d) => d?.severity === 'warning');
-}
+const sameSignatureCode = 'resolve.shadow.same_signature_callable';
 
 module.exports = {
     id: 'overload_shadow_diagnostics',
     async run(api) {
         const overloadSource = `#entry main
 #indent 4
-#import "core/math" as *
+#target core
 
 fn val_cast %fn i32 i32 \\v:
     v
 
-fn val_cast %fn i32 bool \\v:
-    ne v 0
+fn val_cast %fn i32 bool \\_:
+    true
 
-fn main %impure fn void i32 \\void:
-    let v %i32 10
-    let res_i32 %i32 val_cast v
-    let res_bool %bool val_cast v
-    if:
-        res_bool
-        then res_i32
-        else 0
+fn main %fn void i32 \\void:
+    let res_i32 %i32 val_cast 10
+    let res_bool %bool val_cast 0
+    if res_bool res_i32 0
 `;
 
         const overloadResult = api.analyze_name_resolution(overloadSource);
         assert.equal(!!overloadResult?.ok, true, 'name resolution should succeed for overload source');
-        const overloadShadowDiags = Array.isArray(overloadResult?.shadow_diagnostics)
-            ? overloadResult.shadow_diagnostics
-            : [];
-        const overloadShadowWarn = overloadShadowDiags.find(
-            (d) =>
-                d?.severity === 'warning' &&
-                typeof d?.message === 'string' &&
-                d.message.includes('redefined') &&
-                d.message.includes('shadow')
-        );
+        const overloadShadowDiags = overloadResult.shadow_diagnostics;
         assert.equal(
-            overloadShadowWarn,
-            undefined,
-            'pure overload (different signatures) must not emit warning in name-resolution diagnostics'
+            overloadShadowDiags.some((d) => d.name === 'val_cast' && d.severity === 'warning'),
+            false,
+            'different signatures must not trigger a name-resolution shadow warning'
+        );
+        const overloadSemantics = api.analyze_semantics(overloadSource);
+        assert.equal(overloadSemantics.ok, true, 'the result type should select each overload');
+        assert.equal(
+            overloadSemantics.diagnostics.some((d) => d.code === sameSignatureCode),
+            false,
+            'different return types must not trigger a same-signature diagnostic'
         );
 
         const sameSigShadowSource = `#entry main
@@ -62,20 +53,22 @@ fn main %fn void i32 \\void:
 
         const sameSigResult = api.analyze_semantics(sameSigShadowSource);
         assert.equal(!!sameSigResult?.ok, true, 'same signature source should compile with warning');
-        const sameSigWarnings = collectWarnings(sameSigResult);
-        const sameSigShadowWarn = sameSigWarnings.find(
-            (d) =>
-                typeof d?.message === 'string' &&
-                d.message.includes('same signature') &&
-                d.message.includes('shadow')
-        );
+        const sameSigWarnings = sameSigResult.diagnostics.filter((d) => d.severity === 'warning');
+        const redefinitions = sameSigWarnings.filter((d) => d.code === sameSignatureCode);
+        assert.equal(redefinitions.length, 1, 'the second declaration should emit one shadow warning');
+
+        // 主位置は再定義した関数名、副位置は元の関数名を指す。
+        const first = sameSigShadowSource.indexOf('same');
+        const second = sameSigShadowSource.indexOf('same', first + 4);
+        const [warning] = redefinitions;
+        assert.deepEqual([warning.primary.start, warning.primary.end], [second, second + 4]);
         assert.ok(
-            sameSigShadowWarn,
-            'same signature redefinition should emit shadow warning'
+            warning.secondary.some(({ span }) => span.start === first && span.end === first + 4),
+            'the warning should refer to the previous definition'
         );
 
         return {
-            checked: 5,
+            checked: 8,
             overload_shadow_diag_count: overloadShadowDiags.length,
             same_sig_warning_count: sameSigWarnings.length,
         };

@@ -187,20 +187,27 @@ fn resolving_a_parent_after_a_link_keeps_the_link_target() {
 
 #[test]
 fn loaded_dependency_snapshots_include_the_resolved_sources_but_not_entry_literals() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("item.nepl");
-    let entry = dir.path().join("program.nepl");
-    let mut loader = Loader::new(dir.path().to_path_buf());
-    let inputs = |number| format!(
-        "#no_prelude\n#import \"item\" as *\nfn main %fn void i32 \\void: {number}\n"
-    );
-    fs::write(&path, "#no_prelude\npub fn get %fn void i32 \\void: 40\n").unwrap();
-    loader.load_inline(entry.clone(), inputs(1)).unwrap();
+    let mut loader = Loader::new(PathBuf::from("C:/nepl-test/stdlib"));
+    let path = loader.stdlib_root.join("item.nepl");
+    let entry = PathBuf::from("C:/nepl-test/user/program.nepl");
+    let item = core::cell::Cell::new("#no_prelude\npub fn get %fn void i32 \\void: 40\n");
+    let mut provider = |requested: &PathBuf| {
+        assert_eq!(requested, &path);
+        Ok(item.get().to_string())
+    };
+    let mut load = |loader: &mut Loader, number| {
+        let source =
+            format!("#no_prelude\n#import \"item\" as *\nfn main %fn void i32 \\void: {number}\n");
+        loader
+            .load_inline_with_provider(entry.clone(), source, &mut provider)
+            .unwrap();
+    };
+    load(&mut loader, 1);
     let first = loader.loaded_dependency_snapshot_hash();
-    loader.load_inline(entry.clone(), inputs(2)).unwrap();
+    load(&mut loader, 2);
     assert_eq!(first, loader.loaded_dependency_snapshot_hash());
-    fs::write(&path, "#no_prelude\npub fn get %fn void i32 \\void: 41\n").unwrap();
+    item.set("#no_prelude\npub fn get %fn void i32 \\void: 41\n");
     assert_eq!(first, loader.loaded_dependency_snapshot_hash());
-    loader.load_inline(entry, inputs(2)).unwrap();
+    load(&mut loader, 2);
     assert_ne!(first, loader.loaded_dependency_snapshot_hash());
 }
