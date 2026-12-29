@@ -233,6 +233,41 @@ fn forward %fn i32 never \n:
 }
 
 #[test]
+fn diverging_body_preserves_the_declared_aggregate_result() {
+    let definitions = r#"enum Fetch<.T>:
+    Hit %.T
+    Miss
+fn blocked %fn void Fetch i32 \void:
+    #intrinsic "unreachable"
+fn choose %fn bool fn fn void Fetch i32 Fetch i32 \flag\read:
+    if flag read Fetch::Hit 42
+"#;
+    for (binding, expression) in [
+        ("", "if flag blocked Fetch::Hit 42"),
+        ("", "choose flag @blocked"),
+        (
+            "    let mut callback %fn void Fetch i32 @blocked\n",
+            "choose flag callback",
+        ),
+    ] {
+        let body = format!(
+            "{binding}    match {expression}:\n        Fetch::Hit value: visit value\n        Fetch::Miss: 0\n"
+        );
+        check_never_paths_with_definitions(definitions, &body, [(Some(42), &[42]), (None, &[])]);
+    }
+
+    check_never_paths_with_definitions(
+        r#"struct Field<.T>:
+    value %.T
+fn blocked %fn void Field i32 \void:
+    #intrinsic "unreachable"
+"#,
+        "    let _ if flag blocked Field 7\n    visit 42\n",
+        [(Some(42), &[42]), (None, &[])],
+    );
+}
+
+#[test]
 fn never_entry_uses_an_empty_wasm_result_and_traps() {
     use wasmi::{core::TrapCode, Engine, Linker, Module, Store};
     let bytes = harness::compile_src(

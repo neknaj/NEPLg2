@@ -173,7 +173,7 @@ impl Emission<'_> {
         function: &HirFunction,
         allocation: Allocation,
         strings: &mut StringDataLayout<'_>,
-    ) -> Option<&Function> {
+    ) -> Option<(&Function, bool)> {
         if !self.compatible {
             return None;
         }
@@ -192,7 +192,12 @@ impl Emission<'_> {
         self.hits += 1;
         self.reused_bytes += body.function.byte_len();
         self.bodies.push(PendingBody::Reuse(index));
-        Some(&body.function)
+        // すべての利用箇所がキャッシュにある場合も、区画の管理関数を出力する。
+        let uses_stack = matches!(
+            allocation,
+            Allocation::Runtime(runtime) if body.direct_calls.contains(&runtime.enter)
+        );
+        Some((&body.function, uses_stack))
     }
 
     pub(super) fn store(

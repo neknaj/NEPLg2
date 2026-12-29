@@ -1099,8 +1099,11 @@ impl<'a> Monomorphizer<'a> {
 
         if let HirBody::Block(b) = &f.body {
             let block_ty = self.ctx.resolve_id(b.ty);
-            if self.ctx.type_has_unbound_var(f.result)
-                && !self.ctx.type_has_unbound_var(block_ty)
+            // 型適用済みの署名では、定義側に残る仮引数と未確定の実型引数を区別する。
+            // 非復帰の本体からは、呼び出し側が受け取る値の型を推論できない。
+            if block_ty != self.ctx.never()
+                && self.ctx.codegen_type_has_unbound_var(f.result)
+                && !self.ctx.codegen_type_has_unbound_var(block_ty)
             {
                 f.result = block_ty;
                 if let TypeKind::Function { effect, .. } = self.ctx.get(f.func_ty) {

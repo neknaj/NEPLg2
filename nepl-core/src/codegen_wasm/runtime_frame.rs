@@ -16,12 +16,15 @@ use super::{
     FuncBodyLower, FuncLower, LocalMap,
 };
 
+pub(super) mod stack;
+
 type Ops = Vec<Instruction<'static>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Runtime {
     pub(super) alloc: u32,
     pub(super) dealloc: u32,
+    pub(super) enter: u32,
 }
 
 /// 確保・解放の依存先に一時領域が必要だと、領域の確保が再び自分を呼ぶ。
@@ -91,7 +94,8 @@ pub(super) fn prepare(
             for line in &body.lines {
                 let ops = crate::wasm_shared::parse_wasm_line_with_lookup(line, |_| Some(0)).ok()?;
                 if ops.iter().any(|op| {
-                    matches!(op, Instruction::Call(_) | Instruction::CallIndirect { .. })
+                    matches!(op, Instruction::Call(_) | Instruction::CallIndirect { .. }
+                        | Instruction::GlobalGet(_) | Instruction::GlobalSet(_))
                 }) {
                     return None;
                 }
@@ -147,24 +151,26 @@ impl LocalMap {
         runtime: Runtime,
         result: Option<(u32, i32)>,
         insts: &mut Ops,
-    ) {
+    ) -> bool {
         use Instruction::*;
-        let Some(frame) = self.frame.take() else { return };
-        if let Some(base) = frame.base {
+        let Some(frame) = self.frame.take() else { return false };
+        let stack = frame.base.map(|base| {
             let mut body = core::mem::take(insts);
-            emit_alloc_call(self, insts, frame.size);
-            insts.push(LocalSet(base));
+            let saved = stack::Saved::enter(self, runtime, base, frame.size, insts);
             insts.append(&mut body);
-        }
+            (saved, base)
+        });
         if let Some((dst, size)) = result {
             let src = self.alloc_temp(ValType::I32);
             insts.push(LocalSet(src));
             emit_copy_linear_bytes(dst, 0, src, 0, size, insts);
             insts.push(LocalGet(dst));
         }
-        if let Some(base) = frame.base {
-            insts.extend([LocalGet(base), I32Const(frame.size), Call(runtime.dealloc)]);
+        if let Some((saved, base)) = stack {
+            saved.leave(runtime, base, frame.size, insts);
+            return true;
         }
+        false
     }
 
     /// 格納位置は 8 バイト境界にそろえる。既存領域の外へはみ出す加算を避ける。

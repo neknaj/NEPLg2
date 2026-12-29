@@ -706,7 +706,11 @@ pub(crate) fn generate_wasm_in_session(
         }
         let release = crate::runtime_helpers::frame_deallocator(ctx, module, allocator_name?)?;
         let dealloc = *name_to_index.get(release)?;
-        let runtime = runtime_frame::Runtime { alloc, dealloc };
+        let runtime = runtime_frame::Runtime {
+            alloc,
+            dealloc,
+            enter: total_function_slots + u32::from(command.is_some()),
+        };
         runtime_frame::prepare(ctx, module, &mut functions, runtime, &name_to_index, next_index)
     });
 
@@ -818,6 +822,7 @@ pub(crate) fn generate_wasm_in_session(
     if let Some(cache) = emission.as_deref_mut() {
         cache.check_links(ctx, &name_to_index, &sig_map, &operations);
     }
+    let mut uses_stack = false;
     for (index, f) in functions.iter().enumerate() {
         let allocation = if scoped {
             Allocation::Scoped {
@@ -830,7 +835,10 @@ pub(crate) fn generate_wasm_in_session(
         };
         let FuncBodyLower::User(function) = f.body;
         if let Some(cache) = emission.as_deref_mut() {
-            if let Some(body) = cache.reuse(source_indices[index], function, allocation, &mut strings) {
+            if let Some((body, needs_stack)) =
+                cache.reuse(source_indices[index], function, allocation, &mut strings)
+            {
+                uses_stack |= needs_stack;
                 code_section.function(body);
                 continue;
             }
@@ -845,6 +853,7 @@ pub(crate) fn generate_wasm_in_session(
             allocation,
         )
         .map_err(|d| vec![d])?;
+        uses_stack |= stream.uses_stack;
         tail_call::lower(ctx, f, next_index + index as u32, &mut stream);
         let mut direct_calls = Vec::new();
         let body = encode_wasm_function_body(
@@ -911,6 +920,12 @@ pub(crate) fn generate_wasm_in_session(
         }
     }
 
+    // 一時領域を管理する関数はモジュール内部からのみ直接呼び出す。
+    let stack_globals = runtime.filter(|_| uses_stack).map(|runtime| {
+        runtime_frame::stack::emit(
+            runtime, &sig_map, &mut type_section, &mut func_section, &mut code_section,
+        )
+    });
     let mut data_section = DataSection::new();
     // Store initial heap pointer (aligned end of static data) at address 0.
     data_section.active(
@@ -954,6 +969,9 @@ pub(crate) fn generate_wasm_in_session(
         module_bytes.section(&table_section);
     }
     module_bytes.section(&memory_section);
+    if let Some(globals) = &stack_globals {
+        module_bytes.section(globals);
+    }
     module_bytes.section(&export_section);
     if need_table {
         module_bytes.section(&element_section);
@@ -1503,6 +1521,7 @@ fn find_function_value_index(name_map: &BTreeMap<String, u32>, base: &str) -> Op
 // ---------------------------------------------------------------------
 
 struct LoweredUserWasmInstructionStream {
+    uses_stack: bool,
     used_inline_allocator: bool,
     local_decls: Vec<(u32, ValType)>,
     instructions: Vec<Instruction<'static>>,
@@ -1587,10 +1606,12 @@ fn lower_user_instruction_stream(
     if let Some(base) = entry_base {
         aggregate_frame::restore(base, 0, &mut insts);
     }
-    if let Allocation::Runtime(runtime) = allocation {
-        locals.end_frame(runtime, result_slot, &mut insts);
-    }
+    let uses_stack = match allocation {
+        Allocation::Runtime(runtime) => locals.end_frame(runtime, result_slot, &mut insts),
+        _ => false,
+    };
     Ok(LoweredUserWasmInstructionStream {
+        uses_stack,
         used_inline_allocator: locals.used_inline_allocator,
         local_decls: locals.local_decls(),
         instructions: insts,

@@ -300,3 +300,36 @@ fn main %impure fn void i32 \void:
         [(module.clone(), "fd_write".into()), (module, "proc_exit".into())]
     );
 }
+
+/// 再利用する本体だけが一時領域を使う場合も、内部関数の索引と型を維持する。
+#[test]
+fn reused_aggregate_frames_keep_their_private_helpers() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/mem/allocator" as *
+#import "core/field" as field
+struct Cell:
+    value %i32
+fn cell %fn i32 Cell \n:
+    Cell n
+fn value %fn i32 i32 \n:
+    field::get cell n "value"
+fn main %fn void i32 \void:
+    value 27
+"#;
+    let mut cache = WasmCodeCache::default();
+    let first = compare(&mut cache, source);
+    let cold = cache.stats();
+    assert_eq!(first, compare(&mut cache, source));
+    assert_eq!(cache.stats().emitted, cold.emitted);
+    assert_eq!(cache.stats().reused, cold.emitted);
+    let next = compare(&mut cache, &source.replace("value 27", "value 59"));
+    assert_ne!(first, next);
+    assert!(cache.stats().reused > cold.emitted);
+    for bytes in [first, next] {
+        assert!(wasmparser::Parser::new(0).parse_all(&bytes).any(|payload| {
+            matches!(payload.unwrap(), wasmparser::Payload::GlobalSection(globals) if globals.count() == 2)
+        }));
+    }
+}

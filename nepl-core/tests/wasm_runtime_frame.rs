@@ -176,3 +176,89 @@ fn main %impure fn void i32 \void:
     assert_eq!(word(data, 4), start);
     assert_eq!(word(data, start), word(data, 0) - start);
 }
+
+/// 集成型の局所変数を保持したままホストへ戻り、ホストから同じ関数を呼び出す。
+/// 内側の再帰で個々の区画を使い切った後も、すべての親の値を読み出せる。
+#[test]
+fn reentry_and_deep_recursion_preserve_live_values_across_regions() {
+    let bytes = compile_src(
+        r#"#target core
+#entry main
+#indent 4
+#no_prelude
+#import "core/mem/allocator" as *
+#import "core/math/i32" as *
+#import "core/field" as field
+#extern "env" "visit" fn visit %impure fn i32 i32
+
+struct Entry:
+    depth %i32
+    value %i32
+    tag %i32
+    weight %i32
+    index %i32
+    count %i32
+
+fn entry %fn i32 Entry \n:
+    Entry n 2 3 4 5 6
+
+fn walk %impure fn i32 i32 \n:
+    let saved entry n
+    let child if eq n 0 0 walk sub n 1
+    add child field::get saved "depth"
+
+fn main %impure fn i32 i32 \n:
+    let saved entry n
+    let nested if eq n 0 walk 256 visit 0
+    add nested field::get saved "depth"
+"#,
+    );
+    let engine = Engine::default();
+    let module = Module::new(&engine, &bytes[..]).unwrap();
+    let mut store = Store::new(&engine, 0);
+    let mut linker = Linker::new(&engine);
+    linker
+        .func_wrap("env", "visit", |mut caller: wasmi::Caller<'_, i32>, n: i32| {
+            *caller.data_mut() += 1;
+            let f = caller.get_export("main").unwrap().into_func().unwrap();
+            f.typed::<i32, i32>(&caller).unwrap().call(&mut caller, n).unwrap()
+        })
+        .unwrap();
+    let instance = linker
+        .instantiate(&mut store, &module)
+        .unwrap()
+        .start(&mut store)
+        .unwrap();
+    let main = instance.get_typed_func::<i32, i32>(&store, "main").unwrap();
+    let memory = instance.get_memory(&store, "memory").unwrap();
+    let start = (word(memory.data(&store), 0).max(8) + 7) & !7;
+    for n in [17, 61, 1027] {
+        assert_eq!(main.call(&mut store, n).unwrap(), n + 256 * 257 / 2);
+        let data = memory.data(&store);
+        assert_eq!(word(data, 4), start);
+        assert_eq!(word(data, start), word(data, 0) - start);
+        assert_eq!(word(data, start + 4), 0);
+    }
+    assert_eq!(*store.data(), 3);
+}
+
+#[test]
+fn scalar_functions_do_not_reserve_a_frame() {
+    let bytes = harness::compile_src_with_options(
+        r#"#target core
+#entry main
+#indent 4
+#no_prelude
+#import "core/mem/allocator" as * with tests
+fn main %impure fn void bool \void:
+    coalesces_adjacent_blocks false
+"#,
+        nepl_core::compiler::CompileOptions {
+            test_mode: true,
+            ..Default::default()
+        },
+    );
+    for payload in wasmparser::Parser::new(0).parse_all(&bytes) {
+        assert!(!matches!(payload.unwrap(), wasmparser::Payload::GlobalSection(_)));
+    }
+}
