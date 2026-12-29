@@ -594,6 +594,117 @@ fn show %fn bool i32 \b: if b 1 0");
 }
 
 #[test]
+fn a_character_constrains_other_arguments_in_either_position() {
+    for alternative in ["bool", "u8", "char"] {
+        let other = if alternative == "bool" { "true" } else { "'B'" };
+        let defs = format!(r#"fn keep <.T> %fn .T .T \x: x
+fn choose <.T> %fn .T fn .T .T \x\_: x
+fn first <.T> %fn .T fn i32 .T \x\_: x
+fn second <.T> %fn i32 fn .T .T \_\x: x
+fn pair %fn i32 fn i32 i32 \n\_: n
+fn pair %fn {alternative} fn {alternative} i32 \_\_: 3
+fn parse %fn str i32 \_: 17
+fn parse %fn str {alternative} \_: {other}"#);
+        for name in ["pair", "choose"] {
+            for (expr, expected) in [
+                (r#"OP 'A' parse "a""#, 65),
+                (r#"OP keep 'A' parse "a""#, 65),
+                (r#"'A' |> OP parse "a""#, 65),
+                (r#"'A' |> keep |> OP parse "a""#, 65),
+                (r#"OP parse "a" 'A'"#, 17),
+                (r#"OP parse "a" keep 'A'"#, 17),
+                (r#"OP keep parse "a" 'A'"#, 17),
+                (r#"OP %. keep parse "a" 'A'"#, 17),
+                (r#"OP keep %. keep parse "a" 'A'"#, 17),
+                (r#"OP keep %. first parse "a" 1 'A'"#, 17),
+                (r#"'A' |> OP keep %. parse "a""#, 65),
+                (r#"OP keep 'A' keep parse "a""#, 65),
+                (r#"OP keep keep parse "a" keep 'A'"#, 17),
+                (r#"OP first parse "a" 1 'A'"#, 17),
+                (r#"OP second 1 parse "a" 'A'"#, 17),
+                (r#"OP keep 'A' second 1 parse "a""#, 65),
+                (r#"parse "a" |> OP 'A'"#, 17),
+                (r#""a" |> parse |> OP 'A'"#, 17),
+            ] {
+                let expr = expr.replace("OP", name);
+                let src = pipeline_source(&defs, &expr, "x");
+                if alternative == "bool" {
+                    assert_eq!(run_main_i32(&src), expected, "{src}");
+                    continue;
+                }
+                let rejected = pipeline_source(&defs, &expr, "0");
+                let ds = diagnostics_for_src_with_target(&rejected, CompileTarget::Wasm);
+                let errors = ds.iter().filter(|d| d.severity == Severity::Error).collect::<Vec<_>>();
+                assert_eq!(errors.len(), 1, "{rejected}\n{ds:?}");
+                assert_eq!(errors[0].code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+                let span = errors[0].primary.span;
+                assert_eq!(&rejected[span.start as usize..span.end as usize], "parse");
+                if name == "pair" && (expr.contains("keep 'A'") || expr.starts_with("'A' |> keep")) {
+                    assert!(errors[0].secondary.iter().any(|label| {
+                        &rejected[label.span.start as usize..label.span.end as usize] == "'A'"
+                    }), "{rejected}\n{ds:?}");
+                }
+                let explicit = src.replace("'A'", "%i32 'A'");
+                if name == "pair" && expr.starts_with("'A' |>") {
+                    // 先頭の注釈はパイプ全体の結果にかかり、同じ結果を返す二つの
+                    // pair の引数を区別しない。引数だけを固定するには束縛を使う。
+                    let ds = diagnostics_for_src_with_target(&explicit, CompileTarget::Wasm);
+                    assert!(ds.iter().any(|d| {
+                        d.code == DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous)
+                    }), "{explicit}\n{ds:?}");
+                    let bound = src.replace("let x 'A' |>", "let c %i32 'A'\n    let x c |>");
+                    assert_eq!(run_main_i32(&bound), expected, "{bound}");
+                } else {
+                    assert_eq!(run_main_i32(&explicit), expected, "{explicit}");
+                }
+                if alternative == "u8" {
+                    let wide = src.replace('A', "雪");
+                    let value = if expected == 65 { '雪' as i32 } else { expected };
+                    assert_eq!(run_main_i32(&wide), value, "{wide}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_bijective_character_and_result_choices_share_an_error() {
+    let mut definitions = vec![
+        r"fn keep <.T> %fn .T .T \x: x",
+        r"fn parse %fn str i32 \_: 17",
+        r"fn parse %fn str char \_: 'x'",
+        r"fn op %fn i32 fn char i32 \_\_: 1",
+        r"fn op %fn char fn i32 i32 \_\_: 2",
+    ];
+    for extra in [
+        None,
+        Some(r"fn op %fn i32 fn i32 i32 \_\_: 3"),
+        Some(r"fn op %fn char fn char i32 \_\_: 4"),
+    ] {
+        definitions.extend(extra);
+        for expr in [
+            r#"op keep 'A' parse "a""#,
+            r#"op parse "a" keep 'A'"#,
+            r#"'A' |> keep |> op parse "a""#,
+        ] {
+            let src = pipeline_source(&definitions.join("\n"), expr, "0");
+            let ds = diagnostics_for_src_with_target(&src, CompileTarget::Wasm);
+            let mut marked = ds.iter().filter(|d| d.severity == Severity::Error).map(|d| {
+                assert_eq!(d.code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+                let span = d.primary.span;
+                &src[span.start as usize..span.end as usize]
+            }).collect::<Vec<_>>();
+            marked.sort();
+            if extra.is_none() {
+                assert_eq!(marked, ["parse"], "{src}\n{ds:?}");
+            } else {
+                assert_eq!(marked, ["op", "parse"], "{src}\n{ds:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_explicit_character_type_ends_literal_inference() {
     let character = r"fn select %fn char i32 \c: 1";
     let integer = r"fn select %fn i32 i32 \c: 2";

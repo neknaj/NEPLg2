@@ -10,7 +10,7 @@ use crate::typecheck::overload_narrowing::{has_pure_candidate, prefer_pure};
 
 use super::{
     combined_effect, earlier_argument_types, BlockChecker, CallSignature,
-    Effect, IntegerArgument, ParameterAlternative, StackEntry, TypeId, TypeKind,
+    Effect, LiteralArgument, ParameterAlternative, StackEntry, TypeId, TypeKind,
 };
 
 /// 内側と外側の候補ごとに、適合する相手が要求する最小の effect を保持する。
@@ -35,7 +35,7 @@ impl CandidateMatches {
 }
 
 impl BlockChecker<'_> {
-    /// 整数の表現範囲と、型が確定した残りの実引数で各署名を検査する。
+    /// 整数と文字の表現範囲と、型が確定した残りの実引数で各署名を検査する。
     /// 同じ型変数を共有する総称関数を介する場合も、整数の既定幅は最後に選ぶ。
     pub(super) fn complete_literal_candidates<'a>(
         &mut self,
@@ -43,11 +43,11 @@ impl BlockChecker<'_> {
         index: usize,
         expected: Option<TypeId>,
         known: &[(usize, TypeId)],
-        integers: &[IntegerArgument],
+        literals: &[LiteralArgument],
         arity: Option<usize>,
     ) -> Option<Vec<CallSignature<'a>>> {
         if self.current_effect != Effect::Pure || signatures.len() <= 1
-            || !integers.iter().any(|arg| arg.index == index)
+            || !literals.iter().any(|arg| arg.index == index)
             || !signatures.iter().any(|s| s.effect(self.ctx) == Some(Effect::Impure))
             || !signatures.iter().any(|s| s.effect(self.ctx) == Some(Effect::Pure))
         {
@@ -57,7 +57,7 @@ impl BlockChecker<'_> {
         for &signature in signatures {
             let mark = self.ctx.checkpoint();
             if let Some((params, result)) = self.projected_signature(signature, Some(index), expected, known, arity) {
-                if params.len() != known.len() + integers.len()
+                if params.len() != known.len() + literals.len()
                     || params.iter().chain([&result]).any(|&ty| {
                         type_contains_unbound_var_outside(self.ctx, ty, &[])
                     })
@@ -65,7 +65,7 @@ impl BlockChecker<'_> {
                     self.ctx.rollback(mark);
                     return None;
                 }
-                if self.integer_arguments_fit(integers, &params) {
+                if self.literal_arguments_fit(literals, &params) {
                     viable.push(signature);
                 }
             }

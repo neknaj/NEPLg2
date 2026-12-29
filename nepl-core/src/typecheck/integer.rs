@@ -32,25 +32,53 @@ pub(super) enum IntegerPreference {
     Default,
 }
 
-/// 式の順序を変えずに、後続引数の表現範囲も候補の照合に使う。
+/// 型の確定前に調べられる字面の制約。総称関数が同じ型変数で複数の
+/// 引数を結び付ける場合、整数の必要幅と文字の上限を独立に保持する。
 #[derive(Clone)]
-pub(super) struct IntegerArgument {
+pub(super) struct LiteralArgument {
     pub(super) index: usize,
-    pub(super) value: i64,
-    pub(super) span: Span,
-    pub(super) checks: Vec<Rc<IntegerCheck>>,
+    integer: Option<(i64, Span)>,
+    pub(super) character: Option<i32>,
+    pub(super) checks: Vec<Rc<LiteralCheck>>,
 }
 
-/// 整数の型が決まるまで保留した総称関数の制約。各候補の具体型で再検査する。
-pub(super) struct IntegerCheck {
-    pub(super) declaration: Binding,
-    pub(super) explicit: Vec<TypeId>,
-    pub(super) known: Vec<(usize, TypeId)>,
+/// 字面の型が決まるまで保留した制約。総称関数の境界と、後続の
+/// 呼び出しから受け取れる結果型を、各候補の具体型で再検査する。
+pub(super) enum LiteralCheck {
+    Bounds { declaration: Binding, explicit: Vec<TypeId>, known: Vec<(usize, TypeId)> },
+    Results { span: Span, types: Vec<TypeId> },
 }
 
-impl IntegerArgument {
-    pub(super) fn new(index: usize, value: i64, span: Span) -> Self {
-        Self { index, value, span, checks: Vec::new() }
+impl LiteralArgument {
+    pub(super) fn integer(index: usize, value: i64, span: Span) -> Self {
+        Self { index, integer: Some((value, span)), character: None, checks: Vec::new() }
+    }
+
+    pub(super) fn character(index: usize, value: i32) -> Self {
+        Self { index, integer: None, character: Some(value), checks: Vec::new() }
+    }
+
+    pub(super) fn results(span: Span, types: Vec<TypeId>) -> Self {
+        let check = LiteralCheck::Results { span, types };
+        Self { index: 0, integer: None, character: None, checks: vec![Rc::new(check)] }
+    }
+
+    pub(super) fn result_span(&self) -> Option<Span> {
+        self.checks.iter().find_map(|check| match check.as_ref() {
+            LiteralCheck::Results { span, .. } => Some(*span),
+            LiteralCheck::Bounds { .. } => None,
+        })
+    }
+
+    pub(super) fn combine(&mut self, other: &Self) {
+        let width = |value: i64| (i32::try_from(value).is_err(), u8::try_from(value).is_err());
+        if let Some((value, _)) = other.integer {
+            if self.integer.is_none_or(|(old, _)| width(old) <= width(value)) {
+                self.integer = other.integer;
+            }
+        }
+        self.character = self.character.max(other.character);
+        self.checks.extend(other.checks.iter().cloned());
     }
 }
 
@@ -275,23 +303,34 @@ impl BlockChecker<'_> {
         })
     }
 
-    pub(super) fn integer_arguments_fit(
+    pub(super) fn literal_arguments_fit(
         &mut self,
-        integers: &[IntegerArgument],
+        literals: &[LiteralArgument],
         params: &[TypeId],
     ) -> bool {
-        integers.iter().all(|arg| {
+        literals.iter().all(|arg| {
             params.get(arg.index).is_some_and(|&target| {
                 super::hir_finalize::type_contains_unbound_var_outside(self.ctx, target, &[])
-                    || matches!(self.integer_context_type(arg.value, arg.span, target), Some(Ok(_)))
-                        && arg.checks.iter().all(|check| {
-                            let mark = self.ctx.checkpoint();
-                            let feasible = self.projected_signature(
-                                CallSignature::Declared(&check.declaration, &check.explicit),
-                                None, Some(target), &check.known, None,
-                            ).is_some();
-                            self.ctx.rollback(mark);
-                            feasible
+                    || arg.integer.is_none_or(|(value, span)| {
+                        matches!(self.integer_context_type(value, span, target), Some(Ok(_)))
+                    })
+                        && arg.character.is_none_or(|value| {
+                            super::ascription::char_literal_limit(self.ctx, target)
+                                .is_some_and(|limit| (0..=limit).contains(&value))
+                        })
+                        && arg.checks.iter().all(|check| match check.as_ref() {
+                            LiteralCheck::Results { types, .. } => {
+                                types.iter().any(|&ty| self.ctx.same_type(ty, target))
+                            }
+                            LiteralCheck::Bounds { declaration, explicit, known } => {
+                                let mark = self.ctx.checkpoint();
+                                let feasible = self.projected_signature(
+                                    CallSignature::Declared(declaration, explicit),
+                                    None, Some(target), known, None,
+                                ).is_some();
+                                self.ctx.rollback(mark);
+                                feasible
+                            }
                         })
             })
         })
@@ -352,11 +391,11 @@ impl BlockChecker<'_> {
     pub(super) fn projected_integer_type(
         &mut self,
         output: TypeId,
-        integers: &[IntegerArgument],
+        literals: &[LiteralArgument],
         params: &[TypeId],
     ) -> TypeId {
         let defaults = self.integer_defaults(
-            integers.iter().map(|arg| (arg.index, arg.value)), params,
+            literals.iter().filter_map(|arg| Some((arg.index, arg.integer?.0))), params,
         );
         if defaults.is_empty() {
             output

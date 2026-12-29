@@ -10,7 +10,7 @@ use crate::types::{TypeId, TypeKind};
 
 use super::{Binding, BindingKind, BlockChecker, CallSignature, ProjectedArgument};
 use crate::typecheck::hir_finalize::type_contains_unbound_var_outside;
-use crate::typecheck::integer::IntegerArgument;
+use crate::typecheck::integer::LiteralArgument;
 use crate::typecheck::type_expr::{type_from_expr, undeclared_type_name};
 use crate::typecheck::type_expectation::TypeExpectation;
 use crate::typecheck::StackEntry;
@@ -30,17 +30,18 @@ struct Tail<'a> {
 
 /// 後続引数に含まれる呼び出し。各引数の式全体を読み終えた時点で次の位置へ進む。
 struct PendingCall {
+    span: crate::span::Span,
     candidates: Vec<Binding>,
     arity: usize,
     next: usize,
     known: Vec<(usize, TypeId)>,
-    integers: Vec<IntegerArgument>,
+    literals: Vec<LiteralArgument>,
     annotation: Option<TypeId>,
 }
 
-/// 直接の引数と単独の式を返すブロックでは同じ整数の制約を使う。
+/// 直接の引数と単独の式を返すブロックでは同じ字面の制約を使う。
 /// 不正な字面の診断は、そのリテラルを実際に型検査する位置で行う。
-fn integer_argument(mut item: &PrefixItem, index: usize) -> Option<IntegerArgument> {
+fn literal_argument(mut item: &PrefixItem, index: usize) -> Option<LiteralArgument> {
     while let PrefixItem::Block(block, _) = item {
         let [Stmt::Expr(expr)] = block.items.as_slice() else {
             return None;
@@ -50,10 +51,15 @@ fn integer_argument(mut item: &PrefixItem, index: usize) -> Option<IntegerArgume
         };
         item = inner;
     }
-    let PrefixItem::Literal(Literal::Int(text), span) = item else {
-        return None;
-    };
-    Some(IntegerArgument::new(index, parse_i64_literal(text).ok()?, *span))
+    match item {
+        PrefixItem::Literal(Literal::Int(text), span) => {
+            Some(LiteralArgument::integer(index, parse_i64_literal(text).ok()?, *span))
+        }
+        PrefixItem::Literal(Literal::Char(value), _) => {
+            Some(LiteralArgument::character(index, i32::try_from(*value).ok()?))
+        }
+        _ => None,
+    }
 }
 
 impl BlockChecker<'_> {
@@ -105,14 +111,14 @@ impl BlockChecker<'_> {
                     _ => self
                         .following_argument(
                             items, &entry.call_signatures(), index,
-                            Some(Tail { outer: stack, base, slots: 0 }),
+                            Some(Tail { outer: stack, base, slots: 0 }), false,
                         )
                         .map(|(arg, _)| &items[arg.len..]),
                 };
                 if let Some(ty) = after.and_then(|following| {
                     self.following_argument_expectation(
                         stack, stack.len(), base, expected, following,
-                        integer_argument(&items[0], index),
+                        literal_argument(&items[0], index),
                     )
                 }) {
                     return Some(ty);
@@ -129,22 +135,24 @@ impl BlockChecker<'_> {
         positions: Range<usize>,
         signatures: &[CallSignature<'_>],
         known: &mut Vec<(usize, TypeId)>,
-        integers: &mut Vec<IntegerArgument>,
+        literals: &mut Vec<LiteralArgument>,
         outer: Option<(&[StackEntry], usize)>,
     ) -> Option<usize> {
         let mut next = positions.start;
         let end = positions.end;
+        let mut prior_character = literals.iter().any(|arg| arg.character.is_some());
         for pos in positions {
             if items.is_empty() {
                 break;
             }
             let tail = outer.map(|(outer, base)| Tail { outer, base, slots: end - pos - 1 });
-            let (arg, integer) = self.following_argument(items, signatures, pos, tail)?;
+            let (arg, literal) = self.following_argument(items, signatures, pos, tail, prior_character)?;
             if let Some(ty) = arg.ty {
                 known.push((pos, ty));
-            } else if let Some(mut literal) = integer {
+            } else if let Some(mut literal) = literal {
                 literal.index = pos;
-                integers.push(literal);
+                prior_character |= literal.character.is_some();
+                literals.push(literal);
             }
             *items = &items[arg.len..];
             next = pos + 1;
@@ -202,7 +210,8 @@ impl BlockChecker<'_> {
         signatures: &[CallSignature<'_>],
         pos: usize,
         tail: Option<Tail<'_>>,
-    ) -> Option<(Argument, Option<IntegerArgument>)> {
+        prior_character: bool,
+    ) -> Option<(Argument, Option<LiteralArgument>)> {
         let mut pending = Vec::<PendingCall>::new();
         let mut cursor = 0;
         loop {
@@ -210,7 +219,7 @@ impl BlockChecker<'_> {
             cursor += count;
             let item = items.get(cursor)?;
             cursor += 1;
-            let (mut ty, mut integer) = if let Some((atom, literal)) = self.atom_type(item) {
+            let (mut ty, mut literal) = if let Some((atom, literal)) = self.atom_type(item) {
                 if let PrefixItem::Symbol(Symbol::Ident(id, _, false)) = item {
                     if items.get(cursor).is_some_and(|it| !matches!(it, PrefixItem::Pipe(_)))
                         && self.lookup_unqualified_callable_any(id).is_some()
@@ -260,35 +269,36 @@ impl BlockChecker<'_> {
                     return None;
                 }
                 let call = PendingCall {
+                    span: id.span,
                     candidates: lookup.bindings,
                     arity,
                     next: 0,
                     known: Vec::new(),
-                    integers: Vec::new(),
+                    literals: Vec::new(),
                     annotation,
                 };
                 if arity != 0 {
                     pending.push(call);
                     continue;
                 }
-                self.completed_call_type(&call)?
+                self.completed_call_type(&call, prior_character)?
             };
             // 引数なしの関数を含め、式が完結した分だけ外側の呼び出しへ戻る。
             loop {
                 let Some(parent) = pending.last_mut() else {
-                    return Some((Argument { ty, len: cursor }, integer));
+                    return Some((Argument { ty, len: cursor }, literal));
                 };
                 if let Some(ty) = ty {
                     parent.known.push((parent.next, ty));
-                } else if let Some(mut literal) = integer.take() {
+                } else if let Some(mut literal) = literal.take() {
                     literal.index = parent.next;
-                    parent.integers.push(literal);
+                    parent.literals.push(literal);
                 }
                 parent.next += 1;
                 if parent.next < parent.arity {
                     break;
                 }
-                (ty, integer) = self.completed_call_type(&pending.pop()?)?;
+                (ty, literal) = self.completed_call_type(&pending.pop()?, prior_character)?;
             }
         }
     }
@@ -297,7 +307,8 @@ impl BlockChecker<'_> {
     fn completed_call_type(
         &mut self,
         call: &PendingCall,
-    ) -> Option<(Option<TypeId>, Option<IntegerArgument>)> {
+        prior_character: bool,
+    ) -> Option<(Option<TypeId>, Option<LiteralArgument>)> {
         let candidates = call
             .candidates
             .iter()
@@ -305,15 +316,43 @@ impl BlockChecker<'_> {
             .collect::<Vec<_>>();
         if call.annotation.is_none() {
             if let Some(literal) = self.forwarded_argument(
-                &candidates, &call.known, &call.integers, Some(call.arity),
-            ).integer {
+                &candidates, &call.known, &call.literals, Some(call.arity),
+            ).literal {
                 return Some((None, Some(literal)));
             }
         }
         let ty = self.project_call_type(
-            &candidates, None, None, call.annotation, &call.known, &call.integers, Some(call.arity),
+            &candidates, None, None, call.annotation, &call.known, &call.literals, Some(call.arity),
         );
         let ty = call.annotation.or(ty);
+        // 先行する文字と後続の呼び出しが型変数を共有する場合に備え、
+        // 共通の結果型を持たない候補も、具体型が既知の間は個別に保持する。
+        if prior_character && ty.is_none() && candidates.len() > 1
+            && call.known.len() + call.literals.len() == call.arity
+        {
+            let mut types = Vec::new();
+            for &signature in &candidates {
+                let Some((params, result)) = self.projected_signature(
+                    signature, None, None, &call.known, Some(call.arity),
+                ) else {
+                    continue;
+                };
+                let result = self.ctx.resolve_id(result);
+                if type_contains_unbound_var_outside(self.ctx, result, &[])
+                    || matches!(self.ctx.get_ref(result), TypeKind::Function { .. })
+                {
+                    return Some((None, None));
+                }
+                if self.literal_arguments_fit(&call.literals, &params)
+                    && !types.iter().any(|&ty| self.ctx.same_type(ty, result))
+                {
+                    types.push(result);
+                }
+            }
+            if !types.is_empty() {
+                return Some((None, Some(LiteralArgument::results(call.span, types))));
+            }
+        }
         if ty.is_some_and(|ty| {
             matches!(
                 self.ctx.get_ref(self.ctx.resolve_id(ty)),
@@ -325,36 +364,38 @@ impl BlockChecker<'_> {
         Some((ty, None))
     }
 
-    /// 一つの引数で式が完結するとき、確定した型または整数の表現範囲を伝える。
+    /// 一つの引数で式が完結するとき、確定した型または字面の表現範囲を伝える。
     /// パイプや追加の引数が残るとき、先頭の式だけの型は式全体の型を表さない。
     pub(super) fn expression_argument(&mut self, items: &[PrefixItem]) -> ProjectedArgument {
         self.following_argument(
-            items, &[], 0, Some(Tail { outer: &[], base: 0, slots: 0 }),
+            items, &[], 0, Some(Tail { outer: &[], base: 0, slots: 0 }), false,
         )
         .filter(|(arg, _)| arg.len == items.len())
-        .map(|(arg, integer)| ProjectedArgument { ty: arg.ty, integer })
+        .map(|(arg, literal)| ProjectedArgument { ty: arg.ty, literal })
         .unwrap_or_default()
     }
 
     /// 後続のブロックが単独の式を返す場合は、通常の引数と同じ規則で結果型を求める。
     /// 局所宣言や条件付きの文を含む本体の名前解決は、そのスコープの検査時に行う。
-    fn block_argument_type(&mut self, block: &Block) -> (Option<TypeId>, Option<IntegerArgument>) {
+    fn block_argument_type(&mut self, block: &Block) -> (Option<TypeId>, Option<LiteralArgument>) {
         let expr = match block.items.as_slice() {
             [Stmt::ExprSemi(..)] => return (Some(self.ctx.unit()), None),
             [Stmt::Expr(expr)] => expr,
             _ => return (None, None),
         };
         let argument = self.expression_argument(&expr.items);
-        (argument.ty, argument.integer)
+        (argument.ty, argument.literal)
     }
 
     pub(super) fn argument_atom(&mut self, item: &PrefixItem) -> Option<Argument> {
         self.atom_type(item).map(|(ty, _)| Argument { ty, len: 1 })
     }
 
-    fn atom_type(&mut self, item: &PrefixItem) -> Option<(Option<TypeId>, Option<IntegerArgument>)> {
+    fn atom_type(&mut self, item: &PrefixItem) -> Option<(Option<TypeId>, Option<LiteralArgument>)> {
         let ty = match item {
-            PrefixItem::Literal(Literal::Int(_), _) => return Some((None, integer_argument(item, 0))),
+            PrefixItem::Literal(Literal::Int(_) | Literal::Char(_), _) => {
+                return Some((None, literal_argument(item, 0)));
+            }
             PrefixItem::Literal(Literal::Float(_), _) => Some(self.ctx.f32()),
             PrefixItem::Literal(Literal::Bool(_), _) => Some(self.ctx.bool()),
             PrefixItem::Literal(Literal::Str(_), _) => Some(self.ctx.str()),
@@ -370,8 +411,7 @@ impl BlockChecker<'_> {
                 }
                 Some(value.ty)
             }
-            PrefixItem::Literal(Literal::Char(_), _)
-            | PrefixItem::Symbol(Symbol::Ident(_, _, true))
+            PrefixItem::Symbol(Symbol::Ident(_, _, true))
             | PrefixItem::Tuple(..)
             | PrefixItem::Match(..)
             | PrefixItem::Intrinsic(..) => None,

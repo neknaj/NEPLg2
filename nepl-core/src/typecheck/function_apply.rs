@@ -70,13 +70,28 @@ impl<'a> BlockChecker<'a> {
         type_args: Vec<TypeId>,
         expected_ret: Option<TypeExpectation>,
     ) -> Option<StackEntry> {
-        if !self.failed_call_results.is_empty()
-            && args
-                .iter()
-                .any(|arg| self.failed_call_results.contains(&arg.ty))
-        {
-            self.link_result_ambiguities(&func, &args, expected_ret.map(|e| e.target()));
-            return Some(self.failed_call_result(func.expr.span));
+        if !self.failed_call_results.is_empty() {
+            if let Some(i) = args.iter().position(|arg| self.failed_call_results.contains(&arg.ty)) {
+                // 一つの仮引数と結果型が同じ型変数なら、その引数の候補を
+                // 外側にも伝える。残りの引数の型が一致する場合に限る。
+                let result = self.ctx.resolve_id(result);
+                if params.len() == args.len() && func.assign.is_none()
+                    && !self.is_unresolved_overloaded_callable_entry(&func)
+                    && matches!(self.ctx.get_ref(result), TypeKind::Var(_))
+                    && self.ctx.resolve_id(params[i]) == result
+                    && matches!(
+                        args[i].origin,
+                        super::model::EntryOrigin::AmbiguousResults(_)
+                            | super::model::EntryOrigin::AmbiguousCharacter { .. }
+                    )
+                    && args.iter().enumerate().all(|(j, arg)| j == i
+                        || !self.failed_call_results.contains(&arg.ty) && self.ctx.same_type(arg.ty, params[j]))
+                {
+                    return Some(args.swap_remove(i));
+                }
+                self.link_result_ambiguities(&func, &args, expected_ret.map(|e| e.target()));
+                return Some(self.failed_call_result(func.expr.span));
+            }
         }
         if params.is_empty() && args.len() == 1 && matches!(args[0].expr.kind, HirExprKind::Unit) {
             args.clear();

@@ -1,7 +1,6 @@
 //! 呼び出しの結果型が複数の候補を持つときの、仮引数型の射影。
 //! 同じ型を受け取る候補も、外側の呼び出しの effect が異なる間は区別する。
 
-use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
 
@@ -11,10 +10,10 @@ use crate::span::Span;
 use crate::typecheck::diagnostics::type_error;
 
 use super::{
-    combined_effect, earlier_argument_types, integer_arguments, BlockChecker, CallSignature, ConsumerConstraints,
-    Effect, IntegerArgument, ParameterAlternative, StackEntry, TypeExpectation, TypeId, TypeKind,
+    combined_effect, earlier_argument_types, literal_arguments, BlockChecker, CallSignature, ConsumerConstraints,
+    Effect, LiteralArgument, ParameterAlternative, StackEntry, TypeExpectation, TypeId, TypeKind,
 };
-use crate::typecheck::model::AssignKind;
+use crate::typecheck::model::{AssignKind, EntryOrigin};
 
 impl BlockChecker<'_> {
     /// 共通の型がなくても、宣言ごとの仮引数の型は内側の候補を制限できる。
@@ -27,11 +26,12 @@ impl BlockChecker<'_> {
         result: Option<TypeId>,
         alternatives: &[ParameterAlternative],
         known: &[(usize, TypeId)],
-        integers: &[IntegerArgument],
+        literals: &[LiteralArgument],
         arity: Option<usize>,
         span: Span,
     ) -> Vec<ParameterAlternative> {
-        if alternatives.is_empty() && signatures.len() < 2 {
+        let has_character = literals.iter().any(|arg| arg.character.is_some());
+        if alternatives.is_empty() && signatures.len() < 2 && !has_character {
             return Vec::new();
         }
         let mut inputs = Vec::<ParameterAlternative>::new();
@@ -48,25 +48,51 @@ impl BlockChecker<'_> {
                 else {
                     continue;
                 };
-                if !self.integer_arguments_fit(integers, &params) {
+                if !self.literal_arguments_fit(literals, &params) {
                     continue;
                 }
                 let input = self.ctx.resolve_id(params[index]);
-                if matches!(self.ctx.get_ref(input), TypeKind::Var(_))
-                    && !self.ctx.is_rigid_parameter(input)
-                {
-                    return Vec::new();
-                }
                 let effect = if params.iter().enumerate().all(|(pos, _)| {
                     pos == index || known.iter().any(|&(i, _)| i == pos)
-                        || integers.iter().any(|arg| arg.index == pos)
+                        || literals.iter().any(|arg| arg.index == pos)
                 }) {
                     combined_effect(signature.effect(self.ctx), downstream)
                 } else {
                     None
                 };
-                if !inputs.iter().any(|other| other.effect == effect && self.ctx.same_type(other.ty, input)) {
-                    inputs.push(ParameterAlternative { ty: input, effect, consumer });
+                let mut add = |ctx: &crate::types::TypeCtx, ty, consumer| {
+                    if !inputs.iter().any(|other| other.effect == effect && ctx.same_type(other.ty, ty)) {
+                        inputs.push(ParameterAlternative { ty, effect, consumer });
+                    }
+                };
+                if !matches!(self.ctx.get_ref(input), TypeKind::Var(_))
+                    || self.ctx.is_rigid_parameter(input)
+                {
+                    add(self.ctx, input, consumer);
+                    continue;
+                }
+                // 同じ型変数を使う別の引数に文字があるときは、その文字を
+                // 表せる型だけを許す。無関係の型変数や整数の既定幅は拘束しない。
+                let shared = |arg: &LiteralArgument| self.ctx.resolve_id(params[arg.index]) == input;
+                let peer = literals.iter().find_map(|arg| {
+                    (arg.index != index && shared(arg)).then(|| arg.result_span()).flatten()
+                });
+                if !literals.iter().any(|arg| arg.character.is_some() && shared(arg))
+                    || peer.is_none() && literals.iter().any(|arg| arg.index == index)
+                {
+                    return Vec::new();
+                }
+                let mut with_input = known.to_vec();
+                for ty in [self.ctx.char(), self.ctx.i32(), self.ctx.u8()] {
+                    let mark = self.ctx.checkpoint();
+                    with_input.push((index, ty));
+                    let accepted = self.projected_signature(signature, Some(index), target, &with_input, arity)
+                        .is_some_and(|(params, _)| self.literal_arguments_fit(literals, &params));
+                    self.ctx.rollback(mark);
+                    with_input.pop();
+                    if accepted {
+                        add(self.ctx, ty, peer.unwrap_or(consumer));
+                    }
                 }
             }
         }
@@ -86,15 +112,17 @@ impl BlockChecker<'_> {
         args: &[StackEntry],
         character: Option<Span>,
         context: Option<&ConsumerConstraints>,
-    ) -> Option<Result<TypeId, Diagnostic>> {
+    ) -> Option<Result<TypeId, (Diagnostic, EntryOrigin)>> {
         let mut pos = expected.map_or(base, |e| base.max(e.base_depth()));
         if pipe.is_empty() && character.is_none() {
             // 直上の呼び出しだけの制約は nested_result_expectation が検査した。
             let immediate = self.pending_consumer(stack, stack.len(), pos)?;
-            if !stack[pos..immediate]
-                .iter()
-                .any(|e| self.is_unresolved_overloaded_callable_entry(e))
-            {
+            // 単一の総称宣言でも、先行する文字と同じ型変数を使う場合は
+            // その文字を表現できる型の集合を途中の呼び出しまで伝える。
+            if !stack[pos..immediate].iter().any(|e| {
+                self.is_unresolved_overloaded_callable_entry(e)
+                    || matches!(e.origin, EntryOrigin::CharLiteral)
+            }) {
                 return None;
             }
         }
@@ -121,15 +149,16 @@ impl BlockChecker<'_> {
             let previous = &stack[pos + 1..next];
             let signatures = entry.call_signatures();
             inputs = if let Some(context) = context.filter(|_| next == stack.len()) {
+                let targets = if inputs.is_empty() { &context.results } else { &inputs };
                 self.parameter_alternatives(
-                    &signatures, previous.len(), result.or(context.result), &inputs, &context.known,
-                    &context.integers, context.arity, entry.expr.span,
+                    &signatures, previous.len(), result.or(context.result), targets, &context.known,
+                    &context.literals, context.arity, entry.expr.span,
                 )
             } else {
                 let known = earlier_argument_types(previous).collect::<Vec<_>>();
-                let integers = integer_arguments(previous).collect::<Vec<_>>();
+                let literals = literal_arguments(previous).collect::<Vec<_>>();
                 self.parameter_alternatives(
-                    &signatures, previous.len(), result, &inputs, &known, &integers, None, entry.expr.span,
+                    &signatures, previous.len(), result, &inputs, &known, &literals, None, entry.expr.span,
                 )
             };
             result = if inputs.is_empty() {
@@ -165,22 +194,30 @@ impl BlockChecker<'_> {
         // 署名、実引数、文字の範囲と effect を照合してから型を決める。
         let mut matches = self.matching_inputs(producer, args, &inputs, true)?;
         let first = matches.next()?;
-        let mut alternatives = BTreeSet::new();
+        let mut results = Vec::new();
         for other in matches {
-            if !self.ctx.same_type(first.ty, other.ty) {
-                alternatives.insert(format!("`%{}`", type_name(self.ctx, other.ty)));
+            if !self.ctx.same_type(first.ty, other.ty)
+                && !results.iter().any(|&ty| self.ctx.same_type(ty, other.ty))
+            {
+                results.push(other.ty);
             }
         }
-        if alternatives.is_empty() {
+        if results.is_empty() {
             return Some(Ok(first.ty));
         }
-        alternatives.insert(format!("`%{}`", type_name(self.ctx, first.ty)));
-        let choices = alternatives.into_iter().collect::<Vec<_>>().join(" or ");
-        Some(Err(type_error(
+        results.push(first.ty);
+        let mut alternatives = results.iter().map(|&ty| {
+            format!("`%{}`", type_name(self.ctx, ty))
+        }).collect::<Vec<_>>();
+        alternatives.sort();
+        let choices = alternatives.join(" or ");
+        let diagnostic = type_error(
             TypeDiagnosticCode::OverloadAmbiguous,
             "multiple definitions accept this generic call with different character types",
             first.consumer,
-        ).with_secondary_label(literal, Some(format!("this character can have multiple types")))
-            .with_help(format!("annotate the character literal with {choices}"))))
+        ).with_secondary_label(literal, Some("this character can have multiple types".into()))
+            .with_help(format!("annotate the character literal with {choices}"));
+        let origin = EntryOrigin::AmbiguousCharacter { literal, results: results.into_boxed_slice() };
+        Some(Err((diagnostic, origin)))
     }
 }

@@ -313,7 +313,15 @@ impl<'a> BlockChecker<'a> {
             });
             // 未確定の型注釈は簡約の境界を定める。注釈の型変数は、その式を
             // 受け取る外側の呼び出しの実引数と仮引数にも従う。
-            let (consumer_base, consumer_result) = if partial.is_some() {
+            // 外側の引数全体に付く %. も、内側の候補を決める制約を遮らない。
+            // 簡約の範囲には引き続き元の注釈の深さを使う。
+            let anonymous_operand = expected.is_some_and(|e| {
+                e.ends_before_pipe() && e.is_anonymous_ascription() && e.base_depth() < func_pos
+                    && super::hir_finalize::type_contains_unbound_var_outside(
+                        self.ctx, e.target(), &[],
+                    )
+            });
+            let (consumer_base, consumer_result) = if partial.is_some() || anonymous_operand {
                 (0, None)
             } else {
                 (min_func_pos, expected)
@@ -431,8 +439,8 @@ impl<'a> BlockChecker<'a> {
                 );
                 let projection = match projection.transpose() {
                     Ok(ty) => ty,
-                    Err(diagnostic) => {
-                        conflict = Some(diagnostic);
+                    Err(ambiguity) => {
+                        conflict = Some(ambiguity);
                         None
                     }
                 };
@@ -468,9 +476,11 @@ impl<'a> BlockChecker<'a> {
                     call_reduction_log!("      stack before guarded apply [{}]", before);
                 }
             }
-            let applied = if let Some(diagnostic) = conflict {
+            let applied = if let Some((diagnostic, origin)) = conflict {
+                let mut failed = self.failed_call_result(diagnostic.primary.span);
+                failed.origin = origin;
                 self.diagnostics.push(diagnostic);
-                Some(self.failed_call_result(func_entry.expr.span))
+                Some(failed)
             } else {
                 self.apply_function(
                     func_entry,

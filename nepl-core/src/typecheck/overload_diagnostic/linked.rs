@@ -39,6 +39,7 @@ struct Choice<'a> {
     index: usize,
     span: Span,
     results: &'a [TypeId],
+    literal: Option<Span>,
 }
 
 struct CallConstraints<'a> {
@@ -100,13 +101,17 @@ impl BlockChecker<'_> {
         expected: Option<TypeId>,
     ) {
         let choices = args.iter().enumerate().filter_map(|(index, arg)| {
-            let EntryOrigin::AmbiguousResults(results) = &arg.origin else {
-                return None;
+            let (results, literal) = match &arg.origin {
+                EntryOrigin::AmbiguousResults(results) => (results, None),
+                EntryOrigin::AmbiguousCharacter { results, literal } => (results, Some(*literal)),
+                _ => return None,
             };
-            Some(Choice { index, span: arg.expr.span, results: results.as_ref() })
+            Some(Choice { index, span: arg.expr.span, results: results.as_ref(), literal })
         }).collect::<Vec<_>>();
         if let [choice] = choices.as_slice() {
-            self.diagnose_disjoint_result_types(func, *choice);
+            if choice.literal.is_none() {
+                self.diagnose_disjoint_result_types(func, *choice);
+            }
             return;
         }
         if choices.is_empty() {
@@ -122,10 +127,36 @@ impl BlockChecker<'_> {
         for (i, &a) in choices.iter().enumerate() {
             for &b in &choices[i + 1..] {
                 if constraints.linked(self, a, b) {
-                    self.link_diagnostics(func.expr.span, a, b);
+                    match (a.literal, b.literal) {
+                        (Some(literal), None) => self.link_character(a.span, literal, b.span),
+                        (None, Some(literal)) => self.link_character(b.span, literal, a.span),
+                        (None, None) => self.link_diagnostics(func.expr.span, a, b),
+                        (Some(_), Some(_)) => {}
+                    }
                 }
             }
         }
+    }
+
+    /// 一つの注釈で両方の型が決まるとき、実際の候補と宣言位置を持つ
+    /// 呼び出しの診断に、文字の位置と型の指定方法を合わせて示す。
+    fn link_character(&mut self, owner: Span, literal: Span, call: Span) {
+        let ambiguous = DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous);
+        let Some(detail) = self.diagnostics.iter().rposition(|d| {
+            d.code == ambiguous && d.primary.span == owner
+                && d.secondary.iter().any(|label| label.span == literal)
+        }) else {
+            return;
+        };
+        let Some(main) = self.diagnostics.iter().enumerate().rposition(|(i, d)| {
+            i != detail && d.code == ambiguous && d.primary.span == call
+        }) else {
+            return;
+        };
+        let extra = self.diagnostics.remove(detail);
+        let primary = &mut self.diagnostics[main - usize::from(detail < main)];
+        primary.secondary.extend(extra.secondary);
+        primary.helps.extend(extra.helps);
     }
 
     /// すべての候補の型が具体的で、どの結果も引数に渡せないときは、

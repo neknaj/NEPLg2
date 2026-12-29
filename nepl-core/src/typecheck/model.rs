@@ -99,6 +99,8 @@ pub(super) enum EntryOrigin {
     CallCandidates(Box<[Binding]>),
     /// 各候補を結果型で一意に識別できる場合、外側の呼び出しで診断の関連を検査する。
     AmbiguousResults(Box<[TypeId]>),
+    /// 型変数を介して結果型に対応する文字。もう一方の引数の結果型と照合する。
+    AmbiguousCharacter { literal: Span, results: Box<[TypeId]> },
     /// 後続の引数が型を決める場合は、呼び出しの引数がそろうまで候補を保持する。
     Overloaded {
         explicit: bool,

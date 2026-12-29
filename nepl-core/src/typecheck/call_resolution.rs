@@ -230,7 +230,11 @@ impl<'a> BlockChecker<'a> {
             self.constrain_from_known_argument(result, target);
         }
         for (arg, &param) in stack[j + 1..inner_pos].iter().zip(&params) {
-            self.constrain_from_known_argument(arg.ty, param);
+            // 未注釈の文字の仮の型を共有変数に代入すると、後続の呼び出しから
+            // 確定できる i32 や u8 の経路が失われる。字面は候補ごとに照合する。
+            if !matches!(arg.origin, super::model::EntryOrigin::CharLiteral) {
+                self.constrain_from_known_argument(arg.ty, param);
+            }
         }
         Some(self.ctx.resolve_id(parameter))
     }

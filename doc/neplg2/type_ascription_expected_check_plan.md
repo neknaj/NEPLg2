@@ -221,7 +221,13 @@ enum TypeExpectationSource {
 
 `pair read 7 given number` では、`number` が引数なしで返す値を `given` に渡す。`given number` の結果型から `pair` の候補を絞り、第 1 引数 `read 7` の結果型を決定する。各呼び出しの引数の個数が確定するまで、外側の式の境界を保留する。[後続引数の検査](../../nepl-core/tests/overload/following_arguments.rs)では宣言順を反転して同じ結果を確認する。
 
-[型の推論](../../nepl-core/src/typecheck/call_expectations.rs)では、引数ごとの型と結果の期待型から各候補を独立に検査する。未注釈の文字リテラルは `char`、`i32`、`u8` のいずれにもなり得るため、その時点の仮の型を候補の除外に使わない。
+[型の推論](../../nepl-core/src/typecheck/call_expectations.rs)では、引数ごとの型と結果の期待型から各候補を独立に検査する。未注釈の文字リテラルは各候補の仮引数の型で値を表せるかを調べる。`char` と `i32` はすべての Unicode スカラー値を、`u8` は U+0000 から U+00FF までを表せる。仮の型だけで候補を除外しない。
+
+`pair` が `i32` 同士または `bool` 同士を受け取り、`parse` が `str` から `i32` または `bool` を返すとする。`pair 'A' parse "a"` と `pair parse "a" 'A'` では、`'A'` を受け取れる型が `i32` に限られるため、`parse` の結果も `i32` に決まる。`keep` が引数と同じ型の値を返す総称関数なら、`pair keep 'A' parse "a"` と `parse "a" |> keep |> pair 'A'` でも同じ制約が成り立つ。
+
+単独の匿名ラベル `%.` は式の型を指定しない。`choose` の二つの引数と結果が同じ型変数を使う場合、`choose %. keep parse "a" 'A'` と `'A' |> choose keep %. parse "a"` でも、`'A'` の型から `parse` の候補を絞る。二つの引数が別々の型変数を使い、その間に制約がなければ、一方の引数から他方の型は決まらない。
+
+これらの例で `bool` の代わりに `u8` の定義があると、`'A'` をどちらの型でも表せる。`'雪'` は `u8` の範囲を超えるため `i32` に決まる。[文字の範囲と引数の組み合わせの検査](../../nepl-core/tests/overload/pipe_chain.rs)では、片方の型を指定すればもう一方も決まる場合に限り、二つの曖昧性を一つの診断にまとめることを確認する。
 
 `make 7 |> pair true` では、`pair` の第 2 引数に `bool` を渡すことから第 1 引数の型を求める。`discard` が任意の型を受け取って `i32` を返す場合、`make 7 |> discard` から `make` の結果型は決まらない。[回帰テスト](../../nepl-core/tests/overload/nested_arguments.rs)はこの場合に曖昧さを報告し、内側の明示的な注釈が外側と矛盾する場合には呼び出しを拒否することを確認する。
 
