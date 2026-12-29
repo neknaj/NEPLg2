@@ -4,6 +4,12 @@
 
 設計の参考にした [Densebench Design System](https://github.com/bem130/densebench) は、[操作の目的](https://bem130.github.io/densebench/principles.html)、[状態と派生値](https://bem130.github.io/densebench/state.html)、[入力方法の等価性](https://bem130.github.io/densebench/input.html)を基準に GUI を設計する。NEPL では、分割した作業領域で数値を編集し、結果を確認する操作を共通の検証例とする。
 
+## GUI の実装言語
+
+アプリケーション、部品、レイアウト、入力の判定、状態遷移、組版、字形の生成、画素の合成、再描画範囲の決定を NEPL で実装する。Web とネイティブで同一の NEPL ソースと標準ライブラリを使用する。ホスト側の Rust と JavaScript は、外部の API を通じた入力の取得、時計、書体の読み込み、完成した画素の転送を担当する。ホストに部品の種類やボタンの位置を判定する処理を置かない。
+
+アプリケーションは必要な機能を宣言する。ホストが要求を満たせない場合は理由を返す。表示できない場合に別の描画方式へ自動的に切り替えると、利用者が指定した描画先や入力条件を保てない。
+
 ## 共通処理と環境別の処理
 
 | 層 | 責務 | 現在の実装 |
@@ -11,7 +17,8 @@
 | アプリケーション | 文書、確定値、履歴を保持する。編集中の値と確定済みの値を区別する。 | [表示要素とホストへの要求](../../stdlib/alloc/gui/app/types.nepl) |
 | `core/gui` | 入力、座標、表示能力、再描画範囲を表す。固定容量で扱える状態遷移と配置計算を置く。 | [イベント](../../stdlib/core/gui/event.nepl)、[表示能力](../../stdlib/core/gui/capability.nepl)、[再描画範囲](../../stdlib/core/gui/dirty_region_set.nepl) |
 | `alloc/gui` | 動的な要素数を扱う場合に、表示木、フォーカス、配置、差分を管理する。 | [表示木](../../stdlib/alloc/gui/tree.nepl)、[配置](../../stdlib/alloc/gui/layout.nepl)、[差分](../../stdlib/alloc/gui/diff.nepl) |
-| `platforms/gui` | 機器の入力を共通の操作に変換し、描画とホストへの要求を実行する。 | [Web](../../stdlib/platforms/gui/web.nepl)、[ネイティブ](../../stdlib/platforms/gui/native.nepl)、[組み込み](../../stdlib/platforms/gui/bare.nepl)、[端末](../../stdlib/platforms/gui/terminal.nepl)、[画面なし](../../stdlib/platforms/gui/headless.nepl) |
+| `std/gui` | 入出力の契約を定め、表示能力と画素面の寸法を検査する。 | [描画面](../../stdlib/std/gui/surface.nepl)、[ホスト](../../stdlib/std/gui/host.nepl) |
+| `platforms/gui` | 機器の入力を共通形式に変換し、時刻、書体のデータ、表示面を受け渡す。 | [Web](../../stdlib/platforms/gui/web.nepl)、[ネイティブ](../../stdlib/platforms/gui/native.nepl)、[組み込み](../../stdlib/platforms/gui/bare.nepl)、[端末](../../stdlib/platforms/gui/terminal.nepl)、[画面なし](../../stdlib/platforms/gui/headless.nepl) |
 
 `init` で状態を構築し、`update` で操作を適用する。`view` と `render` は状態と表示条件から表示内容を求める。状態遷移と配置計算には OS、ヒープ、GPU を要求しない。ホストの入出力に伴う effect は環境別の実装に限定する。公開 API は操作名を統一し、引数と結果の型で実装を選択する。
 
@@ -23,6 +30,12 @@
 - 分割の構造、指定方向、指定比を保持する。各領域の寸法は利用可能な幅と高さ、最小寸法、境界幅から求める。方向を自動選択する場合は、最小寸法を満たす方向を優先する。表示時の丸めや一時的な寸法制限を指定比に書き戻さない。
 - キーボード、ポインター、タッチ、機器のボタンから同じ操作を指定できるようにする。対象、変更範囲、確定条件、取消時に復元する値を操作ごとに定める。入力手段の変更、フォーカスの移動、再描画だけでは変更を確定しない。
 - 同じ文書を表示する領域は本文、変更履歴、保存状態を共有する。選択範囲、スクロール位置、拡大率は表示ごとに保持する。最後の表示を閉じる際は、未保存の変更を確認する。
+
+## 実装の差異
+
+2026 年 12 月 29 日の調査では、[ネイティブのデモ](../../nepl-gui-native/src/lib.rs)が Rust で Counter、Life、Mandelbrot の状態や画面を個別に生成していた。[Web の Counter](../../examples/gui_counter.nepl) はブラウザ固有の入力と標準出力を使う。ネイティブのデモは 10 を 0 と同じ形で描き、Web は 2 桁を描く。入力の確定時点も、前者はボタンの押下時、後者はクリック時である。両者は異なるアプリケーションであり、共通化の比較資料には採用しない。
+
+最初の照合では同じ NEPL プログラムから生成した Wasm を両ホストに渡す。同じ書体と表示寸法を指定し、押下、別の指による解放、領域外での解放、取消、9 から 10 への更新、閉鎖の順で入力する。確定値、操作対象、提示したフレーム数と全画素を照合する。画面外のバッファへの出力と OS の実ウィンドウへの表示は個別に記録する。
 
 ## 検証条件
 
