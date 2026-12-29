@@ -8,58 +8,66 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-function listFiles(dir) {
+function compilerPair(distDir, jsFile, wasmFile) {
+    const jsPath = path.join(distDir, jsFile);
+    const wasmPath = path.join(distDir, wasmFile);
     try {
-        return fs.readdirSync(dir);
+        const js = fs.statSync(jsPath);
+        const wasm = fs.statSync(wasmPath);
+        if (!js.isFile() || !wasm.isFile()) return null;
+        return { jsPath, wasmPath, jsFile, wasmFile, mtime: Math.max(js.mtimeMs, wasm.mtimeMs) };
     } catch {
-        return [];
+        return null;
     }
 }
 
+// Trunk は JS と Wasm の内容から個別にハッシュを求める。
+// Web 版と同様に、同じ HTML の modulepreload と preload で組を特定する。
+function compilerPreloads(html) {
+    const files = new Map();
+    let base;
+    for (const [tag] of html.matchAll(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>|<link\s[^>]*>/gi)) {
+        if (!/^<link\s/i.test(tag)) continue;
+        const attrs = {};
+        for (const [, key, quoted, single, bare] of tag.matchAll(/\s+(rel|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+            attrs[key.toLowerCase()] = quoted ?? single ?? bare;
+        }
+        const match = attrs.href?.match(/^([^?#]*\/)?(nepl-web-[\w.-]+(?:\.js|_bg\.wasm))(?:[?#].*)?$/);
+        if (!match) continue;
+        const [, prefix = '', file] = match;
+        const rel = file.endsWith('.js') ? 'modulepreload' : 'preload';
+        if (attrs.rel?.toLowerCase() !== rel) continue;
+        if (base !== undefined && prefix !== base) return null;
+        if (files.has(rel) && files.get(rel) !== file) return null;
+        base = prefix;
+        files.set(rel, file);
+    }
+    return files;
+}
+
 function pickCompilerPair(distDir) {
-    const files = listFiles(distDir);
-
-    const jsCandidates = files.filter(f => /^nepl-web-.*\.js$/.test(f));
-    const wasmCandidates = files.filter(f => /^nepl-web-.*_bg\.wasm$/.test(f));
-
-    if (jsCandidates.length === 0 || wasmCandidates.length === 0) {
+    let entries;
+    try {
+        entries = new Set(fs.readdirSync(distDir));
+        if (entries.has('index.html')) {
+            const files = compilerPreloads(fs.readFileSync(path.join(distDir, 'index.html'), 'utf8'));
+            if (!files || files.size === 1) return null;
+            if (files.size === 2) return compilerPair(distDir, files.get('modulepreload'), files.get('preload'));
+        }
+    } catch {
         return null;
     }
 
-    const pairs = [];
-    // 同じプレフィックス（hash 部分）で組にする
-    // 例: nepl-web-xxxxx.js と nepl-web-xxxxx_bg.wasm
-    for (const js of jsCandidates) {
-        const m = js.match(/^(nepl-web-.*)\.js$/);
-        if (!m) continue;
-        const prefix = m[1];
-        const want = prefix + '_bg.wasm';
-        if (wasmCandidates.includes(want)) {
-            const jsPath = path.join(distDir, js);
-            const wasmPath = path.join(distDir, want);
-            let mtime = 0;
-            try {
-                const jsMtime = fs.statSync(jsPath).mtimeMs;
-                const wasmMtime = fs.statSync(wasmPath).mtimeMs;
-                mtime = Math.max(jsMtime, wasmMtime);
-            } catch {}
-            pairs.push({
-                mtime,
-                jsPath: path.join(distDir, js),
-                wasmPath: path.join(distDir, want),
-                jsFile: js,
-                wasmFile: want,
-            });
-        }
+    // 参照を含まない従来の出力では、同じハッシュの組だけを受理する。
+    let latest = null;
+    for (const jsFile of entries) {
+        if (!/^nepl-web-[\w.-]+\.js$/.test(jsFile)) continue;
+        const wasmFile = jsFile.slice(0, -3) + '_bg.wasm';
+        if (!entries.has(wasmFile)) continue;
+        const pair = compilerPair(distDir, jsFile, wasmFile);
+        if (pair && (!latest || pair.mtime > latest.mtime)) latest = pair;
     }
-
-    if (pairs.length > 0) {
-        pairs.sort((a, b) => b.mtime - a.mtime);
-        return pairs[0];
-    }
-
-    // 異なるビルドの JS と Wasm を組み合わせると API の対応が保証されない。
-    return null;
+    return latest;
 }
 
 function findCompilerDistDir(candidateDirs) {
@@ -117,21 +125,32 @@ function compilerSessionScope(api) {
     return { session, invoke, assertActive, free };
 }
 
-async function loadCompilerFromDist(distDir) {
+async function loadCompilerFromDist(distDir, expectedPair = null) {
     const pair = pickCompilerPair(distDir);
     if (!pair) {
         throw new Error(`nepl-web-*.js / *_bg.wasm not found in dist: ${distDir}`);
     }
+    if (expectedPair && (pair.jsFile !== expectedPair.jsFile || pair.wasmFile !== expectedPair.wasmFile)) {
+        throw new Error('compiler artifact changed while recovering from a trap');
+    }
 
+    return loadCompilerPair(distDir, pair);
+}
+
+async function loadCompilerPair(distDir, pair) {
     const wasmBytes = fs.readFileSync(pair.wasmPath);
     const modUrl = pathToFileURL(pair.jsPath).href;
 
-    let generation = compilerGenerations.get(modUrl) || 0;
-    let nepl = await import(generation ? `${modUrl}?instance=${generation}` : modUrl);
+    // JS が同一でも Wasm が変化した場合は、初期化済みのインスタンスを共有できない。
+    const wasmId = '#' + encodeURIComponent(pair.wasmFile);
+    const key = modUrl + wasmId;
+    let generation = compilerGenerations.get(key) || 0;
+    const load = () => import(modUrl + (generation ? `?instance=${generation}` : '') + wasmId);
+    let nepl = await load();
     if (trappedCompilers.has(nepl)) {
         generation++;
-        compilerGenerations.set(modUrl, generation);
-        nepl = await import(`${modUrl}?instance=${generation}`);
+        compilerGenerations.set(key, generation);
+        nepl = await load();
     }
 
     // wasm-bindgen init (object 形式)
@@ -162,7 +181,7 @@ async function loadCompilerFromCandidates(candidateDirs) {
             + `searched:\n${listed}`
         );
     }
-    return loadCompilerFromDist(found.distDir);
+    return loadCompilerPair(found.distDir, found.pair);
 }
 
 module.exports = {

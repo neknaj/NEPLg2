@@ -993,10 +993,7 @@ async function runSingle(req, preloaded, onProgress = null) {
         notifyPhaseProgress(onProgress, { id, phase: 'load', event: 'start', elapsed_ms: Date.now() - t0 });
         const loadStart = Date.now();
         if (preloaded && compilerIsInvalid(preloaded.api)) {
-            const replacement = await loadCompilerFromDist(preloaded.meta.distDir);
-            if (replacement.meta.wasmFile !== preloaded.meta.wasmFile) {
-                throw new Error('compiler artifact changed while recovering from a trap');
-            }
+            const replacement = await loadCompilerFromDist(preloaded.meta.distDir, preloaded.meta);
             Object.assign(preloaded, initializeRunner(replacement));
         }
         const loaded = preloaded || await createRunner(req.distHint || '');

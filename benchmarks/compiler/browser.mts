@@ -102,7 +102,7 @@ async function environment(browser: Browser) {
     return { product, jsVersion, userAgent, affinity };
 }
 
-// Trunk が同じハッシュで配置した JavaScript と Wasm だけを同一オリジンから提供する。
+// 同じ Trunk ビルドが参照する JavaScript と Wasm を同一オリジンから提供する。
 async function prepare(page: Page) {
     const found = findCompilerDistDir([dist, join(dist, "web/dist"), join(dist, "dist")]);
     assert.ok(found, "Missing matching nepl-web-*.js and *_bg.wasm in " + dist);

@@ -5,7 +5,7 @@ const { tmpdir }: typeof import("node:os") = require("node:os");
 const fs: typeof import("node:fs") = require("node:fs");
 const assert: typeof import("node:assert/strict") = require("node:assert/strict");
 const { runSingle } = require("./run_test.js");
-const { loadCompilerFromDist, compilerIsInvalid, compilerSessionScope } = require("./compiler_loader.js");
+const { loadCompilerFromDist, compilerIsInvalid, compilerSessionScope, invalidateCompiler } = require("./compiler_loader.js");
 
 for (const stage of ["stats", "prewarm", "compile"]) {
     test(`${stage} のトラップを compile_fail の成功として扱わず、次の検査でインスタンスを更新する`, async t => {
@@ -56,6 +56,26 @@ for (const stage of ["stats", "prewarm", "compile"]) {
         assert.equal(same.api, loaded.api);
     });
 }
+
+test("トラップ復旧時の同じ Wasm に対する JS の不一致", async t => {
+    const directory = fs.mkdtempSync(join(tmpdir(), "nepl-compiler-recovery-"));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    fs.writeFileSync(join(directory, "package.json"), '{"type":"module"}');
+    fs.writeFileSync(join(directory, "nepl-web-base_bg.wasm"), new Uint8Array());
+    function publish(hash: string) {
+        fs.writeFileSync(join(directory, `nepl-web-${hash}.js`), "export function initSync() {}");
+        fs.writeFileSync(join(directory, "index.html"),
+            `<link rel="modulepreload" href="nepl-web-${hash}.js"><link rel="preload" href="nepl-web-base_bg.wasm">`);
+    }
+    publish("first");
+    const loaded = await loadCompilerFromDist(directory);
+    invalidateCompiler(loaded.api);
+    publish("next");
+    const result = await runSingle({ id: "reload", source: "" }, loaded);
+    assert.equal(result.status, "error");
+    assert.match(result.error, /compiler artifact changed/);
+    assert.equal(loaded.meta.jsFile, "nepl-web-first.js");
+});
 
 for (const failure of [new RangeError("stack overflow"), new WebAssembly.RuntimeError("unreachable")]) {
     test(failure.name + " の後は再入を避け、初発の例外を保持する", () => {
