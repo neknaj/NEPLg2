@@ -90,8 +90,6 @@ code,.num,output,time {font:15px/1.5 Consolas,monospace;font-variant-numeric:tab
 #areas button {display:grid;grid-template-columns:21px 1fr 54px;align-items:center;text-align:left;font-size:14px;padding:1px 5px}
 #areas code {color:#91d6ff}
 #areas output {text-align:right}
-#legacy p {font-size:14px;margin:3px 0}
-#legacy button {margin:4px 0}
 #workspace {min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
 header {padding:4px 9px;border-bottom:1px solid #333;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
 #tabs {min-width:0;flex:1 1 100%;justify-content:flex-start}
@@ -108,7 +106,6 @@ header {padding:4px 9px;border-bottom:1px solid #333;display:flex;flex-wrap:wrap
 #recentItems .timeline {flex-wrap:nowrap}
 #recentItems .compact {display:none}
 #recentItems>div:focus-within {background:#123345}
-#revisionTitle.issue {width:110px}
 #counter {margin-left:auto;white-space:nowrap}
 #filters {flex:1 1 100%;font-size:14px}
 #filters label {display:flex;gap:4px;align-items:center;max-width:100%;white-space:nowrap}
@@ -157,7 +154,7 @@ footer {border-top:4px double #444;padding:5px 10px 10px;min-height:156px;max-he
   #keys .mark {display:none}
   #plans {max-width:530px}
   #workspace {height:78dvh;min-height:440px;grid-template-rows:auto minmax(0,1fr) auto}
-  #areaGroup,#legacy,#note {display:none}
+  #areaGroup,#note {display:none}
   #filters label {font-size:0;gap:0}
   #list {scrollbar-gutter:auto}
   footer {min-height:112px;max-height:28dvh;font-size:14px}
@@ -292,12 +289,11 @@ body:has(#performance[open]) {overflow:hidden}
 </div>
 <div id="plans"></div>
 <div id="areaGroup"><h2 class="line">分野 <small>検証済み / 対象</small></h2><div id="areas"></div></div>
-<div id="legacy"><h2>Issue 台帳</h2><p id="counts"></p><p id="priority"></p></div>
-<p id="note" class="hint">作業項目と Issue は一部重複するため別に集計する。進捗は検証済みの項目数で表す。工数や未発見の不具合は含まない。</p>
+<p id="note" class="hint">同じ完了条件は一度だけ数える。進捗率は全項目に占める検証済みの割合である。</p>
 </aside>
 <div id="workspace">
 <header>
-<div id="tabs"><button id="current">作業項目</button><button id="older">未解決 Issue</button>
+<div id="tabs"><button id="current">全項目</button><button id="remaining">残る項目</button>
 <button id="compare" aria-haspopup="dialog" aria-controls="performance">性能比較</button>
 <div id="sort" role="group" aria-label="並べ替え"><button id="order">新しい順 ↓</button><button id="byId">ID 順</button></div>
 <output id="counter" role="status"></output></div>
@@ -364,7 +360,7 @@ body:has(#performance[open]) {overflow:hidden}
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {date, states, total, areas, groups, workGroups, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink} = JSON.parse($("data").textContent);
+const {date, states, total, areas, groups, workGroups, items, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink} = JSON.parse($("data").textContent);
 function add(parent, tag, text = "", cls = "") {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -432,10 +428,7 @@ $("copyHash").onclick = async () => {
 };
 function recent(parent, x, placement = "table") {
     const inline = placement === "inline";
-    if (x.updated && old) {
-        const row = add(parent,"div","","timeline"+(inline?" inline":""));
-        add(row,"time",x.updated).dateTime = x.updated;
-    } else if (x.updated) {
+    if (x.updated) {
         const row = add(parent,"div","","timeline"+(inline?" inline":""));
         const time = add(row,"time");
         dateTime(time,x.updated);
@@ -460,14 +453,14 @@ function showUpdates(rows) {
     const panel = $("recentItems");
     panel.replaceChildren();
     $("updates").hidden = !rows.length;
-    $("scope").textContent = (old ? "Issue" : "作業項目") + "　直近 " + rows.length + " 件" + (old ? "" : "（JST）");
+    $("scope").textContent = "直近 " + rows.length + " 件（JST）";
     for (const x of rows) {
         const row = add(panel,"div","","s"+states.indexOf(x.state));
         const button = add(row,"button");
         button.dataset.id = x.id;
-        add(button,"code",x.label || x.id);
-        add(button,"span",old ? x.area : x.state,"category");
-        const summary = plain(old ? x.goal : x.evidence).replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST　/,"");
+        add(button,"code",x.id);
+        add(button,"span",x.state,"category");
+        const summary = plain(x.evidence).replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} JST　/,"");
         add(button,"span",summary,"summary");
         button.title = summary;
         button.onclick = () => { select(x,true,true); reveal(); };
@@ -525,13 +518,9 @@ function richText(node, text, entry) {
     }
     inlineCode(node,text.slice(pos),entry);
 }
-const issues = legacy.unresolved.map((x,i) => ({
-    ...x, label:String(i+1), state:x.priority, goal:x.title, evidence:x.id
-}));
-let old = false, expanded = false, newest = true, matches = [], selected = "";
+let expanded = false, newest = true, matches = [], selected = "";
 const controls = [], map = new Map();
 function toggle(field, value) {
-    if (old) setMode(false);
     $(field).value = $(field).value === value ? "" : value;
     update();
     reveal();
@@ -561,7 +550,7 @@ $("left").textContent = "残り " + total.remaining + " 件";
 $("fraction").textContent = total.検証済み + " / " + total.total;
 $("percent").textContent = total.percent + "%";
 $("current").textContent += " " + total.total;
-$("older").textContent += " " + issues.length;
+$("remaining").textContent += " " + total.remaining;
 const symbols = ["✓", "/", "·", "?"];
 states.forEach((s,i) => {
     const btn = linkControl($("keys"), "state", s, "", "s"+i);
@@ -592,7 +581,7 @@ function renderMatrix(field, name, areas, total, id) {
         const time = add(button,"time",clockText(latest.updated).slice(5,16));
         time.dateTime = latest.updated;
         button.onclick = () => {
-            if (old || !matches.includes(latest)) setMode(false);
+            if (!matches.includes(latest)) resetFilters();
             select(latest,true,true);
             reveal();
         };
@@ -625,7 +614,7 @@ function renderMatrix(field, name, areas, total, id) {
             cell.title = id + "　" + item.state + "　" + plain(item.goal);
             cell.setAttribute("aria-label", cell.title);
             cell.onclick = () => {
-                if (old || !matches.includes(item)) setMode(false);
+                if (!matches.includes(item)) resetFilters();
                 select(item);
                 reveal();
             };
@@ -661,33 +650,17 @@ function showMatrices(byPlan) {
 }
 $("byWork").onclick = () => showMatrices(false);
 $("byPlan").onclick = () => showMatrices(true);
-const s = legacy.byStatus;
-$("counts").textContent = "全 " + legacy.total.toLocaleString("ja-JP") + " 件　検証済み " + s.verified + "　修正済み " +
-    s.fixed.toLocaleString("ja-JP") + "　見送り " + s.wontfix + "　調査中 " + s.investigating + "　未対応 " + s.open;
-$("priority").textContent = Object.entries(legacy.byPriority).map(([p,n])=>p+" "+n).join("　");
 function options(id, title, values) {
     $(id).replaceChildren(new Option(title,""), ...values.map(s=>new Option(s,s)));
 }
-function setMode(legacyMode) {
-    old = legacyMode;
-    press($("current"), !old);
-    press($("older"), old);
-    $("workFilter").hidden = old || workGroups.length === 1;
+function resetFilters() {
+    $("workFilter").hidden = workGroups.length === 1;
     options("work","全作業",workGroups.map(g=>g.work));
-    $("planFilter").hidden = old || groups.length === 1;
+    $("planFilter").hidden = groups.length === 1;
     options("plan","全計画",groups.map(g=>g.plan));
-    options("area","全分野",old?[...new Set(issues.map(x=>x.area))].sort():areas.map(x=>x.area));
-    options("state",old?"全優先度":"全状態",old?Object.keys(legacy.byPriority):["残る項目", ...states]);
-    $("state").setAttribute("aria-label",old?"優先度":"状態");
-    $("state").parentNode.firstChild.textContent = old?"優先度":"状態";
-    $("idTitle").textContent = old?"番号":"ID";
-    $("statusTitle").textContent = old?"優先度":"状態";
-    $("goalTitle").textContent = old?"Issue":"完了条件";
+    options("area","全分野",areas.map(x=>x.area));
+    options("state","全状態",["残る項目", ...states]);
     $("query").value = "";
-    $("expand").hidden = old;
-    $("byId").textContent = old ? "番号順" : "ID 順";
-    $("revisionTitle").textContent = old ? "更新日" : "更新日時（JST）・状態";
-    $("revisionTitle").classList.toggle("issue",old);
     selected = "";
     update();
 }
@@ -696,18 +669,16 @@ function select(x, scroll = true, focus = false) {
     selected = x?.id || "";
     $("prev").disabled = i <= 0;
     $("next").disabled = i < 0 || i >= matches.length-1;
-    $("selectedId").textContent = x?.label || selected;
-    $("selection").textContent = x ? (old ? x.area : x.area.slice(2)+"　"+x.work+"　"+x.plan) : "";
+    $("selectedId").textContent = selected;
+    $("selection").textContent = x ? x.area.slice(2)+"　"+x.work+"　"+x.plan : "";
     $("detailState").textContent = x?.state || "";
     $("detailState").className = x ? "s"+states.indexOf(x.state) : "";
     $("detailState").style.color = "var(--fg,#eee)";
     $("goal").replaceChildren();
-    if (old && x) $("goal").textContent = x.goal;
-    else if (x) richText($("goal"),x.goal,x);
+    if (x) richText($("goal"),x.goal,x);
     records(x);
     $("evidence").replaceChildren();
-    if (old && x?.href) add($("evidence"),"a",x.id).href = x.href;
-    else if (x) richText($("evidence"),x.evidence,x);
+    if (x) richText($("evidence"),x.evidence,x);
     for (const [id,cell] of map) cell.setAttribute("aria-current",String(id===selected));
     const list = $("list");
     for (const tr of $("items").rows) {
@@ -729,18 +700,19 @@ function step(d, focus = false) {
     if (x) select(x,true,focus);
 }
 function reflectSelection() {
-    for (const {btn, field, value} of controls) press(btn,!old && $(field).value===value);
+    for (const {btn, field, value} of controls) press(btn,$(field).value===value);
     const visible = new Set(matches.map(x=>x.id));
     for (const [id,cell] of map) {
-        cell.classList.toggle("dim",!old && !visible.has(id));
+        cell.classList.toggle("dim",!visible.has(id));
         cell.setAttribute("aria-current",String(id===selected));
     }
 }
 function update() {
     const query = $("query").value.trim().toLowerCase().split(/\s+/);
     const work = $("work").value, plan = $("plan").value, area = $("area").value, state = $("state").value;
-    const source = old ? issues : items;
-    matches = source.filter(x => (!work || work===x.work) && (!plan || plan===x.plan) && (!area || area===x.area) &&
+    press($("current"), !work && !plan && !area && !state && !$("query").value.trim());
+    press($("remaining"), state === "残る項目");
+    matches = items.filter(x => (!work || work===x.work) && (!plan || plan===x.plan) && (!area || area===x.area) &&
         (!state || (state==="残る項目" ? x.state!=="検証済み" : state===x.state)) &&
         query.every(q=>plain([x.id,x.goal,x.area,x.work,x.plan,x.state,x.evidence,x.updated,x.updated && clockText(x.updated),x.pending ? "未コミット" : "",
             ...(x.entries || []).flatMap(c => [c.hash,clockText(c.at)])].join(" ")).toLowerCase().includes(q)));
@@ -751,23 +723,22 @@ function update() {
     press($("byId"),!newest);
     $("idTitle").setAttribute("aria-sort",newest ? "none" : "ascending");
     $("revisionTitle").setAttribute("aria-sort",newest ? "descending" : "none");
-    $("counter").textContent = matches.length+" / "+source.length+" 件";
+    $("counter").textContent = matches.length+" / "+items.length+" 件";
     $("empty").hidden = matches.length>0;
     $("items").replaceChildren();
     reflectSelection();
     for (const x of matches) {
         const tr = add($("items"),"tr","","s"+states.indexOf(x.state));
         tr.dataset.id = x.id;
-        const btn = add(add(tr,"td"),"button",x.label||x.id);
+        const btn = add(add(tr,"td"),"button",x.id);
         btn.setAttribute("aria-label", x.id + " の詳細");
         add(tr,"td",x.state);
         const goal = add(tr,"td");
-        if (!old) add(goal,"span",x.work,x.work==="新規実装" ? "work feature" : "work");
+        add(goal,"span",x.work,x.work==="新規実装" ? "work feature" : "work");
         if (x.plan === "追加項目") add(goal,"span","追加","addition");
-        if (old) goal.append(x.goal);
-        else richText(goal,x.goal,x);
+        richText(goal,x.goal,x);
         recent(goal,x,"inline");
-        if (expanded && !old) richText(add(goal,"small"),x.evidence,x);
+        if (expanded) richText(add(goal,"small"),x.evidence,x);
         recent(add(tr,"td","","recent"),x);
         tr.onclick = () => {select(x);reveal();};
     }
@@ -783,8 +754,8 @@ $("list").onkeydown = e => {
         step(e.key === "ArrowDown" ? 1 : -1, true);
     }
 };
-$("current").onclick = () => setMode(false);
-$("older").onclick = () => setMode(true);
+$("current").onclick = resetFilters;
+$("remaining").onclick = () => toggle("state","残る項目");
 function orderBy(byDate) {
     newest = byDate;
     selected = "";
@@ -799,9 +770,9 @@ $("expand").onclick = () => {
 };
 const filters = ["work","plan","area","state","query"];
 for (const id of filters) $(id).oninput = update;
-$("reset").onclick = () => setMode(old);
+$("reset").onclick = resetFilters;
 const saved = history.state?.progressView;
-setMode(saved?.old ?? false);
+resetFilters();
 showMatrices(saved?.byPlan ?? false);
 const areaParam = new URLSearchParams(location.search).get("area");
 const initialArea = areas.find(a=>a.area[0]===areaParam);
@@ -970,7 +941,7 @@ performanceDialog.onclose = () => {
 function openLinkedItem() {
     const item = items.find(x=>"#"+x.id === location.hash);
     if (!item) return;
-    if (old || !matches.includes(item)) setMode(false);
+    if (!matches.includes(item)) resetFilters();
     select(item);
     reveal();
 }
@@ -986,7 +957,7 @@ const panes = ["aside", "#list", "footer", "#comparisonBody"];
 function saveView() {
     const focus = document.activeElement;
     const progressView = {
-        old, newest, expanded, selected, byPlan: $("byPlan").getAttribute("aria-pressed") === "true",
+        newest, expanded, selected, byPlan: $("byPlan").getAttribute("aria-pressed") === "true",
         filters: Object.fromEntries(filters.map(id=>[id,$(id).value])),
         updates: $("updates").open, revision: $("revisionDialog").open && $("fullHash").textContent,
         comparisonGroup: comparisonGroup.value, comparisonTable: comparisonTable.value,

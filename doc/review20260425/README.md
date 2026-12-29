@@ -2,8 +2,8 @@
 
 作成日: 2026-04-25
 
-> このディレクトリは履歴スナップショットです。新しい Issue 管理の正は [`../../issues/`](../../issues/README.md) です。
-> 旧 `RV-...` ID は各 Issue の `legacy_id` として移行済みです。
+> この文書は 2026 年 4 月の履歴である。現在の課題は[作業進捗](../neplg2/implementation_progress.md)で管理する。
+> 旧 `RV-...` ID との対応は[旧台帳の索引](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/index.json)の `legacy_id` で確認できる。
 
 このディレクトリは、NEPLg2.0 の現行実装を `core`、`cli`、`stdlib`、`examples` に分けてレビューし、見つかった問題を Issue として継続管理するための台帳です。
 

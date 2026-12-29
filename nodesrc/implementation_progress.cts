@@ -1,8 +1,7 @@
-// 進捗の判定は文書の各行に記録し、検証済みの件数と従来の Issue の集計を分ける。
+// 修正と新規実装を共通の判定表から集計する。
 const fs: typeof import("node:fs") = require("node:fs");
 const path: typeof import("node:path") = require("node:path");
 const { parseArgs }: typeof import("node:util") = require("node:util");
-const { buildIndex, checkIssues } = require("./issues.js");
 const { linkedDocuments } = require("./implementation_links.cts");
 const { progressHistory, revisions, timestamp } = require("./implementation_history.cts");
 const root = path.resolve(__dirname, "..");
@@ -26,7 +25,6 @@ const plans = ["当初の計画", "追加項目"] as const;
 const workKinds = ["修正", "新規実装"] as const;
 type WorkKind = typeof workKinds[number];
 type Item = { id: string; area: string; work: WorkKind; plan: typeof plans[number]; state: State; goal: string; evidence: string };
-type Issue = { id: string; title: string; priority: string; resolved: boolean; status: string; area: string; updated: string };
 
 function parseDocument(source: string) {
     const date = source.match(/^基準日 (\d{4}-\d{2}-\d{2})$/m)?.[1];
@@ -82,22 +80,7 @@ function countItems(items: Item[]) {
     return { ...counts, total, remaining: total - counts.検証済み, percent: (counts.検証済み * 100 / total).toFixed(1) };
 }
 
-function issueStats(issues: Issue[]) {
-    if (!issues.length) throw Error("Issue 台帳が空である。");
-    const byStatus: Record<string, number> = { verified: 0, fixed: 0, wontfix: 0, open: 0, investigating: 0 };
-    const byPriority: Record<string, number> = { P0: 0, P1: 0, P2: 0, P3: 0 };
-    for (const issue of issues) {
-        const resolved = ["verified", "fixed", "wontfix"].includes(issue.status);
-        if (resolved !== issue.resolved) throw Error("status と resolved が矛盾している。 " + issue.id);
-        byStatus[issue.status]++;
-        if (!resolved) byPriority[issue.priority]++;
-    }
-    return { total: issues.length, byStatus, byPriority,
-        unresolved: issues.filter(x => !x.resolved).map(({ id, priority, title, area, updated }) =>
-            ({ id, priority, title, area, updated })) };
-}
-
-function reportFor(source: string, issues: Issue[]) {
+function reportFor(source: string) {
     const { date, items } = parseDocument(source);
     const byArea = (rows: Item[]) => [...new Set(rows.map(item => item.area))].map(area =>
         ({ area, ...countItems(rows.filter(item => item.area === area)) }));
@@ -109,14 +92,13 @@ function reportFor(source: string, issues: Issue[]) {
         const rows = items.filter(item => item.work === work);
         return rows.length ? [{ work, areas: byArea(rows), total: countItems(rows) }] : [];
     });
-    return { date, states, total: countItems(items), areas: byArea(items), groups, workGroups, items, legacy: issueStats(issues) };
+    return { date, states, total: countItems(items), areas: byArea(items), groups, workGroups, items };
 }
 
 type Report = ReturnType<typeof reportFor>;
 
 function summary(report: Report) {
-    const { total: t, groups, workGroups, legacy } = report;
-    const { byStatus: s, byPriority: p } = legacy;
+    const { total: t, groups, workGroups } = report;
     const row = (name: string, counts: ReturnType<typeof countItems>) =>
         "| " + [name, counts.total, ...states.map(state => counts[state]), counts.percent + "%"].join(" | ") + " |";
     return [
@@ -133,11 +115,6 @@ function summary(report: Report) {
             row("小計", total),
             "",
         ]),
-        "[従来の Issue 台帳](../../issues/index.md)は全 " + legacy.total + " 件。検証済み（verified）" + s.verified +
-        " 件、修正済み（fixed）" + s.fixed + " 件、対応見送り（wontfix）" + s.wontfix +
-        " 件、調査中 " + s.investigating + " 件、未対応 " + s.open + " 件である。未解決 " + legacy.unresolved.length +
-        " 件の内訳は " + Object.entries(p).map(([k, n]) => k + " が " + n + " 件").join("、") +
-        "。対象の重複と判定基準の違いがあるため、上の件数には加えない。",
         end,
     ].join("\n");
 }
@@ -287,9 +264,6 @@ function renderHtml(template: string, report: Report, target?: string, history =
         const updated = record.entries.find((entry: { kind: string }) => entry.kind !== "登録")?.at;
         return { ...item, files, ...record, updated };
     }));
-    const unresolved = rankUpdates(report.legacy.unresolved.map(item =>
-        ({ ...item, href: href("issues/items/" + item.id + ".md") })));
-    const legacy = { ...report.legacy, unresolved };
     const { generated, head, dirty } = history;
     const benchmarkCommits = revisions(benchmarks.flatMap(table =>
         (table.perRow ?? (table.common ? [table.common] : [])).map(item => ({ evidence: item.versions }))));
@@ -301,14 +275,7 @@ function renderHtml(template: string, report: Report, target?: string, history =
         Object.assign(table, { files });
     }
     return template.replace(marker, () =>
-        JSON.stringify({ ...report, items, legacy, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink }).replaceAll("<", "\\u003c"));
-}
-
-function checkedReport(source: string) {
-    const dir = path.join(root, "issues");
-    const { errors } = checkIssues(dir);
-    if (errors.length) throw Error(errors.join("\n"));
-    return reportFor(source, buildIndex(dir).issues);
+        JSON.stringify({ ...report, items, generated, head, dirty, benchmarks, benchmarkCommits, comparisonLink }).replaceAll("<", "\\u003c"));
 }
 
 const templatePath = path.join(__dirname, "implementation_progress.html");
@@ -322,10 +289,9 @@ function startProgressServer() {
         fs.readFileSync(documentPath, "utf8").replaceAll("\r\n", "\n"),
         fs.readFileSync(templatePath, "utf8"),
         fs.readFileSync(path.join(root, comparisonDocument), "utf8"),
-        fs.statSync(path.join(root, "issues/index.json"), { bigint: true, throwIfNoEntry: false })?.mtimeNs.toString() ?? "",
         spawnSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, windowsHide: true, encoding: "utf8" }).stdout ?? "",
     ], ([source, template, comparisons]: string[]) => {
-        const report = checkedReport(source);
+        const report = reportFor(source);
         const html = renderHtml(template, report, target, progressHistory(report.items), readComparisons(comparisons));
         fs.writeFileSync(target, html);
         return html;
@@ -343,7 +309,7 @@ function main() {
     if (values.serve) return startProgressServer();
     const raw = fs.readFileSync(documentPath, "utf8");
     const source = raw.replaceAll("\r\n", "\n");
-    const report = checkedReport(source);
+    const report = reportFor(source);
     const updated = refresh(source, report);
     if (values.write) {
         if (updated !== source) fs.writeFileSync(documentPath, raw.includes("\r\n") ? updated.replaceAll("\n", "\r\n") : updated);

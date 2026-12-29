@@ -10,17 +10,17 @@ NEPLg2 self-host compiler の実装をさらに進める前に、現行 Rust com
 
 関連 issue:
 
-- [ISS-20260425T000000Z-RV-STDLIB-008-F4BCB5DD](../../issues/items/ISS-20260425T000000Z-RV-STDLIB-008-F4BCB5DD.md): NEPLg2 self-host compiler が部分実装に留まっている。
-- [ISS-20260518T140937691Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-BE-R-5C746649](../../issues/items/ISS-20260518T140937691Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-BE-R-5C746649.md): self-host source tree plan を現行 Rust compiler 構造に合わせて再検証する。
-- [ISS-20260519T204942256Z-SELF-HOST-CHECKER-LACKS-A-GENERIC-PR-35D60062](../../issues/items/ISS-20260519T204942256Z-SELF-HOST-CHECKER-LACKS-A-GENERIC-PR-35D60062.md): self-host checker に汎用 proof entry point を追加し、module item span 検査を typed fact / obligation / solver 境界へ接続する。
-- [ISS-20260519T210448628Z-SELF-HOST-RAW-BACKEND-BLOCK-VALIDATI-FA9ABCD2](../../issues/items/ISS-20260519T210448628Z-SELF-HOST-RAW-BACKEND-BLOCK-VALIDATI-FA9ABCD2.md): raw backend block 状態検査を checker-local state machine から typed proof transition へ移す。
-- [ISS-20260520T025724995Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-REFL-30112F4A](../../issues/items/ISS-20260520T025724995Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-REFL-30112F4A.md): Stage 6 proof architecture 拡張後の source tree / file split 方針をこの文書へ反映する。
-- [ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6](../../issues/items/ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6.md): `core/proof/` の巨大化した file を責務単位へ分割する follow-up。
-- [ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690](../../issues/items/ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690.md): `core/ty/ty.nepl` を facade 化し、id / kind / record / arena / equality / stage0 へ分割する。
-- [ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805](../../issues/items/ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805.md): `core/syntax/parser/module_parser.nepl` を facade 化し、state / action / diagnostic / item_kind / declaration / loop / entry へ分割する。
-- [ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9](../../issues/items/ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9.md): `core/resolve/name_resolver.nepl` を facade 化し、id / kind / binding / scope / stage0 へ分割する。
-- [ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C](../../issues/items/ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C.md): `core/infra/diag.nepl` を facade 化し、code / value / collection / stage0 へ分割する。
-- [ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79](../../issues/items/ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79.md): `core/builtins/prelude.nepl` を facade 化し、model / kind / signature / function registry / primitive registry / path / stage0 へ分割する。
+- [ISS-20260425T000000Z-RV-STDLIB-008-F4BCB5DD](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260425T000000Z-RV-STDLIB-008-F4BCB5DD.md): NEPLg2 self-host compiler が部分実装に留まっている。
+- [ISS-20260518T140937691Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-BE-R-5C746649](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260518T140937691Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-BE-R-5C746649.md): self-host source tree plan を現行 Rust compiler 構造に合わせて再検証する。
+- [ISS-20260519T204942256Z-SELF-HOST-CHECKER-LACKS-A-GENERIC-PR-35D60062](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260519T204942256Z-SELF-HOST-CHECKER-LACKS-A-GENERIC-PR-35D60062.md): self-host checker に汎用 proof entry point を追加し、module item span 検査を typed fact / obligation / solver 境界へ接続する。
+- [ISS-20260519T210448628Z-SELF-HOST-RAW-BACKEND-BLOCK-VALIDATI-FA9ABCD2](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260519T210448628Z-SELF-HOST-RAW-BACKEND-BLOCK-VALIDATI-FA9ABCD2.md): raw backend block 状態検査を checker-local state machine から typed proof transition へ移す。
+- [ISS-20260520T025724995Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-REFL-30112F4A](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T025724995Z-SELF-HOST-SOURCE-TREE-PLAN-MUST-REFL-30112F4A.md): Stage 6 proof architecture 拡張後の source tree / file split 方針をこの文書へ反映する。
+- [ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6.md): `core/proof/` の巨大化した file を責務単位へ分割する follow-up。
+- [ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690.md): `core/ty/ty.nepl` を facade 化し、id / kind / record / arena / equality / stage0 へ分割する。
+- [ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805.md): `core/syntax/parser/module_parser.nepl` を facade 化し、state / action / diagnostic / item_kind / declaration / loop / entry へ分割する。
+- [ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9.md): `core/resolve/name_resolver.nepl` を facade 化し、id / kind / binding / scope / stage0 へ分割する。
+- [ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C.md): `core/infra/diag.nepl` を facade 化し、code / value / collection / stage0 へ分割する。
+- [ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79.md): `core/builtins/prelude.nepl` を facade 化し、model / kind / signature / function registry / primitive registry / path / stage0 へ分割する。
 - [static_check_complexity_reduction_plan.md](./static_check_complexity_reduction_plan.md): Resource IR / owner / initialized / borrow / effect の複雑化解消計画。
 - [compiler_diagnostics_redesign_plan.md](./compiler_diagnostics_redesign_plan.md): diagnostic code を階層 enum にする計画。
 - [stdlib_documentation_contract_plan.md](./stdlib_documentation_contract_plan.md): stdlib documentation comment / doctest 整備方針。
@@ -113,7 +113,7 @@ Rust 側も 2026-05-20 時点で `parser.rs` 4,044 行、`codegen_llvm.rs` 3,847
 
 この分割は汎用証明器を弱めるものではない。domain rule は `SelfhostProofQuery` を受ける同じ proof system の一部であり、checker / resource / typecheck は fact producer または obligation producer に留まる。
 
-2026-05-20 に [ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6](../../issues/items/ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6.md) でこの分割を実施した。`fact.nepl` / `query.nepl` / `solver.nepl` / `api.nepl` は implementation-free facade になり、実装は次の file へ移った。
+2026-05-20 に [ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T025806063Z-SELF-HOST-PROOF-FILES-EXCEED-SPLIT-T-023C09E6.md) でこの分割を実施した。`fact.nepl` / `query.nepl` / `solver.nepl` / `api.nepl` は implementation-free facade になり、実装は次の file へ移った。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -457,7 +457,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `lexer.nepl`、`hir.nepl`、`token.nepl`、`ty.nepl`、`module_parser.nepl` は今後の実装追加前に分割候補として扱う。全分割を一度に行わず、次に触る責務から final path へ移す。
 
-2026-05-20 に [ISS-20260520T033313620Z-SELF-HOST-LEXER-REMAINS-A-FLAT-IMPLE-4314DA2B](../../issues/items/ISS-20260520T033313620Z-SELF-HOST-LEXER-REMAINS-A-FLAT-IMPLE-4314DA2B.md) で `core/syntax/lexer.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T033313620Z-SELF-HOST-LEXER-REMAINS-A-FLAT-IMPLE-4314DA2B](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T033313620Z-SELF-HOST-LEXER-REMAINS-A-FLAT-IMPLE-4314DA2B.md) で `core/syntax/lexer.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -476,7 +476,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_lexer_split_contract.js` はこの配置を source policy として固定し、facade への実装再導入、split file の再肥大化、submodule から facade への曖昧 import を拒否する。
 
-2026-05-20 に [ISS-20260520T040120122Z-SELF-HOST-HIR-REMAINS-A-FLAT-IMPLEME-C9744663](../../issues/items/ISS-20260520T040120122Z-SELF-HOST-HIR-REMAINS-A-FLAT-IMPLEME-C9744663.md) で `core/hir/hir.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T040120122Z-SELF-HOST-HIR-REMAINS-A-FLAT-IMPLEME-C9744663](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T040120122Z-SELF-HOST-HIR-REMAINS-A-FLAT-IMPLEME-C9744663.md) で `core/hir/hir.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -491,7 +491,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_hir_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から facade への曖昧 import を拒否する。既存の HIR range / payload / typed absence / report contract source policy は `nodesrc/selfhost_hir_sources.js` を通して facade と split files をまとめて読む。
 
-2026-05-20 に [ISS-20260520T041611797Z-SELF-HOST-TOKEN-MODEL-REMAINS-A-FLAT-3513A7ED](../../issues/items/ISS-20260520T041611797Z-SELF-HOST-TOKEN-MODEL-REMAINS-A-FLAT-3513A7ED.md) で `core/syntax/token.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T041611797Z-SELF-HOST-TOKEN-MODEL-REMAINS-A-FLAT-3513A7ED](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T041611797Z-SELF-HOST-TOKEN-MODEL-REMAINS-A-FLAT-3513A7ED.md) で `core/syntax/token.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -507,7 +507,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_token_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から facade への曖昧 import を拒否する。parser の `TokenKind` exhaustive match policy は `token/kind.nepl` を正として参照し、string helper boundary policy は `nodesrc/selfhost_token_sources.js` を通して split 後の token source をまとめて読む。
 
-2026-05-20 に [ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690](../../issues/items/ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690.md) で `core/ty/ty.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T043317729Z-SELF-HOST-TYPE-MODEL-REMAINS-A-FLAT--386A1690.md) で `core/ty/ty.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -524,7 +524,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_ty_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から `ty.nepl` facade への曖昧 import を拒否する。`SelfhostTypeKind` の numeric tag 禁止と record payload source policy は `nodesrc/selfhost_ty_sources.js` を通して split 後の type source 全体を読む。
 
-2026-05-20 に [ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805](../../issues/items/ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805.md) で `core/syntax/parser/module_parser.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T044411118Z-SELF-HOST-MODULE-PARSER-REMAINS-A-FL-70910805.md) で `core/syntax/parser/module_parser.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -539,7 +539,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_module_parser_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から `module_parser.nepl` facade への曖昧 import を拒否する。`TokenKind` と `SelfhostParserTokenAction` の exhaustive match policy は `nodesrc/selfhost_module_parser_sources.js` を通して split 後の parser source 全体を読む。
 
-2026-05-20 に [ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9](../../issues/items/ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9.md) で `core/resolve/name_resolver.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T045142622Z-SELF-HOST-NAME-RESOLVER-REMAINS-A-FL-8D5B56B9.md) で `core/resolve/name_resolver.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -552,7 +552,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_name_resolver_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から `name_resolver.nepl` facade への曖昧 import を拒否する。DefId absence policy、DefKind numeric tag 禁止、add-result owner accessor policy は `nodesrc/selfhost_name_resolver_sources.js` を通して split 後の resolver source 全体を読む。
 
-2026-05-20 に [ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C](../../issues/items/ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C.md) で `core/infra/diag.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T045937560Z-SELF-HOST-DIAGNOSTIC-INFRASTRUCTURE--D61FA83C.md) で `core/infra/diag.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -564,7 +564,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_diag_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から `diag.nepl` facade への曖昧 import を拒否する。`SelfhostDiagnosticCode` の階層 enum、raw string code 禁止、category / leaf code の exhaustive mapping policy は `nodesrc/selfhost_diag_sources.js` を通して split 後の diagnostic source 全体を読む。
 
-2026-05-20 に [ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79](../../issues/items/ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79.md) で `core/builtins/prelude.nepl` を分割した。現行の配置は次の通りである。
+2026-05-20 に [ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T050900767Z-SELF-HOST-PRELUDE-REGISTRY-REMAINS-A-653CFB79.md) で `core/builtins/prelude.nepl` を分割した。現行の配置は次の通りである。
 
 | file | lines | 役割 |
 |---|---:|---|
@@ -579,7 +579,7 @@ source policy は implementation detail の文字列検索だけにしない。�
 
 `nodesrc/test_selfhost_prelude_split_contract.js` は facade への実装再導入、split file の 450 行超過、submodule から `prelude.nepl` facade への曖昧 import を拒否する。`SelfhostBuiltinKind` の numeric tag 禁止と `SelfhostBuiltinSignature` payload policy は `nodesrc/selfhost_prelude_sources.js` を通して split 後の prelude source 全体を読む。
 
-2026-05-20 に [ISS-20260520T163240311Z-SELF-HOST-RESOURCE-CELL-MODEL-REMAI-3B6F7A90](../../issues/items/ISS-20260520T163240311Z-SELF-HOST-RESOURCE-CELL-MODEL-REMAI-3B6F7A90.md) で Resource cell state model を `core/resource/init/cell.nepl` へ移した。`core/resource/move_state.nepl` は既存 import path の互換 facade に限定し、`nodesrc/test_selfhost_resource_tree_split_contract.js` が facade への実装再導入、active proof core の legacy import、Resource cell model の proof engine 化を拒否する。raw cell lifecycle / initialized range などの次作業は `core/resource/init/` 配下に追加する。
+2026-05-20 に [ISS-20260520T163240311Z-SELF-HOST-RESOURCE-CELL-MODEL-REMAI-3B6F7A90](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T163240311Z-SELF-HOST-RESOURCE-CELL-MODEL-REMAI-3B6F7A90.md) で Resource cell state model を `core/resource/init/cell.nepl` へ移した。`core/resource/move_state.nepl` は既存 import path の互換 facade に限定し、`nodesrc/test_selfhost_resource_tree_split_contract.js` が facade への実装再導入、active proof core の legacy import、Resource cell model の proof engine 化を拒否する。raw cell lifecycle / initialized range などの次作業は `core/resource/init/` 配下に追加する。
 
 ### P3: abstraction / generics / trait 設計を `abstraction/` と `ty/` に分ける
 

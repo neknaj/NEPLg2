@@ -9,7 +9,7 @@ const usage = [
     "usage: node nodesrc/selfhost_zenn_review_response_check.js --input <review-response.md>",
     "   or: node nodesrc/selfhost_zenn_review_response_check.js --stdin",
     "  optional: --review-kind final|individual",
-    "  optional: --record <note-or-issue.md>",
+    "  optional: --record <record.md>",
 ].join("\n");
 
 const requiredSections = [
@@ -364,16 +364,16 @@ function resolveRecordPath(recordPath, errors) {
     if (normalized.startsWith("../") || normalized === ".." || path.isAbsolute(normalized)) {
         errors.push(reviewError(
             "invalid_record_target",
-            "--record must point to note.n.md or issues/items/*.md inside the repository",
+            "--record must point to note.n.md or doc/neplg2/reviews/*.md inside the repository",
         ));
         return null;
     }
-    if (normalized === "note.n.md" || /^issues\/items\/[^/]+\.md$/.test(normalized)) {
+    if (normalized === "note.n.md" || /^doc\/neplg2\/reviews\/[^/]+\.md$/.test(normalized)) {
         return resolvedPath;
     }
     errors.push(reviewError(
         "invalid_record_target",
-        "--record must point to note.n.md or issues/items/*.md so accepted review evidence is durable",
+        "--record must point to note.n.md or doc/neplg2/reviews/*.md so accepted review evidence is durable",
     ));
     return null;
 }
@@ -643,7 +643,7 @@ function isWeakZennCheckValue(value) {
 
 function hasConcreteZennEvidence(value) {
     return [
-        /\b(?:nodesrc|stdlib|doc|issues)\/[A-Za-z0-9_./-]+\b/,
+        /\b(?:nodesrc|stdlib|doc)\/[A-Za-z0-9_./-]+\b/,
         /\b(?:note\.n\.md|AGENTS\.md)\b/,
         /\bnode\s+nodesrc\/[A-Za-z0-9_./-]+\.js\b/,
         /\b[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+\b/,

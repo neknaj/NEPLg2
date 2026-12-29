@@ -19,7 +19,7 @@ const checklist = read("doc/neplg2/self_host_zenn_review_checklist.md");
 const prompt = read("doc/neplg2/self_host_zenn_review_prompt.md");
 const docCommentPolicy = read("doc/stdlib_doc_comment_policy.md");
 const note = read("note.n.md");
-const docGapIssue = read("issues/items/ISS-20260605T150033175Z-SELFHOST-COMPILER-DOC-COMMENTS-NEED--FF439E41.md");
+const documentationReview = read("doc/neplg2/reviews/selfhost_documentation.md");
 const packetHelper = read("nodesrc/selfhost_zenn_review_packet.js");
 const responseHelper = read("nodesrc/selfhost_zenn_review_response_check.js");
 const sourcePolicyRunner = read("nodesrc/run_source_policy_regressions.js");
@@ -206,19 +206,13 @@ assert.doesNotMatch(
 
 for (const needle of [
     "## 完了条件",
-    "## review 証跡",
-    "root cause",
-    "impact",
-    "completion conditions",
-    "verification plan",
-    "fail-closed boundary",
-    "--record <note-or-issue.md>",
-    "byte count",
-    "file size",
-    "doc comment length",
-    "comment line count",
+    "## レビュー記録",
+    "原因、影響範囲、完了条件、検証方法",
+    "根拠が不足する場合は受理を保留する",
+    "--record <record.md>",
+    "ファイルやコメントのバイト数、文字数、行数には一律の上限を設けない",
 ]) {
-    assert.ok(docGapIssue.includes(needle), `selfhost documentation issue must record ${needle}`);
+    assert.ok(documentationReview.includes(needle), `selfhost documentation review must record ${needle}`);
 }
 assert.doesNotMatch(
     executionPlan,
@@ -250,8 +244,8 @@ assert.ok(
     "selfhost checklist must state that the latest note checkpoint is machine-checked",
 );
 assert.ok(
-    checklist.includes("`note.n.md` または `issues/items/*.md`"),
-    "selfhost checklist must restrict durable review records to note.n.md or issues/items/*.md",
+    checklist.includes("`note.n.md` または `doc/neplg2/reviews/*.md`"),
+    "selfhost checklist must restrict durable review records to note.n.md or doc/neplg2/reviews/*.md",
 );
 
 for (const needle of [
@@ -292,7 +286,7 @@ for (const needle of [
     "source_policy: added | updated | not-needed | follow-up",
     "AGENTS.md の関連方針を確認した",
     "個別 subagent review response の必須 section / field を `nodesrc/selfhost_zenn_review_response_check.js --review-kind individual` で検査していること",
-    "最終集約 response と durable record を `nodesrc/selfhost_zenn_review_response_check.js --review-kind final --record <note-or-issue.md>` で検査していること",
+    "最終集約 response と durable record を `nodesrc/selfhost_zenn_review_response_check.js --review-kind final --record <record.md>` で検査していること",
     "2 件以上の独立 subagent review",
     "`MERGE_APPROVED` は、`blockers` と `questions` が空",
     "source policy 不足、今回差分由来 warning、未実行検証",
@@ -379,7 +373,7 @@ for (const needle of [
     "residual_risk:",
     "unexecuted_verification:",
     "node nodesrc/selfhost_zenn_review_response_check.js --review-kind individual --input <review-response.md>",
-    "node nodesrc/selfhost_zenn_review_response_check.js --review-kind final --input <aggregate-review-response.md> --record <note-or-issue.md>",
+    "node nodesrc/selfhost_zenn_review_response_check.js --review-kind final --input <aggregate-review-response.md> --record <record.md>",
     "--review-kind individual",
     "--review-kind final",
     "response checker が失敗した返答は review 記録として扱わず",
@@ -398,8 +392,8 @@ for (const needle of [
     "`Question` は仕様確認として扱い、勝手な回避実装で進めない",
     "`Approve` があっても、`files_read`、`not_reviewed`、`subagent_review_ids`、`subagent_review_count`、`zenn_check`、`residual_risk`、`unexecuted_verification` が空の場合は review 記録として扱わない",
     "`source_policy: not-needed` の場合も、`source_policy_reason` に理由を残す",
-    "--record <note-or-issue.md>",
-    "`note.n.md` または `issues/items/*.md`",
+    "--record <record.md>",
+    "`note.n.md` または `doc/neplg2/reviews/*.md`",
     "一時ファイルや repo 外ファイルを指定してはならない",
     "Zenn 記事 URL、`AGENTS.md`、checklist、対象 branch / commit / issue を省いた依頼を出してはならない",
     "`policy/spec` と `implementation/test` のどちらか片方だけで approve してはならない",
@@ -502,7 +496,7 @@ for (const needle of [
     "subagent_review_count_mismatch",
     "duplicate_subagent_review_id",
     "missing_record_evidence",
-    "--record <note-or-issue.md>",
+    "--record <record.md>",
     "approved_with_blockers",
     "approved_with_questions",
     "approved_with_blocker_classification",
@@ -697,8 +691,8 @@ for (const invalidZennCheckedAt of [
 }
 
 const responseCheckTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "selfhost-zenn-review-response-"));
-const validReviewRecordRelPath = `issues/items/__selfhost_zenn_review_record_${process.pid}.md`;
-const missingReviewRecordRelPath = `issues/items/__selfhost_zenn_review_missing_record_${process.pid}.md`;
+const validReviewRecordRelPath = `doc/neplg2/reviews/__selfhost_zenn_review_record_${process.pid}.md`;
+const missingReviewRecordRelPath = `doc/neplg2/reviews/__selfhost_zenn_review_missing_record_${process.pid}.md`;
 const validReviewRecordPath = path.join(repoRoot, validReviewRecordRelPath);
 const missingReviewRecordPath = path.join(repoRoot, missingReviewRecordRelPath);
 try {
@@ -748,7 +742,7 @@ try {
         "- enum error/display separation: `nodesrc/selfhost_zenn_review_response_check.js` emits stable `reviewError` code strings before display text.",
         "- match exhaustiveness: `nodesrc/selfhost_zenn_review_response_check.js` keeps `requiredSections` and `sectionFields` as the accepted response shape.",
         "- pure/impure boundary: file IO stays in the Node helper boundary, not in `stdlib/neplg2` compiler core.",
-        "- authority boundary: `--record` validates durable `note.n.md` or `issues/items/*.md` evidence before acceptance.",
+        "- authority boundary: `--record` validates durable `note.n.md` or `doc/neplg2/reviews/*.md` evidence before acceptance.",
         "- owner/free: not-applicable because `nodesrc/selfhost_zenn_review_response_check.js` does not manipulate NEPL owner/free state.",
         "- zero-cost/performance: `nodesrc/selfhost_zenn_review_response_check.js` uses a linear text scan over the review response and record.",
         "- doc comment: `doc/neplg2/self_host_zenn_review_prompt.md` keeps the review contract explicit.",
@@ -1499,7 +1493,7 @@ try {
                 "- pure/impure boundary: pure",
             )
             .replace(
-                "- authority boundary: `--record` validates durable `note.n.md` or `issues/items/*.md` evidence before acceptance.",
+                "- authority boundary: `--record` validates durable `note.n.md` or `doc/neplg2/reviews/*.md` evidence before acceptance.",
                 "- authority boundary: authority",
             )
             .replace(
@@ -1559,7 +1553,7 @@ try {
                 "- pure/impure boundary: `pure`",
             )
             .replace(
-                "- authority boundary: `--record` validates durable `note.n.md` or `issues/items/*.md` evidence before acceptance.",
+                "- authority boundary: `--record` validates durable `note.n.md` or `doc/neplg2/reviews/*.md` evidence before acceptance.",
                 "- authority boundary: `authority`",
             )
             .replace(

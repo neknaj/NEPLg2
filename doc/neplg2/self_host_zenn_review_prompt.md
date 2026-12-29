@@ -50,7 +50,7 @@ Design docs:
   doc/neplg2/self_host_neplg21_compiler_design.md
   doc/neplg2/self_host_execution_plan.md
 関連 issue / note:
-  <issues/items/... または note.n.md の checkpoint>
+  <作業進捗の ID とレビュー記録の参照先>
 検証:
   executed:
     - <command>
@@ -153,7 +153,7 @@ Design docs:
 review response を受け取った agent は、次を行う。
 
 - 個別 subagent review response は `node nodesrc/selfhost_zenn_review_response_check.js --review-kind individual --input <review-response.md>` または `--stdin` で検査する。
-- commit 前の最終受理では、2 件以上の個別 subagent review response を agent が集約し、集約 response の要約を `note.n.md` または `issues/items/*.md` の関連 issue に記録したうえで、`node nodesrc/selfhost_zenn_review_response_check.js --review-kind final --input <aggregate-review-response.md> --record <note-or-issue.md>` を実行し、review 証跡が durable な記録先にも残っていることを検査する。`--record` に一時ファイルや repo 外ファイルを指定してはならない。
+- commit 前の最終受理では、2 件以上の個別 subagent review response を agent が集約し、集約 response の要約を `note.n.md` または `doc/neplg2/reviews/*.md` のレビュー記録に記録したうえで、`node nodesrc/selfhost_zenn_review_response_check.js --review-kind final --input <aggregate-review-response.md> --record <record.md>` を実行し、review 証跡が durable な記録先にも残っていることを検査する。`--record` に一時ファイルや repo 外ファイルを指定してはならない。
 - `--record` は最終集約 review にだけ使う。個別 subagent review 1 件を `--record` で最終受理扱いしてはならない。
 - response checker が失敗した返答は review 記録として扱わず、subagent に不足 section / field の再提出を依頼する。
 - `MERGE_APPROVED` は、`blockers` と `questions` が空で、`approve` が明示的に承認を示し、`files_read`、`not_reviewed`、2 件以上の独立 `subagent_review_ids`、`subagent_review_count`、`existing_warnings`、`new_warnings` が記録されている場合だけ受理する。

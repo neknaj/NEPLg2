@@ -24,6 +24,7 @@
 | [整数演算と数値変換](./numeric_semantics.md) | Wasm と LLVM に共通する境界値、丸め方、トラップの発生条件 |
 | [コード生成時のメモリ確保](./implicit_allocation.md) | 暗黙の確保を必要とする式、確保関数の選択、失敗時の動作 |
 | [gui_standard_library_spec.md](./gui_standard_library_spec.md) | GUI / TUI を共通 UI substrate として扱う標準ライブラリ仕様 |
+| [gui_cross_platform_design.md](./gui_cross_platform_design.md) | GUI の共通設計と環境別の検証。状態、入力、配置、差分描画の完了条件 |
 | [gui_tui_implementation_plan.md](./gui_tui_implementation_plan.md) | `core/gui`、`alloc/gui`、`std/gui`、platform backend、既存 TUI 再設計の実装計画 |
 | [static_check_complexity_reduction_plan.md](./static_check_complexity_reduction_plan.md) | 静的検査の不必要な複雑化を Resource IR / owner token / internal effect 境界で解消する仕様と実装計画 |
 | [char_stdlib_integration_plan.md](./char_stdlib_integration_plan.md) | char 型と言語 literal 追加後の stdlib API、string / UTF-8 / builder 連携、既存 code 移行計画 |

@@ -136,3 +136,5 @@ NEPLg2.1 の後継言語として構想された **NEPLg3** の開発計画は�
 | ライブラリ | [標準ライブラリ](https://neknaj.github.io/NEPLg2/doc/stdlib/index.html) · [GUI と TUI の仕様](doc/neplg2/gui_standard_library_spec.md) · [実行例](examples/) |
 | 処理系 | [セルフホストコンパイラ](doc/neplg2/self_host_neplg21_compiler_design.md) · [共通コンパイラ基盤](doc/neplg2/compiler_infrastructure.md) · [性能比較](doc/neplg2/performance_comparison.md) |
 | 開発 | [テスト手順](doc/testing.md) · [作業進捗](doc/neplg2/implementation_progress.md) |
+
+[旧 Issue 台帳](https://github.com/neknaj/NEPLg2/tree/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues)を収録した最後のコミットは `b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6` である。現在の課題と検証結果は[作業進捗](doc/neplg2/implementation_progress.md)で管理する。

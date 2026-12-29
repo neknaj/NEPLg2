@@ -35,4 +35,4 @@
 
 型引数の省略前後で、型付き中間表現に記録された呼び出し先、型引数、引数型、戻り値の型、effect を照合する。型注釈だけが異なる場合も同じ意味の式は同じ定義を選ぶ。失敗時に所有者を返す操作では、失敗原因、回収可能な値、解放回数を確認する。
 
-[処理系間の比較](../../nodesrc/test_selfhost_ascription.cts)は正常例と異常例を同じソースから生成し、宣言順を反転する。未検査の式を成功件数に含めない。標準ライブラリと利用側の残作業は[構文移行の課題](../../issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md)に従う。
+[処理系間の比較](../../nodesrc/test_selfhost_ascription.cts)は正常例と異常例を同じソースから生成し、宣言順を反転する。未検査の式を成功件数に含めない。標準ライブラリと利用側の残作業は[構文移行の課題](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260524T085928138Z-NEPLG2-1-CORPUS-MIGRATION-NEEDS-SEMA-42A21754.md)に従う。

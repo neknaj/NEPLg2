@@ -8,6 +8,8 @@
 
 この計画は `plan.md` を変更せず、NEPLg2.1 の現行 `stdlib/` 上で進める。
 
+複数の環境に共通する操作と配置の要件は[GUI の共通設計と環境別の検証](gui_cross_platform_design.md)にまとめた。進捗は[作業進捗](implementation_progress.md)の C39、C42、C43 で管理する。
+
 ## 現状
 
 - 明示的な GUI 標準ライブラリは存在し、`core/gui`、`alloc/gui`、`std/gui`、`platforms/gui/terminal` の初期 checkpoint まで進んでいる。
@@ -703,7 +705,7 @@ stdlib/core/gui/render_command.nepl
 ```powershell
 node nodesrc/tests.js -i tests/stdlib/gui_core.n.md --no-tree -o tmp/gui-core-phase1.json -j 1 --dist web/dist --assert-io
 node nodesrc/run_source_policy_regressions.js --warn-only
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 ```
 
@@ -736,7 +738,7 @@ stdlib/platforms/gui/terminal/frame.nepl
 ```powershell
 node nodesrc/tests.js -i tests/stdlib/features_tui.n.md -i tests/stdlib/gui_core.n.md --no-tree -o tmp/gui-tui-bridge.json -j 1 --dist web/dist --assert-io
 node nodesrc/test_stdlib_wasix_tui_no_unsafe_unwraps.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 ```
 
@@ -809,7 +811,7 @@ node nodesrc/tests.js -i tests/stdlib/gui_diff.n.md --no-tree -o tmp/gui-diff-ph
 node nodesrc/tests.js -i tests/stdlib/gui_text.n.md --no-tree -o tmp/gui-text-phase3.json -j 1 --dist web/dist --assert-io
 node nodesrc/tests.js -i tests/stdlib/gui_theme.n.md --no-tree -o tmp/gui-theme-phase3.json -j 1 --dist web/dist --assert-io
 node nodesrc/tests.js -i tests/stdlib/gui_accessibility.n.md --no-tree -o tmp/gui-accessibility-phase3.json -j 1 --dist web/dist --assert-io
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 ```
 
@@ -1840,4 +1842,4 @@ subagent review:
 5. `alloc/gui` layout/widget/accessibility slice + tests
 6. TUI backend replacement checkpoint
 
-各 commit 前に、その checkpoint に対応する focused test、`node nodesrc/issues.js check --dir issues`、`git diff --check` を通す。
+各 commit 前に、その checkpoint に対応する focused test、`node nodesrc/implementation_progress.cts --check`、`git diff --check` を通す。

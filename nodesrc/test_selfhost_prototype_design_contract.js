@@ -31,7 +31,7 @@ const checklist = read("doc/neplg2/self_host_zenn_review_checklist.md");
 const prompt = read("doc/neplg2/self_host_zenn_review_prompt.md");
 const executionPlan = read("doc/neplg2/self_host_execution_plan.md");
 const design = read("doc/neplg2/self_host_neplg21_compiler_design.md");
-const docIssue = read("issues/items/ISS-20260605T150033175Z-SELFHOST-COMPILER-DOC-COMMENTS-NEED--FF439E41.md");
+const documentationReview = read("doc/neplg2/reviews/selfhost_documentation.md");
 const moduleSolver = read("stdlib/neplg2/core/proof/solver/module.nepl");
 
 for (const [label, source] of [
@@ -39,7 +39,7 @@ for (const [label, source] of [
     ["prompt", prompt],
     ["execution plan", executionPlan],
     ["design", design],
-    ["documentation issue", docIssue],
+    ["documentation review", documentationReview],
 ]) {
     assert.ok(
         source.includes("https://zenn.dev/bem130/articles/1b352797de94e7"),

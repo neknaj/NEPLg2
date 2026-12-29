@@ -7,17 +7,13 @@ const path = require("node:path");
 
 const repoRoot = path.resolve(__dirname, "..");
 const selfhostRoot = path.join(repoRoot, "stdlib", "neplg2");
-const DOC_GAP_TRACKING_ISSUE = "issues/items/ISS-20260605T150033175Z-SELFHOST-COMPILER-DOC-COMMENTS-NEED--FF439E41.md";
+const DOCUMENTATION_REVIEW = "doc/neplg2/reviews/selfhost_documentation.md";
 
 const BASELINE = {
     moduleNoDoc: 0,
-    moduleNoDoctest: 68,
     declarationNoDoc: 0,
-    declarationNoDoctest: 6057,
     publicNoDoc: 0,
-    publicNoDoctest: 2732,
     privateNoDoc: 0,
-    privateNoDoctest: 3325,
 };
 const HARD_DOC_BASELINE_KEYS = [
     "moduleNoDoc",
@@ -2526,35 +2522,15 @@ for (const repoPath of REQUIRED_SCANNER_SENTINELS) {
         `${repoPath} must be included in the selfhost documentation scan`,
     );
 }
-assert(
-    fs.existsSync(path.join(repoRoot, DOC_GAP_TRACKING_ISSUE)),
-    `selfhost documentation baseline gaps must be tracked by ${DOC_GAP_TRACKING_ISSUE}`,
-);
-const docGapTrackingIssueText = fs.readFileSync(path.join(repoRoot, DOC_GAP_TRACKING_ISSUE), "utf8").replace(/\r\n/g, "\n");
-assert.match(
-    docGapTrackingIssueText,
-    /^status:\s*open$/m,
-    "selfhost documentation baseline issue must remain open while baseline gaps remain",
-);
-assert.match(
-    docGapTrackingIssueText,
-    /^resolved:\s*false$/m,
-    "selfhost documentation baseline issue must remain unresolved while baseline gaps remain",
-);
-assert.ok(
-    docGapTrackingIssueText.includes("not an accepted quality level"),
-    "selfhost documentation baseline issue must state that the baseline is not an accepted quality level",
-);
-assert.ok(
-    docGapTrackingIssueText.includes("fail-closed debt boundary"),
-    "selfhost documentation baseline issue must state that the baseline is a fail-closed debt boundary",
-);
-for (const [key, value] of Object.entries(BASELINE)) {
-    assert.ok(
-        docGapTrackingIssueText.includes(`${key}=${value}`),
-        `selfhost documentation baseline issue must record ${key}=${value}`,
-    );
+const review = fs.readFileSync(path.join(repoRoot, DOCUMENTATION_REVIEW), "utf8");
+const progress = fs.readFileSync(path.join(repoRoot, "doc/neplg2/implementation_progress.md"), "utf8");
+const row = progress.split(/\r?\n/).find(line => line.startsWith("| F09 | "));
+assert.ok(row?.includes("](reviews/selfhost_documentation.md)"), "F09 must link the documentation review");
+if (HARD_DOC_BASELINE_KEYS.some(key => stats[key] > 0)) {
+    assert.doesNotMatch(row, /検証済み/, "missing documentation cannot be marked verified");
 }
+assert.match(review, /説明の欠落は 1 件でも検査に失敗する/);
+assert.match(review, /説明の有無だけで品質を判定しない/);
 for (const key of HARD_DOC_BASELINE_KEYS) {
     assert(
         stats[key] <= BASELINE[key],
@@ -2563,8 +2539,8 @@ for (const key of HARD_DOC_BASELINE_KEYS) {
 }
 for (const key of REPORT_ONLY_DOCTEST_BASELINE_KEYS) {
     assert.ok(
-        Object.hasOwn(BASELINE, key),
-        `selfhost doctest debt counter must remain visible in the baseline issue: ${key}`,
+        Number.isSafeInteger(stats[key]) && stats[key] >= 0,
+        `selfhost doctest debt counter must remain visible in the documentation report: ${key}`,
     );
 }
 assert.deepEqual(

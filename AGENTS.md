@@ -11,6 +11,11 @@ note.n.mdは自由に書き換えて構いません
 todo.mdはこれから実装する内容のみ記録し、実装完了したものは削除してください
 完了の報告はnote.n.mdで行います
 
+# 作業進捗
+実装方針、設計、レビュー、測定条件と測定結果は GitHub Wiki に記録する。
+作業の状態と完了条件は `doc/neplg2/implementation_progress.md` で管理する。項目の追加前に現行の方針、実装、テストと照合し、同じ原因と検証方法を持つ事項は既存の項目にまとめる。
+検証後に判定の根拠と基準日を更新し、`node nodesrc/implementation_progress.cts --write` で集計し、`node nodesrc/implementation_progress.cts --check` で検査する。
+
 # doc
 doc/に適宜ドキュメントを作成してください  
 これは自由に書き換えて構いません  
@@ -41,7 +46,7 @@ trunk buildした後nodesrc/cli.jsのテストを実行し、outputのjsonを確
 
 ## NEPL stdlib
 
-stdlib/std/ に stdlib 各ファイルがあります
+標準ライブラリは `stdlib/` に配置する。共通処理は `core/`，動的な記憶領域を使う処理は `alloc/`，環境に依存する処理は `platforms/` に分ける。
 
 ### コメントの付け方
 NEPL stdlib には日本語でコメントを付けます
@@ -97,14 +102,8 @@ pub fn unwrap_err <.T, .E> %fn Result .T .E .E \r:
             #intrinsic "unreachable"
 ````
 
-## NEPLg3 Compiler
+## NEPLg2.1 のセルフホストコンパイラ
 
-/stdlib/neplg3/につくるセルフホストのコンパイラです
-CLIはWASIです
-CoreはWASI無しのただのWASMにします
-
-/nepl-cli/src/main.rsではstdを使っているけど、/nepl-core/*.rsではno_stdなのと同じような感じでいきます
-
-### コメントの付け方
-
-NEPLg3 Compiler には日本語でコメントを付けます
+[セルフホスト版の設計](doc/neplg2/self_host_neplg21_compiler_design.md)に従う。
+`stdlib/neplg2/core/` は WASI に依存させず，WASI を使う CLI は `stdlib/neplg2/cli/` に置く。
+共通の中間表現とコード生成には `stdlib/compiler/` を用いる。コメントは日本語で記す。

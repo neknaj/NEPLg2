@@ -10,8 +10,8 @@ NEPLg2 に `'a'` 形式の char literal と `char` primitive type を追加す�
 
 関連 issue:
 
-- [language lacks char type and single-quoted char literals](../../issues/items/ISS-20260428T004316513Z-LANGUAGE-LACKS-CHAR-TYPE-AND-SINGLE--63768838.md)
-- [stdlib and selfhost should replace character code magic numbers with char literals](../../issues/items/ISS-20260428T004329925Z-STDLIB-AND-SELFHOST-SHOULD-REPLACE-C-CD0357FB.md)
+- [language lacks char type and single-quoted char literals](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260428T004316513Z-LANGUAGE-LACKS-CHAR-TYPE-AND-SINGLE--63768838.md)
+- [stdlib and selfhost should replace character code magic numbers with char literals](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260428T004329925Z-STDLIB-AND-SELFHOST-SHOULD-REPLACE-C-CD0357FB.md)
 
 ## 基本方針
 

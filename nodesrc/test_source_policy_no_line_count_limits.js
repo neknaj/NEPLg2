@@ -18,7 +18,7 @@ const extraScanFiles = [
     "doc/neplg2/self_host_execution_plan.md",
     "doc/neplg2/self_host_zenn_review_checklist.md",
     "doc/neplg2/self_host_zenn_review_prompt.md",
-    "issues/items/ISS-20260605T150033175Z-SELFHOST-COMPILER-DOC-COMMENTS-NEED--FF439E41.md",
+    "doc/neplg2/reviews/selfhost_documentation.md",
 ];
 
 function read(relPath) {

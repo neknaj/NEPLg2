@@ -449,7 +449,7 @@ plan review:
 完了条件:
 
 - source policy が F5fz docs、facade export、policy fields、public entry signature、clock helper / host executor / F5ek / F5el の呼び出し回数、bare / queue / timer / renderer / fallback / silent no-op 禁止を固定する。
-- focused doctest、module doctest、source policy、`nodesrc/issues.js check --dir issues`、`git diff --check` が通る。
+- focused doctest、module doctest、source policy、`node nodesrc/implementation_progress.cts --check`、`git diff --check` が通る。
 - subagent implementation review で native-only scope、F5ek/F5el 接続、owner-bearing value の Clone/Copy 禁止、docs / todo / note の一貫性が承認される。
 
 ## Phase F5ga: Bare scheduler real-loop action step boundary
@@ -490,7 +490,7 @@ plan review:
 完了条件:
 
 - source policy が F5ga docs、facade export、policy fields、public entry signature、clock helper / presenter input / executor step / F5ek / F5el の呼び出し回数、owner recovery、raw state / queue / direct host import / fallback / silent no-op 禁止を固定する。
-- focused doctest、module doctest、source policy、`nodesrc/issues.js check --dir issues`、`git diff --check` が通る。
+- focused doctest、module doctest、source policy、`node nodesrc/implementation_progress.cts --check`、`git diff --check` が通る。
 - subagent implementation review で bare-only scope、F5fy/F5ew/F5ek/F5el 接続、owner recovery、docs / todo / note の一貫性が承認される。
 
 ## Phase F5gb: Native / Bare scheduler bounded real-loop runner boundary
@@ -530,7 +530,7 @@ plan review:
 完了条件:
 
 - source policy が F5gb docs、facade export、policy shape、F5el start、F5fz / F5ga step、budget exhaustion、native clock state preservation、bare owner recovery、queue / fallback / silent no-op 禁止を固定する。
-- focused doctest、module doctest、source policy、`nodesrc/issues.js check --dir issues`、`git diff --check` が通る。
+- focused doctest、module doctest、source policy、`node nodesrc/implementation_progress.cts --check`、`git diff --check` が通る。
 - subagent implementation review で bounded runner 境界、owner recovery、禁止依存、docs / todo / note の一貫性が承認される。
 
 ## 実装開始 gate
@@ -6206,7 +6206,7 @@ node --check nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/tests.js -i tests/stdlib/gui_font_registered_face.n.md --no-tree -o tmp_gui_font_registered_face_f5nr.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=output/playground_editor_f5nr_registered_face_horizontal_metric_lookup.json
@@ -6263,7 +6263,7 @@ node --check nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/tests.js -i tests/stdlib/gui_font_registered_face.n.md --no-tree -o tmp_gui_font_registered_face_f5ns.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=output/playground_editor_f5ns_registered_face_simple_glyph_lookup.json
@@ -6308,7 +6308,7 @@ node --check nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/tests.js -i tests/stdlib/gui_font_registered_face.n.md --no-tree -o tmp_gui_font_registered_face_f5nt.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=output/playground_editor_f5nt_registered_face_simple_glyph_reader.json
@@ -6351,7 +6351,7 @@ node --check nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/test_web_gui_font_rendering_contract.js
 node nodesrc/tests.js -i tests/stdlib/gui_font_registered_face.n.md --no-tree -o tmp_gui_font_registered_face_f5nu.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=output/playground_editor_f5nu_registered_face_linear_collection.json
@@ -6402,7 +6402,7 @@ $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i tests/stdlib/g
 $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i stdlib/alloc/gui/font/sfnt/glyf_span_index.nepl --no-tree -o tmp_gui_font_sfnt_glyf_span_index_doc_f5nv.json -j 1
 $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i tests/stdlib/gui_font_sfnt_glyf_outline_point_stream_item_collection.n.md --no-tree -o tmp_gui_font_sfnt_glyf_collection_regression_f5nv.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=tmp_playground_editor_f5nv_glyf_span_index.json
@@ -6454,7 +6454,7 @@ $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i stdlib/alloc/g
 $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i tests/stdlib/gui_font_registered_face.n.md --no-tree -o tmp_gui_font_registered_face_regression_f5nw.json -j 1
 $env:NEPL_TEST_CASE_TIMEOUT_MS='180000'; node nodesrc/tests.js -i tests/stdlib/gui_font_sfnt_glyf_span_index.n.md --no-tree -o tmp_gui_font_sfnt_glyf_span_index_regression_f5nw.json -j 1
 node nodesrc/test_stdlib_documentation_contract.js
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 trunk build
 node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=tmp_playground_editor_f5nw_registered_indexed_path.json

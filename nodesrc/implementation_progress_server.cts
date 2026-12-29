@@ -12,7 +12,6 @@ type LinkedFiles = {
     items: { files: Record<string, string> }[];
     benchmarks?: { files?: Record<string, string> }[];
     comparisonLink?: string;
-    legacy: { unresolved: { href?: string }[] };
 };
 
 // 各タブからの再読み込み時に入力を照合し、生成に成功した版だけを公開する。
@@ -35,8 +34,7 @@ function linkedPaths(html: string, location: URL) {
     if (!text) return new Set<string>();
     const data: LinkedFiles = JSON.parse(text);
     const files = [data.comparisonLink, ...data.items.flatMap(item => Object.values(item.files)),
-        ...(data.benchmarks ?? []).flatMap(table => Object.values(table.files ?? {})),
-        ...data.legacy.unresolved.map(issue => issue.href)];
+        ...(data.benchmarks ?? []).flatMap(table => Object.values(table.files ?? {}))];
     const base = new URL(page, location.origin);
     return new Set(files.flatMap(ref => ref ? [new URL(ref, base).pathname] : []));
 }

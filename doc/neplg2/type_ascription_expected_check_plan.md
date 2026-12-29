@@ -4,7 +4,7 @@
 
 関連 issue:
 
-- [ISS-20260520T052151589Z-TYPE-ASCRIPTION-DOES-NOT-CONSISTENTL-BFF974A9](../../issues/items/ISS-20260520T052151589Z-TYPE-ASCRIPTION-DOES-NOT-CONSISTENTL-BFF974A9.md)
+- [ISS-20260520T052151589Z-TYPE-ASCRIPTION-DOES-NOT-CONSISTENTL-BFF974A9](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260520T052151589Z-TYPE-ASCRIPTION-DOES-NOT-CONSISTENTL-BFF974A9.md)
 - [NEPLg2 abstraction static verification plan](./abstraction_static_verification_plan.md)
 - [NEPLg2 静的検査の複雑化解消計画](./static_check_complexity_reduction_plan.md)
 

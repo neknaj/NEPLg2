@@ -124,7 +124,7 @@ function buildPacket(parsed) {
         "  最終受理には 2 件以上の独立 subagent review が必要です。この review はそのうちの 1 件として扱われます。",
         "  個別 review response では、実際に作業した subagent の id だけを `subagent_review_ids` に記録し、`subagent_review_count: 1` としてください。",
         "  個別 review response は `node nodesrc/selfhost_zenn_review_response_check.js --review-kind individual --input <review-response.md>` で検査します。",
-        "  agent は 2 件以上の個別 review response を集約し、最終受理時に `--review-kind final --record <note-or-issue.md>` で durable evidence を検査します。",
+        "  agent は 2 件以上の個別 review response を集約し、最終受理時に `--review-kind final --record <record.md>` で durable evidence を検査します。",
         "  `subagent_review_ids` と `subagent_review_count` は、個別 review でも最終集約 review でも、実際に作業した subagent の id と件数に一致させてください。",
         "  行数制限、ファイル長制限、doc comment 長制限、コメント削減を理由にしないでください。",
         "  source token 再読、scope lookup 再実行、cursor-only evidence loss、owner/free、pure/impure、authority boundary を重点確認してください。",

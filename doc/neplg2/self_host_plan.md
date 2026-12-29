@@ -2,6 +2,8 @@
 
 最終更新: 2026-05-18
 
+> この文書は NEPLg2.0 の計画を記録したものである。NEPLg2.1 では[セルフホスト版の設計](self_host_neplg21_compiler_design.md)と[作業進捗](implementation_progress.md)を参照する。以下の旧台帳に関するコマンドは廃止した。
+
 ---
 
 ## 1. 目的
@@ -259,14 +261,14 @@ node nodesrc/tests.js -i stdlib/neplg2 --no-tree -o tmp/neplg2-selfhost-placehol
 
 | Issue | 不足機能 | self-host への影響 |
 |---|---|---|
-| [ISS-20260426T010001Z-STDFS-WRITE-B7C4D923](../../issues/items/ISS-20260426T010001Z-STDFS-WRITE-B7C4D923.md) | `std/fs` の write / create / truncate API | `.wasm` や JSON を file に書けない |
-| [ISS-20260426T010002Z-STDFS-DIRLIST-C2F93A6E](../../issues/items/ISS-20260426T010002Z-STDFS-DIRLIST-C2F93A6E.md) | directory traversal / path normalization | import graph と stdlib discovery が固定 list に依存する |
-| [ISS-20260426T010003Z-STDIO-RESULT-STDERR-E48B51D0](../../issues/items/ISS-20260426T010003Z-STDIO-RESULT-STDERR-E48B51D0.md) | Result 付き stdout/stderr | diagnostics と artifact output を安全に分離できない |
-| [ISS-20260426T010004Z-TEXT-UTF8-VALIDATION-F1950B8A](../../issues/items/ISS-20260426T010004Z-TEXT-UTF8-VALIDATION-F1950B8A.md) | UTF-8 checked source loading | lexer/source map が不正 byte sequence で壊れる |
-| [ISS-20260426T010005Z-BYTEBUF-BUILDER-WASM-D63A7C11](../../issues/items/ISS-20260426T010005Z-BYTEBUF-BUILDER-WASM-D63A7C11.md) | growable byte builder | wasm emitter が raw memory に依存する |
-| [ISS-20260426T010006Z-CLIARG-TESTED-ARGS-A8D0E229](../../issues/items/ISS-20260426T010006Z-CLIARG-TESTED-ARGS-A8D0E229.md) | argv / option parsing の検証 | CLI parity と bootstrap command が不安定になる |
+| [ISS-20260426T010001Z-STDFS-WRITE-B7C4D923](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010001Z-STDFS-WRITE-B7C4D923.md) | `std/fs` の write / create / truncate API | `.wasm` や JSON を file に書けない |
+| [ISS-20260426T010002Z-STDFS-DIRLIST-C2F93A6E](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010002Z-STDFS-DIRLIST-C2F93A6E.md) | directory traversal / path normalization | import graph と stdlib discovery が固定 list に依存する |
+| [ISS-20260426T010003Z-STDIO-RESULT-STDERR-E48B51D0](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010003Z-STDIO-RESULT-STDERR-E48B51D0.md) | Result 付き stdout/stderr | diagnostics と artifact output を安全に分離できない |
+| [ISS-20260426T010004Z-TEXT-UTF8-VALIDATION-F1950B8A](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010004Z-TEXT-UTF8-VALIDATION-F1950B8A.md) | UTF-8 checked source loading | lexer/source map が不正 byte sequence で壊れる |
+| [ISS-20260426T010005Z-BYTEBUF-BUILDER-WASM-D63A7C11](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010005Z-BYTEBUF-BUILDER-WASM-D63A7C11.md) | growable byte builder | wasm emitter が raw memory に依存する |
+| [ISS-20260426T010006Z-CLIARG-TESTED-ARGS-A8D0E229](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010006Z-CLIARG-TESTED-ARGS-A8D0E229.md) | argv / option parsing の検証 | CLI parity と bootstrap command が不安定になる |
 
-セルフホスト用ソースツリー自体の不足は [ISS-20260426T010000Z-SELFHOST-SOURCE-TREE-A1E5F24C](../../issues/items/ISS-20260426T010000Z-SELFHOST-SOURCE-TREE-A1E5F24C.md) で管理する。
+セルフホスト用ソースツリー自体の不足は [ISS-20260426T010000Z-SELFHOST-SOURCE-TREE-A1E5F24C](https://github.com/neknaj/NEPLg2/blob/b4c4eda1174482fd1b7f6d3c287d8ce50f9dcee6/issues/items/ISS-20260426T010000Z-SELFHOST-SOURCE-TREE-A1E5F24C.md) で管理する。
 
 ---
 

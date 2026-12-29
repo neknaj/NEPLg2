@@ -918,7 +918,7 @@ node nodesrc/test_web_gui_shared_event_queue.js
 node nodesrc/test_native_gui_platform_behavior.js
 node nodesrc/test_stdlib_gui_layering_policy.js
 node nodesrc/run_source_policy_regressions.js --warn-only
-node nodesrc/issues.js check --dir issues
+node nodesrc/implementation_progress.cts --check
 git diff --check
 ```
 

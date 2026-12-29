@@ -2,6 +2,8 @@
 
 最終更新: 2026-04-26
 
+> この文書は NEPLg2.0 の計画を記録したものである。NEPLg2.1 では[セルフホスト版の設計](self_host_neplg21_compiler_design.md)と[作業進捗](implementation_progress.md)を参照する。以下の旧台帳に関するコマンドは廃止した。
+
 ---
 
 ## 1. 目的

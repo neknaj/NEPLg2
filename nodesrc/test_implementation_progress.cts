@@ -15,41 +15,35 @@ const source = `基準日 2026-12-24
 ## 更新方法
 更新する。
 `;
-const issues = [
-    { id: "1", status: "fixed", priority: "P0", resolved: true },
-    { id: "2", status: "wontfix", priority: "P1", resolved: true },
-    { id: "3", status: "investigating", priority: "P1", resolved: false },
-];
 
-test("検証済みだけを数え、Issue の状態と分離する", () => {
-    const report = reportFor(source, issues);
+test("作業進捗は判定表だけを集計し、検証済みの件数を分子にする", () => {
+    const report = reportFor(source);
     assert.deepEqual(report.total, { 検証済み: 1, 一部対応: 1, 未着手: 1, 未判定: 1, total: 4, remaining: 3, percent: "25.0" });
     assert.equal(report.areas[0].percent, "50.0");
     assert.equal(report.areas[1].percent, "0.0");
-    assert.equal(report.legacy.unresolved.length, 1);
-    assert.deepEqual(report.legacy.byPriority, { P0: 0, P1: 1, P2: 0, P3: 0 });
+    assert.ok(!Object.hasOwn(report, "legacy"));
     const updated = refresh(source, report);
-    assert.equal(refresh(updated, reportFor(updated, issues)), updated);
-    assert.equal(reportFor(source.replace("一部対応", "検証済み"), issues).total.percent, "50.0");
+    assert.equal(refresh(updated, reportFor(updated)), updated);
+    assert.equal(reportFor(source.replace("一部対応", "検証済み")).total.percent, "50.0");
 });
 
 test("作業の種類は登録時期から独立し、分野をまたいで継承されない", () => {
     const text = source.replace("### A　型検査", "### A　型検査\n#### 新規実装")
         .replace("## 更新方法", "| B11 | 検証済み | 再検査 | 修正例 |\n### I　コンパイラ基盤\n#### 新規実装\n| I01 | 一部対応 | 検査 | 試験中 |\n## 更新方法");
-    const report = reportFor(text, issues);
+    const report = reportFor(text);
     assert.deepEqual(report.workGroups.map((g: typeof report.workGroups[number]) =>
         [g.work, g.total.total, g.total.検証済み]), [["修正", 3, 1], ["新規実装", 3, 1]]);
     assert.deepEqual(report.groups.map((g: typeof report.groups[number]) => g.total.total), [4, 2]);
     assert.equal(report.total.total, 6);
     const md = refresh(text, report);
-    assert.equal(refresh(md, reportFor(md, issues)), md);
+    assert.equal(refresh(md, reportFor(md)), md);
     assert.match(md, /### 修正進捗[\s\S]*### 新規実装進捗[\s\S]*### 当初の計画/);
-    assert.throws(() => reportFor(text.replace("#### 新規実装", "#### 不明"), issues), /判定表/);
+    assert.throws(() => reportFor(text.replace("#### 新規実装", "#### 不明")), /判定表/);
 });
 
 test("初版と追加項目を分け、分野ごとの件数には両区分を含める", () => {
     const text = source.replace("### B", "| A06 | 検証済み | 追加条件 | 確認した。 |\n### B");
-    const report = reportFor(text, issues);
+    const report = reportFor(text);
     assert.deepEqual(report.groups.map((g: typeof report.groups[number]) => [g.plan, g.total.total, g.total.検証済み]),
         [["当初の計画", 4, 1], ["追加項目", 1, 1]]);
     assert.equal(report.areas[0].total, 3);
@@ -57,9 +51,9 @@ test("初版と追加項目を分け、分野ごとの件数には両区分を�
     assert.equal(report.total.total, 5);
     const updated = refresh(text, report);
     assert.match(updated, /### 当初の計画[\s\S]*\| 小計 \| 4 [\s\S]*### 追加項目[\s\S]*\| 小計 \| 1 /);
-    assert.equal(refresh(updated, reportFor(updated, issues)), updated);
-    assert.equal(reportFor(text.replace("確認した。", "再検査した。"), issues).items[2].plan, "追加項目");
-    assert.equal(reportFor(source, issues).groups.length, 1);
+    assert.equal(refresh(updated, reportFor(updated)), updated);
+    assert.equal(reportFor(text.replace("確認した。", "再検査した。")).items[2].plan, "追加項目");
+    assert.equal(reportFor(source).groups.length, 1);
 });
 
 test("根拠のリンクは同じディレクトリ、見出し、コードを含むラベルに対応する", () => {
@@ -85,16 +79,18 @@ test("根拠の欠落、誤記、重複、分野の不一致を黙って除外�
     for (const [key, value] of [
         ["型の比較例", ""], ["未判定", "完了"], ["A02", "A01"], ["B01", "A03"], ["2026-12-24", "2026-02-30"],
         ["<!-- progress:end -->", ""], ["| B02", "B02"], ["## 判定の根拠", "## 判定"],
-    ]) assert.throws(() => reportFor(source.replace(key, value), issues), Error, key);
-    assert.throws(() => reportFor(source, [{ ...issues[0], resolved: false }]), /矛盾/);
+    ]) assert.throws(() => reportFor(source.replace(key, value)), Error, key);
 });
 
-test("Issue の件名を HTML や置換パターンとして解釈しない", () => {
+test("旧集計を更新すると判定表だけが残り、根拠の文字列を HTML として解釈しない", () => {
     const title = "</script><div>$&";
-    const report = reportFor(source, [{ ...issues[2], title }]);
+    const md = source.replace("<!-- progress:start -->","<!-- progress:start -->\n旧台帳の集計")
+        .replace("型の比較例", () => title);
+    const report = reportFor(md);
+    assert.doesNotMatch(refresh(md, report), /旧台帳/);
     const data = renderHtml("<!-- REPORT -->", report);
     assert.ok(!data.includes("<"));
-    assert.equal(JSON.parse(data).legacy.unresolved[0].title, title);
+    assert.equal(JSON.parse(data).items[0].evidence, title);
 });
 
 const { progressHistory, timestamp } = require("./implementation_history.cts");
@@ -130,7 +126,7 @@ test("コミット時刻と HTML の生成時刻を独立に JST で表示する
 });
 
 test("Git の履歴がないときは生成日時だけを表示し、コミットを推定しない", () => {
-    const report = reportFor(source, issues);
+    const report = reportFor(source);
     const history = progressHistory(report.items, () => null, new Date(0));
     const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
     assert.equal(data.head, null);
@@ -149,7 +145,7 @@ test("初回登録以降に追加した項目は追加したコミットで比�
         ].join("\n");
         return "";
     };
-    const report = reportFor(source, issues);
+    const report = reportFor(source);
     const history = progressHistory(report.items, read);
     const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
     assert.equal(data.items[0].rank, undefined);
@@ -159,7 +155,7 @@ test("初回登録以降に追加した項目は追加したコミットで比�
 });
 
 test("登録のみの行を除き、未コミット、直近の判定・実装の順に並べる", () => {
-    const report = reportFor(source, issues);
+    const report = reportFor(source);
     const entry = (kind: string, day: number) => ({ kind, at: "2026-12-2" + day + "T18:50:30+09:00" });
     const records = {
         A01: { entries: [entry("登録", 5)] },
@@ -181,7 +177,7 @@ test("未コミットの更新日時に過去のコミットを流用せず、�
     };
     const snapshot = (text: string, previous: string, second: number, data = records) => {
         const saved = new Date(Date.UTC(2026,11,28,0,0,second));
-        const html = renderHtml("<!-- REPORT -->", reportFor(text, issues), undefined, { records: data }, [],
+        const html = renderHtml("<!-- REPORT -->", reportFor(text), undefined, { records: data }, [],
             previousReport(previous, saved));
         return { rows: JSON.parse(html).items, page: '<script type="application/json" id="data">'+html+'</script>' };
     };
@@ -204,19 +200,8 @@ test("未コミットの更新日時に過去のコミットを流用せず、�
     assert.equal(partial.rows[1].updated, "2026-12-28T09:00:05+09:00");
 });
 
-test("未解決 Issue は台帳の更新日で比較し、同日の行は台帳順を保つ", () => {
-    const rows = ["2026-09-23", "2026-11-01", "2026-11-01"].map((updated, i) =>
-        ({ ...issues[2], id: String(i), updated }));
-    const report = reportFor(source, [...rows, issues[0]]);
-    const history = progressHistory(report.items, () => null);
-    const data = JSON.parse(renderHtml("<!-- REPORT -->", report, undefined, history));
-    assert.deepEqual(data.legacy.unresolved.map((x: { rank: number }) => x.rank), [2, 0, 1]);
-    assert.equal(data.legacy.unresolved[0].updated, rows[0].updated);
-    assert.equal(data.items[0].rank, undefined);
-});
-
 test("コミット件名に含まれる HTML をデータとして保持する", () => {
-    const report = reportFor(source, issues);
+    const report = reportFor(source);
     const title = "</script><img src=x>$&";
     const line = "a".repeat(40) + " 0 " + title;
     const read = (args: string[]) => args[0] === "show" ? line : "";
@@ -231,7 +216,6 @@ test("HTTP は進捗表と参照先だけを配信し、再生成した内容を
     const render = (label: string) => '<script type="application/json" id="data">' + JSON.stringify({
         label, items: [{ files: { test: "../nepl-core/tests/lexer.rs",
             section: "../doc/neplg2/numeric_semantics.md#"+encodeURIComponent("整数の幅は引数型から決定する") } }],
-        legacy: { unresolved: [] },
     }) + '</script>';
     let html = render("1");
     const server: import("node:http").Server = createProgressServer(() => html);
@@ -280,7 +264,7 @@ test("進捗の再読み込みは同じ長さの変更を反映し、失敗し�
         if (code === "?") throw Error("invalid row");
         const file = code === "J02" ? "lexer.rs" : "string.rs";
         return '<script type="application/json" id="data">' + JSON.stringify({
-            code, head, items: [{ files: { test: "../nepl-core/tests/"+file } }], legacy: { unresolved: [] },
+            code, head, items: [{ files: { test: "../nepl-core/tests/"+file } }],
         }) + "</script>";
     });
     const server: import("node:http").Server = createProgressServer(read);

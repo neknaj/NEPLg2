@@ -8,16 +8,14 @@ const { test }: typeof import("node:test") = require("node:test");
 const { chromium }: typeof import("playwright-core") = require("playwright-core");
 const { reportFor, renderHtml } = require("../nodesrc/implementation_progress.cts");
 const { createProgressServer } = require("../nodesrc/implementation_progress_server.cts");
-const { buildIndex } = require("../nodesrc/issues.js");
 
 type Progress = {
     items: {
-        id: string; work: string; plan: string; goal: string; evidence: string; files: Record<string, string>;
+        id: string; state: string; work: string; plan: string; goal: string; evidence: string; files: Record<string, string>;
         pending?: boolean; editedAt?: string; entries: { hash: string; subject: string }[];
     }[];
     groups: { total: { total: number } }[];
     workGroups: { work: string; total: { total: number } }[];
-    legacy: { unresolved: { href: string }[] };
 };
 
 let snapshot: string | undefined;
@@ -26,7 +24,7 @@ function progressPage(): string {
     const root = path.resolve(__dirname, "..");
     const source = fs.readFileSync(path.join(root, "doc/neplg2/implementation_progress.md"), "utf8");
     const template = fs.readFileSync(path.join(root, "nodesrc/implementation_progress.html"), "utf8");
-    const report = reportFor(source.replaceAll("\r\n", "\n"), buildIndex(path.join(root, "issues")).issues);
+    const report = reportFor(source.replaceAll("\r\n", "\n"));
     const html: unknown = renderHtml(template, report, path.join(root, "tmp/implementation_progress.html"));
     assert.ok(typeof html === "string");
     snapshot = html;
@@ -324,22 +322,23 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
             }
             linkCount += expected.length;
         }
-        for (const item of report.legacy.unresolved) {
-            if (!item.href) throw Error("Issue の参照先がない。");
-            targets.add(new URL(item.href, location.href).href);
-        }
         element("#plans h2:last-of-type button").click();
         const added = allRows.rows.length;
         element("#reset").click();
         const total = allRows.rows.length;
         const badges = allRows.querySelectorAll(".addition").length;
-        element("#older").click();
-        const legacy = allRows.rows.length;
+        if (document.querySelector("#legacy, #older")) throw Error("旧台帳の表示が残っている");
+        element("#remaining").click();
+        const remaining = Array.from(allRows.rows, row => row.dataset.id).sort();
+        const expectedRemaining = report.items.filter(item => item.state !== "検証済み").map(item => item.id).sort();
+        if (element<HTMLSelectElement>("#state").value !== "残る項目") throw Error("状態の同期");
+        element("#current").click();
+        if (element<HTMLSelectElement>("#state").value) throw Error("全項目の再表示");
         element("#addedMap .cell").click();
         return {
             workGrids, workExpected: report.workGroups.map(group => group.total.total), features, selected, expectedIds,
             grids, expected: report.groups.map(group => group.total.total), added, total, badges,
-            legacy, issueCount: report.legacy.unresolved.length, restored: allRows.rows.length,
+            remaining, expectedRemaining, restored: allRows.rows.length,
             mismatches, targets: Array.from(targets), linkCount, commits: commits.size,
         };
     });
@@ -351,7 +350,7 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
     assert.equal(audit.added, audit.grids[1]);
     assert.equal(audit.badges, audit.added);
     assert.equal(audit.total, audit.grids[0] + audit.grids[1]);
-    assert.equal(audit.legacy, audit.issueCount);
+    assert.deepEqual(audit.remaining, audit.expectedRemaining);
     assert.equal(audit.restored, audit.total);
     assert.ok(audit.linkCount > 0);
     const documents = new Set<string>();
@@ -372,7 +371,7 @@ test("修正と新規実装を計画と分野から独立して絞り込み、�
             documents.add(dest.href);
         }
     }
-    t.diagnostic("文書リンク " + audit.linkCount + " 件、節 " + sections + " 件、Issue " + audit.issueCount + " 件、コミット " + audit.commits + " 件");
+    t.diagnostic("文書リンク " + audit.linkCount + " 件、節 " + sections + " 件、残る項目 " + audit.remaining.length + " 件、コミット " + audit.commits + " 件");
     for (const area of ["I", "J", "K", "L"]) {
         await page.goto(url + "/?area=" + area);
         const rows = page.locator('#items tr[data-id^="' + area + '"]');

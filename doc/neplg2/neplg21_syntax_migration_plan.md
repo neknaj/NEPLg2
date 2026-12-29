@@ -260,7 +260,7 @@ NEPLg2.1 移行で後続 phase を変えないため、frontend は次の境界�
 - `cargo test -p nepl-core --test generics`
 - `cargo test -p nepl-core --test functions`
 - `cargo test -p nepl-core --test overload`
-- `node nodesrc/issues.js check --dir issues`
+- `node nodesrc/implementation_progress.cts --check`
 - `git diff --check`
 - `trunk build`
 - `node nodesrc/cli.js -i tests/playground_editor --playground-editor-tests -o json=tmp/playground-editor-neplg21-20260524.json`
