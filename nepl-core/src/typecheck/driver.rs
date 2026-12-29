@@ -1385,7 +1385,8 @@ pub(crate) fn typecheck_in_session(
     });
     checkpoint("body_cache");
     // 最初の利用側関数が無効な場合、検査済みの範囲は列の末尾まで続くことがある。
-    for definition in 0..=declarations.len() {
+    let first = bodies.as_ref().map_or(0, |plan| plan.first_unchecked());
+    for definition in first..=declarations.len() {
         if let Some(plan) = bodies.as_mut().filter(|plan| definition == plan.boundary()) {
             plan.record(
                 &env, &ctx, &root_labels, &strings, &functions, &constructor_functions, &diagnostics,
@@ -1400,8 +1401,8 @@ pub(crate) fn typecheck_in_session(
         let (mut body_labels, type_param_bounds) = signature_scopes
             .remove(&definition)
             .unwrap_or_else(|| (root_labels.clone(), BoundEnv::new()));
-        if bodies.as_mut().is_some_and(|plan| plan.reuse(definition)) {
-            continue;
+        if let Some(plan) = &mut bodies {
+            plan.checked_function();
         }
         let mut nested_functions = super::captures::NestedFunctions::default();
         match check_function(

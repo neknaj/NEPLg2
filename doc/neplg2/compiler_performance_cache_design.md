@@ -296,6 +296,14 @@ CLI と Web 版は標準ライブラリのソースとともに[解析済みデ�
 
 比較は標準ライブラリ全体の初回解析、対象プログラムの依存先をソースから解析する場合、同梱した構文木を復元する場合、同じセッション内でユーザーコードを編集する場合に分ける。生成物の一致と解析件数を確認した上で、コンパイラの配布サイズと実時間を別々に測定する。
 
+## 依存先の型検査と編集後の再利用
+
+[型検査のセッション](../../nepl-core/src/typecheck/body_prefix.rs)は、依存先の検査を終え、ルートファイルの最初の関数の検査を始める時点の型表、名前の束縛、関数本体、文字列をまとめて保持する。ルートファイル内のどの関数を編集した場合にも、[依存先と宣言の照合](../../nepl-core/src/typecheck/body_prefix/source.rs)が成立すれば、保持した状態から検査を再開する。ルートの関数本体はすべて検査する。
+
+関数の宣言、依存するファイルの内容と順序、型や権限、対象、ビルド設定の変更によって照合が成立しない場合は、依存先を含めて再検査する。後続の宣言の位置が変わる編集も再検査の対象である。高階関数については、依存先の制約に編集後のルートの制約を加えて返却境界を求める。[編集の回帰検査](../../nepl-core/src/compiler/resource_generation/tests/body_replay/root_edits.rs)は宣言順の変更と依存先の編集も含む。
+
+型検査の再利用と [Wasm の関数本体の再利用](../../nepl-core/src/codegen_wasm/session.rs)は独立に判定する。後者は生成に使用した HIR、呼び出し先、文字列の配置、領域の確保方法を照合する。編集に伴う処理量は、[同じセッションと新規セッションでの生成結果](../../nodesrc/test_wasm_function_cache.mts)の一致と、各段階の再利用件数で確認する。
+
 ## CompilerSession first checkpoint
 
 2026-05-27 の first checkpoint では、公開 API の境界を先に session 化した。現在の `CompilerSession` は bundled stdlib source table の保持までを行い、parse / typecheck / Resource IR summary cache はまだ持たない。

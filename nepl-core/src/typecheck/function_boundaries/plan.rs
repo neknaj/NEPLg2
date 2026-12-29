@@ -1,5 +1,5 @@
 //! 宣言の収集時に、返却境界を必要とする関数と関数を返す定義の所在を記録する。
-//! 入口本体の編集では、変更部分に由来する制約を含まない集合から伝播をやり直す。
+//! 本体の編集では、依存先の制約に利用側の各関数の制約を加え、返却境界を再計算する。
 
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
@@ -18,7 +18,7 @@ pub(in crate::typecheck) struct Declarations<'a> {
     providers: BTreeMap<u32, bool>,
 }
 
-/// AST とソースの一致を確認済みの、変更本体以外の情報。名前索引は一時的な
+/// AST とソースの一致を確認済みの宣言と、先頭部分の制約。名前索引は一時的な
 /// 参照を保持しない。番号は gate と依存先の除外を適用した後の宣言順である。
 #[derive(Debug)]
 struct Stable {
@@ -27,6 +27,7 @@ struct Stable {
     active: Vec<Span>,
     aliases: Vec<Span>,
     index: names::Index,
+    prefix: usize,
     constraints: Constraints,
 }
 
@@ -77,7 +78,21 @@ impl<'a> Declarations<'a> {
 
     /// 関数値を返す定義がなければ、返却を要求できるのは複数引数の関数を
     /// 受け取る本体と、局所関数を宣言した本体に限られる。
-    fn include_consumers(&mut self, imports: &ImportResolution) {
+    fn include_consumers(
+        &mut self,
+        imports: &ImportResolution,
+        aliases: &[&FnAlias],
+        index: &names::Index,
+    ) {
+        for (alias, target) in aliases.iter().zip(&index.targets) {
+            let Some(source) = *target else { continue };
+            if Function::declared(&self.functions[source].signature)
+                .is_some_and(Function::returns_function)
+            {
+                let public = self.providers.entry(alias.name.span.file_id.0).or_default();
+                *public |= alias.vis == Visibility::Pub;
+            }
+        }
         if self.providers.is_empty() {
             return;
         }
@@ -108,14 +123,14 @@ impl<'a> Declarations<'a> {
         mut self,
         imports: &ImportResolution,
         aliases: &[&'a FnAlias],
-        session: Option<(Span, Option<&Plan>)>,
+        session: Option<(usize, Option<&Plan>)>,
     ) -> (Plan, Vec<&'a FnDef>) {
         if self.check_body.is_empty() {
             return (Plan::default(), self.functions);
         }
-        let edited = session.map(|(name, _)| name);
+        let prefix = session.map_or(self.functions.len(), |(count, _)| count);
         let stable = session.and_then(|(_, cached)| cached?.stable.as_ref()).filter(|prior| {
-            prior.gates == self.gates
+            prior.prefix == prefix && prior.gates == self.gates
                 && &prior.imports == imports
                 && prior.active.iter().copied().eq(self.functions.iter().map(|f| f.name.span))
                 && prior.aliases.iter().copied().eq(aliases.iter().map(|a| a.name.span))
@@ -123,47 +138,41 @@ impl<'a> Declarations<'a> {
         let mut plan = Plan::default();
         let mut fixed = Constraints::default();
         if let Some(prior) = stable {
+            self.include_consumers(imports, aliases, &prior.index);
             plan.stable = Some(Arc::clone(prior));
             fixed = prior.constraints.clone();
         } else {
             let index = names::Declarations { imports, functions: &self.functions, aliases }.build();
-            for (alias, target) in aliases.iter().zip(&index.targets) {
-                let Some(source) = *target else { continue };
-                if Function::declared(&self.functions[source].signature)
-                    .is_some_and(Function::returns_function)
-                {
-                    let public = self.providers.entry(alias.name.span.file_id.0).or_default();
-                    *public |= alias.vis == Visibility::Pub;
-                }
-            }
-            self.include_consumers(imports);
+            self.include_consumers(imports, aliases, &index);
             let names = names::Declarations { imports, functions: &self.functions, aliases };
             let mut collect = Collector::new(self.gates, names, &index, fixed);
-            for index in self.check_body {
-                let f = self.functions[index];
-                if Some(f.name.span) != edited {
-                    collect.function(f);
-                }
+            for &index in &self.check_body {
+                if index >= prefix { break; }
+                collect.function(self.functions[index]);
             }
             fixed = collect.constraints;
-            if edited.is_some() {
+            if session.is_some() {
                 plan.stable = Some(Arc::new(Stable {
                     gates: self.gates,
                     imports: imports.clone(),
                     active: self.functions.iter().map(|f| f.name.span).collect(),
                     aliases: aliases.iter().map(|a| a.name.span).collect(),
                     index,
+                    prefix,
                     constraints: fixed.clone(),
                 }));
             }
         }
-        if let (Some(name), Some(stable)) = (edited, &plan.stable) {
-            if let Some(&f) = self.functions.iter().find(|f| f.name.span == name) {
-                let names = names::Declarations { imports, functions: &self.functions, aliases };
-                let mut collect = Collector::new(self.gates, names, &stable.index, fixed);
-                collect.function(f);
-                fixed = collect.constraints;
+        // ルートのどの本体でも、局所関数の追加や引数の変更によって
+        // 依存先の仮引数に要求される返却位置が変化し得る。
+        if let Some(stable) = &plan.stable {
+            let names = names::Declarations { imports, functions: &self.functions, aliases };
+            let mut collect = Collector::new(self.gates, names, &stable.index, fixed);
+            let start = self.check_body.partition_point(|&index| index < prefix);
+            for &index in &self.check_body[start..] {
+                collect.function(self.functions[index]);
             }
+            fixed = collect.constraints;
         }
         let resolved = fixed.finish();
         plan.resolved = (!resolved.is_empty()).then(|| Arc::new(resolved));

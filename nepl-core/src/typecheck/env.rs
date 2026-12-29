@@ -1,5 +1,6 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -246,20 +247,48 @@ impl Scope {
     }
 }
 
+/// 登録後の大域スコープは関数本体の検査中もスナップショットと共有する。
+/// 定義を変更するときだけ索引と束縛をまとめて複製する。局所スコープは直接保持する。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ScopeStorage {
+    Global(Arc<Scope>),
+    Local(Scope),
+}
+
+impl core::ops::Deref for ScopeStorage {
+    type Target = Scope;
+
+    fn deref(&self) -> &Scope {
+        match self {
+            Self::Global(scope) => scope,
+            Self::Local(scope) => scope,
+        }
+    }
+}
+
+impl core::ops::DerefMut for ScopeStorage {
+    fn deref_mut(&mut self) -> &mut Scope {
+        match self {
+            Self::Global(scope) => Arc::make_mut(scope),
+            Self::Local(scope) => scope,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Env {
-    pub(super) scopes: Vec<Scope>,
+    pub(super) scopes: Vec<ScopeStorage>,
 }
 
 impl Env {
     pub(super) fn new() -> Self {
         Self {
-            scopes: vec![Scope::default()],
+            scopes: vec![ScopeStorage::Global(Arc::default())],
         }
     }
 
     pub(super) fn push_scope(&mut self) {
-        self.scopes.push(Scope::default());
+        self.scopes.push(ScopeStorage::Local(Scope::default()));
     }
 
     pub(super) fn pop_scope(&mut self) {
@@ -307,6 +336,10 @@ impl Env {
         let Some(scope) = self.scopes.first_mut() else {
             return false;
         };
+        if !scope.callable_indices.contains_key(name) {
+            return false;
+        }
+        let scope: &mut Scope = scope;
         let mut found = false;
         for &i in scope.callable_indices.get(name).into_iter().flatten() {
             let binding = &mut scope.callables[i];
@@ -417,9 +450,16 @@ impl Env {
     }
 
     pub(super) fn lookup_value(&self, name: &str) -> Option<&Binding> {
-        self.lookup_all_any_defined(name)
-            .into_iter()
-            .find(|b| b.kind.is_var())
+        for scope in self.scopes.iter().rev() {
+            if let Some(value) = scope.values.iter().find(|b| b.defined && b.name == name) {
+                return Some(value);
+            }
+            // 内側の関数宣言は、同名の外側の値を隠す。未定義の仮束縛は除く。
+            if scope.callables_named(name).any(|b| b.defined) {
+                break;
+            }
+        }
+        None
     }
 
     pub(super) fn lookup_value_with_scope(&self, name: &str) -> Option<(&Binding, usize)> {

@@ -146,3 +146,45 @@ fn a_referenced_definition_is_reachable_only_through_surviving_aliases() {
         );
     }
 }
+
+#[test]
+fn a_snapshot_shares_global_bindings_until_the_next_mutation() {
+    let mut types = TypeCtx::new();
+    let ty = types.function(vec![], vec![types.i32()], types.i32(), Effect::Pure);
+    let mut env = Env::new();
+    env.insert_global(function("pick", ty, 1, 10));
+    let snapshot = env.clone();
+    let bindings = |env: &Env| env.scopes[0].callables().as_ptr();
+    assert_eq!(bindings(&env), bindings(&snapshot));
+    env.push_scope();
+    env.insert_local(function("pick", ty, 2, 20)).unwrap();
+    assert_eq!(positions(&env, "pick"), [20, 10]);
+    assert_eq!(positions(&snapshot, "pick"), [10]);
+    env.pop_scope();
+    assert_eq!(bindings(&env), bindings(&snapshot));
+    assert_eq!(env, snapshot);
+    env.remove_duplicate_func_in_file("pick", ty, &BoundEnv::new(), Span::new(FileId(1), 40, 41), &types);
+    env.insert_global(function("pick", ty, 1, 40));
+    assert_ne!(bindings(&env), bindings(&snapshot));
+    assert_eq!(positions(&env, "pick"), [40]);
+    assert_eq!(positions(&snapshot, "pick"), [10]);
+    assert_ne!(env, snapshot);
+}
+
+#[test]
+fn a_local_callable_only_hides_an_outer_value_when_defined() {
+    let ty = TypeCtx::new().i32();
+    let mut env = Env::new();
+    let mut value = function("item", ty, 1, 10);
+    value.kind = BindingKind::Var(None);
+    env.insert_local(value).unwrap();
+    env.push_scope();
+    let mut placeholder = function("item", ty, 1, 20);
+    placeholder.defined = false;
+    env.insert_local(placeholder).unwrap();
+    assert_eq!(env.lookup_value("item").unwrap().span.start, 10);
+    env.insert_local(function("item", ty, 1, 30)).unwrap();
+    assert!(env.lookup_value("item").is_none());
+    env.pop_scope();
+    assert_eq!(env.lookup_value("item").unwrap().span.start, 10);
+}

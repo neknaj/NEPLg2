@@ -2,6 +2,7 @@ use super::*;
 use crate::ast::{FnBody, Stmt};
 
 mod retained;
+mod root_edits;
 
 const LIB: &str = "fn hidden %fn void i32 \\void: 1\n";
 

@@ -194,3 +194,25 @@ test("外部関数を関数値で渡す場合、編集後に到達する import 
         compiler.free();
     }
 });
+
+test("複数の関数があるファイルの末尾を編集すると、依存先の型検査結果だけを再利用する", async () => {
+    const compiler = await createCompiler();
+    const source = [
+        "#entry main", "#target core", "#no_prelude", '#import "./value" as *',
+        "fn first %fn void i32 \\void: 2",
+        "fn main %fn void i32 \\void: value 4", "",
+    ].join("\n");
+    const files = { "/src/value.nepl": "#no_prelude\npub fn value %fn i32 i32 \\x: x\n" };
+    try {
+        assert.equal(value(compiler.compare(source, files)), 4);
+        const before = compiler.bodies();
+        assert.equal(value(compiler.compare(source.replace("value 4", "value 52"), files)), 52);
+        const after = compiler.bodies();
+        assert.equal(after.hits - before.hits, 1);
+        assert.equal(after.reused - before.reused, 1);
+        assert.equal(after.checked - before.checked, 2);
+        assert.equal(after.stores, before.stores);
+    } finally {
+        compiler.free();
+    }
+});

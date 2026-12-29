@@ -9,13 +9,14 @@ use alloc::vec::Vec;
 use super::env::Env;
 use super::function_boundaries::Plan as FunctionBoundaries;
 use super::type_expr::{LabelEnv, StringTable};
-use crate::ast::{Block, FnBody, FnDef, Module, Stmt};
+use crate::ast::Module;
 use crate::compiler::{CompileStageNow, CompileStageTimings};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::hir::HirFunction;
 use crate::source_map::SourceMap;
-use crate::span::Span;
 use crate::types::TypeCtx;
+
+mod source;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BodyPrefixStats {
@@ -79,10 +80,9 @@ pub(super) struct PreparedBodies<'a, 'm> {
     previous: Option<Box<CheckedBodies>>,
     module: &'m Module,
     text: &'m str,
-    edited_item: usize,
+    first_root: usize,
     preceding_functions: usize,
-    name: Span,
-    lookup_ms: f64,
+    lookup_ms: Option<f64>,
 }
 
 pub(super) struct BodyPlan<'a> {
@@ -91,85 +91,6 @@ pub(super) struct BodyPlan<'a> {
     capture: Option<Box<Input>>,
     diagnostic_start: usize,
     checked: usize,
-}
-
-fn boundary(module: &Module, sources: &SourceMap) -> Option<(usize, Span)> {
-    let root = module.root.span.file_id;
-    let mut has_dependency = false;
-    for (index, item) in module.root.items.iter().enumerate() {
-        let Stmt::FnDef(f) = item else { continue };
-        if f.name.span.file_id != root {
-            // 依存先の全文照合が及ぶのは、SourceMap に登録されたファイルだけである。
-            let name = f.name.span;
-            let source = sources.get(name.file_id)?;
-            let body = match &f.body {
-                FnBody::Parsed(block) => block.span,
-                FnBody::Wasm(block) => block.span,
-                FnBody::LlvmIr(block) => block.span,
-            };
-            if body.file_id != name.file_id || name.end > body.start
-                || source.get(name.start as usize..name.end as usize)?.is_empty()
-                || source.get(body.start as usize..body.end as usize)?.is_empty()
-            {
-                return None;
-            }
-            has_dependency = true;
-            continue;
-        }
-        let FnBody::Parsed(body) = &f.body else { return None };
-        // AST を直接渡す呼び出しでも、宣言に重なる範囲を編集可能な本体として扱わない。
-        // 署名の推論時には明示的な型の位置が存在しない。
-        let before_body = |span: Span| {
-            span.file_id == root && span.start < span.end && span.end <= body.span.start
-        };
-        let signature = f.signature.span();
-        return (has_dependency && body.span.file_id == root && body.span.start < body.span.end
-            && before_body(f.name.span)
-            && (signature == Span::dummy() || before_body(signature))
-            && f.type_params.iter().all(|p| before_body(p.name.span))
-            && f.params.iter().all(|p| before_body(p.span)))
-            .then_some((index, body.span));
-    }
-    None
-}
-
-impl Input {
-    /// マージ済みの構文木と SourceMap は独立の入力である。ルートの本体以外は両方を照合する。
-    fn matches_source(
-        &self,
-        current: &Module,
-        root_text: &str,
-        index: usize,
-        span: Span,
-    ) -> bool {
-        let Module { doc, indent_width, directives, root: Block { items, span: root_span } } = current;
-        let previous = &self.module;
-        let old = &previous.root.items;
-        let start = span.start as usize;
-        if self.root_text.get(..start) != root_text.get(..start)
-            || doc != &previous.doc || *indent_width != previous.indent_width
-            || directives != &previous.directives || root_span != &previous.root.span
-            || items.len() != old.len()
-        {
-            return false;
-        }
-        let (Stmt::FnDef(f), Stmt::FnDef(g)) = (&items[index], &old[index]) else { return false };
-        let FnDef { is_lambda, doc, vis, name, no_shadow, type_params, signature, params, body: _ } = f;
-        let FnBody::Parsed(prior) = &g.body else { return false };
-        // 末尾の関数では本文の長さが変わっても、先行する宣言と定義の位置は変化しない。
-        // 本文より後の空白とコメントも、それぞれの終端からバイト単位で比較する。
-        if prior.span.file_id != span.file_id || prior.span.start != span.start
-            || prior.span.end != span.end && index + 1 != items.len()
-            || self.root_text.get(prior.span.end as usize..) != root_text.get(span.end as usize..)
-        {
-            return false;
-        }
-        // field_accessor は本体から決まり、別名を含む宣言表にも反映される。
-        *is_lambda == g.is_lambda && doc == &g.doc && *vis == g.vis
-            && name == &g.name && *no_shadow == g.no_shadow
-            && type_params == &g.type_params && signature == &g.signature && params == &g.params
-            && items[..index] == old[..index] && items[index + 1..] == old[index + 1..]
-    }
 }
 
 impl<'a> BodySession<'a> {
@@ -190,16 +111,19 @@ impl<'a> BodySession<'a> {
     ) -> Option<PreparedBodies<'a, 'm>> {
         let previous = self.slot.take();
         let sources = sources?;
-        let (index, span) = boundary(module, sources)?;
-        let Stmt::FnDef(f) = &module.root.items[index] else { return None };
+        let (first_root, span) = source::boundary(module, sources)?;
         let text = sources.get(span.file_id)?;
         text.get(span.start as usize..span.end as usize)?;
-        let start = self.start();
-        let previous = previous.filter(|prior| prior.input.matches_source(module, text, index, span));
-        let lookup_ms = start.zip(self.start()).map_or(0.0, |(start, end)| end - start);
+        // 初回は候補がない。構文木の照合と宣言表の照合だけを検索時間に含める。
+        let mut lookup_ms = None;
+        let previous = previous.and_then(|prior| {
+            let start = self.start();
+            let same = prior.input.matches_source(module, text, first_root);
+            lookup_ms = start.zip(self.start()).map(|(start, end)| end - start);
+            same.then_some(prior)
+        });
         Some(PreparedBodies {
-            session: self, previous, module, text, edited_item: index, preceding_functions: 0,
-            name: f.name.span, lookup_ms,
+            session: self, previous, module, text, first_root, preceding_functions: 0, lookup_ms,
         })
     }
 }
@@ -208,13 +132,13 @@ impl<'a> PreparedBodies<'a, '_> {
     /// 編集可能な関数の直前を、元の文の位置から有効な関数列の境界へ移す。
     /// 条件や同じ宣言の再取り込みで除外した関数は数えない。
     pub(super) fn include_function(&mut self, item: usize) {
-        if item < self.edited_item {
+        if item < self.first_root {
             self.preceding_functions += 1;
         }
     }
 
-    pub(super) fn boundary_inputs(&self) -> (Span, Option<&FunctionBoundaries>) {
-        (self.name, self.previous.as_ref().map(|prior| &prior.input.boundaries))
+    pub(super) fn boundary_inputs(&self) -> (usize, Option<&FunctionBoundaries>) {
+        (self.preceding_functions, self.previous.as_ref().map(|prior| &prior.input.boundaries))
     }
 
     pub(super) fn begin(
@@ -227,16 +151,18 @@ impl<'a> PreparedBodies<'a, '_> {
         constructors: &mut BTreeMap<String, HirFunction>,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Option<BodyPlan<'a>> {
-        if !ctx.at_snapshot_boundary() || diagnostics.iter().any(|d| d.severity == Severity::Error) {
+        if self.preceding_functions == 0 || !ctx.at_snapshot_boundary()
+            || diagnostics.iter().any(|d| d.severity == Severity::Error)
+        {
             return None;
         }
         let Self {
-            mut session, previous, module, text, preceding_functions, name, lookup_ms, ..
+            mut session, previous, module, text, preceding_functions, lookup_ms, ..
         } = self;
-        let start = session.start().map(|now| now - lookup_ms);
+        let start = lookup_ms.and_then(|elapsed| session.start().map(|now| now - elapsed));
         let matched = previous.filter(|prior| {
             let input = &prior.input;
-            input.boundaries.same_dependencies(&boundaries, name.file_id.0)
+            input.boundaries.same_dependencies(&boundaries, module.root.span.file_id.0)
                 && env == &input.declarations && ctx.same_codegen_types(&input.types)
         });
         session.finish("typecheck_body_lookup", start);
@@ -279,14 +205,14 @@ impl BodyPlan<'_> {
         self.boundary
     }
 
-    /// 今回の宣言列で署名スコープを取り出した後、同じ列内番号で再利用を判定する。
-    pub(super) fn reuse(&mut self, definition: usize) -> bool {
-        if definition < self.boundary && self.capture.is_none() {
-            return true;
-        }
+    /// 検査済みの範囲では各関数の名前解決と型パラメータのスコープ復元も省く。
+    pub(super) fn first_unchecked(&self) -> usize {
+        if self.capture.is_some() { 0 } else { self.boundary }
+    }
+
+    pub(super) fn checked_function(&mut self) {
         self.checked += 1;
         self.session.stats.checked_functions += 1;
-        false
     }
 
     pub(super) fn record(
