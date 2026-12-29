@@ -1,0 +1,80 @@
+//: # 候補の選択に必要な実引数の型
+//:
+//: 期待型を必要とする実引数は、同じ呼び出しの別の引数の型を単独では決定しない。
+//: 通常の検査で適合する候補があるときに限り、独立した式木で定義の選択を照合する。
+//: この式木は照合後に破棄し、コード生成には通常の検査に成功した式木だけを渡す。
+
+#indent 4
+
+#import "alloc/collections/vec" as { Vec }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/eq" as *
+#import "neplg2/core/infra/span" as *
+#import "neplg2/core/syntax/ast/prefix_expr" as *
+#import "neplg2/core/syntax/token" as *
+#import "neplg2/core/ty/ty" as *
+#import "./argument" as { context_dependent, depends_on_expectation }
+#import "./argument_payload" as *
+#import "./checked_tree" as *
+#import "./model" as *
+
+//: 検査中の引数列から、文脈依存の実引数を含む範囲を求める。
+//: 各候補を調べる試行の内部では再び試行しない。追加の記憶領域は一定である。
+pub fn scope %fn &SelfhostCheckedExprTree fn &SelfhostExprPrefixList fn i32 fn i32 Option SelfhostSourceSpan \tree\prefix\first\limit:
+    if or is_some evidence_scope tree ge first limit:
+        then: none
+        else:
+            let mut index first
+            let mut span %Option SelfhostSourceSpan none
+            while lt index limit:
+                do:
+                    match selfhost_expr_prefix_list_get prefix index:
+                        Option::None: set index limit
+                        Option::Some item:
+                            if context_dependent item:
+                                then:
+                                    set span match span:
+                                        Option::None: some item.span
+                                        Option::Some start:
+                                            match source_span_join_result start item.span:
+                                                Result::Ok range: some range
+                                                Result::Err _: none
+                                else: unit
+                    set index add index 1
+            span
+
+//: 独立した型の根拠を照合する試行では、保留した実引数の位置と仮引数型だけを使う。
+//: 字句、値域、明示の型注釈に矛盾があれば通常の検査を行い、その候補を除外する。
+pub fn parameter %fn &SelfhostCheckedExprTree fn &SelfhostTypeArena fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn SelfhostTypeId Option SelfhostCheckedArgument \tree\arena\tokens\source\item\index\expected:
+    match evidence_scope tree:
+        Option::None: none
+        Option::Some range:
+            if source_span_contains range item.span:
+                then:
+                    if depends_on_expectation arena tokens source item index expected:
+                        then: some selfhost_checked_argument_typed_expression index add index 1 expected item.span
+                        else: none
+                else: none
+
+//: 文脈依存の実引数を除いても内側の定義が分かれる場合は、その名前で曖昧性を報告する。
+//: パイプの後続部分を照合した場合は、左辺の呼び出し自体が決定できない場合もある。
+//: 既に検証した候補の順位や、実引数自体の型の適否はこの照合で変更しない。
+pub fn diagnostic %fn SelfhostCallReduceError fn SelfhostSourceSpan fn bool Option SelfhostCallReduceError \error\head\downstream:
+    let ambiguous match error.kind:
+        SelfhostCallReduceErrorKind::OverloadAmbiguous: true
+        SelfhostCallReduceErrorKind::PipeTargetAmbiguous: true
+        _: false
+    if ambiguous:
+        then: if or downstream not eq error.span head some error none
+        else:
+            match error.kind:
+                SelfhostCallReduceErrorKind::OutOfMemory: some error
+                SelfhostCallReduceErrorKind::ArgumentNestedCandidateOutOfMemory: some error
+                SelfhostCallReduceErrorKind::ArgumentFunctionValueOutOfMemory: some error
+                SelfhostCallReduceErrorKind::PipeTargetOutOfMemory: some error
+                SelfhostCallReduceErrorKind::InternalInvariant: some error
+                SelfhostCallReduceErrorKind::ArgumentNestedCandidateInternalInvariant: some error
+                SelfhostCallReduceErrorKind::PipeTargetInternalInvariant: some error
+                _: none

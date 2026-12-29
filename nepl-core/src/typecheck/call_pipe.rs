@@ -58,7 +58,7 @@ impl<'a> BlockChecker<'a> {
         target: &StackEntry,
         fallback_expected: Option<TypeId>,
         final_target: bool,
-        projected: Option<PipeInput>,
+        mut projected: Option<PipeInput>,
     ) -> Option<StackEntry> {
         if pending.is_empty() {
             return None;
@@ -88,7 +88,7 @@ impl<'a> BlockChecker<'a> {
                 source,
                 args,
                 expected_input,
-                projected.and_then(|stage| stage.constraints),
+                projected.as_mut().and_then(|stage| stage.constraints.take()),
             )
             .or(expected_input);
         }
@@ -99,10 +99,13 @@ impl<'a> BlockChecker<'a> {
                 open_calls.push(i);
             }
         }
-        self.reduce_calls(
+        self.reduce_calls_from(
             &mut pending,
             &mut open_calls,
+            0,
             expected_input.map(|t| TypeExpectation::outer_consumer_argument(t, 0)),
+            &[],
+            projected.as_ref().map_or(&[], |stage| stage.alternatives.as_slice()),
         );
         if pending.len() == 1 {
             pending.pop()

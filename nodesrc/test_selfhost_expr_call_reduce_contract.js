@@ -27,6 +27,7 @@ const parserPrefix = readRepoFile(repoRoot, "stdlib/neplg2/core/syntax/ast/prefi
 const bodyLine = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/body_line.nepl");
 const argumentPayload = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/argument_payload.nepl");
 const literalPayload = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/literal_payload.nepl");
+const evidence = readRepoFile(repoRoot, "stdlib/neplg2/core/check/expr/argument_evidence.nepl");
 const pipeCandidatesStart = implementation.indexOf("fn select_with_first_argument ");
 assert.notEqual(pipeCandidatesStart, -1, "pipe candidate reducer function must exist");
 const pipeCandidatesEnd = implementation.indexOf("struct PipeStage:", pipeCandidatesStart);
@@ -814,12 +815,14 @@ assertContainsInOrder(procedure("select_nested"), [
     "suffix_matches tokens source arena tree prefix scope values signatures layer trial.next count head",
     "compare arena previous.priority trial.priority source tokens declared_bounds previous.candidate declared_bounds trial.candidate",
     "Preference::Later:",
-    "set ambiguous false",
+    "set alternative none",
     "Preference::Ambiguous:",
     "different_arity arena previous.candidate.callable_type trial.candidate.callable_type",
     "set failure some mixed_boundary_error tokens source",
-    "else: set ambiguous true",
+    "else: set alternative some trial.candidate",
     "SelfhostCallReduceErrorKind::OverloadNoCandidate",
+    "if is_some evidence_scope tree:",
+    "then: Result::Err mixed_boundary_error tokens source",
     "SelfhostCallReduceErrorKind::OverloadAmbiguous",
 ], "different input widths must constrain nested selection before ranking and ambiguity reporting");
 assertContainsInOrder(procedure("selfhost_call_reduce_argument_match_at_with_source_or_nested"), [
@@ -1388,7 +1391,34 @@ assertContainsInOrder(procedure("selfhost_call_reduce_pipe_operator_index"), [
     "set selected some idx",
     "SelfhostCallReduceErrorKind::InternalInvariant SelfhostCallReduceErrorKind::PipeTargetInternalInvariant",
 ], "pipe reduction must stop at the first operator and retain the range-specific diagnostic");
+assertContainsInOrder(evidence, [
+    "is_some evidence_scope tree",
+    "context_dependent item",
+    "source_span_contains range item.span",
+    "depends_on_expectation arena tokens source item index expected",
+    "SelfhostCallReduceErrorKind::OverloadAmbiguous: true",
+    "SelfhostCallReduceErrorKind::PipeTargetAmbiguous: true",
+    "SelfhostCallReduceErrorKind::OutOfMemory: some error",
+], "a contextual comparison is scoped, non-recursive and cannot mask allocation failures");
+assertContainsInOrder(procedure("nested_evidence"), [
+    "fork_for_evidence checked_tree range",
+    "nested_candidates tokens source arena &probe prefix",
+    "free probe",
+    "Result::Ok _: none",
+    "evidence::diagnostic e head.span false",
+], "a nested comparison must not return a tentative candidate");
+assertContainsInOrder(procedure("application_evidence"), [
+    "fork_for_evidence checked_tree window",
+    "selfhost_call_reduce_expected_candidate_transaction_loop tokens source arena &probe",
+    "free probe",
+    "evidence::diagnostic e head.span is_some later",
+    "Option::Some ignored: selfhost_call_reduce_owned_result_free ignored",
+], "a contextual comparison must release all temporary expression trees");
 assertContainsInOrder(procedure("selfhost_call_reduce_expected_candidate_transaction_loop"), [
+    "let conflict if is_some rejection:",
+    "then: application_evidence tokens source",
+    "Option::None: Result::Ok some chosen",
+    "selfhost_call_reduce_owned_result_free chosen",
     "SelfhostCallReduceErrorKind::PipeTargetAmbiguous",
     "check_with_first_argument tokens source candidate_arena candidate_tree prefix scope value_types signatures idx candidate expected trailing_block head item_count input",
     "Continuation::Remaining rest:",

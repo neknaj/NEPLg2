@@ -1940,12 +1940,21 @@ impl<'a> BlockChecker<'a> {
                     let min_pos = pending_ascription
                         .map_or(0, |e| e.base_depth())
                         .max(pipe_guard.unwrap_or(0));
+                    let alternatives = if before_pipe && pipe_pending.is_none() && !local {
+                        pipe_inputs.as_ref().and_then(|stages| stages.last())
+                            .and_then(Option::as_ref)
+                            .map_or(&[][..], |stage| stage.alternatives.as_slice())
+                    } else {
+                        &[]
+                    };
                     self.reduce_calls_from(
                         stack,
                         &mut open_calls,
                         min_pos,
-                        segment_expectation(pending_ascription).filter(|_| !next_is_pipe || local),
+                        // パイプ直前も、この段の期待型は右辺の第 1 引数から決まる。
+                        segment_expectation(pending_ascription),
                         following,
+                        alternatives,
                     );
                     if (next_is_pipe && !local)
                         || !apply_completed_ascriptions(

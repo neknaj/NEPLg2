@@ -4,6 +4,7 @@
 //! producer of `Result Vec . .`. Only facts shared by the viable candidates
 //! are passed upstream. Normal overload selection still checks each call.
 
+mod alternatives;
 mod argument_shape;
 mod name_role;
 
@@ -48,6 +49,7 @@ pub(super) struct ConsumerConstraints {
 pub(super) struct PipeInput {
     pub(super) ty: Option<TypeId>,
     pub(super) constraints: Option<ConsumerConstraints>,
+    pub(super) alternatives: Vec<TypeId>,
 }
 
 fn earlier_argument_types(args: &[StackEntry]) -> impl Iterator<Item = (usize, TypeId)> + '_ {
@@ -71,7 +73,9 @@ impl BlockChecker<'_> {
             if !matches!(item, PrefixItem::Pipe(_)) {
                 continue;
             }
-            let input = self.pipe_stage_input(&items[pos + 1..end], expected);
+            let downstream = inputs.last().and_then(Option::as_ref)
+                .map_or(&[][..], |stage: &PipeInput| stage.alternatives.as_slice());
+            let input = self.pipe_stage_input(&items[pos + 1..end], expected, downstream);
             expected = input.as_ref().and_then(|stage| stage.ty);
             inputs.push(input);
             end = pos;
@@ -83,6 +87,7 @@ impl BlockChecker<'_> {
         &mut self,
         items: &[PrefixItem],
         expected: Option<TypeId>,
+        downstream: &[TypeId],
     ) -> Option<PipeInput> {
         let (count, annotation) = self.leading_ascriptions(items)?;
         let expected = annotation.or(expected);
@@ -111,12 +116,20 @@ impl BlockChecker<'_> {
         let arity =
             self.collect_argument_types(&mut rest, 1..args.len() + 1, &signatures, &mut known, None);
         let ty = self.consumer_input_type(&signatures, 0, expected, &known, arity);
+        let alternatives = if ty.is_none_or(|ty| {
+            super::hir_finalize::type_contains_unbound_var_outside(self.ctx, ty, &[])
+        }) {
+            let targets = if annotation.is_some() { &[] } else { downstream };
+            self.parameter_alternatives(&signatures, 0, expected, targets, &known, arity)
+        } else {
+            Vec::new()
+        };
         let constraints = (signatures.len() > 1).then_some(ConsumerConstraints {
             result: expected,
             known,
             arity,
         });
-        Some(PipeInput { ty, constraints })
+        Some(PipeInput { ty, constraints, alternatives })
     }
 
     /// `f g x y` で後続引数 y の型から `g x` の結果型を求める。
@@ -238,6 +251,12 @@ impl BlockChecker<'_> {
     ) -> Option<TypeId> {
         let mut result = expected;
         let mut pos = start;
+        // let は束縛先をスタックに残す。右辺の制約は最初の呼び出しから伝え、
+        // let 自体の結果である unit を初期値の型には使わない。
+        if pos < end && stack[pos].assign == Some(super::AssignKind::Let) {
+            pos += 1;
+            result = None;
+        }
         while pos < end {
             let entry = &stack[pos];
             if !self.stack_entry_is_open_call(entry) {
@@ -429,18 +448,31 @@ impl BlockChecker<'_> {
         if let Some(ty) = hint {
             known.push((index, ty));
         }
-        let arguments = earlier_argument_types(args).collect::<Vec<_>>();
-        let producers = inner.call_signatures();
-        let mut viable = vec![false; producers.len()];
-        let mut common = None;
-        let mut found = false;
+        let mut targets = Vec::new();
         for consumer in outer.call_signatures() {
             let Some((params, _)) =
                 self.projected_signature(consumer, Some(index), result, &known, arity)
             else {
                 continue;
             };
-            let target = self.ctx.resolve_id(params[index]);
+            targets.push(self.ctx.resolve_id(params[index]));
+        }
+        self.match_producer_targets(inner, args, &targets)
+    }
+
+    /// 結果を受け取れる型と実引数を同時に照合し、適合する宣言だけを残す。
+    fn match_producer_targets(
+        &mut self,
+        inner: &mut StackEntry,
+        args: &[StackEntry],
+        targets: &[TypeId],
+    ) -> Option<TypeId> {
+        let arguments = earlier_argument_types(args).collect::<Vec<_>>();
+        let producers = inner.call_signatures();
+        let mut viable = vec![false; producers.len()];
+        let mut common = None;
+        let mut found = false;
+        for &target in targets {
             let mut accepts = false;
             for (&producer, keep) in producers.iter().zip(&mut viable) {
                 let mark = self.ctx.checkpoint();

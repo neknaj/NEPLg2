@@ -403,10 +403,14 @@ fn selfhost_expr_argument_match_error_from_literal %fn SelfhostLiteralArgumentEr
 //: 文字リテラルは文脈に応じて char、i32、u8 のいずれかに確定する。
 //: u8 の値域はエスケープと UTF-8 を復号した後に検査する。
 //: 既に型が確定した変数や注釈付きの式には適用しない。
-fn accepts_literal %fn &SelfhostTypeArena fn SelfhostExprPrefixItem fn SelfhostTypeId bool \arena\item\expected:
+pub fn context_dependent %fn SelfhostExprPrefixItem bool \item:
     match item.kind:
         SelfhostExprPrefixItemKind::CharLiteral: true
-        _: selfhost_expr_argument_item_matches_type arena item expected
+        _: false
+
+//: 入力だけで型が確定するリテラルは、復号に先立って仮引数型に照合する。
+fn accepts_literal %fn &SelfhostTypeArena fn SelfhostExprPrefixItem fn SelfhostTypeId bool \arena\item\expected:
+    if context_dependent item true selfhost_expr_argument_item_matches_type arena item expected
 
 //: 復号済みの文字を期待型に照合し、整数型の引数にはコードポイントを記録する。
 //: U+00FF を超える文字は u8 の候補に限って値域外である。型の不一致と区別し、
@@ -428,6 +432,22 @@ fn contextual_literal %fn &SelfhostTypeArena fn SelfhostCheckedArgument Result S
                                 else: Result::Err SelfhostExprArgumentMatchErrorKind::LiteralCharOutOfRange
                         _: Result::Err SelfhostExprArgumentMatchErrorKind::TypeMismatch
         _: Result::Ok argument
+
+//: 文脈依存の実引数が仮の期待型だけを理由に除外されたかを調べる。
+//: 字句の不正と値域外は、期待型が未確定でも保留できない。型注釈は式の検査で先に照合する。
+pub fn depends_on_expectation %fn &SelfhostTypeArena fn &Vec SelfhostToken fn str fn SelfhostExprPrefixItem fn i32 fn SelfhostTypeId bool \arena\tokens\source\item\index\expected:
+    if context_dependent item:
+        then:
+            match selfhost_literal_argument_checked_with_source tokens source item index add index 1 expected:
+                Result::Err _: false
+                Result::Ok literal:
+                    match contextual_literal arena literal:
+                        Result::Ok _: false
+                        Result::Err kind:
+                            match kind:
+                                SelfhostExprArgumentMatchErrorKind::TypeMismatch: true
+                                _: false
+        else: false
 
 //: selfhost_expr_argument_match_literal_with_source: source-backed literal payload を持つ argument match を[作/つく]る
 //:

@@ -42,36 +42,54 @@ fn argument_definition %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument O
                         _: none
         _: none
 
-//: 同じ位置にある呼び出しで引数の範囲が異なるときは、両方に含まれる内側の引数を照合する。
-//: 式の境界を決める戻り値の選択が見つかれば、その定義の名前を指示する。
-pub fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
+//: 異なる定義のうち、戻り値の選択を保留したものと、実引数が決定したものを区別する。
+//: 後者では候補ごとの実引数の適否が既に判明しており、後続の引数にも型を伝えられる。
+enum DefinitionDifference:
+    Same
+    Determined
+    Ambiguous %SelfhostSourceSpan
+
+//: 型の照合だけを行う試行で、実引数の変換を保留した位置を識別する。
+//: 通常の検査を通過した式木では、型だけを記録した既存の引数に影響しない。
+fn deferred %fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument bool \tree\argument:
+    match argument.kind:
+        SelfhostCheckedArgumentKind::TypedExpression:
+            match evidence_scope tree:
+                Option::None: false
+                Option::Some range: source_span_contains range argument.span
+        _: false
+
+//: 同じ位置の呼び出しで引数の範囲が異なるときは、両方に含まれる内側の引数を照合する。
+//: 文脈依存の実引数を保留した試行では、境界が等しくても内側の候補を照合する。
+fn compare_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument DefinitionDifference \left\right\a\b:
     if ne a.start_index b.start_index:
-        then: none
+        then: DefinitionDifference::Same
         else:
             match argument_definition left a:
-                Option::None: none
+                Option::None: DefinitionDifference::Same
                 Option::Some first:
                     match argument_definition right b:
-                        Option::None: none
+                        Option::None: DefinitionDifference::Same
                         Option::Some second:
                             if not eq first.span second.span:
-                                then: none
+                                then: DefinitionDifference::Same
                                 else:
                                     let same eq first.definition second.definition
                                     let width ne a.next_index b.next_index
                                     let arity ne selfhost_checked_argument_range_count first.arguments selfhost_checked_argument_range_count second.arguments
-                                    let inner if or same or width arity:
-                                        then: differing_child left right first.arguments second.arguments
-                                        else: none
-                                    match inner:
-                                        Option::Some span: some span
-                                        Option::None: if same none some first.span
+                                    if or same or width or arity is_some evidence_scope left:
+                                        then:
+                                            let outer if same none some first.span
+                                            compare_children left right first.arguments second.arguments outer
+                                        else: DefinitionDifference::Ambiguous first.span
 
-//: 子の式は親の呼び出しより先に式木へ登録される。比較時間は調べた引数の総数に比例する。
-fn differing_child %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgumentRange fn SelfhostCheckedArgumentRange Option SelfhostSourceSpan \left\right\a\b:
+//: 内側で先に選択した定義が後続の引数を制約する。定義を決めた呼び出し自身の引数と、
+//: その呼び出しを使う側の別の引数を区別する。比較時間は調べた引数の総数に比例する。
+fn compare_children %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgumentRange fn SelfhostCheckedArgumentRange fn Option SelfhostSourceSpan DefinitionDifference \left\right\a\b\outer:
     let count selfhost_checked_argument_range_count a
     let mut index 0
     let mut found %Option SelfhostSourceSpan none
+    let mut determined false
     while and is_none found lt index count:
         do:
             match selfhost_checked_expr_tree_get_argument left a index:
@@ -79,9 +97,32 @@ fn differing_child %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn S
                 Option::Some first:
                     match selfhost_checked_expr_tree_get_argument right b index:
                         Option::None: set index count
-                        Option::Some second: set found differing_definition left right first second
+                        Option::Some second:
+                            if and is_some outer ne deferred left first deferred right second:
+                                then: set determined true
+                                else: unit
+                            match compare_definition left right first second:
+                                DefinitionDifference::Same: unit
+                                DefinitionDifference::Determined:
+                                    set determined true
+                                    set index count
+                                DefinitionDifference::Ambiguous span: set found some span
             set index add index 1
-    found
+    match found:
+        Option::Some span: DefinitionDifference::Ambiguous span
+        Option::None:
+            if determined:
+                then: DefinitionDifference::Determined
+                else:
+                    match outer:
+                        Option::None: DefinitionDifference::Same
+                        Option::Some span: DefinitionDifference::Ambiguous span
+
+//: 式の境界を決める戻り値の選択が見つかれば、その定義の名前を指示する。
+pub fn differing_definition %fn &SelfhostCheckedExprTree fn &SelfhostCheckedExprTree fn SelfhostCheckedArgument fn SelfhostCheckedArgument Option SelfhostSourceSpan \left\right\a\b:
+    match compare_definition left right a b:
+        DefinitionDifference::Ambiguous span: some span
+        _: none
 
 //: 曖昧な引数があればその関数名を示し、各引数の定義が一致するときは外側の関数名を示す。
 pub fn ambiguous_argument_span %fn &SelfhostCallReduceOwnedResult fn &SelfhostCallReduceOwnedResult fn SelfhostSourceSpan SelfhostSourceSpan \first\second\head:
@@ -99,7 +140,11 @@ pub fn ambiguous_argument_span %fn &SelfhostCallReduceOwnedResult fn &SelfhostCa
                 Option::Some a:
                     match v::get right index:
                         Option::None: set index n
-                        Option::Some b: set found differing_definition left_tree right_tree a b
+                        Option::Some b:
+                            match compare_definition left_tree right_tree a b:
+                                DefinitionDifference::Same: unit
+                                DefinitionDifference::Determined: set index n
+                                DefinitionDifference::Ambiguous span: set found some span
             set index add index 1
     unwrap_or found head
 

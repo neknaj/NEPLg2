@@ -40,6 +40,123 @@ fn pipe_chain_projects_the_known_part_of_each_result_to_its_input() {
 }
 
 #[test]
+fn unannotated_bindings_propagate_the_consumers_parameter_through_generic_calls() {
+    let int = r"fn parse %fn str i32 \_: 17";
+    let flag = r"fn parse %fn str bool \_: false";
+    for (first, second) in [(int, flag), (flag, int)] {
+        let defs = format!(r"{first}
+{second}
+fn keep <.T> %fn .T .T \x: x
+fn show %fn i32 bool \_: true
+fn check %fn bool bool \x: x");
+        for (expr, expected) in [
+            (r#"show keep parse "a""#, 42),
+            (r#"keep parse "a" |> show"#, 42),
+            (r#"show keep keep parse "a""#, 42),
+            (r#"keep keep parse "a" |> show"#, 42),
+            (r#"parse "a" |> keep |> show"#, 42),
+            (r#"check keep parse "a""#, 0),
+            (r#"keep parse "a" |> check"#, 0),
+        ] {
+            let src = pipeline_source(&defs, expr, "if x 42 0");
+            typecheck_src_with_target(&src, CompileTarget::Llvm);
+            assert_eq!(run_main_i32(&src), expected, "{expr}");
+        }
+    }
+}
+
+#[test]
+fn overloads_are_matched_across_generic_calls_in_either_order() {
+    let int = r"fn parse %fn str i32 \_: 17";
+    let flag = r"fn parse %fn str bool \_: true";
+    let integer = r"fn show %fn i32 i32 \n: n";
+    let string = r"fn show %fn str i32 \_: 8";
+    for decls in [[int, flag, integer, string], [flag, int, string, integer]] {
+        let defs = format!(r"{}
+fn keep <.T> %fn .T .T \x: x
+fn choose <.T> %fn .T fn .T .T \x\_: x", decls.join("\n"));
+        for expr in [
+            r#"show keep parse "a""#,
+            r#"keep parse "a" |> show"#,
+            r#"parse "a" |> keep |> show"#,
+            r#""a" |> parse |> keep |> show"#,
+            r#"show choose parse "a" 'A'"#,
+            r#"choose parse "a" 'A' |> show"#,
+            r#"parse "a" |> choose 'A' |> show"#,
+            r#""a" |> parse |> choose 'A' |> show"#,
+            r#"show keep keep parse "a""#,
+            r#"parse "a" |> keep |> keep |> show"#,
+        ] {
+            let src = pipeline_source(&defs, expr, "x");
+            typecheck_src_with_target(&src, CompileTarget::Llvm);
+            assert_eq!(run_main_i32(&src), 17, "{expr}");
+        }
+    }
+}
+
+#[test]
+fn alternative_parameters_are_projected_through_a_constructed_result() {
+    let defs = r"fn parse %fn str i32 \_: 17
+fn parse %fn str bool \_: false
+fn wrap <.T> %fn .T Packed .T bool \x: Packed::Value x
+fn show %fn Packed i32 bool i32 \p: unpack p
+fn show %fn Packed str bool i32 \_: 8";
+    for expr in [
+        r#"show wrap parse "a""#,
+        r#"wrap parse "a" |> show"#,
+        r#"parse "a" |> wrap |> show"#,
+        r#""a" |> parse |> wrap |> show"#,
+    ] {
+        let src = pipeline_source(defs, expr, "x");
+        assert_eq!(run_main_i32(&src), 17, "{expr}");
+    }
+}
+
+#[test]
+fn matching_both_producers_through_a_generic_call_preserves_the_ambiguity() {
+    let defs = r"fn parse %fn str i32 \_: 17
+fn parse %fn str bool \_: false
+fn keep <.T> %fn .T .T \x: x
+fn show %fn i32 i32 \n: n
+fn show %fn bool i32 \_: 8";
+    for expr in [
+        r#"show keep parse "a""#,
+        r#"keep parse "a" |> show"#,
+        r#"parse "a" |> keep |> show"#,
+        r#""a" |> parse |> keep |> show"#,
+    ] {
+        let src = pipeline_source(defs, expr, "0");
+        let errors = diagnostics_for_src_with_target(&src, CompileTarget::Wasm)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{expr}: {errors:?}");
+        assert_eq!(errors[0].code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+        let span = errors[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "parse");
+    }
+}
+
+#[test]
+fn a_generic_consumer_without_an_input_constraint_keeps_the_inner_ambiguity() {
+    let defs = r"fn parse %fn str i32 \_: 17
+fn parse %fn str bool \_: false
+fn keep <.T> %fn .T .T \x: x
+fn ignore <.T> %fn .T bool \_: true";
+    for expr in [r#"ignore keep parse "a""#, r#"keep parse "a" |> ignore"#] {
+        let src = pipeline_source(defs, expr, "if x 42 0");
+        let errors = diagnostics_for_src_with_target(&src, CompileTarget::Wasm)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect::<Vec<_>>();
+        assert_eq!(errors.len(), 1, "{expr}: {errors:?}");
+        assert_eq!(errors[0].code, DiagnosticCode::Type(TypeDiagnosticCode::OverloadAmbiguous));
+        let span = errors[0].primary.span;
+        assert_eq!(&src[span.start as usize..span.end as usize], "parse");
+    }
+}
+
+#[test]
 fn pipe_chain_with_unknown_result_keeps_both_candidates() {
     let src = pipeline_source(
         r"fn pack <.T> %fn .T Packed .T bool \x: Packed::Value x",

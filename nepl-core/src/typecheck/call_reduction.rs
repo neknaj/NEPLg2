@@ -213,6 +213,7 @@ impl<'a> BlockChecker<'a> {
         min_func_pos: usize,
         expected: Option<TypeExpectation>,
         following: &[PrefixItem],
+        pipe_alternatives: &[TypeId],
     ) {
         let label = if min_func_pos == 0 {
             "reduce_calls"
@@ -392,6 +393,32 @@ impl<'a> BlockChecker<'a> {
             } else {
                 expected_ret
             };
+            let expected_ret = if !apply_result
+                && self.is_unresolved_overloaded_callable_entry(&func_entry)
+                && expected_ret.is_none_or(|e| {
+                    super::hir_finalize::type_contains_unbound_var_outside(self.ctx, e.target(), &[])
+                })
+            {
+                let projection = self.constrain_by_alternatives(
+                    &stack[..func_pos],
+                    consumer_base,
+                    consumer_result,
+                    pipe_alternatives,
+                    expected_ret.map(|e| e.target()),
+                    &mut func_entry,
+                    &args[..needed_args],
+                );
+                if let (Some(annotation), Some(target)) = (expected_ret, projection) {
+                    self.constrain_from_known_argument(annotation.target(), target);
+                    expected_ret
+                } else {
+                    projection
+                        .map(|target| TypeExpectation::outer_consumer_argument(target, 0))
+                        .or(expected_ret)
+                }
+            } else {
+                expected_ret
+            };
             func_entry.ty = inst_ty;
             func_entry.expr.ty = inst_ty;
             let explicit_type_args = func_entry.type_args.clone();
@@ -474,7 +501,7 @@ impl<'a> BlockChecker<'a> {
         open_calls: &mut Vec<usize>,
         expected: Option<TypeExpectation>,
     ) {
-        self.reduce_calls_from(stack, open_calls, 0, expected, &[]);
+        self.reduce_calls_from(stack, open_calls, 0, expected, &[], &[]);
     }
 
     pub(super) fn resolve_dotted_field_symbol(
@@ -546,6 +573,7 @@ impl<'a> BlockChecker<'a> {
             open_calls,
             min_func_pos,
             expected,
+            &[],
             &[],
         );
     }

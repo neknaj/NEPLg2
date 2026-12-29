@@ -92,9 +92,7 @@ fn argument_at %fn &SelfhostTypeArena fn &SelfhostExprPrefixList fn &SelfhostNam
                             match selfhost_type_arena_find_kind arena kind:
                                 Option::None: none
                                 Option::Some ty:
-                                    let kind match item.kind:
-                                        SelfhostExprPrefixItemKind::CharLiteral: Operand::Contextual ty
-                                        _: Operand::Typed ty
+                                    let kind if context_dependent item Operand::Contextual ty Operand::Typed ty
                                     some Argument kind next
 
 //: 仮引数の期待型が関数なら関数値を渡し、適用が必要な場合は通常の前置式として検査する。

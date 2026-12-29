@@ -251,6 +251,8 @@ function examples() {
         "fn show %fn str i32 \\_: 42",
         "fn show %fn i32 i32 \\x: x",
     ];
+    add("show make \"x\"", 42, [], makeAndShow, pipeBoundary);
+    add("show make 7 \"x\"", 7, [], makeAndShow, pipeBoundary);
     for (const source of ["make \"x\"", "\"x\" |> make"]) {
         add(source + " |> show", 42, [], makeAndShow, pipeBoundary);
     }
@@ -531,6 +533,22 @@ function examples() {
         "fn parse %fn str i32 \\_: 17",
         "fn parse %fn str bool \\_: true",
     ];
+    // 外側の仮引数の候補は i32 と str であり、parse の結果型との共通部分は i32 だけである。
+    const displays = [
+        "fn show %fn i32 i32 \\n: n",
+        "fn show %fn str i32 \\_: 8",
+    ];
+    for (const [helper, stage] of [[keep, "keep"], [choose, "choose 'A'"]]) {
+        const direct = helper === keep ? "keep parse \"a\"" : "choose parse \"a\" 'A'";
+        for (const body of [
+            "show " + direct,
+            direct + " |> show",
+            "parse \"a\" |> " + stage + " |> show",
+            "\"a\" |> parse |> " + stage + " |> show",
+        ]) {
+            add("let n " + body + "\nn", 17, [helper, ...displays], parsers);
+        }
+    }
     const transforms = [
         "fn transform %fn i32 i32 \\x: x",
         "fn transform %fn bool bool \\x: x",
@@ -551,10 +569,40 @@ function examples() {
     const ambiguousParse = { code: "type.overload.ambiguous", marked: "parse" };
     add("let x \"a\" |> parse |> keep\n0", ambiguousParse, [keep], parsers);
     add("%i32 \"a\" |> parse |> discard", ambiguousParse, ["fn discard <.T> %fn .T i32 \\_: 0"], parsers);
-    add("%i32 \"a\" |> parse |> collapse", ambiguousParse, [
+    const collapse = [
         "fn collapse %fn bool i32 \\_: 1",
         "fn collapse %fn i32 i32 \\_: 2",
+    ];
+    add("%i32 \"a\" |> parse |> collapse", ambiguousParse, collapse, parsers);
+
+    // パイプの左辺が同じ総称関数でも、候補ごとに定義が異なる内側の呼び出しを指す。
+    for (const expression of [
+        "collapse keep parse \"a\"",
+        "keep parse \"a\" |> collapse",
+        "keep keep parse \"a\" |> collapse",
+        "parse \"a\" |> keep |> collapse",
+        "\"a\" |> parse |> keep |> collapse",
+    ]) {
+        add("let n " + expression + "\n0", ambiguousParse, [keep, ...collapse], parsers);
+    }
+    add("keep %bool parse \"a\" |> collapse", 1, [keep, ...collapse], parsers);
+    add("keep %i32 parse \"a\" |> collapse", 2, [keep, ...collapse], parsers);
+    add("let n keep %i32 parse \"a\" |> collapse\n0", { code: "type.overload.ambiguous", marked: "collapse" }, [
+        keep, collapse[1], "fn collapse %fn i32 bool \\_: true",
     ], parsers);
+    // 第 1 引数の選択が一致している場合は、第 2 引数以降も同じ規則で照合する。
+    const consume = [
+        "fn consume %fn i32 fn i32 i32 \\_\\n: n",
+        "fn consume %fn i32 fn bool i32 \\_\\b: if b 1 0",
+    ];
+    for (const expression of [
+        "consume 9 keep parse \"a\"",
+        "9 |> consume parse \"a\"",
+        "9 |> consume keep parse \"a\"",
+    ]) {
+        add("let n " + expression + "\n0", ambiguousParse, [keep, ...consume], parsers);
+    }
+    add("9 |> consume %i32 parse \"a\"", 17, consume, parsers);
 
     // 結果型が未確定の場合も、後続の引数が同じ型変数を共有すれば入力を絞り込める。
     add("let x \"a\" |> parse |> choose true\nto_number x", 22, [choose], parsers);
@@ -582,6 +630,57 @@ function examples() {
     add("let x \"a\" |> parse |> choose %i32 'A'\nx", 17, [choose], parsers);
     add("let x parse \"a\" |> choose 'A'\n0", ambiguousParse, [choose], parsers);
     add("let x \"a\" |> parse |> choose 'A' |> keep\n0", ambiguousParse, [choose, keep], parsers);
+
+    // 未注釈の文字だけで、異なる戻り値を持つ内側の呼び出しを選択しない。
+    const pair = [
+        "fn pair %fn i32 fn i32 i32 \\n\\_: n",
+        "fn pair %fn bool fn bool i32 \\b\\_: if b 1 0",
+    ];
+    for (const expression of [
+        "pair parse \"a\" 'A'",
+        "pair 'A' parse \"a\"",
+        "pair parse \"a\" %. 'A'",
+        "pair parse \"a\" 'あ'",
+        "pair keep parse \"a\" 'A'",
+        "pair parse \"a\" keep 'A'",
+        "first 9 pair parse \"a\" 'A'",
+        "9 |> first pair parse \"a\" 'A'",
+        "parse \"a\" |> pair 'A'",
+        "\"a\" |> parse |> pair 'A'",
+        "pair parse \"a\" 'A' |> keep",
+        "pair parse \"a\" 'A' |> collapse",
+        "collapse choose parse \"a\" 'A'",
+        "choose parse \"a\" 'A' |> collapse",
+        "parse \"a\" |> choose 'A' |> collapse",
+        "\"a\" |> parse |> choose 'A' |> collapse",
+    ]) {
+        add("let n " + expression + "\n0", ambiguousParse, [keep, first, choose, ...pair, ...collapse], parsers);
+    }
+    // 入力が一意な候補と、別の実引数から型が確定する候補を保持する。
+    add("pair 'A' 'A'", 65, pair, parsers);
+    add("pair parse \"a\" %i32 'A'", 17, pair, parsers);
+    add("pair %i32 parse \"a\" 'A'", 17, pair, parsers);
+    add("pair parse \"a\" 7", 17, pair, parsers);
+    add("pair parse \"a\" true", 1, pair, parsers);
+    add("collapse choose parse \"a\" %i32 'A'", 2, [choose, ...collapse], parsers);
+    add("pair true 'A'", { code: "type.overload.no_match", marked: "'A'" }, pair, parsers);
+    add("pair %bool parse \"a\" 'A'", { code: "type.overload.no_match", marked: "'A'" }, pair, parsers);
+    // 実引数の受理条件で決まる定義と、戻り値だけで決まる定義を区別する。
+    for (const expression of [
+        "collapse transform 'A'",
+        "collapse transform %. 'A'",
+        "collapse transform 'あ'",
+        "collapse transform transform 'A'",
+        "collapse keep transform 'A'",
+        "transform 'A' |> collapse",
+        "'A' |> transform |> collapse",
+    ]) {
+        add("let n " + expression + "\nn", 2, [keep, ...collapse], transforms);
+    }
+    add("let n pair transform 'A' parse \"a\"\nn", 65, [...pair, ...transforms], parsers);
+    add("let n pair parse \"a\" transform 'A'\n0", ambiguousParse, [...pair, ...transforms], parsers);
+    add("let n pair transform 'A' transform 'B'\nn", 65, pair, transforms);
+    add("collapse transform %bool 'A'", { code: "type.annotation.mismatch", marked: "%bool" }, collapse, transforms);
     // 入れ子の文字リテラルに対しても、外側の型制約を調べるまで既定型を適用しない。
     add("let x \"a\" |> parse |> choose keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
     add("let x \"a\" |> parse |> keep |> choose %. keep 'A'\n0", ambiguousParse, [choose, keep], parsers);
