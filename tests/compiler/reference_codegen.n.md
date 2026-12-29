@@ -52,25 +52,30 @@ fn main %impure fn void i32 \void:
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"stdlib_clone_of_generic_MemPtr_impl_resolves_before_backend\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"clone generic MemPtr address\" expected=\"32\" actual=\"32\" message=\"\"\n"
+stdout: "test_report name=\"stdlib_clone_of_generic_MemPtr_impl_resolves_before_backend\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"clone generic MemPtr value\" expected=\"32\" actual=\"32\" message=\"\"\n"
 ```neplg2
 #entry main
 #target std
 
 #import "core/mem" as *
-#import "core/mem/internal" as *
+#import "core/option" as *
+#import "core/result" as *
 #import "core/traits/copy" as *
 #import "std/test" as *
 
-fn clone_ptr_addr %fn MemPtr u8 i32 \p:
-    let q %MemPtr u8 Clone::clone &p
-    mem_ptr_addr q
+fn clone_ptr %fn MemPtr u8 MemPtr u8 \p:
+    Clone::clone &p
 
 fn main %impure fn void i32 \void:
-    let actual %i32 clone_ptr_addr mem_ptr_wrap 32
+    let region %RegionToken u8 unwrap_ok alloc_region 1
+    let p %MemPtr u8 region_ptr &region
+    let q %MemPtr u8 clone_ptr p
+    unwrap_ok store p 32
+    let actual %i32 unwrap load q
+    unwrap_ok dealloc_region region
     let report:
         test_report_new "stdlib_clone_of_generic_MemPtr_impl_resolves_before_backend"
-        |> test_report_push assert_eq "clone generic MemPtr address" 32 actual
+        |> test_report_push assert_eq "clone generic MemPtr value" 32 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -152,9 +157,7 @@ stdout: "test_report name=\"borrowed_enum_match_does_not_move_owner_payload\" co
 #target std
 #indent 4
 
-#import "core/math" as *
 #import "core/mem" as *
-#import "core/mem/internal" as *
 #import "core/result" as *
 #import "std/test" as *
 
@@ -165,12 +168,12 @@ enum TokenBox:
     Empty
     Owned %RegionToken LocalToken
 
-fn token_box_addr %fn &TokenBox i32 \box:
+fn token_box_is_empty %fn &TokenBox bool \box:
     match box:
         Empty:
-            0
+            true
         Owned token:
-            mem_ptr_addr region_ptr token
+            is_null region_ptr token
 
 fn run_case %fn void i32 \void:
     match %Result RegionToken LocalToken str alloc_region 1:
@@ -178,7 +181,7 @@ fn run_case %fn void i32 \void:
             1
         Result::Ok token:
             let box %TokenBox TokenBox::Owned token
-            let addr %i32 token_box_addr &box
+            let empty %bool token_box_is_empty &box
             match box:
                 Empty:
                     1
@@ -187,7 +190,7 @@ fn run_case %fn void i32 \void:
                         Result::Err _:
                             1
                         Result::Ok _:
-                            if gt addr 0 0 1
+                            if empty 1 0
 
 fn main %impure fn void i32 \void:
     let actual %i32 run_case

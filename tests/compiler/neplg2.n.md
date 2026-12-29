@@ -55,14 +55,15 @@ fn main %fn void unit \void:
 ## pure_cannot_call_impure
 
 neplg2:test[compile_fail]
-diag_codes: effect.pure.calls_impure, type.return.mismatch
+diag_code: effect.pure.calls_impure
+diag_span: 10:5
 ```neplg2
 
 #entry main
 #indent 4
 
+#import "core/math" as *
 fn imp %impure fn i32 i32 \x:
-    #import "core/math" as *
     add x 1
 
 fn pure %fn i32 i32 \x:

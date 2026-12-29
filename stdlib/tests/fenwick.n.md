@@ -17,15 +17,15 @@ stdout: "test_report name=\"fenwick_add_and_sum\" count=3 failed=0\nassertion in
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let fw %Fenwick:
+    let fw:
         unwrap_ok fw::new 5
         |> fw::add 0 1 |> uwok
         |> fw::add 1 2 |> uwok
         |> fw::add 2 3 |> uwok
         |> fw::add 3 4 |> uwok
-    let size %i32 fw::len &fw;
-    let prefix4 %i32 unwrap_ok fw::sum_prefix &fw 4;
-    let range_1_4 %i32 unwrap_ok fw::sum_range &fw 1 4;
+    let size fw::len &fw;
+    let prefix4 unwrap_ok fw::sum_prefix &fw 4;
+    let range_1_4 unwrap_ok fw::sum_range &fw 1 4;
     fw::free fw
     let report:
         test_report_new "fenwick_add_and_sum"
@@ -47,21 +47,20 @@ stdout: "test_report name=\"fenwick_bounds_error\" count=1 failed=0\nassertion i
 #target std
 
 #import "alloc/collections/fenwick" as fw
-#import "alloc/collections/fenwick" as { Fenwick }
 #import "alloc/diag/error" as *
 #import "core/math" as *
 #import "core/result" as *
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let fw %Fenwick unwrap_ok fw::new 3;
+    let fw unwrap_ok fw::new 3;
     match fw::add fw 5 1:
         Result::Ok next:
             fw::free next
             0
         Result::Err e:
-            let recovered %Fenwick fw::add_error_tree e
-            let size %i32 fw::len &recovered
+            let recovered fw::add_error_tree e
+            let size fw::len &recovered
             fw::free recovered
             let report:
                 test_report_new "fenwick_bounds_error"

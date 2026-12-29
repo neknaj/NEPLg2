@@ -250,8 +250,11 @@ fn main %fn void i32 \void:
 
 ## hoist_mut_let_disallows_forward_reference
 
+可変の `x` は宣言前に参照できない。関数の末尾では宣言後の `x` を返す。
+
 neplg2:test[compile_fail]
-diag_codes: resolve.identifier.undefined, type.stack.extra_values, type.return.mismatch
+diag_code: resolve.identifier.undefined
+diag_span: 7:20
 ```neplg2
 #entry main
 #indent 4
@@ -259,8 +262,9 @@ diag_codes: resolve.identifier.undefined, type.stack.extra_values, type.return.m
 #import "core/math" as *
 
 fn main %fn void i32 \void:
-    add x 4
+    let _ %i32 add x 4
     let mut x %i32 5
+    x
 ```
 
 ## hoist_nested_fn_allows_forward_reference
@@ -614,4 +618,40 @@ fn main %fn void i32 \void:
     let later Item 5
     let _ later
     0
+```
+
+## 可変変数の宣言前の参照と戻り型の不一致
+
+先頭の式では `x` が未定義である。末尾に置いた `let mut` の結果は `unit` であり、宣言した戻り型と異なる。
+
+neplg2:test[compile_fail]
+diag_codes: resolve.identifier.undefined, type.return.mismatch
+diag_spans: ["7:9", "8:5"]
+```neplg2
+#entry main
+#indent 4
+#target core
+#import "core/math" as *
+
+fn main %fn void i32 \void:
+    add x 4
+    let mut x %i32 5
+```
+
+## 可変変数の宣言後の余分な値
+
+`x` の宣言後は `add x 4` で二つの引数がそろう。同じ式の末尾に置いた値を拒否する。
+
+neplg2:test[compile_fail]
+diag_code: type.stack.extra_values
+diag_span: 8:13
+```neplg2
+#entry main
+#indent 4
+#target core
+#import "core/math" as *
+
+fn main %fn void i32 \void:
+    let mut x %i32 5
+    add x 4 7
 ```

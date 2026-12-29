@@ -5,7 +5,8 @@
 `"AZ"` の添字 1 は有効だが、`"A"` の末尾を越える。読み出し時に別の文字列を指定する呼び出しを拒否する。
 
 neplg2:test[compile_fail]
-diag_code: type.stack.extra_values
+diag_code: type.overload.no_match
+diag_span: 9:36
 ```neplg2
 #entry main
 #target core
@@ -138,4 +139,25 @@ fn rejected %fn str fn i32 bool \s\offset:
 fn main %fn void i32 \void:
     let low sub sub 0 2147483647 1
     if and rejected "" 0 and rejected "abc" low rejected "abc" 2147483647 1 0
+```
+
+## 検査済みの添字に続く余分な文字列
+
+`string_byte_at_checked` は検査済みの添字だけを受け取る。添字の後に文字列を加えると余分な値が残る。
+
+neplg2:test[compile_fail]
+diag_code: type.stack.extra_values
+diag_span: 9:42
+```neplg2
+#entry main
+#target core
+#import "alloc/string/byte_index" as *
+#import "core/option" as *
+
+fn main %fn void i32 \void:
+    match checked_string_byte_index "AZ" 1:
+        Option::Some index:
+            string_byte_at_checked index "A"
+        Option::None:
+            0
 ```

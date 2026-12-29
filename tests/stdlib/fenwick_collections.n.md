@@ -28,14 +28,14 @@ stdout: "test_report name=\"fenwick_pipe_usage\" count=3 failed=0\nassertion ind
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let fw %Fenwick:
+    let fw:
         unwrap_ok fw::new 6
         |> fw::add 0 2 |> uwok
         |> fw::add 2 5 |> uwok
         |> fw::add 4 7 |> uwok
-    let size %i32 fw::len &fw;
-    let prefix5 %i32 unwrap_ok fw::sum_prefix &fw 5;
-    let range_2_5 %i32 unwrap_ok fw::sum_range &fw 2 5;
+    let size fw::len &fw;
+    let prefix5 unwrap_ok fw::sum_prefix &fw 5;
+    let range_2_5 unwrap_ok fw::sum_range &fw 2 5;
     fw::free fw
     let report:
         test_report_new "fenwick_pipe_usage"
@@ -48,17 +48,11 @@ fn main %impure fn void i32 \void:
 
 ## fenwick_free_releases_owned_storage
 
-[目的/もくてき]:
-- `Fenwick.free` が owner [管理/かんり]している 1-indexed `bit` [配列/はいれつ]を trap せず[解放/かいほう]し、その[後/あと]の[再確保/さいかくほ]で allocator が[継続/けいぞく]して[動作/どうさ]することを[確認/かくにん]します。
-
-[何/なに]を[確/たし]かめるか:
-- `free`
-- `new`
-- `add`
+一度解放した後に同じ長さの木を作る。新しい木の累積和に、以前の木の値が含まれないことを確認する。
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"fenwick_free_releases_owned_storage\" count=1 failed=0\nassertion index=0 status=ok kind=bool label=\"free permits later allocation\" expected=\"true\" actual=\"true\" message=\"\"\n"
+stdout: "test_report name=\"fenwick_free_releases_owned_storage\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"sum after a fresh allocation\" expected=\"5\" actual=\"5\" message=\"\"\n"
 ```neplg2
 #entry main
 #indent 4
@@ -71,17 +65,18 @@ stdout: "test_report name=\"fenwick_free_releases_owned_storage\" count=1 failed
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let fw0 %Fenwick:
+    let fw0:
         unwrap_ok fw::new 6
         |> fw::add 1 3 |> uwok
     fw::free fw0
-    let fw1 %Fenwick:
+    let fw1:
         unwrap_ok fw::new 6
         |> fw::add 2 5 |> uwok
+    let total unwrap_ok fw::sum_prefix &fw1 6
     fw::free fw1
     let report:
         test_report_new "fenwick_free_releases_owned_storage"
-        |> test_report_push assert "free permits later allocation" true
+        |> test_report_push assert_eq "sum after a fresh allocation" 5 total
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```
@@ -105,21 +100,20 @@ stdout: "test_report name=\"fenwick_add_error_returns_owner\" count=1 failed=0\n
 #target std
 
 #import "alloc/collections/fenwick" as fw
-#import "alloc/collections/fenwick" as { Fenwick }
 #import "alloc/diag/error" as *
 #import "core/result" as *
 #import "core/math" as *
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let fw %Fenwick unwrap_ok fw::new 4;
+    let fw unwrap_ok fw::new 4;
     match fw::add fw 8 3:
         Result::Ok next:
             fw::free next
             0
         Result::Err e:
-            let recovered %Fenwick fw::add_error_tree e
-            let size %i32 fw::len &recovered
+            let recovered fw::add_error_tree e
+            let size fw::len &recovered
             fw::free recovered
             let report:
                 test_report_new "fenwick_add_error_returns_owner"

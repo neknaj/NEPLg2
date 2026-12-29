@@ -94,28 +94,32 @@ fn main %fn void i32 \void:
 [何/なに]を[確/たし]かめるか
 
 - `impl<.T> Copy for MemPtr .T` が prelude [経由/けいゆ]で[読/よ]み[込/こ]まれること
-- `MemPtr i32` を 2 [回/かい][読/よ]んでも moved [扱/あつか]いにならないこと
+- `MemPtr i32` を値で繰り返し渡し、書き込んだ値を 2 回読み出せること
 
 neplg2:test[stdio, normalize_newlines]
 exit_code: 0
-stdout: "test_report name=\"generic_mem_ptr_copy_impl\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"generic MemPtr copy address sum\" expected=\"1\" actual=\"1\" message=\"\"\n"
+stdout: "test_report name=\"generic_mem_ptr_copy_impl\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"generic MemPtr copy value sum\" expected=\"1\" actual=\"1\" message=\"\"\n"
 ```neplg2
 #entry main
 #target std
 #indent 4
 #import "core/mem" as *
-#import "core/mem/internal" as *
+#import "core/option" as *
+#import "core/result" as *
 #import "core/math" as *
 #import "std/test" as *
 
 fn main %impure fn void i32 \void:
-    let p %MemPtr i32 mem_ptr_wrap 32;
-    let a mem_ptr_addr p;
-    let b mem_ptr_addr p;
+    let region %RegionToken i32 unwrap_ok alloc_region 1
+    let p %MemPtr i32 region_ptr &region
+    unwrap_ok store p 32
+    let a %i32 unwrap load p
+    let b %i32 unwrap load p
+    unwrap_ok dealloc_region region
     let actual %i32 if eq add a b 64 1 0
     let report:
         test_report_new "generic_mem_ptr_copy_impl"
-        |> test_report_push assert_eq "generic MemPtr copy address sum" 1 actual
+        |> test_report_push assert_eq "generic MemPtr copy value sum" 1 actual
     let shown test_report_print_stdout report
     test_report_exit_code shown
 ```

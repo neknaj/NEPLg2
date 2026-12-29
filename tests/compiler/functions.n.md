@@ -21,7 +21,7 @@ fn main %fn void i32 \void:
 
 ## function_basic_def_and_call_let
 
-fnは関数専用のlet(糖衣構文)であるから、fnの代わりにletを用いてよい
+関数を `let` で定義し、`fn` による定義と同じ引数と戻り値を確認する。
 
 neplg2:test
 ret: 42
@@ -52,7 +52,7 @@ ret: 42
 #target core
 #import "core/math" as *
 
-let inc x:
+let inc \x:
     add x 1
 
 fn main %fn void i32 \void:
@@ -242,7 +242,7 @@ fn apply %fn i32 fn fn i32 i32 i32 \val\func:
 
 fn main %fn void i32 \void:
     // 関数リテラルを直接引数として渡す
-    apply 10 x:
+    apply 10 \x:
         mul x 3
 ```
 
@@ -282,7 +282,7 @@ fn main %fn void i32 \void:
     let y %i32 10;
 
     // ネストされた関数が外側のスコープの変数 'y' をキャプチャする
-    let add_y x:
+    let add_y \x:
         add x y
 
     add_y 5
@@ -429,7 +429,8 @@ fn main %fn void i32 \void:
 ## function_purity_check_pure_calls_impure
 
 neplg2:test[compile_fail]
-diag_codes: effect.pure.calls_impure, type.return.mismatch
+diag_code: effect.pure.calls_impure
+diag_span: 14:5
 ```neplg2
 
 #entry main
@@ -437,12 +438,12 @@ diag_codes: effect.pure.calls_impure, type.return.mismatch
 #target std
 #import "std/stdio" as *
 
-// 副作用を持つ非純粋関数
+// 値を表示してから元の値を返す。
 fn impure_print %impure fn i32 i32 \x:
     println x;
     x
 
-// 純粋関数から非純粋関数を呼び出す (エラーになるべき)
+// 戻り型が一致しても純粋関数からの呼び出しを拒否する。
 fn pure_caller %fn i32 i32 \x:
     impure_print x
 
@@ -496,4 +497,24 @@ fn main %fn void i32 \void:
     // sub 100 30
     // => 70
     sub 100 mul inc 5 add 2 3
+```
+
+## effect 違反と戻り型の不一致の併発
+
+純粋関数が `bool` を返す非純粋関数を呼び、その結果を `i32` として返す。呼び出し位置と戻り値の位置でそれぞれの誤りを報告する。
+
+neplg2:test[compile_fail]
+diag_codes: effect.pure.calls_impure, type.return.mismatch
+diag_spans: ["9:22", "10:5"]
+```neplg2
+#entry main
+#target core
+#no_prelude
+
+fn flag %impure fn i32 bool \x:
+    true
+
+fn main %fn void i32 \void:
+    let result %bool flag 1
+    result
 ```
