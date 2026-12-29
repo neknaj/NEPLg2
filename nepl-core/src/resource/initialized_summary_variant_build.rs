@@ -33,6 +33,7 @@ use super::raw_realloc::PendingRawReallocs;
 
 #[cfg(test)]
 mod tests;
+mod byte_write_loop;
 
 /// 分岐に先行する読み出しは、どちらの経路から復帰しても発生する。
 /// 各区間の開始時の初期化状態を参照し、その後の書き込みと区別する。
@@ -160,6 +161,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                 params,
                 path_conditions,
                 read_prefix,
+                before,
                 condition_fact.as_ref(),
                 true,
                 then_ops,
@@ -176,6 +178,7 @@ fn collect_variant_param_initialized_raw_cells_from_nested_return(
                 params,
                 path_conditions,
                 read_prefix,
+                before,
                 condition_fact.as_ref(),
                 false,
                 else_ops,
@@ -222,6 +225,7 @@ fn collect_branch_variant_path(
     params: &[ResourceLocal],
     path_conditions: &mut Vec<RawCellInitializationVariantValueCondition>,
     read_prefix: Option<&VariantReadSegment<'_>>,
+    before: &[ResourceOp],
     condition_fact: Option<&ResourceConditionFact>,
     truthy_path: bool,
     path_ops: &[ResourceOp],
@@ -251,6 +255,13 @@ fn collect_branch_variant_path(
         condition_fact,
         truthy_path,
     );
+    if let Some(range) = byte_write_loop::completed(
+        engine, params, before, condition_fact, truthy_path,
+    ) {
+        path_cells.add_initialized_raw_byte_range(
+            &range.address, &range.count, range.unit, range.ty,
+        );
+    }
     collect_variant_param_initialized_raw_cells_from_path(
         facts,
         &path_engine,

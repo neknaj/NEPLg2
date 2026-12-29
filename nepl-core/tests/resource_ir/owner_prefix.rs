@@ -42,6 +42,47 @@ fn main %impure fn void i32 \void:
 }
 
 #[test]
+fn repeated_byte_appends_initialize_only_the_written_prefix() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuilder" as b
+#import "alloc/io/bytebuf" as buf
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/result" as *
+#import "core/str" as text
+
+fn main %impure fn i32 i32 \size:
+    let mut state b::reserve b::byte_builder_empty size
+    let mut i 0
+    while lt i size:
+        do:
+            match state:
+                Result::Err cause:
+                    set state Result::Err cause
+                    set i size
+                Result::Ok builder:
+                    set state b::push builder 65
+                    set i add i 1
+    let written unwrap_ok state
+    let bytes unwrap_ok b::finish written
+    text::len unwrap_ok buf::from_utf8 bytes
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("each successful byte store extends the initialized prefix by one");
+    let gap = source.replace(
+        "let bytes unwrap_ok b::finish written",
+        "let claimed add b::len &written 1\n    \
+         let bytes unwrap_ok b::finish b::byte_builder_with_len written claimed",
+    );
+    assert_ne!(source, gap);
+    assert_compile_resource_source_reports_code(
+        &gap, CompileTarget::Wasm, "resource.cell.uninit",
+    );
+}
+
+#[test]
 fn a_separator_and_a_utf8_slice_retain_their_combined_size_through_two_results() {
     let source = r#"#entry main
 #target core
@@ -177,4 +218,128 @@ fn main %impure fn void i32 \void:
     assert_compile_resource_source_reports_code(
         &gap, CompileTarget::Wasm, "resource.cell.uninit",
     );
+}
+
+#[test]
+fn a_loop_preserves_the_callers_prefix_only_after_every_update() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+#import "core/str" as text
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "alloc/io/bytebuilder" as b
+#import "alloc/string/builder" as s
+#import "alloc/string/builder" as { StringBuilder }
+
+fn extend %fn StringBuilder fn i32 StringBuilder \input\count:
+    let mut out input
+    let mut i 0
+    while lt i count:
+        do:
+            set out s::sb_append out "x"
+            set i add i 1
+    out
+
+fn main %impure fn void i32 \void:
+    let prefix s::sb_append s::string_builder_empty "s"
+    let out extend prefix 2
+    text::len s::sb_build out
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the incoming byte and both appends are initialized");
+    let missing_input = source.replace(
+        r#"let prefix s::sb_append s::string_builder_empty "s""#,
+        r#"let raw unwrap_ok b::byte_builder_with_capacity 8
+    let prefix s::string_builder_from_byte_builder b::byte_builder_with_len raw 1"#,
+    ).replace("extend prefix 2", "extend prefix 0");
+    let missing_update = source.replace(
+        r#"set out s::sb_append out "x""#,
+        r#"let next s::sb_append out "x"
+            set out if eq i 0:
+                then: next
+                else:
+                    let raw s::string_builder_into_byte_builder next
+                    s::string_builder_from_byte_builder b::byte_builder_with_len raw 4"#,
+    );
+    let excessive_read = source.replace(
+        "text::len s::sb_build out",
+        r#"let raw s::string_builder_into_byte_builder out
+    let enlarged s::string_builder_from_byte_builder b::byte_builder_with_len raw 4
+    text::len s::sb_build enlarged"#,
+    );
+    for gap in [missing_input, missing_update, excessive_read] {
+        assert_ne!(source, gap);
+        assert_compile_resource_source_reports_code(
+            &gap, CompileTarget::Wasm, "resource.cell.uninit",
+        );
+    }
+}
+
+#[test]
+fn a_scalar_callback_can_append_to_an_incoming_success_payload() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+#import "core/str" as text
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "alloc/io/bytebuilder" as b
+#import "alloc/string/builder" as s
+#import "alloc/string/builder" as { StringBuilder }
+
+fn label %fn i32 str \i:
+    if eq i 0 "x" "y"
+
+fn extend %fn StringBuilder fn i32 fn fn i32 str Result StringBuilder StdErrorKind \input\count\emit:
+    let mut out %Result StringBuilder StdErrorKind Result::Ok input
+    let mut i 0
+    while lt i count:
+        do:
+            let text emit i
+            set out match out:
+                Result::Err e: Result::Err e
+                Result::Ok builder: s::try_append builder text
+            set i add i 1
+    out
+
+fn main %impure fn void i32 \void:
+    let prefix s::sb_append s::string_builder_empty "s"
+    let out unwrap_ok extend prefix 2 @label
+    text::len s::sb_build out
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("each successful callback append preserves the current payload");
+}
+
+#[test]
+fn a_conditional_append_preserves_used_bytes_but_not_spare_capacity() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/result" as *
+#import "core/str" as text
+#import "alloc/string/builder" as s
+#import "alloc/io/bytebuilder" as b
+#import "nm/html_escape" as html
+#import "alloc/encoding/json/escape" as json
+
+fn main %fn void i32 \void:
+    let _ text::len s::sb_build html::escape s::string_builder_empty "z<y" 1 3
+    let _ text::len json::quote "a"
+    let out json::quote s::string_builder_empty "a"
+    text::len s::sb_build out
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the length remains initialized when the buffer grows");
+    let gap = source.replace(
+        "text::len s::sb_build out",
+        r#"let raw s::string_builder_into_byte_builder out
+    let enlarged s::string_builder_from_byte_builder b::byte_builder_with_len raw 5
+    text::len s::sb_build enlarged"#,
+    );
+    assert_ne!(source, gap);
+    assert_compile_resource_source_reports_code(&gap, CompileTarget::Wasm, "resource.cell.uninit");
 }

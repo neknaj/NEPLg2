@@ -235,7 +235,7 @@ fn collection_slot_summary_loop_induction_rejects_incomplete_rollback_cleanup() 
 }
 
 #[derive(Clone, Copy)]
-enum TransformRangeLoopShape {
+pub(super) enum TransformRangeLoopShape {
     ValidStoreAndDiscard,
     Borrow { offset: usize, from_input: bool },
     MissingDiscardDrop,
@@ -263,6 +263,39 @@ fn collect_transform_range_summary_and_state(
     Place,
     TypeId,
 ) {
+    let (types, function, output_storage_for_assert, owned_ty) = transform_fixture(shape);
+    let raw_alias_summaries = [];
+    let i32_scalar_summaries = [];
+    let raw_init_summaries = [];
+    let collection_slot_summaries = [];
+    let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(&raw_alias_summaries);
+    let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(&i32_scalar_summaries);
+    let raw_init_summary_index =
+        RawCellInitializationFunctionSummaryIndex::new(&raw_init_summaries);
+    let collection_slot_summary_index =
+        CollectionSlotLifecycleFunctionSummaryIndex::new(&collection_slot_summaries);
+    let mut engine = summary_test_engine(
+        function.name.as_str(),
+        &types,
+        &raw_alias_summary_index,
+        &i32_scalar_summary_index,
+        &raw_init_summary_index,
+        &collection_slot_summary_index,
+    );
+    let mut state = CollectionSlotSummaryBuildState::new(&types, &function);
+    let mut out = Vec::new();
+    collect_summary_ops_from_ops(
+        &mut out,
+        &mut engine,
+        &mut state,
+        &function.params,
+        &collection_slot_summary_index,
+        &function.blocks[0].ops,
+    );
+    (out, state, output_storage_for_assert, owned_ty)
+}
+
+pub(super) fn transform_fixture(shape: TransformRangeLoopShape) -> (TypeCtx, ResourceFunction, Place, TypeId) {
     let (types, owned_ty) = types_with_sized_droppable_owned_for_summary();
     let i32_ty = types.i32();
     let bool_ty = types.bool();
@@ -319,7 +352,7 @@ fn collect_transform_range_summary_and_state(
     let match_marker_output = Place::temporary(ResourceId(994), unit_ty);
     let match_marker_then_value = Place::temporary(ResourceId(995), unit_ty);
     let match_marker_else_value = Place::temporary(ResourceId(996), unit_ty);
-    let function = summary_test_function(
+    let mut function = summary_test_function(
         unit_ty,
         i32_ty,
         span,
@@ -328,26 +361,6 @@ fn collect_transform_range_summary_and_state(
         output_storage.clone(),
         output_count.clone(),
     );
-    let raw_alias_summaries = [];
-    let i32_scalar_summaries = [];
-    let raw_init_summaries = [];
-    let collection_slot_summaries = [];
-    let raw_alias_summary_index = RawCellAddressReturnSummaryIndex::new(&raw_alias_summaries);
-    let i32_scalar_summary_index = I32ScalarReturnSummaryIndex::new(&i32_scalar_summaries);
-    let raw_init_summary_index =
-        RawCellInitializationFunctionSummaryIndex::new(&raw_init_summaries);
-    let collection_slot_summary_index =
-        CollectionSlotLifecycleFunctionSummaryIndex::new(&collection_slot_summaries);
-    let mut engine = summary_test_engine(
-        function.name.as_str(),
-        &types,
-        &raw_alias_summary_index,
-        &i32_scalar_summary_index,
-        &raw_init_summary_index,
-        &collection_slot_summary_index,
-    );
-    let mut state = CollectionSlotSummaryBuildState::new(&types, &function);
-    let mut out = Vec::new();
     let mut then_ops = Vec::new();
     if !matches!(shape, TransformRangeLoopShape::MissingOutputStore) {
         then_ops.push(ResourceOp::RawMemory {
@@ -652,15 +665,8 @@ fn collect_transform_range_summary_and_state(
         ]);
     }
 
-    collect_summary_ops_from_ops(
-        &mut out,
-        &mut engine,
-        &mut state,
-        &function.params,
-        &collection_slot_summary_index,
-        &ops,
-    );
-    (out, state, output_storage_for_assert, owned_ty)
+    function.blocks[0].ops = ops;
+    (types, function, output_storage_for_assert, owned_ty)
 }
 
 fn has_output_cleanup_forall_range_summary(

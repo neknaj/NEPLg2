@@ -80,9 +80,6 @@ pub(super) fn returned_ranges_for_call(
     if engine.types.is_copy(output.ty)
         || crate::resource_primitives::type_is_owner_token(engine.types, output.ty)
         || !type_contains_owner_token(engine.types, output.ty)
-        || (!mappings.iter().any(|m| m.conditional)
-            && !reassembles_storage(engine, name, output, args, mappings)
-            && !rewraps_tagged_storage(engine.types, cells, output, args, mappings))
     {
         return ProvenRanges::default();
     }
@@ -93,10 +90,48 @@ pub(super) fn returned_ranges_for_call(
     if !engine.types.same_type(function.result, output.ty) || !function.type_params.is_empty() {
         return ProvenRanges::default();
     }
+    if !mappings.iter().any(|m| m.conditional)
+        && !reassembles_storage(engine, name, output, args, mappings)
+        && !rewraps_tagged_storage(engine.types, cells, output, args, mappings)
+        && !updates_owner_in_loop(engine.types, function)
+    {
+        return ProvenRanges::default();
+    }
     let returned = engine.i32_scalar_summaries.get(name)
         .map_or(&[][..], |summary| summary.facts.aliases.as_slice());
     let assumptions = project_input_ranges(engine.types, function, cells, aliases, args, returned);
-    prove_returned_ranges(engine, function, &assumptions)
+    if assumptions.is_empty() {
+        return ProvenRanges::default();
+    }
+    // 汎用の要約は整数をアドレスの候補として扱う。個別の呼び出しの
+    // 再検査では、実引数の指す領域と別名が存在する位置だけを引き継ぐ。
+    let mut address_params = Vec::new();
+    for (index, arg) in args.iter().enumerate() {
+        if engine.types.resolve_id(arg.ty) == engine.types.i32()
+            && (engine.raw_address_view_source_is_known(cells, aliases, arg)
+                || !aliases.conditional_aliases_for(arg).is_empty())
+        {
+            address_params.push(index);
+        }
+    }
+    prove_returned_ranges(engine, function, &assumptions, &address_params)
+}
+
+/// 各反復で所有者を入れ替える場合、引数から戻り値への固定した対応が
+/// ないことがある。ここでは候補を選び、移動と使用量の対応は個別に検査する。
+fn updates_owner_in_loop(types: &crate::types::TypeCtx, function: &ResourceFunction) -> bool {
+    let [block] = function.blocks.as_slice() else { return false };
+    let mut updates = false;
+    visit_ops(&block.ops, &mut |op| {
+        if let ResourceOp::Loop { body_ops, .. } = op {
+            visit_ops(body_ops, &mut |step| {
+                if let ResourceOp::Assign { target, .. } = step {
+                    updates |= !types.is_copy(target.ty) && type_contains_owner_token(types, target.ty);
+                }
+            });
+        }
+    });
+    updates
 }
 
 /// 列挙値から所有者を取り出して別の集約値に格納するとき、アドレスの対応が
@@ -155,27 +190,27 @@ pub(super) fn prove_returned_ranges<'a>(
     engine: &ResourceCheckEngine<'a>,
     function: &'a ResourceFunction,
     assumptions: &[InitializedRawByteRange],
+    address_params: &[usize],
 ) -> ProvenRanges {
-    if assumptions.is_empty() {
-        return ProvenRanges::default();
-    }
     let [block] = function.blocks.as_slice() else { return ProvenRanges::default() };
     let ResourceTerminator::Return { value: Some(value), .. } = &block.terminator else {
         return ProvenRanges::default();
     };
     let mut supported = true;
+    let mut has_loop = false;
     visit_ops(&block.ops, &mut |op| {
-        if matches!(op, ResourceOp::Loop { .. })
-            || (matches!(op, ResourceOp::IndirectCall { .. }) && !scalar_callback(engine.types, op))
-        {
+        has_loop |= matches!(op, ResourceOp::Loop { .. });
+        if matches!(op, ResourceOp::IndirectCall { .. }) && !scalar_callback(engine.types, op) {
             supported = false;
         }
     });
-    if !supported {
+    if !supported || (has_loop && !function.params.iter().any(|param| {
+        assumptions.iter().any(|range| range_is_in_output(engine.types, &param.place, range))
+    })) {
         return ProvenRanges::default();
     }
     let proofs = &engine.raw_init_summaries.prefix_proofs;
-    proofs.evaluate(&function.name, assumptions, || {
+    proofs.evaluate(&function.name, assumptions, address_params, || {
         let mut proof = summary_check_engine(engine);
         proof.function = &function.name;
         proof.transform_range_certificates = None;
@@ -188,8 +223,12 @@ pub(super) fn prove_returned_ranges<'a>(
             Default::default(),
         );
         let types = proof.types;
-        for param in &function.params {
-            seed_summary_input_place(types, &mut state.cells, &mut state.raw_aliases, &param.place);
+        for (index, param) in function.params.iter().enumerate() {
+            if types.resolve_id(param.place.ty) == types.i32() && !address_params.contains(&index) {
+                state.cells.mark_initialized(&param.place);
+            } else {
+                seed_summary_input_place(types, &mut state.cells, &mut state.raw_aliases, &param.place);
+            }
             if let Some(ty) = reference_target_type(types, param.place.ty) {
                 let target = reference_target_place(&param.place, ty);
                 seed_summary_input_place(types, &mut state.cells, &mut state.raw_aliases, &target);

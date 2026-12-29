@@ -57,7 +57,8 @@
 
 //: ## push
 //: `i32` の下位 8 ビットを 1 バイトとして追加する。上位 24 ビットは破棄する。
-//: 末尾の空きを確保してから書き込む。再確保を除く処理時間は一定である。
+//: 容量の確保後に、書き込み位置が 0 以上かつ容量未満であることを確認する。
+//: 書き込みが成功した場合だけ有効長を 1 増やす。再確保を除く処理時間は一定である。
 //:
 //: 下位 8 ビットが等しい正数と負数から同じバイトを取得する。
 //:
@@ -85,7 +86,7 @@ pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\
             let len0 %i32 len &reserved
             let cap0 %i32 cap &reserved
             if:
-                le cap0 0
+                or lt len0 0 ge len0 cap0
                 then:
                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
                 else:
@@ -101,6 +102,29 @@ pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\
                                 Result::Err _e:
                                     Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
 
+//: ## write_encoded
+//: `decimal::len` が返した長さの領域に十進表記を末尾から書き込む。
+//: 各桁の格納に成功してから位置と商を更新する。負数の場合は先頭に負号を格納する。
+//: 先頭までの書き込みが完了した場合に限り成功を返す。
+//:
+//: neplg2:example #byte_builder_decimal_digits
+fn write_encoded %fn MemPtr u8 fn i32 fn i32 Result unit StdErrorKind \destination\count\value:
+    let mut pos count
+    let mut rest value
+    let mut writing true
+    while and writing gt pos 0:
+        do:
+            let next sub pos 1
+            let byte if and eq next 0 lt value 0 %i32 '-' decimal::last_digit rest
+            match store mem_ptr_add destination next byte:
+                Result::Ok _:
+                    set pos next
+                    set rest decimal::drop_last rest
+                Result::Err _: set writing false
+    if eq pos 0:
+        then: Result::Ok unit
+        else: Result::Err StdErrorKind::InvalidOperation
+
 //: ## push_decimal
 //: [符号/ふごう]を[含/ふく]む[桁数/けたすう]だけ[領域/りょういき]を[確保/かくほ]し、[下位/かい]の[桁/けた]から[逆順/ぎゃくじゅん]に[書/か]く。
 //: [負/ふ]の[値/あたい]もそのまま 10 で[割/わ]るため、i32 の[最小値/さいしょうち]も[表記/ひょうき]できる。
@@ -109,6 +133,7 @@ pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\
 //: 1 バイトの追記と十進表記を区別し、最小値の負号も保持する。
 //:
 //: neplg2:test
+//: case: byte_builder_decimal_digits
 //: ret: 0
 //: ```neplg2
 //:| #entry main
@@ -121,42 +146,30 @@ pub fn push %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\
 //: fn main %impure fn void i32 \void:
 //:     let code unwrap_ok b::push b::byte_builder_empty 65
 //:     let digits unwrap_ok b::push_decimal code 65
-//:     let signed unwrap_ok b::push_decimal digits -2147483648
-//:     assert_eq "A65-2147483648" unwrap_ok buf::from_utf8 unwrap_ok b::finish signed
+//:     let zero unwrap_ok b::push_decimal digits 0
+//:     let signed unwrap_ok b::push_decimal zero -2147483648
+//:     assert_eq "A650-2147483648" unwrap_ok buf::from_utf8 unwrap_ok b::finish signed
 //:     0
 //: ```
 pub fn push_decimal %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
     let count decimal::len value
     match reserve builder count:
-        Result::Err e:
-            Result::Err e
+        Result::Err e: Result::Err e
         Result::Ok reserved:
             let start len &reserved
-            let end add start count
-            let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
-            match storage_ref:
-                ByteBuilderStorage::Empty:
-                    Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
-                ByteBuilderStorage::Owned region:
-                    let ptr %MemPtr u8 region_ptr region
-                    let mut pos end
-                    let mut rest value
-                    let mut written true
-                    while and written gt pos start:
-                        do:
-                            set pos sub pos 1
-                            let byte if and eq pos start lt value 0 %i32 '-' decimal::last_digit rest
-                            match store mem_ptr_add ptr pos byte:
-                                Result::Ok _:
-                                    set rest decimal::drop_last rest
-                                Result::Err _:
-                                    set written false
-                    if:
-                        written
-                        then:
-                            Result::Ok byte_builder_with_len reserved end
-                        else:
+            let capacity cap &reserved
+            if or lt capacity 0 or lt start 0 or le count 0 gt count sub capacity start:
+                then: Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                else:
+                    let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
+                    match storage_ref:
+                        ByteBuilderStorage::Empty:
                             Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                        ByteBuilderStorage::Owned region:
+                            let base %MemPtr u8 region_ptr region
+                            match write_encoded mem_ptr_add base start count value:
+                                Result::Err e: Result::Err ByteBuilderError reserved e
+                                Result::Ok _: Result::Ok byte_builder_with_len reserved add start count
 
 //: ## push_ascii
 //: ASCII の文字を 1 バイトとして追加する。範囲外の文字を受け取ると、
@@ -192,6 +205,27 @@ pub fn push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \b
         else:
             Result::Err ByteBuilderError builder StdErrorKind::InvalidOperation
 
+//: ## write_encoded
+//: `char_utf8_len` が返した長さの領域に UTF-8 の各バイトを先頭から書き込む。
+//: バイトの取得または格納に失敗した時点で反復を終了する。
+//: 格納したバイト数が指定の長さに達した場合に限り成功を返す。
+//:
+//: neplg2:example #byte_builder_utf8_four_bytes
+fn write_encoded %fn MemPtr u8 fn i32 fn char Result unit StdErrorKind \destination\count\c:
+    let mut idx 0
+    let mut writing true
+    while and writing lt idx count:
+        do:
+            match char_utf8_byte_at c idx:
+                Option::None: set writing false
+                Option::Some byte:
+                    match store mem_ptr_add destination idx byte:
+                        Result::Ok _: set idx add idx 1
+                        Result::Err _: set writing false
+    if eq idx count:
+        then: Result::Ok unit
+        else: Result::Err StdErrorKind::InvalidOperation
+
 //: ## push
 //: `char` を UTF-8 に符号化し、1〜4 バイトを追記する。
 //: 1 文字分の領域を先に確保し、全バイトの書き込み後に論理長を一度だけ更新する。
@@ -199,6 +233,7 @@ pub fn push_ascii %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \b
 //: 再確保を除く処理時間は一定である。
 //:
 //: neplg2:test[stdio, normalize_newlines]
+//: case: byte_builder_utf8_four_bytes
 //: exit_code: 0
 //: stdout: "test_report name=\"byte_builder_push_char_utf8_byte_at_doc\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"encoded fourth byte\" expected=\"175\" actual=\"175\" message=\"\"\n"
 //: ```neplg2
@@ -287,25 +322,19 @@ pub fn push %fn ByteBuilder fn char Result ByteBuilder ByteBuilderError \builder
         Result::Err e: Result::Err e
         Result::Ok reserved:
             let start len &reserved
-            let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
-            match storage_ref:
-                ByteBuilderStorage::Empty:
-                    Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
-                ByteBuilderStorage::Owned region:
-                    let ptr %MemPtr u8 region_ptr region
-                    let mut idx 0
-                    let mut written true
-                    while and written lt idx count:
-                        do:
-                            match char_utf8_byte_at c idx:
-                                Option::None: set written false
-                                Option::Some byte:
-                                    match store mem_ptr_add ptr add start idx byte:
-                                        Result::Ok _: set idx add idx 1
-                                        Result::Err _: set written false
-                    if written:
-                        then: Result::Ok byte_builder_with_len reserved add start count
-                        else: Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+            let capacity cap &reserved
+            if or lt capacity 0 or lt start 0 or le count 0 gt count sub capacity start:
+                then: Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                else:
+                    let storage_ref %&ByteBuilderStorage get_ref &reserved "storage"
+                    match storage_ref:
+                        ByteBuilderStorage::Empty:
+                            Result::Err ByteBuilderError reserved StdErrorKind::InvalidOperation
+                        ByteBuilderStorage::Owned region:
+                            let base %MemPtr u8 region_ptr region
+                            match write_encoded mem_ptr_add base start count c:
+                                Result::Err e: Result::Err ByteBuilderError reserved e
+                                Result::Ok _: Result::Ok byte_builder_with_len reserved add start count
 
 //: ## byte_builder_push_bytes_ref
 //: 入力を借用して `data_len` バイトを末尾に複製する。入力の所有権は呼び出し側に残る。

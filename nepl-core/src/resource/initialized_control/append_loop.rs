@@ -1,5 +1,5 @@
 //! 各反復で現在の所有者の先頭から使用済みの長さまでが初期化されていることを確認する。
-//! 最初の反復から候補だけを採取し、長さの初期値を除いた状態で本体を再検査する。
+//! 入口と最初の反復から候補を採取し、長さの初期値を除いた状態で本体を再検査する。
 use alloc::vec::Vec;
 
 use crate::resource::cell_state_raw_range::{InitializedRawByteRange, InitializedRawRangeUnit};
@@ -28,27 +28,44 @@ pub(in crate::resource) fn certify(
     condition: &[ResourceOp],
     body: &[ResourceOp],
     paths: &mut [ResourceCheckState],
-    mut ranges: Vec<InitializedRawByteRange>,
+    ranges: Vec<InitializedRawByteRange>,
     entry: impl FnOnce() -> ResourceCheckState,
 ) {
+    let proofs = &engine.raw_init_summaries.prefix_proofs;
+    let from_call = proofs.checking(engine.function);
+    let proof = prove(engine, condition, body, paths, ranges, entry, from_call);
+    if from_call && proof.is_none() {
+        proofs.reject_loop();
+    }
+}
+
+fn prove(
+    engine: &ResourceCheckEngine<'_>,
+    condition: &[ResourceOp],
+    body: &[ResourceOp],
+    paths: &mut [ResourceCheckState],
+    mut ranges: Vec<InitializedRawByteRange>,
+    entry: impl FnOnce() -> ResourceCheckState,
+    from_call: bool,
+) -> Option<()> {
     // 先頭の状態は、一度も反復しない経路を表す。
     if let Some(body_paths) = paths.get(1..) {
         collect_candidates(&mut ranges, body_paths);
     }
-    let owners = aggregate::candidates(engine, condition, body, paths);
-    let whole_owner = !owners.is_empty();
-    if !whole_owner && (ranges.is_empty() || !scalar_condition(condition)) {
-        return;
+    let aggregate = aggregate::candidates(engine, condition, body, paths);
+    if aggregate.is_none() && (from_call || ranges.is_empty() || !scalar_condition(condition)) {
+        return None;
     }
     let mut state = entry();
-    let initial = if whole_owner {
-        aggregate::empty_prefixes(engine, &state, owners)
+    let (owners, mut facts) = if let Some((owners, candidates)) = aggregate {
+        (owners, aggregate::initial_prefixes(engine, &state, candidates)?)
     } else {
-        initial_prefixes(engine, &state, body, ranges)
+        (Vec::new(), initial_prefixes(engine, &state, body, ranges)?)
     };
-    let Some(facts) = initial else {
-        return;
-    };
+    let use_invariant = from_call || (!owners.is_empty() && facts.iter().any(|fact| {
+        state.raw_aliases.direct_i32_value(&fact.count) != Some(0)
+            || fact.count.projections.iter().any(|p| matches!(p, PlaceProjection::EnumPayload { .. }))
+    }));
     for fact in &facts {
         // 初期値と、それを用いた整数の等式を反復中の上限にしない。
         state.raw_aliases.clear(&fact.count);
@@ -59,23 +76,27 @@ pub(in crate::resource) fn certify(
             .cells
             .clear_initialized_raw_byte_ranges_through_value(&fact.count);
         if state.raw_aliases.i32_value(&fact.count).is_some() {
-            return;
+            return None;
         }
         state
             .raw_aliases
             .add_i32_condition(&fact.count, I32ValueCondition::NonNegative);
     }
     state.cells.extend_initialized_raw_byte_ranges(facts.clone());
-    if !preserved(engine, state, body, &facts, whole_owner) {
-        return;
+    let invariant = preserved(engine, state, body, &mut facts, &owners)?;
+    if use_invariant {
+        // 初回だけの変数の値や別名を、後続の分岐の根拠にしない。
+        paths.fill(invariant);
+        return Some(());
     }
-    // 本体を一度も実行しない経路を含む。入口では空範囲である。
+    // 通常検査では入口の空範囲を含む各経路に保証を追加する。
     for path in paths {
         for fact in &facts {
             path.raw_aliases.add_i32_condition(&fact.count, I32ValueCondition::NonNegative);
         }
         path.cells.extend_initialized_raw_byte_ranges(facts.clone());
     }
+    Some(())
 }
 
 /// 一部の枝だけで書き込む場合は、合流前の記号変位から候補を得る。
@@ -235,9 +256,9 @@ fn preserved(
     engine: &ResourceCheckEngine<'_>,
     mut state: ResourceCheckState,
     body: &[ResourceOp],
-    facts: &[InitializedRawByteRange],
-    whole_owner: bool,
-) -> bool {
+    facts: &mut Vec<InitializedRawByteRange>,
+    owners: &[Place],
+) -> Option<ResourceCheckState> {
     for _ in 0..MAX_PROOF_PASSES {
         let mut proof = summary_check_engine(engine);
         let mut path = state.clone();
@@ -252,29 +273,35 @@ fn preserved(
             ResourceDropPointPath { block: ResourceBlockId(usize::MAX), steps: Vec::new() },
         );
         if !proof.diagnostics.is_empty() {
-            return false;
+            return None;
         }
         let mut ends = match proof.path_alternatives {
             ResourcePathAlternatives::Feasible(paths) => paths,
             ResourcePathAlternatives::None => alloc::vec![path],
         };
-        if whole_owner {
-            aggregate::record_empty_paths(engine, &mut ends, facts);
-        }
-        if ends.is_empty() || ends.iter().any(|end| !holds(engine, end, facts)) {
-            return false;
+        if ends.is_empty() {
+            return None;
         }
         ends.insert(0, state);
+        if !owners.is_empty() {
+            aggregate::join_paths(engine, &mut ends, facts, owners);
+        }
+        // 空の領域では使用量と容量の双方が 0 になり得る。各範囲を独立に
+        // 検査し、入口とすべての反復末に共通する保証だけで次の反復を検査する。
+        facts.retain(|fact| ends.iter().all(|end| holds(engine, end, core::slice::from_ref(fact))));
+        if facts.is_empty() {
+            return None;
+        }
         let next = merge_resource_check_states(&ends);
         if next == ends[0] {
-            return true;
+            return Some(next);
         }
         if !holds(engine, &next, facts) {
-            return false;
+            return None;
         }
         state = next;
     }
-    false
+    None
 }
 
 fn holds(

@@ -35,6 +35,7 @@ impl ResourceCheckEngine<'_> {
         op: &ResourceOp,
         path: ResourceDropPointPath,
     ) {
+        pending_reallocs.retain_initialized_prefix(raw_aliases, op);
         if super::initialized_collection_slot_dispatch::check_initialized_collection_slot_op(
             self,
             cells,

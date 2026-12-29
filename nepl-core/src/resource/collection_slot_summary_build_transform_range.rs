@@ -25,15 +25,17 @@ use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_scalar_flow_ops::propagate_i32_scalar_ops;
 use super::model::{
-    EffectOp, Place, PlaceProjection, RawMemoryOp, ResourceLocal, ResourceOffset, ResourceOp,
+    visit_ops, BorrowKind, EffectOp, Place, PlaceProjection, RawMemoryOp, ResourceConditionFact,
+    ResourceI32RelationOp, ResourceLocal, ResourceOffset, ResourceOp,
 };
+use super::place_utils::places_overlap;
 use super::raw_cell_value_flow_alias::raw_cell_place_with_canonical_symbolic_offsets;
 
 pub(super) fn loop_transform_range_certificates(
     engine: &ResourceCheckEngine<'_>,
     state: &CollectionSlotSummaryBuildState,
     condition_ops: &[ResourceOp],
-    condition_fact: Option<&super::model::ResourceConditionFact>,
+    condition_fact: Option<&ResourceConditionFact>,
     body_ops: &[ResourceOp],
 ) -> Vec<CollectionSlotTransformRangeCertificateCandidate> {
     let Some((read_index, source_initialized_count)) =
@@ -41,7 +43,17 @@ pub(super) fn loop_transform_range_certificates(
     else {
         return Vec::new();
     };
-    if state.raw_aliases.i32_value(&read_index) != Some(0) {
+    if state.raw_aliases.i32_value(&read_index) != Some(0)
+        || !condition_fact.is_some_and(complete_range_condition)
+        || !condition_ops.iter().all(|op| match op {
+            ResourceOp::Read { .. } | ResourceOp::Expr { .. } => true,
+            ResourceOp::CallEffect { effect, .. } => effect.is_proof_pure(),
+            ResourceOp::Call { effect, target, .. } => {
+                effect.is_proof_pure() && target.scalar().is_some()
+            }
+            _ => false,
+        })
+    {
         return Vec::new();
     }
     let Some(step_index) = loop_body_tail_increment_step(body_ops, &read_index) else {
@@ -50,13 +62,51 @@ pub(super) fn loop_transform_range_certificates(
     let body_prefix = &body_ops[..step_index];
     let mut condition_state = collection_slot_summary_state_after_ops(engine, state, condition_ops);
     apply_summary_condition_fact(&mut condition_state, condition_fact, true);
-    transform_candidates_from_body(
+    let mut candidates = transform_candidates_from_body(
         engine,
         &condition_state,
         body_prefix,
         &read_index,
         &source_initialized_count,
-    )
+    );
+    // 値を格納する枝だけが出力件数を更新し、どちらの枝でも入力添字を
+    // ちょうど一度進める。途中で上限が変わると元の範囲全体は保証できない。
+    candidates.retain(|candidate| {
+        let mut reads = 0;
+        let mut writes = 0;
+        let mut fixed = true;
+        let output_count = &candidate.output_initialized_count;
+        visit_ops(body_ops, &mut |op| {
+            let target = match op {
+                ResourceOp::Assign { target, .. } => target,
+                ResourceOp::Borrow { kind: BorrowKind::Unique, source, .. }
+                    if places_overlap(source, &read_index) || places_overlap(source, output_count)
+                        || places_overlap(source, &source_initialized_count) =>
+                {
+                    fixed = false;
+                    return;
+                }
+                _ => return,
+            };
+            reads += usize::from(places_overlap(target, &read_index));
+            writes += usize::from(places_overlap(target, output_count));
+            fixed &= !places_overlap(target, &source_initialized_count);
+        });
+        fixed && reads == 1 && writes == 1 && read_index != *output_count
+    });
+    candidates
+}
+
+/// 上限の候補が一意でも、別の条件で反復を終了できれば全範囲の証明には使えない。
+/// 複数の比較が同じ添字と上限を指すことは initialized_range_loop_bound で確認する。
+fn complete_range_condition(fact: &ResourceConditionFact) -> bool {
+    match fact {
+        ResourceConditionFact::I32Relation {
+            op: ResourceI32RelationOp::Lt | ResourceI32RelationOp::Gt, ..
+        } | ResourceConditionFact::Constant(true) => true,
+        ResourceConditionFact::All(parts) => parts.iter().all(complete_range_condition),
+        _ => false,
+    }
 }
 
 /// 条件式にスロット操作がなく、本体が入力の先頭要素だけを借用する場合に、
@@ -135,12 +185,8 @@ pub(super) fn borrowed_transform_prefix(
 }
 
 fn loop_body_tail_increment_step(ops: &[ResourceOp], index: &Place) -> Option<usize> {
-    for start in 0..ops.len() {
-        if let Some(relative_step) = loop_body_increment_step(&ops[start..], index) {
-            return Some(start + relative_step);
-        }
-    }
-    None
+    let start = ops.iter().rposition(|op| matches!(op, ResourceOp::Branch { .. }))? + 1;
+    loop_body_increment_step(&ops[start..], index).map(|step| start + step)
 }
 
 pub(super) fn collect_summary_transform_range_op(
@@ -385,7 +431,7 @@ fn branch_stores_loaded_to_output(
                     for address in branch_aliases.raw_address_aliases_for_value(address) {
                         if let Some((storage, write_index)) = storage_scaled_by_any_index(
                             &address,
-                            engine.types.i32(),
+                            storage_size_bytes(engine.types, value.ty),
                             &branch_aliases,
                         ) {
                             if branch_has_single_output_increment_after_store(
@@ -658,22 +704,24 @@ fn storage_scaled_by_index(
 
 fn storage_scaled_by_any_index(
     address: &Place,
-    i32_ty: crate::types::TypeId,
+    expected_stride: usize,
     aliases: &RawCellAddressAliases,
 ) -> Option<(Place, Place)> {
     let address = raw_cell_place_with_canonical_symbolic_offsets(address, aliases);
     let (storage, offset) = storage_and_offset(&address)?;
     match offset {
-        ResourceOffset::ScaledSymbolic { place, .. } => {
-            Some((storage, aliases.canonicalize_scalar(&place)))
+        ResourceOffset::ScaledSymbolic { place, scale } => {
+            (scale == expected_stride).then(|| (storage, aliases.canonicalize_scalar(&place)))
         }
         ResourceOffset::Symbolic { place } => {
-            Some((storage, symbolic_offset_index_place(&place, aliases)))
+            let index = symbolic_offset_index_place(&place, aliases);
+            let scale = symbolic_offset_scale_for_index(&place, &index, aliases)?;
+            (scale == expected_stride).then_some((storage, index))
         }
         ResourceOffset::Known(_)
         | ResourceOffset::Offset { .. }
         | ResourceOffset::ScaledOffset { .. }
-        | ResourceOffset::Unknown => Some((storage, Place::unknown(i32_ty))),
+        | ResourceOffset::Unknown => None,
     }
 }
 

@@ -1,5 +1,5 @@
 //! native 版の `--check` が成功した入力だけを記録する。
-//! 依存先が一つでも異なる場合は通常の読み込みと検査を実行する。
+//! 検査規則の版または依存先が異なる場合は通常の読み込みと検査を実行する。
 
 mod manifest;
 
@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use nepl_core::{
     loader::{canonical_source_path, Loader, SourceMap},
-    BuildProfile, CompileTarget,
+    resource_summary_proof_compiler_identity_hash, BuildProfile, CompileTarget,
 };
 
 const NEPL_CHECK_CACHE_SCHEMA: &str = "neplcheck-v2";
@@ -47,7 +47,7 @@ impl ExactCheckCacheProbe {
         exact_check_hash_str(&mut key, target.map_or("source", CompileTarget::as_str));
         exact_check_hash_str(&mut key, profile.map_or("source", profile_cache_tag));
         exact_check_hash_u64(&mut key, u64::from(test_mode));
-        exact_check_hash_current_executable(&mut key)?;
+        exact_check_hash_compiler(&mut key, resource_summary_proof_compiler_identity_hash())?;
         exact_check_hash_str(&mut key, entry.to_str()?);
         exact_check_hash_str(&mut key, std_root.to_str()?);
         let path = exact_check_cache_dir()?.join(format!("{key:016x}.neplcheck"));
@@ -194,7 +194,8 @@ fn exact_check_cache_dir() -> Option<PathBuf> {
         .map(|cwd| cwd.join("target").join("neplg2").join("check-cache-v2"))
 }
 
-fn exact_check_hash_current_executable(hash: &mut u64) -> Option<()> {
+fn exact_check_hash_compiler(hash: &mut u64, proof_rules: u64) -> Option<()> {
+    exact_check_hash_u64(hash, proof_rules);
     let exe = std::env::current_exe().ok()?;
     exact_check_hash_str(hash, exe.to_str()?);
     let metadata = fs::metadata(exe).ok()?;
@@ -240,5 +241,31 @@ fn exact_check_hash_u64(hash: &mut u64, value: u64) {
     for byte in value.to_le_bytes() {
         *hash ^= u64::from(byte);
         *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changed_proof_rules_invalidate_success_with_identical_executable_metadata() {
+        let key = |rules| {
+            let mut hash = fnv1a64(NEPL_CHECK_CACHE_SCHEMA.as_bytes());
+            exact_check_hash_compiler(&mut hash, rules).unwrap();
+            hash
+        };
+        let entries = [Entry {
+            path: "main.nepl",
+            source_len: 0,
+            source_hash: fnv1a64(b""),
+        }];
+        let rules = resource_summary_proof_compiler_identity_hash();
+        let bytes = manifest::encode(&entries, key(rules)).unwrap();
+        assert_eq!(
+            manifest::decode(&bytes, key(rules)).as_deref(),
+            Some(entries.as_slice())
+        );
+        assert!(manifest::decode(&bytes, key(rules ^ 1)).is_none());
     }
 }

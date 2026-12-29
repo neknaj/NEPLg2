@@ -29,6 +29,24 @@ use super::model::Place;
 use super::report::ResourceCheckDiagnostic;
 
 impl ResourceCheckEngine<'_> {
+    /// 変換元の読み出しを、出力へ移した値と破棄した値の両方について検査する。
+    /// Copy 型の状態だけの証明からは、要素を読み出した事実を導けない。
+    pub(super) fn certifies_transform_read(
+        &self,
+        source: &Place,
+        output: &Place,
+        ty: TypeId,
+        certificate: CollectionSlotTransformRangeCertificate,
+    ) -> bool {
+        !self.types.is_copy(ty)
+            && source != output
+            && self.transform_source_move_proof(source, ty, certificate.source_move_proof).is_ok()
+            && self.transform_output_store_proof(output, ty, certificate.output_store_proof).is_ok()
+            && self.transform_discard_drop_proof_source_only(
+                source, ty, certificate.discard_drop_proof,
+            ).is_ok()
+    }
+
     pub(super) fn apply_certified_collection_slot_transform_range_with_aliases(
         &mut self,
         cells: &mut CellTable,

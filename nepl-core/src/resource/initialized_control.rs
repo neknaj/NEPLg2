@@ -643,6 +643,10 @@ impl ResourceCheckEngine<'_> {
         let Some(pending) = pending_reallocs.take_for_result(place) else {
             return;
         };
+        pending_reallocs.resolve_initialized_prefix(
+            &pending,
+            matches!(outcome, RawReallocConditionOutcome::Success),
+        );
         match outcome {
             RawReallocConditionOutcome::Success => {
                 cells.apply_raw_cell_lifecycle_event(

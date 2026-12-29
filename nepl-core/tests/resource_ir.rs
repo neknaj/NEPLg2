@@ -42,6 +42,10 @@ use std::path::PathBuf;
 
 #[path = "resource_ir/alias_paths.rs"]
 mod alias_paths;
+#[path = "resource_ir/byte_write_loop.rs"]
+mod byte_write_loop;
+#[path = "resource_ir/realloc_range.rs"]
+mod realloc_range;
 #[path = "resource_ir/checked_returns.rs"]
 mod checked_returns;
 #[path = "resource_ir/collection_growth.rs"]
@@ -16345,11 +16349,20 @@ fn resource_ir_initialized_check_vec_push_free_closes_stdlib_lifecycle() {
 #target std
 #import "alloc/collections/vec" as *
 #import "core/result" as *
+#import "core/traits/drop" as *
+
+struct DropPayload:
+    value %i32
+
+impl Drop for DropPayload:
+    fn drop %impure fn &DropPayload unit \_self:
+        unit
 
 fn main %impure fn void i32 \void:
-    let v0 %Vec i32 unwrap_ok new<i32>
-    let v1 %Vec i32 unwrap_ok push<i32> v0 7
-    free<i32> v1
+    let values %Vec i32 unwrap_ok new
+    free unwrap_ok push values 7
+    let owned %Vec DropPayload unwrap_ok new
+    free unwrap_ok push owned DropPayload 9
     0
 "#;
 
@@ -16357,23 +16370,10 @@ fn main %impure fn void i32 \void:
     let monomorphized = nepl_core::monomorphize::monomorphize(&mut types, module).module;
     let resource = lower_hir_module(&monomorphized, &types);
     let report = check_resource_initialized_moves(&resource, &types);
-    let diagnostics = report
-        .diagnostics
-        .iter()
-        .filter(|diagnostic| match diagnostic {
-            ResourceCheckDiagnostic::CollectionSlotRefuted { function, .. } => {
-                function.starts_with("main__")
-                    || function.starts_with("free__")
-                    || function.starts_with("release_prefix__")
-                    || function.starts_with("vec_cleanup_release_storage__")
-            }
-            _ => false,
-        })
-        .collect::<Vec<_>>();
     assert!(
-        diagnostics.is_empty(),
+        report.diagnostics.is_empty(),
         "actual stdlib Vec.push -> Vec.free must close initialized slot and storage lifecycle proofs: {:#?}\nresource:\n{}",
-        diagnostics,
+        report.diagnostics,
         resource.dump_text()
     );
     assert!(
@@ -16390,33 +16390,42 @@ fn main %impure fn void i32 \void:
         "main must not retain initialized Vec collection slots after free: {:#?}",
         report.functions
     );
-    assert!(
-        resource.functions.iter().any(|function| {
-            function.origin_name == "release_prefix"
-                && !resource_function_ops_any(function, |op| matches!(op, ResourceOp::Drop { .. }))
-                && function.blocks.iter().flat_map(|block| block.ops.iter()).any(|op| {
-                    matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })
-                })
-        }),
-        "actual stdlib Vec.free must route initialized-prefix cleanup through the private drop traversal helper:\n{}",
-        resource.dump_text()
-    );
-    assert!(
-        resource.functions.iter().any(|function| {
-            function.origin_name == "vec_cleanup_release_storage"
-                && function.blocks.iter().flat_map(|block| block.ops.iter()).any(|op| {
-                    matches!(
-                        op,
-                        ResourceOp::CollectionSlotLifecycle {
-                            event: CollectionSlotLifecycleEvent::StorageDealloc { .. },
-                            ..
-                        }
-                    )
-                })
-        }),
-        "actual stdlib Vec.free must route storage release through the private storage dealloc helper:\n{}",
-        resource.dump_text()
-    );
+    let copy_ty = types.i32();
+    let drop_ty = types.lookup_named("DropPayload").expect("DropPayload type");
+    let mut traversed = Vec::new();
+    let mut released = Vec::new();
+    for helper in &resource.functions {
+        for op in helper.blocks.iter().flat_map(|block| &block.ops) {
+            match op {
+                ResourceOp::CollectionSlotDropTraversal { expected_ty, .. } => {
+                    assert_eq!(helper.origin_name, "release_prefix");
+                    let drops = helper.blocks.iter().flat_map(|block| &block.ops)
+                        .filter_map(|op| match op {
+                            ResourceOp::Loop { body_ops, .. } => Some(body_ops),
+                            _ => None,
+                        })
+                        .flatten()
+                        .filter_map(|op| match op {
+                            ResourceOp::Drop { place, .. } => Some(place.ty),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    assert_eq!(drops, [*expected_ty], "drop one element per iteration");
+                    traversed.push(*expected_ty);
+                }
+                ResourceOp::CollectionSlotLifecycle {
+                    event: CollectionSlotLifecycleEvent::StorageDealloc { value_ty },
+                    ..
+                } if helper.origin_name == "vec_cleanup_release_storage" => {
+                    released.push(*value_ty);
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(traversed, [drop_ty], "only Drop payloads require a traversal");
+    assert_eq!(released.len(), 2, "both Vec specializations must release storage");
+    assert!(released.contains(&copy_ty) && released.contains(&drop_ty));
 }
 
 #[test]

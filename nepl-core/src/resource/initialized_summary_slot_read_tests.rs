@@ -9,10 +9,13 @@ use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
 use super::collection_slot_lifecycle::{CollectionSlotLifecycleEvent as Event, CollectionSlotReplacement};
+use super::collection_slot_summary_build_transform_range_tests::{
+    transform_fixture, TransformRangeLoopShape,
+};
 use super::initialized_summary_build::compute_raw_cell_initialization_function_summaries;
 use super::model::{
     EffectOp, Place, PlaceProjection, RawMemoryOp, ResourceBlock, ResourceBlockId, ResourceCallTarget,
-    ResourceExprKind, ResourceFunction, ResourceId, ResourceLocal, ResourceModule, ResourceOffset,
+    ResourceConditionFact, ResourceExprKind, ResourceFunction, ResourceId, ResourceLocal, ResourceModule, ResourceOffset,
     ResourceOp, ResourceTerminator,
 };
 use super::place_utils::raw_memory_cell_place;
@@ -207,4 +210,138 @@ fn only_a_single_direct_load_and_its_matching_call_share_the_proof() {
     assert_eq!(count(other_span, callee.clone()), 1);
     callee.blocks[0].ops.push(load.clone());
     assert_eq!(count(call, callee), 1);
+}
+
+fn transform_reads(
+    shape: TransformRangeLoopShape,
+    modify: impl FnOnce(&mut ResourceFunction),
+) -> usize {
+    let (types, mut function, _, _) = transform_fixture(shape);
+    modify(&mut function);
+    let module = ResourceModule {
+        functions: vec![function],
+        entry: None,
+        string_literals: Vec::new(),
+    };
+    compute_raw_cell_initialization_function_summaries(&module, &types, &[], &[], None, None)
+        .iter()
+        .flat_map(|summary| &summary.variant_required_param_cells)
+        .filter(|read| read.param_index == 0)
+        .count()
+}
+
+fn transform_loop(function: &mut ResourceFunction) -> (&mut Option<ResourceConditionFact>, &mut Vec<ResourceOp>) {
+    function.blocks[0].ops.iter_mut().find_map(|op| match op {
+        ResourceOp::Loop { condition_fact, body_ops, .. } => Some((condition_fact, body_ops)),
+        _ => None,
+    }).expect("missing loop")
+}
+
+#[test]
+fn a_transform_must_cover_the_input_once_and_store_adjacent_values() {
+    use TransformRangeLoopShape::ValidStoreAndDiscard;
+    let early_exit = transform_reads(ValidStoreAndDiscard, |function| {
+        let (condition, _) = transform_loop(function);
+        let comparison = condition.take().unwrap();
+        *condition = Some(ResourceConditionFact::All(vec![
+            comparison, ResourceConditionFact::Unknown,
+        ]));
+    });
+    assert_eq!(early_exit, 1);
+    let double_step = transform_reads(ValidStoreAndDiscard, |function| {
+        let (_, body) = transform_loop(function);
+        let increment = body[2..].to_vec();
+        let ResourceOp::Branch { else_ops, .. } = &mut body[1] else { panic!("missing branch") };
+        else_ops.extend(increment);
+    });
+    assert_eq!(double_step, 1);
+    let changed_limit = transform_reads(ValidStoreAndDiscard, |function| {
+        function.params[1].mutable = true;
+        let limit = function.params[1].place.clone();
+        let (_, body) = transform_loop(function);
+        let ResourceOp::Branch { else_ops, .. } = &mut body[1] else { panic!("missing branch") };
+        let value = Place::temporary(ResourceId(2001), limit.ty);
+        let span = Span::dummy();
+        else_ops.push(ResourceOp::Expr {
+            kind: ResourceExprKind::LiteralI32(0),
+            output: value.clone(),
+            ty: limit.ty,
+            span,
+        });
+        else_ops.push(ResourceOp::Assign { target: limit, value, span });
+    });
+    assert_eq!(changed_limit, 1);
+    let wrong_stride = transform_reads(ValidStoreAndDiscard, |function| {
+        let (_, body) = transform_loop(function);
+        let ResourceOp::Branch { then_ops, .. } = &mut body[1] else { panic!("missing branch") };
+        let ResourceOp::RawMemory { args, .. } = &mut then_ops[0] else { panic!("missing store") };
+        let PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic { scale, .. }) =
+            &mut args[0].projections[0] else { panic!("missing offset") };
+        *scale *= 2;
+    });
+    assert_eq!(wrong_stride, 1);
+}
+
+#[test]
+fn transform_reads_require_the_matching_move_store_and_drop_proofs() {
+    use TransformRangeLoopShape::*;
+    assert_eq!(transform_reads(ValidStoreAndDiscard, |_| {}), 0);
+    // 出力の長さが局所変数なら入力の消費だけを要約できる。
+    let local = transform_reads(ValidStoreAndDiscard, |function| {
+        let count = function.params.pop().unwrap();
+        for op in &mut function.blocks[0].ops {
+            if let ResourceOp::Assign { target, value, span } = op {
+                if *target == count.place {
+                    *op = ResourceOp::DeclareLocal {
+                        place: count.place,
+                        source_name: count.name,
+                        mutable: true,
+                        initializer: Some(value.clone()),
+                        span: *span,
+                    };
+                    return;
+                }
+            }
+        }
+        panic!("missing output length initializer");
+    });
+    assert_eq!(local, 0);
+    for shape in [MissingDiscardDrop, MissingOutputStore, UnknownOutputStart, BranchWrappedMarker] {
+        assert_eq!(transform_reads(shape, |_| {}), 1);
+    }
+    let different_storage = transform_reads(ValidStoreAndDiscard, |function| {
+        let Some(ResourceOp::CollectionSlotTransformRange {
+            source_storage, output_storage, ..
+        }) = function.blocks[0].ops.last_mut() else { panic!("missing range") };
+        *source_storage = output_storage.clone();
+    });
+    assert_eq!(different_storage, 1);
+    let different_count = transform_reads(ValidStoreAndDiscard, |function| {
+        let Some(ResourceOp::CollectionSlotTransformRange {
+            source_initialized_count, output_initialized_count, ..
+        }) = function.blocks[0].ops.last_mut() else { panic!("missing range") };
+        *source_initialized_count = output_initialized_count.clone();
+    });
+    assert_eq!(different_count, 1);
+}
+
+#[test]
+fn a_transform_cannot_certify_an_additional_read() {
+    use TransformRangeLoopShape::ValidStoreAndDiscard;
+    for inside in [true, false] {
+        let reads = transform_reads(ValidStoreAndDiscard, |function| {
+            let (_, body) = transform_loop(function);
+            let mut load = body[0].clone();
+            if inside {
+                body.insert(0, load);
+            } else {
+                let ResourceOp::RawMemory { args, output, .. } = &mut load
+                    else { panic!("missing load") };
+                args[0] = function.params[0].place.clone();
+                *output = Place::temporary(ResourceId(2000), output.ty);
+                function.blocks[0].ops.insert(0, load);
+            }
+        });
+        assert!(reads > 0);
+    }
 }

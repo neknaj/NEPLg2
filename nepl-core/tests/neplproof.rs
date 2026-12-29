@@ -213,6 +213,31 @@ fn a_previous_success_cannot_hide_a_move_or_change_its_location() {
 }
 
 #[test]
+fn obsolete_initialization_rules_recheck_even_identical_functions() {
+    // NEPLg2 0.1.0 の resource-summary-proof-v12 は旧規則で初期化範囲を検査する。
+    const V12_COMPILER_IDENTITY: u64 = 14_260_762_561_057_744_636;
+    let recorded = run(ARITHMETIC, Mode::Record);
+    let proof = recorded.proof();
+    assert!(proof.counts().initialized_function_check_entries > 0);
+    let mut header = proof.header();
+    header.compiler_identity_hash = V12_COMPILER_IDENTITY;
+    let stale = Proof::new(header, proof.snapshot().clone());
+    let mut cache = Cache::new();
+    assert_eq!(
+        cache.preseed_neplproof_artifact(&stale, proof.header()),
+        Err(Reject::CompilerIdentity)
+    );
+    assert_eq!(cache.export_neplproof_snapshot().counts().total_entries(), 0);
+    let bytes = stale.to_neplproof_bytes().unwrap();
+    let restored = run(ARITHMETIC, Mode::Restore(&bytes));
+    let report = restored.report.unwrap();
+    assert_eq!(report.compatibility_reject, Some(Reject::CompilerIdentity));
+    assert_eq!(report.accepted_entries, 0);
+    restored.assert_rechecked(recorded.cache.stats().resource_static_function_count);
+    assert_eq!(restored.compiled().wasm, recorded.compiled().wasm);
+}
+
+#[test]
 fn incompatible_proof_rules_reject_every_entry_before_rechecking() {
     // NEPLg2 0.1.0 の resource-summary-proof-v6 が書き出したヘッダーの値。
     const V6_COMPILER_IDENTITY: u64 = 9_763_091_488_365_211_429;

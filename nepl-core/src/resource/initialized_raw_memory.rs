@@ -149,6 +149,10 @@ impl ResourceCheckEngine<'_> {
                     cells.mark_initialized(output);
                     raw_aliases.mark(output);
                     let storage_source = raw_aliases.canonicalize_owner_cell_address(&address);
+                    let inputs = self.raw_init_summaries.read_inputs(self.function);
+                    let copied = realloc_copy_count(args, raw_aliases, inputs);
+                    let variable = copied.is_none()
+                        && inputs.is_some_and(|f| args.iter().skip(1).any(|arg| f.repeated(arg)));
                     pending_reallocs.mark_transfer(
                         &address,
                         &storage_source,
@@ -156,11 +160,14 @@ impl ResourceCheckEngine<'_> {
                         args.get(2)
                             .map(OwnerStorageExtent::payload_bytes)
                             .unwrap_or(OwnerStorageExtent::Unknown),
-                        realloc_copy_count(
-                            args, raw_aliases, self.raw_init_summaries.read_inputs(self.function),
-                        ),
+                        copied,
                         collection_managed_non_copy_cells.unwrap_or_default(),
                     );
+                    if variable {
+                        pending_reallocs.record_initialized_prefix(
+                            self.types, cells, raw_aliases, &address, output, args,
+                        );
+                    }
                 }
             }
             RawMemoryOp::FillBytes => {

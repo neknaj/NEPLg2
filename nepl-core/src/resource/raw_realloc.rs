@@ -4,6 +4,8 @@ use alloc::vec::Vec;
 use super::model::{OwnerStorageExtent, Place, ResourceConditionFact};
 use super::place_utils::{place_suffix_after_prefix, replace_place_prefix};
 
+mod initialized_prefix;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingRawRealloc {
     pub(super) origin: Place,
@@ -27,6 +29,7 @@ pub(super) struct PendingRawReallocs {
     entries: Vec<PendingRawRealloc>,
     certified_relocations: Vec<CertifiedRawStorageRelocation>,
     certified_releases: Vec<Place>,
+    initialized_prefix: Option<Box<initialized_prefix::InitializedPrefix>>,
 }
 
 impl PendingRawReallocs {
@@ -52,6 +55,7 @@ impl PendingRawReallocs {
         copied_bytes: Option<Place>,
         collection_managed_non_copy_cells: Vec<Place>,
     ) {
+        self.initialized_prefix = None;
         self.remove_origin(result);
         self.remove_result_at_or_below(result);
         self.entries.push(PendingRawRealloc {
@@ -195,6 +199,11 @@ impl PendingRawReallocs {
                     shared.copied_bytes = None;
                 }
                 out.push_unique_entry(shared);
+            }
+        }
+        if let Some(first) = paths.first() {
+            if paths.iter().all(|state| state.initialized_prefix == first.initialized_prefix) {
+                out.initialized_prefix = first.initialized_prefix.clone();
             }
         }
         out.certified_relocations = merge_certified_relocation_refs(paths);

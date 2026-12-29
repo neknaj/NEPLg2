@@ -83,7 +83,7 @@ fn same_projection(left: &[SummaryProjection], right: &[SummaryProjection]) -> b
 }
 
 /// ループ内の添字は仮引数に射影できない。添字の位置と倍率は既に
-/// ForallInitializedRange で証明しているため、最後の一要素分だけを除いて比較する。
+/// 破棄または変換の範囲証明で検査するため、最後の一要素分だけを除いて比較する。
 fn traversal_projection(read: &[SummaryProjection], storage: &[SummaryProjection]) -> bool {
     let Some((SummaryProjection::Deref, address)) = read.split_last() else { return false };
     match address.split_last() {
@@ -178,7 +178,9 @@ pub(super) fn certified_slot_reads<'a>(
     ops: &'a [ResourceOp],
 ) -> Vec<CertifiedSlotRead<'a>> {
     let mut reads = Vec::new();
-    if ops.iter().any(|op| matches!(op, ResourceOp::CollectionSlotDropTraversal { .. })) {
+    if ops.iter().any(|op| matches!(op,
+        ResourceOp::CollectionSlotDropTraversal { .. } | ResourceOp::CollectionSlotTransformRange { .. }
+    )) {
         if let Some(witness) = certified_traversal_read(engine, function, ops) {
             reads.push(witness);
         }
@@ -250,9 +252,8 @@ pub(super) fn certified_slot_reads<'a>(
     reads
 }
 
-/// 一つの反復と一つの読み出しを持つ走査に限り、既存の要素検査をそのまま用いる。
-/// 一意な命令を先に確定し、同じ反復から得た全範囲の破棄証明を要求する。
-/// これにより複数の読み出しの取り違えを防ぎ、反復の途中の分岐を適用範囲から除く。
+/// 一つの反復と一つの読み出しを持つ走査に限り、同じ反復から得た範囲証明を使う。
+/// 破棄の走査は直線の本体、変換の走査は読み出し後に格納と破棄を選ぶ本体を対象とする。
 fn certified_traversal_read<'a>(
     engine: &ResourceCheckEngine<'_>,
     function: &ResourceFunction,
@@ -263,7 +264,8 @@ fn certified_traversal_read<'a>(
     for (index, op) in ops.iter().enumerate() {
         match op {
             ResourceOp::Loop { body_ops, .. } if body.is_none() => body = Some(body_ops.as_slice()),
-            ResourceOp::CollectionSlotDropTraversal { expected_ty, .. } => {
+            ResourceOp::CollectionSlotDropTraversal { expected_ty, .. }
+            | ResourceOp::CollectionSlotTransformRange { expected_ty, .. } => {
                 if !collection_slot_payload_type_needs_tracking(engine.types, *expected_ty) {
                     return None;
                 }
@@ -278,11 +280,27 @@ fn certified_traversal_read<'a>(
     }
     let body = body?;
     let traversal = traversal?;
+    let marker = &ops[traversal];
+    let transform = matches!(marker, ResourceOp::CollectionSlotTransformRange { .. });
     let mut load = None;
+    let mut selected = false;
     for (index, op) in body.iter().enumerate() {
         match op {
             ResourceOp::RawMemory { operation: RawMemoryOp::Load, output, .. } if load.is_none() => {
                 load = Some((index, output));
+            }
+            ResourceOp::Branch { then_ops, else_ops, .. }
+                if transform && load.is_some() && !selected =>
+            {
+                for arm_op in then_ops.iter().chain(else_ops) {
+                    match arm_op {
+                        ResourceOp::RawMemory { operation: RawMemoryOp::Store, .. } => {}
+                        ResourceOp::RawMemory { .. } | ResourceOp::Loop { .. }
+                        | ResourceOp::Match { .. } | ResourceOp::Branch { .. } => return None,
+                        _ => {}
+                    }
+                }
+                selected = true;
             }
             ResourceOp::RawMemory { .. } | ResourceOp::Loop { .. }
             | ResourceOp::Match { .. } | ResourceOp::Branch { .. } => return None,
@@ -301,18 +319,43 @@ fn certified_traversal_read<'a>(
         engine.collection_slot_summaries,
         &ops[..=traversal],
     );
-    let CollectionSlotLifecycleSummaryOp::DropTraversal {
-        storage,
-        expected_ty,
-        coverage: CollectionSlotLifecycleSummaryDropTraversalCoverage::ForallInitializedRange(range),
-        ..
-    } = summary.pop()? else { return None };
-    let CollectionSlotInitializedRangeDropTraversalProof::LoadedValueDrop(
-        CollectionSlotDropObligation::DropLoadedValue { value_ty, .. },
-    ) = range.drop_proof else { return None };
+    let (storage, expected_ty, stride) = match summary.pop()? {
+        CollectionSlotLifecycleSummaryOp::DropTraversal {
+            storage,
+            expected_ty,
+            coverage: CollectionSlotLifecycleSummaryDropTraversalCoverage::ForallInitializedRange(range),
+            ..
+        } if !transform => {
+            let CollectionSlotInitializedRangeDropTraversalProof::LoadedValueDrop(
+                CollectionSlotDropObligation::DropLoadedValue { value_ty, .. },
+            ) = range.drop_proof else { return None };
+            if !engine.types.same_type(value_ty, output.ty) {
+                return None;
+            }
+            (storage, expected_ty, range.element_stride)
+        }
+        CollectionSlotLifecycleSummaryOp::TransformRange {
+            source_storage: storage, expected_ty, certificate, ..
+        }
+        | CollectionSlotLifecycleSummaryOp::TransformRangeSourceDrain {
+            source_storage: storage, expected_ty, certificate, ..
+        } if selected => {
+            // 出力側の要素数が局所変数なら入力側の証明だけが要約に残る。
+            // どちらも同じ入力を読み、同じ型の値を移動または破棄している。
+            let ResourceOp::CollectionSlotTransformRange {
+                source_storage, output_storage, expected_ty: ty, ..
+            } = marker else { return None };
+            if *ty != expected_ty
+                || !engine.certifies_transform_read(source_storage, output_storage, expected_ty, certificate)
+            {
+                return None;
+            }
+            (storage, expected_ty, certificate.element_stride)
+        }
+        _ => return None,
+    };
     if !engine.types.same_type(expected_ty, output.ty)
-        || !engine.types.same_type(value_ty, output.ty)
-        || range.element_stride != crate::layout::storage_size_bytes(engine.types, output.ty)
+        || stride != crate::layout::storage_size_bytes(engine.types, output.ty)
     {
         return None;
     }

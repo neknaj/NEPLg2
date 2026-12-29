@@ -593,10 +593,10 @@ fn only_the_same_range_assumptions_within_one_proof_can_be_reused() {
     let input = [packet_range(&types, &value, owner)];
     let result = packet_proof(&types, &value, &input[0]);
     let proofs = ProofStack::default();
-    let outer = proofs.evaluate("outer", &input, || {
-        proofs.evaluate("inner", &input, || result.clone());
+    let outer = proofs.evaluate("outer", &input, &[], || {
+        proofs.evaluate("inner", &input, &[], || result.clone());
         for _ in 0..32 {
-            let proven = proofs.evaluate("inner", &input, || panic!("duplicate check"));
+            let proven = proofs.evaluate("inner", &input, &[], || panic!("duplicate check"));
             assert_eq!(proven.ranges, result.ranges);
             let mut aliases = RawCellAddressAliases::default();
             proven.apply_counts(&types, &mut aliases, &value);
@@ -604,19 +604,20 @@ fn only_the_same_range_assumptions_within_one_proof_can_be_reused() {
                 &input[0].count, I32ValueCondition::NonNegative,
             ));
         }
+        assert!(proofs.evaluate("inner", &input, &[1], ProvenRanges::default).ranges.is_empty());
         let mut other = input.clone();
         other[0].count = value.clone().with_projection(
             PlaceProjection::Field { index: 2, offset_bytes: 12 }, types.i32(),
         );
-        assert!(proofs.evaluate("inner", &other, ProvenRanges::default).ranges.is_empty());
+        assert!(proofs.evaluate("inner", &other, &[], ProvenRanges::default).ranges.is_empty());
         let mut other = input.clone();
         other[0].ty = types.i32();
-        assert!(proofs.evaluate("inner", &other, ProvenRanges::default).ranges.is_empty());
-        assert!(proofs.evaluate("different", &input, ProvenRanges::default).ranges.is_empty());
+        assert!(proofs.evaluate("inner", &other, &[], ProvenRanges::default).ranges.is_empty());
+        assert!(proofs.evaluate("different", &input, &[], ProvenRanges::default).ranges.is_empty());
         result.clone()
     });
     assert_eq!(outer.ranges, result.ranges);
-    assert!(proofs.evaluate("inner", &input, ProvenRanges::default).ranges.is_empty());
+    assert!(proofs.evaluate("inner", &input, &[], ProvenRanges::default).ranges.is_empty());
 }
 
 #[test]
@@ -627,25 +628,25 @@ fn only_descendants_of_a_reused_proof_can_hide_recursion() {
     let other = [packet_range(&types, &Place::local("other".into(), ty), owner)];
     let result = packet_proof(&types, &first, &input[0]);
     let proofs = ProofStack::default();
-    let independent = proofs.evaluate("outer", &input, || {
-        proofs.evaluate("A", &input, || result.clone());
-        proofs.evaluate("B", &input, || result.clone());
-        proofs.evaluate("A", &other, || {
-            proofs.evaluate("B", &input, || panic!("independent sibling"))
+    let independent = proofs.evaluate("outer", &input, &[], || {
+        proofs.evaluate("A", &input, &[], || result.clone());
+        proofs.evaluate("B", &input, &[], || result.clone());
+        proofs.evaluate("A", &other, &[], || {
+            proofs.evaluate("B", &input, &[], || panic!("independent sibling"))
         })
     });
     assert_eq!(independent.ranges, result.ranges);
-    let cycle = proofs.evaluate("outer", &input, || {
-        proofs.evaluate("A", &input, || result.clone());
-        proofs.evaluate("B", &input, || {
-            proofs.evaluate("C", &input, || {
-                proofs.evaluate("A", &input, || panic!("already checked"))
+    let cycle = proofs.evaluate("outer", &input, &[], || {
+        proofs.evaluate("A", &input, &[], || result.clone());
+        proofs.evaluate("B", &input, &[], || {
+            proofs.evaluate("C", &input, &[], || {
+                proofs.evaluate("A", &input, &[], || panic!("already checked"))
             })
         });
-        proofs.evaluate("A", &other, || {
-            proofs.evaluate("B", &input, || {
-                proofs.evaluate("C", &input, || {
-                    proofs.evaluate("A", &input, || panic!("recursive proof"))
+        proofs.evaluate("A", &other, &[], || {
+            proofs.evaluate("B", &input, &[], || {
+                proofs.evaluate("C", &input, &[], || {
+                    proofs.evaluate("A", &input, &[], || panic!("recursive proof"))
                 })
             })
         });
@@ -661,9 +662,9 @@ fn recursive_proofs_discard_the_entire_call_chain() {
     let input = [packet_range(&types, &value, owner)];
     let result = packet_proof(&types, &value, &input[0]);
     let proofs = ProofStack::default();
-    let answer = proofs.evaluate("outer", &input, || {
-        let inner = proofs.evaluate("inner", &input, || {
-            let cycle = proofs.evaluate("outer", &input, || panic!("recursive proof"));
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        let inner = proofs.evaluate("inner", &input, &[], || {
+            let cycle = proofs.evaluate("outer", &input, &[], || panic!("recursive proof"));
             assert!(cycle.ranges.is_empty());
             result.clone()
         });
@@ -671,26 +672,57 @@ fn recursive_proofs_discard_the_entire_call_chain() {
         result.clone()
     });
     assert!(answer.ranges.is_empty());
-    assert_eq!(proofs.evaluate("outer", &input, || result.clone()).ranges, result.ranges);
+    assert_eq!(proofs.evaluate("outer", &input, &[], || result.clone()).ranges, result.ranges);
 
     // 先に A から B を検査しても、後の B から A を経由する再帰を見落とさない。
     let other = [packet_range(&types, &Place::local("other".into(), ty), owner)];
-    let answer = proofs.evaluate("outer", &input, || {
-        proofs.evaluate("A", &input, || proofs.evaluate("B", &input, || result.clone()));
-        proofs.evaluate("B", &other, || {
-            proofs.evaluate("A", &input, || {
-                proofs.evaluate("B", &input, || panic!("recursive proof"))
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        proofs.evaluate("A", &input, &[], || proofs.evaluate("B", &input, &[], || result.clone()));
+        proofs.evaluate("B", &other, &[], || {
+            proofs.evaluate("A", &input, &[], || {
+                proofs.evaluate("B", &input, &[], || panic!("recursive proof"))
             })
         });
         result.clone()
     });
     assert!(answer.ranges.is_empty());
 
-    let answer = proofs.evaluate("outer", &input, || {
-        for _ in 0..16 {
-            proofs.evaluate("no_guarantee", &input, ProvenRanges::default);
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        for _ in 0..stack::MAX_CHECKS {
+            proofs.evaluate("no_guarantee", &input, &[], ProvenRanges::default);
         }
         result.clone()
     });
     assert!(answer.ranges.is_empty());
+}
+
+#[test]
+fn proof_depth_is_independent_of_the_number_of_completed_branches() {
+    fn descend(
+        proofs: &ProofStack,
+        input: &[InitializedRawByteRange],
+        result: &ProvenRanges,
+        depth: usize,
+    ) -> ProvenRanges {
+        if depth == 0 {
+            return result.clone();
+        }
+        proofs.evaluate(&alloc::format!("f{depth}"), input, &[], || {
+            descend(proofs, input, result, depth - 1)
+        })
+    }
+    let (types, ty, owner) = packet_types();
+    let value = Place::local("packet".into(), ty);
+    let input = [packet_range(&types, &value, owner)];
+    let result = packet_proof(&types, &value, &input[0]);
+    let proofs = ProofStack::default();
+    assert_eq!(descend(&proofs, &input, &result, stack::MAX_DEPTH).ranges, result.ranges);
+    assert!(descend(&proofs, &input, &result, stack::MAX_DEPTH + 1).ranges.is_empty());
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        for index in 0..stack::MAX_CHECKS - 1 {
+            proofs.evaluate(&alloc::format!("branch{index}"), &input, &[], || result.clone());
+        }
+        result.clone()
+    });
+    assert_eq!(answer.ranges, result.ranges);
 }

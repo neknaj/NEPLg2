@@ -48,6 +48,9 @@ impl ResourceCheckEngine<'_> {
                     raw_aliases,
                     self.types,
                 );
+                pending_reallocs.finish_initialized_prefix(
+                    self.types, cells, raw_aliases, &address, count,
+                );
             } else {
                 cells.apply_raw_cell_lifecycle_event(
                     RawCellLifecycleEvent::DiscardCellsUnderAddress { address: &address },

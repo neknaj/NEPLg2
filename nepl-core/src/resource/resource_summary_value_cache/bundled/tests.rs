@@ -180,6 +180,11 @@ fn cold_compile_reuses_only_checked_library_code() {
     assert_ne!(changed, plain);
     assert_eq!(cache.stats().resource_initialized_bundled_functions, 0);
     assert_eq!(cache.stats().resource_initialized_function_checks, count);
+    cache.clear();
+    cache.bundled.installed.as_mut().unwrap().bundle.compiler ^= 1;
+    assert_eq!(compile(&mut cache, LIB, 7), plain);
+    assert_eq!(cache.stats().resource_initialized_bundled_functions, 0);
+    assert_eq!(cache.stats().resource_initialized_function_checks, count);
 }
 
 #[test]
