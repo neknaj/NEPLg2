@@ -639,6 +639,56 @@ fn main %fn void i32 \void:
 }
 
 #[test]
+fn scanner_range_reads_are_checked_before_crossing_a_function_boundary() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/str" as text
+#import "alloc/string/scanner" as scanner
+
+fn close %fn str fn i32 i32 \s\i:
+    scanner::str_find_byte_range s i text::len s 125
+
+fn main %fn void i32 \void:
+    let htext "あ}"
+    let end scanner::str_find_byte_range htext 0 text::len htext 125
+    let para_text "𠮷}"
+    close para_text end
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the scanner checks the requested position inside each string");
+}
+
+#[test]
+fn raw_string_reads_require_a_byte_inside_the_initialized_payload() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/mem/raw" as raw
+#import "core/math/i32/arith" as *
+
+fn address %fn str i32 \s:
+    #intrinsic "str_addr" s
+
+fn read %fn str fn i32 i32 \s\i:
+    raw::load_u8 add add address s 4 i
+
+fn main %fn void i32 \void:
+    let text "あ"
+    read text 2
+"#;
+    assert_uninitialized_load_positions(source, &[]);
+    for invalid in [
+        source.replace("read text 2", "read text 3"),
+        source.replace("read text 2", "read text -1"),
+        source.replace("\"あ\"", "\"\""),
+    ] {
+        let call = invalid.rfind("read text").unwrap();
+        assert_uninitialized_load_positions(&invalid, &[call]);
+    }
+}
+
+#[test]
 fn a_guarded_loop_needs_both_the_initial_comparison_and_a_strict_induction_bound() {
     let source = r#"#entry main
 #target core

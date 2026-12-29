@@ -56,10 +56,23 @@ for (const fnName of [
     assert.doesNotMatch(stringSrc, new RegExp(`\\bfn\\s+${fnName}\\b`), `alloc/string.nepl must not keep scanner facade ${fnName}`);
 }
 
-assert.match(scannerSrc, /\bfn\s+scanner_string_addr\b/, 'alloc/string/scanner.nepl must own its private str raw-address helper');
-assert.doesNotMatch(scannerSrc, /\bpub\s+fn\s+scanner_string_addr\b/, 'scanner_string_addr must not be public');
-assert.match(scannerSrc, /\bfn\s+scanner_string_byte_at_checked_raw\b/, 'alloc/string/scanner.nepl must own its private checked byte reader');
-assert.doesNotMatch(scannerSrc, /\bpub\s+fn\s+scanner_string_byte_at_checked_raw\b/, 'scanner_string_byte_at_checked_raw must not be public');
+const scannerCode = scannerSrc.replace(/^\s*\/\/.*$/gm, '');
+assert.match(scannerCode, /#import\s+"core\/str"\s+as\s+text\b/, 'scanner must read bytes through core/str');
+assert.doesNotMatch(
+    scannerCode,
+    /#import\s+"core\/mem(?:\/|")|#intrinsic\s+"str_addr"|\b(?:load_i32|load_u8|scanner_string_addr|scanner_string_byte_at_(?:checked_raw|unchecked))\b/,
+    'scanner must not expose or duplicate the raw string representation',
+);
+for (const name of [
+    'str_find_byte_range',
+    'str_line_end',
+    'str_next_line_pos',
+    'str_skip_inline_space_range',
+    'str_word_end_inline_space_range',
+]) {
+    const body = scannerCode.split(/^(?:pub\s+)?fn\s+/m).find(part => part.startsWith(name + ' '));
+    assert.ok(body && /\btext::byte_at_or\b/.test(body), name + ' must use checked byte access');
+}
 assert.doesNotMatch(scannerSrc, /\bscanner_string_byte_at_checked_or_unreachable\b/, 'scanner byte reader must not use the transitional trap-helper name');
 
 assert.match(
