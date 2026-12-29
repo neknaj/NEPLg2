@@ -62,7 +62,14 @@ pub fn count %fn i32 i32 \n:
 /// 到達集合に含め、呼び出し元の反復内には領域の確保を残さない。
 #[test]
 fn recursive_and_indirect_calls_receive_distinct_caller_owned_outputs() {
-    let ir = library(REPEATED);
+    let source = REPEATED
+        .replace(
+            "fn descend",
+            "fn other %fn i32 Cell \\n: Cell add n 1\n\nfn descend",
+        )
+        .replace("if eq n 0:", "if lt n 2:")
+        .replace("apply @make 42", "apply if eq n 1 @make @other 42");
+    let ir = library(&source);
     let caller = function(&ir, "count");
     assert!(!caller.contains("%nepl.result"), "{caller}");
     let (before, body) = caller.split_once("while_cond_").unwrap();
@@ -80,6 +87,20 @@ fn recursive_and_indirect_calls_receive_distinct_caller_owned_outputs() {
         let release = body.find("call void @\"__nepl_rt_dealloc").expect("release");
         let ret = body.find("ret i32 %nepl.result").expect("return caller storage");
         assert!(copy < release && release < ret, "{body}");
+    }
+}
+
+/// 呼び出し先が確定すると、直接呼び出しでも呼び出し元の領域を使用する。
+#[test]
+fn specialized_calls_forward_caller_owned_outputs() {
+    let ir = library(REPEATED);
+    let apply = function(&ir, "apply");
+    assert!(!apply.contains("calli_case_"), "{apply}");
+    assert!(apply.contains("call i32 @\"make__"), "{apply}");
+    for name in ["make", "apply", "descend"] {
+        let body = function(&ir, name);
+        assert!(body.lines().next().unwrap().contains("i32 %nepl.result"), "{body}");
+        assert!(body.contains("ret i32 %nepl.result"), "{body}");
     }
 }
 
