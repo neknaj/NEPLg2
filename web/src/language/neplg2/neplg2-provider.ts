@@ -17,6 +17,8 @@ class NEPLg2LanguageProvider {
         this.documentVersion = 0;
         this.analysisVersion = 0;
         this.analysisWorker = null;
+        this.analysisWorkerCompiler = null;
+        this.analysisInput = null;
         this.analysisWorkerRequests = new Map();
         this.nextAnalysisWorkerRequestId = 1;
         this.currentSemanticWorkerRequestId = null;
@@ -67,6 +69,7 @@ class NEPLg2LanguageProvider {
     }
 
     _cancelPendingAnalysis() {
+        this.analysisInput = null;
         this.cancelPreparation?.();
         this.cancelPreparation = null;
         if (this.pendingTimer != null) {
@@ -183,7 +186,7 @@ class NEPLg2LanguageProvider {
     _replaceDocument(path, text) {
         const nextPath = typeof path === 'string' && path.length > 0 ? path : null;
         const nextText = text || '';
-        if (nextPath === this.path && nextText === this.text && this.lastAnalyzedText === nextText && this.lastUpdatePayload) {
+        if (nextPath === this.path && nextText === this.text && this._hasMatchingAnalysis()) {
             return;
         }
         this._cancelPendingAnalysis();
@@ -193,6 +196,25 @@ class NEPLg2LanguageProvider {
         this._clearAnalysisState();
         if (!this._publishPreview()) this._publishEmptyPayload();
         this._scheduleAnalysis(false);
+    }
+
+    // 同じタブの再選択では、予約済みの処理が開始時に最新の入力を取得する。
+    // 開始後の再利用には、別のペインが編集した依存先を含む全入力の一致を要求する。
+    _hasMatchingAnalysis() {
+        if (this.pendingTimer != null || this.pendingIdleCallback != null) return true;
+        const previous = this.analysisInput;
+        if (!previous || (this.currentSemanticWorkerRequestId == null && !this._hasFreshAnalysis())) return false;
+        const compiler = this._canUseAnalysisWorker() ? this._compilerAssets() : null;
+        if (!this._sameCompiler(previous.compiler, compiler)) return false;
+        if (!compiler && previous.wasm !== this._wasm()) return false;
+        const before = previous.vfsSnapshot;
+        const after = this._vfsSnapshotForAnalysis();
+        if (!before || !after) {
+            return before === after && !(this.vfs && this.path?.endsWith('.nepl'));
+        }
+        const paths = Object.keys(before);
+        return paths.length === Object.keys(after).length
+            && paths.every(path => Object.hasOwn(after, path) && before[path] === after[path]);
     }
 
     // 解析用 Worker の起動や実行準備を待たず、現行の本文の字句を通知する。
@@ -309,13 +331,19 @@ class NEPLg2LanguageProvider {
             && this._compilerAssets() !== null;
     }
 
-    _analysisWorkerInstance() {
-        if (!this._canUseAnalysisWorker()) {
-            return null;
-        }
+    _sameCompiler(left, right) {
+        return left?.moduleUrl === right?.moduleUrl && left?.wasmUrl === right?.wasmUrl;
+    }
+
+    _analysisWorkerInstance(compiler) {
+        if (typeof Worker === 'undefined' || !compiler) return null;
         if (this.analysisWorker) {
-            return this.analysisWorker;
+            if (this._sameCompiler(this.analysisWorkerCompiler, compiler)) return this.analysisWorker;
+            // 同じ JS モジュールが以前の Wasm インスタンスを保持する場合も、新しい組を使用する。
+            this._cancelActiveAnalysisWorkerRequests('compiler changed');
+            this.analysisWorker?.terminate();
         }
+        this.analysisWorkerCompiler = compiler;
         const worker = new Worker('dist_ts/language/neplg2/neplg2-analysis-worker.js', { type: 'module' });
         worker.onmessage = (event) => {
             if (this.analysisWorker === worker) this._handleAnalysisWorkerMessage(event.data || {});
@@ -356,8 +384,8 @@ class NEPLg2LanguageProvider {
     }
 
     _postAnalysisWorkerRequest(message) {
-        const worker = this._analysisWorkerInstance();
         const compiler = this._compilerAssets();
+        const worker = this._analysisWorkerInstance(compiler);
         if (!worker || !compiler) {
             return null;
         }
@@ -376,8 +404,11 @@ class NEPLg2LanguageProvider {
                 reject(error);
             }
         });
-        if (this.vfs && message.type === 'analyze') {
-            this.cancelPreparation = this.options.trackPreparation?.(this.vfs, request, promise);
+        if (message.type === 'analyze') {
+            this.analysisInput = { compiler, vfsSnapshot: request.vfsSnapshot };
+            if (this.vfs) {
+                this.cancelPreparation = this.options.trackPreparation?.(this.vfs, request, promise);
+            }
         }
         return { requestId, promise };
     }
@@ -420,6 +451,7 @@ class NEPLg2LanguageProvider {
 
     _analyzeSemantics(wasm, path = this.path, text = this.text) {
         const vfsSnapshot = this._vfsSnapshotForAnalysis(path, text);
+        this.analysisInput = { compiler: null, wasm, vfsSnapshot };
         if (vfsSnapshot && typeof wasm.CompilerSession?.prototype?.analyze_semantics_with_vfs === 'function') {
             let session = NEPLg2LanguageProvider.semanticSessions.get(wasm);
             if (!session) {
@@ -492,6 +524,8 @@ class NEPLg2LanguageProvider {
             if (!this._isCurrentAnalysisInput(version, analysisDocumentVersion, analysisPath, analysisText)) {
                 return;
             }
+            this.analysisInput = null;
+            this.currentSemanticWorkerRequestId = null;
             console.warn('[NEPLg2LanguageProvider] analysis worker failed:', error);
             this._publishAnalysisFailurePayload(analysisText, analysisDocumentVersion, analysisPath, error);
         });
@@ -565,6 +599,7 @@ class NEPLg2LanguageProvider {
                     diagnostics: [] // We use this.semantics.diagnostics for everything
                 };
             } catch (e) {
+                this.analysisInput = null;
                 console.error('[NEPLg2LanguageProvider] analyze_semantics failed:', e);
                 fallbackDiagnostics.push({
                     startIndex: 0,
@@ -650,6 +685,7 @@ class NEPLg2LanguageProvider {
             }
         }).catch((error) => {
             if (this._isCurrentAnalysisInput(version, documentVersion, path, text)) {
+                if (this.currentStructuralWorkerRequestId === request.requestId) this.currentStructuralWorkerRequestId = null;
                 console.warn('[NEPLg2LanguageProvider] structural analysis worker failed:', error);
             }
         });
@@ -903,11 +939,15 @@ class NEPLg2LanguageProvider {
     }
 
     getAst() {
-        if (!this.parse?.module && this._canUseAnalysisWorker() && this._hasFreshAnalysis()) {
-            this._scheduleStructuralAnalysis(this.analysisVersion, this.text, this.documentVersion, this.path);
-            return null;
+        if (this._canUseAnalysisWorker()) {
+            if (!this._hasFreshAnalysis()) return null;
+            if (!this.parse?.module && this.pendingStructuralTimer == null
+                && this.pendingStructuralIdleCallback == null && this.currentStructuralWorkerRequestId == null) {
+                this._scheduleStructuralAnalysis(this.analysisVersion, this.text, this.documentVersion, this.path);
+            }
+        } else {
+            this._ensureStructuralParse();
         }
-        this._ensureStructuralParse();
         return this.parse?.module?.root || null;
     }
 

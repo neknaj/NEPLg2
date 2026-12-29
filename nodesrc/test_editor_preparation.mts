@@ -251,7 +251,8 @@ function preparationFixture() {
         compileVfsData: { [entryPath]: "source " + entryPath },
         compilerMode: "rust", emitValues: ["wasm"], attachSource: false,
     });
-    const workspace = { serializeForCompile: () => ({}) };
+    const overlay: Record<string, string> = {};
+    const workspace = { serializeForCompile: () => ({ ...overlay }) };
     const timers = new Set<() => void>();
     const workers: SimulatedWorker[] = [];
     const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
@@ -288,7 +289,7 @@ function preparationFixture() {
         target.replaceDocument({ path, text: request.source });
         return request;
     };
-    return { workspace, workers, output, open, timers, provider, createProvider };
+    return { workspace, workers, output, open, timers, provider, createProvider, overlay, compiler };
 }
 
 test("解析の予約中、実行中、完了後の Run は同じ一回の準備を共有する", async () => {
@@ -311,6 +312,104 @@ test("解析の予約中、実行中、完了後の Run は同じ一回の準備
     assert.equal(pending, 2);
     assert.equal(workers.length, 1);
     assert.deepEqual(workers[0].requests.map(r => r.path), [request.entryPath]);
+});
+
+test("同じ文書の再選択は予約、解析中、完了後の準備と構文木を共有する", async () => {
+    const { workspace, workers, output, open, timers, provider } = preparationFixture();
+    const request = open("/same.nepl");
+    const timer = [...timers][0];
+    open(request.entryPath);
+    assert.ok(timers.has(timer));
+    const run = preparedRun(workspace, request);
+    assert.ok(run);
+    open(request.entryPath);
+    assert.equal(preparedRun(workspace, request), run);
+    assert.equal(workers[0].terminated, false);
+    workers[0].finish();
+    assert.equal(await run, output);
+    open(request.entryPath);
+    assert.equal(preparedRun(workspace, request), run);
+
+    const parse = [...timers][0];
+    assert.equal(provider.getAst(), null);
+    assert.ok(timers.delete(parse));
+    parse();
+    assert.equal(provider.getAst(), null);
+    assert.equal(workers[0].terminated, false);
+    assert.equal(timers.size, 0);
+    assert.equal(workers[0].requests.length, 2);
+    const root = { kind: "Module" };
+    workers[0].onmessage({ data: {
+        type: "structural-result", requestId: workers[0].requests[1].requestId, module: { root },
+    } });
+    await Promise.resolve();
+    assert.equal(provider.getAst(), root);
+    assert.equal(workers.length, 1);
+    provider.dispose();
+});
+
+test("同じ本文でも依存先の追加、変更、削除とコンパイラの交替で再解析する", async () => {
+    const { workspace, workers, output, open, provider, overlay, compiler } = preparationFixture();
+    const path = "/same.nepl";
+    const dependency = "/dependency.nepl";
+    for (const text of [undefined, "first", "second", undefined]) {
+        if (text === undefined) delete overlay[dependency];
+        else overlay[dependency] = text;
+        const input = open(path);
+        const checked = preparedRun(workspace, {
+            ...input, compileVfsData: { ...overlay, ...input.compileVfsData },
+        });
+        assert.ok(checked);
+        workers[0].finish();
+        assert.equal(await checked, output);
+    }
+    assert.equal(workers.length, 1);
+    assert.equal(workers[0].requests.length, 4);
+
+    compiler.wasmUrl = "next.wasm";
+    const run = preparedRun(workspace, open(path));
+    assert.ok(run);
+    assert.ok(workers[0].terminated);
+    assert.equal(workers.length, 2);
+    overlay[dependency] = "third";
+    const input = open(path);
+    const next = preparedRun(workspace, {
+        ...input, compileVfsData: { ...overlay, ...input.compileVfsData },
+    });
+    assert.ok(next);
+    assert.equal(await run, preparationCancelled);
+    workers[1].finish();
+    assert.ok(workers[1].terminated);
+    workers[2].finish();
+    assert.equal(await next, output);
+    provider.dispose();
+});
+
+test("同じ入力の準備済み結果を別ペインの未完了と準備失敗より優先する", async () => {
+    const { workspace, workers, output, open, provider, createProvider, timers } = preparationFixture();
+    const request = open("/same.nepl");
+    const first = preparedRun(workspace, request);
+    assert.ok(first);
+    const right = createProvider();
+    open(request.entryPath, right);
+    const timer = [...timers][0];
+    assert.ok(timers.delete(timer));
+    timer();
+    workers[1].finish();
+    await Promise.resolve();
+    const ready = preparedRun(workspace, request);
+    assert.ok(ready);
+    assert.notEqual(ready, first);
+    assert.equal(await ready, output);
+    workers[0].onmessage({ data: {
+        type: "analysis-result", requestId: workers[0].requests[0].requestId,
+        payload: { tokens: [], diagnostics: [] },
+    } });
+    assert.equal(await first, null);
+    assert.equal(preparedRun(workspace, request), ready);
+    right.dispose();
+    assert.equal(preparedRun(workspace, request), null);
+    provider.dispose();
 });
 
 test("別文書への切り替えは実行待ちの準備だけを中断し、後続の Run に古い結果を渡さない", async () => {

@@ -19,6 +19,7 @@ use super::*;
 
 mod direct_calls;
 mod native;
+mod profiles;
 mod scalar_memory;
 
 const PATH: &str = "/stdlib/core/sample.nepl";
@@ -142,12 +143,21 @@ fn compile_loaded(
     loaded: LoadResult,
     stdlib: u64,
 ) -> Vec<u8> {
+    compile_loaded_with_profile(cache, loaded, stdlib, Some(BuildProfile::Release))
+}
+
+fn compile_loaded_with_profile(
+    cache: &mut ResourceSummaryValueCache,
+    loaded: LoadResult,
+    stdlib: u64,
+    profile: Option<BuildProfile>,
+) -> Vec<u8> {
     let mut proof = ResourceSummaryProofArtifactCacheOptions::none();
     proof.stdlib_content_hash = Some(stdlib);
     compile_module_in_session(
         loaded.module,
         Some(&loaded.source_map),
-        CompileOptions { profile: Some(BuildProfile::Release), ..Default::default() },
+        CompileOptions { profile, ..Default::default() },
         Default::default(),
         PublicInterfaceArtifactInputs::new(Some(91), None, &[]),
         proof,
@@ -181,7 +191,9 @@ fn cold_compile_reuses_only_checked_library_code() {
     assert_eq!(cache.stats().resource_initialized_bundled_functions, 0);
     assert_eq!(cache.stats().resource_initialized_function_checks, count);
     cache.clear();
-    cache.bundled.installed.as_mut().unwrap().bundle.compiler ^= 1;
+    let InstalledBundles::Single(bundle) = &mut cache.bundled.installed.as_mut().unwrap().bundles
+    else { panic!("expected one installed bundle") };
+    bundle.compiler ^= 1;
     assert_eq!(compile(&mut cache, LIB, 7), plain);
     assert_eq!(cache.stats().resource_initialized_bundled_functions, 0);
     assert_eq!(cache.stats().resource_initialized_function_checks, count);

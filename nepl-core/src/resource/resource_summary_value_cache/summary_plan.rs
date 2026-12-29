@@ -8,6 +8,7 @@ use crate::types::TypeCtx;
 
 use super::super::model::ResourceModule;
 use super::super::summary_dependency::ResourceSummaryDependencyGraph;
+use super::body_hash::FunctionBodyHashes;
 use super::context::ResourceSummaryValueCacheContext;
 use super::function_fingerprint::ResourceFunctionLocalFingerprint;
 use super::key::ResourceSummaryValueCacheKey;
@@ -273,11 +274,12 @@ impl ResourceSummaryReplaySnapshot {
         types: &TypeCtx,
         module: &ResourceModule,
     ) -> Option<Self> {
-        let mut functions = Vec::new();
+        let mut functions = Vec::with_capacity(module.functions.len());
+        let mut bodies = FunctionBodyHashes::new(types);
         for function in &module.functions {
             functions.push(ResourceSummaryReplaySnapshotEntry {
                 fingerprint: ResourceFunctionLocalFingerprint::from_function(
-                    context, types, function,
+                    context, &mut bodies, function,
                 )?,
                 key: None,
             });

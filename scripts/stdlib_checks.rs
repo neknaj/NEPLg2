@@ -5,7 +5,8 @@ use nepl_core::error::CoreError;
 use nepl_core::loader::{Loader, LoaderError, LoaderSessionCache};
 use nepl_core::resource::ResourceSummaryValueCache;
 use nepl_core::source_map::SourceMap;
-use std::collections::BTreeMap;
+use nepl_core::BuildProfile;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,13 @@ fn report(unit: &str, error: &CoreError, sources: &SourceMap) {
     }
 }
 
-pub(super) fn build(sources: &BTreeMap<String, String>, hash: u64) -> Vec<u8> {
+#[derive(Default)]
+pub(super) struct Checks {
+    pub(super) debug: Vec<u8>,
+    pub(super) release: Vec<u8>,
+}
+
+pub(super) fn build(sources: &BTreeMap<String, String>, hash: u64) -> Checks {
     let mut provider = |path: &PathBuf| {
         path.strip_prefix("/stdlib").ok()
             .and_then(Path::to_str)
@@ -55,41 +62,53 @@ pub(super) fn build(sources: &BTreeMap<String, String>, hash: u64) -> Vec<u8> {
         };
         units.push((unit, loaded));
     }
-    let bytes = match ResourceSummaryValueCache::build_bundled_initialized_check_units(
-        units.iter().map(|(name, loaded)| (*name, &loaded.module, &loaded.source_map)),
-        hash,
-        report,
-    ) {
-        Ok(bytes) => bytes.unwrap_or_default(),
-        Err(error) => {
-            println!("cargo:warning=Could not combine bundled initialized checks: {error}");
-            Vec::new()
+    let check = |profile: BuildProfile| {
+        let result = ResourceSummaryValueCache::build_bundled_initialized_check_units_with_profile(
+            units.iter().map(|(name, loaded)| (*name, &loaded.module, &loaded.source_map)),
+            hash,
+            profile,
+            |unit, error, map| report(&format!("{profile:?} {unit}"), error, map),
+        );
+        match result {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                println!("cargo:warning=[{profile:?}] No eligible initialized checks. The compiler will check every function.");
+                Vec::new()
+            }
+            Err(error) => {
+                println!("cargo:warning=[{profile:?}] Could not combine bundled initialized checks: {error}");
+                Vec::new()
+            }
         }
     };
-    if bytes.is_empty() {
-        println!("cargo:warning=No eligible initialized checks. The compiler will check every function.");
+    Checks {
+        debug: check(BuildProfile::Debug),
+        release: check(BuildProfile::Release),
     }
-    bytes
 }
 
 /// CLI の照合表は検査済みの単位に含まれる依存先だけを収録する。
 /// 解析と同じ本文を連結し、各ファイルの UTF-8 バイト範囲をパス順に格納する。
 pub(super) fn emit_provider(
     path: &Path,
-    checks: &[u8],
+    checks: &Checks,
     hash: u64,
     sources: &BTreeMap<String, String>,
 ) {
-    let paths = if checks.is_empty() {
-        Vec::new()
-    } else {
-        ResourceSummaryValueCache::bundled_initialized_check_paths(checks)
-            .expect("could not read the file index of the generated library checks")
-    };
+    let mut paths = BTreeSet::new();
+    for bytes in [&checks.debug, &checks.release] {
+        if !bytes.is_empty() {
+            paths.extend(
+                ResourceSummaryValueCache::bundled_initialized_check_paths(bytes)
+                    .expect("could not read the file index of the generated library checks"),
+            );
+        }
+    }
     let hash = (!paths.is_empty()).then_some(hash);
     let mut text = String::new();
     let mut code = format!(
         r#"pub const STDLIB_CHECKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.checks"));
+pub const STDLIB_DEBUG_CHECKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.debug.checks"));
 pub const STDLIB_CONTENT_HASH: Option<u64> = {hash:?};
 
 const FILES: &[(&str, usize, usize)] = &[

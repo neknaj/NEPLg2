@@ -42,19 +42,23 @@ impl SemanticTokenTrace {
     }
 }
 
-// ファイルごとにトークンの開始位置を索引化する。式や参照に含まれるトークンだけを調べ、
-// 依存先の各式について編集中のファイル全体を走査する処理を避ける。
-struct TokenIndex<'a> {
+/// ファイルごとに字句の開始位置と元の添字を保持する。同じ開始位置の字句も区別する。
+pub struct TokenIndex<'a> {
     tokens: &'a [Token],
     positions: BTreeMap<u32, Vec<(u32, usize)>>,
 }
 
 impl<'a> TokenIndex<'a> {
     fn new(tokens: &'a [Token]) -> Self {
+        // 改行やインデントが直前の識別子の終端と一致しても、その識別子に含めない。
+        Self::matching(tokens, |token| token.span.start < token.span.end)
+    }
+
+    /// 対象の字句だけを登録する。除外した字句の分だけ添字を詰める操作は行わない。
+    pub fn matching(tokens: &'a [Token], include: impl Fn(&Token) -> bool) -> Self {
         let mut positions = BTreeMap::<u32, Vec<(u32, usize)>>::new();
         for (i, token) in tokens.iter().enumerate() {
-            // 改行やインデントが直前の識別子の終端と一致しても、その識別子に含めない。
-            if token.span.start < token.span.end {
+            if include(token) {
                 positions
                     .entry(token.span.file_id.0)
                     .or_default()
@@ -67,7 +71,9 @@ impl<'a> TokenIndex<'a> {
         Self { tokens, positions }
     }
 
-    fn within(&self, span: Span) -> impl Iterator<Item = usize> + '_ {
+    /// 指定された範囲に完全に含まれる字句を開始位置と添字の順に列挙する。
+    /// 空の字句を登録した場合は、終端にある空の字句も範囲に含める。
+    pub fn within(&self, span: Span) -> impl Iterator<Item = usize> + '_ {
         let items = self
             .positions
             .get(&span.file_id.0)
@@ -75,7 +81,7 @@ impl<'a> TokenIndex<'a> {
         let first = items.partition_point(|&(start, _)| start < span.start);
         items[first..]
             .iter()
-            .take_while(move |&&(start, _)| start < span.end)
+            .take_while(move |&&(start, _)| start <= span.end)
             .filter_map(move |&(_, i)| (self.tokens[i].span.end <= span.end).then_some(i))
     }
 }

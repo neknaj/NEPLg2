@@ -443,6 +443,21 @@ impl RawCellAddressAliases {
     }
 
     pub(super) fn value_is_known_raw_address(&self, place: &Place) -> bool {
+        self.known_raw_address(place, || self.cell_aliases_for(place))
+    }
+
+    /// 格納先の別名を列挙する処理では、格納値の判定にも同じ列を用いる。
+    pub(super) fn cell_aliases_with_value_kind(&self, place: &Place) -> (Vec<Place>, bool) {
+        let aliases = self.cell_aliases_for(place);
+        let holds_raw_address = self.known_raw_address(place, || aliases.as_slice());
+        (aliases, holds_raw_address)
+    }
+
+    fn known_raw_address<A: AsRef<[Place]>>(
+        &self,
+        place: &Place,
+        cell_aliases: impl FnOnce() -> A,
+    ) -> bool {
         if self.contains_exact(place) {
             return true;
         }
@@ -452,10 +467,7 @@ impl RawCellAddressAliases {
         {
             // 同じ格納先を指すポインタが複数あっても、そこに格納した値が
             // ポインタかどうかは、値自体の別名から判定する。
-            return self
-                .cell_aliases_for(place)
-                .iter()
-                .any(|alias| self.contains_exact(alias));
+            return cell_aliases().as_ref().iter().any(|alias| self.contains_exact(alias));
         }
         self.aliases_for(place).len() > 1
     }

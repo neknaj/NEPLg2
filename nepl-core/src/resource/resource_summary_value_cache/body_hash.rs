@@ -32,10 +32,7 @@ pub(super) trait BodySink {
     fn write_i32(&mut self, value: i32);
     fn write_usize(&mut self, value: usize);
     fn write_bool(&mut self, value: bool);
-    fn write_type(&mut self, types: &TypeCtx, ty: TypeId) -> Option<()> {
-        self.write_str(ResourceSummaryStableTypeKey::from_type(types, ty)?.as_str());
-        Some(())
-    }
+    fn write_type(&mut self, types: &TypeCtx, ty: TypeId) -> Option<()>;
     fn check_op(&mut self, _ops: &[ResourceOp], _index: usize) -> Option<()> {
         Some(())
     }
@@ -44,26 +41,8 @@ pub(super) trait BodySink {
     }
 }
 
-impl BodySink for ResourceSummaryStableHasher {
-    fn write_str(&mut self, value: &str) {
-        ResourceSummaryStableHasher::write_str(self, value);
-    }
-    fn write_u64(&mut self, value: u64) {
-        ResourceSummaryStableHasher::write_u64(self, value);
-    }
-    fn write_i64(&mut self, value: i64) {
-        ResourceSummaryStableHasher::write_i64(self, value);
-    }
-    fn write_i32(&mut self, value: i32) {
-        ResourceSummaryStableHasher::write_i32(self, value);
-    }
-    fn write_usize(&mut self, value: usize) {
-        ResourceSummaryStableHasher::write_usize(self, value);
-    }
-    fn write_bool(&mut self, value: bool) {
-        ResourceSummaryStableHasher::write_bool(self, value);
-    }
-}
+mod keys;
+pub(super) use keys::FunctionBodyHashes;
 
 /// Resource summary value cache key に入れる Resource IR body hash。
 ///
@@ -92,9 +71,7 @@ pub(super) fn resource_function_body_hash(
     types: &TypeCtx,
     function: &ResourceFunction,
 ) -> Option<u64> {
-    let mut hash = ResourceSummaryStableHasher::new("neplg2-resource-function-body-v5");
-    write_body(&mut hash, types, function)?;
-    Some(hash.finish())
+    FunctionBodyHashes::new(types).hash(function)
 }
 
 pub(super) fn write_body(
@@ -1088,7 +1065,7 @@ mod tests {
     use super::super::super::model::StorageId;
     use super::*;
 
-    fn simple_function(
+    pub(super) fn simple_function(
         types: &TypeCtx,
         temp_id: usize,
         literal: i32,

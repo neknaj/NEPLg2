@@ -21,8 +21,12 @@ pub(super) fn collect_return_initialized_raw_byte_ranges(
     raw_aliases: &RawCellAddressAliases,
     value: &Place,
 ) {
+    let ranges = cells.initialized_raw_byte_ranges();
+    if ranges.is_empty() {
+        return;
+    }
     let return_aliases = raw_aliases.aliases_for(value);
-    for range in cells.initialized_raw_byte_ranges() {
+    for range in ranges {
         let address_suffixes =
             collect_return_value_suffixes(types, params, raw_aliases, range.address(), &return_aliases);
         if address_suffixes.is_empty() {

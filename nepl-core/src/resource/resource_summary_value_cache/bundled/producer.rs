@@ -31,7 +31,9 @@ impl ResourceSummaryValueCache {
         stdlib_hash: u64,
     ) -> Result<Option<Vec<u8>>, CoreError> {
         let mut checked = CheckedUnits::default();
-        if let Some(bundle) = Self::check_library_unit(module, sources, stdlib_hash)? {
+        if let Some(bundle) = Self::check_library_unit(
+            module, sources, stdlib_hash, BuildProfile::Release,
+        )? {
             checked.add(bundle, sources)?;
         }
         checked.encode()
@@ -42,11 +44,24 @@ impl ResourceSummaryValueCache {
     pub fn build_bundled_initialized_check_units<'a>(
         units: impl IntoIterator<Item = (&'a str, &'a crate::ast::Module, &'a SourceMap)>,
         stdlib_hash: u64,
+        report: impl FnMut(&str, &CoreError, &SourceMap),
+    ) -> Result<Option<Vec<u8>>, CoreError> {
+        Self::build_bundled_initialized_check_units_with_profile(
+            units, stdlib_hash, BuildProfile::Release, report,
+        )
+    }
+
+    /// 同じ構文木を使っていても、条件付きの定義は要求した profile で選択する。
+    /// 単位の併合と検査結果の収集は profile ごとに独立して行う。
+    pub fn build_bundled_initialized_check_units_with_profile<'a>(
+        units: impl IntoIterator<Item = (&'a str, &'a crate::ast::Module, &'a SourceMap)>,
+        stdlib_hash: u64,
+        profile: BuildProfile,
         mut report: impl FnMut(&str, &CoreError, &SourceMap),
     ) -> Result<Option<Vec<u8>>, CoreError> {
         let mut checked = CheckedUnits::default();
         for (name, module, sources) in units {
-            match Self::check_library_unit(module, sources, stdlib_hash) {
+            match Self::check_library_unit(module, sources, stdlib_hash, profile) {
                 Ok(Some(bundle)) => checked.add(bundle, sources)?,
                 Ok(None) => {}
                 Err(error) => report(name, &error, sources),
@@ -59,6 +74,7 @@ impl ResourceSummaryValueCache {
         module: &crate::ast::Module,
         sources: &SourceMap,
         stdlib_hash: u64,
+        profile: BuildProfile,
     ) -> Result<Option<Bundle>, CoreError> {
         // 総称関数は一通りの具体化しかなくても配布しない。呼び出し側を検査する前に
         // 元のトップレベル宣言と照合し、依存先としても使用しない。
@@ -79,7 +95,7 @@ impl ResourceSummaryValueCache {
         cache.disable_stable_entry_collection();
         cache.bundled.collecting = Some(Collection::Pending(declarations));
         let program = prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and_resource_summary_value_cache(
-            module, CompileTarget::Wasi, BuildProfile::Release, false,
+            module, CompileTarget::Wasi, profile, false,
             Some(sources), None, Some(&mut cache),
         )?;
         let Some(Collection::Verified(files)) = cache.bundled.collecting else {

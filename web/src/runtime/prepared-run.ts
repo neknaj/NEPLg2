@@ -61,6 +61,8 @@ export function trackPreparation(
         pending: true,
         result: analysis.then(message => {
             job.pending = false;
+            // 同じ文書を開く別ペインの有効な結果を、準備できなかった要求で隠さない。
+            if (!message.prepared) jobs.delete(job);
             return message.prepared ?? null;
         }, error => {
             job.pending = false;
@@ -92,10 +94,13 @@ export function preparedRun(workspace: object, request: Compilation, onPending?:
     const entry = workspaces.get(workspace);
     if (!entry) return null;
     const matchingJob = () => {
+        let pending: Job | null = null;
         for (const job of entry.jobs) {
-            if (matches(job.input, request)) return job;
+            if (!matches(job.input, request)) continue;
+            if (!job.pending) return job;
+            pending ??= job;
         }
-        return null;
+        return pending;
     };
     let job = matchingJob();
     if (!job) {

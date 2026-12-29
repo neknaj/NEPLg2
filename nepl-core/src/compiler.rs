@@ -1731,7 +1731,7 @@ fn run_resource_static_check(
         });
         stage_recorder.finish("resource_summary_cache_context", start);
         if let (Some(scope), Some(cache), Some(context)) =
-            (scope, resource_summary_value_cache.as_deref(), context.as_mut())
+            (scope, resource_summary_value_cache.as_deref_mut(), context.as_mut())
         {
             if cache.has_bundled_initialized_checks() {
                 let start = stage_recorder.start();

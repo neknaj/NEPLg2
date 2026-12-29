@@ -22,7 +22,7 @@ pub fn emit(root: &Path, files: &mut [PathBuf], out_dir: &Path, provider: Option
     let sources = read_sources(root, files);
     let hash = hash_stdlib_files(root, files, &sources);
     let (analysis, checked) = if std::env::var_os("NEPL_NO_BUNDLED_STDLIB_ANALYSIS").is_some() {
-        (Vec::new(), Vec::new())
+        (Vec::new(), checks::Checks::default())
     } else {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
@@ -38,7 +38,8 @@ pub fn emit(root: &Path, files: &mut [PathBuf], out_dir: &Path, provider: Option
         })
     };
     fs::write(out_dir.join("stdlib.analysis"), analysis).unwrap();
-    fs::write(out_dir.join("stdlib.checks"), &checked).unwrap();
+    fs::write(out_dir.join("stdlib.checks"), &checked.release).unwrap();
+    fs::write(out_dir.join("stdlib.debug.checks"), &checked.debug).unwrap();
     if let Some(path) = provider {
         checks::emit_provider(path, &checked, hash, &sources);
     }

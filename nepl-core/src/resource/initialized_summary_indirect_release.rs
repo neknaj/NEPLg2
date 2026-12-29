@@ -9,7 +9,7 @@ use crate::types::{TypeCtx, TypeId};
 use super::compiler_memory_place::{mem_ptr_raw_field_place, region_token_raw_field_place};
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::{RawCellReleaseParamRequirement, RawCellReleaseRequirementKind};
-use super::initialized_summary_release_build::collect_address_release_requirements;
+use super::initialized_summary_release_build::ReleaseTargets;
 use super::model::{EffectOp, Place, ResourceLocal};
 
 pub(super) fn collect_unknown_indirect_call_release_requirements(
@@ -20,19 +20,12 @@ pub(super) fn collect_unknown_indirect_call_release_requirements(
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
+    let mut targets = ReleaseTargets::new(types, raw_aliases, params);
     for (arg, param_ty) in args.iter().zip(call_params.iter().copied()) {
         let Some(address) = raw_address_release_place_for_call_arg(types, arg, param_ty) else {
             continue;
         };
-        collect_address_release_requirements(
-            out,
-            types,
-            &address,
-            RawCellReleaseRequirementKind::Store,
-            None,
-            raw_aliases,
-            params,
-        );
+        targets.record_address(out, &address, RawCellReleaseRequirementKind::Store, None);
     }
 }
 

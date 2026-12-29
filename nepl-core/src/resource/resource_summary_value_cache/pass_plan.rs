@@ -10,6 +10,7 @@ use super::super::report::{
     ResourceOwnerFunctionCheck,
 };
 use super::super::summary_dependency::ResourceSummaryDependencyGraph;
+use super::body_hash::FunctionBodyHashes;
 use super::context::ResourceSummaryValueCacheContext;
 use super::function_fingerprint::ResourceFunctionLocalFingerprint;
 use super::ResourceSummaryValueCache;
@@ -317,11 +318,12 @@ impl InitializedFunctionCheckPassSnapshot {
         types: &TypeCtx,
         module: &ResourceModule,
     ) -> Option<Self> {
-        let mut functions = Vec::new();
+        let mut functions = Vec::with_capacity(module.functions.len());
+        let mut bodies = FunctionBodyHashes::new(types);
         for function in &module.functions {
             functions.push(InitializedFunctionCheckPassSnapshotEntry {
                 fingerprint: ResourceFunctionLocalFingerprint::from_function(
-                    context, types, function,
+                    context, &mut bodies, function,
                 )?,
                 pass: None,
             });
@@ -452,11 +454,12 @@ impl OwnerObligationCheckPassSnapshot {
         types: &TypeCtx,
         module: &ResourceModule,
     ) -> Option<Self> {
-        let mut functions = Vec::new();
+        let mut functions = Vec::with_capacity(module.functions.len());
+        let mut bodies = FunctionBodyHashes::new(types);
         for function in &module.functions {
             functions.push(OwnerObligationCheckPassSnapshotEntry {
                 fingerprint: ResourceFunctionLocalFingerprint::from_function(
-                    context, types, function,
+                    context, &mut bodies, function,
                 )?,
                 pass: None,
             });

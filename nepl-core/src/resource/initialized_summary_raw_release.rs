@@ -6,7 +6,7 @@ use crate::types::{TypeCtx, TypeId};
 
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::{RawCellReleaseParamRequirement, RawCellReleaseRequirementKind};
-use super::initialized_summary_release_build::collect_address_release_requirements;
+use super::initialized_summary_release_build::ReleaseTargets;
 use super::model::{Place, RawMemoryOp, ResourceLocal};
 
 pub(super) fn collect_raw_memory_release_requirements(
@@ -17,13 +17,12 @@ pub(super) fn collect_raw_memory_release_requirements(
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
+    let mut targets = ReleaseTargets::new(types, raw_aliases, params);
     for (arg_index, kind) in release_requirement_args(operation) {
         let Some(address) = args.get(*arg_index) else {
             continue;
         };
-        collect_address_release_requirements(
-            out, types, address, *kind, store_type(types, operation, args), raw_aliases, params,
-        );
+        targets.record_address(out, address, *kind, store_type(types, operation, args));
     }
 }
 

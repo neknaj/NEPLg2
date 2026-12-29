@@ -2,7 +2,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use super::cell_state::{address_suffix, CellTable};
+use super::cell_state::CellTable;
 use super::collection_slot_state_table::CollectionSlotStateTable;
 use super::drop_point_path::ResourceDropPointPath;
 use super::function_alias::FunctionAliasTable;
@@ -19,29 +19,27 @@ use super::initialized_path_state::{
 };
 use super::initialized_path_state_merge::merge_resource_check_states;
 use super::initialized_str_layout::seed_str_storage_layout;
-use super::initialized_summary::{
-    RawCellInitializationFunctionSummary, RawCellInitializationFunctionSummaryIndex,
-    RawCellReleaseParamRequirement, RawCellReleaseRequirementKind,
-};
-use super::initialized_summary_build_relevance::reference_target_type;
+use super::initialized_summary::RawCellInitializationFunctionSummaryIndex;
+#[cfg(test)]
+use super::initialized_summary::{RawCellReleaseParamRequirement, RawCellReleaseRequirementKind};
 use super::initialized_summary_engine::summary_check_engine;
 use super::initialized_summary_indirect_release::{
     collect_unknown_indirect_call_release_requirements, indirect_call_may_release_raw_cells,
 };
 use super::initialized_summary_raw_release::collect_raw_memory_release_requirements;
 use super::initialized_summary_read::ParamAccessRequirements;
-use super::initialized_summary_seed::summary_input_type_may_seed_raw_address_alias;
 use super::initialized_variant::PendingVariantRawCellInitializations;
 use super::model::{
-    CellState, Place, PlaceProjection, ResourceBlockId, ResourceCallTarget, ResourceConditionFact,
+    CellState, Place, ResourceBlockId, ResourceCallTarget, ResourceConditionFact,
     ResourceLocal, ResourceMatchArm, ResourceOp,
 };
-use super::owner_extent_summary::instantiate_summary_type;
 use super::place_utils::match_bind_payload_place;
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceCheckOperation;
 
 mod path;
+mod targets;
+pub(super) use targets::ReleaseTargets;
 
 pub(super) fn collect_param_access_requirements_from_ops(
     out: &mut ParamAccessRequirements<'_>,
@@ -750,26 +748,15 @@ fn collect_param_access_requirements_from_op(
         ResourceOp::Call { target, output, args, .. } => {
             if let ResourceCallTarget::User { name, type_args, .. } = target {
                 let reads = engine.callback_read_summary(name, args, function_aliases);
+                let summary = raw_init_summaries.get(name);
                 out.record_call(
-                    engine,
-                    cells,
-                    raw_aliases,
-                    params,
-                    output,
-                    args,
-                    type_args,
-                    reads.as_deref().or_else(|| raw_init_summaries.get(name)),
+                    engine, cells, raw_aliases, params, output, args, type_args,
+                    reads.as_deref().or(summary),
                 );
+                // コールバックによる追加の読み出し条件は、書き込みの根拠には含めない。
+                ReleaseTargets::new(engine.types, raw_aliases, params)
+                    .record_call(out.releases, args, type_args, summary);
             }
-            collect_call_release_requirements(
-                out.releases,
-                engine,
-                target,
-                args,
-                raw_aliases,
-                params,
-                raw_init_summaries,
-            );
         }
         ResourceOp::IndirectCall {
             callee,
@@ -780,27 +767,15 @@ fn collect_param_access_requirements_from_op(
             ..
         } => {
             let functions = function_aliases.function_symbols(callee);
+            let mut targets = ReleaseTargets::new(engine.types, raw_aliases, params);
             for function in &functions {
                 let reads = engine.callback_read_summary(function, args, function_aliases);
+                let summary = raw_init_summaries.get(*function);
                 out.record_call(
-                    engine,
-                    cells,
-                    raw_aliases,
-                    params,
-                    output,
-                    args,
-                    &[],
-                    reads.as_deref().or_else(|| raw_init_summaries.get(*function)),
+                    engine, cells, raw_aliases, params, output, args, &[],
+                    reads.as_deref().or(summary),
                 );
-                collect_function_summary_release_requirements(
-                    out.releases,
-                    engine,
-                    args,
-                    &[],
-                    raw_aliases,
-                    params,
-                    raw_init_summaries.get(*function),
-                );
+                targets.record_call(out.releases, args, &[], summary);
             }
             if functions.is_empty() && indirect_call_may_release_raw_cells(effect) {
                 collect_unknown_indirect_call_release_requirements(
@@ -1014,64 +989,7 @@ fn collect_nested_access_requirements(
     );
 }
 
-fn collect_call_release_requirements(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
-    engine: &ResourceCheckEngine<'_>,
-    target: &ResourceCallTarget,
-    args: &[Place],
-    raw_aliases: &RawCellAddressAliases,
-    params: &[ResourceLocal],
-    raw_init_summaries: &RawCellInitializationFunctionSummaryIndex<'_>,
-) {
-    let ResourceCallTarget::User { name, type_args, .. } = target else {
-        return;
-    };
-    collect_function_summary_release_requirements(
-        out,
-        engine,
-        args,
-        type_args,
-        raw_aliases,
-        params,
-        raw_init_summaries.get(name),
-    );
-}
-
-fn collect_function_summary_release_requirements(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
-    engine: &ResourceCheckEngine<'_>,
-    args: &[Place],
-    type_args: &[crate::types::TypeId],
-    raw_aliases: &RawCellAddressAliases,
-    params: &[ResourceLocal],
-    summary: Option<&RawCellInitializationFunctionSummary>,
-) {
-    let Some(summary) = summary else {
-        return;
-    };
-    let param_alias_index = RawCellReleaseParamAliasIndex::new(engine.types, raw_aliases, params);
-    for requirement in &summary.param_release_requirements {
-        let Some(arg) = args.get(requirement.param_index) else {
-            continue;
-        };
-        let address = requirement.address(
-            engine.types, raw_aliases, args, &summary.type_params, type_args, arg,
-        );
-        collect_address_release_requirements_with_param_alias_index(
-            out,
-            engine.types,
-            params,
-            &address,
-            requirement.kind,
-            requirement.access_ty.map(|ty| {
-                instantiate_summary_type(&summary.type_params, type_args, ty)
-            }),
-            raw_aliases,
-            &param_alias_index,
-        );
-    }
-}
-
+#[cfg(test)]
 pub(super) fn collect_address_release_requirements(
     out: &mut Vec<RawCellReleaseParamRequirement>,
     types: &crate::types::TypeCtx,
@@ -1081,99 +999,6 @@ pub(super) fn collect_address_release_requirements(
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
-    let param_alias_index = RawCellReleaseParamAliasIndex::new(types, raw_aliases, params);
-    collect_address_release_requirements_with_param_alias_index(
-        out,
-        types,
-        params,
-        address,
-        kind,
-        access_ty,
-        raw_aliases,
-        &param_alias_index,
-    );
-}
-
-fn collect_address_release_requirements_with_param_alias_index(
-    out: &mut Vec<RawCellReleaseParamRequirement>,
-    types: &crate::types::TypeCtx,
-    params: &[ResourceLocal],
-    address: &Place,
-    kind: RawCellReleaseRequirementKind,
-    access_ty: Option<crate::types::TypeId>,
-    raw_aliases: &RawCellAddressAliases,
-    param_alias_index: &RawCellReleaseParamAliasIndex,
-) {
-    let address = raw_aliases.canonicalize(address);
-    for address_alias in raw_aliases.possible_aliases_for(&address) {
-        for param_alias in &param_alias_index.entries {
-            let Some(suffix) = param_alias.address_suffix(&address_alias) else {
-                continue;
-            };
-            push_unique_param_release_requirement(
-                out,
-                RawCellReleaseParamRequirement {
-                    param_index: param_alias.param_index,
-                    suffix: super::initialized_summary_release_model::release_suffix(
-                        types, params, raw_aliases, suffix, access_ty.is_some(),
-                    ),
-                    ty: address_alias.ty,
-                    kind,
-                    access_ty,
-                },
-            );
-        }
-    }
-}
-
-struct RawCellReleaseParamAliasIndex {
-    entries: Vec<RawCellReleaseParamAliasEntry>,
-}
-
-struct RawCellReleaseParamAliasEntry {
-    param_index: usize,
-    alias: Place,
-    borrowed: bool,
-}
-
-impl RawCellReleaseParamAliasEntry {
-    fn address_suffix<'a>(&self, address: &'a Place) -> Option<&'a [PlaceProjection]> {
-        let suffix = address_suffix(address, &self.alias)?;
-        // 借用引数の先頭の間接参照は呼び出し元の格納先を表す。
-        // 格納済みのポインタを読み出してたどる操作とは区別する。
-        let rest = match suffix {
-            [PlaceProjection::Deref, rest @ ..] if self.borrowed => rest,
-            _ => suffix,
-        };
-        (!rest.contains(&PlaceProjection::Deref)).then_some(suffix)
-    }
-}
-
-impl RawCellReleaseParamAliasIndex {
-    fn new(
-        types: &crate::types::TypeCtx,
-        raw_aliases: &RawCellAddressAliases,
-        params: &[ResourceLocal],
-    ) -> Self {
-        let mut entries = Vec::new();
-        for (param_index, param) in params.iter().enumerate() {
-            if !summary_input_type_may_seed_raw_address_alias(types, param.place.ty) {
-                continue;
-            }
-            let borrowed = reference_target_type(types, param.place.ty).is_some();
-            for alias in raw_aliases.possible_aliases_for(&param.place) {
-                entries.push(RawCellReleaseParamAliasEntry { param_index, alias, borrowed });
-            }
-        }
-        Self { entries }
-    }
-}
-
-fn push_unique_param_release_requirement(
-    requirements: &mut Vec<RawCellReleaseParamRequirement>,
-    requirement: RawCellReleaseParamRequirement,
-) {
-    if !requirements.iter().any(|existing| existing == &requirement) {
-        requirements.push(requirement);
-    }
+    ReleaseTargets::new(types, raw_aliases, params)
+        .record_address(out, address, kind, access_ty);
 }

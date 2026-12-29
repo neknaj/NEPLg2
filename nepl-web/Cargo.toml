@@ -19,3 +19,9 @@ console_error_panic_hook = "0.1"
 nepl-core = { path = "../nepl-core" }
 
 [workspace]
+
+[profile.release]
+opt-level = "s"
+
+[profile.release.package.nepl-web]
+strip = "symbols"

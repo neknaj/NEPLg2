@@ -63,47 +63,76 @@ fn main %fn void i32 \void:
 
 test("初回コンパイルで検査済みの依存先だけを再利用し、出力と Wasm を保存する", async t => {
     const { api } = await loadCompilerFromCandidates(candidateDistDirs());
-    function compile(source: string, enabled: boolean, files = {}) {
+    function compile(profile: string, source: string, enabled: boolean, files = {}) {
         const session = new api.CompilerSession();
         try {
             if (!enabled) session.set_bundled_analysis_enabled(false);
             const bytes = Uint8Array.from(session.compile_source_with_vfs_and_profile(
-                "/main.nepl", source, files, "release",
+                "/main.nepl", source, files, profile,
             ) as Uint8Array);
             return { bytes, stats: JSON.parse(session.loader_cache_stats_json()) };
         } finally {
             session.free();
         }
     }
-    for (const { name, source, output, result, checkedBody } of examples) {
-        const bundled = compile(source, true);
-        const plain = compile(source, false);
-        assert.deepEqual(bundled.bytes, plain.bytes, name);
-        const actual = run(new WebAssembly.Module(bundled.bytes), ({ fd, bytes }) => {
-            assert.equal(fd, 1);
-            return { count: Math.min(2, bytes.length) };
-        });
-        assert.equal(actual.output, output, name);
-        assert.equal(actual.result, result, name);
-        const hits = bundled.stats.resource_initialized_bundled_functions;
-        assert.equal(hits > 0, expectChecks, name);
-        if (checkedBody) {
-            assert.equal(bundled.stats.resource_initialized_bundled_ops > 0, expectChecks, name);
+    for (const profile of ["debug", "release"]) {
+        for (const { name, source, output, result, checkedBody } of examples) {
+            const bundled = compile(profile, source, true);
+            const plain = compile(profile, source, false);
+            assert.deepEqual(bundled.bytes, plain.bytes, name);
+            const actual = run(new WebAssembly.Module(bundled.bytes), ({ fd, bytes }) => {
+                assert.equal(fd, 1);
+                return { count: Math.min(2, bytes.length) };
+            });
+            assert.equal(actual.output, output, name);
+            assert.equal(actual.result, result, name);
+            const hits = bundled.stats.resource_initialized_bundled_functions;
+            const stats = bundled.stats;
+            assert.equal(stats.bundled_check_debug_bytes > 0, expectChecks);
+            assert.equal(stats.bundled_check_release_bytes > 0, expectChecks);
+            assert.equal(stats.bundled_check_bytes, stats.bundled_check_debug_bytes + stats.bundled_check_release_bytes);
+            assert.equal(hits > 0, expectChecks, name);
+            if (checkedBody) {
+                assert.equal(bundled.stats.resource_initialized_bundled_ops > 0, expectChecks, name);
+            }
+            assert.equal(plain.stats.resource_initialized_bundled_functions, 0, name);
+            assert.ok(bundled.stats.resource_initialized_function_checks > 0, name);
+            assert.equal(bundled.stats.resource_initialized_function_checks + hits,
+                plain.stats.resource_initialized_function_checks, name);
+            assert.equal(bundled.stats.resource_owner_obligation_function_checks,
+                plain.stats.resource_owner_obligation_function_checks, name);
+            t.diagnostic(`${profile} の ${name}の初期化検査で ${hits} 関数、${bundled.stats.resource_initialized_bundled_ops} 命令を再利用した。`);
         }
-        assert.equal(plain.stats.resource_initialized_bundled_functions, 0, name);
-        assert.ok(bundled.stats.resource_initialized_function_checks > 0, name);
-        assert.equal(bundled.stats.resource_initialized_function_checks + hits,
-            plain.stats.resource_initialized_function_checks, name);
-        assert.equal(bundled.stats.resource_owner_obligation_function_checks,
-            plain.stats.resource_owner_obligation_function_checks, name);
-        t.diagnostic(`${name}の初期化検査で ${hits} 関数、${bundled.stats.resource_initialized_bundled_ops} 命令を再利用した。`);
-    }
-    const overridden = compile(examples[2].source, true, {
-        "/stdlib/core/math/i32/arith.nepl":
-            String.raw`pub fn add %fn i32 fn i32 i32 \a\b: a
+        const overridden = compile(profile, examples[2].source, true, {
+            "/stdlib/core/math/i32/arith.nepl":
+                String.raw`pub fn add %fn i32 fn i32 i32 \a\b: a
 `,
-    });
-    assert.equal(overridden.stats.stdlib_override_bypasses, 1);
-    assert.equal(overridden.stats.resource_initialized_bundled_functions, 0);
-    assert.equal(run(new WebAssembly.Module(overridden.bytes), () => ({ errno: 1 })).result, 19);
+        });
+        assert.equal(overridden.stats.stdlib_override_bypasses, 1);
+        assert.equal(overridden.stats.resource_initialized_bundled_functions, 0);
+        assert.equal(run(new WebAssembly.Module(overridden.bytes), () => ({ errno: 1 })).result, 19);
+    }
+    const session = new api.CompilerSession();
+    try {
+        const source = examples[1].source;
+        for (const [profile, enabled, testMode] of [
+            ["debug", true, false],
+            ["release", true, false],
+            ["debug", true, true],
+            ["debug", false, false],
+            ["release", true, false],
+        ] as const) {
+            session.clear_loader_cache();
+            session.set_bundled_analysis_enabled(enabled);
+            const bytes = session.compile_source_with_vfs_and_profile_test_mode(
+                "/main.nepl", source, {}, profile, testMode,
+            );
+            assert.equal(run(new WebAssembly.Module(bytes), () => ({ errno: 1 })).result, 17);
+            const stats = JSON.parse(session.loader_cache_stats_json());
+            assert.equal(stats.resource_initialized_bundled_functions > 0,
+                expectChecks && enabled && !testMode, `${profile} enabled=${enabled} test=${testMode}`);
+        }
+    } finally {
+        session.free();
+    }
 });

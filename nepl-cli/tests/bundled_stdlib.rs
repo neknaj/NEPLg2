@@ -74,17 +74,25 @@ fn main %fn void i32 \void: add 17 25
     assert_eq!(overridden, compile(&external, &source, &out, false).0);
 }
 
-fn compile_stdio(source: &Path, destination: &Path, disable: Option<&str>) -> (Vec<u8>, usize) {
+fn compile_stdio(
+    source: &Path,
+    destination: &Path,
+    profile: Option<&str>,
+    disable: Option<&str>,
+) -> (Vec<u8>, usize) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_nepl-cli"));
     cmd.env_remove("NEPL_DISABLE_BUNDLED_ANALYSIS")
         .env_remove("NEPL_DISABLE_BUNDLED_CHECKS")
-        .args(["--verbose", "--profile", "release", "--target", "std", "--emit", "wasm"])
+        .args(["--verbose", "--target", "std", "--emit", "wasm"])
         .arg("--stdlib-root")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../stdlib"))
         .arg("-i")
         .arg(source)
         .arg("-o")
         .arg(destination);
+    if let Some(profile) = profile {
+        cmd.args(["--profile", profile]);
+    }
     if let Some(flag) = disable {
         cmd.env(flag, "1");
     }
@@ -104,15 +112,20 @@ fn a_fresh_cli_can_reuse_only_the_bundled_library_checks() {
     let input = temp.path().join("main.nepl");
     let output = temp.path().join("main.wasm");
     fs::write(&input, include_str!("../../examples/helloworld.nepl")).unwrap();
-    let (reference, uncached) = compile_stdio(&input, &output, Some("NEPL_DISABLE_BUNDLED_ANALYSIS"));
-    let (parsed, disabled) = compile_stdio(&input, &output, Some("NEPL_DISABLE_BUNDLED_CHECKS"));
-    let (checked, reused) = compile_stdio(&input, &output, None);
-    assert_eq!(reference, parsed);
-    assert_eq!(parsed, checked);
-    assert_eq!((uncached, disabled), (0, 0));
-    if option_env!("NEPL_NO_BUNDLED_STDLIB_ANALYSIS").is_none() {
-        assert!(reused > 0);
-    } else {
-        assert_eq!(reused, 0);
+    for profile in [None, Some("release")] {
+        let (reference, uncached) =
+            compile_stdio(&input, &output, profile, Some("NEPL_DISABLE_BUNDLED_ANALYSIS"));
+        let (parsed, disabled) =
+            compile_stdio(&input, &output, profile, Some("NEPL_DISABLE_BUNDLED_CHECKS"));
+        let (checked, reused) = compile_stdio(&input, &output, profile, None);
+        assert_eq!(reference, parsed, "{profile:?}");
+        assert_eq!(parsed, checked, "{profile:?}");
+        assert_eq!((uncached, disabled), (0, 0));
+        assert_eq!(reused > 0, option_env!("NEPL_NO_BUNDLED_STDLIB_ANALYSIS").is_none(), "{profile:?}");
+        if profile.is_none() {
+            let (explicit, hits) = compile_stdio(&input, &output, Some("debug"), None);
+            assert_eq!(explicit, checked);
+            assert_eq!(hits, reused);
+        }
     }
 }

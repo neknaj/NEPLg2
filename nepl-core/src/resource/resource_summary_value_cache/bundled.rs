@@ -45,9 +45,42 @@ pub(super) struct BundledChecks {
 
 #[derive(Debug)]
 struct InstalledChecks {
-    bundle: Bundle,
+    bundles: InstalledBundles,
     provider: Provider,
     root: LibraryRoot,
+}
+
+/// 単独の配布物は登録時に検証する。複数の profile を扱うセッションでは、
+/// 最初に要求された時点で各配布物を一度だけ展開し、失敗した側も記録する。
+#[derive(Debug)]
+enum InstalledBundles {
+    Single(Bundle),
+    ByProfile { debug: ProfileData, release: ProfileData },
+}
+
+#[derive(Debug)]
+enum ProfileData {
+    Pending(&'static [u8]),
+    Decoded(Option<Bundle>),
+}
+
+impl InstalledBundles {
+    fn get(&mut self, profile: BuildProfile) -> Option<&Bundle> {
+        let data = match self {
+            Self::Single(bundle) => return Some(bundle),
+            Self::ByProfile { debug, release } => match profile {
+                BuildProfile::Debug => debug,
+                BuildProfile::Release => release,
+            },
+        };
+        if let ProfileData::Pending(bytes) = data {
+            *data = ProfileData::Decoded(Bundle::decode(bytes));
+        }
+        match data {
+            ProfileData::Decoded(bundle) => bundle.as_ref(),
+            ProfileData::Pending(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -85,14 +118,17 @@ impl Bundle {
         (rest.is_empty() && !bundle.files.is_empty()).then_some(bundle)
     }
 
+    fn supports(namespace: &ResourceSummaryCacheNamespaceKey) -> bool {
+        namespace.target == CompileTarget::Wasi && !namespace.test_mode
+    }
+
     fn accepts(
         &self,
         namespace: &ResourceSummaryCacheNamespaceKey,
         header: ResourceSummaryProofArtifactHeader,
     ) -> bool {
-        namespace.target == CompileTarget::Wasi
-            && namespace.profile == BuildProfile::Release
-            && !namespace.test_mode
+        Self::supports(namespace)
+            && self.profile == crate::compiler::resource_summary_proof_profile_hash(namespace.profile)
             && header.compiler_identity_hash == self.compiler
             && header.target_hash == self.target
             && header.profile_hash == self.profile
@@ -116,6 +152,27 @@ impl ResourceSummaryValueCache {
         self.install_checks(bytes, provider, Some(LibraryRoot::Virtual));
     }
 
+    /// ビルド時に profile ごとに独立して検査した配布物を登録する。
+    /// 本文の供給元は両者で共有する。欠落や破損があれば、その profile だけ通常の
+    /// 検査に戻す。VFS や利用者が提供する proof は受け取らない。
+    pub fn install_bundled_initialized_check_profiles(
+        &mut self,
+        debug: &'static [u8],
+        release: &'static [u8],
+        provider: fn(&str) -> Option<&'static str>,
+    ) {
+        self.bundled.installed = (!self.stable_entry_collection_enabled
+            && (!debug.is_empty() || !release.is_empty()))
+            .then_some(InstalledChecks {
+                bundles: InstalledBundles::ByProfile {
+                    debug: ProfileData::Pending(debug),
+                    release: ProfileData::Pending(release),
+                },
+                provider,
+                root: LibraryRoot::Virtual,
+            });
+    }
+
     /// 配布した検査結果と本文を、ローダーに指定した標準ライブラリの配置に対応付ける。
     /// provider は配布物の仮想絶対パスを受け取り、実行ファイルに埋め込んだ本文を返す。
     /// ルートを解決できない場合は以前の登録も解除し、通常の検査を行う。
@@ -132,7 +189,11 @@ impl ResourceSummaryValueCache {
     fn install_checks(&mut self, bytes: &[u8], provider: Provider, root: Option<LibraryRoot>) {
         self.bundled.installed = root
             .filter(|_| !self.stable_entry_collection_enabled)
-            .and_then(|root| Some(InstalledChecks { bundle: Bundle::decode(bytes)?, provider, root }));
+            .and_then(|root| Some(InstalledChecks {
+                bundles: InstalledBundles::Single(Bundle::decode(bytes)?),
+                provider,
+                root,
+            }));
     }
 
     pub(crate) fn has_bundled_initialized_checks(&self) -> bool {
@@ -140,7 +201,7 @@ impl ResourceSummaryValueCache {
     }
 
     pub(crate) fn match_bundled_initialized_checks(
-        &self,
+        &mut self,
         context: &mut ResourceSummaryValueCacheContext,
         sources: &SourceMap,
         root: FileId,
@@ -150,15 +211,15 @@ impl ResourceSummaryValueCache {
         types: &TypeCtx,
     ) {
         context.bundled.clear();
-        let Some(installed) = &self.bundled.installed else {
-            return;
-        };
-        if !installed.bundle.accepts(namespace, header)
-            || context.namespace_stable_hash() != namespace.stable_hash
-        {
+        let Some(installed) = &mut self.bundled.installed else { return };
+        if !Bundle::supports(namespace) || context.namespace_stable_hash() != namespace.stable_hash {
             return;
         }
-        let Some(files) = installed.bundle.match_files(
+        let Some(bundle) = installed.bundles.get(namespace.profile) else { return };
+        if !bundle.accepts(namespace, header) {
+            return;
+        }
+        let Some(files) = bundle.match_files(
             installed.provider, &installed.root, sources, root,
         ) else {
             return;

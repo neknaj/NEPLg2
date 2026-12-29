@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 
 mod compiled_output;
 mod editor;
+mod token_classification;
+use token_classification::{add_typed_callee_token_classifications, build_token_classifications};
 use editor::AnalysisOutput;
 use compiled_output::{CompiledOutputCache, Files, OutputKey, Overlay, Transfers, WebText};
 
@@ -1365,33 +1367,6 @@ fn build_token_metadata_to_js(
     (resolutions, hints)
 }
 
-fn span_contains(outer: Span, inner: Span) -> bool {
-    outer.file_id == inner.file_id && outer.start <= inner.start && inner.end <= outer.end
-}
-
-fn span_width(span: Span) -> usize {
-    span.end.saturating_sub(span.start) as usize
-}
-
-fn best_ref_for_token<'a>(
-    resolve_trace: &'a NameResolutionTrace,
-    token_span: Span,
-) -> Option<&'a NameRefTrace> {
-    let mut best: Option<&NameRefTrace> = None;
-    for reference in &resolve_trace.refs {
-        if span_contains(reference.span, token_span) {
-            if let Some(prev) = best {
-                if span_width(reference.span) < span_width(prev.span) {
-                    best = Some(reference);
-                }
-            } else {
-                best = Some(reference);
-            }
-        }
-    }
-    best
-}
-
 fn is_precise_span(span: Span) -> bool {
     span != Span::dummy() && span.end >= span.start
 }
@@ -1797,169 +1772,9 @@ fn set_best_token_classification(
     }
 }
 
-fn build_token_classifications(
-    tokens: &[Token],
-    syntax_ranges: &[SyntaxRangeTrace],
-    resolve_trace: &NameResolutionTrace,
-) -> Vec<TokenClassificationTrace> {
-    let mut best: Vec<Option<(u8, TokenClassificationTrace)>> = vec![None; tokens.len()];
-    for (token_index, token) in tokens.iter().enumerate() {
-        if let Some((category, role)) = lexical_category_for_token(&token.kind) {
-            set_best_token_classification(
-                &mut best,
-                token_index,
-                category,
-                role,
-                token.span,
-                token.span,
-            );
-        }
-        if let Some((category, role)) = inferred_path_category_for_token(tokens, token_index, token)
-        {
-            set_best_token_classification(
-                &mut best,
-                token_index,
-                category,
-                role,
-                token.span,
-                token.span,
-            );
-        }
-
-        if !type_syntax_token_can_be_classified(&token.kind) {
-            continue;
-        }
-        let mut best_range: Option<&SyntaxRangeTrace> = None;
-        for range in syntax_ranges {
-            let classification_span = match token.kind {
-                TokenKind::Percent => range.span,
-                _ => range.inner_span.unwrap_or(range.span),
-            };
-            let contains = span_contains(classification_span, token.span);
-            if !contains {
-                continue;
-            }
-            if let Some(prev) = best_range {
-                if span_width(range.span) < span_width(prev.span) {
-                    best_range = Some(range);
-                }
-            } else {
-                best_range = Some(range);
-            }
-        }
-        if let Some(range) = best_range {
-            let Some(category) = type_syntax_category_for_token(&token.kind, range.role) else {
-                continue;
-            };
-            set_best_token_classification(
-                &mut best,
-                token_index,
-                category,
-                range.role,
-                token.span,
-                range.span,
-            );
-        }
-    }
-
-    for (token_index, token) in tokens.iter().enumerate() {
-        if !matches!(token.kind, TokenKind::Ident(_)) {
-            continue;
-        }
-        for definition in &resolve_trace.defs {
-            if span_contains(definition.span, token.span) {
-                if let Some(category) = category_for_definition_kind(definition.kind) {
-                    set_best_token_classification(
-                        &mut best,
-                        token_index,
-                        category,
-                        role_for_definition_kind(definition.kind),
-                        token.span,
-                        definition.span,
-                    );
-                }
-            }
-        }
-        if token_is_path_namespace_segment(tokens, token_index) {
-            continue;
-        }
-        if let Some(reference) = best_ref_for_token(resolve_trace, token.span) {
-            if let Some(definition) = reference
-                .resolved_def_id
-                .and_then(|id| resolve_trace.defs.get(id))
-            {
-                if let Some(category) = category_for_definition_kind(definition.kind) {
-                    set_best_token_classification(
-                        &mut best,
-                        token_index,
-                        category,
-                        role_for_definition_kind(definition.kind),
-                        token.span,
-                        reference.span,
-                    );
-                }
-            }
-        }
-    }
-
-    best.into_iter()
-        .filter_map(|entry| entry.map(|(_, classification)| classification))
-        .collect()
-}
-
 fn build_lexical_token_classifications(tokens: &[Token]) -> Vec<TokenClassificationTrace> {
     let resolve_trace = NameResolutionTrace::default();
     build_token_classifications(tokens, &[], &resolve_trace)
-}
-
-fn upsert_token_classification(
-    out: &mut Vec<TokenClassificationTrace>,
-    classification: TokenClassificationTrace,
-) {
-    let next_priority = classification_priority(classification.category, classification.role);
-    if let Some(existing) = out
-        .iter_mut()
-        .find(|item| item.token_index == classification.token_index)
-    {
-        let existing_priority = classification_priority(existing.category, existing.role);
-        if next_priority >= existing_priority {
-            *existing = classification;
-        }
-        return;
-    }
-    out.push(classification);
-}
-
-fn add_typed_callee_token_classifications(
-    tokens: &[Token],
-    semantics: &[SemanticTokenTrace],
-    resolve_trace: &NameResolutionTrace,
-    out: &mut Vec<TokenClassificationTrace>,
-) {
-    for (token_index, token) in tokens.iter().enumerate() {
-        if !matches!(token.kind, TokenKind::Ident(_)) {
-            continue;
-        }
-        let Some(definition) =
-            semantics[token_index].selected_resolved_def_id
-                .and_then(|id| resolve_trace.defs.get(id))
-        else {
-            continue;
-        };
-        let Some(category) = category_for_definition_kind(definition.kind) else {
-            continue;
-        };
-        upsert_token_classification(
-            out,
-            TokenClassificationTrace {
-                token_index,
-                category,
-                role: role_for_definition_kind(definition.kind),
-                span: token.span,
-                enclosing_span: token.span,
-            },
-        );
-    }
 }
 
 fn resolve_target_for_analysis(module: &nepl_core::ast::Module) -> (CompileTarget, Vec<Diagnostic>) {
@@ -2518,6 +2333,16 @@ pub fn analyze_semantics(source: &str) -> JsValue {
 
 const STDLIB_ANALYSIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.analysis"));
 const STDLIB_CHECKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.checks"));
+const STDLIB_DEBUG_CHECKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stdlib.debug.checks"));
+
+fn install_stdlib_checks(cache: &mut ResourceSummaryValueCache, enabled: bool) {
+    let (debug, release) = if enabled && !STDLIB_ANALYSIS.is_empty() {
+        (STDLIB_DEBUG_CHECKS, STDLIB_CHECKS)
+    } else {
+        (&[][..], &[][..])
+    };
+    cache.install_bundled_initialized_check_profiles(debug, release, bundled_check_source);
+}
 
 fn bundled_check_source(path: &str) -> Option<&'static str> {
     stdlib_sources().get(std::path::Path::new(path)).copied()
@@ -4091,9 +3916,7 @@ impl CompilerSession {
     pub fn new() -> CompilerSession {
         let mut cache = ResourceSummaryValueCache::new();
         cache.disable_stable_entry_collection();
-        if !STDLIB_ANALYSIS.is_empty() {
-            cache.install_bundled_initialized_checks(STDLIB_CHECKS, bundled_check_source);
-        }
+        install_stdlib_checks(&mut cache, true);
         Self::with_resource_cache(cache)
     }
 
@@ -4352,9 +4175,14 @@ impl CompilerSession {
         );
         out.pop();
         out.push_str(&format!(
-            ",\"resource_initialized_bundled_functions\":{},\"resource_initialized_bundled_ops\":{},\"bundled_check_bytes\":{}",
+            concat!(
+                ",\"resource_initialized_bundled_functions\":{},\"resource_initialized_bundled_ops\":{}",
+                ",\"bundled_check_bytes\":{},\"bundled_check_debug_bytes\":{},\"bundled_check_release_bytes\":{}",
+            ),
             resource_stats.resource_initialized_bundled_functions,
             resource_stats.resource_initialized_bundled_ops,
+            STDLIB_DEBUG_CHECKS.len() + STDLIB_CHECKS.len(),
+            STDLIB_DEBUG_CHECKS.len(),
             STDLIB_CHECKS.len(),
         ));
         out.push_str(&format!(
@@ -5247,9 +5075,7 @@ impl CompilerSession {
         if self.loader_cache.borrow().bundled_analysis_enabled() != enabled {
             self.clear_loader_cache();
             self.loader_cache.borrow_mut().set_bundled_analysis_enabled(enabled);
-            let bytes = if enabled && !STDLIB_ANALYSIS.is_empty() { STDLIB_CHECKS } else { &[] };
-            self.resource_summary_value_cache.borrow_mut()
-                .install_bundled_initialized_checks(bytes, bundled_check_source);
+            install_stdlib_checks(&mut self.resource_summary_value_cache.borrow_mut(), enabled);
         }
     }
 

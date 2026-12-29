@@ -28,8 +28,12 @@ pub(crate) fn compile(
     artifacts: CompilationArtifactOptions,
 ) -> Result<CompilationArtifact, CoreError> {
     let sources = Some(loader.source_map());
+    let checks = match options.profile.unwrap_or_else(BuildProfile::default_source_profile) {
+        BuildProfile::Debug => distribution::STDLIB_DEBUG_CHECKS,
+        BuildProfile::Release => distribution::STDLIB_CHECKS,
+    };
     let eligible = target == CompileTarget::Wasi
-        && options.profile.unwrap_or_else(BuildProfile::default_source_profile) == BuildProfile::Release
+        && !checks.is_empty()
         && !options.test_mode
         && loader.bundled_analysis_stats().modules > 0
         && std::env::var_os("NEPL_DISABLE_BUNDLED_CHECKS").is_none();
@@ -40,7 +44,7 @@ pub(crate) fn compile(
     let mut cache = ResourceSummaryValueCache::new();
     cache.disable_stable_entry_collection();
     cache.install_bundled_initialized_checks_for_stdlib_root(
-        distribution::STDLIB_CHECKS, distribution::bundled_check_source, root,
+        checks, distribution::bundled_check_source, root,
     );
     let mut proof = ResourceSummaryProofArtifactCacheOptions::none();
     proof.stdlib_content_hash = Some(hash);
@@ -70,13 +74,18 @@ mod tests {
         assert_eq!(bundled_check_source("/other/std/stdio.nepl"), None);
         assert_eq!(bundled_check_source("/stdlib/../examples/helloworld.nepl"), None);
         assert_eq!(bundled_check_source("std/stdio.nepl"), None);
-        if STDLIB_CHECKS.is_empty() {
+        if STDLIB_CHECKS.is_empty() && STDLIB_DEBUG_CHECKS.is_empty() {
             assert_eq!(STDLIB_CONTENT_HASH, None);
             assert_eq!(bundled_check_source("/stdlib/std/stdio.nepl"), None);
             return;
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../stdlib");
-        let paths = ResourceSummaryValueCache::bundled_initialized_check_paths(STDLIB_CHECKS).unwrap();
+        let mut paths = std::collections::BTreeSet::new();
+        for checks in [STDLIB_DEBUG_CHECKS, STDLIB_CHECKS] {
+            if !checks.is_empty() {
+                paths.extend(ResourceSummaryValueCache::bundled_initialized_check_paths(checks).unwrap());
+            }
+        }
         assert!(STDLIB_CONTENT_HASH.is_some() && !paths.is_empty());
         for path in paths {
             let relative = path.strip_prefix("/stdlib/").unwrap();

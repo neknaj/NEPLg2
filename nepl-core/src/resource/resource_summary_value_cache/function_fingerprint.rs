@@ -1,8 +1,6 @@
-use crate::types::TypeCtx;
-
 use super::super::model::ResourceFunction;
 use super::super::owner_summary_type_params::owner_summary_type_params;
-use super::body_hash::resource_function_body_hash;
+use super::body_hash::FunctionBodyHashes;
 use super::context::ResourceSummaryValueCacheContext;
 use super::key::ResourceSummaryFunctionIdentity;
 use super::type_boundary::{
@@ -26,17 +24,18 @@ pub(super) struct ResourceFunctionLocalFingerprint {
 impl ResourceFunctionLocalFingerprint {
     pub(super) fn from_function(
         context: &ResourceSummaryValueCacheContext,
-        types: &TypeCtx,
+        bodies: &mut FunctionBodyHashes<'_>,
         function: &ResourceFunction,
     ) -> Option<Self> {
         let identity = ResourceSummaryFunctionIdentity::from_resource_function(function)?;
+        let types = bodies.types();
         let type_params = owner_summary_type_params(types, function);
         let source_capability_policy_hash = context
             .source_capability_policy_hash_for_function(function)?
             .as_u64();
         Some(Self {
             identity,
-            body_hash: resource_function_body_hash(types, function)?,
+            body_hash: bodies.hash(function)?,
             type_parameter_boundary_hash: resource_summary_type_parameter_boundary_hash(
                 types,
                 &type_params,
