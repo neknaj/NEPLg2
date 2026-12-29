@@ -425,6 +425,10 @@ struct SourceFiles {
 pub struct SourceMap {
     #[cfg(target_has_atomic = "ptr")]
     data: alloc::sync::Arc<SourceFiles>,
+    // 編集する入口を除く全ファイルと、入口を含む全ファイルの参照先と権限を識別する。
+    // SourceFiles 自体を保持すると、入口本文を単独所有で更新できなくなる。
+    #[cfg(target_has_atomic = "ptr")]
+    edit_dependencies: Option<alloc::sync::Arc<FileId>>,
     #[cfg(not(target_has_atomic = "ptr"))]
     data: SourceFiles,
 }
@@ -433,6 +437,7 @@ impl SourceMap {
     fn data_mut(&mut self) -> &mut SourceFiles {
         #[cfg(target_has_atomic = "ptr")]
         {
+            self.edit_dependencies = None;
             alloc::sync::Arc::make_mut(&mut self.data)
         }
         #[cfg(not(target_has_atomic = "ptr"))]
@@ -443,6 +448,20 @@ impl SourceMap {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 依存先が確定した結合済みの構文木ごとに、共有できる識別子を一つ発行する。
+    /// 権限を持つ入口では本文も照合対象になるため、識別子を使わない。
+    #[cfg(all(not(target_os = "none"), target_has_atomic = "ptr"))]
+    pub(crate) fn begin_entry_edits(&mut self, root: FileId) {
+        self.edit_dependencies = self.data.files.get(root.0 as usize)
+            .filter(|file| file.capabilities == SourceCapabilities::none())
+            .map(|_| alloc::sync::Arc::new(root));
+    }
+
+    #[cfg(target_has_atomic = "ptr")]
+    pub(crate) fn edit_dependencies(&self, root: FileId) -> Option<&alloc::sync::Arc<FileId>> {
+        self.edit_dependencies.as_ref().filter(|id| id.as_ref() == &root)
     }
 
     /// 同じ相対パスでも、インポート元によって参照先は異なる。
@@ -692,6 +711,11 @@ impl SourceMap {
         };
         if !file.capabilities.use_sites.is_empty() {
             return false;
+        }
+        // 入口以外の本文を差し替える場合は、依存関係の照合をやり直す。
+        #[cfg(target_has_atomic = "ptr")]
+        if self.edit_dependencies.as_deref().is_some_and(|&root| root != id) {
+            self.edit_dependencies = None;
         }
         file.src.clear();
         file.src.push_str(text);

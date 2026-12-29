@@ -285,6 +285,91 @@ fn changes_to_literal_values_that_leave_the_entire_instruction_stream_unchanged(
     assert_eq!(cache.resource_generation_stats().checks, 1);
 }
 
+#[cfg(all(not(target_os = "none"), target_has_atomic = "ptr"))]
+#[test]
+fn entry_edits_prove_the_same_dependencies_for_both_checks() {
+    const LIB: &str = "fn hidden %fn void i32 \\void: 7\n";
+    // 依存先の本体を再利用できる編集範囲は入口ファイルの先頭の関数である。
+    let body = "#entry main\n#target core\n#no_prelude\nfn main %fn void i32 \\void: take 1.25\nfn take %fn f32 i32 \\_: 9\n";
+    let edited = body.replace("1.25", "3.75");
+    let check = |cache: &mut ResourceSummaryValueCache, map: &SourceMap| {
+        let module = with_dependency(map.get(FileId(0)).unwrap(), map.get(FileId(1)).unwrap());
+        compile_ast(cache, map, module, CompileOptions::default(), Some(5), None).unwrap()
+    };
+    let mut cache = session();
+    let mut map = sources(body, LIB);
+    map.begin_entry_edits(FileId(0));
+    let original = check(&mut cache, &map);
+    assert!(map.replace_unprivileged_source(FileId(0), &edited));
+    let current = check(&mut cache, &map);
+    assert_ne!(original.wasm, current.wasm);
+    let fresh = check(&mut session(), &sources(&edited, LIB));
+    assert_eq!(current.wasm, fresh.wasm);
+    assert_eq!(cache.body_prefix_stats().hits, 1);
+    let stats = cache.resource_generation_stats();
+    assert_eq!(stats.hits, 1);
+    assert_eq!((stats.dependency_snapshot_hits, stats.file_comparisons), (2, 0));
+
+    // 別に読み込んだ同じ内容なら、最初の検査で 2 ファイルを照合して識別子を引き継ぐ。
+    let mut other = sources(&edited, LIB);
+    other.begin_entry_edits(FileId(0));
+    assert_eq!(check(&mut cache, &other).wasm, current.wasm);
+    let stats = cache.resource_generation_stats();
+    assert_eq!(stats.hits, 2);
+    assert_eq!((stats.dependency_snapshot_hits, stats.file_comparisons), (3, 2));
+    assert!(other.replace_unprivileged_source(FileId(0), body));
+    assert_eq!(check(&mut cache, &other).wasm, original.wasm);
+    let stats = cache.resource_generation_stats();
+    assert_eq!(stats.hits, 3);
+    assert_eq!((stats.dependency_snapshot_hits, stats.file_comparisons), (5, 2));
+
+    // 本文、ファイルの並びと権限が同一でも、入口の import の解決先は独立に照合する。
+    other.record_import(FileId(0), "./lib", String::from("/elsewhere.nepl"));
+    other.begin_entry_edits(FileId(0));
+    assert_eq!(check(&mut cache, &other).wasm, check(&mut session(), &other).wasm);
+    let stats = cache.resource_generation_stats();
+    assert_eq!((stats.hits, stats.misses), (3, 1));
+    assert_eq!(stats.dependency_snapshot_hits, 5);
+    assert!(stats.file_comparisons > 2);
+}
+
+#[cfg(all(not(target_os = "none"), target_has_atomic = "ptr"))]
+#[test]
+fn changes_outside_the_entry_body_require_a_new_dependency_check() {
+    let mut map = sources(MAIN, "a");
+    map.begin_entry_edits(FileId(0));
+    assert!(map.edit_dependencies(FileId(1)).is_none());
+    let mut cache = session();
+    run(&mut cache, &map);
+    let generation = cache.generation.current.as_mut().unwrap();
+    let mut stats = ResourceGenerationStats::default();
+
+    let mut redirected = map.clone();
+    redirected.record_import(FileId(0), "./lib", String::from("/elsewhere.nepl"));
+    assert!(!generation.same_files(&redirected, &mut stats));
+    let mut extended = map.clone();
+    extended.add("/other.nepl", String::from("a"));
+    assert!(!generation.same_files(&extended, &mut stats));
+    let mut caps = SourceCapabilities::none();
+    caps.insert_use_site(SourceCapabilityUseSite::RawMemoryOperationBoundary {
+        operation: RawMemoryOp::Load,
+        span: SourceCapabilitySpan::from_span(Span::new(FileId(0), 0, 1)),
+    });
+    let mut privileged = map.clone();
+    privileged.set_capabilities(FileId(0), caps);
+    assert!(!generation.same_files(&privileged, &mut stats));
+    privileged.begin_entry_edits(FileId(0));
+    assert!(privileged.edit_dependencies(FileId(0)).is_none());
+    assert!(!privileged.replace_unprivileged_source(FileId(0), MAIN));
+
+    // 複製側の更新は元の表を失効させない。元の表でも依存先を変更した時点で失効する。
+    assert_eq!(stats.dependency_snapshot_hits, 0);
+    assert!(generation.same_files(&map, &mut stats));
+    assert!(map.replace_unprivileged_source(FileId(1), "b"));
+    assert!(!generation.same_files(&map, &mut stats));
+    assert_eq!(stats.dependency_snapshot_hits, 1);
+}
+
 #[test]
 fn compare_dependencies_import_edges_types_spans_and_configuration_beyond_hashes() {
     let first = sources(MAIN, "a");

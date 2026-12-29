@@ -47,6 +47,9 @@ test("同じ命令と型表の検査結果を再利用し、現在の文字列�
         const after = stats();
         assert.equal(after.resource_generation.hits, 1);
         assert.equal(after.resource_generation.checks, 1);
+        assert.equal(after.loader_entry_edit_hits, before.loader_entry_edit_hits + 1);
+        assert.equal(after.resource_generation.dependency_snapshot_hits, 2);
+        assert.equal(after.resource_generation.file_comparisons, 0);
         assert.equal(after.resource_initialized_function_checks, before.resource_initialized_function_checks);
         assert.equal(after.resource_owner_obligation_function_checks, before.resource_owner_obligation_function_checks);
         assert.equal(after.compiled_output_cache_hits, before.compiled_output_cache_hits);
@@ -263,7 +266,13 @@ test("依存先の非公開関数の変更を反映し、未使用の本体の�
     try {
         assert.equal(prepare('"A"', "7", "12345"), 7);
         assert.equal(prepare('"B"', "7", "12345"), 7);
+        const prior = JSON.parse(session.loader_cache_stats_json()).resource_generation;
+        assert.equal(prior.dependency_snapshot_hits, 2);
+        assert.equal(prior.file_comparisons, 0);
         assert.equal(prepare('"B"', "9", "12345"), 9);
+        const current = JSON.parse(session.loader_cache_stats_json()).resource_generation;
+        assert.equal(current.dependency_snapshot_hits, prior.dependency_snapshot_hits);
+        assert.ok(current.file_comparisons > prior.file_comparisons);
         // 公開宣言、各関数の位置、実行する命令を変えず、未使用の関数だけを不正にする。
         assert.equal(prepare('"B"', "9", "false"), undefined);
         assert.equal(prepare('"C"', "9", "12345"), 9);

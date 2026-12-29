@@ -359,7 +359,7 @@ impl<T: OverlayText> BundledEdits<T> {
             cache.record_stdlib_override_load(loader.bundled_analysis_stats());
             return result.map(Cow::Owned);
         }
-        let loaded = loader.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
+        let mut loaded = loader.load_inline_with_provider_and_cache_maybe_collecting_nepl_meta_edge_probes(
             path.clone(), source, &mut provider, cache, false, None,
             eligible.then_some(&mut layout),
         )?;
@@ -371,6 +371,8 @@ impl<T: OverlayText> BundledEdits<T> {
         else {
             return Ok(Cow::Owned(loaded));
         };
+        #[cfg(target_has_atomic = "ptr")]
+        loaded.source_map.begin_entry_edits(loaded.module.root.span.file_id);
         self.stores += 1;
         let snapshot = self.previous.insert(Snapshot {
             entry,

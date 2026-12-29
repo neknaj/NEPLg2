@@ -34,6 +34,10 @@ pub struct ResourceGenerationStats {
     pub bypasses: usize,
     pub failures: usize,
     pub invalidations: usize,
+    /// 型検査と Resource IR の再利用前に、同じ依存関係であることを識別子で確認した回数。
+    pub dependency_snapshot_hits: usize,
+    /// 識別子を共有しない入力の照合で実際に調べたファイル数。
+    pub file_comparisons: usize,
 }
 
 #[derive(Debug, Default)]
@@ -140,6 +144,8 @@ struct Generation {
     header: ResourceSummaryProofArtifactHeader,
     signatures: TypedPublicSignatureTable,
     root: FileId,
+    #[cfg(target_has_atomic = "ptr")]
+    edit_dependencies: Option<alloc::sync::Arc<FileId>>,
     files: Vec<File>,
     functions: Vec<ResourceFunction>,
     entry: Option<String>,
@@ -159,7 +165,13 @@ pub(super) struct Gates {
 }
 
 impl Generation {
-    fn matches(&self, scope: Scope<'_>, module: &ResourceModule, types: &TypeCtx) -> bool {
+    fn matches(
+        &mut self,
+        scope: Scope<'_>,
+        module: &ResourceModule,
+        types: &TypeCtx,
+        stats: &mut ResourceGenerationStats,
+    ) -> bool {
         // lowering は文字列で指定したフィールドを位置に変換し、coverage が今回の HIR と照合する。
         // 以後の検査が参照するのは関数列と型表である。フィールドの追加時は依存性を再確認する。
         let ResourceModule { functions, entry, string_literals: _ } = module;
@@ -173,17 +185,35 @@ impl Generation {
         {
             return false;
         }
-        self.same_files(scope.sources)
+        self.same_files(scope.sources, stats)
     }
 
-    fn same_files(&self, sources: &SourceMap) -> bool {
+    fn same_files(&mut self, sources: &SourceMap, stats: &mut ResourceGenerationStats) -> bool {
+        // 異なる構文木からも同じファイル集合を得られる。その場合は内容を直接照合する。
+        #[cfg(target_has_atomic = "ptr")]
+        if self.edit_dependencies.as_ref().zip(sources.edit_dependencies(self.root))
+            .is_some_and(|(prior, current)| alloc::sync::Arc::ptr_eq(prior, current))
+        {
+            stats.dependency_snapshot_hits += 1;
+            return true;
+        }
         let mut files = sources.resource_files();
-        self.files.iter().all(|old| {
+        let same = self.files.iter().all(|old| {
             files.next().is_some_and(|(path, text, capabilities, imports)| {
+                stats.file_comparisons += 1;
                 old.path == path && &old.capabilities == capabilities && &old.imports == imports
                     && old.source.as_deref().is_none_or(|source| source == text)
             })
-        }) && files.next().is_none()
+        }) && files.next().is_none();
+        // 入口の再読込で同じ依存先を得た場合、全件の一致を確かめてから
+        // 新しい識別子を採用する。次の照合と以後の本文編集で再走査を省ける。
+        #[cfg(target_has_atomic = "ptr")]
+        if same {
+            if let Some(id) = sources.edit_dependencies(self.root) {
+                self.edit_dependencies = Some(id.clone());
+            }
+        }
+        same
     }
 }
 
@@ -224,7 +254,7 @@ impl GenerationCache {
                 && prior.namespace.profile == profile && prior.namespace.test_mode == test_mode
                 && prior.namespace.dependency_public_surface_hash == interfaces.dependency_public_surface_hash
                 && prior.header.stdlib_content_hash == proof.stdlib_content_hash
-                && prior.same_files(sources)).then_some(bodies)
+                && prior.same_files(sources, &mut self.stats)).then_some(bodies)
         });
         recorder.finish("typecheck_body_sources", start);
         Some(BodySession {
@@ -260,14 +290,16 @@ impl GenerationCache {
             self.discard();
             return None;
         }
-        match (scope, self.current.as_deref()) {
+        match (scope, self.current.as_deref_mut()) {
             (None, _) => self.stats.bypasses += 1,
             (Some(_), None) => self.stats.cold += 1,
-            (Some(scope), Some(prior)) if prior.matches(scope, module, types) => {
-                self.phase = Phase::Reused;
-                return self.current.as_deref().map(|checked| &checked.gates);
+            (Some(scope), Some(prior)) => {
+                if prior.matches(scope, module, types, &mut self.stats) {
+                    self.phase = Phase::Reused;
+                    return self.current.as_deref().map(|checked| &checked.gates);
+                }
+                self.stats.misses += 1;
             }
-            _ => self.stats.misses += 1,
         }
         self.stats.checks += 1;
         self.discard();
@@ -299,6 +331,8 @@ impl GenerationCache {
             header: scope.header,
             signatures: scope.signatures.clone(),
             root: scope.root,
+            #[cfg(target_has_atomic = "ptr")]
+            edit_dependencies: scope.sources.edit_dependencies(scope.root).cloned(),
             files,
             functions,
             entry,

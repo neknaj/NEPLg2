@@ -4399,9 +4399,10 @@ impl CompilerSession {
         ));
         let generation = self.resource_summary_value_cache.borrow().resource_generation_stats();
         out.push_str(&format!(
-            ",\"resource_generation\":{{\"cold\":{},\"hits\":{},\"misses\":{},\"checks\":{},\"stores\":{},\"bypasses\":{},\"failures\":{},\"invalidations\":{}}}",
+            ",\"resource_generation\":{{\"cold\":{},\"hits\":{},\"misses\":{},\"checks\":{},\"stores\":{},\"bypasses\":{},\"failures\":{},\"invalidations\":{},\"dependency_snapshot_hits\":{},\"file_comparisons\":{}}}",
             generation.cold, generation.hits, generation.misses, generation.checks,
             generation.stores, generation.bypasses, generation.failures, generation.invalidations,
+            generation.dependency_snapshot_hits, generation.file_comparisons,
         ));
         out.push_str(",\"resource_static_function_count\":");
         out.push_str(&resource_stats.resource_static_function_count.to_string());
