@@ -7,8 +7,8 @@
 #import "alloc/gui/font/raster" as *
 #import "alloc/gui/font/registered_face" as *
 #import "alloc/gui/font/resource" as *
+#import "alloc/gui/font/selection" as { horizontal_metric }
 #import "alloc/gui/font/sfnt" as *
-#import "alloc/io/bytebuf" as *
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui/font" as *
@@ -22,15 +22,6 @@ pub struct GuiFontRasterMeasure:
     width %i64
     height %i64
     baseline %i64
-
-//: cmap で選択した字形の送り幅を、hmtx に記録された書体の単位で返す。
-fn advance_width %fn &ByteBuf fn &GuiSfntMetadata fn i32 Result i32 GuiSfntParseError \bytes\metadata\code:
-    match gui_sfnt_lookup_glyph_id bytes metadata code:
-        Result::Err e: Result::Err e
-        Result::Ok glyph:
-            match gui_sfnt_lookup_horizontal_metric bytes metadata glyph:
-                Result::Err e: Result::Err e
-                Result::Ok metric: Result::Ok gui_sfnt_horizontal_metric_advance_width &metric
 
 //: 横書きは hmtx の送り幅、縦書きは 1 em を書体の単位で累積する。
 //: 行または列ごとに長さを比較し、最長のものだけを画素へ切り上げる。
@@ -66,8 +57,8 @@ fn dimensions %fn &GuiFontRegisteredFace fn str fn i32 fn bool Result GuiFontRas
                                     if vertical:
                                         then: set current add current %i64 cast units
                                         else:
-                                            match advance_width bytes &metadata code:
-                                                Result::Ok distance: set current add current %i64 cast distance
+                                            match horizontal_metric bytes &metadata code:
+                                                Result::Ok metric: set current add current %i64 cast gui_sfnt_horizontal_metric_advance_width &metric
                                                 Result::Err e:
                                                     set status Result::Err GuiFontRasterError::Font e
                                                     set offset size

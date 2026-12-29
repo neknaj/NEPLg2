@@ -169,6 +169,10 @@ fn gui_font_registered_face_glyph_lookup_error_kind_from_sfnt_parse %fn &GuiSfnt
             GuiFontRegisteredFaceGlyphLookupErrorKind::MissingFontData
         GuiSfntParseErrorKind::UnsupportedGlyphOutlineFormat:
             GuiFontRegisteredFaceGlyphLookupErrorKind::UnsupportedFontFeature
+        GuiSfntParseErrorKind::MalformedGsubRecord:
+            GuiFontRegisteredFaceGlyphLookupErrorKind::MalformedFontResource
+        GuiSfntParseErrorKind::UnsupportedGsubFeature:
+            GuiFontRegisteredFaceGlyphLookupErrorKind::UnsupportedFontFeature
 
 //: gui_font_registered_face_glyph_lookup_error_kind_eq: lookup error kind を[比/くら]べる
 //:

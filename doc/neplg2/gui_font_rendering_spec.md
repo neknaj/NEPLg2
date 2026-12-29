@@ -56,7 +56,9 @@ fn sample_columns %fn &GuiFontRegisteredFace fn &GuiFontRasterStyle Result ByteB
 
 字形の輪郭は組版領域から張り出すことがある。縦書きでは文字数と列数から寸法を計算し、字形の有無は描画時に検査する。
 
-縦書きでは「、」「。」、一部の括弧、「…」「‥」に [Unicode の縦組み用互換文字](https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt) の字形を優先する。書体にその対応がない場合は「、」「。」を右上に 0.5 em ずつ移し、対象の括弧とリーダーを時計回りに 90 度回す。長音符「ー」も時計回りに 90 度回す。英数字を含むその他の文字は正立させる。
+縦書きでは、[Unicode の縦組み時の向き](https://www.unicode.org/Public/18.0.0/ucd/VerticalOrientation.txt)が `Tu` または `Tr` である文字について、書体の [`vert` による字形の置換](https://learn.microsoft.com/en-us/typography/opentype/spec/gsub)を優先する。小書き仮名や長音符などに専用字形がある場合は、その字形を正立させる。正立する漢字や英数字は元の字形を保つ。
+
+専用字形を取得できない場合は、「、」「。」、一部の括弧、「…」「‥」に対応する [Unicode の縦組み用互換文字](https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt) を調べる。互換文字もない場合は「、」「。」を右上に 0.5 em ずつ移し、対象の括弧とリーダーを時計回りに 90 度回す。専用字形のない長音符「ー」も時計回りに 90 度回す。
 
 ### 輪郭と画素
 
@@ -68,17 +70,19 @@ fn sample_columns %fn &GuiFontRegisteredFace fn &GuiFontRasterStyle Result ByteB
 
 対象は [`cmap` の形式 4](https://learn.microsoft.com/en-us/typography/opentype/spec/cmap) で選べる基本多言語面の単純グリフである。基本多言語面の外にある符号位置は `UnsupportedCmapEncoding`、対応先のない文字は `MissingGlyphMapping` として扱う。`GuiFontRasterError::Font` は SFNT の原因と書体データ中のバイト位置を保持する。`rasterize` は画像外の部分を切り取り、画像外の文字にも同じ字形検査を適用する。
 
-改行を除き、Unicode の符号位置ごとに 1 字を割り当てる。複合グリフ、GSUB・GPOS、`vmtx` による縦方向の字送り、カーニング、ヒンティング、結合文字の一体配置、縦中横、自動折り返しは未対応である。
+[字形の置換](../../stdlib/alloc/gui/font/sfnt/gsub.nepl)は `GSUB` の単一置換と、それを参照する拡張表に対応する。未対応の置換方式に遭遇した場合は、その文字に対する途中の置換を破棄し、互換文字または元の字形から配置を決める。表の範囲を超える参照や不正な字形番号は `MalformedGsubRecord` とし、原因となったバイト位置を返す。
+
+改行を除き、Unicode の符号位置ごとに 1 字を割り当てる。複合グリフ、単一置換以外の GSUB、GPOS、`vmtx` による縦方向の字送り、カーニング、ヒンティング、結合文字の一体配置、縦中横、自動折り返しは未対応である。
 
 ### ホストの有無による画素の比較
 
-[画素の比較試験](../../nodesrc/test_gui_font_pixels.js)は同梱の `HackGenConsoleNF-Regular.ttf` を、外部関数を持たない Wasm、Web のフォント取得 API、ネイティブのフォント取得 API の 3 経路で登録する。両ホストの呼び出しは Node.js 上で模擬する。横書きと縦書きの各入力について、80 × 40 画素の出力と Web のフレームへ転送した全バイトを照合する。
+[画素の比較試験](../../nodesrc/test_gui_font_pixels.js)は同梱の `HackGenConsoleNF-Regular.ttf` を、外部関数を持たない Wasm、Web のフォント取得 API、ネイティブのフォント取得 API の 3 経路で登録する。両ホストの呼び出しは Node.js 上で模擬する。80 × 40 画素と 104 × 72 画素の画像について、各経路の出力と Web のフレームへ転送した全バイトを照合する。
 
 横書きの既存画像では [fontTools](https://fonttools.readthedocs.io/en/latest/ttLib/) から得た輪郭に基づく参照画像の SHA-256 を照合する。複数行の横書きや縦書きでは字形と位置を個別に指定し、JavaScript で各標本点から辺との交差を数えて期待画素を求める。単文字、英数字と和文の 2 行と 2 列、改行の種類、空行、空列、空白、句読点、括弧、長音符を検査する。未対応方向、寸法の範囲外、未登録の文字、複合グリフ、照合値の不一致、ホストの読み出し失敗では画像の公開を拒否する。
 
 U+0020 と U+3000 には書体の送り幅を適用する。空白に識別用の輪郭を持つ書体でも、横書きと縦書きの両方で空白の画素は描画しない。
 
-2026 年 12 月 29 日の検査では、複数行の寸法と描画、エラー時の動作を含む 101 件が通過した。画像が得られる 26 入力について、外部関数を持たない Wasm とNode.js で模擬した Web およびネイティブの出力を比較し、計 665,600 バイトが一致した。
+2026 年 12 月 29 日の検査では、複数行の寸法と描画、専用字形の選択、エラー時の動作を含む 134 件が通過した。画像を生成した 37 入力で、外部関数を持たない Wasm と、Node.js で模擬した Web およびネイティブの出力を比較し、計 1,393,152 バイトが一致した。
 
 ## Web プレビューのベクターフォント描画
 

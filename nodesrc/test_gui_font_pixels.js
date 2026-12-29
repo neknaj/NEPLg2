@@ -13,6 +13,7 @@ const root = path.resolve(__dirname, "..");
 const file = "fonts/HackGenConsoleNF-Regular.ttf";
 const font = fs.readFileSync(path.join(root, "web", "src", file));
 const width = 80, height = 40, imageSize = width * height * 4;
+const sheetWidth = 104, sheetHeight = 72;
 const targets = ["core", "web", "native"];
 
 // fontTools から得た輪郭を各標本点から直接たどって計算した、行優先の RGBA8888 列。
@@ -36,7 +37,7 @@ const rows = [
     ["A", 48, 15], ["1", 56.4375, 15],
     ["あ", 48, 31], ["O", 64.875, 31],
 ];
-const directed = [
+const regular = [
     { text: "AあO", direction: "HorizontalLtr", digest: reference[0], size: [60, 28] },
     { text: "あ", glyphs: [["あ", 47.5625, 15]] },
     ...["\n", "\r\n", "\r"].flatMap(separator => [
@@ -50,12 +51,6 @@ const directed = [
     { text: "\r\nA", direction: "HorizontalLtr", glyphs: [["A", 48, 31]], size: [9, 32] },
     { text: "\n\r\n", direction: "HorizontalLtr", digest: reference[3], size: [0, 48] },
     { text: "\n\r\n", digest: reference[3], size: [48, 0] },
-    { text: "、。\n「」", glyphs: [
-        ["\uFE11", 47.5625, 15], ["\uFE12", 47.5625, 31],
-        ["\uFE41", 31.5625, 15], ["\uFE42", 31.5625, 31],
-    ] },
-    // hhea の上下の中点 364 と送り幅の中央 540 を中心とする時計回りの回転。
-    { text: "ー", glyphs: [["ー", 50.3125, 0.875, true]] },
     { text: "\n\nA", glyphs: [["A", 19.78125, 15]], size: [48, 16] },
     // U+3000 の可視化用の輪郭は描画しない。横書きは hmtx、縦書きは 1 em 進む。
     { text: " A", direction: "HorizontalLtr", glyphs: [["A", 56.4375, 15]], size: [17, 16] },
@@ -69,6 +64,54 @@ const directed = [
     { text: "あ", direction: "VerticalLr", error: -11 },
 ];
 const legacyStatus = [imageSize, imageSize, imageSize, imageSize, -3, -4, -5, -1, -9, -8];
+
+// 同梱書体の vert による置換先を HarfBuzz 14.2.1 の ttb、ja、kana で照合した。
+// 互換文字を使うリーダーには cmap の GID を使う。位置は NEPL の 1 em 送りに従う。
+const kana = "ぁっゃ\nッヵヶ";
+const punctuation = [
+    [27750, 47.5625, 15], [27751, 47.5625, 31],
+    [27776, 31.5625, 15], [27777, 31.5625, 31],
+];
+const firstSheet = legacyStatus.length + regular.length;
+const directed = [
+    ...regular,
+    // 縦 3 字と横 3 字がともに収まる画面で、最終字の輪郭まで照合する。
+    { text: kana, size: [32, 48], glyphs: [
+        [28628, 47.5625, 15], [28633, 47.5625, 31], [28634, 47.5625, 47],
+        [28643, 31.5625, 15], [28648, 31.5625, 31], [28649, 31.5625, 47],
+    ] },
+    { text: kana, direction: "HorizontalLtr", size: [51, 32], glyphs: [
+        [14049, 48, 15], [14083, 64.875, 15], [14115, 81.75, 15],
+        [14177, 48, 31], [14227, 64.875, 31], [14228, 81.75, 31],
+    ] },
+    // 置換後の長音符は正立し、角括弧には U+FE47、U+FE48 と異なる字形を使う。
+    { text: "ー〜\n［］", size: [32, 32], glyphs: [
+        [30049, 47.5625, 15], [28622, 47.5625, 31],
+        [28625, 31.5625, 15], [28626, 31.5625, 31],
+    ] },
+    { text: "、。\n「」", size: [32, 32], glyphs: punctuation },
+    { text: "…‥", size: [16, 32], glyphs: [[27758, 47.5625, 15], [27759, 47.5625, 31]] },
+    // vrt2 の置換先は 28651、28672 である。
+    { text: "㌔㍿", size: [16, 32], glyphs: [[30072, 47.5625, 15], [30143, 47.5625, 31]] },
+    // GSUB がない場合は、hhea の上下の中点 364 と送り幅の中央 540 を中心に回転する。
+    { text: "ー", fixture: "noGsub", size: [16, 16], glyphs: [[14234, 50.3125, 0.875, true]] },
+    { text: "、。\n「」", fixture: "base", size: [32, 32], glyphs: [
+        ["、", 55.5625, 7], ["。", 55.5625, 23],
+        ["「", 34.3125, 0.875, true], ["」", 34.3125, 16.875, true],
+    ] },
+    { text: "、。\n「」", fixture: "compat", size: [32, 32], glyphs: punctuation },
+    { text: "A1\nあ夜", size: [32, 32], glyphs: [
+        ["A", 51.78125, 15], ["1", 51.78125, 31], ["あ", 31.5625, 15], ["夜", 31.5625, 31],
+    ] },
+    { text: "A\u3000A", size: [16, 48], glyphs: [["A", 51.78125, 15], ["A", 51.78125, 47]] },
+    { text: "A\u3000A", direction: "HorizontalLtr", size: [34, 16], glyphs: [["A", 48, 15], ["A", 73.3125, 15]] },
+    // Vertical_Orientation が U の漢字には、書体に vert があっても置換を適用しない。
+    { text: "腇", size: [16, 16], glyphs: [[23184, 47.5625, 15]] },
+];
+
+function dimensions(mode) {
+    return mode < firstSheet ? [width, height] : [sheetWidth, sheetHeight];
+}
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 function fnv1a32(bytes) {
@@ -102,10 +145,10 @@ pub fn fixture_write %fn i32 fn i32 fn &ByteBuf i32 \dst\limit\buf:
             size
 `;
 
-function source(target) {
+function source(target, hashes) {
     const core = target === "core";
     const web = target === "web";
-    const output = core ? font.length : imageSize;
+    const output = core ? font.length : sheetWidth * sheetHeight * 4;
     const effect = core ? "" : "impure ";
     const runs = directed.map(({ text, direction = "VerticalRl" }, i) =>
         `        ${legacyStatus.length + i}: GuiFontRasterText ${JSON.stringify(text)} GuiWritingMode::${direction}`
@@ -113,10 +156,15 @@ function source(target) {
     const sizes = directed.flatMap(({ size }, i) => size ? [
         `                ${legacyStatus.length + i}: and eq w %i64 cast ${size[0]} eq h %i64 cast ${size[1]}`,
     ] : []).join("\n");
+    const variants = directed.flatMap(({ fixture }, i) => fixture ? [
+        `                        ${legacyStatus.length + i}: gui_resource_hash ${hashes.get(fixture)}`,
+    ] : []).join("\n");
     const provider = core ? "" : `#import "platforms/gui/${target}/font_resource_provider" as *`;
     const surface = web ? '#import "platforms/gui/web/surface" as *' : "";
     const publish = web ? String.raw`
-                    let surface unwrap_ok gui_web_video_memory_create_surface ${width} ${height} 2
+                    let w *field::get_ref &settings "width"
+                    let h *field::get_ref &settings "height"
+                    let surface unwrap_ok gui_web_video_memory_create_surface w h 2
                     let frame unwrap_ok gui_web_video_memory_acquire_write_frame &surface
                     unwrap_ok gui_web_video_memory_write_frame_bytes &surface frame 0 data_ptr &bytes len &bytes
                     unwrap_ok gui_web_video_memory_publish_full &surface frame
@@ -161,12 +209,13 @@ fn provider_error %fn GuiFontResourceProviderErrorKind i32 \cause:
 fn style %fn i32 GuiFontRasterStyle \mode:
     let fg rgba8888_new %u8 cast 243 %u8 cast 123 %u8 cast 29 %u8 cast 219
     let bg rgba8888_new %u8 cast 5 %u8 cast 15 %u8 cast 44 %u8 cast 255
-    let width if eq mode 4 0 ${width}
+    let width if eq mode 4 0 if ge mode ${firstSheet} ${sheetWidth} ${width}
+    let height if ge mode ${firstSheet} ${sheetHeight} ${height}
     let left if eq mode 2 -7 4
     let baseline if eq mode 2 17 31
     if gt mode ${legacyStatus.length}:
-        then: GuiFontRasterStyle width ${height} 48 15 16 fg bg
-        else: GuiFontRasterStyle width ${height} left baseline 28 fg bg
+        then: GuiFontRasterStyle width height 48 15 16 fg bg
+        else: GuiFontRasterStyle width height left baseline 28 fg bg
 
 fn run_text %fn i32 GuiFontRasterText \mode:
     match mode:
@@ -235,16 +284,21 @@ fn main %${effect}fn i32 ${effect}fn i32 i32 \slot\mode:
                     0
                 else:
                     let path unwrap_ok gui_font_resource_path_result "${file}"
-                    let hash gui_resource_hash ${fnv1a32(font)}
+                    let hash match mode:
+${variants}
+                        _: gui_resource_hash ${hashes.get("regular")}
                     let expected if eq mode 6 Option::None Option::Some hash
                     let request unwrap_ok gui_font_resource_request path Option::None expected GuiFontDecodePolicy::SfntOnly${read}
 `;
 }
 
 const tables = new Map();
+const records = new Map();
 for (let i = 0; i < font.readUInt16BE(4); i++) {
     const p = 12 + i * 16;
-    tables.set(font.toString("ascii", p, p + 4), font.readUInt32BE(p + 8));
+    const tag = font.toString("ascii", p, p + 4);
+    tables.set(tag, font.readUInt32BE(p + 8));
+    records.set(tag, p);
 }
 
 function glyphOffset(i) {
@@ -273,7 +327,9 @@ function glyphId(character) {
 
 // glyf の単純グリフを輪郭ごとの点列に展開する。座標は x、y の順に差分で格納されている。
 function contours(character) {
-    const start = glyphOffset(glyphId(character));
+    const id = typeof character === "number" ? character : glyphId(character);
+    const start = glyphOffset(id);
+    assert.ok(glyphOffset(id + 1) > start, String(character));
     const count = font.readInt16BE(start);
     assert.ok(count > 0, character);
     const ends = Array.from({ length: count }, (_, i) => font.readUInt16BE(start + 10 + i * 2));
@@ -336,11 +392,23 @@ function glyphEdges([character, left, baseline, clockwise], em) {
     return edges;
 }
 
-function expectedPixels(glyphs, em = 16) {
-    const outlines = glyphs.map(glyph => glyphEdges(glyph, em));
-    const pixels = Buffer.alloc(imageSize);
+function expectedPixels(glyphs, em, width, height) {
+    // 外接矩形の外の標本点は、閉じた輪郭の辺を調べずに除外できる。
+    const outlines = glyphs.map(glyph => {
+        const edges = glyphEdges(glyph, em);
+        let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+        for (const [ax, ay, bx, by] of edges) {
+            left = Math.min(left, ax, bx);
+            right = Math.max(right, ax, bx);
+            top = Math.min(top, ay, by);
+            bottom = Math.max(bottom, ay, by);
+        }
+        return { edges, left, right, top, bottom };
+    });
+    const pixels = Buffer.alloc(width * height * 4);
     const foreground = [243, 123, 29], background = [5, 15, 44];
-    function inside(edges, x, y) {
+    function inside({ edges, left, right, top, bottom }, x, y) {
+        if (x < left || x > right || y < top || y > bottom) return false;
         let hits = 0;
         for (const [ax, ay, bx, by] of edges) {
             if ((ay > y) === (by > y)) continue;
@@ -352,7 +420,7 @@ function expectedPixels(glyphs, em = 16) {
         for (let x = 0; x < width; x++) {
             let count = 0;
             for (const dx of [0.25, 0.75]) for (const dy of [0.25, 0.75]) {
-                if (outlines.some(edges => inside(edges, x + dx, y + dy))) count++;
+                if (outlines.some(outline => inside(outline, x + dx, y + dy))) count++;
             }
             const alpha = Math.floor(219 * count / 4);
             const p = (y * width + x) * 4;
@@ -375,7 +443,41 @@ function compositeFont() {
     return bytes;
 }
 
+// 同梱書体の写しで GSUB を私用の表に変える。文字を指定した場合は、その文字だけを
+// 含む cmap 形式 4 を作る。各区間は 1 字で、最後の U+FFFF は欠落字形に対応する。
+function fallbackFont(characters) {
+    const bytes = Buffer.from(font);
+    bytes.write("GTST", records.get("GSUB"), "ascii");
+    function checksum(start, length) {
+        let sum = 0;
+        for (let i = 0; i < length; i += 4) sum = (sum + bytes.readUInt32BE(start + i)) >>> 0;
+        return sum;
+    }
+    if (characters) {
+        const codes = Array.from(characters, c => c.codePointAt(0)).concat(0xffff);
+        const deltas = Array.from(characters, c => (glyphId(c) - c.codePointAt(0)) & 0xffff).concat(1);
+        const n = codes.length, selector = Math.floor(Math.log2(n)), range = 2 << selector;
+        const words = [
+            0, 1, 3, 1, 0, 12,
+            4, 16 + n * 8, 0, 2 * n, range, selector, 2 * n - range,
+            ...codes, 0, ...codes, ...deltas, ...Array(n).fill(0),
+        ];
+        const offset = tables.get("cmap"), record = records.get("cmap");
+        const length = bytes.readUInt32BE(record + 12);
+        assert.ok(words.length * 2 <= length);
+        bytes.fill(0, offset, offset + length);
+        words.forEach((value, i) => bytes.writeUInt16BE(value, offset + 2 * i));
+        bytes.writeUInt32BE(checksum(offset, length), record + 4);
+    }
+    const adjustment = tables.get("head") + 8;
+    bytes.writeUInt32BE(0, adjustment);
+    bytes.writeUInt32BE((0xb1b0afba - checksum(0, bytes.length)) >>> 0, adjustment);
+    return bytes;
+}
+
 function render(module, target, mode, bytes, expectedImage) {
+    const [width, height] = dimensions(mode);
+    const imageSize = width * height * 4;
     let memory, published;
     const calls = [];
     function input(ptr, len, policy) {
@@ -491,19 +593,22 @@ function render(module, target, mode, bytes, expectedImage) {
     }
 }
 
-function check(modules) {
+function check(modules, fonts) {
     // 独立した輪郭の展開と合成を、既知の横書き画像でも検証する。
     const horizontal = [["A", 4, 31], ["あ", 18.765625, 31], ["O", 48.296875, 31]];
-    assert.equal(sha256(expectedPixels(horizontal, 28)), reference[0]);
+    assert.equal(sha256(expectedPixels(horizontal, 28, width, height)), reference[0]);
     const composite = compositeFont();
     const corrupted = Buffer.from(font);
     corrupted[corrupted.length - 1] ^= 1;
     let compared = 0, cases = 0;
     const expectedImages = new Map();
     for (let mode = 0; mode < legacyStatus.length + directed.length; mode++) {
-        const bytes = mode === 6 ? composite : mode === 7 ? corrupted : font;
-        const glyphs = directed[mode - legacyStatus.length]?.glyphs;
-        if (glyphs && !expectedImages.has(glyphs)) expectedImages.set(glyphs, expectedPixels(glyphs));
+        const test = directed[mode - legacyStatus.length];
+        const bytes = mode === 6 ? composite : mode === 7 ? corrupted : fonts.get(test?.fixture ?? "regular");
+        const glyphs = test?.glyphs;
+        if (glyphs && !expectedImages.has(glyphs)) {
+            expectedImages.set(glyphs, expectedPixels(glyphs, 16, ...dimensions(mode)));
+        }
         let expected;
         for (const target of targets) {
             if (mode === 8 && target === "core") continue;
@@ -517,13 +622,22 @@ function check(modules) {
             }
         }
     }
-    const images = reference.length + directed.filter(test => !test.error).length;
+    const images = reference.length + regular.filter(test => !test.error).length;
+    const sheets = directed.length - regular.length;
     assert.equal(cases, (legacyStatus.length + directed.length) * targets.length - 1);
-    assert.equal(compared, imageSize * images * (targets.length - 1));
+    assert.equal(compared, (imageSize * images + sheetWidth * sheetHeight * 4 * sheets) * (targets.length - 1));
     return { ok: true, cases, compared };
 }
 
 async function run() {
+    assert.equal(sha256(font), "6c2d654cceb7ad2164d23e068bbae69647295413432ecfc970400b401d6f9873");
+    const fonts = new Map([
+        ["regular", font],
+        ["noGsub", fallbackFont()],
+        ["base", fallbackFont("、。「」")],
+        ["compat", fallbackFont("\uFE11\uFE12\uFE41\uFE42")],
+    ]);
+    const hashes = new Map(Array.from(fonts, ([name, bytes]) => [name, fnv1a32(bytes)]));
     const { api } = await loadCompilerFromCandidates(candidateDistDirs());
     const stdlib = { ...loadStdlibVfsFromFs(path.join(root, "stdlib")) };
     stdlib["/stdlib/core/mem/allocator.nepl"] += allocatorFixture;
@@ -533,13 +647,13 @@ async function run() {
     try {
         for (const target of targets) {
             modules[target] = new WebAssembly.Module(session.compile_source_with_vfs_stdlib_and_profile_test_mode(
-                `/virtual/${target}.nepl`, source(target), {}, stdlib, "release", false,
+                `/virtual/${target}.nepl`, source(target, hashes), {}, stdlib, "release", false,
             ));
         }
     } finally {
         session.free();
     }
-    return check(modules);
+    return check(modules, fonts);
 }
 
 if (require.main === module) {

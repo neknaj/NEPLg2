@@ -69,6 +69,35 @@ test("縦書きの改行は左へ、横書きの改行は下へ 1 em 進む", as
     }
 });
 
+test("小書き仮名の字形とマスクは縦書きと横書きで区別する", async () => {
+    const m = await loadGuiPreviewBitmapModules();
+    const vertical: Request = {
+        text: "ぁっゃ\nッヵヶ", x: 48, y: 1, em: 16, width: 104, height: 72, mode: "vertical-rl", align: "left",
+    };
+    const horizontal: Request = { ...vertical, mode: "horizontal-tb" };
+    const first = m.font.rasterize([vertical, horizontal]);
+    const second = m.font.rasterize([{ ...horizontal }, { ...vertical }]);
+    assert.equal(first.kind, "ok");
+    assert.equal(second.kind, "ok");
+    assert.notEqual(first.masks[0], first.masks[1]);
+    assert.equal(first.masks[0], second.masks[1]);
+    assert.equal(first.masks[1], second.masks[0]);
+
+    // test_gui_font_pixels.js で縦組み用と横組み用の各 6 字の輪郭から算出した RGBA8888。
+    // em が 16 のときに基準線は上端から 14 px であり、最初の基準線は y = 15 になる。
+    for (const [request, digest] of [
+        [vertical, "ab13a4b9a4683e6e6af3305bab100249c8f26b3479987d7509ce16148519ad9d"],
+        [horizontal, "ff0a94d58235ad8085bca7b88863580a62883c21a43ca60a11a76d7a346023e9"],
+    ] as const) {
+        const buffer = m.buffer.createGuiPreviewBitmapBuffer(request.width, request.height, background);
+        const pixels = draw(m, [{
+            ...sample, text: request.text, size: request.em, writingMode: request.mode,
+            origin: { x: request.x, y: request.y },
+        }], buffer);
+        assert.equal(createHash("sha256").update(pixels).digest("hex"), digest, request.mode);
+    }
+});
+
 test("空白の送り幅と透明な画素はマスクの再利用後も変化しない", async () => {
     const { font } = await loadGuiPreviewBitmapModules();
     for (const mode of ["horizontal-tb", "vertical-rl"] as const) {
@@ -83,10 +112,14 @@ test("空白の送り幅と透明な画素はマスクの再利用後も変化�
         assert.ok(full.alpha.some(alpha => alpha > 0));
         assert.deepEqual(full, spaces);
         if (empty.kind === "mask") assert.ok(empty.alpha.every(alpha => alpha === 0));
-        const second = font.rasterize([blank, request]);
+        const pair = { ...request, height: 72, text: "A\u3000A" };
+        const narrow = { ...pair, text: mode === "horizontal-tb" ? "A  A" : "A A" };
+        const second = font.rasterize([blank, request, pair, narrow]);
         assert.equal(second.kind, "ok");
         assert.equal(second.masks[0], empty);
         assert.equal(second.masks[1], full);
+        assert.equal(second.masks[2].kind, "mask");
+        assert.deepEqual(second.masks[2], second.masks[3]);
     }
 });
 

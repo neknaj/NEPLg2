@@ -273,6 +273,10 @@ fn gui_font_registered_face_error_kind_from_sfnt_parse %fn &GuiSfntParseError Gu
             GuiFontRegisteredFaceErrorKind::MissingFontData
         GuiSfntParseErrorKind::UnsupportedGlyphOutlineFormat:
             GuiFontRegisteredFaceErrorKind::UnsupportedFontFeature
+        GuiSfntParseErrorKind::MalformedGsubRecord:
+            GuiFontRegisteredFaceErrorKind::MalformedFontResource
+        GuiSfntParseErrorKind::UnsupportedGsubFeature:
+            GuiFontRegisteredFaceErrorKind::UnsupportedFontFeature
 
 //: gui_font_registered_face_resource_id: registered face owner の resource id を[読/よ]む
 //:

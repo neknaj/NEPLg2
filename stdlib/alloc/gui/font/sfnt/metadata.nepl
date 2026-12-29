@@ -79,6 +79,8 @@ pub enum GuiSfntParseErrorKind:
     MalformedGlyfRecord
     MissingGlyphOutline
     UnsupportedGlyphOutlineFormat
+    MalformedGsubRecord
+    UnsupportedGsubFeature
 
 impl Clone for GuiSfntParseErrorKind:
     fn clone %fn &GuiSfntParseErrorKind GuiSfntParseErrorKind \kind:
@@ -142,6 +144,7 @@ pub struct GuiSfntDirectory:
     hmtx %Option GuiSfntTableRecord
     loca %Option GuiSfntTableRecord
     glyf %Option GuiSfntTableRecord
+    gsub %Option GuiSfntTableRecord
 
 impl Clone for GuiSfntDirectory:
     fn clone %fn &GuiSfntDirectory GuiSfntDirectory \directory:
@@ -239,7 +242,7 @@ pub fn gui_sfnt_table_record_length %fn &GuiSfntTableRecord i32 \record:
 //:
 //: neplg2:test[skip]
 pub fn gui_sfnt_directory %fn i32 fn i32 fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord fn Option GuiSfntTableRecord GuiSfntDirectory \sfnt_version\table_count\head\hhea\maxp\name\cmap\hmtx\loca\glyf:
-    GuiSfntDirectory sfnt_version table_count head hhea maxp name cmap hmtx loca glyf
+    GuiSfntDirectory sfnt_version table_count head hhea maxp name cmap hmtx loca glyf none
 
 //: gui_sfnt_directory_table_count: directory の table 数を[読/よ]む
 //:
@@ -288,6 +291,11 @@ pub fn gui_sfnt_directory_loca %fn &GuiSfntDirectory Option GuiSfntTableRecord \
 //: neplg2:test[skip]
 pub fn gui_sfnt_directory_glyf %fn &GuiSfntDirectory Option GuiSfntTableRecord \directory:
     *field::get_ref directory "glyf"
+
+//: [縦組/たてぐ]みなどの[字形置換/じけいちかん]に[使/つか]う GSUB の[位置/いち]と[長/なが]さを[返/かえ]す。
+//: GSUB は[任意/にんい]の[表/ひょう]であり、[登録時/とうろくじ]には[内容/ないよう]を[解析/かいせき]しない。
+pub fn gui_sfnt_directory_gsub %fn &GuiSfntDirectory Option GuiSfntTableRecord \directory:
+    *field::get_ref directory "gsub"
 
 //: gui_sfnt_metrics: basic metrics value を[作/つく]る
 //:
@@ -366,54 +374,6 @@ pub fn gui_sfnt_metadata_metrics %fn &GuiSfntMetadata GuiSfntMetrics \metadata:
 //: neplg2:test[skip]
 fn gui_sfnt_tag4 %fn i32 fn i32 fn i32 fn i32 i32 \a\b\c\d:
     or or or shl a 24 shl b 16 shl c 8 d
-
-//: gui_sfnt_tag_head: `head` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_head %fn void i32 \void:
-    gui_sfnt_tag4 'h' 'e' 'a' 'd'
-
-//: gui_sfnt_tag_hhea: `hhea` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_hhea %fn void i32 \void:
-    gui_sfnt_tag4 'h' 'h' 'e' 'a'
-
-//: gui_sfnt_tag_maxp: `maxp` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_maxp %fn void i32 \void:
-    gui_sfnt_tag4 'm' 'a' 'x' 'p'
-
-//: gui_sfnt_tag_name: `name` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_name %fn void i32 \void:
-    gui_sfnt_tag4 'n' 'a' 'm' 'e'
-
-//: gui_sfnt_tag_cmap: `cmap` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_cmap %fn void i32 \void:
-    gui_sfnt_tag4 'c' 'm' 'a' 'p'
-
-//: gui_sfnt_tag_hmtx: `hmtx` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_hmtx %fn void i32 \void:
-    gui_sfnt_tag4 'h' 'm' 't' 'x'
-
-//: gui_sfnt_tag_loca: `loca` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_loca %fn void i32 \void:
-    gui_sfnt_tag4 'l' 'o' 'c' 'a'
-
-//: gui_sfnt_tag_glyf: `glyf` table tag を[返/かえ]す
-//:
-//: neplg2:test[skip]
-fn gui_sfnt_tag_glyf %fn void i32 \void:
-    gui_sfnt_tag4 'g' 'l' 'y' 'f'
 
 //: gui_sfnt_tag_ttcf: TrueType/OpenType collection header tag を[返/かえ]す
 //:
@@ -661,62 +621,22 @@ fn gui_sfnt_required_table_found %fn GuiSfntDirectory bool \directory:
                         Option::Some _maxp:
                             true
 
-//: gui_sfnt_directory_with_record: 関心のある table だけを directory summary に[反映/はんえい]する
-//:
-//: neplg2:test[skip]
+//: 4 バイトのタグをビッグエンディアンの[整数/せいすう]として[識別/しきべつ]し、[対応/たいおう]する[表/ひょう]の[位置/いち]だけを[更新/こうしん]する。
+//: [未知/みち]のタグや[欠落/けつらく]した[任意/にんい]の[表/ひょう]は[他/ほか]の[表/ひょう]の[利用/りよう]を[妨/さまた]げない。
 fn gui_sfnt_directory_with_record %fn GuiSfntDirectory fn GuiSfntTableRecord GuiSfntDirectory \directory\record:
-    let tag %i32 gui_sfnt_table_record_tag &record
-    let head0 %Option GuiSfntTableRecord *field::get_ref &directory "head"
-    let hhea0 %Option GuiSfntTableRecord *field::get_ref &directory "hhea"
-    let maxp0 %Option GuiSfntTableRecord *field::get_ref &directory "maxp"
-    let name0 %Option GuiSfntTableRecord *field::get_ref &directory "name"
-    let cmap0 %Option GuiSfntTableRecord *field::get_ref &directory "cmap"
-    let hmtx0 %Option GuiSfntTableRecord *field::get_ref &directory "hmtx"
-    let loca0 %Option GuiSfntTableRecord *field::get_ref &directory "loca"
-    let glyf0 %Option GuiSfntTableRecord *field::get_ref &directory "glyf"
-    let version0 %i32 *field::get_ref &directory "sfnt_version"
-    let count0 %i32 *field::get_ref &directory "table_count"
-    if:
-        eq tag gui_sfnt_tag_head
-        then:
-            gui_sfnt_directory version0 count0 some record hhea0 maxp0 name0 cmap0 hmtx0 loca0 glyf0
-        else:
-            if:
-                eq tag gui_sfnt_tag_hhea
-                then:
-                    gui_sfnt_directory version0 count0 head0 some record maxp0 name0 cmap0 hmtx0 loca0 glyf0
-                else:
-                    if:
-                        eq tag gui_sfnt_tag_maxp
-                        then:
-                            gui_sfnt_directory version0 count0 head0 hhea0 some record name0 cmap0 hmtx0 loca0 glyf0
-                        else:
-                            if:
-                                eq tag gui_sfnt_tag_name
-                                then:
-                                    gui_sfnt_directory version0 count0 head0 hhea0 maxp0 some record cmap0 hmtx0 loca0 glyf0
-                                else:
-                                    if:
-                                        eq tag gui_sfnt_tag_cmap
-                                        then:
-                                            gui_sfnt_directory version0 count0 head0 hhea0 maxp0 name0 some record hmtx0 loca0 glyf0
-                                        else:
-                                            if:
-                                                eq tag gui_sfnt_tag_hmtx
-                                                then:
-                                                    gui_sfnt_directory version0 count0 head0 hhea0 maxp0 name0 cmap0 some record loca0 glyf0
-                                                else:
-                                                    if:
-                                                        eq tag gui_sfnt_tag_loca
-                                                        then:
-                                                            gui_sfnt_directory version0 count0 head0 hhea0 maxp0 name0 cmap0 hmtx0 some record glyf0
-                                                        else:
-                                                            if:
-                                                                eq tag gui_sfnt_tag_glyf
-                                                                then:
-                                                                    gui_sfnt_directory version0 count0 head0 hhea0 maxp0 name0 cmap0 hmtx0 loca0 some record
-                                                                else:
-                                                                    directory
+    let mut next directory
+    match gui_sfnt_table_record_tag &record:
+        0x68656164: field::put next "head" some record
+        0x68686561: field::put next "hhea" some record
+        0x6D617870: field::put next "maxp" some record
+        0x6E616D65: field::put next "name" some record
+        0x636D6170: field::put next "cmap" some record
+        0x686D7478: field::put next "hmtx" some record
+        0x6C6F6361: field::put next "loca" some record
+        0x676C7966: field::put next "glyf" some record
+        0x47535542: field::put next "gsub" some record
+        _: unit
+    next
 
 //: gui_sfnt_read_directory_records: table directory を順に scan する
 //:

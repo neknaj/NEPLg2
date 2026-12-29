@@ -14,7 +14,8 @@
 
 | 検査 | 判定の根拠 |
 | --- | --- |
-| [標準ライブラリの画素比較](../../nodesrc/test_gui_font_pixels.js) | 101 件が通過した。外部関数を持たない Wasm を基準に、Node.js で模擬した Web とネイティブの各出力について、26 入力 × 12,800 バイト × 2 経路の計 665,600 バイトが一致した。 |
+| [標準ライブラリの画素比較](../../nodesrc/test_gui_font_pixels.js) | 134 件が通過した。外部関数を持たない Wasm と Node.js で模擬した Web、ネイティブの各出力を照合し、37 入力で計 1,393,152 バイトが一致した。 |
+| [縦組みの字形選択](../../nodesrc/test_gui_font_vertical_gsub.js) | 単一置換と拡張表の適用順、未対応の形式、不正な参照を含む 45 件が通過した。 |
 | [`nodesrc/test_web_gui_font_rendering_contract.js`](../../nodesrc/test_web_gui_font_rendering_contract.js) | `text` の受理、書体の取得、Wasm との画素転送、指定色の合成をソースと照合する。文字の描画にブラウザのフォントや固定ビットマップを使う経路があれば失敗とする。 |
 | [Chrome の表示検査](../../web/test_playground.cts) | 配布用 Wasm と同梱書体で、横書きの合成色と複数行の位置、縦書きの改列を確認した。[案内状の例](../../examples/gui_vertical_text.nepl)で全角空白と整数の配置を確認した。未登録の字形を含む場合は原因を通知し、直前のフレームの全画素を保持した。 |
 
@@ -22,7 +23,7 @@
 
 ### 今後の対象
 
-複合グリフ、GSUB・GPOS、縦方向の送り幅、結合文字の一体配置、縦中横、右から左への横書き、左から右へ列を進める縦書き、自動折り返しを扱う。共通コンポジタに直接渡す表示経路は Web プレビューと分けて検証する。
+複合グリフ、単一置換以外の GSUB、GPOS、縦方向の送り幅、結合文字の一体配置、縦中横、右から左への横書き、左から右へ列を進める縦書き、自動折り返しを扱う。共通コンポジタに直接渡す表示経路は Web プレビューと分けて検証する。
 
 ## Phase F5el: std layer row tile RLE present host span operation presenter executor session turn virtual scheduler real loop driver boundary
 
@@ -10988,7 +10989,7 @@ git diff --check
 
 目的:
 
-- 字形の輪郭とマスク、縦書き、GSUB・GPOS、ルビ、行内数式との連携を段階的に実装する。単純グリフの描画と縦書きの対応範囲は [Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画) に記す。
+- 字形の輪郭とマスク、縦書き、単一置換以外の GSUB、GPOS、ルビ、行内数式との連携を段階的に実装する。単純グリフの描画と縦書きの対応範囲は [Web プレビューのベクターフォント描画](#web-プレビューのベクターフォント描画) に記す。
 
 注意:
 

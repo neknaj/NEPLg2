@@ -1,0 +1,187 @@
+//: # [横書/よこが]きの[寸法/すんぽう]と[縦書/たてが]きの[字形選択/じけいせんたく]
+//: [符号位置/ふごういち]から[字形/じけい]を[選/えら]び、その[字形/じけい]の[横送/よこおく]りと[配置方法/はいちほうほう]を[返/かえ]す。
+//: [輪郭/りんかく]の[取得/しゅとく]と[画素/がそ]への[変換/へんかん]は[描画時/びょうがじ]に[行/おこな]う。
+
+#indent 4
+
+#import "./sfnt/metadata" as *
+#import "./sfnt/cmap" as *
+#import "./sfnt/gsub" as *
+#import "./sfnt/hmtx" as *
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "core/gui/font" as { GuiGlyphId }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: [横書/よこが]きの[測定/そくてい]と[描画/びょうが]で[同/おな]じ cmap と hmtx の[検索/けんさく]を[使/つか]う。
+pub fn horizontal_metric %fn &ByteBuf fn &GuiSfntMetadata fn i32 Result GuiSfntHorizontalMetric GuiSfntParseError \bytes\metadata\code:
+    match gui_sfnt_lookup_glyph_id bytes metadata code:
+        Result::Err e: Result::Err e
+        Result::Ok glyph: gui_sfnt_lookup_horizontal_metric bytes metadata glyph
+
+//: [基本多言語面/きほんたげんごめん]の Vertical_Orientation が Tu または Tr の[文字/もじ]を[対象/たいしょう]とする。
+//: [正立/せいりつ]する[漢字/かんじ]や[英数字/えいすうじ]、[空白/くうはく]には[専用/せんよう]の[縦字形/たてじけい]を[要求/ようきゅう]しない。
+//: Unicode 18.0.0 https://www.unicode.org/Public/18.0.0/ucd/VerticalOrientation.txt
+pub fn vertical_candidate %fn i32 bool \code:
+    match code:
+        0x3030: true
+        0x3041: true
+        0x3043: true
+        0x3045: true
+        0x3047: true
+        0x3049: true
+        0x3063: true
+        0x3083: true
+        0x3085: true
+        0x3087: true
+        0x308E: true
+        0x30A3: true
+        0x30A5: true
+        0x30A7: true
+        0x30A9: true
+        0x30C3: true
+        0x30E3: true
+        0x30E5: true
+        0x30E7: true
+        0x30EE: true
+        0x30FC: true
+        0x3127: true
+        0x31BB: true
+        0xFF01: true
+        0xFF0C: true
+        0xFF0E: true
+        0xFF1F: true
+        0xFF3B: true
+        0xFF3D: true
+        0xFF3F: true
+        0xFFE3: true
+        _:
+            let quotes or within code 0x2018 0x2019 within code 0x201C 0x201D
+            let marks or within code 0x2329 0x232A within code 0x3001 0x3002
+            let brackets or within code 0x3008 0x3011 within code 0x3014 0x301F
+            let hira or within code 0x3095 0x3096 within code 0x309B 0x309C
+            let kata or within code 0x30A0 0x30A1 within code 0x30F5 0x30F6
+            let phonetic or within code 0x31B4 0x31B7 within code 0x31F0 0x31FF
+            let square or within code 0x32FF 0x3357 within code 0x337B 0x337F
+            let forms or within code 0xFE50 0xFE52 within code 0xFE59 0xFE5E
+            let wide or within code 0xFF08 0xFF09 or within code 0xFF1A 0xFF1B within code 0xFF5B 0xFF60
+            or or or quotes marks or brackets hira or or kata phonetic or square or forms wide
+
+//: [両端/りょうたん]を[含/ふく]む[符号位置/ふごういち]の[区間/くかん]を[判定/はんてい]する。
+fn within %fn i32 fn i32 fn i32 bool \code\first\last:
+    and ge code first le code last
+
+//: [東/ひがし]アジアの[書記系/しょきけい]を OpenType の Script タグに[対応/たいおう]させる。
+//: [句読点/くとうてん]などは[直前/ちょくぜん]の[書記系/しょきけい]を[引/ひ]き[継/つ]ぎ、[行頭/ぎょうとう]では DFLT を[使/つか]う。
+pub fn vertical_script %fn i32 fn i32 i32 \code\previous:
+    let kana or within code 0x3041 0x309F or within code 0x30A0 0x30FF within code 0x31F0 0x31FF
+    let han or within code 0x3400 0x4DBF or within code 0x4E00 0x9FFF within code 0xF900 0xFAFF
+    let hangul or within code 0xAC00 0xD7A3 within code 0x1100 0x11FF
+    let bopo or within code 0x3105 0x312F within code 0x31A0 0x31BF
+    if kana 0x6B616E61 if han 0x68616E69 if hangul 0x68616E67 if bopo 0x626F706F previous
+
+//: [横書/よこが]き、[縦書/たてが]きの[中央揃/ちゅうおうぞろ]え、[回転/かいてん]と[句読点/くとうてん]の[移動/いどう]を[区別/くべつ]する。
+pub enum GlyphPlacement:
+    Horizontal
+    Upright
+    Clockwise
+    UpperRight
+
+//: [置換後/ちかんご]の[字形/じけい]の[寸法/すんぽう]を[保持/ほじ]する。vert の[置換後/ちかんご]に[回転/かいてん]や[移動/いどう]を[重/かさ]ねない。
+pub struct RasterGlyph:
+    metric %GuiSfntHorizontalMetric
+    placement %GlyphPlacement
+
+//: Unicode の[縦組/たてぐ]み[用/よう]の[互換文字/ごかんもじ]を cmap で[探/さが]す。[入力/にゅうりょく]の[文字列/もじれつ]は[変更/へんこう]しない。
+//: [代替/だいたい]の[字形/じけい]を[使/つか]わない[文字/もじ]では[元/もと]の[符号位置/ふごういち]を[返/かえ]す。
+fn vertical_code %fn i32 i32 \c:
+    match c:
+        '、': 0xFE11
+        '。': 0xFE12
+        '〔': 0xFE39
+        '〕': 0xFE3A
+        '【': 0xFE3B
+        '】': 0xFE3C
+        '《': 0xFE3D
+        '》': 0xFE3E
+        '〈': 0xFE3F
+        '〉': 0xFE40
+        '「': 0xFE41
+        '」': 0xFE42
+        '『': 0xFE43
+        '』': 0xFE44
+        '（': 0xFE35
+        '）': 0xFE36
+        '［': 0xFE47
+        '］': 0xFE48
+        '…': 0xFE19
+        '‥': 0xFE30
+        _: c
+
+//: [字形/じけい]の[切替/きりかえ]に[伴/ともな]う[送/おく]り[幅/はば]の[変化/へんか]を[反映/はんえい]する。
+fn positioned %fn &ByteBuf fn &GuiSfntMetadata fn GuiGlyphId fn GlyphPlacement Result RasterGlyph GuiSfntParseError \bytes\metadata\glyph\placement:
+    match gui_sfnt_lookup_horizontal_metric bytes metadata glyph:
+        Result::Err e: Result::Err e
+        Result::Ok metric: Result::Ok RasterGlyph metric placement
+
+//: [縦組/たてぐ]み[用/よう]の[互換文字/ごかんもじ]がないときは[元/もと]の[字形/じけい]を[回転/かいてん]または[移動/いどう]する。
+//: [元/もと]の[字形/じけい]を[取得済/しゅとくず]みなら cmap を[再検索/さいけんさく]しない。
+fn original %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn Option GuiGlyphId fn GlyphPlacement Result RasterGlyph GuiSfntParseError \bytes\metadata\code\base\placement:
+    match base:
+        Option::Some glyph: positioned bytes metadata glyph placement
+        Option::None:
+            match horizontal_metric bytes metadata code:
+                Result::Err e: Result::Err e
+                Result::Ok metric: Result::Ok RasterGlyph metric placement
+
+//: vert の[置換/ちかん]がない[書体/しょたい]でも、cmap に[登録/とうろく]された[縦組/たてぐ]み[用/よう]の[互換文字/ごかんもじ]を[利用/りよう]する。
+fn compatible %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn Option GuiGlyphId Result RasterGlyph GuiSfntParseError \bytes\metadata\code\base:
+    let candidate vertical_code code
+    if eq code candidate:
+        then:
+            let placement if eq code 0x30FC GlyphPlacement::Clockwise GlyphPlacement::Upright
+            original bytes metadata code base placement
+        else:
+            match horizontal_metric bytes metadata candidate:
+                Result::Ok metric: Result::Ok RasterGlyph metric GlyphPlacement::Upright
+                Result::Err e:
+                    match gui_sfnt_parse_error_kind &e:
+                        GuiSfntParseErrorKind::MissingGlyphMapping:
+                            let corner or eq code 0x3001 eq code 0x3002
+                            original bytes metadata code base if corner GlyphPlacement::UpperRight GlyphPlacement::Clockwise
+                        _: Result::Err e
+
+//: [基底字形/きていじけい]の[欠落/けつらく]と GSUB の[未対応/みたいおう]の[機能/きのう]では[従来/じゅうらい]の[配置/はいち]を[使/つか]う。
+//: [壊/こわ]れた[表/ひょう]を[検出/けんしゅつ]したときは[原因/げんいん]と[位置/いち]を[返/かえ]す。
+fn substituted %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn &GuiSfntVerticalFeature Result RasterGlyph GuiSfntParseError \bytes\metadata\code\plan:
+    match gui_sfnt_lookup_glyph_id bytes metadata code:
+        Result::Err e:
+            match gui_sfnt_parse_error_kind &e:
+                GuiSfntParseErrorKind::MissingGlyphMapping: compatible bytes metadata code none
+                _: Result::Err e
+        Result::Ok base:
+            match vertical_glyph bytes plan base:
+                Result::Err e:
+                    match gui_sfnt_parse_error_kind &e:
+                        GuiSfntParseErrorKind::UnsupportedGsubFeature: compatible bytes metadata code some base
+                        _: Result::Err e
+                Result::Ok replacement:
+                    match replacement:
+                        Option::None: compatible bytes metadata code some base
+                        Option::Some glyph: positioned bytes metadata glyph GlyphPlacement::Upright
+
+//: [横書/よこが]きは cmap、[縦書/たてが]きは vert、[互換文字/ごかんもじ]、[元/もと]の[字形/じけい]の[順/じゅん]で[選択/せんたく]する。
+pub fn select_glyph %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn bool fn Result Option GuiSfntVerticalFeature GuiSfntParseError Result RasterGlyph GuiSfntParseError \bytes\metadata\code\vertical\feature:
+    if vertical:
+        then:
+            match feature:
+                Result::Err e:
+                    match gui_sfnt_parse_error_kind &e:
+                        GuiSfntParseErrorKind::UnsupportedGsubFeature: compatible bytes metadata code none
+                        _: Result::Err e
+                Result::Ok selected:
+                    match selected:
+                        Option::None: compatible bytes metadata code none
+                        Option::Some plan: substituted bytes metadata code &plan
+        else: original bytes metadata code none GlyphPlacement::Horizontal

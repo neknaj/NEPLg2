@@ -1,0 +1,496 @@
+//: # OpenType GSUB の[縦組/たてぐ]み[用/よう]の[単一置換/たんいつちかん]
+//: Script、LangSys、Feature の[参照/さんしょう]をたどり、vert が[指定/してい]する Lookup だけを[使/つか]う。
+//: [字形/じけい]の[検索/けんさく]と[輪郭/りんかく]の[展開/てんかい]は[呼/よ]び[出/だ]し[側/がわ]が[行/おこな]う。
+//: https://learn.microsoft.com/en-us/typography/opentype/spec/gsub
+
+#indent 4
+
+#import "./metadata" as *
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or, len }
+#import "core/field" as field
+#import "core/gui/font" as { GuiGlyphId, gui_glyph_id_raw, gui_glyph_id_result }
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+
+//: [書体/しょたい]のバイト[列/れつ]を[複製/ふくせい]せず、Feature と LookupList の[位置/いち]を[保持/ほじ]する。
+//: [各/かく]オフセットはファイルの[先頭/せんとう]を[基準/きじゅん]とし、limit は GSUB の[末尾/まつび]の[次/つぎ]を[示/しめ]す。
+pub struct GuiSfntVerticalFeature:
+    limit %i32
+    glyphs %i32
+    feature %i32
+    lookups %i32
+    ordered %bool
+
+impl Clone for GuiSfntVerticalFeature:
+    fn clone %fn &GuiSfntVerticalFeature GuiSfntVerticalFeature \feature:
+        *feature
+
+impl Copy for GuiSfntVerticalFeature:
+    fn copy_mark %fn GuiSfntVerticalFeature GuiSfntVerticalFeature \feature:
+        feature
+
+//: [表/ひょう]の[不整合/ふせいごう]を[検出/けんしゅつ]した[位置/いち]を[返/かえ]す。
+fn malformed <.T> %fn i32 Result .T GuiSfntParseError \offset:
+    Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::MalformedGsubRecord offset
+
+//: [別/べつ]の[組版/くみはん]処理を[必要/ひつよう]とする[形式/けいしき]を、[壊/こわ]れた[表/ひょう]と[区別/くべつ]する。
+fn unsupported <.T> %fn i32 Result .T GuiSfntParseError \offset:
+    Result::Err gui_sfnt_parse_error GuiSfntParseErrorKind::UnsupportedGsubFeature offset
+
+//: [加算/かさん]の[前/まえ]に[残/のこ]りバイト[数/すう]と[比較/ひかく]し、GSUB [内/ない]に[収/おさ]まるかを[判定/はんてい]する。
+fn fits %fn i32 fn i32 fn i32 bool \limit\offset\size:
+    and ge offset 0 and ge size 0 le size sub limit offset
+
+//: [境界/きょうかい]を[確認/かくにん]した[位置/いち]の[符号/ふごう]なし 16 ビット[整数/せいすう]を[読/よ]む。
+//: [読/よ]み[取/と]れない[場合/ばあい]は u16 の[範囲外/はんいがい]の −1 を[返/かえ]し、[呼出元/よびだしもと]で[位置/いち]を[記録/きろく]する。
+fn word %fn &ByteBuf fn i32 i32 \bytes\offset:
+    let hi byte_at_or bytes offset -1
+    let lo byte_at_or bytes add offset 1 -1
+    if or lt hi 0 lt lo 0 -1 add shl hi 8 lo
+
+//: [符号/ふごう]なし 32 ビットのタグまたは[相対位置/そうたいいち]を[読/よ]む。
+//: [最上位/さいじょうい]ビットが[立/た]つ[値/あたい]は i32 で[扱/あつか]える[表/ひょう]の[範囲/はんい]を[超/こ]える。
+fn long_word %fn &ByteBuf fn i32 i32 \bytes\offset:
+    let hi word bytes offset
+    let lo word bytes add offset 2
+    if or lt hi 0 or gt hi 32767 lt lo 0 -1 add shl hi 16 lo
+
+//: 親のヘッダーから参照先までの距離と、参照先に必要な最小バイト数を検査する。
+fn child %fn i32 fn i32 fn i32 fn i32 bool \limit\base\header\delta:
+    and ge delta header fits limit base delta
+
+//: 固定部の末尾に個数を持つ配列の全体が表に収まることを検査する。
+//: 件数は u16 であり、読み取れない場合は word と同じく −1 を返す。
+fn record_count %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 i32 \bytes\limit\base\header\stride:
+    if not fits limit base header:
+        then: -1
+        else:
+            let n word bytes sub add base header 2
+            if and ge n 0 fits limit add base header mul stride n n -1
+
+//: ScriptList と Script のタグ列から目的の表を探す。
+//: タグがないときは DFLT または既定の LangSys を選ぶ。0 は該当なしを表す。
+fn tagged_table %fn &ByteBuf fn i32 fn i32 fn i32 fn bool Result i32 GuiSfntParseError \bytes\limit\base\tag\language:
+    let prefix if language 4 2
+    let n record_count bytes limit base prefix 6
+    if lt n 0:
+        then: malformed base
+        else:
+            let header add prefix mul n 6
+            let mut selected 0
+            let mut fallback if language word bytes base 0
+            let mut index 0
+            let mut invalid %Option i32 none
+            while and lt index n eq selected 0:
+                do:
+                    let p add add base prefix mul index 6
+                    let key long_word bytes p
+                    let delta word bytes add p 4
+                    if or lt key 0 not child limit base header delta:
+                        then:
+                            set invalid some if lt key 0 p add p 4
+                            set index n
+                        else:
+                            if eq key tag:
+                                then: set selected delta
+                                else:
+                                    if and not language eq key 0x44464C54:
+                                        then: set fallback delta
+                                        else: unit
+                            set index add index 1
+            match invalid:
+                Option::Some at: malformed at
+                Option::None:
+                    let delta if eq selected 0 fallback selected
+                    if eq delta 0:
+                        then: Result::Ok 0
+                        else:
+                            if child limit base header delta:
+                                then: Result::Ok add base delta
+                                else: malformed base
+
+//: FeatureList の添字を検査し、vert が指定された場合に限り表の先頭を返す。
+fn feature_at %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn bool Result i32 GuiSfntParseError \bytes\limit\features\total\p\required:
+    let id word bytes p
+    if and required eq id 65535:
+        then: Result::Ok 0
+        else:
+            if or lt id 0 ge id total:
+                then: malformed p
+                else:
+                    let rec add add features 2 mul id 6
+                    let key long_word bytes rec
+                    let delta word bytes add rec 4
+                    if or lt key 0 not child limit features add 2 mul total 6 delta:
+                        then: malformed if lt key 0 rec add rec 4
+                        else: Result::Ok if eq key 0x76657274 add features delta 0
+
+//: LangSys が参照する必須の Feature と任意の Feature を調べる。
+//: 同じ vert タグを持つ別の言語の Feature を適用しない。
+fn find_vertical %fn &ByteBuf fn i32 fn i32 fn i32 Result i32 GuiSfntParseError \bytes\limit\lang\features:
+    let n record_count bytes limit lang 6 2
+    let total record_count bytes limit features 2 6
+    if or lt n 0 lt total 0:
+        then: malformed if lt n 0 lang features
+        else:
+            if ne word bytes lang 0:
+                then: malformed lang
+                else:
+                    let mut result %Result i32 GuiSfntParseError Result::Ok 0
+                    let mut index 0
+                    while le index n:
+                        do:
+                            let p add lang if eq index 0 2 add 4 mul index 2
+                            match feature_at bytes limit features total p eq index 0:
+                                Result::Err e:
+                                    set result Result::Err e
+                                    set index add n 1
+                                Result::Ok position:
+                                    if eq position 0:
+                                        then: set index add index 1
+                                        else:
+                                            set result Result::Ok position
+                                            set index add n 1
+                    result
+
+//: Feature の Lookup 番号を検査し、昇順のときは直接走査できるようにする。
+//: GSUB は Feature 内の格納順にかかわらず LookupList の順で適用する。
+fn prepare_feature %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 Result Option GuiSfntVerticalFeature GuiSfntParseError \bytes\limit\glyphs\feature\lookups:
+    let n record_count bytes limit feature 4 2
+    let total record_count bytes limit lookups 2 2
+    if or lt n 0 lt total 0:
+        then: malformed if lt n 0 add feature 2 lookups
+        else:
+            let mut ordered true
+            let mut previous -1
+            let mut index 0
+            let mut error %Option i32 none
+            while lt index n:
+                do:
+                    let p add add feature 4 mul index 2
+                    let id word bytes p
+                    if or lt id 0 ge id total:
+                        then:
+                            set error some p
+                            set index n
+                        else:
+                            set ordered and ordered gt id previous
+                            set previous id
+                            set index add index 1
+            match error:
+                Option::Some at: malformed at
+                Option::None:
+                    if eq n 0:
+                        then: Result::Ok none
+                        else: Result::Ok some GuiSfntVerticalFeature limit glyphs feature lookups ordered
+
+//: Script と LangSys の参照先が存在するときだけ、言語に対応した vert を選択する。
+fn select_feature %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result Option GuiSfntVerticalFeature GuiSfntParseError \bytes\limit\glyphs\scripts\features\lookups\script\language:
+    let lang_result match tagged_table bytes limit scripts script false:
+        Result::Err e: Result::Err e
+        Result::Ok sc:
+            if eq sc 0:
+                then: Result::Ok 0
+                else: tagged_table bytes limit sc language true
+    match lang_result:
+        Result::Err e: Result::Err e
+        Result::Ok lang:
+            if eq lang 0:
+                then: Result::Ok none
+                else:
+                    match find_vertical bytes limit lang features:
+                        Result::Err e: Result::Err e
+                        Result::Ok feature:
+                            if eq feature 0:
+                                then: Result::Ok none
+                                else: prepare_feature bytes limit glyphs feature lookups
+
+//: GSUB の先頭から ScriptList、FeatureList、LookupList の相対位置を解決する。
+fn read_lists %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result Option GuiSfntVerticalFeature GuiSfntParseError \bytes\base\limit\header\glyphs\script\language:
+    let scripts word bytes add base 4
+    let features word bytes add base 6
+    let lookups word bytes add base 8
+    let bad_script not child limit base header scripts
+    let bad_features not child limit base header features
+    let bad_lookups not child limit base header lookups
+    if or bad_script or bad_features bad_lookups:
+        then: malformed add base if bad_script 4 if bad_features 6 8
+        else: select_feature bytes limit glyphs add base scripts add base features add base lookups script language
+
+//: GSUB 1.0 と 1.1 の固定部を読む。FeatureVariations の評価が必要な場合は未対応とする。
+fn read_feature %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 Result Option GuiSfntVerticalFeature GuiSfntParseError \bytes\base\limit\glyphs\script\language:
+    match long_word bytes base:
+        0x00010000: read_lists bytes base limit 10 glyphs script language
+        0x00010001:
+            if not fits limit base 14:
+                then: malformed add base 10
+                else:
+                    let variations long_word bytes add base 10
+                    if eq variations 0:
+                        then: read_lists bytes base limit 14 glyphs script language
+                        else:
+                            if child sub limit 8 base 14 variations:
+                                then: unsupported add base 10
+                                else: malformed add base 10
+        _: unsupported base
+
+//: ## vertical_feature
+//: script と language は OpenType の 4 バイトタグをビッグエンディアンで[表/あらわ]した[整数/せいすう]である。
+//: [選択/せんたく]した[書記系/しょきけい]が[未登録/みとうろく]なら DFLT を、language が 0 または[未登録/みとうろく]なら[既定/きてい]の LangSys を[使/つか]う。
+//: GSUB または vert の[欠落/けつらく]は Ok None とする。[参照/さんしょう]するレコード[数/すう]に[比例/ひれい]する[時間/じかん]と[一定/いってい]の[追加領域/ついかりょういき]で[検索/けんさく]する。
+pub fn vertical_feature %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn i32 Result Option GuiSfntVerticalFeature GuiSfntParseError \bytes\metadata\script\language:
+    let directory gui_sfnt_metadata_directory metadata
+    match gui_sfnt_directory_gsub &directory:
+        Option::None: Result::Ok none
+        Option::Some table:
+            let base gui_sfnt_table_record_offset &table
+            let size gui_sfnt_table_record_length &table
+            let metrics gui_sfnt_metadata_metrics metadata
+            let glyphs gui_sfnt_metrics_num_glyphs &metrics
+            if or lt size 10 not fits len bytes base size:
+                then: malformed base
+                else: read_feature bytes base add base size glyphs script language
+
+//: Coverage の[昇順/しょうじゅん]の[配列/はいれつ]から[字形/じけい]を[二分探索/にぶんたんさく]する。形式 1 は[個別/こべつ]の ID、形式 2 は[閉区間/へいくかん]を[持/も]つ。
+//: [区間/くかん]の[先頭/せんとう]に[記録/きろく]された[添字/そえじ]に[区間内/くかんない]での[位置/いち]を[加算/かさん]する。
+fn search_coverage %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\start\n\stride\glyph:
+    let mut lo 0
+    let mut hi n
+    let mut result %Result Option i32 GuiSfntParseError Result::Ok none
+    while lt lo hi:
+        do:
+            let mid div_s add lo hi 2
+            let p add start mul mid stride
+            let first word bytes p
+            let last if eq stride 2 first word bytes add p 2
+            let initial if eq stride 2 mid word bytes add p 4
+            if or lt first 0 or lt last first or lt initial 0 gt add initial sub last first 65535:
+                then:
+                    set result malformed p
+                    set hi lo
+                else:
+                    if lt glyph first:
+                        then: set hi mid
+                        else:
+                            if gt glyph last:
+                                then: set lo add mid 1
+                                else:
+                                    set result Result::Ok some add initial sub glyph first
+                                    set hi lo
+    result
+
+//: 形式 2 の最後の区間の末尾から、Coverage に含まれる字形の総数を得る。
+fn range_count %fn &ByteBuf fn i32 fn i32 i32 \bytes\base\n:
+    let p sub add base mul n 6 2
+    let first word bytes p
+    let last word bytes add p 2
+    let initial word bytes add p 4
+    if or lt first 0 or lt last first lt initial 0 -1 add add initial 1 sub last first
+
+//: 表の範囲と、SingleSubst 形式 2 の置換先の個数を検査する。
+//: 変位を使う形式 1 では expected に個数を指定しない。
+fn coverage_index %fn &ByteBuf fn i32 fn i32 fn i32 fn Option i32 Result Option i32 GuiSfntParseError \bytes\limit\base\glyph\expected:
+    if not fits limit base 2:
+        then: malformed base
+        else:
+            let format word bytes base
+            if gt format 2:
+                then: unsupported base
+                else:
+                    let stride if eq format 1 2 6
+                    let n record_count bytes limit base 4 stride
+                    let actual if or le n 0 eq format 1 n range_count bytes base n
+                    let valid match expected:
+                        Option::None: true
+                        Option::Some count: eq count actual
+                    if or not valid or lt format 1 or lt actual 0 gt actual 65536:
+                        then: malformed add base 2
+                        else: search_coverage bytes add base 4 n stride glyph
+
+//: SingleSubst 形式 1 の符号付き変位は、加算の下位 16 ビットを取る。
+//: 形式 2 では Coverage の添字を置換先の配列に適用する。
+fn replacement %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\glyphs\base\format\param\glyph\index:
+    if and eq format 2 ge index param:
+        then: malformed add base 4
+        else:
+            let p add base if eq format 1 4 add 6 mul index 2
+            let target if eq format 1 rem_s add glyph param 65536 word bytes p
+            if or le target 0 ge target glyphs:
+                then: malformed p
+                else: Result::Ok some target
+
+//: 置換先の配列と Coverage が重ならないことを確かめてから添字を検索する。
+fn single_substitution %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\plan\base\glyph:
+    let limit *field::get_ref plan "limit"
+    if not fits limit base 6:
+        then: malformed base
+        else:
+            let format word bytes base
+            let delta word bytes add base 2
+            let param word bytes add base 4
+            let header if eq format 1 6 add 6 mul param 2
+            let expected %Option i32 if eq format 1 none some param
+            if gt format 2:
+                then: unsupported base
+                else:
+                    if or lt format 1 or lt param 0 not child limit base header delta:
+                        then: malformed add base if lt format 1 0 if lt param 0 4 2
+                        else:
+                            match coverage_index bytes limit add base delta glyph expected:
+                                Result::Err e: Result::Err e
+                                Result::Ok index:
+                                    match index:
+                                        Option::None: Result::Ok none
+                                        Option::Some k: replacement bytes *field::get_ref plan "glyphs" base format param glyph k
+
+//: Lookup 種別 7 では拡張表を基準とする 32 ビットオフセットを使う。
+//: 拡張表から別の拡張表への参照は OpenType の規則に反する。
+fn subtable %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\plan\base\kind\glyph:
+    let limit *field::get_ref plan "limit"
+    if eq kind 1:
+        then: single_substitution bytes plan base glyph
+        else:
+            if not fits limit base 8:
+                then: malformed base
+                else:
+                    let format word bytes base
+                    let nested word bytes add base 2
+                    let delta long_word bytes add base 4
+                    let bad_type or eq nested 7 lt nested 1
+                    if or bad_type not child limit base 8 delta:
+                        then: malformed add base if bad_type 2 4
+                        else:
+                            if or ne format 1 ne nested 1:
+                                then: unsupported base
+                                else: single_substitution bytes plan add base delta glyph
+
+//: 一つの Lookup では最初に一致した部分表だけを適用する。
+fn match_subtables %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\plan\base\kind\n\glyph:
+    let limit *field::get_ref plan "limit"
+    let header add 6 mul n 2
+    let mut result %Result Option i32 GuiSfntParseError Result::Ok none
+    let mut i 0
+    while lt i n:
+        do:
+            let p add add base 6 mul 2 i
+            let delta word bytes p
+            if not child limit base header delta:
+                then:
+                    set result malformed p
+                    set i n
+                else:
+                    match subtable bytes plan add base delta kind glyph:
+                        Result::Err e:
+                            set result Result::Err e
+                            set i n
+                        Result::Ok candidate:
+                            match candidate:
+                                Option::None: set i add i 1
+                                Option::Some replacement_id:
+                                    set result Result::Ok some replacement_id
+                                    set i n
+    result
+
+//: GDEF による除外や文脈の照合が必要な場合は、未対応の Lookup として呼出元へ通知する。
+fn apply_lookup %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\plan\base\glyph:
+    let limit *field::get_ref plan "limit"
+    let n record_count bytes limit base 6 2
+    if le n 0:
+        then: malformed base
+        else:
+            let kind word bytes base
+            let flags word bytes add base 2
+            if or le kind 0 lt flags 0:
+                then: malformed base
+                else:
+                    if or ne flags 0 and ne kind 1 ne kind 7:
+                        then: unsupported base
+                        else: match_subtables bytes plan base kind n glyph
+
+//: [未適用/みてきよう]のうち[最小/さいしょう]の Lookup [番号/ばんごう]を[求/もと]め、[重複/ちょうふく]した[番号/ばんごう]は 1 [回/かい]だけ[使/つか]う。
+//: Feature [内/ない]の[番号/ばんごう]が[昇順/しょうじゅん]なら 1 [件/けん]だけを[読/よ]む。
+fn next_lookup %fn &ByteBuf fn i32 fn i32 fn i32 fn i32 fn bool i32 \bytes\start\n\index\previous\ordered:
+    if ordered:
+        then: word bytes add start mul index 2
+        else:
+            let mut selected 65536
+            let mut i 0
+            while lt i n:
+                do:
+                    let id word bytes add start mul i 2
+                    if and gt id previous lt id selected:
+                        then: set selected id
+                        else: unit
+                    set i add i 1
+            selected
+
+//: LookupList から 1 件を選び、参照する部分表の位置を検査する。
+fn lookup_at %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 fn i32 Result Option i32 GuiSfntParseError \bytes\plan\total\id\glyph:
+    let limit *field::get_ref plan "limit"
+    let lookups *field::get_ref plan "lookups"
+    if or lt id 0 ge id total:
+        then: malformed lookups
+        else:
+            let p add add lookups 2 mul id 2
+            let delta word bytes p
+            if not child limit lookups add 2 mul total 2 delta:
+                then: malformed p
+                else: apply_lookup bytes plan add lookups delta glyph
+
+//: 前の Lookup の出力を次の入力とする。途中で失敗したときは部分的な置換を返さない。
+fn substitute %fn &ByteBuf fn &GuiSfntVerticalFeature fn i32 fn i32 fn i32 Result Option GuiGlyphId GuiSfntParseError \bytes\plan\n\total\source:
+    let start add 4 *field::get_ref plan "feature"
+    let ordered *field::get_ref plan "ordered"
+    let mut previous -1
+    let mut current source
+    let mut index 0
+    let mut changed false
+    let mut error %Option GuiSfntParseError none
+    while lt index n:
+        do:
+            let id next_lookup bytes start n index previous ordered
+            if eq id 65536:
+                then: set index n
+                else:
+                    match lookup_at bytes plan total id current:
+                        Result::Err e:
+                            set error some e
+                            set index n
+                        Result::Ok candidate:
+                            match candidate:
+                                Option::None: unit
+                                Option::Some raw:
+                                    set current raw
+                                    set changed true
+                            set previous id
+                            set index add index 1
+    match error:
+        Option::Some e: Result::Err e
+        Option::None:
+            if changed:
+                then:
+                    match gui_glyph_id_result current:
+                        Result::Err _: malformed start
+                        Result::Ok glyph: Result::Ok some glyph
+                else: Result::Ok none
+
+//: ## vertical_glyph
+//: vertical_feature に渡した書体のバイト列と、cmap の字形を指定する。
+//: 一致する置換がなければ Ok None、未対応の Lookup なら UnsupportedGsubFeature を返す。
+//: Coverage は二分探索する。Lookup 番号の列が昇順なら選択の処理時間は件数に比例する。
+//: 順不同の列では追加領域を一定に保ち、最悪で件数の 2 乗に比例する。
+pub fn vertical_glyph %fn &ByteBuf fn &GuiSfntVerticalFeature fn GuiGlyphId Result Option GuiGlyphId GuiSfntParseError \bytes\plan\glyph:
+    let limit *field::get_ref plan "limit"
+    let feature *field::get_ref plan "feature"
+    let lookups *field::get_ref plan "lookups"
+    let raw gui_glyph_id_raw &glyph
+    if or lt limit 0 or gt limit len bytes or le raw 0 ge raw *field::get_ref plan "glyphs":
+        then: malformed feature
+        else:
+            let n record_count bytes limit feature 4 2
+            let total record_count bytes limit lookups 2 2
+            if or lt n 0 lt total 0:
+                then: malformed if lt n 0 add feature 2 lookups
+                else: substitute bytes plan n total raw

@@ -7,6 +7,7 @@
 
 #import "alloc/gui/font/registered_face" as *
 #import "alloc/gui/font/resource" as *
+#import "alloc/gui/font/selection" as *
 #import "alloc/gui/font/sfnt" as *
 #import "alloc/gui/font/sfnt/coverage" as *
 #import "alloc/gui/render2d/composite" as *
@@ -328,67 +329,6 @@ fn paint_glyph %fn MemPtr u8 fn i32 fn &SampleGrid fn &GlyphOrigin fn &ByteBuf f
                                 then: Result::Ok unit
                                 else: Result::Err GuiFontRasterError::Storage
 
-//: [横書/よこが]きの[原点/げんてん]、[縦書/たてが]きの[中央揃/ちゅうおうぞろ]え、[回転/かいてん]、[句読点/くとうてん]の[移動/いどう]を[区別/くべつ]する。
-enum GlyphPlacement:
-    Horizontal
-    Upright
-    Clockwise
-    UpperRight
-
-//: cmap から[取得/しゅとく]した[字形/じけい]と、その[字形/じけい]に[必要/ひつよう]な[配置/はいち]を[組/くみ]にする。
-struct RasterGlyph:
-    id %GuiGlyphId
-    placement %GlyphPlacement
-
-//: Unicode の[縦組/たてぐ]み[用/よう]の[互換文字/ごかんもじ]を cmap で[探/さが]す。[入力/にゅうりょく]の[文字列/もじれつ]は[変更/へんこう]しない。
-//: [代替/だいたい]の[字形/じけい]を[使/つか]わない[文字/もじ]では[元/もと]の[符号位置/ふごういち]を[返/かえ]す。
-fn vertical_code %fn i32 i32 \c:
-    match c:
-        '、': 0xFE11
-        '。': 0xFE12
-        '〔': 0xFE39
-        '〕': 0xFE3A
-        '【': 0xFE3B
-        '】': 0xFE3C
-        '《': 0xFE3D
-        '》': 0xFE3E
-        '〈': 0xFE3F
-        '〉': 0xFE40
-        '「': 0xFE41
-        '」': 0xFE42
-        '『': 0xFE43
-        '』': 0xFE44
-        '（': 0xFE35
-        '）': 0xFE36
-        '［': 0xFE47
-        '］': 0xFE48
-        '…': 0xFE19
-        '‥': 0xFE30
-        _: c
-
-//: [約物/やくもの]の[縦組/たてぐ]み[用/よう]の[字形/じけい]が cmap にないときに[限/かぎ]り、[元/もと]の[字形/じけい]を[移動/いどう]または[回転/かいてん]する。
-//: [長音符/ちょうおんぷ]は[時計回/とけいまわ]りに 90 [度/ど][回/まわ]す。[書体/しょたい]の[破損/はそん]によるエラーは[保持/ほじ]する。
-fn select_glyph %fn &ByteBuf fn &GuiSfntMetadata fn i32 fn bool Result RasterGlyph GuiSfntParseError \bytes\metadata\code\vertical:
-    let candidate if vertical vertical_code code code
-    match gui_sfnt_lookup_glyph_id bytes metadata candidate:
-        Result::Ok glyph:
-            let placement if vertical:
-                then: if eq code 0x30FC GlyphPlacement::Clockwise GlyphPlacement::Upright
-                else: GlyphPlacement::Horizontal
-            Result::Ok RasterGlyph glyph placement
-        Result::Err e:
-            match gui_sfnt_parse_error_kind &e:
-                GuiSfntParseErrorKind::MissingGlyphMapping:
-                    if eq candidate code:
-                        then: Result::Err e
-                        else:
-                            match gui_sfnt_lookup_glyph_id bytes metadata code:
-                                Result::Err cause: Result::Err cause
-                                Result::Ok glyph:
-                                    let corner or eq code 0x3001 eq code 0x3002
-                                    Result::Ok RasterGlyph glyph if corner GlyphPlacement::UpperRight GlyphPlacement::Clockwise
-                _: Result::Err e
-
 //: [縦書/たてが]きでは hmtx の[送/おく]り[幅/はば]の[中央/ちゅうおう]を[列/れつ]の[中央/ちゅうおう]に[合/あ]わせる。
 //: [回転/かいてん]の[中心/ちゅうしん]は[送/おく]り[幅/はば]の[中央/ちゅうおう]と hhea の[上下/じょうげ]の[中点/ちゅうてん]の[交点/こうてん]である。
 //: [横組/よこぐ]み[用/よう]の[句読点/くとうてん]は[右/みぎ]と[上/うえ]に 0.5 em ずつ[移/うつ]す。
@@ -408,25 +348,23 @@ fn glyph_origin %fn &SampleGrid fn i64 fn i64 fn i32 fn GlyphPlacement GlyphOrig
 //: [字形/じけい]を[配置/はいち]して[描画/びょうが]し、[次/つぎ]の[文字/もじ]までの[距離/きょり]を[返/かえ]す。
 //: [横書/よこが]きの[送/おく]り[幅/はば]も[縦書/たてが]きの 1 em も[画素/がそ]に[丸/まる]めずに[加算/かさん]する。
 //: [空白/くうはく]には[書体/しょたい]が[可視化/かしか]のために[輪郭/りんかく]を[持/も]つ[場合/ばあい]もある。U+0020 と U+3000 には[字送/じおく]りだけを[適用/てきよう]する。
-fn advance %fn MemPtr u8 fn i32 fn &SampleGrid fn i64 fn i64 fn &ByteBuf fn &GuiSfntMetadata fn i32 fn bool Result i64 GuiFontRasterError \mask\size\grid\x\baseline\bytes\metadata\c\vertical:
-    match select_glyph bytes metadata c vertical:
+fn advance %fn MemPtr u8 fn i32 fn &SampleGrid fn i64 fn i64 fn &ByteBuf fn &GuiSfntMetadata fn i32 fn bool fn Result Option GuiSfntVerticalFeature GuiSfntParseError Result i64 GuiFontRasterError \mask\size\grid\x\baseline\bytes\metadata\c\vertical\feature:
+    match select_glyph bytes metadata c vertical feature:
         Result::Err e: Result::Err GuiFontRasterError::Font e
         Result::Ok selected:
-            let glyph *field::get_ref &selected "id"
-            match gui_sfnt_lookup_horizontal_metric bytes metadata glyph:
-                Result::Err e: Result::Err GuiFontRasterError::Font e
-                Result::Ok metric:
-                    let width gui_sfnt_horizontal_metric_advance_width &metric
-                    let distance if vertical *field::get_ref grid "units" width
-                    let factor %i64 cast *field::get_ref grid "factor"
-                    let delta mul %i64 cast distance mul factor %i64 cast 2
-                    if or eq c 0x0020 eq c 0x3000:
-                        then: Result::Ok delta
-                        else:
-                            let origin glyph_origin grid x baseline width field::get selected "placement"
-                            match paint_glyph mask size grid &origin bytes metadata glyph:
-                                Result::Err e: Result::Err e
-                                Result::Ok _: Result::Ok delta
+            let metric *field::get_ref &selected "metric"
+            let glyph gui_sfnt_horizontal_metric_glyph &metric
+            let width gui_sfnt_horizontal_metric_advance_width &metric
+            let distance if vertical *field::get_ref grid "units" width
+            let factor %i64 cast *field::get_ref grid "factor"
+            let delta mul %i64 cast distance mul factor %i64 cast 2
+            if or eq c 0x0020 eq c 0x3000:
+                then: Result::Ok delta
+                else:
+                    let origin glyph_origin grid x baseline width field::get selected "placement"
+                    match paint_glyph mask size grid &origin bytes metadata glyph:
+                        Result::Err e: Result::Err e
+                        Result::Ok _: Result::Ok delta
 
 //: ## next_layout_char
 //: [測定/そくてい]と[描画/びょうが]で[同/おな]じ UTF-8 の[文字境界/もじきょうかい]をたどる。
@@ -446,8 +384,12 @@ pub fn next_layout_char %fn str fn i32 Result CharUtf8Step GuiFontRasterError \t
 
 //: [改行/かいぎょう]では[横書/よこが]きは[下/した]へ、[縦書/たてが]きは[左/ひだり]へ 1 em [進/すす]む。
 //: [文字/もじ]の[進行方向/しんこうほうこう]については[最初/さいしょ]の[位置/いち]に[戻/もど]す。
+//: [縦字形/たてじけい]が[必要/ひつよう]な[最初/さいしょ]の[文字/もじ]で vert を[検索/けんさく]し、[同/おな]じ[書記系/しょきけい]の[後続/こうぞく]の[文字/もじ]には[結果/けっか]を[再利用/さいりよう]する。
 fn layout %fn MemPtr u8 fn i32 fn &SampleGrid fn i64 fn i64 fn &ByteBuf fn &GuiSfntMetadata fn str fn bool Result unit GuiFontRasterError \mask\size\grid\left\baseline\bytes\metadata\text\vertical:
     let mut pos 0
+    let mut script 0x44464C54
+    let mut cached_script 0
+    let mut cached %Result Option GuiSfntVerticalFeature GuiSfntParseError Result::Ok none
     let mut x left
     let mut y baseline
     let em %i64 mul %i64 cast *field::get_ref grid "units" %i64 cast mul 2 *field::get_ref grid "factor"
@@ -466,13 +408,25 @@ fn layout %fn MemPtr u8 fn i32 fn &SampleGrid fn i64 fn i64 fn &ByteBuf fn &GuiS
                         then:
                             if vertical:
                                 then:
+                                    set script 0x44464C54
                                     set x sub x em
                                     set y baseline
                                 else:
                                     set x left
                                     set y add y em
                         else:
-                            match advance mask size grid x y bytes metadata c vertical:
+                            let candidate if vertical:
+                                then:
+                                    set script vertical_script c script
+                                    vertical_candidate c
+                                else: false
+                            if and candidate ne cached_script script:
+                                then:
+                                    set cached vertical_feature bytes metadata script 0
+                                    set cached_script script
+                                else: unit
+                            let feature if candidate cached Result::Ok none
+                            match advance mask size grid x y bytes metadata c vertical feature:
                                 Result::Ok distance:
                                     if vertical:
                                         then: set y add y distance
