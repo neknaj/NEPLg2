@@ -102,14 +102,16 @@ impl<'a> Declarations<'a> {
         self.check_body = bodies;
     }
 
+    /// 返却境界を求めた宣言列を、そのまま署名の登録と本体の検査へ渡す。
+    /// 名前索引と各関数の型パラメータのスコープは、同じ列の番号で対応する。
     pub(in crate::typecheck) fn resolve(
         mut self,
         imports: &ImportResolution,
         aliases: &[&'a FnAlias],
         session: Option<(Span, Option<&Plan>)>,
-    ) -> Plan {
+    ) -> (Plan, Vec<&'a FnDef>) {
         if self.check_body.is_empty() {
-            return Plan::default();
+            return (Plan::default(), self.functions);
         }
         let edited = session.map(|(name, _)| name);
         let stable = session.and_then(|(_, cached)| cached?.stable.as_ref()).filter(|prior| {
@@ -165,6 +167,6 @@ impl<'a> Declarations<'a> {
         }
         let resolved = fixed.finish();
         plan.resolved = (!resolved.is_empty()).then(|| Arc::new(resolved));
-        plan
+        (plan, self.functions)
     }
 }

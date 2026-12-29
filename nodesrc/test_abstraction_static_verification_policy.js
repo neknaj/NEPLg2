@@ -54,6 +54,13 @@ function walkRustFiles(dir) {
     return files;
 }
 
+function methodSource(source, name) {
+    const start = source.indexOf(`fn ${name}(`);
+    const end = source.indexOf("\n    }", start);
+    assert(start >= 0 && end > start, `method ${name} must be visible to source policy`);
+    return source.slice(start, end).replace(/\/\/[^\n]*/g, "").replace(/\s+/g, " ");
+}
+
 function countOccurrences(text, needle) {
     return text.split(needle).length - 1;
 }
@@ -252,8 +259,11 @@ assert(
     "collect_type_params must key bounds by declaration identity",
 );
 assert(
-    driver.includes("signature_scopes.insert(span_key(f.name.span), (f_labels, bounds_map))")
-        && /signature_scopes\s*\.remove\(&span_key\(f\.name\.span\)\)/.test(driver),
+    driver.includes("let (boundaries, declarations) = boundary_functions.resolve(")
+        && driver.includes("for (definition, &f) in declarations.iter().enumerate()")
+        && driver.includes("signature_scopes.insert(definition, (f_labels, bounds_map))")
+        && driver.includes("declarations.get(definition)")
+        && /signature_scopes\s*\.remove\(&definition\)/.test(driver),
     "the function body must reuse the labels and bounds collected for its own declaration",
 );
 assert(
@@ -337,11 +347,48 @@ for (const variant of [
     "TraitMethodResolution::MissingSelfType",
     "TraitMethodResolution::UnsatisfiedBound",
     "TraitMethodResolution::SelfTypeAmbiguous",
-    "TraitMethodResolution::PureCallsImpure",
+    "TraitMethodResolution::ConstraintConflict",
 ]) {
     assert(traitCallApply.includes(variant), `trait_call_apply.rs must handle ${variant}`);
     assert(selectedCallApply.includes(variant), `selected_call_apply.rs must handle ${variant}`);
 }
+
+// 候補選択とメソッドの解決は型を扱い、呼び出し側の effect は共通の検査に渡す。
+const functionApply = read(path.join(TYPECHECK_DIR, "function_apply.rs"));
+const effectCheck = read(path.join(TYPECHECK_DIR, "effect_check.rs"));
+const checkEffect = methodSource(functionApply, "check_call_effect");
+assert(
+    checkEffect.includes("matches!(effect, Effect::Impure) && !self.permits_impure()") &&
+    /self\.diagnostics\.push\(effect_error\(\s*EffectDiagnosticCode::PureCallsImpure,/.test(checkEffect),
+    "an impure call in a pure context must produce the typed PureCallsImpure diagnostic",
+);
+const permitsImpure = methodSource(effectCheck, "permits_impure");
+assert(
+    permitsImpure.includes("&mut self.inferred_effect") &&
+    permitsImpure.includes("*effect = Effect::Impure;") &&
+    permitsImpure.includes("self.current_effect == Effect::Impure"),
+    "call effect checking must distinguish inferred lambda effects from the declared caller effect",
+);
+
+const applyFunction = methodSource(functionApply, "apply_function");
+const selectedAt = applyFunction.indexOf("self.apply_selected_callable_function(");
+const unboundAt = applyFunction.indexOf("self.apply_unbound_trait_method_call(");
+assert(
+    selectedAt >= 0 && unboundAt > selectedAt &&
+    applyFunction.slice(selectedAt, unboundAt).includes("self.check_call_effect(effect, func.expr.span)"),
+    "the unbound trait method path must check the callee effect independently of overload selection",
+);
+const selectedFunction = methodSource(selectedCallApply, "apply_selected_callable_function");
+const selectedType = selectedFunction.match(
+    /let \(\w+, \w+, (\w+)\) = match self\.ctx\.get\(inst_ty\) \{ TypeKind::Function \{ [^}]*\beffect\b[^}]*\} => \(\w+, \w+, effect\)/,
+);
+const resolutionAt = selectedFunction.indexOf("self.resolve_selected_trait_method_call(");
+assert(
+    selectedType && resolutionAt > selectedType.index &&
+    selectedFunction.slice(selectedType.index, resolutionAt).includes(`self.check_call_effect(${selectedType[1]}, span)`),
+    "a selected trait method must check the instantiated overload's effect at the call site",
+);
+
 assert(
     traitCallApply.includes("UnsatisfiedBound { application: TraitApplication }"),
     "trait method unsatisfied-bound diagnostics must carry typed TraitApplication",

@@ -79,7 +79,8 @@ pub(super) struct PreparedBodies<'a, 'm> {
     previous: Option<Box<CheckedBodies>>,
     module: &'m Module,
     text: &'m str,
-    index: usize,
+    edited_item: usize,
+    preceding_functions: usize,
     name: Span,
     lookup_ms: f64,
 }
@@ -197,12 +198,21 @@ impl<'a> BodySession<'a> {
         let previous = previous.filter(|prior| prior.input.matches_source(module, text, index, span));
         let lookup_ms = start.zip(self.start()).map_or(0.0, |(start, end)| end - start);
         Some(PreparedBodies {
-            session: self, previous, module, text, index, name: f.name.span, lookup_ms,
+            session: self, previous, module, text, edited_item: index, preceding_functions: 0,
+            name: f.name.span, lookup_ms,
         })
     }
 }
 
 impl<'a> PreparedBodies<'a, '_> {
+    /// 編集可能な関数の直前を、元の文の位置から有効な関数列の境界へ移す。
+    /// 条件や同じ宣言の再取り込みで除外した関数は数えない。
+    pub(super) fn include_function(&mut self, item: usize) {
+        if item < self.edited_item {
+            self.preceding_functions += 1;
+        }
+    }
+
     pub(super) fn boundary_inputs(&self) -> (Span, Option<&FunctionBoundaries>) {
         (self.name, self.previous.as_ref().map(|prior| &prior.input.boundaries))
     }
@@ -220,7 +230,9 @@ impl<'a> PreparedBodies<'a, '_> {
         if !ctx.at_snapshot_boundary() || diagnostics.iter().any(|d| d.severity == Severity::Error) {
             return None;
         }
-        let Self { mut session, previous, module, text, index, name, lookup_ms } = self;
+        let Self {
+            mut session, previous, module, text, preceding_functions, name, lookup_ms, ..
+        } = self;
         let start = session.start().map(|now| now - lookup_ms);
         let matched = previous.filter(|prior| {
             let input = &prior.input;
@@ -256,7 +268,9 @@ impl<'a> PreparedBodies<'a, '_> {
             session.finish("typecheck_body_capture", start);
             Some(input)
         };
-        Some(BodyPlan { session, boundary: index, capture, diagnostic_start, checked: 0 })
+        Some(BodyPlan {
+            session, boundary: preceding_functions, capture, diagnostic_start, checked: 0,
+        })
     }
 }
 
@@ -265,9 +279,9 @@ impl BodyPlan<'_> {
         self.boundary
     }
 
-    /// 条件付き宣言、重複する定義位置、シグネチャのスコープの消費は今回の走査に従う。
-    pub(super) fn reuse(&mut self, index: usize) -> bool {
-        if index < self.boundary && self.capture.is_none() {
+    /// 今回の宣言列で署名スコープを取り出した後、同じ列内番号で再利用を判定する。
+    pub(super) fn reuse(&mut self, definition: usize) -> bool {
+        if definition < self.boundary && self.capture.is_none() {
             return true;
         }
         self.checked += 1;

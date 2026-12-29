@@ -641,15 +641,15 @@ pub(crate) fn typecheck_in_session(
     checkpoint("externs_and_surfaces");
     // Builtins are defined in stdlib (e.g. std/mem) or via #extern.
 
-    // Collect top-level function signatures (hoist)
-    // Also hoist struct/enum definitions
+    // 取り込み済みの宣言と対象外の文を除いた順に、関数型の境界、署名、本体を検査する。
+    let mut body_session = body_session.and_then(|session| session.prepare(module, source_map));
     let mut pending_if: Option<bool> = None;
     let mut seen_declaration_item_spans = BTreeSet::new();
     let mut fn_aliases: Vec<&FnAlias> = Vec::new();
     let mut boundary_functions = super::function_boundaries::Declarations::new(
         super::syntax_helpers::StatementGates { target, profile, test_mode },
     );
-    for item in &module.root.items {
+    for (index, item) in module.root.items.iter().enumerate() {
         if let Stmt::Directive(d) = item {
             if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
                 pending_if = Some(allowed);
@@ -670,7 +670,12 @@ pub(crate) fn typecheck_in_session(
             }
         }
         match item {
-            Stmt::FnDef(f) => boundary_functions.push(f),
+            Stmt::FnDef(f) => {
+                if let Some(session) = &mut body_session {
+                    session.include_function(index);
+                }
+                boundary_functions.push(f);
+            }
             Stmt::FnAlias(alias) => fn_aliases.push(alias),
             Stmt::EnumDef(e) => {
                 let type_key = root_labels.local_type_key(&e.name.name, e.name.span);
@@ -1255,125 +1260,100 @@ pub(crate) fn typecheck_in_session(
     }
 
     checkpoint("impl_collection");
-    let mut pending_if: Option<bool> = None;
-    let mut seen_callable_item_spans = BTreeSet::new();
-    let body_session = body_session.and_then(|session| session.prepare(module, source_map));
-    let boundaries = boundary_functions.resolve(
+    let (boundaries, declarations) = boundary_functions.resolve(
         &import_resolution,
         &fn_aliases,
         body_session.as_ref().map(|prepared| prepared.boundary_inputs()),
     );
     let root_labels = root_labels.with_function_boundaries(&boundaries);
     checkpoint("function_boundaries");
-    // The signature and its body must resolve a type label to the same TypeId.
-    // No binding introduced by another function is visible through this map.
+    // 同じ綴りの型変数も、宣言ごとに異なる型番号と trait 制約を持つ。
     let mut signature_scopes = BTreeMap::new();
-    for item in &module.root.items {
-        if let Stmt::Directive(d) = item {
-            if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
-                pending_if = Some(allowed);
-                continue;
-            }
-        }
-        let allowed = pending_if.unwrap_or(true);
-        pending_if = None;
-        if !allowed {
-            continue;
-        }
-        if materialized_public_surface_definition_file(item, &materialized_public_surface_files) {
-            continue;
-        }
-        if let Some(span) = top_level_definition_span(item) {
-            if !seen_callable_item_spans.insert(span_key(span)) {
-                continue;
-            }
-        }
-        if let Stmt::FnDef(f) = item {
-            let mut f_labels = root_labels.clone();
-            let (ty, bounds_map) = super::signature::declare_signature(
-                &mut ctx,
-                &mut f_labels,
-                f,
-                &traits,
-                &mut diagnostics,
-            );
+    for (definition, &f) in declarations.iter().enumerate() {
+        let mut f_labels = root_labels.clone();
+        let (ty, bounds_map) = super::signature::declare_signature(
+            &mut ctx,
+            &mut f_labels,
+            f,
+            &traits,
+            &mut diagnostics,
+        );
 
-            if let TypeKind::Function {
-                type_params: _,
-                params: _,
-                result: _,
-                effect,
-            } = ctx.get(ty)
-            {
-                if env.lookup_value(&f.name.name).is_some() {
-                    diagnostics.push(resolve_error(
-                        ResolveDiagnosticCode::ItemNameConflict,
-                        "name already used by another item",
-                        f.name.span,
-                    ));
-                    continue;
-                }
-                if enums.contains_key(&f.name.name) || structs.contains_key(&f.name.name) {
-                    diagnostics.push(resolve_error(
-                        ResolveDiagnosticCode::ItemNameConflict,
-                        "name already used by another item",
-                        f.name.span,
-                    ));
-                    continue;
-                }
-                if crate::log::is_verbose() {
-                    driver_log!("typecheck: registering global func {}", f.name.name);
-                }
-                if !prepare_function(
-                    &mut diagnostics, &mut env, &import_resolution, &mut ctx, &f.name, f.no_shadow,
-                    f.params.len(), ty, &bounds_map,
-                ) {
-                    continue;
-                }
-                let has_cross_file_duplicate =
-                    env.qualify_same_signature_func_symbols(&f.name.name, ty, &ctx);
-                let symbol = if has_cross_file_duplicate {
-                    mangle_function_symbol_for_def(&f.name.name, ty, &ctx, f.name.span)
-                } else {
-                    mangle_function_symbol(&f.name.name, ty, &ctx)
-                };
-                if crate::log::is_verbose() {
-                    driver_log!(
-                        "typecheck: registering global func {} sig={}",
-                        f.name.name,
-                        function_signature_string(&ctx, ty)
-                    );
-                }
-                env.insert_global(Binding {
-                    name: f.name.name.clone(),
-                    ty,
-                    visibility: f.vis,
-                    mutable: false,
-                    no_shadow: f.no_shadow,
-                    defined: true,
-                    span: f.name.span,
-                    kind: BindingKind::Func {
-                        constructor: None,
-                        def_id: DefId::from_span(f.name.span),
-                        symbol,
-                        effect,
-                        arity: f.params.len(),
-                        builtin: None,
-                        field_accessor: detect_field_accessor_fn(f),
-                        type_param_bounds: bounds_map.clone(),
-                        inherited_type_args: Vec::new(),
-                    },
-                });
-                if f_labels.mark() != 0 {
-                    signature_scopes.insert(span_key(f.name.span), (f_labels, bounds_map));
-                }
-            } else {
-                diagnostics.push(type_error(
-                    TypeDiagnosticCode::FunctionSignatureNotFunction,
-                    "function signature must be a function type",
+        if let TypeKind::Function {
+            type_params: _,
+            params: _,
+            result: _,
+            effect,
+        } = ctx.get(ty)
+        {
+            if env.lookup_value(&f.name.name).is_some() {
+                diagnostics.push(resolve_error(
+                    ResolveDiagnosticCode::ItemNameConflict,
+                    "name already used by another item",
                     f.name.span,
                 ));
+                continue;
             }
+            if enums.contains_key(&f.name.name) || structs.contains_key(&f.name.name) {
+                diagnostics.push(resolve_error(
+                    ResolveDiagnosticCode::ItemNameConflict,
+                    "name already used by another item",
+                    f.name.span,
+                ));
+                continue;
+            }
+            if crate::log::is_verbose() {
+                driver_log!("typecheck: registering global func {}", f.name.name);
+            }
+            if !prepare_function(
+                &mut diagnostics, &mut env, &import_resolution, &mut ctx, &f.name, f.no_shadow,
+                f.params.len(), ty, &bounds_map,
+            ) {
+                continue;
+            }
+            let has_cross_file_duplicate =
+                env.qualify_same_signature_func_symbols(&f.name.name, ty, &ctx);
+            let symbol = if has_cross_file_duplicate {
+                mangle_function_symbol_for_def(&f.name.name, ty, &ctx, f.name.span)
+            } else {
+                mangle_function_symbol(&f.name.name, ty, &ctx)
+            };
+            if crate::log::is_verbose() {
+                driver_log!(
+                    "typecheck: registering global func {} sig={}",
+                    f.name.name,
+                    function_signature_string(&ctx, ty)
+                );
+            }
+            env.insert_global(Binding {
+                name: f.name.name.clone(),
+                ty,
+                visibility: f.vis,
+                mutable: false,
+                no_shadow: f.no_shadow,
+                defined: true,
+                span: f.name.span,
+                kind: BindingKind::Func {
+                    constructor: None,
+                    def_id: DefId::from_span(f.name.span),
+                    symbol,
+                    effect,
+                    arity: f.params.len(),
+                    builtin: None,
+                    field_accessor: detect_field_accessor_fn(f),
+                    type_param_bounds: bounds_map.clone(),
+                    inherited_type_args: Vec::new(),
+                },
+            });
+            if f_labels.mark() != 0 {
+                signature_scopes.insert(definition, (f_labels, bounds_map));
+            }
+        } else {
+            diagnostics.push(type_error(
+                TypeDiagnosticCode::FunctionSignatureNotFunction,
+                "function signature must be a function type",
+                f.name.span,
+            ));
         }
     }
 
@@ -1397,8 +1377,6 @@ pub(crate) fn typecheck_in_session(
         };
     }
     let mut functions = Vec::new();
-    let mut pending_if = None;
-    let mut seen_function_body_spans = BTreeSet::new();
     let mut bodies = body_session.and_then(|session| {
         session.begin(
             boundaries, &env, &mut ctx, &mut strings, &mut functions,
@@ -1406,73 +1384,54 @@ pub(crate) fn typecheck_in_session(
         )
     });
     checkpoint("body_cache");
-    for (index, item) in module.root.items.iter().enumerate() {
-        if let Some(plan) = bodies.as_mut().filter(|plan| index == plan.boundary()) {
+    // 最初の利用側関数が無効な場合、検査済みの範囲は列の末尾まで続くことがある。
+    for definition in 0..=declarations.len() {
+        if let Some(plan) = bodies.as_mut().filter(|plan| definition == plan.boundary()) {
             plan.record(
                 &env, &ctx, &root_labels, &strings, &functions, &constructor_functions, &diagnostics,
             );
         }
-        if let Stmt::Directive(d) = item {
-            if let Some(allowed) = gate_allows(d, target, profile, test_mode) {
-                pending_if = Some(allowed);
-                continue;
-            }
-        }
-        let allowed = pending_if.unwrap_or(true);
-        pending_if = None;
-        if !allowed {
+        let Some(&f) = declarations.get(definition) else { break };
+        // 宣言に失敗した関数の本体に、同名の別の関数の型を適用しない。
+        let Some(binding) = env.lookup_callable_defined_at(&f.name.name, f.name.span) else {
+            continue;
+        };
+        let f_ty = binding.ty;
+        let (mut body_labels, type_param_bounds) = signature_scopes
+            .remove(&definition)
+            .unwrap_or_else(|| (root_labels.clone(), BoundEnv::new()));
+        if bodies.as_mut().is_some_and(|plan| plan.reuse(definition)) {
             continue;
         }
-        if materialized_public_surface_definition_file(item, &materialized_public_surface_files) {
-            continue;
-        }
-        if let Some(span) = top_level_definition_span(item) {
-            if !seen_function_body_spans.insert(span_key(span)) {
-                continue;
+        let mut nested_functions = super::captures::NestedFunctions::default();
+        match check_function(
+            f,
+            f_ty,
+            None,
+            target,
+            profile,
+            test_mode,
+            &mut ctx,
+            &mut env,
+            &mut body_labels,
+            &mut strings,
+            &enums,
+            &structs,
+            &mut constructor_functions,
+            type_param_bounds,
+            &traits,
+            &impls,
+            &mut nested_functions,
+            &import_resolution,
+            source_map,
+        ) {
+            Ok(mut checked) => {
+                diagnostics.extend(checked.diagnostics);
+                let nested = nested_functions.lift(&mut ctx, &mut checked.function, &mut diagnostics);
+                functions.push(checked.function);
+                functions.extend(nested);
             }
-        }
-        if let Stmt::FnDef(f) = item {
-            // 宣言に失敗した関数の本体に、同名の別の関数の型を適用しない。
-            let Some(binding) = env.lookup_callable_defined_at(&f.name.name, f.name.span) else {
-                continue;
-            };
-            let f_ty = binding.ty;
-            let (mut body_labels, type_param_bounds) = signature_scopes
-                .remove(&span_key(f.name.span))
-                .unwrap_or_else(|| (root_labels.clone(), BoundEnv::new()));
-            if bodies.as_mut().is_some_and(|plan| plan.reuse(index)) {
-                continue;
-            }
-            let mut nested_functions = super::captures::NestedFunctions::default();
-            match check_function(
-                f,
-                f_ty,
-                None,
-                target,
-                profile,
-                test_mode,
-                &mut ctx,
-                &mut env,
-                &mut body_labels,
-                &mut strings,
-                &enums,
-                &structs,
-                &mut constructor_functions,
-                type_param_bounds,
-                &traits,
-                &impls,
-                &mut nested_functions,
-                &import_resolution,
-                source_map,
-            ) {
-                Ok(mut checked) => {
-                    diagnostics.extend(checked.diagnostics);
-                    let nested = nested_functions.lift(&mut ctx, &mut checked.function, &mut diagnostics);
-                    functions.push(checked.function);
-                    functions.extend(nested);
-                }
-                Err(mut diags) => diagnostics.append(&mut diags),
-            }
+            Err(mut diags) => diagnostics.append(&mut diags),
         }
     }
 
@@ -1864,6 +1823,8 @@ fn struct_constructor_policy(
 
 #[cfg(test)]
 mod tests {
+    mod declarations;
+
     use alloc::string::String;
 
     use crate::compiler::{BuildProfile, CompileTarget};

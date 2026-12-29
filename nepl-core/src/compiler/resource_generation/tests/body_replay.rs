@@ -245,3 +245,30 @@ fn main %fn void i32 \void:
     let stats = cache.body_prefix_stats();
     assert_eq!((stats.stores, stats.hits, stats.reused_functions), (1, 1, 4));
 }
+
+#[test]
+fn excluded_items_do_not_shift_the_boundary_of_cached_functions() {
+    const DEPENDENCY: &str = r#"#if[profile=release]
+fn unused %fn void i32 \void: unavailable
+pub fn saved %fn void i32 \void: 7
+"#;
+    // 編集位置の宣言も対象外にすると、有効な関数列の末尾に記録境界が来る。
+    for (entry, tail, checked) in [
+        ("saved", "", 1),
+        ("main", "fn main %fn void i32 \\void: saved\n", 3),
+    ] {
+        let mut cache = session();
+        for n in [3, 4] {
+            let source = alloc::format!(
+                "#entry {entry}\n#target core\n#no_prelude\n#import \"./lib\" as *\n\
+                 #if[profile=release]\nfn inactive %fn void i32 \\void: {n}\n{tail}"
+            );
+            let cached = check(&mut cache, &source, DEPENDENCY).unwrap();
+            let fresh = check(&mut session(), &source, DEPENDENCY).unwrap();
+            assert_eq!(cached.wasm, fresh.wasm);
+        }
+        let stats = cache.body_prefix_stats();
+        assert_eq!((stats.stores, stats.hits, stats.reused_functions), (1, 1, 1));
+        assert_eq!(stats.checked_functions, checked);
+    }
+}
