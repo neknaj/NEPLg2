@@ -6,7 +6,7 @@ const fs: typeof import("node:fs") = require("node:fs");
 const http: typeof import("node:http") = require("node:http");
 const path: typeof import("node:path") = require("node:path");
 
-function serve(dist: string, wasmDelayMs = 0) {
+function serve(dist: string, wasmDelayMs = 0, beforeMain?: () => Promise<void> | undefined) {
     const root = path.resolve(dist);
     const mime: Record<string, string> = {
         ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -25,7 +25,9 @@ function serve(dist: string, wasmDelayMs = 0) {
         const send = () => {
             if (!res.destroyed) fs.createReadStream(file).pipe(res);
         };
-        if (wasmDelayMs && file.endsWith(".wasm")) setTimeout(send, wasmDelayMs);
+        const ready = relative === "dist_ts/main.js" && beforeMain?.();
+        if (ready) ready.then(send, () => res.writeHead(503).end());
+        else if (wasmDelayMs && file.endsWith(".wasm")) setTimeout(send, wasmDelayMs);
         else send();
     });
 }

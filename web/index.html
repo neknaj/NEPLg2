@@ -113,7 +113,23 @@
     <script src="./dist_ts/language/markdown/md-provider.js"></script>
     <script src="./dist_ts/language/neplg2/neplg2-provider.js"></script>
     <script src="./dist_ts/library/canvas-editor-lib.js"></script>
-    <script type="module" src="dist_ts/main.js"></script>
+    <script>
+        // Trunk は Wasm の初期化前に bindings を公開することがある。
+        // 起動通知は遅延実行されるモジュールより先に登録する。
+        const compilerReady = new Promise((resolve, reject) => {
+            window.addEventListener('TrunkApplicationStarted', resolve, { once: true });
+            window.addEventListener('TrunkApplicationStartupFailed', event => reject(event.detail.error), { once: true });
+        });
+        Promise.all([compilerReady, import('./dist_ts/main.js')])
+            .then(([, app]) => app.startApp())
+            .catch(error => {
+                const alert = document.createElement('p');
+                alert.setAttribute('role', 'alert');
+                alert.textContent = 'Playground の起動に失敗した。ページの再読み込みが必要である。';
+                document.getElementById('workspace-root').replaceChildren(alert);
+                console.error('[Playground] Startup failed', error);
+            });
+    </script>
 </body>
 
 </html>

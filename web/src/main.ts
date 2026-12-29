@@ -13,14 +13,7 @@ import { PlaygroundPanelManager } from './workspace/panel-manager.js';
 declare const NEPLg2LanguageProvider: any;
 
 console.log('[Playground] main.js loaded (panel workspace)');
-// Trunk の初期化とこのモジュールの評価は、どちらが先に完了してもよい。
-if (window.wasmBindings) {
-    startApp();
-} else {
-    window.addEventListener('TrunkApplicationStarted', startApp, { once: true });
-}
-
-function startApp() {
+export function startApp() {
     const wasm = window.wasmBindings;
     const vfs = new VFS();
     const guiFontResourceMountPromise: Promise<GuiFontResourceMountResult> = mountBundledGuiFontResources(vfs);

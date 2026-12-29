@@ -478,7 +478,8 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     const dist = process.env.NEPL_DIST || (fs.existsSync("dist/index.html") ? "dist" : "web/dist");
     assert.ok(fs.existsSync(path.join(dist, "index.html")), "Run trunk build before the browser tests.");
     // Trunk の初期化が 1 秒を超える環境でも、初期文書は VFS への登録後に開く。
-    const server = serve(dist, 1200);
+    let beforeMain: (() => Promise<void>) | undefined;
+    const server = serve(dist, 1200, () => beforeMain?.());
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
     const address = server.address();
@@ -494,6 +495,36 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
         await openPlayground(page, url);
         assert.equal(await page.locator(".terminal-content .xterm").count(), 1);
         assert.ok(await page.evaluate(() =>
+            window.panelManager.getFirstEditorRuntime().editor.getRawEditor().text.length > 0));
+    });
+    await t.test("the compiler can finish before the application module loads", async t => {
+        const late = await browser.newPage();
+        t.after(() => late.close());
+        late.on("pageerror", error => errors.push(error.message));
+        // サーバーが分離ヘッダーを付与する構成では、初期化中の再読み込みが発生しない。
+        await late.route(url, async route => {
+            const response = await route.fetch();
+            await route.fulfill({ response, headers: {
+                ...response.headers(),
+                "Cross-Origin-Embedder-Policy": "require-corp",
+                "Cross-Origin-Opener-Policy": "same-origin",
+            } });
+        });
+        await late.addInitScript(() => {
+            window.addEventListener("TrunkApplicationStarted", () => {
+                document.documentElement.dataset.compilerReady = "true";
+            }, { once: true });
+        });
+        let delayed = false;
+        beforeMain = async () => {
+            await late.waitForFunction(() => document.documentElement?.dataset.compilerReady === "true");
+            delayed = true;
+        };
+        t.after(() => { beforeMain = undefined; });
+        await openPlayground(late, url);
+        assert.equal(delayed, true);
+        assert.equal(await late.locator(".terminal-content .xterm").count(), 1);
+        assert.ok(await late.evaluate(() =>
             window.panelManager.getFirstEditorRuntime().editor.getRawEditor().text.length > 0));
     });
     await t.test("input editing, history and reflow", () => editCommand(page));
