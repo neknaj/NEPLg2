@@ -1,0 +1,114 @@
+//: # ウィンドウへの表示
+//:
+//: ウィンドウの生成時に RGBA8888 画像の初期寸法を指定する。
+//: ホストには呼び出し中だけ画素を貸し出し、転送完了後に再利用できる。
+//: 表示要求が失敗した場合は直前に提示した画像を保持する。
+
+#indent 4
+#import "alloc/gui/render2d/software_surface" as *
+#import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "core/gui/dirty_region" as { DirtyRegion }
+#import "core/gui/geometry" as *
+#import "alloc/string/storage" as storage
+#import "core/gui/error" as *
+#import "core/math" as *
+#import "core/field" as field
+#import "core/mem" as { RegionToken, region_ptr, region_size }
+#import "core/mem/internal" as memory
+#import "core/result" as *
+#import "core/str" as string
+#import "std/gui/window" as *
+#import "./status" as status
+
+#extern "nepl_gui" "window_open" fn open_raw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+#extern "nepl_gui" "window_present" fn present_raw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+#extern "nepl_gui" "window_transfer" fn transfer_raw %impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+#extern "nepl_gui" "window_close" fn close_raw %impure fn i32 i32
+
+//: ## open
+//: 幅と高さは画素単位、表題は UTF-8 で渡す。画素面のバイト数が
+//: 正の i32 に収まらない場合は、ウィンドウを作らず InvalidGeometry を返す。
+//: 成功時に受け取った識別子は最後に close に渡す。
+pub fn open %impure fn i32 impure fn i32 impure fn str Result WindowId GuiError \width\height\title:
+    match gui_rgba8888_software_surface_shape width height:
+        Result::Err _: Result::Err GuiError::InvalidGeometry
+        Result::Ok _:
+            let data memory::mem_ptr_addr storage::string_data_ptr title
+            let id open_raw width height data string::len title
+            if gt id 0:
+                then: window_id_result id
+                else: Result::Err status::failure id
+
+//: ## present
+//: 完成した画像を一度提示する。幅、高さ、行のバイト数、バッファ長を併せて渡す。
+//: 画素面からバイト列への所有権の移動は定数時間であり、画素の転送量は幅と高さの積に比例する。
+//: 失敗した場合も画素面は消費される。
+pub fn present %impure fn WindowId impure fn GuiRgba8888SoftwareSurfaceOwner Result unit GuiError \window\surface:
+    let width gui_rgba8888_software_surface_width &surface
+    let height gui_rgba8888_software_surface_height &surface
+    let stride gui_rgba8888_software_surface_stride_bytes &surface
+    let pixels finish surface
+    let address memory::mem_ptr_addr bytes::data_ptr &pixels
+    let count bytes::len &pixels
+    let result present_raw window_id_raw &window width height stride address count
+    bytes::free pixels
+    status::outcome result
+
+//: ## transfer
+//: 左上を原点とし、RGBA8888 の連続した画素列から更新範囲を転送する。
+//: 先頭の画素から行優先で格納し、行末に余白を含めない。
+//: 初回表示と寸法変更時には全面を指定する。部分更新では範囲外の画素を保持する。
+//: 呼び出しが完了すると、転送の成否にかかわらず画素列を再利用できる。
+//: 転送量は更新範囲の画素数に比例する。
+pub fn transfer %impure fn WindowId impure fn GuiSize impure fn &ByteBuf impure fn DirtyRegion Result unit GuiError \window\size\pixels\region:
+    let w width &size
+    let h height &size
+    match gui_rgba8888_software_surface_shape w h:
+        Result::Err _: Result::Err GuiError::InvalidGeometry
+        Result::Ok shape:
+            let stride gui_rgba8888_software_surface_shape_stride_bytes &shape
+            let count bytes::len pixels
+            if ne count gui_rgba8888_software_surface_shape_byte_len &shape:
+                then: Result::Err GuiError::InvalidGeometry
+                else:
+                    let address memory::mem_ptr_addr bytes::data_ptr pixels
+                    transfer_region window w h stride address count region
+
+//: ## transfer
+//: 呼び出し中だけ画素面を借用する。呼び出し完了後、同じ面に次の変更を書き込める。
+//: 幅、高さ、行幅と領域は同じ所有者から得る。領域のアドレスはホスト呼び出し中に限り有効である。
+pub fn transfer %impure fn WindowId impure fn &GuiRgba8888SoftwareSurfaceOwner impure fn DirtyRegion Result unit GuiError \window\surface\region:
+    let w gui_rgba8888_software_surface_width surface
+    let h gui_rgba8888_software_surface_height surface
+    let stride gui_rgba8888_software_surface_stride_bytes surface
+    let count gui_rgba8888_software_surface_byte_len surface
+    let data %&RegionToken u8 field::get_ref surface "storage"
+    if gt count region_size data:
+        then Result::Err GuiError::InvalidGeometry
+        else:
+            let address memory::mem_ptr_addr region_ptr data
+            transfer_region window w h stride address count region
+
+//: 空の範囲を含め、すべての要求を同じ転送機器で検査する。
+fn transfer_region %impure fn WindowId impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn i32 impure fn DirtyRegion Result unit GuiError \window\w\h\stride\address\count\region:
+    let rect match region:
+        DirtyRegion::Full: gui_rect_new 0 0 w h
+        DirtyRegion::Rect r: r
+        DirtyRegion::Empty: gui_rect_new 0 0 0 0
+    let result transfer_raw window_id_raw &window w h stride address count x &rect y &rect width &rect height &rect
+    status::outcome result
+
+//: ## present
+//: 画素面の所有権を受け取り、指定範囲を転送した後に画素面を解放する。
+//: 同じ面を続けて使う場合は transfer に面の借用を渡す。
+pub fn present %impure fn WindowId impure fn DirtyRegion impure fn GuiRgba8888SoftwareSurfaceOwner Result unit GuiError \window\region\surface:
+    let result transfer window &surface region
+    match gui_rgba8888_software_surface_free surface:
+        Result::Ok _: result
+        Result::Err _: Result::Err GuiError::BackendFailure
+
+//: ## close
+//: 表示先を解放する。閉じた識別子の再使用はホストが拒否する。
+pub fn close %impure fn WindowId Result unit GuiError \window:
+    status::outcome close_raw window_id_raw &window

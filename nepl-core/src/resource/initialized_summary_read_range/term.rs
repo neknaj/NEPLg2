@@ -39,9 +39,12 @@ fn project(types: &TypeCtx, root: &Place, path: &[Selector]) -> Option<Place> {
             ),
             Selector::Shared => {
                 // str の先頭セルは不変のバイト数を保持する。
-                // 可変参照や一般のポインタからはこの事実を導出しない。
+                // 排他借用では所有者の直下のフィールドだけを対象とし、
+                // 初期化範囲を移す際に借用中のフィールドの不変性を確認する。
                 let target = match kind {
                     TypeKind::Reference(target, false) => *target,
+                    TypeKind::Reference(target, true) if path.len() == 2
+                        && crate::resource::owner_summary_owner_token_type::type_contains_owner_token(types, *target) => *target,
                     TypeKind::Str => types.i32(),
                     _ => return None,
                 };
@@ -166,7 +169,7 @@ impl CountTerm {
         }
     }
 
-    /// 同じ値であることが既に証明された経路に限る。生ポインタ、可変参照、
+    /// 同じ値であることが既に証明された経路に限る。生ポインタ、
     /// 列挙子、動的な添字を経由するときは不変のフィールドとして扱えない。
     pub(super) fn capture(
         types: &TypeCtx,
@@ -224,6 +227,36 @@ impl CountTerm {
     ) -> Option<Self> {
         if let Self::Direct(Operand::Literal(_)) = self {
             return Some(self.clone());
+        }
+        // 反復の中で参照を渡すときも、不変の仮引数を同じ型のまま再借用する場合は
+        // 射影の起点が変わらない。一時値の別名や反復初回の長さは使用しない。
+        if let Self::Projected { parameter, path } = self {
+            let arg = args.get(*parameter)?;
+            let mut origin = inputs?.operand(arg);
+            if origin.is_none() && inputs?.repeated(arg) {
+                if let TypeKind::Reference(target, true) = types.get_ref(types.resolve_id(arg.ty)) {
+                    for block in &inputs?.function().blocks {
+                        crate::resource::model::visit_ops(&block.ops, &mut |op| {
+                            if let crate::resource::model::ResourceOp::Borrow { source, output, .. } = op {
+                                if output == arg {
+                                    origin = params.iter().position(|p| !p.mutable
+                                        && types.same_type(p.ty, arg.ty)
+                                        && crate::resource::place_utils::reference_target_place(
+                                            &p.place, *target,
+                                        ) == *source
+                                    ).map(Operand::Parameter);
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            if let Some(Operand::Parameter(index)) = origin {
+                let mapped = Self::Projected { parameter: index, path: path.clone() };
+                if types.same_type(params.get(index)?.ty, arg.ty) && mapped.valid(types, params) {
+                    return Some(mapped);
+                }
+            }
         }
         let arg = self.instantiate(types, inputs, args)?;
         let result = Self::capture(types, params, inputs?, aliases, &arg)?;

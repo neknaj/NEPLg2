@@ -1019,6 +1019,7 @@ const webFontResourceVfs = read("web/src/gui-font/font-resource-vfs.ts");
 const webFontHost = withoutComments(read("web/src/gui-font/host.ts"));
 const webFontRaster = withoutComments(read("web/src/gui-font/raster.ts"));
 const webFontPreview = withoutComments(read("web/gui/font-preview.nepl"));
+const allocFontPaint = withoutComments(read("stdlib/alloc/gui/font/paint.nepl"));
 const webPreviewText = withoutComments(read("stdlib/platforms/gui/web/preview_text.nepl"));
 const webTextProtocol = withoutComments(read("stdlib/platforms/gui/web/stdout_protocol.nepl"));
 const webPreviewStdout = withoutComments(read("web/src/gui-preview/stdout-protocol.ts"));
@@ -1032,13 +1033,15 @@ const webIndex = read("web/index.html");
 const webGuiPreviewBitmapRasterizer = withoutComments(read("web/src/gui-preview/bitmap-rasterizer.ts"));
 const webFontResourceBehaviorTest = read("nodesrc/test_web_gui_font_resource_vfs_behavior.js");
 const todo = read("todo.md");
+const guiCounterTextSource = withoutComments(read("examples/gui_counter.nepl"));
+const mandelbrotLabels = withoutComments(read("examples/gui_mandelbrot.nepl"));
+const breakoutLabels = withoutComments(read("examples/gui_breakout.nepl"));
+const verticalLabels = withoutComments(read("examples/gui_vertical_text.nepl"));
 const guiExampleTextSources = [
-    read("examples/gui_counter.nepl"),
     read("examples/gui_calculator.nepl"),
     read("examples/gui_scientific_calculator.nepl"),
-    read("examples/gui_mandelbrot.nepl"),
     read("examples/gui_life.nepl"),
-    read("examples/gui_breakout.nepl"),
+
 ].map(withoutComments);
 
 assertMatch(
@@ -6361,7 +6364,32 @@ for (const example of guiExampleTextSources) {
     assertMatch(example, /^\s*(?:match\s+)?text\s+\w+\s+\d+\s+GuiWebTextAlign::/m,
         "each GUI example must send its labels through text");
 }
-assertNoMatch([webTextProtocol, ...guiExampleTextSources].join("\n"), /\b(?:gui_web_stdout_text_i32|text_i32)\b/,
+assertMatch(guiCounterTextSource, /^#import "alloc\/gui\/font\/paint" as \*/m,
+    "Counter must use the shared NEPL font renderer");
+assertOrderedFragments(functionSlice(guiCounterTextSource, "counter_labels"), [
+    "place view centered panel 16", "place view centered button_rect 9",
+    "Label number_origin digits min 1024 font_size view 28 TextAlign::Center",
+    "button_config_text", "Label caption_origin text min 1024 font_size view item.em TextAlign::Center",
+    "draw surface face number", "draw painted face caption",
+], "Counter must draw both centered labels on the same surface");
+assertOrderedFragments(functionSlice(guiCounterTextSource, "counter_present"), [
+    "format_radix value 10", "counter_render face layout digits", "present window DirtyRegion::Full surface",
+], "Counter must present the decimal value in the completed frame");
+assertMatch(mandelbrotLabels, /^#import "alloc\/gui\/font\/paint" as \*/m,
+    "Mandelbrot must use the shared NEPL font renderer");
+assertOrderedFragments(functionSlice(mandelbrotLabels, "mandelbrot_button"), [
+    "fill surface rect color", "draw painted face mandelbrot_label origin caption size",
+], "Mandelbrot labels are drawn on the button surface");
+assertOrderedFragments(functionSlice(mandelbrotLabels, "mandelbrot_number"), [
+    "format_radix value 10", "draw surface face mandelbrot_label origin digits size",
+], "Mandelbrot draws its numeric status on the same surface");
+for (const example of [breakoutLabels, verticalLabels]) {
+    assertMatch(example, /^#import "alloc\/gui\/font\/paint" as \*/m, "Labels use the NEPL rasterizer");
+    assertMatch(example, /\bdraw \w+ face /, "The font is applied to the shared surface");
+    assertNoMatch(example, /gui_web_stdout_|GuiWebTextAlign/, "No legacy drawing output");
+}
+assertMatch(verticalLabels, /GuiWritingMode::VerticalRl/, "Japanese columns use vertical glyph layout");
+assertNoMatch([webTextProtocol, guiCounterTextSource, mandelbrotLabels, breakoutLabels, verticalLabels, ...guiExampleTextSources].join("\n"), /\b(?:gui_web_stdout_text_i32|text_i32)\b/,
     "Web text must use overload selection for integers");
 
 assertOrderedFragments(webMain, ["loadPreviewFont(vfs, guiFontResourceMountPromise)", "floatingGui.setFont(font)"],
@@ -6376,23 +6404,40 @@ assertOrderedFragments(functionSlice(webFontPreview, "render_font"), [
     "gui_font_registered_face_register_bytes", "gui_font_registered_face_error_free",
     "render_all &face count", "gui_font_registered_face_free face",
 ], "each batch must release the registration error or the registered face");
+assertNoMatch(allocFontPaint, /#(?:extern|target)\b|#import\s+"(?:std|platforms)\//,
+    "label layout and mask generation must not require a host or a platform module");
+assertOrderedFragments(functionSlice(allocFontPaint, "mask"), [
+    "layout face &screen label &run", "Option::None: Result::Ok Option::None",
+    "rasterize face run", "LabelMask rect pixels",
+], "the shared label mask must retain the clipped rectangle and the corresponding pixels");
+assertOrderedFragments(functionSlice(allocFontPaint, "draw"), [
+    "mask face screen &label", "gui_rgba8888_software_surface_free surface",
+    "Option::None: Result::Ok surface", "into_pixels tile", "blend 4 surface rect label.color &pixels", "free pixels",
+], "a label must consume its surface, use the shared mask, and release the mask after blending");
 assertOrderedFragments(functionSlice(webFontPreview, "render_request"), [
-    "layout face request", "present_empty index", "rasterize face run", "present index &pixels rect", "free pixels",
-], "NEPL must transfer empty runs and release rasterized pixels after synchronous presentation");
-for (const name of ["preview_text_info", "preview_text_byte", "preview_text_present"]) {
+    "mask face screen &label", "present_empty index", "into_pixels tile", "present index &pixels rect", "free pixels",
+], "NEPL must transfer empty runs and release the shared mask after synchronous presentation");
+for (const name of ["preview_text_info", "preview_text_byte", "preview_text_present", "preview_text_input", "preview_text_output"]) {
     assert(webPreviewText.includes('#extern "nepl_gui_web" "' + name + '"') && webFontRaster.includes(name),
         "the Web and NEPL preview hosts must agree on " + name);
 }
 assertOrderedFragments(webFontRaster, [
     "encoder.encode(r.text)", "r.mode === 'vertical-rl'", "index !== masks.length",
     "bytesAt(ptr, width * height * 4)", "pixels[4 * i + 3]", "preview_text_present: present",
-    "api.main(requests.length)", "masks.length !== runs.length",
+    "api.main(count, 1, color.red, color.green, color.blue, color.alpha)", "api.main(count, 0)", "masks.length !== runs.length",
 ], "the preview must transmit UTF-8 and retain one RGBA coverage mask per run in order");
 assertOrderedFragments(webGuiPreviewBitmapRasterizer, [
     "command.kind !== 'text-run'", "font.kind === 'loading'", "font.rasterize(requests)",
     "result.kind === 'err'", "result.masks.length !== requests.length", "kind: 'text-mask'",
-    "blendGuiPreviewTextMask(buffer, command.mask, command.color)", "mask.alpha[sample++]", "writeGuiPreviewBitmapColor",
+    "composite: font.composite", "command.composite(buffer, command.mask, command.color)", "if (error)",
 ], "text must use the NEPL masks in command order and propagate rasterization failures");
+assertOrderedFragments(functionSlice(webPreviewText, "composite"), [
+    "read_background mask_ptr count", "sample_mask::blend &storage 0 count color &mask 0 1 4",
+    "published write_pixels pixels count", "free storage", "free mask",
+], "NEPL must blend the full tile before returning it and release both buffers");
+assertNoMatch([webFontRaster, webGuiPreviewBitmapRasterizer].join("\n"),
+    /\b(?:blendGuiPreviewTextMask|writeGuiPreviewBitmapColor|covered)\b/,
+    "the host must only transfer the mask and the corresponding background and output rows");
 assertOrderedFragments(webPreviewCanvas, [
     "prepareGuiPreviewCommands(buffer", "prepared.kind === 'err'", "rasterizeGuiPreviewCommand(buffer",
     "rasterized.kind === 'err'", "presentGuiPreviewBitmapToCanvas(ctx, buffer)",
@@ -30455,19 +30500,23 @@ assertOrderedFragments(
     "alloc/gui/render2d/composite F5bq scale alpha must validate mask range and overflow before returning effective source alpha",
 );
 assertOrderedFragments(
-    functionSlice(allocRender2dCompositeImpl, "gui_rgba8888_source_over_alpha_mask_channel"),
+    functionSlice(allocRender2dCompositeImpl, "channel"),
+    ["div_s add mul source foreground mul dest background total"],
+    "SourceOver must divide after adding both weighted color channels",
+);
+assertOrderedFragments(
+    functionSlice(allocRender2dCompositeImpl, "source_over"),
     [
-        "if eq out_alpha_num 0",
-        "then Result::Ok 0",
-        "let source_premul_num %i32 mul mul source_channel source_alpha 255",
-        "let dest_premul_num %i32 mul mul dest_channel dest_alpha inverse_source_alpha",
-        "let out_premul_num %i32 add source_premul_num dest_premul_num",
-        "let out_channel %i32 div_s out_premul_num out_alpha_num",
-        "if or lt out_channel 0 gt out_channel 255",
-        "GuiRgba8888SourceOverAlphaMaskErrorKind::OutputChannelOutOfRange",
-        "Result::Ok out_channel",
+        "let alpha shr_u source 24",
+        "let foreground mul alpha 255",
+        "let background mul shr_u dest 24 sub 255 alpha",
+        "let total add foreground background",
+        "if eq total 0", "then: 0",
+        "let red channel", "let green channel", "let blue channel",
+        "let opacity div_s total 255",
+        "or or red shl green 8 or shl blue 16 shl opacity 24",
     ],
-    "alloc/gui/render2d/composite F5bq channel helper must use numerator-preserving straight-alpha SourceOver with zero-alpha guard and channel range check",
+    "the packed RGBA path must guard transparent pixels and preserve the same denominator for all channels",
 );
 assertOrderedFragments(
     functionSlice(allocRender2dCompositeImpl, "gui_rgba8888_source_over_alpha_mask_checked_u8"),
@@ -30497,12 +30546,9 @@ assertOrderedFragments(
     [
         "let source_alpha_raw %i32 cast a source",
         "gui_rgba8888_source_over_alpha_mask_scale_alpha mask_alpha mask_alpha_max source_alpha_raw",
-        "let inverse_source_alpha %i32 sub 255 source_alpha",
-        "let dest_alpha %i32 cast a dest",
-        "let out_alpha_num %i32 add mul source_alpha 255 mul dest_alpha inverse_source_alpha",
-        "let out_alpha %i32 div_s out_alpha_num 255",
-        "let source_r %i32 cast r source",
-        "gui_rgba8888_source_over_alpha_mask_channel",
+        "let foreground or and packed source 16777215 shl source_alpha 24",
+        "let mixed source_over foreground packed dest",
+        "let out_alpha shr_u mixed 24",
         "gui_rgba8888_source_over_alpha_mask_build_color out_r out_g out_b out_alpha",
     ],
     "alloc/gui/render2d/composite F5bq public helper must keep the alpha numerator, avoid early premul division, and range-check before output pixel construction",

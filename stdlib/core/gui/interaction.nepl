@@ -1,0 +1,160 @@
+//: # core/gui/interaction
+//: 一つのウィンドウで主ボタンの押下から解放までを追跡する。
+//: 入力装置、描画先、時刻の取得に依存しない。各イベントの処理時間と記憶量は一定である。
+
+#indent 4
+
+#import "core/field" as field
+#import "core/gui/event" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+
+//: 押下時と解放時に同じ操作を指すことを確認するための識別子の組である。
+//: 同じ操作を持つ異なるウィジェットと、同じ位置で内容が変化した操作を区別する。
+pub struct PointerTarget:
+    widget %WidgetId
+    action %ActionId
+
+impl Clone for PointerTarget:
+    fn clone %fn &PointerTarget PointerTarget \target:
+        *target
+
+impl Copy for PointerTarget:
+    fn copy_mark %fn PointerTarget PointerTarget \target:
+        target
+
+//: 押下を開始したポインターとその対象を保持する。
+pub struct PointerPress:
+    pointer_id %i32
+    target %PointerTarget
+
+impl Clone for PointerPress:
+    fn clone %fn &PointerPress PointerPress \press:
+        *press
+
+impl Copy for PointerPress:
+    fn copy_mark %fn PointerPress PointerPress \press:
+        press
+
+//: 最初の有効な押下から同じポインターの解放または取消まで対象を保持する。
+//: 同時に複数の操作を許す場合は、独立した操作ごとに状態を保持する。
+pub enum PointerCapture:
+    Idle
+    Pressed %PointerPress
+
+impl Clone for PointerCapture:
+    fn clone %fn &PointerCapture PointerCapture \capture:
+        *capture
+
+impl Copy for PointerCapture:
+    fn copy_mark %fn PointerCapture PointerCapture \capture:
+        capture
+
+//: 次の入力に引き継ぐ状態と、今回の解放によって確定した操作を区別する。
+pub struct PointerStep:
+    capture %PointerCapture
+    action %Option ActionId
+
+impl Clone for PointerStep:
+    fn clone %fn &PointerStep PointerStep \step:
+        *step
+
+impl Copy for PointerStep:
+    fn copy_mark %fn PointerStep PointerStep \step:
+        step
+
+//: 現在のレイアウトで操作可能なウィジェットとその操作を関連付ける。
+pub fn pointer_target %fn WidgetId fn ActionId PointerTarget \widget\action:
+    PointerTarget widget action
+
+//: 次のイベントに引き継ぐ状態を返す。
+pub fn pointer_capture %fn &PointerStep PointerCapture \step:
+    *field::get_ref step "capture"
+
+//: この入力で確定した操作を返す。操作の開始時や取消時には値を持たない。
+pub fn pointer_action %fn &PointerStep Option ActionId \step:
+    *field::get_ref step "action"
+
+//: 操作を確定せずに次の状態を返す。
+fn pending %fn PointerCapture PointerStep \capture:
+    PointerStep capture none
+
+//: 有効な対象で主ボタンを押した場合に限り、操作を開始する。
+fn begin_press %fn &PointerEvent fn Option PointerTarget PointerStep \pointer\hit:
+    match pointer_event_button pointer:
+        PointerButton::Primary:
+            match hit:
+                Option::Some target:
+                    let press %PointerPress PointerPress pointer_event_pointer_id pointer target
+                    pending PointerCapture::Pressed press
+                Option::None:
+                    pending PointerCapture::Idle
+        _:
+            pending PointerCapture::Idle
+
+//: 再描画後もウィジェットと操作の両方が同じ場合に限り、操作を確定する。
+fn release_action %fn &PointerPress fn Option PointerTarget Option ActionId \press\hit:
+    match hit:
+        Option::Some target:
+            let initial %PointerTarget *field::get_ref press "target"
+            let widget %WidgetId *field::get_ref &target "widget"
+            let action %ActionId *field::get_ref &target "action"
+            let same_widget %bool eq widget_id_raw &widget widget_id_raw field::get_ref &initial "widget"
+            let same_action %bool eq action_id_raw &action action_id_raw field::get_ref &initial "action"
+            if and same_widget same_action then some action else none
+        Option::None:
+            none
+
+//: 他のポインターの移動、解放、取消では進行中の操作を変更しない。
+fn continue_press %fn PointerCapture fn &PointerEvent fn Option PointerTarget PointerStep \capture\pointer\hit:
+    match capture:
+        PointerCapture::Idle:
+            match pointer_event_kind pointer:
+                PointerEventKind::Down:
+                    begin_press pointer hit
+                _:
+                    pending capture
+        PointerCapture::Pressed press:
+            let owner %i32 *field::get_ref &press "pointer_id"
+            if ne owner pointer_event_pointer_id pointer:
+                then pending capture
+                else:
+                    match pointer_event_kind pointer:
+                        PointerEventKind::Cancel:
+                            pending PointerCapture::Idle
+                        PointerEventKind::Up:
+                            match pointer_event_button pointer:
+                                PointerButton::Primary:
+                                    PointerStep PointerCapture::Idle release_action &press hit
+                                _:
+                                    pending PointerCapture::Idle
+                        _:
+                            pending capture
+
+//: 同一ウィンドウのイベントを発生順に適用する。初期状態は `PointerCapture::Idle` である。
+//: 押下と解放では現在の表示範囲とレイアウトから求めた対象を渡す。
+//: 範囲外、無効な対象、その他のイベントには `none` を渡す。
+//: フォーカスの喪失、閉鎖要求、中断、停止で取消とする。タイマーや再描画は操作を保持する。
+pub fn pointer_step %fn PointerCapture fn GuiEvent fn Option PointerTarget PointerStep \capture\event\hit:
+    match event:
+        GuiEvent::Pointer pointer:
+            continue_press capture &pointer hit
+        GuiEvent::Window window:
+            match window_event_kind &window:
+                WindowEventKind::Unfocused:
+                    pending PointerCapture::Idle
+                WindowEventKind::CloseRequested:
+                    pending PointerCapture::Idle
+                _:
+                    pending capture
+        GuiEvent::Lifecycle lifecycle:
+            match lifecycle:
+                LifecycleEvent::Suspended:
+                    pending PointerCapture::Idle
+                LifecycleEvent::Stopped:
+                    pending PointerCapture::Idle
+                _:
+                    pending capture
+        _:
+            pending capture

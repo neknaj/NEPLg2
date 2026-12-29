@@ -11,6 +11,7 @@ function readRepoFile(...parts) {
 
 function runWebGuiMandelbrotTransportContractRegression() {
     const mandelbrotSource = readRepoFile("examples", "gui_mandelbrot.nepl");
+    const compatibility = readRepoFile("tests", "fixtures", "gui_web_video_memory.nepl");
     const webStdoutSource = readRepoFile("stdlib", "platforms", "gui", "web", "stdout_protocol.nepl");
     const commandSource = readRepoFile("web", "src", "gui-preview", "commands.ts");
     const stdoutProtocolSource = readRepoFile("web", "src", "gui-preview", "stdout-protocol.ts");
@@ -25,9 +26,11 @@ function runWebGuiMandelbrotTransportContractRegression() {
 
     assert.match(mandelbrotSource, /fn mandelbrot_model_hd[\s\S]*mandelbrot_model_new 1280 648 1 64 MandelbrotMode::HD/);
     assert.match(mandelbrotSource, /fn mandelbrot_model_detail[\s\S]*mandelbrot_model_new 1280 648 1 96 MandelbrotMode::Detail/);
-    assert.match(mandelbrotSource, /gui_web_stdout_rgba_row_begin/);
-    assert.match(mandelbrotSource, /gui_web_stdout_rgba_row_pixel/);
-    assert.match(mandelbrotSource, /gui_web_stdout_rgba_row_end/);
+    assert.doesNotMatch(mandelbrotSource, /platforms\/gui\/web|gui_web_|rgba-row|GuiWebEvent/);
+    assert.match(mandelbrotSource, /rasterize panel image cell model mandelbrot_sample/);
+    assert.match(mandelbrotSource, /present window DirtyRegion::Full frame/);
+    assert.match(mandelbrotSource, /transfer window &frame DirtyRegion::Rect area/);
+    assert.match(mandelbrotSource, /viewport design screen/);
     assert.match(mandelbrotSource, /--test-hd-contract/);
     assert.match(mandelbrotSource, /--test-responsive-contract/);
     assert.match(mandelbrotSource, /--video-memory-once/);
@@ -41,35 +44,30 @@ function runWebGuiMandelbrotTransportContractRegression() {
     assert.match(mandelbrotSource, /MandelbrotMode::Responsive/);
     assert.match(mandelbrotSource, /fn mandelbrot_model_for_surface[\s\S]*mandelbrot_model_new sample_width sample_height 1 64 MandelbrotMode::Responsive/);
     assert.match(mandelbrotSource, /fn mandelbrot_update_window[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_model_for_surface width height[\s\S]*WindowEventKind::Focused:[\s\S]*WindowEventKind::Unfocused:[\s\S]*WindowEventKind::CloseRequested:/);
-    assert.match(mandelbrotSource, /fn mandelbrot_update_event[\s\S]*gui_web_event_action[\s\S]*gui_web_event_window[\s\S]*mandelbrot_update_window/);
+    assert.match(mandelbrotSource, /fn mandelbrot_update_event[\s\S]*GuiEvent::Window window: mandelbrot_update_window[\s\S]*GuiEvent::Action/);
     assert.match(mandelbrotSource, /let model %MandelbrotModel mandelbrot_model_for_surface 1920 1080/);
     assert.match(mandelbrotSource, /let sample_height_ok %bool eq mandelbrot_model_sample_height &model 1008/);
-    assert.match(mandelbrotSource, /let command_count_ok %bool eq mandelbrot_command_count &model 1018/);
-    assert.match(mandelbrotSource, /let web_event %GuiWebEvent GuiWebEvent host_window point gui_event_window window/);
+    assert.match(mandelbrotSource, /let bytes_ok %bool eq mandelbrot_frame_bytes &model 8294400/);
+    assert.match(mandelbrotSource, /let event gui_event_window window/);
     assert.doesNotMatch(responsiveContractSlice, /mandelbrot_present_frame|gui_web_stdout_|gui_web_video_memory_|mandelbrot_video_memory_present_model/);
     assert.match(mandelbrotSource, /fn mandelbrot_video_memory_model[\s\S]*mandelbrot_model_new 32 18 1 24 MandelbrotMode::Preview/);
-    assert.match(mandelbrotSource, /gui_web_video_memory_create_surface/);
-    assert.match(mandelbrotSource, /gui_web_video_memory_write_rgba8888_row/);
-    assert.match(mandelbrotSource, /gui_web_video_memory_publish_full/);
-    assert.match(mandelbrotSource, /gui_web_video_memory_publish_rect/);
-    assert.match(mandelbrotSource, /gui_web_video_memory_present_surface/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_open_rendered_surface/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_publish_rect_present[\s\S]*gui_web_video_memory_publish_rect/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_render_batch_present[\s\S]*mandelbrot_video_memory_publish_rect_present/);
-    assert.match(mandelbrotSource, /fn mandelbrot_run_video_memory_progressive_test[\s\S]*mandelbrot_run_video_memory_progressive_once/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_progressive_event_is_tick[\s\S]*gui_web_event_timer[\s\S]*timer_event_timer_id/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_progressive_loop_with_limit[\s\S]*gui_web_wait_event_result[\s\S]*mandelbrot_video_memory_render_batch_present/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_resize_once[\s\S]*gui_web_wait_event_result/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_resize_once_event[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_video_memory_close_and_open_next/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*while running[\s\S]*gui_web_wait_event_result[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_video_memory_close_and_open_next/);
-    assert.match(mandelbrotSource, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*WindowEventKind::CloseRequested[\s\S]*mandelbrot_video_memory_loop_finish_ok/);
-    assert.match(mandelbrotSource, /let row_command_count_ok %bool eq mandelbrot_command_count &model 658/);
-    const videoMemorySlice = mandelbrotSource.slice(
-        mandelbrotSource.indexOf("fn mandelbrot_video_memory_slot_count"),
-        mandelbrotSource.indexOf("fn mandelbrot_present_row_pixel"),
-    );
-    assert.doesNotMatch(videoMemorySlice, /gui_web_stdout_/);
-    assert.doesNotMatch(videoMemorySlice, /mandelbrot_present_frame/);
+    assert.match(compatibility, /gui_web_video_memory_create_surface/);
+    assert.match(compatibility, /gui_web_video_memory_write_rgba8888_row/);
+    assert.match(compatibility, /gui_web_video_memory_publish_full/);
+    assert.match(compatibility, /gui_web_video_memory_publish_rect/);
+    assert.match(compatibility, /gui_web_video_memory_present_surface/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_open_rendered_surface/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_publish_rect_present[\s\S]*gui_web_video_memory_publish_rect/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_render_batch_present[\s\S]*mandelbrot_video_memory_publish_rect_present/);
+    assert.match(compatibility, /fn mandelbrot_run_video_memory_progressive_test[\s\S]*mandelbrot_run_video_memory_progressive_once/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_progressive_event_is_tick[\s\S]*gui_web_event_timer[\s\S]*timer_event_timer_id/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_progressive_loop_with_limit[\s\S]*gui_web_wait_event_result[\s\S]*mandelbrot_video_memory_render_batch_present/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_resize_once[\s\S]*gui_web_wait_event_result/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_resize_once_event[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_video_memory_close_and_open_next/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*while running[\s\S]*gui_web_wait_event_result[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_video_memory_close_and_open_next/);
+    assert.match(compatibility, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*WindowEventKind::CloseRequested[\s\S]*mandelbrot_video_memory_loop_finish_ok/);
+    assert.match(mandelbrotSource, /let bytes_ok %bool eq mandelbrot_frame_bytes &model 3686400/);
+    assert.doesNotMatch(compatibility, /gui_web_stdout_|mandelbrot_present_frame/);
     assert.doesNotMatch(mandelbrotSource, /fn mandelbrot_present_cell\b/);
     assert.doesNotMatch(mandelbrotSource, /let cells %i32 mul sample_width sample_height/);
     assert.doesNotMatch(mandelbrotSource, /mandelbrot_model_new 160 90 8/);
@@ -123,17 +121,10 @@ function runWebGuiMandelbrotTransportContractRegression() {
     return {
         ok: true,
         checks: [
-            "Mandelbrot HD mode uses 1280x720 logical row payload transport",
-            "Mandelbrot source emits typed rgba row payloads from NEPL instead of TS simulation",
-            "Mandelbrot app model consumes window resize events as a typed update input",
-            "Mandelbrot responsive contract remains pure and does not render",
-            "Mandelbrot video memory path has an explicit finite resize/recreate entrypoint",
-            "Mandelbrot video memory loop keeps the formal surface alive across typed events",
-            "Mandelbrot progressive video memory path publishes dirty rectangles per row batch",
-            "Mandelbrot progressive video memory loop advances batches from typed timer events",
-            "Mandelbrot has an opt-in formal video memory path that does not fallback to stdout transport",
-            "Web stdout parser, host bridge, and bitmap rasterizer support rgba-row as a typed command",
-            "docs keep stdout row payload distinct from the future formal host import ABI",
+            "NEPL computes RGBA8888 frames and publishes completed frames without a text transport",
+            "HD, Detail, resized windows and partial row transfers share the hosted device",
+            "The Web compatibility fixture still exercises row, slot, timer and resize operations",
+            "The legacy stdout row API and parser remain available to existing programs",
         ],
     };
 }

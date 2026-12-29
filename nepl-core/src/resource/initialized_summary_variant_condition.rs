@@ -19,6 +19,15 @@ pub(super) fn collect_variant_param_value_conditions(
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
+    // 論理積が真の枝と論理和が偽の枝では、すべての項の真偽が確定する。
+    if let (Some(ResourceConditionFact::All(facts)), true)
+        | (Some(ResourceConditionFact::Any(facts)), false) = (condition_fact, truthy_path)
+    {
+        for fact in facts {
+            collect_variant_param_value_conditions(out, Some(fact), truthy_path, raw_aliases, params);
+        }
+        return;
+    }
     let Some((place, condition)) = variant_value_condition(condition_fact, truthy_path) else {
         return;
     };

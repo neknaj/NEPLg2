@@ -334,6 +334,7 @@ impl RawCellInitializationVariantParamRequirement {
         inputs: Option<&ReadInputs<'_>>,
         args: &[Place],
         summarizing: bool,
+        aliases: &RawCellAddressAliases,
     ) -> Option<Self> {
         use ReadGuard::{Relation, Value};
         use ResourceI32RelationOp::{Gt, Lt};
@@ -384,9 +385,6 @@ impl RawCellInitializationVariantParamRequirement {
             return None;
         }
         let arg = args.get(place.parameter_index)?;
-        if inputs.is_some_and(|f| f.operand(arg).is_some()) {
-            return None;
-        }
         let repeated = inputs.is_some_and(|f| f.repeated(arg));
         if !summarizing && !repeated {
             return None;
@@ -400,6 +398,23 @@ impl RawCellInitializationVariantParamRequirement {
             Relation(i, Lt, n) | Relation(n, Gt, i) if i == index => Some(n),
             _ => None,
         });
+        if let Some(inputs) = inputs.filter(|f| f.operand(arg).is_some()) {
+            // 不変の添字を引数に残したまま上限が集約値のフィールドに移ると、
+            // 整数引数間の比較としては表現できない。比較が確認できる段階で
+            // 先頭から上限までの初期化を呼び出し元へ要求する。
+            if !summarizing || !nonnegative
+                || !matches!(inputs.operand(arg), Some(Operand::Parameter(_)))
+            {
+                return None;
+            }
+            let Operand::Parameter(limit) = bound? else { return None };
+            let count = CountTerm::capture(
+                types, &inputs.function().params, inputs, aliases, args.get(limit)?,
+            )?;
+            if !matches!(count, CountTerm::Projected { .. }) {
+                return None;
+            }
+        }
         // 通常の呼び出しでは既存の定数変位・係数付きの記号変位も利用できる。
         // ループ中の変化し得る引数には、証明が不足しても初回位置を使わない。
         if !repeated && (!nonnegative || bound.is_none()) {

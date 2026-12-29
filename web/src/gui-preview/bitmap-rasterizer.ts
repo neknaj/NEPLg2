@@ -1,6 +1,5 @@
 import {
     fillGuiPreviewBitmapRect,
-    writeGuiPreviewBitmapColor,
     type GuiPreviewBitmapBuffer,
 } from './bitmap-buffer.js';
 import type {
@@ -8,7 +7,7 @@ import type {
     GuiPreviewDrawCommand,
 } from './commands.js';
 
-import type { PreviewFont, TextError, TextMask, TextRequest } from '../gui-font/raster.js';
+import type { PreviewFont, TextComposite, TextError, TextMask, TextRequest } from '../gui-font/raster.js';
 
 export type GuiPreviewBitmapViewport = {
     left: number;
@@ -26,7 +25,7 @@ export type GuiPreviewRasterizeResult =
 
 type TextRun = Extract<GuiPreviewDrawCommand, { kind: 'text-run' }>;
 type PreparedCommand = Exclude<GuiPreviewDrawCommand, TextRun>
-    | { kind: 'text-mask'; color: GuiPreviewColor; mask: TextMask };
+    | { kind: 'text-mask'; color: GuiPreviewColor; mask: TextMask; composite: TextComposite };
 
 type PreparedFrame =
     | { kind: 'ok'; commands: readonly PreparedCommand[] }
@@ -68,9 +67,10 @@ export function prepareGuiPreviewCommands(
     }
     let index = 0;
     for (const command of commands) {
-        prepared.push(command.kind === 'text-run'
-            ? { kind: 'text-mask', color: command.color, mask: masks[index++] }
-            : command);
+        if (command.kind !== 'text-run') prepared.push(command);
+        else if (font.kind === 'ready') {
+            prepared.push({ kind: 'text-mask', color: command.color, mask: masks[index++], composite: font.composite });
+        }
     }
     return { kind: 'ok', commands: prepared };
 }
@@ -85,7 +85,8 @@ export function rasterizeGuiPreviewCommand(
         case 'rgba-row': return rasterizeGuiPreviewRgbaRow(buffer, command, viewport);
         case 'text-mask':
             if (command.mask.kind === 'mask') {
-                blendGuiPreviewTextMask(buffer, command.mask, command.color);
+                const error = command.composite(buffer, command.mask, command.color);
+                if (error) return guiPreviewRasterizeErr({ kind: error });
             }
             return guiPreviewRasterizeOk();
     }
@@ -142,27 +143,6 @@ function rasterizeGuiPreviewFillRect(
         command.color,
     );
     return guiPreviewRasterizeOk();
-}
-
-// NEPL の描画器が出力した 8 ビットの被覆率と、文字色のアルファを一度ずつ適用する。
-function blendGuiPreviewTextMask(
-    buffer: GuiPreviewBitmapBuffer,
-    mask: Extract<TextMask, { kind: 'mask' }>,
-    color: GuiPreviewColor,
-) {
-    if (color.alpha === 0) return;
-    let sample = 0;
-    for (let y = 0; y < mask.height; y++) {
-        let offset = ((mask.top + y) * buffer.width + mask.left) * 4;
-        for (let x = 0; x < mask.width; x++, offset += 4) {
-            const coverage = mask.alpha[sample++];
-            if (coverage === 0) continue;
-            // 白の被覆率から 2 × 2 の標本数を復元し、元の色の alpha を一度だけ切り捨てる。
-            const covered = Math.round(coverage * 4 / 255);
-            const alpha = Math.floor(covered * color.alpha / 4);
-            writeGuiPreviewBitmapColor(buffer.pixels, offset, color, alpha);
-        }
-    }
 }
 
 function guiPreviewColorEquals(left: GuiPreviewColor, right: GuiPreviewColor): boolean {

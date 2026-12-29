@@ -230,6 +230,18 @@ impl ResourceCheckEngine<'_> {
                             self.types, cells, raw_aliases, source,
                         );
                     }
+                    if *kind == super::model::BorrowKind::Unique
+                        && self.types.same_type(source.ty, target_ty)
+                        && !crate::resource_primitives::type_is_owner_token(self.types, target_ty)
+                        && super::owner_summary_owner_token_type::type_contains_owner_token(self.types, target_ty)
+                    {
+                        if self.raw_init_summaries.preserves_owner_fields(self.types, self.function, output) {
+                            cells.copy_initialized_raw_byte_ranges_through_value(source, &target);
+                        } else {
+                            cells.clear_initialized_raw_byte_ranges_through_value(source);
+                            raw_aliases.clear_scalar_facts(source);
+                        }
+                    }
                     self.copy_raw_alias_and_rekey_cells(cells, raw_aliases, source, &target);
                     seed_str_storage_layout(self.types, cells, raw_aliases, &target);
                     pending_reallocs.clear_result(output);

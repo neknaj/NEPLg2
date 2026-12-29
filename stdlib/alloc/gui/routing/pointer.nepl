@@ -1,0 +1,71 @@
+//: # alloc/gui/routing/pointer
+//: 表示時のレイアウトから対象を求め、押下と解放を core/gui の同じ規則で照合する。
+//: 一つのウィンドウの状態を別のウィンドウへ引き継がない。
+
+#indent 4
+
+#import "alloc/gui/layout" as *
+#import "alloc/gui/routing/types" as *
+#import "alloc/gui/tree" as *
+#import "core/gui" as *
+#import "core/option" as *
+
+//: 対象の検索は押下と解放のときに限る。移動のたびに木を走査する必要はない。
+fn activation_position %fn GuiEvent Option GuiPoint \event:
+    match event:
+        GuiEvent::Pointer pointer:
+            match pointer_event_kind &pointer:
+                PointerEventKind::Down:
+                    some pointer_event_position &pointer
+                PointerEventKind::Up:
+                    some pointer_event_position &pointer
+                _:
+                    none
+        _:
+            none
+
+//: 操作可能なウィジェットと対応する操作を一組にする。
+fn activation_target %fn WidgetId fn Option GuiEvent Option PointerTarget \id\event:
+    match event:
+        Option::Some action_event:
+            match action_event:
+                GuiEvent::Action action:
+                    some pointer_target id action
+                _:
+                    none
+        Option::None:
+            none
+
+//: 最前面のウィジェットを調べる。無効なウィジェットの背後にある操作は選択しない。
+fn activation_hit %fn &ViewTree fn &LayoutTree fn GuiPoint Option PointerTarget \view\layout\point:
+    match layout_tree_hit_test layout point:
+        Option::Some id:
+            activation_target id route_action_for_widget view id
+        Option::None:
+            none
+
+//: アリーナ上の配置順とウィジェットの識別子を区別する。
+fn activation_hit %fn &ViewTreeArena fn &LayoutTreeArena fn GuiPoint Option PointerTarget \view\layout\point:
+    match layout_tree_arena_hit_test layout point:
+        Option::Some id:
+            activation_target id route_action_for_arena_widget view id
+        Option::None:
+            none
+
+//: 木と同じ座標系の入力を受け取り、次の状態と確定した操作を返す。
+//: 固定長の木では検索時間と追加の記憶量は一定である。
+pub fn route_pointer_event %fn &ViewTree fn &LayoutTree fn PointerCapture fn GuiEvent PointerStep \view\layout\capture\event:
+    match activation_position event:
+        Option::Some point:
+            pointer_step capture event activation_hit view layout point
+        Option::None:
+            pointer_step capture event none
+
+//: アリーナの所有権を維持し、押下と解放で現在の木を参照する。
+//: 両時点の検索時間はノード数に比例し、移動と取消の処理時間は一定である。
+pub fn route_pointer_event %fn &ViewTreeArena fn &LayoutTreeArena fn PointerCapture fn GuiEvent PointerStep \view\layout\capture\event:
+    match activation_position event:
+        Option::Some point:
+            pointer_step capture event activation_hit view layout point
+        Option::None:
+            pointer_step capture event none

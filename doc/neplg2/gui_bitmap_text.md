@@ -2,11 +2,11 @@
 
 ## ベクターフォントと画素合成
 
-[星空観察会の案内](../../examples/gui_vertical_text.nepl)は横書きと縦書きを同じ画面に配置する。文字列と整数の両方を `text` に渡せる。方向を省略すると横書きとなる。`GuiWritingMode::VerticalRl` では上から下へ進み、改行すると左の列へ移る。
+[星空観察会の案内](../../examples/gui_vertical_text.nepl)は、横長の画面では左右、縦長の画面では上下に二つの領域を配置する。案内文と集合時刻は上から下へ縦書きにし、改行すると左の列へ移る。表示寸法に応じて文字の大きさと位置を計算し、[標準ライブラリの描画器](../../stdlib/alloc/gui/font/paint.nepl)で背景に合成する。Web とネイティブの各ホストは完成した RGBA8888 の画素列を受け取る。
 
-[Web 用の描画プログラム](../../web/gui/font-preview.nepl)は同梱書体の輪郭から字形を生成する。描画位置、対応する文字と書字方向の制約は[描画仕様](gui_font_rendering_spec.md#web-プレビューのベクターフォント描画)を参照する。[ホスト](../../web/src/gui-font/raster.ts)は未描画の文字列をフレームごとにまとめて渡し、書体ごとに最大 128 件、合計 4 MiB までの被覆率を保持する。色だけを変更するときは同じ被覆率を再利用する。
+文字列を描画命令として渡すサンプルでは、[Web プレビュー用の NEPL プログラム](../../web/gui/font-preview.nepl)が同梱書体の輪郭から字形を生成する。[ホスト](../../web/src/gui-font/raster.ts)は未描画の文字列をフレームごとにまとめて渡し、書体ごとに最大 128 件、合計 4 MiB までの被覆マスクを保持する。色だけを変更するときは同じマスクを再利用する。書体と書字方向の制限は[描画仕様](gui_font_rendering_spec.md#web-プレビューのベクターフォント描画)に記す。
 
-[画素合成](../../web/src/gui-preview/bitmap-rasterizer.ts)では、1 画素内の 4 標本のうち字形に含まれる標本数を復元する。この数に文字色のアルファ値を掛けて 4 で割り、端数を切り捨てる。[標準ライブラリの合成規則](../../stdlib/alloc/gui/render2d/composite.nepl)と同じ順序で演算し、透明な背景でも色を保持する。表示には `putImageData` を使う。
+両経路とも[被覆マスクの合成](../../stdlib/alloc/gui/render2d/sample_mask.nepl)を使う。1 画素内の 4 標本のうち字形に含まれる標本数に文字色のアルファ値を掛け、4 で割って端数を切り捨てる。[SourceOver](../../stdlib/alloc/gui/render2d/composite.nepl) で背景に重ね、Web では `putImageData` で表示する。
 
 ## 現行の検査と計測
 

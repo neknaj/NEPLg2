@@ -154,10 +154,24 @@ export class GuiFloatingWindowManager {
             }
             state = this.openWindow(source, surface.value);
         }
+        const previous = state.preview.hostFrame;
         const presented = state.preview.presentVideoMemorySurface(input.buffer, input.windowId);
         if (presented.kind === 'err') {
             if (current.kind === 'missing') this.closeWindowState(state, { emitCloseRequest: false });
             return presented;
+        }
+        // 新しい画素面を既存の窓に表示する。手動のリサイズや最大化を中断せず、
+        // アプリケーション自身が要求した寸法変更を入力として送り返さない。
+        const currentFrame = state.preview.hostFrame;
+        if (previous.kind === 'video-memory' && currentFrame.kind === 'video-memory'
+            && state.mode.kind === 'normal' && this.activeMove.kind === 'idle'
+            && (previous.surface.width !== currentFrame.surface.width || previous.surface.height !== currentFrame.surface.height)) {
+            const available = state.preview.drawableSurfaceCssSize();
+            const width = currentFrame.surface.width + state.rect.width - available.width;
+            const height = currentFrame.surface.height + state.rect.height - available.height;
+            if (width !== state.rect.width || height !== state.rect.height) {
+                this.applyRect(state, { ...state.rect, width, height }, undefined, false);
+            }
         }
         this.didPresent(state, source, current.kind === 'missing');
         return { kind: 'ok', value: state.id };
@@ -250,6 +264,15 @@ export class GuiFloatingWindowManager {
         titlebarEl.addEventListener('dblclick', () => this.toggleMaximizeWindow(id));
         frameEl.addEventListener('pointerdown', () => this.focusWindow(id));
         this.windows.set(id, windowState);
+        // 同じ窓の内部でフォーカスが移る間は、押下中のキーを維持する。
+        const notifyFocus = (event: FocusEvent, kind: 'focused' | 'unfocused') => {
+            if (event.relatedTarget instanceof Node && frameEl.contains(event.relatedTarget)) return;
+            if (this.windows.has(id)) {
+                this.queueHostWindowEvent(windowState, kind, preview.drawableSurfaceCssSize());
+            }
+        };
+        frameEl.addEventListener('focusin', event => notifyFocus(event, 'focused'));
+        frameEl.addEventListener('focusout', event => notifyFocus(event, 'unfocused'));
         this.updateTitle(windowState);
         this.applyRect(windowState, rect, size);
         return windowState;
@@ -422,7 +445,6 @@ export class GuiFloatingWindowManager {
         for (const other of this.windows.values()) {
             other.frameEl.classList.toggle('is-active', other.id === id);
         }
-        windowState.frameEl.focus({ preventScroll: true });
         windowState.preview.focusInputSurface();
     }
 
@@ -555,7 +577,7 @@ export class GuiFloatingWindowManager {
         return windowState.source.title;
     }
 
-    private applyRect(windowState: FloatingGuiWindow, rect: GuiWindowRect, requested?: GuiPreviewDrawableSurfaceSize) {
+    private applyRect(windowState: FloatingGuiWindow, rect: GuiWindowRect, requested?: GuiPreviewDrawableSurfaceSize, notify = true) {
         const previousSurfaceSize = requested ?? windowState.preview.drawableSurfaceCssSize();
         const next = this.clampRect(rect);
         windowState.rect = next;
@@ -569,7 +591,7 @@ export class GuiFloatingWindowManager {
         const resized = requested
             ? nextSurfaceSize.width < requested.width || nextSurfaceSize.height < requested.height
             : nextSurfaceSize.width !== previousSurfaceSize.width || nextSurfaceSize.height !== previousSurfaceSize.height;
-        if (resized) {
+        if (notify && resized) {
             this.queueHostWindowEvent(windowState, 'resized', nextSurfaceSize);
         }
     }

@@ -523,6 +523,12 @@ impl ResourceCheckEngine<'_> {
             }
             self.absorb_path_engine_output(path_engine);
         }
+        // 先行する分岐ごとに検査した場合、各状態では一つの列挙子しか返さない
+        // ことがある。全経路を合流する直前にも、実際に所有領域を持つすべての
+        // 経路で同じ初期化範囲が成立することを通常の分岐と同じ規則で確かめる。
+        if let ResourceOp::Branch { output, .. } | ResourceOp::Match { output, .. } = op {
+            super::initialized_prefix_proof::preserve_returned_ranges(self.types, output, &mut out);
+        }
         out
     }
 

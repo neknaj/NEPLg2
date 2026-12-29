@@ -6,7 +6,8 @@ import {
 } from './font-resource-vfs.js';
 import { guiFontResourceImports } from './host.js';
 import type { VFS } from '../runtime/vfs.js';
-import type { GuiPreviewTextAlign, GuiPreviewWritingMode } from '../gui-preview/commands.js';
+import type { GuiPreviewBitmapBuffer } from '../gui-preview/bitmap-buffer.js';
+import type { GuiPreviewColor, GuiPreviewTextAlign, GuiPreviewWritingMode } from '../gui-preview/commands.js';
 
 export type TextRequest = {
     text: string;
@@ -46,10 +47,13 @@ type RasterResult =
     | { kind: 'ok'; masks: readonly TextMask[] }
     | { kind: 'err'; error: TextError };
 
+export type TextComposite = (buffer: GuiPreviewBitmapBuffer, mask: Extract<TextMask, { kind: 'mask' }>,
+    color: GuiPreviewColor) => TextError | undefined;
+
 export type PreviewFont =
     | { kind: 'loading' }
     | { kind: 'err'; error: TextError }
-    | { kind: 'ready'; rasterize: (requests: readonly TextRequest[]) => RasterResult };
+    | { kind: 'ready'; rasterize: (requests: readonly TextRequest[]) => RasterResult; composite: TextComposite };
 
 const alignments = { left: 0, center: 1, right: 2 } as const;
 const maxCachedBytes = 4 * 1024 * 1024;
@@ -87,26 +91,29 @@ class MaskCache {
     }
 }
 
-// 文字列の配置、字形選択、輪郭の走査、標本の合成を NEPL 側でまとめて行う。
-// 1 フレーム中の未描画の文字列をまとめ、書体の登録を 1 回に制限する。
-function rasterBatch(
+// 同一の書体では WebAssembly インスタンスを再利用する。
+// 入出力の参照は同期呼び出し中だけ保持し、トラップ後は新しいインスタンスで再開する。
+function createRenderer(
     module: WebAssembly.Module,
     resource: Extract<GuiFontResourceBinaryReadResult, { ok: true }>,
-    requests: readonly TextRequest[],
-): RasterResult {
+) {
     const encoder = new TextEncoder();
-    const runs = requests.map(r => {
+    function encode(r: TextRequest) {
         const bytes = encoder.encode(r.text);
         const fields = [bytes.length, r.em, r.mode === 'vertical-rl' ? 1 : 0,
             r.width, r.height, r.x, r.y, alignments[r.align]];
         return { bytes, fields };
-    });
-    const masks: TextMask[] = [];
-    // ゲストの memory.grow 後は古いビューを使えない。転送のたびに現在の領域を照合する。
-    let memory: WebAssembly.Memory;
+    }
+    type Batch = { requests: readonly TextRequest[]; runs: ReturnType<typeof encode>[]; masks: TextMask[] };
+    type Tile = { buffer: GuiPreviewBitmapBuffer; mask: Extract<TextMask, { kind: 'mask' }>; written: boolean };
+    let batch: Batch | undefined;
+    let tile: Tile | undefined;
+    let api: WebAssembly.Exports | undefined;
+    // memory.grow によって既存のビューが無効になるため、転送時に現在の範囲を照合する。
     function bytesAt(ptr: number, size: number): Uint8Array | number {
-        if (!Number.isInteger(ptr) || !Number.isInteger(size) || ptr < 0 || size < 0
-            || ptr > memory.buffer.byteLength - size) return -1;
+        const memory = api?.memory;
+        if (!(memory instanceof WebAssembly.Memory) || !Number.isInteger(ptr) || !Number.isInteger(size)
+            || ptr < 0 || size < 0 || ptr > memory.buffer.byteLength - size) return -1;
         return new Uint8Array(memory.buffer, ptr, size);
     }
     const host = guiFontResourceImports(bytesAt, (path, policy) => {
@@ -115,6 +122,8 @@ function rasterBatch(
         return resource;
     });
     function present(index: number, ptr: number, width: number, height: number, left: number, top: number) {
+        if (!batch) return -1;
+        const { requests, masks } = batch;
         if (index !== masks.length || index >= requests.length) return -1;
         if (width === 0 && height === 0 && ptr === 0 && left === 0 && top === 0) {
             masks.push({ kind: 'empty' });
@@ -130,39 +139,87 @@ function rasterBatch(
         masks.push({ kind: 'mask', left, top, width, height, alpha });
         return 0;
     }
-    try {
-        const instance = new WebAssembly.Instance(module, { nepl_gui_web: {
-            ...host,
-            preview_text_info(index: number, field: number) {
-                return runs[index]?.fields[field] ?? -1;
-            },
-            preview_text_byte(index: number, offset: number) {
-                return runs[index]?.bytes[offset] ?? -1;
-            },
-            preview_text_present: present,
-        } });
-        const api = instance.exports;
-        if (!(api.memory instanceof WebAssembly.Memory) || typeof api.main !== 'function') {
-            return { kind: 'err', error: 'font-module' };
+    // 画面の行幅を保ち、マスクに対応する矩形だけを転送する。色の計算は NEPL が行う。
+    function transfer(ptr: number, count: number, maskPtr?: number) {
+        if (!tile || tile.written || tile.mask.alpha.length !== count) return -1;
+        const { buffer, mask } = tile;
+        const pixels = bytesAt(ptr, 4 * count);
+        if (typeof pixels === 'number') return -1;
+        if (maskPtr !== undefined) {
+            const alpha = bytesAt(maskPtr, count);
+            if (typeof alpha === 'number') return -1;
+            alpha.set(mask.alpha);
         }
-        memory = api.memory;
-        const code = api.main(requests.length);
-        if (code !== 0) {
-            const error = failures[code as keyof typeof failures];
-            return { kind: 'err', error: error ?? 'font-module' };
+        const stride = buffer.width * 4;
+        const length = mask.width * 4;
+        let start = mask.top * stride + mask.left * 4;
+        for (let offset = 0; offset < pixels.length; offset += length, start += stride) {
+            if (maskPtr !== undefined) pixels.set(buffer.pixels.subarray(start, start + length), offset);
+            else buffer.pixels.set(pixels.subarray(offset, offset + length), start);
         }
+        if (maskPtr === undefined) tile.written = true;
+        return 0;
+    }
+    function run(count: number, color?: GuiPreviewColor): TextError | undefined {
+        try {
+            api ??= new WebAssembly.Instance(module, { nepl_gui_web: {
+                ...host,
+                preview_text_info(index: number, field: number) {
+                    return batch?.runs[index]?.fields[field] ?? -1;
+                },
+                preview_text_byte(index: number, offset: number) {
+                    return batch?.runs[index]?.bytes[offset] ?? -1;
+                },
+                preview_text_present: present,
+                preview_text_input(ptr: number, maskPtr: number, size: number) {
+                    return transfer(ptr, size, maskPtr);
+                },
+                preview_text_output: transfer,
+            } }).exports;
+            if (!(api.memory instanceof WebAssembly.Memory) || typeof api.main !== 'function') return 'font-module';
+            const code = color
+                ? api.main(count, 1, color.red, color.green, color.blue, color.alpha)
+                : api.main(count, 0);
+            if (code !== 0) return failures[code as keyof typeof failures] ?? 'font-module';
+        } catch (error) {
+            api = undefined;
+            return error instanceof WebAssembly.RuntimeError ? 'font-trap' : 'font-module';
+        } finally {
+            batch = undefined;
+            tile = undefined;
+        }
+    }
+    function rasterize(requests: readonly TextRequest[]): RasterResult {
+        const masks: TextMask[] = [];
+        const runs = requests.map(encode);
+        batch = { requests, runs, masks };
+        const error = run(requests.length);
+        if (error) return { kind: 'err', error };
         if (masks.length !== runs.length) return { kind: 'err', error: 'text-transfer' };
         return { kind: 'ok', masks };
-    } catch (error) {
-        return { kind: 'err', error: error instanceof WebAssembly.RuntimeError ? 'font-trap' : 'font-module' };
     }
+    const composite: TextComposite = (buffer, mask, color) => {
+        const { width, height, left, top } = mask;
+        if (![left, top, width, height, buffer.width, buffer.height].every(Number.isSafeInteger)
+            || width <= 0 || height <= 0 || width > 8192 || height > 8192 || left < 0 || top < 0
+            || left > buffer.width - width || top > buffer.height - height
+            || buffer.pixels.length !== buffer.width * buffer.height * 4 || mask.alpha.length !== width * height) {
+            return 'text-transfer';
+        }
+        const current = { buffer, mask, written: false };
+        tile = current;
+        const error = run(mask.alpha.length, color);
+        return error ?? (current.written ? undefined : 'text-transfer');
+    };
+    return { rasterize, composite };
 }
 
 export function createPreviewFont(module: WebAssembly.Module, vfs: VFS): PreviewFont {
     const resource = readGuiFontResourceBinaryFromVfs(vfs, HACKGEN_CONSOLE_REGULAR_RESOURCE_PATH, 1);
     if (!resource.ok) return { kind: 'err', error: 'font-resource' };
     const cache = new MaskCache();
-    return { kind: 'ready', rasterize(requests) {
+    const renderer = createRenderer(module, resource);
+    return { kind: 'ready', composite: renderer.composite, rasterize(requests) {
         const keys: string[] = [];
         const resolved = new Map<string, TextMask>();
         const missing = new Map<string, TextRequest>();
@@ -180,7 +237,7 @@ export function createPreviewFont(module: WebAssembly.Module, vfs: VFS): Preview
             else missing.set(key, r);
         }
         if (missing.size) {
-            const result = rasterBatch(module, resource, Array.from(missing.values()));
+            const result = renderer.rasterize(Array.from(missing.values()));
             if (result.kind === 'err') return result;
             let i = 0;
             for (const key of missing.keys()) {

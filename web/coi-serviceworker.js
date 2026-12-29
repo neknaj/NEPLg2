@@ -29,22 +29,14 @@ if (typeof window === 'undefined') {
 } else {
     (() => {
         const script = document.currentScript;
-        const reloader = () => {
-            if (window.crossOriginIsolated === false) {
-                console.log("Reloading for coi-serviceworker...");
-                window.location.reload();
-            }
-        };
-
-        if ("serviceWorker" in navigator) {
-            navigator.serviceWorker.register(script.src).then((registration) => {
-                registration.addEventListener("updatefound", () => {
-                    reloader();
-                });
-                if (registration.active) {
-                    reloader();
-                }
-            });
-        }
+        if (!("serviceWorker" in navigator)) return;
+        const service = navigator.serviceWorker;
+        const needsControl = window.crossOriginIsolated === false && !service.controller;
+        service.register(script.src).then(async () => {
+            if (!needsControl) return;
+            // 初回のナビゲーションにも応答ヘッダーを付けられる状態まで待つ。
+            await service.ready;
+            window.location.reload();
+        });
     })();
 }

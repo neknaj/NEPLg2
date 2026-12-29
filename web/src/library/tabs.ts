@@ -23,6 +23,7 @@ export interface TabDragInfo {
 export class TabManager {
     tabs: Tab[] = [];
     activeTabIndex = -1;
+    private lastBarWidth = 0;
     private readonly previews = new Map<string, EditorView>();
     container: HTMLElement;
     editor: any;
@@ -335,11 +336,22 @@ export class TabManager {
             this.container.appendChild(el);
         });
         this.container.scrollLeft = left;
+        this.revealActiveTab();
+    }
+
+    resize() {
+        if (this.container.clientWidth !== this.lastBarWidth) this.revealActiveTab();
+    }
+
+    private revealActiveTab() {
+        const width = this.container.clientWidth;
+        this.lastBarWidth = width;
         const active = this.container.children?.[this.activeTabIndex] as HTMLElement | undefined;
-        if (!active) return;
+        if (!active || !width) return;
+        const left = this.container.scrollLeft;
         const right = active.offsetLeft + active.offsetWidth;
         if (active.offsetLeft < left) this.container.scrollLeft = active.offsetLeft;
-        else if (right > left + this.container.clientWidth) this.container.scrollLeft = right - this.container.clientWidth;
+        else if (right > left + width) this.container.scrollLeft = right - width;
     }
 
     get activeTab(): Tab | null {

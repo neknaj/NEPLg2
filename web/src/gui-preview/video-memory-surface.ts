@@ -140,6 +140,30 @@ export type GuiVideoMemoryWaitResult =
     | { kind: 'slot'; slot: GuiVideoMemoryReadSlot }
     | { kind: 'timeout' };
 
+// 寸法と矩形を検査した同じ配置の RGBA8888 面どうしで、指定部分だけを複製する。
+// 範囲外はスロットごとに異なる世代の画素を含むため、描画に用いない。
+export function copyGuiVideoMemoryRegion(
+    target: Uint8ClampedArray,
+    source: Uint8Array | Uint8ClampedArray,
+    stride: number,
+    dirty: GuiVideoMemoryDirtyRegion,
+) {
+    if (dirty.kind === 'full') {
+        target.set(source);
+        return;
+    }
+    const rowBytes = GUI_VIDEO_MEMORY_BYTES_PER_PIXEL * dirty.width;
+    const start = dirty.y * stride + GUI_VIDEO_MEMORY_BYTES_PER_PIXEL * dirty.x;
+    const end = start + dirty.height * stride;
+    if (rowBytes === stride) {
+        target.set(source.subarray(start, end), start);
+    } else {
+        for (let offset = start; offset < end; offset += stride) {
+            target.set(source.subarray(offset, offset + rowBytes), offset);
+        }
+    }
+}
+
 export function createGuiVideoMemorySurface(
     width: number,
     height: number,

@@ -1,49 +1,40 @@
-//: # ボタン操作によるカウンタ
-//: 初期値は 0 である。Web Playground で `Increment` を押すたびに、値を 1 増やして再描画する。
-//: `--once` を指定すると、入力を待たずに 1 回分の操作を適用し、値が 1 の画面を出力して終了する。
-//:
-//: neplg2:test[gui_counter, normalize_newlines]
+//: neplg2:test[gui_counter, gui_offscreen, normalize_newlines]
+//: [目的/もくてき]: ボタン中央で押して離すと値が 1 増え、再描画を要求する。
 //: argv: ["--once"]
+//: stdout: "counter action = 1\ncounter value = 1\ncounter redraw target = 0\n"
+//:
+//: # カウンター
+//: ウィンドウの寸法に合わせて表示とボタンの判定範囲を更新する。ネイティブと Web で同じ配置を用いる。
+//: 押下と解放が同じボタン上で成立したときに限り、値を 1 増やす。
+//: 値が i32 の上限に達した後は値を保つ。ウィンドウを閉じるまで入力を待つ。
+//: --once は押下と解放を 1 回ずつ与え、同じ更新と描画を経た結果を標準出力に記録する。
 #entry main
 #indent 4
 #target std
+#no_prelude
 
 #import "alloc/gui/app" as *
+#import "alloc/gui/button_panel" as { PanelButton, ButtonPanel, canvas, step }
+#import "alloc/gui/font/paint" as *
+#import "alloc/gui/font/registered_face" as { GuiFontRegisteredFace, gui_font_registered_face_free }
+#import "alloc/gui/render2d/software_surface" as *
+#import "alloc/string/integer/format" as { format_radix }
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
+#import "core/gui/viewport" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web/input" as *
-#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
+#import "std/gui/hosted" as *
 #import "std/stdio/print" as *
 
-fn main_window %fn void i32 \void:
-    3
-
-//: ## CounterModel
-//: 画面に表示する整数を `value` に保持する。
 struct CounterModel:
     value %i32
-
-//: ## CounterAction
-//: `Increment` は加算、`Unknown` は未登録の操作を表す。
-//: `counter_decode_action` は識別子 1 を `Increment` に変換する。
-enum CounterAction:
-    Increment
-    Unknown
-
-impl Clone for CounterAction:
-    fn clone %fn &CounterAction CounterAction \action:
-        *action
-
-impl Copy for CounterAction:
-    fn copy_mark %fn CounterAction CounterAction \action:
-        action
+    capture %PointerCapture
 
 impl Clone for CounterModel:
     fn clone %fn &CounterModel CounterModel \model:
@@ -53,242 +44,224 @@ impl Copy for CounterModel:
     fn copy_mark %fn CounterModel CounterModel \model:
         model
 
-fn counter_model_new %fn i32 CounterModel \value:
-    CounterModel value
+struct CounterLayout:
+    size %GuiSize
+    view %Viewport
+    panel %GuiRect
+    buttons %ButtonPanel
 
-fn counter_model_value %fn &CounterModel i32 \model:
-    *field::get_ref model "value"
+fn design %fn void GuiSize \void:
+    gui_size_new 220 142
 
-fn counter_widget_id %fn void WidgetId \void:
-    widget_id 1
+fn increment %fn i32 PanelButton \_:
+    let rect %GuiRect gui_rect_new 18 88 184 34
+    let config %ButtonConfig button_config widget_id 1 "Increment" action_id 1
+    PanelButton rect config opaque 45 125 111 opaque 242 247 245 14
 
-fn counter_increment_action %fn void ActionId \void:
-    action_id 1
+//: 設計座標を保持し、描画と入力に同じ倍率を用いる。
+fn counter_layout %fn GuiSize CounterLayout \size:
+    let view viewport design size
+    let panel gui_rect_new 18 20 184 50
+    let buttons ButtonPanel 1 @increment
+    CounterLayout size view panel buttons
 
-fn counter_decode_action %fn ActionId CounterAction \action:
-    match action_id_value action:
-        1:
-            CounterAction::Increment
+//: 操作中のポインターも状態に含める。取消や領域外での解放は値を変えない。
+fn counter_update %fn &CounterLayout fn CounterModel fn GuiEvent Update CounterModel \layout\model\event:
+    let value %i32 *field::get_ref &model "value"
+    let capture %PointerCapture *field::get_ref &model "capture"
+    let transition %PointerStep step field::get_ref layout "buttons" field::get_ref layout "view" capture event
+    let next %CounterModel CounterModel value pointer_capture &transition
+    let action %Option ActionId match event:
+        GuiEvent::Action requested:
+            some requested
         _:
-            CounterAction::Unknown
-
-fn counter_action_debug_code %fn CounterAction i32 \action:
+            pointer_action &transition
     match action:
-        CounterAction::Increment:
-            1
-        CounterAction::Unknown:
-            0
+        Option::Some selected:
+            let item increment 0
+            let config %ButtonConfig item.config
+            let activate %bool eq action_id_value selected action_id_value button_config_action &config
+            if and activate lt value 2147483647:
+                then:
+                    let changed %CounterModel CounterModel add value 1 pointer_capture &transition
+                    update_result changed request_redraw 0
+                else update_result next gui_effect_none
+        Option::None:
+            update_result next gui_effect_none
 
-fn counter_view %fn CounterModel ViewNode \model:
-    let action %ActionId counter_increment_action
-    let id %WidgetId counter_widget_id
-    let text %str "Increment"
-    let config %ButtonConfig button_config id text action
-    button config
+fn counter_redraw %fn &Update CounterModel Option i32 \update:
+    let effects %GuiEffectBatch *field::get_ref update "effects"
+    match gui_effect_batch_first &effects:
+        Option::Some effect:
+            match effect:
+                GuiEffect::RequestRedraw payload:
+                    some field::get payload "target"
+                _:
+                    none
+        Option::None:
+            none
 
-//: ## counter_update
-//: `GuiEvent::Action` から加算の指示を受けると、更新後の値と再描画要求を返す。ほかのイベントでは値を維持し、再描画を要求しない。
-fn counter_update %fn CounterModel fn GuiEvent Update CounterModel \model\event:
-    match event:
-        GuiEvent::Action action:
-            match counter_decode_action action:
-                CounterAction::Increment:
-                    let current %i32 counter_model_value &model
-                    let next_value %i32 add current 1
-                    let next_model %CounterModel counter_model_new next_value
-                    let redraw %GuiEffect request_redraw 0
-                    update_result next_model redraw
-                CounterAction::Unknown:
-                    update_result model gui_effect_none
-        _:
-            update_result model gui_effect_none
+fn opaque %fn i32 fn i32 fn i32 Rgba8888 \red\green\blue:
+    rgba8888_new cast red cast green cast blue cast 255
 
-fn counter_view_action %fn ViewNode ActionId \view:
-    match view:
-        ViewNode::Button config:
-            button_config_action &config
-        _:
-            action_id 0
+fn centered %fn &GuiRect fn i32 GuiPoint \rect\offset:
+    let middle %i32 add x rect div_s width rect 2
+    gui_point_new middle add y rect offset
 
-fn counter_effect_redraw_target %fn GuiEffect i32 \effect:
-    match effect:
-        GuiEffect::RequestRedraw payload:
-            field::get payload "target"
-        _:
-            -1
+//: 文字の基準点と背景の矩形を設計座標から変換し、字形の縦横比を保つ。
+fn counter_labels %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &CounterLayout fn str Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\layout\digits:
+    let view field::get_ref layout "view"
+    let item increment 0
+    let panel field::get_ref layout "panel"
+    let button_rect field::get_ref &item "rect"
+    let color %Rgba8888 item.foreground
+    let number_origin place view centered panel 16
+    let caption_origin place view centered button_rect 9
+    let number Label number_origin digits min 1024 font_size view 28 TextAlign::Center GuiWritingMode::HorizontalLtr color
+    let text button_config_text field::get_ref &item "config"
+    let caption Label caption_origin text min 1024 font_size view item.em TextAlign::Center GuiWritingMode::HorizontalLtr color
+    match draw surface face number:
+        Result::Ok painted: draw painted face caption
+        Result::Err error: Result::Err error
 
-fn counter_has_once_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
-    if:
-        ge idx count
-        then:
-            false
-        else:
-            match cliarg_get idx:
-                Option::Some arg:
-                    if:
-                        eq arg "--once"
-                        then:
-                            true
-                        else:
-                            let next_idx %i32 add idx 1
-                            counter_has_once_flag_loop next_idx count
-                Option::None:
-                    let next_idx %i32 add idx 1
-                    counter_has_once_flag_loop next_idx count
+fn counter_render %fn &GuiFontRegisteredFace fn &CounterLayout fn str Result GuiRgba8888SoftwareSurfaceOwner GuiError \face\layout\digits:
+    let size %GuiSize *field::get_ref layout "size"
+    let view field::get_ref layout "view"
+    let panel %GuiRect place view *field::get_ref layout "panel"
+    let item increment 0
+    let rect %GuiRect place view item.rect
+    match canvas size opaque 16 24 32:
+        Result::Ok background:
+            match fill background panel opaque 29 43 53:
+                Result::Ok display:
+                    match fill display rect item.background:
+                        Result::Ok controls: counter_labels controls face layout digits
+                        Result::Err error: Result::Err error
+                Result::Err error: Result::Err error
+        Result::Err error: Result::Err error
+
+fn counter_present %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn &CounterLayout impure fn CounterModel Result unit GuiError \window\face\layout\model:
+    let value %i32 *field::get_ref &model "value"
+    match format_radix value 10:
+        Result::Ok digits:
+            match counter_render face layout digits:
+                Result::Ok surface:
+                    present window DirtyRegion::Full surface
+                Result::Err error:
+                    Result::Err error
+        Result::Err _:
+            Result::Err GuiError::ResourceExhausted
+
+//: 寸法が変わっても表示値と押下状態を保持し、次の入力を新しい配置で判定する。
+fn counter_event_loop %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn &CounterLayout impure fn CounterModel Result unit GuiError \window\face\initial_layout\initial:
+    let mut model %CounterModel initial
+    let mut size %GuiSize *field::get_ref initial_layout "size"
+    let mut status %Result unit GuiError counter_present window face initial_layout model
+    let mut running %bool is_ok &status
+    while running:
+        do:
+            match wait window 60000:
+                Result::Ok pending:
+                    match pending:
+                        Option::Some event:
+                            match resize size event:
+                                Option::Some next_size:
+                                    let changed or ne width &size width &next_size ne height &size height &next_size
+                                    set size next_size
+                                    let layout counter_layout size
+                                    let update %Update CounterModel counter_update &layout model event
+                                    set model *field::get_ref &update "model"
+                                    if or changed is_some counter_redraw &update:
+                                        then:
+                                            set status counter_present window face &layout model
+                                            set running is_ok &status
+                                        else unit
+                                Option::None: set running false
+                        Option::None: unit
+                Result::Err error:
+                    set status Result::Err error
+                    set running false
+    status
+
+fn counter_run_once %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn &CounterLayout impure fn CounterModel Result unit GuiError \window\face\layout\initial:
+    let item increment 0
+    let rect %GuiRect item.rect
+    let middle %GuiPoint centered &rect div_s height &rect 2
+    let down %GuiEvent gui_event_pointer pointer_event_new PointerEventKind::Down 1 middle PointerButton::Primary
+    let up %GuiEvent gui_event_pointer pointer_event_new PointerEventKind::Up 1 middle PointerButton::Primary
+    let pressed %Update CounterModel counter_update layout initial down
+    let held %CounterModel *field::get_ref &pressed "model"
+    let update %Update CounterModel counter_update layout held up
+    let model %CounterModel *field::get_ref &update "model"
+    match counter_redraw &update:
+        Option::Some target:
+            match counter_present window face layout model:
+                Result::Ok _:
+                    let config %ButtonConfig item.config
+                    let value %i32 *field::get_ref &model "value"
+                    print "counter action = "
+                    println action_id_value button_config_action &config
+                    print "counter value = "
+                    println value
+                    print "counter redraw target = "
+                    println target
+                    Result::Ok unit
+                Result::Err error:
+                    Result::Err error
+        Option::None:
+            Result::Err GuiError::InvalidCommand
 
 fn counter_has_once_flag %impure fn void bool \void:
     let count %i32 cliarg_count
-    counter_has_once_flag_loop 1 count
-
-fn counter_color_background %fn void Rgba8888 \void:
-    let r %u8 cast 16
-    let g %u8 cast 24
-    let b %u8 cast 32
-    let a %u8 cast 255
-    rgba8888_new r g b a
-
-fn counter_color_panel %fn void Rgba8888 \void:
-    let r %u8 cast 29
-    let g %u8 cast 43
-    let b %u8 cast 53
-    let a %u8 cast 255
-    rgba8888_new r g b a
-
-fn counter_color_button %fn void Rgba8888 \void:
-    let r %u8 cast 45
-    let g %u8 cast 125
-    let b %u8 cast 111
-    let a %u8 cast 255
-    rgba8888_new r g b a
-
-fn counter_color_text %fn void Rgba8888 \void:
-    let r %u8 cast 242
-    let g %u8 cast 247
-    let b %u8 cast 245
-    let a %u8 cast 255
-    rgba8888_new r g b a
-
-fn counter_present_frame_end %impure fn void Result unit GuiError \void:
-    gui_web_stdout_frame_end
-
-fn counter_present_button %impure fn GuiRect impure fn Rgba8888 impure fn Rgba8888 Result unit GuiError \button_rect\button_color\text_color:
-    let action %ActionId counter_increment_action
-    let config %GuiWebButtonConfig gui_web_button_config button_rect action "Increment" button_color text_color 14 9
-    gui_web_stdout_button config
-
-fn counter_present_value %impure fn GuiRect impure fn GuiPoint impure fn Rgba8888 impure fn Rgba8888 impure fn i32 Result unit GuiError \button_rect\value_origin\button_color\text_color\value:
-    match text value_origin 28 GuiWebTextAlign::Center text_color value:
-        Result::Ok _:
-            counter_present_button button_rect button_color text_color
-        Result::Err err:
-            Result::Err err
-
-fn counter_present_button_rect %impure fn GuiRect impure fn GuiPoint impure fn Rgba8888 impure fn Rgba8888 impure fn i32 Result unit GuiError \button_rect\value_origin\button_color\text_color\value:
-    counter_present_value button_rect value_origin button_color text_color value
-
-fn counter_present_value_rect %impure fn GuiRect impure fn GuiRect impure fn GuiPoint impure fn Rgba8888 impure fn Rgba8888 impure fn Rgba8888 impure fn i32 Result unit GuiError \value_rect\button_rect\value_origin\panel_color\button_color\text_color\value:
-    match gui_web_stdout_fill_rect value_rect panel_color:
-        Result::Ok _:
-            counter_present_button_rect button_rect value_origin button_color text_color value
-        Result::Err err:
-            Result::Err err
-
-fn counter_present_panel_rect %impure fn GuiRect impure fn GuiRect impure fn GuiRect impure fn GuiPoint impure fn Rgba8888 impure fn Rgba8888 impure fn Rgba8888 impure fn Rgba8888 impure fn i32 Result unit GuiError \panel_rect\value_rect\button_rect\value_origin\background_color\panel_color\button_color\text_color\value:
-    match gui_web_stdout_fill_rect panel_rect background_color:
-        Result::Ok _:
-            counter_present_value_rect value_rect button_rect value_origin panel_color button_color text_color value
-        Result::Err err:
-            Result::Err err
-
-//: ## counter_present_frame
-//: 220 × 142 の画面に数値と `Increment` ボタンを配置する。ボタンの領域と操作の識別子を描画命令とともに標準出力へ送る。
-fn counter_present_frame %impure fn CounterModel Result unit GuiError \model:
-    let value %i32 counter_model_value &model
-    let panel_rect %GuiRect gui_rect_new 0 0 220 142
-    let value_rect %GuiRect gui_rect_new 18 20 184 50
-    let button_rect %GuiRect gui_rect_new 18 88 184 34
-    let value_origin %GuiPoint gui_point_new 110 36
-    match gui_web_stdout_frame_begin main_window 220 142 "NEPLg2 Counter":
-        Result::Ok _:
-            match counter_present_panel_rect panel_rect value_rect button_rect value_origin counter_color_background counter_color_panel counter_color_button counter_color_text value:
-                Result::Ok _:
-                    counter_present_frame_end
-                Result::Err err:
-                    Result::Err err
-        Result::Err err:
-            Result::Err err
-
-fn counter_first_effect %fn &Update CounterModel GuiEffect \update:
-    let effects %GuiEffectBatch *field::get_ref update "effects"
-    match gui_effect_batch_first &effects:
-        Option::Some found:
-            found
-        Option::None:
-            GuiEffect::None
-
-fn counter_print_status %impure fn ActionId impure fn CounterModel impure fn GuiEffect unit \action\model\effect:
-    print "counter action = "
-    let typed_action %CounterAction counter_decode_action action
-    let action_value %i32 counter_action_debug_code typed_action
-    println action_value
-    print "counter value = "
-    let counter_value %i32 counter_model_value &model
-    println counter_value
-    print "counter redraw target = "
-    let redraw_target %i32 counter_effect_redraw_target effect
-    println redraw_target
-
-fn counter_run_once %impure fn CounterModel unit \model:
-    let action %ActionId counter_increment_action
-    let event %GuiEvent gui_event_action action
-    let update %Update CounterModel counter_update model event
-    let model1 %CounterModel *field::get_ref &update "model"
-    let effect %GuiEffect counter_first_effect &update
-    match counter_present_frame model1:
-        Result::Ok _:
-            counter_print_status action model1 effect
-        Result::Err _:
-            println "counter gui protocol error"
-
-//: ## counter_event_loop
-//: ウィンドウの操作を `counter_update` に渡す。更新した画面の送信に成功すると、次の操作に用いる値を確定する。
-fn counter_event_loop %impure fn CounterModel unit \initial_model:
-    let mut model %CounterModel initial_model
-    let mut running %bool true
-    while running:
+    let mut index %i32 1
+    let mut once %bool false
+    while lt index count:
         do:
-            match next_window_event main_window:
-                Result::Ok input:
-                    match input:
-                        Option::None:
-                            set running false
-                        Option::Some web_event:
-                            match gui_web_event_action &web_event:
-                                Option::None:
-                                    unit
-                                Option::Some action:
-                                    let event %GuiEvent gui_event_action action
-                                    let update %Update CounterModel counter_update model event
-                                    let next_model %CounterModel *field::get_ref &update "model"
-                                    match counter_present_frame next_model:
-                                        Result::Ok _:
-                                            set model next_model
-                                        Result::Err _:
-                                            println "counter gui protocol error";
-                                            set running false
-                Result::Err _:
-                    println "counter gui input unsupported";
-                    set running false
+            match cliarg_get index:
+                Option::Some arg:
+                    if eq arg "--once" then set once true else unit
+                Option::None:
+                    unit
+            set index add index 1
+    once
 
-fn main %impure fn void unit \void:
-    let model0 %CounterModel counter_model_new 0
-    if:
-        counter_has_once_flag
-        then:
-            counter_run_once model0
-        else:
-            match counter_present_frame model0:
-                Result::Ok _:
-                    counter_event_loop model0
-                Result::Err _:
-                    println "counter gui protocol error"
+//: 書体はウィンドウごとに一度だけ読み込み、表示や入力が失敗した場合も解放する。
+fn counter_run %impure fn WindowId impure fn &CounterLayout Result unit GuiError \window\layout:
+    match font:
+        Result::Ok face:
+            let initial %CounterModel CounterModel 0 PointerCapture::Idle
+            let status %Result unit GuiError if counter_has_once_flag:
+                then counter_run_once window &face layout initial
+                else counter_event_loop window &face layout initial
+            gui_font_registered_face_free face
+            status
+        Result::Err error:
+            Result::Err error
+
+fn counter_start %impure fn void Result unit GuiError \void:
+    let size %GuiSize design
+    let layout %CounterLayout counter_layout size
+    match open width &size height &size "NEPLg2 Counter":
+        Result::Ok window:
+            let status %Result unit GuiError counter_run window &layout
+            let closed %Result unit GuiError close window
+            match status:
+                Result::Ok _: closed
+                Result::Err error: Result::Err error
+        Result::Err error:
+            Result::Err error
+
+fn main %impure fn void i32 \void:
+    match counter_start:
+        Result::Ok _:
+            0
+        Result::Err error:
+            match error:
+                GuiError::Unsupported: println "counter gui unsupported"
+                GuiError::MissingCapability: println "counter gui missing capability"
+                GuiError::ResourceExhausted: println "counter gui resource exhausted"
+                GuiError::InvalidGeometry: println "counter gui invalid geometry"
+                GuiError::InvalidColor: println "counter gui invalid color"
+                GuiError::InvalidCommand: println "counter gui invalid command"
+                GuiError::BackendFailure: println "counter gui backend failure"
+            1

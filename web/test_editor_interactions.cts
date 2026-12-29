@@ -149,6 +149,42 @@ async function input(page: Page) {
     console.log('Input and horizontal scrolling passed');
 }
 
+async function tabbar(page: Page) {
+    const initial = await page.locator('.tabbar').first().evaluate(bar => bar.getBoundingClientRect().height);
+    await page.evaluate(() => {
+        const panel = window.panelManager;
+        const tabs = (panel.getFirstEditorRuntime() as any).tabManager;
+        const { vfs } = panel.getFocusedTerminalRuntime().terminal.shell;
+        for (let i = 0; i < 8; i++) {
+            if (tabs.activeTab) tabs.activeTab.isPermanent = true;
+            const path = '/tab-' + 'long-name-'.repeat(i === 7 ? 8 : 2) + i + '.nepl';
+            vfs.writeFile(path, '');
+            panel.openFileInFocusedEditor(path);
+        }
+    });
+    for (const width of [1260, 770, 320, 675, 1180]) {
+        await page.setViewportSize({ width, height: 800 });
+        await painted(page);
+        const box = await page.locator('.tabbar').first().evaluate(bar => {
+            const frame = bar.getBoundingClientRect();
+            const tab = bar.querySelector('.tab.active')!;
+            const rect = tab.getBoundingClientRect();
+            const title = tab.querySelector('.tab-title')!.getBoundingClientRect();
+            const close = tab.querySelector('.tab-close')!.getBoundingClientRect();
+            return {
+                height: frame.height, overflow: bar.scrollWidth > bar.clientWidth,
+                top: rect.top - frame.top, bottom: frame.top + bar.clientHeight - rect.bottom,
+                left: rect.left - frame.left, right: frame.right - rect.right,
+                content: Math.min(title.top, close.top) >= rect.top && Math.max(title.bottom, close.bottom) <= rect.bottom,
+            };
+        });
+        assert.equal(box.height, initial);
+        assert.ok(box.overflow && box.content && box.top >= 0 && box.bottom >= -1, JSON.stringify(box));
+        assert.ok(box.left >= -1 && box.right >= -1, JSON.stringify(box));
+    }
+    console.log('Tab height and selection across overflow and resize passed');
+}
+
 async function modes(page: Page) {
     const theme = page.locator('#theme-button');
     assert.equal((await viewport(page)).color, '#000');
@@ -180,7 +216,9 @@ async function main() {
     const server = url ? null : serve(process.env.NEPL_DIST ?? 'dist');
     if (server) await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     const endpoint = url ?? 'http://127.0.0.1:' + (server!.address() as AddressInfo).port + '/NEPLg2/';
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await chromium.launch({
+        channel: 'chrome', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'],
+    });
     try {
         const page = await browser.newPage({ viewport: { width: 1260, height: 780 }, deviceScaleFactor: 2 });
         const errors: string[] = [];
@@ -190,6 +228,7 @@ async function main() {
         await scrolling(page);
         await input(page);
         await modes(page);
+        await tabbar(page);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

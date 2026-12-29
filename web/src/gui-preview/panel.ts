@@ -139,8 +139,7 @@ export class GuiPreviewPanel {
         const { width, height } = surface.value;
         if (this.canvas.width !== width) this.canvas.width = width;
         if (this.canvas.height !== height) this.canvas.height = height;
-        this.canvas.style.width = `${width}px`;
-        this.canvas.style.height = `${height}px`;
+        this.fitVideoMemory(width, height);
         const presented = presentNewestGuiVideoMemoryFrameToCanvas(this.contextState.ctx, surface.value);
         if (presented.kind === 'err') {
             this.reportDebug({ kind: 'video-memory-error', windowId, errorKind: presented.error.kind });
@@ -152,7 +151,6 @@ export class GuiPreviewPanel {
             surface: surface.value,
             windowId,
         };
-        this.hostPointerMove = { kind: 'idle' };
         this.viewport = { left: 0, top: 0, scale: 1 };
         this.reportDebug({
             kind: 'video-memory-presented',
@@ -181,9 +179,23 @@ export class GuiPreviewPanel {
         this.render();
     }
 
+    // 画素面の寸法を保持し、表示域を超える場合だけ CSS の表示寸法を縮小する。
+    // ポインターの座標変換には実際の表示寸法を用いる。
+    private fitVideoMemory(width: number, height: number) {
+        if (this.rootEl.clientWidth === 0 || this.rootEl.clientHeight === 0) return;
+        const size = this.drawableSurfaceCssSize();
+        const scale = Math.min(1, size.width / width, size.height / height);
+        this.canvas.style.width = Math.max(1, Math.floor(width * scale)) + 'px';
+        this.canvas.style.height = Math.max(1, Math.floor(height * scale)) + 'px';
+    }
+
     resizeEditor() {
         // 映像メモリのピクセル数はアプリケーションが決定する。寸法の再代入で差分描画の前フレームを消去しない。
-        if (this.hostFrame.kind === 'video-memory' || this.rootEl.clientWidth === 0 || this.rootEl.clientHeight === 0) return;
+        if (this.hostFrame.kind === 'video-memory') {
+            this.fitVideoMemory(this.canvas.width, this.canvas.height);
+            return;
+        }
+        if (this.rootEl.clientWidth === 0 || this.rootEl.clientHeight === 0) return;
         const size = this.drawableSurfaceCssSize();
         const pixelRatio = window.devicePixelRatio || 1;
         const width = Math.max(1, Math.floor(size.width * pixelRatio));
@@ -271,6 +283,9 @@ export class GuiPreviewPanel {
     }
 
     handleCanvasPointerDown(event: PointerEvent) {
+        if (this.hostFrame.kind === 'video-memory' && this.canvas.isConnected && event.isTrusted) {
+            this.canvas.setPointerCapture(event.pointerId);
+        }
         this.queueHostPointerEvent(event, 'down');
     }
 
@@ -293,14 +308,13 @@ export class GuiPreviewPanel {
         }
         this.flushHostPointerMoveEvent();
         this.focusInputSurface();
-        const point = this.toScenePoint(event);
         const queued = queueGuiWebInputEvent({
             kind: 'pointer',
             windowId: active.windowId,
             pointerKind,
             pointerId: event.pointerId,
             button: guiWebPointerButtonFromDomButton(event.button),
-            point,
+            ...this.pointerSample(event),
         });
         if (queued.kind === 'err') {
             this.reportInputError(active.windowId, 'pointer', queued.error.kind);
@@ -323,7 +337,7 @@ export class GuiPreviewPanel {
                 pointerKind: 'move',
                 pointerId: event.pointerId,
                 button: guiWebPointerButtonFromDomButtons(event.buttons),
-                point: this.toScenePoint(event),
+                ...this.pointerSample(event),
             },
         };
         if (shouldSchedule) {
@@ -373,6 +387,7 @@ export class GuiPreviewPanel {
         if (active.kind === 'missing' || event.metaKey) {
             return false;
         }
+        if (event.isComposing) return false;
         const keyCode = guiWebKeyCodeFromDomKey(event.key);
         if (keyCode.kind === 'unmapped') {
             return false;
@@ -412,6 +427,16 @@ export class GuiPreviewPanel {
         }
         this.reportInputQueued(active.windowId, 'text-input');
         return true;
+    }
+
+    // 完成した画像の入力は同一時点の表示矩形と相対座標を渡す。画像内の座標は NEPL が求める。
+    private pointerSample(event: PointerEvent) {
+        if (this.hostFrame.kind !== 'video-memory') return { point: this.toScenePoint(event) };
+        const rect = this.canvas.getBoundingClientRect();
+        return {
+            point: { x: event.clientX - rect.left, y: event.clientY - rect.top },
+            displayMilli: { width: Math.round(rect.width * 1000), height: Math.round(rect.height * 1000) },
+        };
     }
 
     toScenePoint(event: MouseEvent): { x: number; y: number } {
@@ -504,6 +529,9 @@ function guiWebPointerButtonFromDomButtons(buttons: number): GuiWebPointerButton
 }
 
 function guiWebKeyCodeFromDomKey(key: string): GuiWebKeyCodeLookup {
+    // 押下と解放の間に Shift が変化しても、同じキーとして対応付ける。
+    // 入力文字の大文字と小文字は text-input で保持する。
+    if (/^[a-zA-Z]$/.test(key)) return { kind: 'mapped', keyCode: key.toUpperCase().charCodeAt(0) };
     switch (key) {
         case 'Tab':
             return { kind: 'mapped', keyCode: 9 };

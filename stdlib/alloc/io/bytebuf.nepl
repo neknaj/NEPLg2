@@ -440,17 +440,47 @@ pub fn byte_at %fn &ByteBuf fn i32 Option i32 \buf\idx:
 //:     buf::free prefix
 //:     0
 //: ```
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as buf
+//:| #import "core/math/bool" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let whole unwrap_ok buf::from_str "A\x00CDEFGHIJK"
+//:     let same unwrap_ok buf::from_str "A\x00CDEFGHIJK"
+//:     let early unwrap_ok buf::from_str "A\x00CDEfGHIJK"
+//:     let tail unwrap_ok buf::from_str "A\x00CDEFGHIJk"
+//:     let short unwrap_ok buf::from_str "A\x00CDEFGHIJ"
+//:     assert buf::eq &whole &same
+//:     assert not buf::eq &whole &early
+//:     assert not buf::eq &whole &tail
+//:     assert not buf::eq &whole &short
+//:     buf::free whole
+//:     buf::free same
+//:     buf::free early
+//:     buf::free tail
+//:     buf::free short
+//:     0
+//: ```
 pub fn eq %fn &ByteBuf fn &ByteBuf bool \left\right:
     let n len right
-    if ne len left n:
-        then: false
-        else:
-            match ptr right:
-                Option::None: eq n 0
-                Option::Some b:
-                    match ptr left:
-                        Option::None: false
-                        Option::Some a: equal_bytes a b n
+    let mut same eq len left n
+    let mut i 0
+    while and same le i sub n 4:
+        do:
+            set same eq word_at_or left i 0 word_at_or right i 1
+            set i add i 4
+    while and same lt i n:
+        do:
+            set same eq byte_at_or left i -1 byte_at_or right i -2
+            set i add i 1
+    same
 
 //: ## eq
 //: 借用した `ByteBuf` の内容を `str` の UTF-8 バイト列と比較する。空のバッファと空文字列は等しい。
@@ -841,3 +871,62 @@ pub fn from_utf8 %fn ByteBuf Result str StdErrorKind \buf:
     let result from_utf8 &buf 0 len &buf
     free buf
     result
+
+//: 4 バイトの位置を検査する。バッファと確保領域の両方で範囲とアドレスの上限を確認する。
+fn word_in_bounds %fn &RegionToken u8 fn i32 bool \region\offset:
+    let base *region_token_raw_ref region
+    and le offset sub region_size region 4 and gt base 0 le base sub 2147483644 offset
+
+//: 連続する 4 バイトを 1 語として読み、範囲外では指定の代替値を返す。
+//: 語のバイト順は実行環境に従う。処理時間と追加領域は一定である。
+pub fn word_at_or %fn &ByteBuf fn i32 fn i32 i32 \buf\offset\other:
+    if or lt offset 0 gt offset sub len buf 4:
+        then: other
+        else:
+            let storage %&ByteBufStorage get_ref buf "storage"
+            match storage:
+                ByteBufStorage::Empty: other
+                ByteBufStorage::Owned region:
+                    if word_in_bounds region offset:
+                        then: load_i32 add *region_token_raw_ref region offset
+                        else: other
+
+//: バッファ内の連続する 4 バイトを 1 語で更新し、成否を返す。
+//: 範囲外では一切書き込まない。処理時間と追加領域は一定である。
+//:
+//: neplg2:test
+//: ret: 0
+//: ```neplg2
+//:| #entry main
+//:| #target core
+//:| #no_prelude
+//:| #import "alloc/io/bytebuf" as bytes
+//:| #import "core/math" as *
+//:| #import "core/result" as *
+//:| #import "core/test" as *
+//: fn main %impure fn void i32 \void:
+//:     let packet unwrap_ok bytes::from_str "abcdef"
+//:     assert bytes::write_word &packet 1 16909060
+//:     assert_eq 16909060 bytes::word_at_or &packet 1 0
+//:     assert not bytes::write_word &packet -1 0
+//:     assert not bytes::write_word &packet 3 0
+//:     assert_eq -1 bytes::word_at_or &packet 2147483647 -1
+//:     assert_eq 97 bytes::byte_at_or &packet 0 0
+//:     assert_eq 102 bytes::byte_at_or &packet 5 0
+//:     assert_eq 16909060 bytes::word_at_or &packet 1 0
+//:     bytes::free packet
+//:     0
+//: ```
+pub fn write_word %fn &ByteBuf fn i32 fn i32 bool \buf\offset\value:
+    if or lt offset 0 gt offset sub len buf 4:
+        then: false
+        else:
+            let storage %&ByteBufStorage get_ref buf "storage"
+            match storage:
+                ByteBufStorage::Empty: false
+                ByteBufStorage::Owned region:
+                    if word_in_bounds region offset:
+                        then:
+                            store_i32 add *region_token_raw_ref region offset value
+                            true
+                        else: false

@@ -7,7 +7,8 @@
 //:
 //: ### [契約/けいやく]
 //: - pixel frame は `SurfaceId`、`FrameId`、size、stride、`ColorFormat`、`DirtyRegion` だけで[表/あらわ]します。
-//: - width / height は 1 以上、stride は 1 row の byte 数であり、`Rgba8888` では `width * 4` 以上かつ 4 byte 境界でなければなりません。
+//: - 幅と高さは正の整数とする。RGBA8888 の行間隔は 1 行の画素のバイト数以上で、4 の倍数とする。
+//: - 行末の余白を含めた全行のバイト数は i32 の上限以下とする。
 //: - 不正な geometry や stride は panic、silent no-op、別 transport への代替ではなく `GuiError::InvalidGeometry` を[返/かえ]します。
 //: - `GuiSurfacePresentCommand` は data contract であり、DOM、Canvas、OS window handle、terminal fd は[含/ふく]みません。
 //:
@@ -28,6 +29,8 @@
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
+#import "core/math/checked" as checked
+#import "core/option" as *
 #import "core/result" as *
 #import "core/traits/copy" as *
 #import "std/gui/window" as *
@@ -80,45 +83,74 @@ impl Copy for GuiSurfacePresentCommand:
     fn copy_mark %fn GuiSurfacePresentCommand GuiSurfacePresentCommand \command:
         command
 
-//: gui_rgba8888_stride_is_valid: Rgba8888 の stride contract を[満/み]たすか[判定/はんてい]する
+//: 幅と高さが正のとき、各行の画素と行末の余白を含めて必要なバイト数を検査する。
+//: 1 行分と全行分の乗算のいずれかが i32 の範囲を超える場合は false を返す。
 //:
-//: neplg2:test[skip]
-fn gui_rgba8888_stride_is_valid %fn i32 fn i32 bool \width\stride_bytes:
-    and:
-        ge stride_bytes mul width 4
-        gui_stride_is_word_aligned stride_bytes
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_buffer_size_boundaries
+fn gui_rgba8888_stride_is_valid %fn i32 fn i32 fn i32 bool \width\height\stride_bytes:
+    match checked::mul width 4:
+        Option::None:
+            false
+        Option::Some row_bytes:
+            and ge stride_bytes row_bytes:
+                and gui_stride_is_word_aligned stride_bytes is_some checked::mul stride_bytes height
 
-//: gui_stride_is_word_aligned: stride が 4 byte 境界に[揃/そろ]うか[判定/はんてい]する
+//: 行間隔が RGBA8888 の画素単位である 4 バイトの倍数かを判定する。
 //:
-//: neplg2:test[skip]
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_buffer_size_boundaries
 fn gui_stride_is_word_aligned %fn i32 bool \stride_bytes:
     eq 0 rem_s stride_bytes 4
 
-//: gui_pixel_buffer_descriptor_is_valid_size: pixel buffer の size が[有効/ゆうこう]か[判定/はんてい]する
+//: 幅と高さがともに正である場合に true を返す。
 //:
-//: neplg2:test[skip]
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_buffer_size_boundaries
 fn gui_pixel_buffer_descriptor_is_valid_size %fn i32 fn i32 bool \width\height:
     and gt width 0 gt height 0
 
-//: gui_pixel_buffer_descriptor: Rgba8888 pixel buffer descriptor を[検査/けんさ]して[作/つく]る
+//: RGBA8888 の画素配列を表す記述子を作成する。画素の確保と転送は行わない。
+//: 幅と高さが正であり、1 行のバイト数、行間隔、全行のバイト数が i32 で表せることを検査する。
+//: 行間隔は 1 行のバイト数以上かつ 4 の倍数とする。行末の余白も配列の長さに含める。
+//: 寸法や行間隔の誤りには GuiError::InvalidGeometry、未対応の色形式には GuiError::Unsupported を返す。
 //:
-//: [目的/もくてき]:
-//: - host surface ABI に[渡/わた]す buffer shape を、raw integer の[集/あつ]まりではなく typed descriptor にします。
-//:
-//: [契約/けいやく]:
-//: - width / height が 0 以下なら `GuiError::InvalidGeometry` です。
-//: - `ColorFormat::FormatRgba8888` 以外は初期 contract では `GuiError::Unsupported` です。
-//: - stride が `width * 4` 未満、または 4 byte 境界に[揃/そろ]わないなら `GuiError::InvalidGeometry` です。
-//:
-//: neplg2:test[skip]
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_buffer_size_boundaries
 pub fn gui_pixel_buffer_descriptor %fn SurfaceId fn i32 fn i32 fn i32 fn ColorFormat Result GuiPixelBufferDescriptor GuiError \surface\width\height\stride_bytes\format:
     if not gui_pixel_buffer_descriptor_is_valid_size width height:
         then Result::Err GuiError::InvalidGeometry
         else:
             match format:
                 ColorFormat::FormatRgba8888:
-                    if gui_rgba8888_stride_is_valid width stride_bytes:
+                    if gui_rgba8888_stride_is_valid width height stride_bytes:
                         then Result::Ok GuiPixelBufferDescriptor surface width height stride_bytes format
+                        else Result::Err GuiError::InvalidGeometry
+                _:
+                    Result::Err GuiError::Unsupported
+
+//: 寸法が指定された軸の上限以下かを調べる。上限がない場合は true を返す。
+//:
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_surface_capabilities
+fn within_limit %fn i32 fn Option i32 bool \value\limit:
+    match limit:
+        Option::None:
+            true
+        Option::Some maximum:
+            le value maximum
+
+//: 描画先の種類、色形式、寸法の上限を検査し、RGBA8888 の画素配列を表す記述子を作成する。
+//: 画素を受け取れない描画先と未対応の色形式には GuiError::Unsupported、
+//: 指定された幅または高さの上限を超える場合は GuiError::InvalidGeometry を返す。
+//: 行間隔とバイト数の制約は、描画先を指定しない場合と同じである。
+//:
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_surface_capabilities
+pub fn gui_pixel_buffer_descriptor %fn &GuiCapabilities fn SurfaceId fn i32 fn i32 fn i32 fn ColorFormat Result GuiPixelBufferDescriptor GuiError \capabilities\surface\width\height\stride_bytes\format:
+    if not surface_kind_has_pixel_buffer gui_capabilities_surface_kind capabilities:
+        then Result::Err GuiError::Unsupported
+        else:
+            match gui_capabilities_color_format capabilities:
+                ColorFormat::FormatRgba8888:
+                    let max_width *field::get_ref capabilities "max_texture_width"
+                    let max_height *field::get_ref capabilities "max_texture_height"
+                    if and within_limit width max_width within_limit height max_height:
+                        then gui_pixel_buffer_descriptor surface width height stride_bytes format
                         else Result::Err GuiError::InvalidGeometry
                 _:
                     Result::Err GuiError::Unsupported

@@ -319,7 +319,7 @@ impl PendingVariantRawCellInitializations {
             {
                 continue;
             }
-            let interval = cell.dynamic_read(types, inputs, args, summarizing);
+            let interval = cell.dynamic_read(types, inputs, args, summarizing, raw_aliases);
             let cell = interval.as_ref().unwrap_or(cell);
             let Some(arg) = args.get(cell.param_index) else {
                 continue;

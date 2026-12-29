@@ -115,35 +115,10 @@ impl NativeFontResourceHost {
         if self.snapshots.len() >= GUI_NATIVE_FONT_RESOURCE_MAX_OPEN_SESSIONS {
             return GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED;
         }
-        let mut file = match open_resource_beneath(root_directory, &relative) {
-            Ok(file) => file,
+        let bytes = match Self::read_file(root_directory, &relative) {
+            Ok(bytes) => bytes,
             Err(status) => return status,
         };
-        let metadata = match file.metadata() {
-            Ok(metadata) => metadata,
-            Err(_) => return GUI_NATIVE_FONT_RESOURCE_STATUS_BACKEND_FAILURE,
-        };
-        if !metadata.is_file() {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_PAYLOAD_NOT_BINARY;
-        }
-        let byte_len = metadata.len();
-        if byte_len == 0 {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_PAYLOAD_NOT_BINARY;
-        }
-        if byte_len > GUI_NATIVE_FONT_RESOURCE_MAX_BYTES || byte_len > i32::MAX as u64 {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED;
-        }
-        let Ok(byte_len) = usize::try_from(byte_len) else {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED;
-        };
-        let mut bytes = Vec::new();
-        if bytes.try_reserve_exact(byte_len).is_err() {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED;
-        }
-        bytes.resize(byte_len, 0);
-        if file.read_exact(&mut bytes).is_err() {
-            return GUI_NATIVE_FONT_RESOURCE_STATUS_BACKEND_FAILURE;
-        }
         if !is_sfnt_binary(&bytes) {
             return GUI_NATIVE_FONT_RESOURCE_STATUS_PAYLOAD_NOT_BINARY;
         }
@@ -153,6 +128,51 @@ impl NativeFontResourceHost {
         self.snapshots
             .insert(handle, NativeFontResourceSnapshot { bytes });
         handle
+    }
+
+    /// 指定されたディレクトリから、長さを検査したバイト列を取得する。
+    /// 形式の判定と字形の処理は呼び出し元が行う。
+    pub fn read_resource_bytes(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
+        if path.len() > GUI_NATIVE_FONT_RESOURCE_MAX_PATH_BYTES {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_INVALID_PATH);
+        }
+        let root = self.root_directory.as_ref().ok_or(GUI_NATIVE_FONT_RESOURCE_STATUS_UNSUPPORTED)?;
+        let relative = validate_canonical_resource_path(path)
+            .map_err(|_| GUI_NATIVE_FONT_RESOURCE_STATUS_INVALID_PATH)?;
+        Self::read_file(root, &relative)
+    }
+
+    fn read_file(root_directory: &File, relative: &Path) -> Result<Vec<u8>, i32> {
+        let mut file = match open_resource_beneath(root_directory, relative) {
+            Ok(file) => file,
+            Err(status) => return Err(status),
+        };
+        let metadata = match file.metadata() {
+            Ok(metadata) => metadata,
+            Err(_) => return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_BACKEND_FAILURE),
+        };
+        if !metadata.is_file() {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_PAYLOAD_NOT_BINARY);
+        }
+        let byte_len = metadata.len();
+        if byte_len == 0 {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_PAYLOAD_NOT_BINARY);
+        }
+        if byte_len > GUI_NATIVE_FONT_RESOURCE_MAX_BYTES || byte_len > i32::MAX as u64 {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED);
+        }
+        let Ok(byte_len) = usize::try_from(byte_len) else {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED);
+        };
+        let mut bytes = Vec::new();
+        if bytes.try_reserve_exact(byte_len).is_err() {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_RESOURCE_EXHAUSTED);
+        }
+        bytes.resize(byte_len, 0);
+        if file.read_exact(&mut bytes).is_err() {
+            return Err(GUI_NATIVE_FONT_RESOURCE_STATUS_BACKEND_FAILURE);
+        }
+        Ok(bytes)
     }
 
     /// 同じsnapshot handleのbyte lengthを返す。

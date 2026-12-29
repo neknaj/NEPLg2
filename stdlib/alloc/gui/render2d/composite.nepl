@@ -68,17 +68,34 @@ fn gui_rgba8888_source_over_alpha_mask_scale_alpha %fn i32 fn i32 fn i32 Result 
                                                 then Result::Err GuiRgba8888SourceOverAlphaMaskErrorKind::ScaledSourceAlphaOutOfRange
                                                 else Result::Ok scaled_alpha
 
-fn gui_rgba8888_source_over_alpha_mask_channel %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 Result i32 GuiRgba8888SourceOverAlphaMaskErrorKind \source_channel\source_alpha\dest_channel\dest_alpha\inverse_source_alpha\out_alpha_num:
-    if eq out_alpha_num 0:
-        then Result::Ok 0
+//: RGBA8888 を下位バイトから R、G、B、A の順に詰める。
+pub fn packed %fn &Rgba8888 i32 \color:
+    let red %i32 cast r color
+    let green %i32 cast g color
+    let blue %i32 cast b color
+    let alpha %i32 cast a color
+    or or red shl green 8 or shl blue 16 shl alpha 24
+
+//: 前景と背景の各成分を同じ分母で加重平均する。両方が透明な場合は呼び出し側で 0 とする。
+//: 重みの和は 255 × 255 以下であり、分子は 255 × 255 × 255 以下である。
+fn channel %fn i32 fn i32 fn i32 fn i32 fn i32 i32 \source\dest\foreground\background\total:
+    div_s add mul source foreground mul dest background total
+
+//: 各色を 1 語で受け取り、画素ごとの一時的な構造体を作らずに SourceOver を計算する。
+//: 入出力の RGB は不透明度を乗じる前の値である。直線 RGBA の各成分は 0 から 255 に収まる。
+pub fn source_over %fn i32 fn i32 i32 \source\dest:
+    let alpha shr_u source 24
+    let foreground mul alpha 255
+    let background mul shr_u dest 24 sub 255 alpha
+    let total add foreground background
+    if eq total 0:
+        then: 0
         else:
-            let source_premul_num %i32 mul mul source_channel source_alpha 255
-            let dest_premul_num %i32 mul mul dest_channel dest_alpha inverse_source_alpha
-            let out_premul_num %i32 add source_premul_num dest_premul_num
-            let out_channel %i32 div_s out_premul_num out_alpha_num
-            if or lt out_channel 0 gt out_channel 255:
-                then Result::Err GuiRgba8888SourceOverAlphaMaskErrorKind::OutputChannelOutOfRange
-                else Result::Ok out_channel
+            let red channel and source 255 and dest 255 foreground background total
+            let green channel and shr_u source 8 255 and shr_u dest 8 255 foreground background total
+            let blue channel and shr_u source 16 255 and shr_u dest 16 255 foreground background total
+            let opacity div_s total 255
+            or or red shl green 8 or shl blue 16 shl opacity 24
 
 fn gui_rgba8888_source_over_alpha_mask_checked_u8 %fn i32 fn GuiRgba8888SourceOverAlphaMaskErrorKind Result u8 GuiRgba8888SourceOverAlphaMaskErrorKind \value\range_error:
     if or lt value 0 gt value 255:
@@ -112,26 +129,10 @@ pub fn gui_rgba8888_source_over_alpha_mask %fn &Rgba8888 fn i32 fn i32 fn &Rgba8
         Result::Err kind:
             Result::Err kind
         Result::Ok source_alpha:
-            let inverse_source_alpha %i32 sub 255 source_alpha
-            let dest_alpha %i32 cast a dest
-            let out_alpha_num %i32 add mul source_alpha 255 mul dest_alpha inverse_source_alpha
-            let out_alpha %i32 div_s out_alpha_num 255
-            let source_r %i32 cast r source
-            let source_g %i32 cast g source
-            let source_b %i32 cast b source
-            let dest_r %i32 cast r dest
-            let dest_g %i32 cast g dest
-            let dest_b %i32 cast b dest
-            match gui_rgba8888_source_over_alpha_mask_channel source_r source_alpha dest_r dest_alpha inverse_source_alpha out_alpha_num:
-                Result::Err kind:
-                    Result::Err kind
-                Result::Ok out_r:
-                    match gui_rgba8888_source_over_alpha_mask_channel source_g source_alpha dest_g dest_alpha inverse_source_alpha out_alpha_num:
-                        Result::Err kind:
-                            Result::Err kind
-                        Result::Ok out_g:
-                            match gui_rgba8888_source_over_alpha_mask_channel source_b source_alpha dest_b dest_alpha inverse_source_alpha out_alpha_num:
-                                Result::Err kind:
-                                    Result::Err kind
-                                Result::Ok out_b:
-                                    gui_rgba8888_source_over_alpha_mask_build_color out_r out_g out_b out_alpha
+            let foreground or and packed source 16777215 shl source_alpha 24
+            let mixed source_over foreground packed dest
+            let out_r and mixed 255
+            let out_g and shr_u mixed 8 255
+            let out_b and shr_u mixed 16 255
+            let out_alpha shr_u mixed 24
+            gui_rgba8888_source_over_alpha_mask_build_color out_r out_g out_b out_alpha

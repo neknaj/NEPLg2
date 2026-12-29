@@ -1,0 +1,140 @@
+//: # ボタンパネル
+//: ボタンごとに位置、配色、文字、識別子を指定する。描画とポインター入力には同じ配置を用いる。
+//: 画素面は描画のたびに引き継ぎ、処理に失敗した場合は解放する。
+
+#indent 4
+
+#import "alloc/gui/app" as { ButtonConfig, button_config_id, button_config_action, button_config_text }
+#import "alloc/gui/font/paint" as paint
+#import "alloc/gui/font/paint" as { Label, TextAlign }
+#import "alloc/gui/font/registered_face" as { GuiFontRegisteredFace }
+#import "alloc/gui/render2d/software_surface" as *
+#import "core/field" as field
+#import "core/gui" as *
+#import "core/gui/viewport" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+
+//: ## PanelButton
+//: 矩形と文字サイズは設計時の寸法で指定する。文字列はボタンの中央に置く。
+pub struct PanelButton:
+    rect %GuiRect
+    config %ButtonConfig
+    background %Rgba8888
+    foreground %Rgba8888
+    em %i32
+
+//: ## ButtonPanel
+//: 0 から個数未満までの番号をボタンに対応付ける。各ボタンには一意のウィジェット識別子を割り当てる。
+//: 番号の昇順に描画し、重なる領域では最前面のボタンが入力を受け取る。
+pub struct ButtonPanel:
+    count %i32
+    item %fn i32 PanelButton
+
+//: ## hit
+//: 座標を一度だけ逆変換し、最前面から順に判定する。画面外やボタン間の余白には対象がない。
+//: ボタン数を N とすると、判定回数は最大 N 回である。
+pub fn hit %fn &ButtonPanel fn &Viewport fn GuiPoint Option PointerTarget \panel\view\point:
+    match unproject view point:
+        Option::None: none
+        Option::Some local:
+            let item *field::get_ref panel "item"
+            let mut remaining %i32 *field::get_ref panel "count"
+            let mut target %Option PointerTarget none
+            while gt remaining 0:
+                do:
+                    set remaining sub remaining 1
+                    let button %PanelButton item remaining
+                    let rect %GuiRect *field::get_ref &button "rect"
+                    if gui_rect_contains_point &rect local:
+                        then:
+                            let config %ButtonConfig *field::get_ref &button "config"
+                            set target some pointer_target button_config_id &config button_config_action &config
+                            set remaining 0
+                        else unit
+            target
+
+//: ## step
+//: 押下と解放の位置から対象を決める。取消、フォーカスの喪失、別のポインターからの入力も
+//: pointer_step に渡し、同一のボタンに対する操作だけを確定する。
+pub fn step %fn &ButtonPanel fn &Viewport fn PointerCapture fn GuiEvent PointerStep \panel\view\capture\event:
+    let target %Option PointerTarget match event:
+        GuiEvent::Pointer pointer:
+            match pointer_event_kind &pointer:
+                PointerEventKind::Down: hit panel view pointer_event_position &pointer
+                PointerEventKind::Up: hit panel view pointer_event_position &pointer
+                _: none
+        _: none
+    pointer_step capture event target
+
+//: ## canvas
+//: 実寸に等しい画素面を確保し、背景色で塗りつぶす。必要な画素領域は 1 画素あたり 4 バイトである。
+pub fn canvas %fn GuiSize fn Rgba8888 Result GuiRgba8888SoftwareSurfaceOwner GuiError \size\color:
+    let w width &size
+    let h height &size
+    match gui_rgba8888_software_surface_create w h:
+        Result::Ok surface: fill surface gui_rect_new 0 0 w h color
+        Result::Err failure:
+            match gui_rgba8888_software_surface_create_error_kind &failure:
+                GuiRgba8888SoftwareSurfaceErrorKind::OutOfMemory: Result::Err GuiError::ResourceExhausted
+                _: Result::Err GuiError::InvalidGeometry
+
+//: ## TextPanel
+//: 矩形の左右どちらかに文字をそろえる場合は、設計寸法で内側の余白を指定する。
+pub struct TextPanel:
+    rect %GuiRect
+    text %str
+    background %Rgba8888
+    foreground %Rgba8888
+    em %i32
+    align %TextAlign
+    inset %i32
+
+//: ## draw
+//: 矩形の両端を画素境界に合わせてから文字の位置を決める。縮小により面積が 0 になる領域は描画しない。
+pub fn draw %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &Viewport fn TextPanel Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\view\box:
+    let rect %GuiRect place view box.rect
+    if or eq width &rect 0 eq height &rect 0:
+        then: Result::Ok surface
+        else:
+            match fill surface rect box.background:
+                Result::Err error: Result::Err error
+                Result::Ok base:
+                    let em min 1024 font_size view box.em
+                    let margin %GuiPoint place view gui_point_new box.inset 0
+                    let offset match box.align:
+                        TextAlign::Left: x &margin
+                        TextAlign::Center: div_s width &rect 2
+                        TextAlign::Right: sub width &rect x &margin
+                    let top add y &rect div_s sub height &rect em 2
+                    let origin gui_point_new add x &rect offset top
+                    let label Label origin box.text em box.align GuiWritingMode::HorizontalLtr box.foreground
+                    paint::draw base face label
+
+//: ## draw
+//: 操作と同じ設定からラベルを取得し、ボタンの中央に配置する。
+pub fn draw %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &Viewport fn PanelButton Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\view\button:
+    let text button_config_text field::get_ref &button "config"
+    draw surface face view TextPanel button.rect text button.background button.foreground button.em TextAlign::Center 0
+
+//: 連続するボタンを前半と後半に分け、前半で描いた面を後半へ渡す。
+//: 画素面の所有者は常に一つである。ボタン数を N とすると再帰の深さは O(log N) である。
+fn draw_range %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &Viewport fn &ButtonPanel fn i32 fn i32 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\view\panel\first\count:
+    if le count 0:
+        then: Result::Ok surface
+        else:
+            if eq count 1:
+                then:
+                    let item *field::get_ref panel "item"
+                    draw surface face view item first
+                else:
+                    let left div_s count 2
+                    match draw_range surface face view panel first left:
+                        Result::Err error: Result::Err error
+                        Result::Ok painted: draw_range painted face view panel add first left sub count left
+
+//: ## draw
+//: 各ボタンの矩形と文字を順に描画する。途中で失敗した場合は最初のエラーを返す。
+pub fn draw %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &Viewport fn &ButtonPanel Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\view\panel:
+    draw_range surface face view panel 0 *field::get_ref panel "count"

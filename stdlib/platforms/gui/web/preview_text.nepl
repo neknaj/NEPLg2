@@ -4,6 +4,10 @@
 
 #indent 4
 
+#import "alloc/gui/render2d/sample_mask" as sample_mask
+#import "core/gui/color" as { Rgba8888 }
+#import "core/mem" as { dealloc_region }
+
 #import "core/gui/geometry" as { GuiPoint, GuiSize, GuiRect }
 #import "alloc/io/bytebuf" as *
 #import "alloc/io/bytebuilder" as *
@@ -34,6 +38,7 @@ pub enum PreviewTransferError:
     InvalidText
     Storage
     Publish
+    Composite
 
 //: ホストから受け取った値はバイトに収まることを確認してから追加する。
 //: 失敗したときもビルダーの所有権を回収し、確保済みの領域を解放する。
@@ -147,3 +152,46 @@ pub fn present %impure fn i32 impure fn &ByteBuf impure fn GuiRect Result unit P
                     published publish index address width height left top
                 else: Result::Err PreviewTransferError::Publish
         else: Result::Err PreviewTransferError::InvalidStyle
+
+//: マスクと背景を同期転送する。各アドレスは対応する領域の借用中だけ有効である。
+#extern "nepl_gui_web" "preview_text_input" fn read_pixels %impure fn i32 impure fn i32 impure fn i32 i32
+#extern "nepl_gui_web" "preview_text_output" fn write_pixels %impure fn i32 impure fn i32 i32
+
+//: ホストの転送が完了した場合だけ、全画素が初期化された領域の所有権を返す。
+//: 画素列は 1 画素 4 バイト、被覆率は 1 画素 1 バイトであり、行間に空白を含まない。
+fn read_background %impure fn i32 impure fn i32 Result ByteBuf PreviewTransferError \mask_ptr\count:
+    match io_bytebuf_alloc_region mul count 4:
+        Result::Err _: Result::Err PreviewTransferError::Storage
+        Result::Ok storage:
+            let pixels mem_internal::mem_ptr_addr io_bytebuf_region_ptr &storage
+            if eq read_pixels pixels mask_ptr count 0:
+                then: Result::Ok io_bytebuf_finish_region storage mul count 4
+                else:
+                    match dealloc_region storage:
+                        Result::Err _: Result::Err PreviewTransferError::Storage
+                        Result::Ok _: Result::Err PreviewTransferError::Publish
+
+//: 最大 8192 × 8192 画素の描画矩形を受け付ける。全画素の成功後だけ結果を転送し、
+//: 転送の成否によらずマスクと画素列をそれぞれ解放する。
+pub fn composite %impure fn i32 impure fn Rgba8888 Result unit PreviewTransferError \count\color:
+    if or le count 0 gt count mul 8192 8192:
+        then: Result::Err PreviewTransferError::InvalidStyle
+        else:
+            match io_bytebuf_alloc_region count:
+                Result::Err _: Result::Err PreviewTransferError::Storage
+                Result::Ok region:
+                    let mask_ptr mem_internal::mem_ptr_addr io_bytebuf_region_ptr &region
+                    let background read_background mask_ptr count
+                    let mask io_bytebuf_finish_region region count
+                    let result %Result unit PreviewTransferError match background:
+                        Result::Err e: Result::Err e
+                        Result::Ok storage:
+                            let output %Result unit PreviewTransferError match sample_mask::blend &storage 0 count color &mask 0 1 4:
+                                Result::Err _: Result::Err PreviewTransferError::Composite
+                                Result::Ok _:
+                                    let pixels mem_internal::mem_ptr_addr data_ptr &storage
+                                    published write_pixels pixels count
+                            free storage
+                            output
+                    free mask
+                    result

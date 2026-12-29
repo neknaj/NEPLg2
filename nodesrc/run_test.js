@@ -5,6 +5,8 @@
 // 入力:
 // - JSON (stdin)
 //   { "id": "...", "source": "...", "tags": [..], "stdin": "...", "distHint": "..." }
+// gui_offscreen を指定したテストには Web 版の転送機器を接続する。
+// 指定がない場合、nepl_gui の操作は未対応を返す。
 // 出力:
 // - JSON (stdout)
 //   { ok, id, status, stdout, stderr, error, compiler, runtime, timing, duration_ms }
@@ -103,6 +105,18 @@ function runWasiBytes(wasmBytes, stdinText, argv = []) {
         runner: 'node-wasi',
     };
 }
+
+const unavailableGui = Object.freeze({
+    monotonic_clock_ms: () => -1n,
+    resource_len: () => -1,
+    resource_read: () => -1,
+    window_open: () => -1,
+    window_present: () => -1,
+    window_transfer: () => -1,
+    window_wait: () => -1,
+    event_field: () => -1,
+    window_close: () => -1,
+});
 
 function defaultNeplGuiWebImports() {
     return {
@@ -233,6 +247,7 @@ function runWasiBytesWithImports(wasmBytes, stdinText, argv = [], extraImports =
         } = resolvedExtraImports;
         const instance = new WebAssembly.Instance(module, {
             wasi_snapshot_preview1: wasi.wasiImport,
+            nepl_gui: unavailableGui,
             ...extraImportNamespaces,
             nepl_gui_web: {
                 ...defaultNeplGuiWebImports(),
@@ -1127,11 +1142,33 @@ async function runSingle(req, preloaded, onProgress = null) {
 
         notifyPhaseProgress(onProgress, { id, phase: 'run', event: 'start', elapsed_ms: Date.now() - t0 });
         const runStart = Date.now();
-        const runtimeImports = typeof req.runtimeImportsFactory === 'function'
-            ? req.runtimeImportsFactory
-            : {};
+        const custom = typeof req.runtimeImportsFactory === 'function' ? req.runtimeImportsFactory : null;
+        let runtimeImports = custom || {};
+        let offscreen;
+        if (hasTag(tags, 'gui_offscreen') || req.guiDevice === 'offscreen') {
+            if (detectTarget(source) === 'wasix') {
+                throw new Error('gui_offscreen requires the Node WASI runner. Use #target std or #target wasi.');
+            }
+            const { loadGuiOffscreen, offscreenDoctest } = require('./gui_offscreen');
+            offscreen = offscreenDoctest(await loadGuiOffscreen(meta.distDir), argv);
+            runtimeImports = context => {
+                const extra = resolveRuntimeImports(custom, context);
+                if (Object.hasOwn(extra, 'nepl_gui')) {
+                    throw new Error('gui_offscreen and runtimeImportsFactory both supply nepl_gui');
+                }
+                return { ...extra, ...offscreen.importsFactory(context) };
+            };
+        }
         const expectExit = req.expected_exit_code != null && expectedRet == null;
         const runRes = await runTargetBytes(source, wasmU8, stdinText, argv, runtimeImports, expectExit);
+        if (offscreen && !runRes.runnerFailed && !runRes.trapped) {
+            try {
+                offscreen.verify();
+            } catch (error) {
+                runRes.runnerFailed = true;
+                runRes.trapError = formatError(error);
+            }
+        }
         timing.run_ms = Date.now() - runStart;
         notifyPhaseProgress(onProgress, {
             id,

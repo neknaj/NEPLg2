@@ -1,3 +1,4 @@
+pub mod device;
 mod font_resource_host;
 
 pub use font_resource_host::*;

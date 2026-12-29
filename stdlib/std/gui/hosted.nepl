@@ -1,0 +1,13 @@
+//: # ウィンドウと画素の入出力
+//:
+//: NEPL が画素と操作を決定する。ホストは完成した画素の転送、
+//: 入力の取得、書体データの供給を担当する。
+//: アプリケーションのソースとホスト関数の型は実行環境間で共通である。
+
+#indent 4
+
+pub #import "./window" as @merge
+pub #import "./hosted/display" as @merge
+pub #import "./hosted/input" as @merge
+pub #import "./hosted/font" as @merge
+pub #import "./hosted/clock" as @merge

@@ -1,0 +1,116 @@
+//: # 表示領域の座標変換
+//: 設計上の座標と描画面の画素座標を相互に変換する。原点は左上に置き、右端と下端を領域に含めない。
+//: 各操作の計算時間と追加領域は一定である。ヒープの確保を伴わない。
+
+#indent 4
+
+#import "core/field" as field
+#import "core/gui/event" as *
+#import "core/gui/geometry" as *
+#import "core/math" as *
+#import "core/option" as { Option }
+#import "core/traits/copy" as *
+
+//: 設計寸法と描画面の寸法を保持する。倍率の丸めは座標ごとに一度だけ行う。
+pub struct Viewport:
+    design %GuiSize
+    screen %GuiSize
+
+impl Clone for Viewport:
+    fn clone %fn &Viewport Viewport \view:
+        *view
+
+impl Copy for Viewport:
+    fn copy_mark %fn Viewport Viewport \view:
+        view
+
+//: 設計寸法を第 1 引数、描画面の実寸を第 2 引数に指定する。
+//: 設計寸法または実寸が正でない軸では、変換先の座標を 0 とする。
+pub fn viewport %fn GuiSize fn GuiSize Viewport \design\screen:
+    Viewport design screen
+
+//: 座標が i32 の範囲を超える場合は近い方の限界値に合わせる。
+fn coordinate %fn i64 i32 \value:
+    wrap max extend_s -2147483648 min extend_s 2147483647 value
+
+//: 最近傍の画素境界に丸める。ちょうど中間の場合は座標の大きい方を選ぶ。
+//: 負の座標では除算が 0 方向に丸める分を補正する。矩形の端点の和と積には i64 を用いる。
+fn project %fn i64 fn i32 fn i32 i32 \value\source\target:
+    if or le source 0 le target 0:
+        then 0
+        else:
+            let product mul value extend_s target
+            let numerator if lt value extend_s 0:
+                then sub product extend_s div_s sub source 1 2
+                else add product extend_s div_s source 2
+            coordinate div_s numerator extend_s source
+
+//: 点の各座標を、対応する軸の倍率で変換する。
+pub fn place %fn &Viewport fn GuiPoint GuiPoint \view\point:
+    let design field::get_ref view "design"
+    let screen field::get_ref view "screen"
+    let left project extend_s x &point width design width screen
+    let top project extend_s y &point height design height screen
+    gui_point_new left top
+
+//: 矩形の両端を個別に変換し、その差を寸法とする。隣接する矩形の境界は拡大・縮小後にも一致する。
+//: 縮小によって両端が同じ画素境界に移る場合や寸法が負の場合は、その軸の長さを 0 とする。
+pub fn place %fn &Viewport fn GuiRect GuiRect \view\rect:
+    let design field::get_ref view "design"
+    let screen field::get_ref view "screen"
+    let first place view gui_point_new x &rect y &rect
+    let last_x add extend_s x &rect extend_s width &rect
+    let last_y add extend_s y &rect extend_s height &rect
+    let right project last_x width design width screen
+    let bottom project last_y height design height screen
+    let w coordinate sub extend_s right extend_s x &first
+    let h coordinate sub extend_s bottom extend_s y &first
+    gui_rect_new x &first y &first max 0 w max 0 h
+
+//: 文字の縦横比を保つために、水平・垂直の倍率の小さい方を用いる。下限は 1 画素である。
+pub fn font_size %fn &Viewport fn i32 i32 \view\em:
+    let design field::get_ref view "design"
+    let screen field::get_ref view "screen"
+    let horizontal project extend_s em width design width screen
+    let vertical project extend_s em height design height screen
+    max 1 min horizontal vertical
+
+//: 指定画素の左端以下に写る最大の設計座標を求める。境界が重なった場合は幅が 0 の領域を飛ばす。
+//: project の丸めを考慮し、設計寸法から 1 を引いた値の半分を分子に加える。
+fn origin %fn i32 fn i32 fn i32 i32 \pixel\source\target:
+    let product mul extend_s pixel extend_s source
+    let bias extend_s div_s sub source 1 2
+    wrap div_s add product bias extend_s target
+
+//: 描画面上の点を、その画素を含む設計上の単位矩形の左上に戻す。
+//: 描画領域外の点と、設計寸法または実寸が正でない領域では None を返す。
+pub fn unproject %fn &Viewport fn GuiPoint Option GuiPoint \view\point:
+    let design field::get_ref view "design"
+    let screen field::get_ref view "screen"
+    let inside_x and ge x &point 0 lt x &point width screen
+    let inside_y and ge y &point 0 lt y &point height screen
+    let valid and gt width design 0 gt height design 0
+    if and valid and inside_x inside_y:
+        then:
+            let px origin x &point width design width screen
+            let py origin y &point height design height screen
+            Option::Some gui_point_new px py
+        else: Option::None
+
+//: 閉鎖要求と停止時には None を返す。正の寸法への変更時に実寸を更新し、それ以外では現在の寸法を保つ。
+pub fn resize %fn GuiSize fn GuiEvent Option GuiSize \current\event:
+    match event:
+        GuiEvent::Window window:
+            match window_event_kind &window:
+                WindowEventKind::CloseRequested: Option::None
+                WindowEventKind::Resized:
+                    let next window_event_size &window
+                    if and gt width &next 0 gt height &next 0:
+                        then: Option::Some next
+                        else: Option::Some current
+                _: Option::Some current
+        GuiEvent::Lifecycle lifecycle:
+            match lifecycle:
+                LifecycleEvent::Stopped: Option::None
+                _: Option::Some current
+        _: Option::Some current

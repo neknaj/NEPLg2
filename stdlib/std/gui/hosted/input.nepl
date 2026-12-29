@@ -1,0 +1,124 @@
+//: # ウィンドウの入力
+//:
+//: ホストが取得したイベントを検査し、画素面の座標に変換する。
+//: 入力を操作に対応付ける処理は、部品の配置と状態を持つ NEPL 側で行う。
+//: 待機と固定長の情報の取得を除く処理は外部環境に依存しない。
+
+#indent 4
+#import "core/char" as *
+#import "core/gui" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "std/gui/window" as *
+#import "./status" as status
+
+#extern "nepl_gui" "window_wait" fn receive %impure fn i32 impure fn i32 i32
+#extern "nepl_gui" "event_field" fn value %impure fn i32 i32
+
+//: ホストの種別とボタンの対応を検査する。取消とボタンを伴わない移動も扱う。
+fn pointer_kind %fn i32 Option PointerEventKind \code:
+    match code:
+        1: Option::Some PointerEventKind::Move
+        2: Option::Some PointerEventKind::Down
+        3: Option::Some PointerEventKind::Up
+        4: Option::Some PointerEventKind::Cancel
+        _: Option::None
+
+fn button %fn i32 Option PointerButton \code:
+    match code:
+        0: Option::Some PointerButton::None
+        1: Option::Some PointerButton::Primary
+        2: Option::Some PointerButton::Secondary
+        3: Option::Some PointerButton::Middle
+        _: Option::None
+
+//: 表示矩形の左上から測った位置と表示寸法は 1 画素の千分の 1 を単位とする。
+//: 表示領域の外での解放も通知し、押下中の操作を確実に終了する。
+fn pointer %impure fn void Result GuiEvent GuiError \void:
+    let id value 2
+    let point gui_point_new value 4 value 5
+    let w value 6
+    let h value 7
+    let iw value 8
+    let ih value 9
+    if or le w 0 or le h 0 or le iw 0 le ih 0:
+        then: Result::Err GuiError::InvalidGeometry
+        else:
+            match pointer_kind value 1:
+                Option::None: Result::Err GuiError::InvalidCommand
+                Option::Some kind:
+                    match button value 3:
+                        Option::None: Result::Err GuiError::InvalidCommand
+                        Option::Some key:
+                            if le id 0:
+                                then: Result::Err GuiError::InvalidCommand
+                                else:
+                                    let bounds gui_rect_new 0 0 w h
+                                    let size gui_size_new iw ih
+                                    let position match gui_point_to_image point bounds size:
+                                        Option::Some pixel: pixel
+                                        Option::None: gui_point_new -1 -1
+                                    Result::Ok gui_event_pointer pointer_event_new kind id position key
+
+fn keyboard %fn i32 fn i32 fn i32 Result GuiEvent GuiError \kind\code\flags:
+    if or le code 0 lt flags 0:
+        then: Result::Err GuiError::InvalidCommand
+        else:
+            let modifiers key_modifiers_new flags
+            match kind:
+                1: Result::Ok gui_event_keyboard keyboard_event_new KeyboardEventKind::KeyDown code modifiers
+                2: Result::Ok gui_event_keyboard keyboard_event_new KeyboardEventKind::KeyUp code modifiers
+                _: Result::Err GuiError::InvalidCommand
+
+//: 閉鎖要求に限り、表示領域の消滅後も処理できるように寸法 0 を許可する。
+fn window %fn i32 fn i32 fn i32 Result GuiEvent GuiError \kind\w\h:
+    let minimum if eq kind 4 then 0 else 1
+    if or lt w minimum lt h minimum:
+        then: Result::Err GuiError::InvalidGeometry
+        else:
+            let size gui_size_new w h
+            match kind:
+                1: Result::Ok gui_event_window window_event_new WindowEventKind::Resized size
+                2: Result::Ok gui_event_window window_event_new WindowEventKind::Focused size
+                3: Result::Ok gui_event_window window_event_new WindowEventKind::Unfocused size
+                4: Result::Ok gui_event_window window_event_new WindowEventKind::CloseRequested size
+                _: Result::Err GuiError::InvalidCommand
+
+//: イベントの種別を検査してから必要なフィールドを読む。ホストが操作を決定する
+//: Action イベントをこの経路では受理しない。
+fn decode %impure fn i32 Result GuiEvent GuiError \kind:
+    match kind:
+        2: pointer
+        3: keyboard value 1 value 2 value 3
+        4:
+            match char_from_i32_result value 1:
+                Result::Ok scalar: Result::Ok gui_event_text_input text_input_event_new scalar
+                Result::Err _: Result::Err GuiError::InvalidCommand
+        5: window value 1 value 2 value 3
+        6:
+            let timer value 1
+            let tick value 2
+            if or le timer 0 lt tick 0:
+                then: Result::Err GuiError::InvalidCommand
+                else: Result::Ok gui_event_timer timer_event_new timer tick
+        _: Result::Err GuiError::InvalidCommand
+
+//: ## wait
+//: 指定したウィンドウのイベントを一件取得する。待機時間はミリ秒で指定する。
+//: 0 は即時照会、負の値は指定の誤りである。期限内に入力がなければ None を返す。
+//: 入力の破損や取得の失敗は Err として返す。
+pub fn wait %impure fn WindowId impure fn i32 Result Option GuiEvent GuiError \id\timeout:
+    if lt timeout 0:
+        then: Result::Err GuiError::InvalidCommand
+        else:
+            let kind receive window_id_raw &id timeout
+            if lt kind 0:
+                then: Result::Err status::failure kind
+                else:
+                    match kind:
+                        0: Result::Ok Option::None
+                        _:
+                            match decode kind:
+                                Result::Ok event: Result::Ok Option::Some event
+                                Result::Err error: Result::Err error

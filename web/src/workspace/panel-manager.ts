@@ -850,6 +850,7 @@ export class PlaygroundPanelManager {
         }
         for (const runtime of this.leafRuntimeMap.values()) {
             if (runtime.panelKind === 'editor') {
+                runtime.tabManager.resize();
                 runtime.editor.resizeEditor();
             } else if (runtime.panelKind === 'terminal') {
                 runtime.terminal.resize();
@@ -916,17 +917,9 @@ export class PlaygroundPanelManager {
 
     stopActiveProcess(): boolean {
         const selected = this.getFocusedTerminalRuntime();
-        if (selected?.terminal.shell.isRunning) {
-            selected.terminal.shell.interrupt();
-            return true;
-        }
-        for (const runtime of this.leafRuntimeMap.values()) {
-            if (runtime.panelKind === 'terminal' && runtime.terminal.shell.isRunning) {
-                runtime.terminal.shell.interrupt();
-                return true;
-            }
-        }
-        return false;
+        if (!selected?.terminal.shell.isRunning) return false;
+        selected.terminal.shell.interrupt();
+        return true;
     }
 
     ensureEditorLeaf(): string {
@@ -942,9 +935,13 @@ export class PlaygroundPanelManager {
         return newLeaf.id;
     }
 
-    ensureTerminalLeaf(): string {
+    ensureTerminalLeaf(origin?: CommandOrigin): string {
         const existing = this.getFocusedTerminalRuntime();
         if (existing) {
+            // 実行中の標準入出力と GUI は、その端末のプロセスが終了するまで保持する。
+            if (origin === 'run-button' && existing.terminal.busy) {
+                return this.splitPanel(existing.leafId, 'h') ?? existing.leafId;
+            }
             return existing.leafId;
         }
         const editor = this.getFocusedEditorRuntime();
@@ -1028,6 +1025,7 @@ export class PlaygroundPanelManager {
             if (view) runtime.editor.restoreView(view);
             runtime.editor.focus();
         }
+        return newLeaf.id;
     }
 
     closePanel(leafId: string) {
@@ -1392,13 +1390,13 @@ export class PlaygroundPanelManager {
     }
 
     executeInFocusedTerminal(command: string, origin?: CommandOrigin) {
-        const terminalLeafId = this.ensureTerminalLeaf();
+        const terminalLeafId = this.ensureTerminalLeaf(origin);
         const runtime = this.leafRuntimeMap.get(terminalLeafId);
         if (!runtime || runtime.panelKind !== 'terminal') {
             return;
         }
         this.setFocusedLeaf(terminalLeafId);
-        runtime.terminal.executeCommand(command, origin);
+        runtime.terminal.executeCommand(command);
         runtime.terminal.focus();
         this.terminalStatusSpan.textContent = `wasi-target:${this.getCompilerMode()}`;
     }

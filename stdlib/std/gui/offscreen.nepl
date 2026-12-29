@@ -112,14 +112,11 @@ fn gui_offscreen_host_can_snapshot %fn &GuiHost bool \host:
     let capabilities %GuiCapabilities gui_host_capabilities host
     surface_kind_is_offscreen_pixel gui_capabilities_surface_kind &capabilities
 
-//: gui_offscreen_snapshot_from_runtime_command: present command と backend hash から snapshot を[作/つく]る
+//: 表示命令と描画先で計算した画素のハッシュからスナップショットを作成する。
+//: OffscreenPixel 以外の描画先と PresentSurface 以外の命令には GuiError::Unsupported を返す。
+//: 他のホストで作成した命令も、現在の描画先の色形式と寸法上限で検査する。
 //:
-//: [契約/けいやく]:
-//: - host が `SurfaceKind::OffscreenPixel` でない場合は `GuiError::Unsupported` です。
-//: - command が `PresentSurface` でない場合も、snapshot の source ではないため `GuiError::Unsupported` です。
-//: - visible window や headless host への fallback は[行/おこな]いません。
-//:
-//: neplg2:test[skip]
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_surface_capabilities
 pub fn gui_offscreen_snapshot_from_runtime_command %fn &GuiHost fn GuiRuntimeCommand fn i32 Result GuiOffscreenSnapshot GuiError \host\command\pixel_hash:
     if gui_offscreen_host_can_snapshot host:
         then:
@@ -127,15 +124,20 @@ pub fn gui_offscreen_snapshot_from_runtime_command %fn &GuiHost fn GuiRuntimeCom
                 GuiRuntimeCommand::PresentSurface present:
                     match present:
                         GuiSurfacePresentCommand::PresentPixelFrame surface_frame:
-                            let descriptor %GuiPixelBufferDescriptor gui_surface_frame_descriptor &surface_frame
-                            let surface %SurfaceId gui_pixel_buffer_surface &descriptor
-                            let frame %FrameId gui_surface_frame_id &surface_frame
-                            let width %i32 gui_pixel_buffer_width &descriptor
-                            let height %i32 gui_pixel_buffer_height &descriptor
-                            let stride_bytes %i32 gui_pixel_buffer_stride_bytes &descriptor
-                            let format %ColorFormat gui_pixel_buffer_format &descriptor
-                            let dirty %DirtyRegion gui_surface_frame_dirty &surface_frame
-                            Result::Ok gui_offscreen_snapshot surface frame width height stride_bytes format dirty pixel_hash
+                            let descriptor gui_surface_frame_descriptor &surface_frame
+                            let surface gui_pixel_buffer_surface &descriptor
+                            let width gui_pixel_buffer_width &descriptor
+                            let height gui_pixel_buffer_height &descriptor
+                            let stride_bytes gui_pixel_buffer_stride_bytes &descriptor
+                            let format gui_pixel_buffer_format &descriptor
+                            let capabilities gui_host_capabilities host
+                            match gui_pixel_buffer_descriptor &capabilities surface width height stride_bytes format:
+                                Result::Err error:
+                                    Result::Err error
+                                Result::Ok _:
+                                    let frame gui_surface_frame_id &surface_frame
+                                    let dirty gui_surface_frame_dirty &surface_frame
+                                    Result::Ok gui_offscreen_snapshot surface frame width height stride_bytes format dirty pixel_hash
                 _:
                     Result::Err GuiError::Unsupported
         else Result::Err GuiError::Unsupported

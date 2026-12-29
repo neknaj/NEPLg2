@@ -52,7 +52,7 @@ function runWebGuiFloatingWindowSourceRegression() {
     assert.match(managerSource, /setAttribute\('aria-hidden'/);
     assert.match(managerSource, /closeWindowState\(lookup\.windowState, \{ emitCloseRequest: true \}\)/);
     assert.match(managerSource, /closeWindowState\(lookup\.windowState, \{ emitCloseRequest: false \}\)/);
-    assert.match(managerSource, /previousSurfaceSize = windowState\.preview\.drawableSurfaceCssSize\(\)/);
+    assert.match(managerSource, /previousSurfaceSize = requested \?\? windowState\.preview\.drawableSurfaceCssSize\(\)/);
     assert.match(managerSource, /nextSurfaceSize = windowState\.preview\.drawableSurfaceCssSize\(\)/);
     assert.match(managerSource, /queueHostWindowEvent\(windowState, 'resized', nextSurfaceSize\)/);
     assert.match(panelSource, /drawableSurfaceCssSize\(\)/);
@@ -64,6 +64,9 @@ function runWebGuiFloatingWindowSourceRegression() {
     assert.match(managerSource, /toggleMaximizeWindow/);
     assert.match(managerSource, /startDrag/);
     assert.match(managerSource, /startResize/);
+    assert.match(managerSource, /notifyFocus\(event, 'unfocused'\)/);
+    assert.match(managerSource, /notifyFocus\(event, 'focused'\)/);
+    assert.match(panelSource, /key.toUpperCase\(\).charCodeAt\(0\)/);
     assert.match(managerSource, /gui-window-dock/);
     assert.doesNotMatch(managerSource, /source-path|preview-kind|openWindowForSourcePath|openWindowForKind/);
     assert.doesNotMatch(panelSource, /createGuiPreviewScene|renderGuiPreviewSceneToCanvas|HTMLSelectElement/);
@@ -79,8 +82,11 @@ function runWebGuiFloatingWindowSourceRegression() {
     }
     assert.match(panelManagerSource, /new GuiFloatingWindowManager/);
     assert.match(panelManagerSource, /stopActiveProcess\(\): boolean/);
-    assert.match(panelManagerSource, /focused\.panelKind === 'terminal'[\s\S]*focused\.terminal\.shell\.isRunning/);
-    assert.match(panelManagerSource, /runtime\.panelKind === 'terminal'[\s\S]*runtime\.terminal\.shell\.isRunning/);
+    assert.match(panelManagerSource, /selected = this\.getFocusedTerminalRuntime\(\);[\s\S]*selected\?\.terminal\.shell\.isRunning[\s\S]*selected\.terminal\.shell\.interrupt\(\)/);
+    assert.match(panelManagerSource, /if \(!selected\?\.terminal\.shell\.isRunning\) return false/);
+    assert.match(panelManagerSource, /origin === 'run-button' && existing\.terminal\.busy[\s\S]*this\.splitPanel\(existing\.leafId, 'h'\)/);
+    assert.doesNotMatch(panelManagerSource.slice(panelManagerSource.indexOf("stopActiveProcess(): boolean"),
+        panelManagerSource.indexOf("ensureEditorLeaf(): string")), /leafRuntimeMap\.values/);
     assert.match(mainSource, /stopBtn\.addEventListener\('click'[\s\S]*panelManager\.stopActiveProcess\(\)/);
     assert.doesNotMatch(mainSource, /stopBtn\.addEventListener\('click'[\s\S]*getFocusedTerminalRuntime\(\)[\s\S]*shell\.interrupt/);
     assert.doesNotMatch(panelManagerSource, /Open GUI preview/);
@@ -104,7 +110,7 @@ function runWebGuiFloatingWindowSourceRegression() {
             "manual GUI preview panes are not exposed; NEPL execution opens host-frame windows",
             "GUI floating windows report drawable surface resize instead of stretching content",
             "host event and queue status is separated from the GUI window content",
-            "toolbar Stop targets the active running terminal owner instead of only the focused terminal",
+            "Run opens a terminal when the selected one is busy and Stop affects only the selected terminal",
         ],
     };
 }

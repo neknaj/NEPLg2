@@ -15,7 +15,7 @@
 
 #indent 4
 
-#import "alloc/gui" as *
+#import "alloc/gui/app" as *
 #import "core/field" as field
 #import "core/gui" as *
 #import "core/math" as *
@@ -145,17 +145,11 @@ fn gui_runtime_can_present_surface %fn &GuiHost bool \host:
     let capabilities %GuiCapabilities gui_host_capabilities host
     surface_kind_has_pixel_buffer gui_capabilities_surface_kind &capabilities
 
-//: gui_runtime_present_command_from_effect: present request を checked surface command へ[変換/へんかん]する
+//: 表示要求の識別子と画素配列の寸法を検査し、ホストが受け取れる命令を生成する。
+//: 識別子の誤りには GuiError::InvalidCommand を返す。色形式と寸法上限は記述子の作成時に照合する。
 //:
-//: [契約/けいやく]:
-//: - id は checked constructor で検査し、不正なら `GuiError::InvalidCommand` を返します。
-//: - pixel buffer geometry / stride / format は `gui_pixel_buffer_descriptor` で検査します。
-//:
-//: neplg2:test[skip]
-//: ```neplg2
-//:| #import "std/gui/runtime" as *
-//: ```
-fn gui_runtime_present_command_from_effect %fn PresentSurfaceEffect Result GuiRuntimeCommand GuiError \payload:
+//: neplg2:example tests/stdlib/gui_std.n.md#gui_pixel_surface_capabilities
+fn gui_runtime_present_command_from_effect %fn PresentSurfaceEffect fn &GuiHost Result GuiRuntimeCommand GuiError \payload\host:
     let surface_raw %i32 present_surface_effect_surface &payload
     match surface_id_result surface_raw:
         Result::Ok surface:
@@ -166,7 +160,8 @@ fn gui_runtime_present_command_from_effect %fn PresentSurfaceEffect Result GuiRu
                     let height %i32 present_surface_effect_height &payload
                     let stride_bytes %i32 present_surface_effect_stride_bytes &payload
                     let format %ColorFormat present_surface_effect_format &payload
-                    match gui_pixel_buffer_descriptor surface width height stride_bytes format:
+                    let capabilities gui_host_capabilities host
+                    match gui_pixel_buffer_descriptor &capabilities surface width height stride_bytes format:
                         Result::Ok descriptor:
                             let dirty %DirtyRegion present_surface_effect_dirty &payload
                             let surface_frame %GuiSurfaceFrame gui_surface_frame frame descriptor dirty
@@ -207,7 +202,7 @@ pub fn gui_runtime_interpret_effect %fn &GuiHost fn GuiEffect Result GuiRuntimeC
                 else Result::Err GuiError::Unsupported
         GuiEffect::PresentSurface payload:
             if gui_runtime_can_present_surface host:
-                then gui_runtime_present_command_from_effect payload
+                then gui_runtime_present_command_from_effect payload host
                 else Result::Err GuiError::Unsupported
 
 //: gui_runtime_interpret_second_effect: 2 個目の effect を command batch に[反映/はんえい]する

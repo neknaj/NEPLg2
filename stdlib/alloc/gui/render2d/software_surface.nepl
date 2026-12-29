@@ -8,14 +8,14 @@
 //: ### [実装/じっそう]
 //: - pixel は row-major の RGBA8888 とし、`stride_bytes = width * 4`、`byte_len = height * stride_bytes` とします。
 //: - 作成時に geometry と byte length の overflow を先に検査し、その後 `alloc_region_bytes` で storage を確保します。
-//: - 読み取りは借用だけで行い、書き込みは owner を消費して成功時は更新済み owner、失敗時は owner-bearing error を返します。
-//: - pixel 書き込みは 4 channel すべての pointer projection を store 前に検査し、projection failure では 1 channel も変更しません。
+//: - 読み取りは共有借用で行う。単一画素の書き込み失敗時は所有者を回収できる。矩形の描画失敗時は面を解放する。
+//: - 単一画素は 4 成分すべての格納先を検査してから書き込む。不透明な矩形には整列を確認した 32 ビット単位の一括書き込みを用いる。
 //:
 //: ### [注意/ちゅうい]
 //: - この module は `core/mem` の safe facade だけを使います。
 //: - raw address accessor、Canvas、DOM、minifb、DrawTarget、RenderTarget、font glyf 実装には依存しません。
 //: - `RegionToken` から取得した `MemPtr u8` への `store` は、確保した領域を保持している限り成功する。
-//: - SourceOver 合成や alpha-mask drain は、この surface owner を消費する上位 API として追加します。
+//: - 矩形の塗りと白マスクの合成には直線 RGBA を用いる。転送時は面を消費し、画素列の所有権を ByteBuf に移す。
 //:
 //: neplg2:test[skip]
 //: ```neplg2
@@ -24,9 +24,16 @@
 
 #indent 4
 
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or, io_bytebuf_finish_region, len }
+#import "alloc/gui/render2d/composite" as { gui_rgba8888_source_over_alpha_mask }
+#import "alloc/gui/render2d/sample_mask" as sample_mask
 #import "core/cast" as *
 #import "core/field" as field
-#import "core/gui/color" as *
+#import "core/gui/color" as { Rgba8888, rgba8888_new }
+#import "core/gui/color" as rgba
+#import "core/gui/error" as { GuiError }
+#import "core/gui/geometry" as { GuiRect, GuiSize }
+#import "core/gui/geometry" as geometry
 #import "core/math" as *
 #import "core/mem" as *
 #import "core/option" as *
@@ -162,17 +169,6 @@ pub fn gui_rgba8888_software_surface_shape %fn i32 fn i32 Result GuiRgba8888Soft
                                     let byte_len %i32 mul height stride_bytes
                                     Result::Ok gui_rgba8888_software_surface_shape_new width height stride_bytes byte_len
 
-fn gui_rgba8888_software_surface_store_channel %fn &RegionToken u8 fn i32 fn i32 Result unit GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\value:
-    match %Result MemPtr u8 str region_ptr_at storage byte_offset:
-        Result::Err _e:
-            Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
-        Result::Ok ptr:
-            match store ptr value:
-                Result::Err _e:
-                    Result::Err GuiRgba8888SoftwareSurfaceErrorKind::StoreFailed
-                Result::Ok _:
-                    Result::Ok unit
-
 fn gui_rgba8888_software_surface_project_channel %fn &RegionToken u8 fn i32 Result MemPtr u8 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset:
     match %Result MemPtr u8 str region_ptr_at storage byte_offset:
         Result::Err _e:
@@ -187,34 +183,26 @@ fn gui_rgba8888_software_surface_store_projected_channel %fn MemPtr u8 fn i32 Re
         Result::Ok _:
             Result::Ok unit
 
-fn gui_rgba8888_software_surface_load_channel %fn &RegionToken u8 fn i32 Result i32 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset:
-    match %Result MemPtr u8 str region_ptr_at storage byte_offset:
-        Result::Err _e:
-            Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
-        Result::Ok ptr:
-            match load ptr:
-                Option::None:
-                    Result::Err GuiRgba8888SoftwareSurfaceErrorKind::LoadFailed
-                Option::Some value:
-                    Result::Ok value
+//: 描画面の有効範囲と、領域内のアドレスをそれぞれ検査して 1 成分を読み出す。
+fn gui_rgba8888_software_surface_load_channel %fn &RegionToken u8 fn i32 fn i32 Result i32 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\byte_len:
+    if or lt byte_offset 0 ge byte_offset byte_len:
+        then Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
+        else:
+            match %Result MemPtr u8 str region_ptr_at storage byte_offset:
+                Result::Err _e:
+                    Result::Err GuiRgba8888SoftwareSurfaceErrorKind::PointerProjectionFailed
+                Result::Ok ptr:
+                    match load ptr:
+                        Option::None:
+                            Result::Err GuiRgba8888SoftwareSurfaceErrorKind::LoadFailed
+                        Option::Some value:
+                            Result::Ok value
 
+//: 検査済みのバイト数をそのまま一括で初期化し、すべての画素を透明な黒とする。
 fn gui_rgba8888_software_surface_zero_region %fn &RegionToken u8 fn i32 Result unit GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_len:
-    let mut byte_offset %i32 0
-    let mut done %bool false
-    let mut output %Result unit GuiRgba8888SoftwareSurfaceErrorKind Result::Ok unit
-    while not done:
-        do:
-            if ge byte_offset byte_len:
-                then:
-                    set done true
-                else:
-                    match gui_rgba8888_software_surface_store_channel storage byte_offset 0:
-                        Result::Err kind:
-                            set output Result::Err kind
-                            set done true
-                        Result::Ok _:
-                            set byte_offset add byte_offset 1
-    output
+    match fill region_ptr storage byte_len 0:
+        Result::Err _: Result::Err GuiRgba8888SoftwareSurfaceErrorKind::StoreFailed
+        Result::Ok _: Result::Ok unit
 
 pub fn gui_rgba8888_software_surface_create %fn i32 fn i32 Result GuiRgba8888SoftwareSurfaceOwner GuiRgba8888SoftwareSurfaceCreateError \width\height:
     match gui_rgba8888_software_surface_shape width height:
@@ -269,10 +257,10 @@ fn gui_rgba8888_software_surface_pixel_offset %fn &GuiRgba8888SoftwareSurfaceOwn
                                     Result::Ok byte_offset
 
 fn gui_rgba8888_software_surface_write_color %fn &RegionToken u8 fn i32 fn Rgba8888 Result unit GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\color:
-    let r %i32 cast r &color
-    let g %i32 cast g &color
-    let b %i32 cast b &color
-    let a %i32 cast a &color
+    let r %i32 cast rgba::r &color
+    let g %i32 cast rgba::g &color
+    let b %i32 cast rgba::b &color
+    let a %i32 cast rgba::a &color
     match gui_rgba8888_software_surface_project_channel storage byte_offset:
         Result::Err kind:
             Result::Err kind
@@ -303,20 +291,20 @@ fn gui_rgba8888_software_surface_write_color %fn &RegionToken u8 fn i32 fn Rgba8
                                                         Result::Ok _b_written:
                                                             gui_rgba8888_software_surface_store_projected_channel a_ptr a
 
-fn gui_rgba8888_software_surface_read_color %fn &RegionToken u8 fn i32 Result Rgba8888 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset:
-    match gui_rgba8888_software_surface_load_channel storage byte_offset:
+fn gui_rgba8888_software_surface_read_color %fn &RegionToken u8 fn i32 fn i32 Result Rgba8888 GuiRgba8888SoftwareSurfaceErrorKind \storage\byte_offset\byte_len:
+    match gui_rgba8888_software_surface_load_channel storage byte_offset byte_len:
         Result::Err kind:
             Result::Err kind
         Result::Ok r:
-            match gui_rgba8888_software_surface_load_channel storage add byte_offset 1:
+            match gui_rgba8888_software_surface_load_channel storage add byte_offset 1 byte_len:
                 Result::Err kind:
                     Result::Err kind
                 Result::Ok g:
-                    match gui_rgba8888_software_surface_load_channel storage add byte_offset 2:
+                    match gui_rgba8888_software_surface_load_channel storage add byte_offset 2 byte_len:
                         Result::Err kind:
                             Result::Err kind
                         Result::Ok b:
-                            match gui_rgba8888_software_surface_load_channel storage add byte_offset 3:
+                            match gui_rgba8888_software_surface_load_channel storage add byte_offset 3 byte_len:
                                 Result::Err kind:
                                     Result::Err kind
                                 Result::Ok a:
@@ -344,7 +332,7 @@ pub fn gui_rgba8888_software_surface_read_pixel %fn &GuiRgba8888SoftwareSurfaceO
             Result::Err kind
         Result::Ok byte_offset:
             let storage %&RegionToken u8 field::get_ref surface "storage"
-            gui_rgba8888_software_surface_read_color storage byte_offset
+            gui_rgba8888_software_surface_read_color storage byte_offset gui_rgba8888_software_surface_byte_len surface
 
 pub fn gui_rgba8888_software_surface_free %fn GuiRgba8888SoftwareSurfaceOwner Result unit GuiRgba8888SoftwareSurfaceErrorKind \surface:
     let storage %RegionToken u8 field::get surface "storage"
@@ -353,3 +341,306 @@ pub fn gui_rgba8888_software_surface_free %fn GuiRgba8888SoftwareSurfaceOwner Re
             Result::Err GuiRgba8888SoftwareSurfaceErrorKind::FreeFailed
         Result::Ok _:
             Result::Ok unit
+
+//: [負/ふ]の[原点/げんてん]には[非負/ひふ]の[長/なが]さをそのまま[加/くわ]える。
+//: [原点/げんてん]が[非負/ひふ]の場合は[残/のこ]り[幅/はば]で先に[制限/せいげん]し、端の加算による桁あふれを防ぐ。
+fn clipped_end %fn i32 fn i32 fn i32 i32 \origin\extent\limit:
+    if lt origin 0:
+        then min limit max 0 add origin extent
+        else:
+            if ge origin limit:
+                then limit
+                else add origin min extent sub limit origin
+
+//: マスクは[切/き]り[取/と]る前の矩形と同じ寸法の RGBA8888 とする。
+//: 1 [画素/がそ]を 4 バイトとし、[行末/ぎょうまつ]に[余白/よはく]を含めない。
+//: [空/から]の矩形には[空/から]のバッファだけを受け付ける。
+fn matches_mask %fn &GuiRect fn &ByteBuf bool \rect\mask:
+    let w geometry::width rect
+    let h geometry::height rect
+    if or eq w 0 eq h 0:
+        then eq len mask 0
+        else:
+            match gui_rgba8888_software_surface_shape w h:
+                Result::Err _: false
+                Result::Ok shape: eq len mask gui_rgba8888_software_surface_shape_byte_len &shape
+
+//: [実効/じっこう] alpha が 0 のときは、背景の alpha だけを調べる。
+//: 不透明度が正なら背景がそのまま合成結果になる。透明な背景には単一画素の
+//: 書き込みで RGB が残る場合がある。共通の合成規則に従い、4 成分を 0 にそろえる。
+//: 画素の開始位置は 4 バイト境界にあり、0 の格納順序はバイト順に依存しない。
+fn normalize_transparent %fn &GuiRgba8888SoftwareSurfaceOwner fn i32 Result unit GuiError \surface\offset:
+    let storage %&RegionToken u8 field::get_ref surface "storage"
+    let size gui_rgba8888_software_surface_byte_len surface
+    match gui_rgba8888_software_surface_load_channel storage add offset 3 size:
+        Result::Err _: Result::Err GuiError::BackendFailure
+        Result::Ok alpha:
+            if ne alpha 0:
+                then Result::Ok unit
+                else:
+                    match %Result MemPtr i32 str region_ptr_at storage offset:
+                        Result::Err _: Result::Err GuiError::BackendFailure
+                        Result::Ok pixel:
+                            match store pixel 0:
+                                Result::Err _: Result::Err GuiError::BackendFailure
+                                Result::Ok _: Result::Ok unit
+
+//: [合成/ごうせい]の[前後/ぜんご]とも RGB に alpha を[乗/じょう]じない。
+//: 実効 alpha が 0 のときは透明な背景だけを正規化し、255 のときは背景の読み出しを省く。
+//: そのほかは共通の SourceOver の整数演算と切り捨て規則に従う。
+fn paint_pixel %fn &GuiRgba8888SoftwareSurfaceOwner fn i32 fn Rgba8888 fn i32 fn i32 Result unit GuiError \surface\offset\color\value\samples:
+    let storage %&RegionToken u8 field::get_ref surface "storage"
+    let alpha %i32 cast rgba::a &color
+    if lt value 0:
+        then Result::Err GuiError::InvalidGeometry
+        else:
+            let coverage sample_mask::covered value samples
+            if lt mul alpha coverage samples:
+                then:
+                    if eq samples 255:
+                        then normalize_transparent surface offset
+                        else Result::Ok unit
+                else:
+                    let pixel %Result Rgba8888 GuiError if and eq alpha 255 eq coverage samples:
+                        then Result::Ok color
+                        else:
+                            match gui_rgba8888_software_surface_read_color storage offset gui_rgba8888_software_surface_byte_len surface:
+                                Result::Err _: Result::Err GuiError::BackendFailure
+                                Result::Ok background:
+                                    match gui_rgba8888_source_over_alpha_mask &color coverage samples &background:
+                                        Result::Err _: Result::Err GuiError::InvalidColor
+                                        Result::Ok mixed: Result::Ok mixed
+                    match pixel:
+                        Result::Err error: Result::Err error
+                        Result::Ok output:
+                            match gui_rgba8888_software_surface_write_color storage offset output:
+                                Result::Err _: Result::Err GuiError::BackendFailure
+                                Result::Ok _: Result::Ok unit
+
+//: 不透明色を 1 画素につき 1 語で格納する。リトルエンディアンのメモリで
+//: R、G、B、A の順に並ぶように、各成分を下位のバイトから詰める。
+//: 矩形は面の内側に制限済みであり、先頭位置と行の間隔は 4 バイトの倍数である。
+//: RGBA をリトルエンディアンの 1 語にまとめる。面の各行は 4 バイト境界から始まる。
+fn packed %fn Rgba8888 i32 \color:
+    let red %i32 cast rgba::r &color
+    let green %i32 cast rgba::g &color
+    let blue %i32 cast rgba::b &color
+    let alpha %i32 cast rgba::a &color
+    or or red shl green 8 or shl blue 16 shl alpha 24
+
+//: 行幅が面と等しければ全行を一度に、それ以外は各行の対象画素だけを塗る。
+//: `fill` の個数は画素単位であり、面のバイト数の 4 分の 1 以下に収まる。
+//: 処理時間は画素数に比例し、追加領域は一定である。
+fn solid %fn &RegionToken u8 fn i32 fn i32 fn i32 fn i32 fn Rgba8888 Result unit GuiError \storage\start\columns\stride\rows\color:
+    let word packed color
+    let contiguous eq mul columns 4 stride
+    let runs if contiguous 1 rows
+    let count if contiguous mul columns rows columns
+    let mut row 0
+    let mut valid true
+    while and valid lt row runs:
+        do:
+            let offset add start mul row stride
+            match %Result MemPtr i32 str region_ptr_at storage offset:
+                Result::Err _: set valid false
+                Result::Ok first:
+                    match fill first count word:
+                        Result::Err _: set valid false
+                        Result::Ok _: set row add row 1
+    if valid:
+        then Result::Ok unit
+        else Result::Err GuiError::BackendFailure
+
+//: [描画面/びょうがめん]の[内側/うちがわ]だけを上から行ごとに走査する。
+//: 面とマスクはそれぞれ[全体/ぜんたい]のバイト数が i32 に収まることを確認済みである。
+//: 交差する画素では、原点からの差はマスクの寸法未満となる。
+fn paint_pixels %fn &GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 fn Option &ByteBuf fn i32 Result unit GuiError \surface\rect\color\mask\samples:
+    let x0 geometry::x &rect
+    let y0 geometry::y &rect
+    let left max 0 x0
+    let top max 0 y0
+    let rect_width geometry::width &rect
+    let right clipped_end x0 rect_width gui_rgba8888_software_surface_width surface
+    let bottom clipped_end y0 geometry::height &rect gui_rgba8888_software_surface_height surface
+    if or ge left right ge top bottom:
+        then Result::Ok unit
+        else:
+            let storage %&RegionToken u8 field::get_ref surface "storage"
+            let stride gui_rgba8888_software_surface_stride_bytes surface
+            if and is_none mask eq %i32 cast rgba::a &color 255:
+                then:
+                    let start add mul top stride mul left 4
+                    solid storage start sub right left stride sub bottom top color
+                else:
+                    let mut row top
+                    let mut failure %Option GuiError Option::None
+                    while and lt row bottom is_none failure:
+                        do:
+                            let mut column left
+                            let mut offset add mul row stride mul left 4
+                            while and lt column right is_none failure:
+                                do:
+                                    let coverage %i32 match mask:
+                                        Option::None: 255
+                                        Option::Some bytes:
+                                            let index add mul sub row y0 rect_width sub column x0
+                                            byte_at_or bytes add mul index 4 3 -1
+                                    match paint_pixel surface offset color coverage samples:
+                                        Result::Err error: set failure Option::Some error
+                                        Result::Ok _: unit
+                                    set column add column 1
+                                    set offset add offset 4
+                            set row add row 1
+                    match failure:
+                        Option::Some error: Result::Err error
+                        Option::None: Result::Ok unit
+
+//: 描画領域とマスクの整合性を検査し、交差する画素を更新する。
+fn paint_into %fn &GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 fn Option &ByteBuf fn i32 Result unit GuiError \surface\rect\color\mask\samples:
+    let size_invalid or lt geometry::width &rect 0 lt geometry::height &rect 0
+    let valid %bool if or size_invalid or lt samples 1 gt samples 255:
+        then false
+        else:
+            match mask:
+                Option::None: true
+                Option::Some bytes: matches_mask &rect bytes
+    if valid:
+        then paint_pixels surface rect color mask samples
+        else Result::Err GuiError::InvalidGeometry
+
+//: ## fill
+//: 排他借用中の画素面に矩形を描く。面の所有権は呼び出し側が保持する。
+//: 画素の範囲は所有権を渡す形式と同じである。
+pub fn fill %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn GuiRect impure fn Rgba8888 Result unit GuiError \surface\rect\color:
+    paint_into &*surface rect color Option::None 255
+
+//: ## blend
+//: 排他借用した画素面に被覆率を適用する。マスクの長さと矩形の寸法を先に検査する。
+//: 時間は描画面に重なる画素数に比例し、追加領域は一定である。
+pub fn blend %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn GuiRect impure fn Rgba8888 impure fn &ByteBuf Result unit GuiError \surface\rect\color\mask:
+    paint_into &*surface rect color Option::Some mask 255
+
+//: 各画素の標本数を指定する。被覆率と色の透明度を一度の丸めで合成する。
+pub fn blend %impure fn i32 impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn GuiRect impure fn Rgba8888 impure fn &ByteBuf Result unit GuiError \samples\surface\rect\color\mask:
+    paint_into &*surface rect color Option::Some mask samples
+
+fn paint %fn GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 fn Option &ByteBuf fn i32 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\rect\color\mask\samples:
+    let outcome paint_into &surface rect color mask samples
+    match outcome:
+        Result::Ok _: Result::Ok surface
+        Result::Err error:
+            match gui_rgba8888_software_surface_free surface:
+                Result::Ok _: Result::Err error
+                Result::Err _: Result::Err GuiError::BackendFailure
+
+//: [矩形/くけい]と面の[交差/こうさ]を指定色で塗る。幅と高さには 0 以上の値を指定する。
+//: 空の交差では面をそのまま返す。失敗時は面を解放する。
+//: 交差する画素数を N とすると、処理時間は O(N + 1)、追加領域は一定である。
+pub fn fill %fn GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\rect\color:
+    paint surface rect color Option::None 255
+
+//: 白い RGBA8888 マスクの各画素の 4 バイト目を[被覆率/ひふくりつ]として指定色を重ねる。
+//: 矩形の原点がマスクの左上である。面の外側を除いてもマスクの原点と行幅は保つ。
+//: マスクは借用し、失敗時にも呼び出し側で再利用できる。失敗時は面を解放する。
+//: 交差する画素数を N とすると、処理時間は O(N + 1)、追加領域は一定である。
+pub fn blend %fn GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 fn &ByteBuf Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\rect\color\mask:
+    paint surface rect color Option::Some mask 255
+
+//: マスクを生成したときの 1 画素当たりの標本総数を指定する。
+//: 被覆率から元の標本数を復元するため、文字色の不透明度は一度だけ丸める。
+//: マスクの切り取り範囲と領域の所有権は通常の 8 ビットマスクと共通である。
+pub fn blend %fn i32 fn GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn Rgba8888 fn &ByteBuf Result GuiRgba8888SoftwareSurfaceOwner GuiError \samples\surface\rect\color\mask:
+    paint surface rect color Option::Some mask samples
+
+//: 出力矩形と標本の寸法を事前に検査する。和の桁あふれを避けるため、
+//: 原点が負でないことを確認してから、面の端までの距離と幅・高さを比較する。
+fn fits %fn &GuiRgba8888SoftwareSurfaceOwner fn &GuiRect fn &GuiSize bool \surface\rect\cell:
+    let x geometry::x rect
+    let y geometry::y rect
+    let w geometry::width rect
+    let h geometry::height rect
+    let dx geometry::width cell
+    let dy geometry::height cell
+    if or or lt x 0 lt y 0 or or lt w 0 lt h 0 or le dx 0 le dy 0:
+        then false
+        else:
+            let horizontal le w sub gui_rgba8888_software_surface_width surface x
+            let vertical le h sub gui_rgba8888_software_surface_height surface y
+            let whole and eq rem_s w dx 0 eq rem_s h dy 0
+            and whole and horizontal vertical
+
+//: 矩形の左上を標本座標の原点とする。標本ごとに色を一度だけ求める。
+//: 1 画素の標本は 32 ビットの書き込み 1 回で置換する。
+fn sample_pixels <.T> %fn &GuiRgba8888SoftwareSurfaceOwner fn &GuiRect fn &GuiSize fn &.T fn fn &.T fn i32 fn i32 Rgba8888 Result unit GuiError \surface\rect\cell\source\sample:
+    let dx geometry::width cell
+    let dy geometry::height cell
+    let columns div_s geometry::width rect dx
+    let rows div_s geometry::height rect dy
+    let stride gui_rgba8888_software_surface_stride_bytes surface
+    let storage %&RegionToken u8 field::get_ref surface "storage"
+    let single and eq dx 1 eq dy 1
+    let mut row 0
+    let mut ok true
+    while and ok lt row rows:
+        do:
+            let y add geometry::y rect mul row dy
+            let mut offset add mul y stride mul geometry::x rect 4
+            let mut column 0
+            while and ok lt column columns:
+                do:
+                    let color sample source column row
+                    if single:
+                        then:
+                            match %Result MemPtr i32 str region_ptr_at storage offset:
+                                Result::Err _: set ok false
+                                Result::Ok pointer:
+                                    match store pointer packed color:
+                                        Result::Err _: set ok false
+                                        Result::Ok _: unit
+                        else:
+                            match solid storage offset dx stride dy color:
+                                Result::Err _: set ok false
+                                Result::Ok _: unit
+                    set column add column 1
+                    set offset add offset mul dx 4
+            set row add row 1
+    if ok:
+        then Result::Ok unit
+        else Result::Err GuiError::BackendFailure
+
+fn rasterize_into <.T> %fn &GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn GuiSize fn &.T fn fn &.T fn i32 fn i32 Rgba8888 Result unit GuiError \surface\rect\cell\source\sample:
+    if fits surface &rect &cell:
+        then:
+            if or eq geometry::width &rect 0 eq geometry::height &rect 0:
+                then Result::Ok unit
+                else sample_pixels surface &rect &cell source sample
+        else Result::Err GuiError::InvalidGeometry
+
+//: ## rasterize
+//: 画素面を排他借用し、更新する矩形に限って標本関数から色を求める。
+//: 更新範囲、計算量および座標の規則は所有権を渡す形式に従う。
+pub fn rasterize <.T> %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn GuiRect impure fn GuiSize impure fn &.T impure fn fn &.T fn i32 fn i32 Rgba8888 Result unit GuiError \surface\rect\cell\source\sample:
+    rasterize_into &*surface rect cell source sample
+
+//: ## rasterize
+//: 指定した矩形の画素を標本関数の RGBA 値で置き換える。標本関数へは
+//: 借用したデータと、左上を 0 とする列番号、行番号を渡す。標本の幅と高さは正とする。
+//: 面をはみ出す矩形や標本で分割できない矩形は処理前に拒否する。空の矩形は更新しない。
+//: 生成した画素を中間配列に保存せず、元の面に書き込む。失敗時は面を解放する。
+//: 処理時間は標本関数の実行時間の総和と画素数に比例し、追加領域は一定である。
+pub fn rasterize <.T> %fn GuiRgba8888SoftwareSurfaceOwner fn GuiRect fn GuiSize fn &.T fn fn &.T fn i32 fn i32 Rgba8888 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\rect\cell\source\sample:
+    let result rasterize_into &surface rect cell source sample
+    match result:
+        Result::Ok _: Result::Ok surface
+        Result::Err error:
+            match gui_rgba8888_software_surface_free surface:
+                Result::Ok _: Result::Err error
+                Result::Err _: Result::Err GuiError::BackendFailure
+
+//: 面の全画素を行順の RGBA8888 として引き渡す。生成時に正のバイト数を確認して
+//: 全域を初期化しているため、失敗する処理はない。バイト列を複製せず、一定時間で
+//: 領域の所有権を移す。呼び出し側は使い終えた ByteBuf を解放する。
+pub fn finish %fn GuiRgba8888SoftwareSurfaceOwner ByteBuf \surface:
+    let size gui_rgba8888_software_surface_byte_len &surface
+    let storage %RegionToken u8 field::get surface "storage"
+    io_bytebuf_finish_region storage size

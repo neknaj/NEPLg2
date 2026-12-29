@@ -1,5 +1,6 @@
 import {
     acquireGuiVideoMemoryReadSlot,
+    copyGuiVideoMemoryRegion,
     discardGuiVideoMemoryReadSlot,
     GUI_VIDEO_MEMORY_BYTES_PER_PIXEL,
     releaseGuiVideoMemoryReadSlot,
@@ -150,14 +151,12 @@ function validateGuiVideoMemoryDirtyRegion(
 
 function guiVideoMemoryImageDataForSlot(slot: GuiVideoMemoryReadSlot): ImageData {
     const cache = guiVideoMemoryImageDataSlotCache(slot.surface);
-    const cached = cache.get(slot.slotIndex);
-    if (cached) {
-        cached.data.set(slot.pixels);
-        return cached;
+    let imageData = cache.get(slot.slotIndex);
+    if (!imageData) {
+        imageData = new ImageData(slot.surface.width, slot.surface.height);
+        cache.set(slot.slotIndex, imageData);
     }
-    const imageData = new ImageData(slot.surface.width, slot.surface.height);
-    imageData.data.set(slot.pixels);
-    cache.set(slot.slotIndex, imageData);
+    copyGuiVideoMemoryRegion(imageData.data, slot.pixels, slot.surface.strideBytes, slot.dirty);
     return imageData;
 }
 

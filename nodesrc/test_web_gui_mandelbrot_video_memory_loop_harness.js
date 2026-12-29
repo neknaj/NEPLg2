@@ -31,7 +31,7 @@ function sourceBetween(source, startNeedle, endNeedle) {
 }
 
 async function runWebGuiMandelbrotVideoMemoryLoopHarnessRegression() {
-    const source = readRepoFile("examples", "gui_mandelbrot.nepl");
+    const source = readRepoFile("tests", "fixtures", "gui_web_video_memory.nepl");
     assert.match(source, /--video-memory-loop/);
     assert.match(source, /--video-memory-loop-test/);
     assert.match(source, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*while running/);
@@ -39,7 +39,7 @@ async function runWebGuiMandelbrotVideoMemoryLoopHarnessRegression() {
     assert.match(source, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*WindowEventKind::Focused:[\s\S]*unit[\s\S]*WindowEventKind::Unfocused:[\s\S]*unit/);
     assert.match(source, /fn mandelbrot_video_memory_event_loop_with_limit[\s\S]*WindowEventKind::CloseRequested:[\s\S]*mandelbrot_video_memory_loop_finish_ok/);
 
-    const loopSlice = sourceBetween(source, "fn mandelbrot_video_memory_loop_wait_ms", "fn mandelbrot_present_row_pixel");
+    const loopSlice = sourceBetween(source, "fn mandelbrot_video_memory_loop_wait_ms", "fn mandelbrot_run_video_memory_once");
     assert.doesNotMatch(loopSlice, /mandelbrot_present_frame|gui_web_stdout_|gui_web_stdout_frame|presentCommands|command-frame/);
     assert.doesNotMatch(loopSlice, /gui_web_video_memory_write_frame_bytes/);
 
@@ -88,9 +88,9 @@ async function runWebGuiMandelbrotVideoMemoryLoopHarnessRegression() {
     });
 
     const result = await runSingle({
-        id: "examples/gui_mandelbrot.nepl/video-memory-loop-test",
+        id: "tests/fixtures/gui_web_video_memory.nepl/video-memory-loop-test",
         source,
-        file: path.resolve(__dirname, "..", "examples", "gui_mandelbrot.nepl"),
+        file: path.resolve(__dirname, "..", "tests", "fixtures", "gui_web_video_memory.nepl"),
         argv: ["--video-memory-loop-test"],
         distHint: path.resolve(__dirname, "..", "web", "dist"),
         forceStdlibVfs: true,

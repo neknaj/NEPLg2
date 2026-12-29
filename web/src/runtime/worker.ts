@@ -1,3 +1,4 @@
+import { guiDeviceImports, type GuiWindowCloseMessage } from './gui-device.js';
 import { WASI, WasiExit } from './wasi.js';
 import { VFS } from './vfs.js';
 import { executionFiles, type ExecutionFiles, type PrepareFiles } from './execution-worker.js';
@@ -121,6 +122,7 @@ type WorkerMessage =
     | WorkerExitMessage
     | WorkerErrorMessage
     | WorkerGuiVideoMemoryPresentMessage
+    | GuiWindowCloseMessage
     | WorkerGuiTimerRequestMessage
     | { type: 'stdin_request' };
 
@@ -198,6 +200,18 @@ class WorkerWASI extends WASI {
             this.stdinData = new Uint8Array(buffer, 4);
         }
         this.guiEventBuffer = guiBuffer;
+        this.imports.nepl_gui = guiDeviceImports({
+            memory: this.memoryBytes.bind(this),
+            vfs,
+            input: guiBuffer,
+            present: (windowId, title, surface) => this.presentGuiVideoMemorySurface(windowId, title, { surface }),
+            close: windowId => {
+                const ack = createGuiVideoMemoryHostAckBuffer();
+                if (ack.kind === 'err') return ack.status;
+                postWorkerMessage({ type: 'gui_window_close', windowId, ack: ack.value });
+                return waitGuiVideoMemoryHostAck(ack.value);
+            },
+        });
         this.imports.nepl_gui_web = {
             poll_action_id: this.nepl_gui_web_poll_action_id.bind(this),
             wait_action_id: this.nepl_gui_web_wait_action_id.bind(this),
@@ -986,7 +1000,7 @@ class WorkerWASI extends WASI {
         return GUI_WEB_EVENT_POLL_INVALID;
     }
 
-    private presentGuiVideoMemorySurface(windowId: number, title: string, surface: GuiWebVideoMemoryHostSurfaceRecord): number {
+    private presentGuiVideoMemorySurface(windowId: number, title: string, surface: Pick<GuiWebVideoMemoryHostSurfaceRecord, 'surface'>): number {
         const ack = createGuiVideoMemoryHostAckBuffer();
         if (ack.kind === 'err') {
             return ack.status;

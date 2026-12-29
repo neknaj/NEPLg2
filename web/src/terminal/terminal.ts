@@ -50,8 +50,7 @@ export class PlaygroundTerminal {
     private readonly observer: ResizeObserver;
     private opened = false;
     private disposed = false;
-    private executing: CommandOrigin | null = null;
-    private nextRun?: string;
+    private executing = false;
     private pendingResize: string[] | undefined;
 
     constructor(host: HTMLElement, options: ShellOptions & { vfs: VFS }) {
@@ -253,42 +252,32 @@ export class PlaygroundTerminal {
         }
     }
 
-    executeCommand(command: string, origin: CommandOrigin = 'terminal') {
-        if (this.disposed) return;
-        if (this.executing) {
-            if (origin !== 'run-button') return;
-            if (this.executing !== 'run-button') {
-                this.printWarning('A command is still running. Stop it before using Run.');
-                return;
-            }
-            // 旧プロセスが GUI、タイマー、標準入力を解放してから、最後の Run 要求だけを処理する。
-            this.nextRun = command;
-            this.shell.interrupt({ report: false });
-            return;
-        }
+    get busy(): boolean {
+        return this.executing || this.shell.isRunning;
+    }
+
+    executeCommand(command: string) {
+        if (this.disposed || this.busy) return;
         this.edit(() => {
             this.line.take();
             this.line.insert(command);
         });
-        void this.submit(origin);
+        void this.submit();
     }
 
-    private async submit(origin: CommandOrigin = 'terminal') {
+    private async submit() {
         const command = this.line.take();
         this.emit((command ? eraseInput : '') + command + '\r\n');
         if (this.executing) {
             this.shell.handleStdin(command + '\n');
             return;
         }
-        this.executing = origin;
+        this.executing = true;
         try {
             await this.shell.executeLine(command);
         } finally {
-            this.executing = null;
+            this.executing = false;
             this.write(reset + '\x1b[?25h' + prompt);
-            const next = this.nextRun;
-            this.nextRun = undefined;
-            if (next && !this.disposed) this.executeCommand(next, 'run-button');
         }
     }
 

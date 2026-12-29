@@ -1,0 +1,69 @@
+//: # 表示用の書体
+//:
+//: アプリケーションの仮想ファイルシステムから書体のデータだけを取得する。
+//: フォントの解釈、字形の選択、描画にはすべてのホストで同じ処理を用いる。
+
+#indent 4
+#import "alloc/gui/font/registered_face" as *
+#import "alloc/gui/font/resource" as *
+#import "alloc/io/bytebuf" as bytes
+#import "alloc/io/bytebuf" as { ByteBuf }
+#import "alloc/string/storage" as storage
+#import "core/gui/error" as *
+#import "core/math" as *
+#import "core/mem" as *
+#import "core/mem/internal" as memory
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as string
+#import "./status" as status
+
+#extern "nepl_gui" "resource_len" fn resource_len %impure fn i32 impure fn i32 i32
+#extern "nepl_gui" "resource_read" fn resource_read %impure fn i32 impure fn i32 impure fn i32 impure fn i32 i32
+
+//: 読み込みが失敗した場合は確保した領域を解放し、一部だけを読んだデータを登録しない。
+fn read %impure fn str Result ByteBuf GuiError \path:
+    let address memory::mem_ptr_addr storage::string_data_ptr path
+    let length string::len path
+    let size resource_len address length
+    if le size 0:
+        then: Result::Err status::failure size
+        else:
+            match bytes::io_bytebuf_alloc_region size:
+                Result::Err _: Result::Err GuiError::ResourceExhausted
+                Result::Ok region:
+                    let dest memory::mem_ptr_addr bytes::io_bytebuf_region_ptr &region
+                    let code resource_read address length dest size
+                    match status::outcome code:
+                        Result::Ok _: Result::Ok bytes::io_bytebuf_finish_region region size
+                        Result::Err error:
+                            match dealloc_region region:
+                                Result::Ok _: Result::Err error
+                                Result::Err _: Result::Err GuiError::BackendFailure
+
+fn register %fn GuiFontRegisteredFaceRequest fn GuiFontResourceRequest fn ByteBuf Result GuiFontRegisteredFace GuiError \registration\request\bytes:
+    let resource gui_font_resource_bytes_new request GuiFontResourceSource::Vfs bytes
+    match gui_font_registered_face_register_bytes registration resource:
+        Result::Ok face: Result::Ok face
+        Result::Err failure:
+            gui_font_registered_face_error_free failure
+            Result::Err GuiError::InvalidCommand
+
+//: ## font
+//: 既定の書体を一度読み込み、登録済みの書体を返す。読み込みの時間と領域は
+//: 書体のバイト数に比例する。同じ書体を使う描画で共有し、最後に
+//: gui_font_registered_face_free で解放する。
+pub fn font %impure fn void Result GuiFontRegisteredFace GuiError \void:
+    let name "fonts/HackGenConsoleNF-Regular.ttf"
+    match gui_font_resource_path_result name:
+        Result::Err error: Result::Err error
+        Result::Ok path:
+            match gui_font_resource_request path Option::None Option::None GuiFontDecodePolicy::SfntOnly:
+                Result::Err error: Result::Err error
+                Result::Ok request:
+                    match gui_font_registered_face_request_from_raw 1 1:
+                        Result::Err error: Result::Err error
+                        Result::Ok registration:
+                            match read name:
+                                Result::Err error: Result::Err error
+                                Result::Ok bytes: register registration request bytes

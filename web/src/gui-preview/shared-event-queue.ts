@@ -1,7 +1,7 @@
 import type { GuiWebInputEvent } from './input-bridge.js';
 import type { GuiWebKeyboardEventKind } from './input-bridge.js';
 import type { GuiWebPointerButton, GuiWebPointerEventKind } from './input-bridge.js';
-import type { GuiWebWindowEventKind } from './input-bridge.js';
+import { guiWebWindowSizeMinimum, type GuiWebWindowEventKind } from './input-bridge.js';
 
 export const GUI_WEB_EVENT_QUEUE_CAPACITY = 64;
 export const GUI_WEB_ACTION_QUEUE_CAPACITY = 64;
@@ -72,6 +72,7 @@ export type GuiWebSharedInputEventRecord =
         pointerKind: GuiWebPointerEventKind;
         pointerId: number;
         button: GuiWebPointerButton;
+        displayMilli?: { width: number; height: number };
         pointXMilli: number;
         pointYMilli: number;
     }
@@ -186,6 +187,9 @@ export function takeGuiWebSharedInputEvent(buffer: SharedArrayBuffer): GuiWebSha
     const value1 = Atomics.load(queue, base + GUI_WEB_EVENT_SLOT_VALUE1);
     const value2 = Atomics.load(queue, base + GUI_WEB_EVENT_SLOT_VALUE2);
     const value3 = Atomics.load(queue, base + GUI_WEB_EVENT_SLOT_VALUE3);
+    const sizeBase = guiWebPointerSizeBase(readIndex);
+    const width = kind === GUI_WEB_EVENT_KIND_POINTER ? Atomics.load(queue, sizeBase) : 0;
+    const height = kind === GUI_WEB_EVENT_KIND_POINTER ? Atomics.load(queue, sizeBase + 1) : 0;
     const nextReadIndex = guiWebSharedEventNextIndex(readIndex);
     Atomics.store(queue, GUI_WEB_EVENT_QUEUE_READ_INDEX, nextReadIndex);
     if (kind === GUI_WEB_EVENT_KIND_ACTION) {
@@ -223,6 +227,7 @@ export function takeGuiWebSharedInputEvent(buffer: SharedArrayBuffer): GuiWebSha
                 pointerKind: pointerKind.value,
                 pointerId: value2,
                 button: button.value,
+                ...(width || height ? { displayMilli: { width, height } } : {}),
                 pointXMilli,
                 pointYMilli,
             },
@@ -262,7 +267,9 @@ export function takeGuiWebSharedInputEvent(buffer: SharedArrayBuffer): GuiWebSha
     }
     if (kind === GUI_WEB_EVENT_KIND_WINDOW) {
         const windowKind = guiWebSharedWindowKindFromRaw(value0);
-        if (windowKind.kind === 'err' || value1 <= 0 || value2 <= 0) {
+        if (windowKind.kind === 'err') return { kind: 'invalid', rawKind: kind };
+        const minimum = guiWebWindowSizeMinimum(windowKind.value);
+        if (value1 < minimum || value2 < minimum) {
             return { kind: 'invalid', rawKind: kind };
         }
         return {
@@ -329,7 +336,7 @@ export function waitGuiWebSharedActionId(buffer: SharedArrayBuffer, timeoutMs: n
 export function guiWebSharedEventQueueInt32Length(): number {
     return GUI_WEB_EVENT_QUEUE_HEADER_LENGTH
         + GUI_WEB_EVENT_QUEUE_CAPACITY * GUI_WEB_EVENT_QUEUE_SLOT_LENGTH
-        + GUI_WEB_ACTION_QUEUE_CAPACITY;
+        + GUI_WEB_ACTION_QUEUE_CAPACITY + 2 * GUI_WEB_EVENT_QUEUE_CAPACITY;
 }
 
 export function guiWebSharedPointerKindToRaw(kind: GuiWebPointerEventKind): number {
@@ -436,6 +443,9 @@ function writeGuiWebSharedPointerEvent(
     Atomics.store(queue, base + GUI_WEB_EVENT_SLOT_VALUE1, guiWebSharedPointerKindToRaw(event.pointerKind));
     Atomics.store(queue, base + GUI_WEB_EVENT_SLOT_VALUE2, event.pointerId);
     Atomics.store(queue, base + GUI_WEB_EVENT_SLOT_VALUE3, guiWebSharedPointerButtonToRaw(event.button));
+    const sizeBase = guiWebPointerSizeBase(eventWrite.value.writeIndex);
+    Atomics.store(queue, sizeBase, event.displayMilli?.width ?? 0);
+    Atomics.store(queue, sizeBase + 1, event.displayMilli?.height ?? 0);
     if (replacement.kind === 'missing') {
         Atomics.store(queue, GUI_WEB_EVENT_QUEUE_WRITE_INDEX, eventWrite.value.nextWriteIndex);
     }
@@ -658,7 +668,12 @@ function guiWebSharedActionSlotBase(index: number): number {
     return GUI_WEB_EVENT_QUEUE_HEADER_LENGTH + GUI_WEB_EVENT_QUEUE_CAPACITY * GUI_WEB_EVENT_QUEUE_SLOT_LENGTH + index;
 }
 
-function guiWebSharedPointerKindFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebPointerEventKind> {
+// 従来のイベントとアクションの位置を維持し、各イベントに対応する表示寸法を末尾に格納する。
+function guiWebPointerSizeBase(index: number): number {
+    return guiWebSharedActionSlotBase(GUI_WEB_ACTION_QUEUE_CAPACITY) + 2 * index;
+}
+
+export function guiWebSharedPointerKindFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebPointerEventKind> {
     switch (raw) {
         case GUI_WEB_POINTER_KIND_MOVE:
             return { kind: 'ok', value: 'move' };
@@ -673,7 +688,7 @@ function guiWebSharedPointerKindFromRaw(raw: number): GuiWebSharedEventQueueResu
     }
 }
 
-function guiWebSharedPointerButtonFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebPointerButton> {
+export function guiWebSharedPointerButtonFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebPointerButton> {
     switch (raw) {
         case GUI_WEB_POINTER_BUTTON_NONE:
             return { kind: 'ok', value: 'none' };
@@ -699,7 +714,7 @@ function guiWebSharedKeyboardKindFromRaw(raw: number): GuiWebSharedEventQueueRes
     }
 }
 
-function guiWebSharedWindowKindFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebWindowEventKind> {
+export function guiWebSharedWindowKindFromRaw(raw: number): GuiWebSharedEventQueueResult<GuiWebWindowEventKind> {
     switch (raw) {
         case GUI_WEB_WINDOW_KIND_RESIZED:
             return { kind: 'ok', value: 'resized' };

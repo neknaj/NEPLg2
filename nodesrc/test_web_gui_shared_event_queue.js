@@ -579,8 +579,8 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(webInputSource, /pub fn next_window_event %impure fn WindowId Result Option GuiWebEvent GuiError/);
     assert.match(webInputSource, /pub fn next_window_event %impure fn i32 Result Option GuiWebEvent GuiError/);
     for (const source of [
-        counterSource, lifeSource, mandelbrotSource, calculatorSource,
-        scientificCalculatorSource, paintSource, breakoutSource, readRepoFile("examples", "gui_vertical_text.nepl"),
+        lifeSource, calculatorSource,
+        scientificCalculatorSource, paintSource,
     ]) {
         assert.match(source, /gui_web_stdout_frame_begin main_window /);
         assert.match(source, /match next_window_event main_window:[\s\S]*Option::None:\s+set running false/);
@@ -590,7 +590,14 @@ async function runWebGuiSharedEventQueueRegression() {
         assert.match(source, /wait_for_close (?:main_window|window)/);
         assert.doesNotMatch(source, /stdio_read_line/);
     }
-    assert.match(counterSource, /gui_web_event_action &web_event/);
+    assert.match(counterSource, /^#import "std\/gui\/hosted" as \*/m);
+    assert.doesNotMatch(counterSource, /#import "platforms\/gui\/|\bgui_web_/);
+    assert.match(counterSource, /match wait window \d+:[\s\S]*?Option::Some event:[\s\S]*?counter_update &layout model event/);
+    assert.match(counterSource, /step field::get_ref layout "buttons".*capture event/);
+    assert.match(counterSource, /pointer_action &transition/);
+    assert.match(counterSource, /match resize size event:/);
+    assert.match(counterSource, /counter_redraw &update:[\s\S]*?counter_present window face &layout model/);
+    assert.match(counterSource, /counter_run window &layout[\s\S]*?close window/);
     assert.match(lifeSource, /life_next_action/);
     assert.match(lifeSource, /life_animate_action/);
     assert.match(lifeSource, /life_resolution_down_action/);
@@ -599,7 +606,13 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(mandelbrotSource, /mandelbrot_preview_action/);
     assert.match(mandelbrotSource, /mandelbrot_hd_action/);
     assert.match(mandelbrotSource, /mandelbrot_detail_action/);
-    assert.match(mandelbrotSource, /gui_web_stdout_button/);
+    assert.match(mandelbrotSource, /^#import "std\/gui\/hosted" as \*/m);
+    assert.doesNotMatch(mandelbrotSource, /#import "platforms\/gui\/|\bgui_web_/);
+    assert.match(mandelbrotSource, /pointer_step capture event mandelbrot_hit &model event/);
+    assert.match(mandelbrotSource, /pointer_action step/);
+    assert.match(mandelbrotSource, /if mandelbrot_closed event:\s+then set running false/);
+    assert.match(mandelbrotSource, /if mandelbrot_changed &model &next:[\s\S]*?mandelbrot_present_frame window face &next/);
+    assert.match(mandelbrotSource, /mandelbrot_run window model[\s\S]*?close window/);
     assert.match(calculatorSource, /calculator_update_action/);
     assert.match(calculatorSource, /calculator_action_eq/);
     assert.match(scientificCalculatorSource, /sci_action_square/);
@@ -609,21 +622,25 @@ async function runWebGuiSharedEventQueueRegression() {
     assert.match(paintSource, /pointer_event_button/);
     assert.match(paintSource, /PointerButton::Primary/);
     assert.match(breakoutSource, /breakout_tick/);
-    assert.match(breakoutSource, /gui_web_event_timer/);
-    assert.match(breakoutSource, /gui_web_stdout_animation_timer/);
-    assert.doesNotMatch(breakoutSource, /timeout_ms %i32 if animate 33 60000/);
+    assert.match(breakoutSource, /KeyboardEventKind::KeyDown/);
+    assert.match(breakoutSource, /KeyboardEventKind::KeyUp/);
+    assert.match(breakoutSource, /WindowEventKind::Unfocused/);
+    assert.match(breakoutSource, /pointer_step capture/);
+    assert.match(breakoutSource, /match now:[\s\S]*?wait window timeout:/);
+    assert.match(breakoutSource, /transfer window &\*surface region/);
+    assert.doesNotMatch(breakoutSource, /gui_web_|platforms\/gui\/web/);
     assert.doesNotMatch(queueSource, /\bas\b\s*any\b|:\s*any\b|<any>/);
     assert.doesNotMatch(queueSource, /\|\s*null|\|\s*undefined/);
     assert.doesNotMatch(queueSource, /CanvasRenderingContext2D|HTMLCanvasElement|document\.|window\./);
     assert.doesNotMatch(workerSource, /createGuiPreviewScene/);
     assert.doesNotMatch(shellSource, /gui_counter|gui_life|gui_mandelbrot|gui_calculator|gui_scientific_calculator|gui_paint|gui_breakout/);
-    assert.doesNotMatch(counterSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(lifeSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(mandelbrotSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(calculatorSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(scientificCalculatorSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(paintSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
-    assert.doesNotMatch(breakoutSource, /\bor [A-Za-z_][A-Za-z0-9_]* or|\band [A-Za-z_][A-Za-z0-9_]* and/);
+    // 入力と描画の条件は NEPL の前置式で記述する。入れ子の論理式の正しさは
+    // コンパイルと入力列の再生で検査し、ホスト固有の論理演算子の混入だけを検出する。
+    for (const source of [counterSource, lifeSource, mandelbrotSource, calculatorSource,
+        scientificCalculatorSource, paintSource, breakoutSource]) {
+        const code = source.replace(/\/\/[^\n]*|"(?:\\.|[^"\\])*"/g, "");
+        assert.doesNotMatch(code, /\s(?:&&|\|\|)\s/);
+    }
 
     return {
         ok: true,
@@ -644,8 +661,9 @@ async function runWebGuiSharedEventQueueRegression() {
             "NEPL web GUI input wrapper returns Result Option ActionId instead of public raw sentinels",
             "NEPL web GUI input wrapper exposes Result Option GuiWebEvent for full event polling",
             "Web shell filters GUI action input to windows presented by the active run",
+            "Counter maps hosted pointer events to actions and redraws in NEPL",
             "single-window examples consume typed input until their target window receives a close request",
-            "Life and Mandelbrot examples drive interactive redraws from full NEPL-side GuiWebEvent polling",
+            "Life, Mandelbrot and Breakout process input and redraw in NEPL",
             "Calculator, scientific calculator, paint, and breakout examples run as NEPL GUI apps without TS simulation",
         ],
     };

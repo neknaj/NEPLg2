@@ -1,6 +1,6 @@
 //: # マンデルブロ集合の描画
 //: 複素平面上の各点で反復計算を行い、原点からの距離が 2 以上になるまでの反復回数に応じて色を決める。
-//: 通常実行では、NEPL で計算した色を `rgba-row` 命令にまとめ、標準出力を通じて 1 行ずつ送る。
+//: NEPL で画像と操作部を RGBA8888 の画素面に描き、完成したフレームを一括転送する。
 //:
 //: ## 表示モード
 //: - `Preview` は 48 列 27 行の標本を 8 ピクセル四方に拡大する。`--once` はこの画面を 1 回出力する。
@@ -11,16 +11,16 @@
 //: - `--video-memory-once` は 32 × 18 ピクセルの画像をホストの描画領域に書き込む。失敗時はエラーを報告する。
 //: - `--video-memory-loop` は描画領域を保持してイベントを待ち、寸法の変更時に領域を確保し直す。
 //: - `--video-memory-progressive-once` は最大 4 行ずつ描画し、更新した矩形を順に通知する。
-//: - `--video-memory-progressive-loop-test` は指定したタイマーの通知ごとに最大 4 行を更新する。検査のために待機回数に上限を設ける。
+//: - `--video-memory-progressive-loop-test` は 16 ミリ秒の待機終了時またはタイマー 1 の通知時に最大 4 行を更新する。検査のために待機回数に上限を設ける。
 //:
 //: ## [実行例/じっこうれい]
 //:
 //: 初期画面を 1 回だけ描画する。
 //:
-//: neplg2:test[gui_mandelbrot, normalize_newlines]
+//: neplg2:test[gui_mandelbrot, gui_offscreen, normalize_newlines]
 //: argv: ["--once"]
 //:
-//: HD 画面の寸法、標本数、描画命令数を検査する。
+//: HD 画面の寸法、標本数、フレームのバイト数を検査する。
 //:
 //: neplg2:test[gui_mandelbrot_hd_contract, normalize_newlines]
 //: argv: ["--test-hd-contract"]
@@ -40,30 +40,30 @@
 #entry main
 #indent 4
 #target std
+#no_prelude
 
 #import "alloc/gui/app" as *
-#import "alloc/io" as *
+#import "alloc/gui/font/paint" as *
+#import "alloc/gui/font/registered_face" as { GuiFontRegisteredFace, gui_font_registered_face_free }
+#import "alloc/gui/render2d/software_surface" as *
+#import "alloc/string/integer/format" as { format_radix }
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
+#import "core/gui/viewport" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web/input" as *
-#import "platforms/gui/web/stdout_protocol" as *
-#import "platforms/gui/web/surface" as *
-#import "platforms/gui/web/timer" as *
 #import "std/env/cliarg" as *
-#import "std/gui/timer" as *
-#import "std/gui/window" as *
+#import "std/gui/hosted" as *
 #import "std/stdio/print" as *
 
 //: ## MandelbrotMode
 //: `Preview`、`HD`、`Detail` は標本数と反復上限を指定する。`Responsive` はウィンドウの寸法に追従する。
 //: 反復上限は `Preview` で 24 回、`HD` と `Responsive` で 64 回、`Detail` で 96 回である。
-enum MandelbrotMode:
+pub enum MandelbrotMode:
     Preview
     HD
     Detail
@@ -95,7 +95,7 @@ impl Copy for MandelbrotAction:
 
 //: ## MandelbrotModel
 //: 水平方向と垂直方向の標本数、1 標本の表示寸法、反復上限、表示モードを保持する。
-struct MandelbrotModel:
+pub struct MandelbrotModel:
     sample_width %i32
     sample_height %i32
     cell_size %i32
@@ -113,16 +113,16 @@ impl Copy for MandelbrotModel:
 fn mandelbrot_model_new %fn i32 fn i32 fn i32 fn i32 fn MandelbrotMode MandelbrotModel \sample_width\sample_height\cell_size\iteration_limit\mode:
     MandelbrotModel sample_width sample_height cell_size iteration_limit mode
 
-fn mandelbrot_model_sample_width %fn &MandelbrotModel i32 \model:
+pub fn mandelbrot_model_sample_width %fn &MandelbrotModel i32 \model:
     *field::get_ref model "sample_width"
 
-fn mandelbrot_model_sample_height %fn &MandelbrotModel i32 \model:
+pub fn mandelbrot_model_sample_height %fn &MandelbrotModel i32 \model:
     *field::get_ref model "sample_height"
 
 fn mandelbrot_model_cell_size %fn &MandelbrotModel i32 \model:
     *field::get_ref model "cell_size"
 
-fn mandelbrot_model_iteration_limit %fn &MandelbrotModel i32 \model:
+pub fn mandelbrot_model_iteration_limit %fn &MandelbrotModel i32 \model:
     *field::get_ref model "iteration_limit"
 
 fn mandelbrot_model_mode %fn &MandelbrotModel MandelbrotMode \model:
@@ -243,7 +243,7 @@ fn mandelbrot_escape_loop %fn i32 fn i32 fn i32 fn i32 fn i32 fn i32 i32 \zx\zy\
             let next_iter %i32 add iter 1
             mandelbrot_escape_loop next_zx next_zy cx cy limit next_iter
 
-fn mandelbrot_cell_iter %fn i32 fn i32 fn MandelbrotModel i32 \x\y\model:
+pub fn mandelbrot_cell_iter %fn i32 fn i32 fn MandelbrotModel i32 \x\y\model:
     let sample_width %i32 mandelbrot_model_sample_width &model
     let sample_height %i32 mandelbrot_model_sample_height &model
     let cx %i32 mandelbrot_cx x sample_width
@@ -251,7 +251,7 @@ fn mandelbrot_cell_iter %fn i32 fn i32 fn MandelbrotModel i32 \x\y\model:
     let limit %i32 mandelbrot_model_iteration_limit &model
     mandelbrot_escape_loop 0 0 cx cy limit 0
 
-fn mandelbrot_color %fn i32 fn i32 Rgba8888 \iter\limit:
+pub fn mandelbrot_color %fn i32 fn i32 Rgba8888 \iter\limit:
     let full %u8 cast 255
     if:
         eq iter limit
@@ -297,628 +297,132 @@ fn mandelbrot_color_text %fn void Rgba8888 \void:
     let a %u8 cast 255
     rgba8888_new r g b a
 
-fn mandelbrot_video_memory_slot_count %fn void i32 \void:
+pub fn mandelbrot_video_memory_slot_count %fn void i32 \void:
     2
 
-fn main_window %fn void i32 \void:
-    1
-
-fn mandelbrot_video_memory_model %fn void MandelbrotModel \void:
+pub fn mandelbrot_video_memory_model %fn void MandelbrotModel \void:
     mandelbrot_model_new 32 18 1 24 MandelbrotMode::Preview
 
-fn mandelbrot_push_rgba_byte %fn ByteBuilder fn i32 Result ByteBuilder ByteBuilderError \builder\value:
-    push builder value
+//: ## 画素の計算
+//: 標本ごとに反復数と色を 1 回求める。Preview の拡大はセルの塗りで行う。
+fn mandelbrot_sample %fn &MandelbrotModel fn i32 fn i32 Rgba8888 \model\column\row:
+    let iter mandelbrot_cell_iter column row *model
+    mandelbrot_color iter mandelbrot_model_iteration_limit model
 
-fn mandelbrot_video_memory_push_pixel %fn ByteBuilder fn Rgba8888 Result ByteBuilder ByteBuilderError \builder\color:
-    let red %i32 cast r &color
-    let green %i32 cast g &color
-    let blue %i32 cast b &color
-    let alpha %i32 cast a &color
-    match mandelbrot_push_rgba_byte builder red:
-        Result::Ok b1:
-            match mandelbrot_push_rgba_byte b1 green:
-                Result::Ok b2:
-                    match mandelbrot_push_rgba_byte b2 blue:
-                        Result::Ok b3:
-                            mandelbrot_push_rgba_byte b3 alpha
-                        Result::Err err:
-                            Result::Err err
-                Result::Err err:
-                    Result::Err err
-        Result::Err err:
-            Result::Err err
+//: ## 操作部の配置
+//: 設計寸法 384 × 72 の操作部を描画面の幅に合わせ、ボタンの描画と入力判定に同じ矩形を使う。
+fn mandelbrot_view %fn &MandelbrotModel Viewport \model:
+    let design gui_size_new 384 mandelbrot_control_height
+    let screen gui_size_new mandelbrot_frame_width model mandelbrot_control_height
+    viewport design screen
 
-fn mandelbrot_video_memory_push_row_pixels %fn ByteBuilder fn i32 fn i32 fn MandelbrotModel Result ByteBuilder ByteBuilderError \builder\x\y\model:
-    let sample_width %i32 mandelbrot_model_sample_width &model
-    if:
-        ge x sample_width
-        then:
-            Result::Ok builder
-        else:
-            let iter %i32 mandelbrot_cell_iter x y model
-            let limit %i32 mandelbrot_model_iteration_limit &model
-            let color %Rgba8888 mandelbrot_color iter limit
-            match mandelbrot_video_memory_push_pixel builder color:
-                Result::Ok next_builder:
-                    let next_x %i32 add x 1
-                    mandelbrot_video_memory_push_row_pixels next_builder next_x y model
-                Result::Err err:
-                    Result::Err err
+fn mandelbrot_button_rect %fn &MandelbrotModel fn i32 fn i32 GuiRect \model\left\right:
+    let view mandelbrot_view model
+    let rect place &view gui_rect_new left 14 sub right left 32
+    gui_rect_translate rect gui_point_new 0 mandelbrot_grid_height model
 
-fn mandelbrot_video_memory_builder_error %fn ByteBuilderError GuiError \error:
-    free error
-    GuiError::ResourceExhausted
+fn mandelbrot_preview_rect %fn &MandelbrotModel GuiRect \model:
+    mandelbrot_button_rect model 14 118
 
-fn mandelbrot_video_memory_build_row %fn i32 fn MandelbrotModel Result ByteBuf GuiError \y\model:
-    match byte_builder_new:
-        Result::Err _error:
-            Result::Err GuiError::ResourceExhausted
-        Result::Ok builder:
-            match mandelbrot_video_memory_push_row_pixels builder 0 y model:
-                Result::Err error:
-                    Result::Err mandelbrot_video_memory_builder_error error
-                Result::Ok filled:
-                    match finish filled:
-                        Result::Ok bytes:
-                            Result::Ok bytes
-                        Result::Err error:
-                            Result::Err mandelbrot_video_memory_builder_error error
+fn mandelbrot_hd_rect %fn &MandelbrotModel GuiRect \model:
+    mandelbrot_button_rect model 130 226
 
-fn mandelbrot_video_memory_write_row_bytes %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn i32 impure fn ByteBuf Result unit GuiError \surface\frame\width\y\bytes:
-    match ptr &bytes:
-        Option::Some row_ptr:
-            let origin %GuiPoint gui_point_new 0 y
-            let write_result %Result unit GuiError gui_web_video_memory_write_rgba8888_row surface frame origin width row_ptr
-            free bytes
-            write_result
-        Option::None:
-            free bytes
+fn mandelbrot_detail_rect %fn &MandelbrotModel GuiRect \model:
+    mandelbrot_button_rect model 238 350
+
+fn mandelbrot_label %fn GuiPoint fn str fn i32 Label \origin\text\size:
+    Label origin text size TextAlign::Center GuiWritingMode::HorizontalLtr mandelbrot_color_text
+
+fn mandelbrot_button %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn GuiRect fn str fn Rgba8888 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\rect\caption\color:
+    match fill surface rect color:
+        Result::Err error: Result::Err error
+        Result::Ok painted:
+            let center add x &rect div_s width &rect 2
+            let origin gui_point_new center add y &rect 9
+            let size max 1 min 14 div_s width &rect 6
+            draw painted face mandelbrot_label origin caption size
+
+fn mandelbrot_number %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &MandelbrotModel fn i32 fn i32 Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\model\pos\value:
+    match format_radix value 10:
+        Result::Ok digits:
+            let view mandelbrot_view model
+            let local place &view gui_point_new pos 54
+            let origin gui_point_add local gui_point_new 0 mandelbrot_grid_height model
+            let size font_size &view 12
+            draw surface face mandelbrot_label origin digits size
+        Result::Err _:
+            let _ gui_rgba8888_software_surface_free surface
             Result::Err GuiError::ResourceExhausted
 
-fn mandelbrot_video_memory_write_row %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn MandelbrotModel Result unit GuiError \surface\frame\y\model:
-    let width %i32 mandelbrot_model_sample_width &model
-    match mandelbrot_video_memory_build_row y model:
-        Result::Ok bytes:
-            mandelbrot_video_memory_write_row_bytes surface frame width y bytes
-        Result::Err error:
-            Result::Err error
+fn mandelbrot_numbers %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &MandelbrotModel Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\model:
+    let code mandelbrot_mode_debug_code mandelbrot_model_mode model
+    match mandelbrot_number surface face model 68 code:
+        Result::Err error: Result::Err error
+        Result::Ok mode:
+            match mandelbrot_number mode face model 156 mandelbrot_model_sample_width model:
+                Result::Err error: Result::Err error
+                Result::Ok columns:
+                    mandelbrot_number columns face model 230 mandelbrot_model_sample_height model
 
-fn mandelbrot_video_memory_write_rows %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn MandelbrotModel Result unit GuiError \surface\frame\y\model:
-    let height %i32 mandelbrot_model_sample_height &model
-    if:
-        ge y height
-        then:
-            Result::Ok unit
-        else:
-            match mandelbrot_video_memory_write_row surface frame y model:
-                Result::Ok _:
-                    let next_y %i32 add y 1
-                    mandelbrot_video_memory_write_rows surface frame next_y model
-                Result::Err error:
-                    Result::Err error
-
-fn mandelbrot_video_memory_progressive_batch_height %fn void i32 \void:
-    4
-
-fn mandelbrot_video_memory_write_rows_until %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn i32 impure fn i32 impure fn MandelbrotModel Result unit GuiError \surface\frame\y\end_y\model:
-    if:
-        ge y end_y
-        then:
-            Result::Ok unit
-        else:
-            match mandelbrot_video_memory_write_row surface frame y model:
-                Result::Ok _:
-                    let next_y %i32 add y 1
-                    mandelbrot_video_memory_write_rows_until surface frame next_y end_y model
-                Result::Err error:
-                    Result::Err error
-
-fn mandelbrot_video_memory_present_window %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
-    match window_id main_window:
-        Result::Err error:
-            Result::Err error
-        Result::Ok window:
-            gui_web_video_memory_present_surface window "NEPLg2 Mandelbrot Video Memory" surface
-
-fn mandelbrot_video_memory_discard_error %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn GuiError Result unit GuiError \surface\frame\error:
-    match gui_web_video_memory_discard_write_frame surface frame:
-        Result::Ok _:
-            Result::Err error
-        Result::Err _discard_error:
-            Result::Err error
-
-fn mandelbrot_video_memory_publish_present %impure fn &GuiWebVideoMemorySurface impure fn FrameId Result unit GuiError \surface\frame:
-    match gui_web_video_memory_publish_full surface frame:
-        Result::Err error:
-            mandelbrot_video_memory_discard_error surface frame error
-        Result::Ok _:
-            mandelbrot_video_memory_present_window surface
-
-fn mandelbrot_video_memory_render_present_surface %impure fn &GuiWebVideoMemorySurface impure fn MandelbrotModel Result unit GuiError \surface\model:
-    match gui_web_video_memory_acquire_write_frame surface:
-        Result::Err error:
-            Result::Err error
+fn mandelbrot_controls %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn &MandelbrotModel Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\model:
+    let panel gui_rect_new 0 mandelbrot_grid_height model mandelbrot_frame_width model mandelbrot_control_height
+    match fill surface panel mandelbrot_color_background:
+        Result::Err error: Result::Err error
         Result::Ok frame:
-            match mandelbrot_video_memory_write_rows surface frame 0 model:
-                Result::Ok _:
-                    mandelbrot_video_memory_publish_present surface frame
-                Result::Err error:
-                    mandelbrot_video_memory_discard_error surface frame error
+            match mandelbrot_button frame face mandelbrot_preview_rect model "Preview" mandelbrot_color_button:
+                Result::Err error: Result::Err error
+                Result::Ok preview:
+                    match mandelbrot_button preview face mandelbrot_hd_rect model "HD" mandelbrot_color_button_alt:
+                        Result::Err error: Result::Err error
+                        Result::Ok hd:
+                            match mandelbrot_button hd face mandelbrot_detail_rect model "Detail" mandelbrot_color_button:
+                                Result::Err error: Result::Err error
+                                Result::Ok detail: mandelbrot_numbers detail face model
 
-fn mandelbrot_video_memory_close_with_result %impure fn &GuiWebVideoMemorySurface impure fn Result unit GuiError Result unit GuiError \surface\result:
-    match gui_web_video_memory_close_surface surface:
-        Result::Ok _:
-            result
-        Result::Err close_error:
-            match result:
-                Result::Ok _:
-                    Result::Err close_error
-                Result::Err original:
-                    Result::Err original
-
-fn mandelbrot_video_memory_discard_close_error %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn GuiError Result unit GuiError \surface\frame\error:
-    let failed %Result unit GuiError mandelbrot_video_memory_discard_error surface frame error
-    mandelbrot_video_memory_close_with_result surface failed
-
-fn mandelbrot_video_memory_publish_present_close %impure fn &GuiWebVideoMemorySurface impure fn FrameId Result unit GuiError \surface\frame:
-    let present_result %Result unit GuiError mandelbrot_video_memory_publish_present surface frame
-    mandelbrot_video_memory_close_with_result surface present_result
-
-fn mandelbrot_video_memory_present_surface %impure fn &GuiWebVideoMemorySurface impure fn MandelbrotModel Result unit GuiError \surface\model:
-    let render_result %Result unit GuiError mandelbrot_video_memory_render_present_surface surface model
-    mandelbrot_video_memory_close_with_result surface render_result
-
-fn mandelbrot_video_memory_publish_rect_present %impure fn &GuiWebVideoMemorySurface impure fn FrameId impure fn GuiRect Result unit GuiError \surface\frame\dirty:
-    match gui_web_video_memory_publish_rect surface frame dirty:
-        Result::Err error:
-            mandelbrot_video_memory_discard_error surface frame error
-        Result::Ok _:
-            mandelbrot_video_memory_present_window surface
-
-//: ## mandelbrot_video_memory_render_batch_present
-//: `start_y` から `end_y` の直前までの行を書き込み、更新領域をホストに通知する。書き込みに失敗した場合は、処理中のフレームを破棄する。
-fn mandelbrot_video_memory_render_batch_present %impure fn &GuiWebVideoMemorySurface impure fn MandelbrotModel impure fn i32 impure fn i32 Result unit GuiError \surface\model\start_y\end_y:
-    match gui_web_video_memory_acquire_write_frame surface:
-        Result::Err error:
-            Result::Err error
-        Result::Ok frame:
-            match mandelbrot_video_memory_write_rows_until surface frame start_y end_y model:
-                Result::Ok _:
-                    let width %i32 mandelbrot_model_sample_width &model
-                    let batch_height %i32 sub end_y start_y
-                    let dirty %GuiRect gui_rect_new 0 start_y width batch_height
-                    mandelbrot_video_memory_publish_rect_present surface frame dirty
-                Result::Err error:
-                    mandelbrot_video_memory_discard_error surface frame error
-
-fn mandelbrot_video_memory_render_progressive_rows %impure fn &GuiWebVideoMemorySurface impure fn MandelbrotModel impure fn i32 Result unit GuiError \surface\model\start_y:
-    let height %i32 mandelbrot_model_sample_height &model
-    if:
-        ge start_y height
-        then:
-            Result::Ok unit
-        else:
-            let next_y_unclamped %i32 add start_y mandelbrot_video_memory_progressive_batch_height
-            let end_y %i32 min next_y_unclamped height
-            match mandelbrot_video_memory_render_batch_present surface model start_y end_y:
-                Result::Ok _:
-                    mandelbrot_video_memory_render_progressive_rows surface model end_y
-                Result::Err error:
-                    Result::Err error
-
-fn mandelbrot_video_memory_present_model_progressive %impure fn MandelbrotModel Result unit GuiError \model:
-    let width %i32 mandelbrot_model_sample_width &model
-    let height %i32 mandelbrot_model_sample_height &model
-    match gui_web_video_memory_create_surface width height mandelbrot_video_memory_slot_count:
+//: 画像と操作部を同じ面に描画し、完成した時点で一括転送する。
+//: 画像だけを出力する場合は書体を読み込まず、操作部の領域を確保しない。
+fn mandelbrot_render %fn &MandelbrotModel fn Option &GuiFontRegisteredFace Result GuiRgba8888SoftwareSurfaceOwner GuiError \model\face:
+    let w mandelbrot_frame_width model
+    let h mandelbrot_grid_height model
+    let size mandelbrot_model_cell_size model
+    let controls if is_some face mandelbrot_control_height 0
+    match gui_rgba8888_software_surface_create w add h controls:
+        Result::Err failure:
+            match gui_rgba8888_software_surface_create_error_kind &failure:
+                GuiRgba8888SoftwareSurfaceErrorKind::OutOfMemory: Result::Err GuiError::ResourceExhausted
+                _: Result::Err GuiError::InvalidGeometry
         Result::Ok surface:
-            let render_result %Result unit GuiError mandelbrot_video_memory_render_progressive_rows &surface model 0
-            mandelbrot_video_memory_close_with_result &surface render_result
-        Result::Err error:
-            Result::Err error
+            let image gui_rect_new 0 0 w h
+            let cell gui_size_new size size
+            match face:
+                Option::None: rasterize surface image cell model mandelbrot_sample
+                Option::Some font_face:
+                    match mandelbrot_controls surface font_face model:
+                        Result::Err error: Result::Err error
+                        Result::Ok panel: rasterize panel image cell model mandelbrot_sample
 
-fn mandelbrot_video_memory_open_rendered_surface %impure fn MandelbrotModel Result GuiWebVideoMemorySurface GuiError \model:
-    let width %i32 mandelbrot_model_sample_width &model
-    let height %i32 mandelbrot_model_sample_height &model
-    match gui_web_video_memory_create_surface width height mandelbrot_video_memory_slot_count:
-        Result::Ok surface:
-            match mandelbrot_video_memory_render_present_surface &surface model:
-                Result::Ok _:
-                    Result::Ok surface
-                Result::Err error:
-                    let failed %Result unit GuiError Result::Err error
-                    match mandelbrot_video_memory_close_with_result &surface failed:
-                        Result::Ok _:
-                            Result::Err error
-                        Result::Err final_error:
-                            Result::Err final_error
-        Result::Err error:
-            Result::Err error
+fn mandelbrot_present_frame %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn &MandelbrotModel Result unit GuiError \window\face\model:
+    match mandelbrot_render model some face:
+        Result::Err error: Result::Err error
+        Result::Ok frame: present window DirtyRegion::Full frame
 
-fn mandelbrot_video_memory_present_model %impure fn MandelbrotModel Result unit GuiError \model:
-    match mandelbrot_video_memory_open_rendered_surface model:
-        Result::Ok surface:
-            let ok %Result unit GuiError Result::Ok unit
-            mandelbrot_video_memory_close_with_result &surface ok
-        Result::Err error:
-            Result::Err error
-
-fn mandelbrot_video_memory_close_open_surface %impure fn GuiWebVideoMemorySurface Result unit GuiError \surface:
-    let ok %Result unit GuiError Result::Ok unit
-    mandelbrot_video_memory_close_with_result &surface ok
-
-fn mandelbrot_video_memory_close_and_open_next %impure fn &GuiWebVideoMemorySurface impure fn MandelbrotModel Result GuiWebVideoMemorySurface GuiError \surface\next_model:
-    match gui_web_video_memory_close_surface surface:
-        Result::Ok _:
-            mandelbrot_video_memory_open_rendered_surface next_model
-        Result::Err error:
-            Result::Err error
-
-fn mandelbrot_video_memory_resize_once_event %impure fn GuiWebVideoMemorySurface impure fn MandelbrotModel impure fn GuiWebEvent Result unit GuiError \surface\model\web_event:
-    match gui_web_event_window &web_event:
-        Option::Some window:
-            match window_event_kind &window:
-                WindowEventKind::Resized:
-                    let next_model %MandelbrotModel mandelbrot_update_window model window
-                    match mandelbrot_video_memory_close_and_open_next &surface next_model:
-                        Result::Ok next_surface:
-                            mandelbrot_video_memory_close_open_surface next_surface
-                        Result::Err error:
-                            Result::Err error
-                WindowEventKind::Focused:
-                    mandelbrot_video_memory_close_open_surface surface
-                WindowEventKind::Unfocused:
-                    mandelbrot_video_memory_close_open_surface surface
-                WindowEventKind::CloseRequested:
-                    mandelbrot_video_memory_close_open_surface surface
-        Option::None:
-            mandelbrot_video_memory_close_open_surface surface
-
-fn mandelbrot_video_memory_resize_once %impure fn MandelbrotModel Result unit GuiError \initial_model:
-    match mandelbrot_video_memory_open_rendered_surface initial_model:
-        Result::Err error:
-            Result::Err error
-        Result::Ok surface:
-            match gui_web_wait_event_result 60000:
-                Result::Err error:
-                    let failed %Result unit GuiError Result::Err error
-                    mandelbrot_video_memory_close_with_result &surface failed
-                Result::Ok event_result:
-                    match event_result:
-                        Option::Some web_event:
-                            mandelbrot_video_memory_resize_once_event surface initial_model web_event
-                        Option::None:
-                            mandelbrot_video_memory_close_open_surface surface
-
-fn mandelbrot_video_memory_loop_wait_ms %fn void i32 \void:
-    60000
-
-fn mandelbrot_video_memory_loop_test_wait_count %fn void i32 \void:
-    5
-
-fn mandelbrot_video_memory_loop_interactive_wait_count %fn void i32 \void:
-    1073741824
-
-fn mandelbrot_video_memory_progressive_timer_id %fn void i32 \void:
-    1
-
-fn mandelbrot_video_memory_progressive_timer_interval_ms %fn void i32 \void:
-    16
-
-fn mandelbrot_video_memory_progressive_loop_test_wait_count %fn void i32 \void:
-    8
-
-fn mandelbrot_video_memory_loop_finish_ok %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
-    let ok %Result unit GuiError Result::Ok unit
-    mandelbrot_video_memory_close_with_result surface ok
-
-fn mandelbrot_video_memory_loop_finish_error %impure fn &GuiWebVideoMemorySurface impure fn GuiError Result unit GuiError \surface\error:
-    let failed %Result unit GuiError Result::Err error
-    mandelbrot_video_memory_close_with_result surface failed
-
-fn mandelbrot_video_memory_progressive_request_timer %impure fn i32 Result unit GuiError \interval_ms:
-    match window_id main_window:
-        Result::Err error:
-            Result::Err error
-        Result::Ok window:
-            let timer %TimerId timer_id mandelbrot_video_memory_progressive_timer_id
-            let request %TimerRequest timer_request window timer interval_ms true
-            gui_web_request_timer &request
-
-fn mandelbrot_video_memory_progressive_finish_ok %impure fn &GuiWebVideoMemorySurface Result unit GuiError \surface:
-    match mandelbrot_video_memory_progressive_request_timer 0:
-        Result::Ok _:
-            mandelbrot_video_memory_loop_finish_ok surface
-        Result::Err error:
-            let failed %Result unit GuiError Result::Err error
-            mandelbrot_video_memory_close_with_result surface failed
-
-fn mandelbrot_video_memory_progressive_finish_error %impure fn &GuiWebVideoMemorySurface impure fn GuiError Result unit GuiError \surface\error:
-    match mandelbrot_video_memory_progressive_request_timer 0:
-        Result::Ok _:
-            mandelbrot_video_memory_loop_finish_error surface error
-        Result::Err _clear_error:
-            mandelbrot_video_memory_loop_finish_error surface error
-
-fn mandelbrot_video_memory_progressive_event_is_tick %fn &GuiWebEvent bool \web_event:
-    match gui_web_event_timer web_event:
-        Option::Some timer:
-            eq timer_event_timer_id &timer mandelbrot_video_memory_progressive_timer_id
-        Option::None:
-            false
-
-fn mandelbrot_video_memory_progressive_event_requests_close %fn &GuiWebEvent bool \web_event:
-    match gui_web_event_window web_event:
-        Option::Some window:
-            match window_event_kind &window:
-                WindowEventKind::Resized:
-                    false
-                WindowEventKind::Focused:
-                    false
-                WindowEventKind::Unfocused:
-                    false
-                WindowEventKind::CloseRequested:
-                    true
-        Option::None:
-            false
-
-fn mandelbrot_video_memory_progressive_next_y %fn MandelbrotModel fn i32 i32 \model\start_y:
-    let height %i32 mandelbrot_model_sample_height &model
-    let next_y_unclamped %i32 add start_y mandelbrot_video_memory_progressive_batch_height
-    min next_y_unclamped height
-
-fn mandelbrot_video_memory_event_loop_with_limit %impure fn MandelbrotModel impure fn i32 Result unit GuiError \initial_model\max_wait_count:
-    match mandelbrot_video_memory_open_rendered_surface initial_model:
-        Result::Err error:
-            Result::Err error
-        Result::Ok initial_surface:
-            let mut model %MandelbrotModel initial_model
-            let mut surface %GuiWebVideoMemorySurface initial_surface
-            let mut remaining %i32 max_wait_count
-            let mut running %bool true
-            let mut loop_result %Result unit GuiError Result::Ok unit
-            while running:
-                do:
-                    if:
-                        le remaining 0
-                        then:
-                            let close_result %Result unit GuiError mandelbrot_video_memory_loop_finish_ok &surface
-                            set loop_result close_result;
-                            set running false
+fn mandelbrot_hit %fn &MandelbrotModel fn GuiEvent Option PointerTarget \model\event:
+    match event:
+        GuiEvent::Pointer pointer:
+            let point pointer_event_position &pointer
+            let preview mandelbrot_preview_rect model
+            let hd mandelbrot_hd_rect model
+            let detail mandelbrot_detail_rect model
+            if gui_rect_contains_point &preview point:
+                then some pointer_target widget_id 1 mandelbrot_preview_action
+                else:
+                    if gui_rect_contains_point &hd point:
+                        then some pointer_target widget_id 2 mandelbrot_hd_action
                         else:
-                            set remaining sub remaining 1;
-                            match gui_web_wait_event_result mandelbrot_video_memory_loop_wait_ms:
-                                Result::Err error:
-                                    let failed %Result unit GuiError Result::Err error
-                                    let close_result %Result unit GuiError mandelbrot_video_memory_close_with_result &surface failed
-                                    set loop_result close_result;
-                                    set running false
-                                Result::Ok event_result:
-                                    match event_result:
-                                        Option::Some web_event:
-                                            match gui_web_event_window &web_event:
-                                                Option::Some window:
-                                                    match window_event_kind &window:
-                                                        WindowEventKind::Resized:
-                                                            let next_model %MandelbrotModel mandelbrot_update_window model window
-                                                            match mandelbrot_video_memory_close_and_open_next &surface next_model:
-                                                                Result::Ok next_surface:
-                                                                    set surface next_surface;
-                                                                    set model next_model
-                                                                Result::Err error:
-                                                                    set loop_result Result::Err error;
-                                                                    set running false
-                                                        WindowEventKind::Focused:
-                                                            unit
-                                                        WindowEventKind::Unfocused:
-                                                            unit
-                                                        WindowEventKind::CloseRequested:
-                                                            let close_result %Result unit GuiError mandelbrot_video_memory_loop_finish_ok &surface
-                                                            set loop_result close_result;
-                                                            set running false
-                                                Option::None:
-                                                    unit
-                                        Option::None:
-                                            unit
-            loop_result
-
-fn mandelbrot_video_memory_event_loop %impure fn MandelbrotModel Result unit GuiError \initial_model:
-    mandelbrot_video_memory_event_loop_with_limit initial_model mandelbrot_video_memory_loop_interactive_wait_count
-
-fn mandelbrot_video_memory_loop_test %impure fn MandelbrotModel Result unit GuiError \initial_model:
-    mandelbrot_video_memory_event_loop_with_limit initial_model mandelbrot_video_memory_loop_test_wait_count
-
-fn mandelbrot_video_memory_progressive_loop_with_limit %impure fn MandelbrotModel impure fn i32 Result unit GuiError \model\max_wait_count:
-    let width %i32 mandelbrot_model_sample_width &model
-    let height %i32 mandelbrot_model_sample_height &model
-    match gui_web_video_memory_create_surface width height mandelbrot_video_memory_slot_count:
-        Result::Err error:
-            Result::Err error
-        Result::Ok initial_surface:
-            let mut surface %GuiWebVideoMemorySurface initial_surface
-            let first_end_y %i32 mandelbrot_video_memory_progressive_next_y model 0
-            match mandelbrot_video_memory_render_batch_present &surface model 0 first_end_y:
-                Result::Err error:
-                    mandelbrot_video_memory_loop_finish_error &surface error
-                Result::Ok _:
-                    match mandelbrot_video_memory_progressive_request_timer mandelbrot_video_memory_progressive_timer_interval_ms:
-                        Result::Err error:
-                            mandelbrot_video_memory_loop_finish_error &surface error
-                        Result::Ok _:
-                            let mut start_y %i32 first_end_y
-                            let mut remaining %i32 max_wait_count
-                            let mut running %bool true
-                            let mut loop_result %Result unit GuiError Result::Ok unit
-                            while running:
-                                do:
-                                    if:
-                                        ge start_y height
-                                        then:
-                                            let close_result %Result unit GuiError mandelbrot_video_memory_progressive_finish_ok &surface
-                                            set loop_result close_result;
-                                            set running false
-                                        else:
-                                            if:
-                                                le remaining 0
-                                                then:
-                                                    let close_result %Result unit GuiError mandelbrot_video_memory_progressive_finish_ok &surface
-                                                    set loop_result close_result;
-                                                    set running false
-                                                else:
-                                                    set remaining sub remaining 1;
-                                                    match gui_web_wait_event_result mandelbrot_video_memory_loop_wait_ms:
-                                                        Result::Err error:
-                                                            let close_result %Result unit GuiError mandelbrot_video_memory_progressive_finish_error &surface error
-                                                            set loop_result close_result;
-                                                            set running false
-                                                        Result::Ok event_result:
-                                                            match event_result:
-                                                                Option::Some web_event:
-                                                                    if:
-                                                                        mandelbrot_video_memory_progressive_event_is_tick &web_event
-                                                                        then:
-                                                                            let end_y %i32 mandelbrot_video_memory_progressive_next_y model start_y
-                                                                            match mandelbrot_video_memory_render_batch_present &surface model start_y end_y:
-                                                                                Result::Ok _:
-                                                                                    set start_y end_y
-                                                                                Result::Err error:
-                                                                                    let close_result %Result unit GuiError mandelbrot_video_memory_progressive_finish_error &surface error
-                                                                                    set loop_result close_result;
-                                                                                    set running false
-                                                                        else:
-                                                                            if:
-                                                                                mandelbrot_video_memory_progressive_event_requests_close &web_event
-                                                                                then:
-                                                                                    let close_result %Result unit GuiError mandelbrot_video_memory_progressive_finish_ok &surface
-                                                                                    set loop_result close_result;
-                                                                                    set running false
-                                                                                else:
-                                                                                    unit
-                                                                Option::None:
-                                                                    unit
-                            loop_result
-
-fn mandelbrot_video_memory_progressive_loop_test %impure fn MandelbrotModel Result unit GuiError \model:
-    mandelbrot_video_memory_progressive_loop_with_limit model mandelbrot_video_memory_progressive_loop_test_wait_count
-
-fn mandelbrot_present_row_pixel %impure fn i32 impure fn i32 impure fn MandelbrotModel Result unit GuiError \x\y\model:
-    let iter %i32 mandelbrot_cell_iter x y model
-    let limit %i32 mandelbrot_model_iteration_limit &model
-    let color %Rgba8888 mandelbrot_color iter limit
-    gui_web_stdout_rgba_row_pixel color
-
-fn mandelbrot_present_row_pixels %impure fn i32 impure fn i32 impure fn MandelbrotModel Result unit GuiError \x\y\model:
-    let sample_width %i32 mandelbrot_model_sample_width &model
-    if:
-        ge x sample_width
-        then:
-            gui_web_stdout_rgba_row_end
-        else:
-            match mandelbrot_present_row_pixel x y model:
-                Result::Ok _:
-                    let next_x %i32 add x 1
-                    mandelbrot_present_row_pixels next_x y model
-                Result::Err err:
-                    Result::Err err
-
-fn mandelbrot_present_row %impure fn i32 impure fn MandelbrotModel Result unit GuiError \y\model:
-    let sample_width %i32 mandelbrot_model_sample_width &model
-    let cell_size %i32 mandelbrot_model_cell_size &model
-    let py %i32 mul y cell_size
-    let origin %GuiPoint gui_point_new 0 py
-    match gui_web_stdout_rgba_row_begin origin sample_width cell_size cell_size:
-        Result::Ok _:
-            mandelbrot_present_row_pixels 0 y model
-        Result::Err err:
-            Result::Err err
-
-fn mandelbrot_present_rows %impure fn i32 impure fn MandelbrotModel Result unit GuiError \y\model:
-    let sample_height %i32 mandelbrot_model_sample_height &model
-    if:
-        ge y sample_height
-        then:
-            Result::Ok unit
-        else:
-            match mandelbrot_present_row y model:
-                Result::Ok _:
-                    let next_y %i32 add y 1
-                    mandelbrot_present_rows next_y model
-                Result::Err err:
-                    Result::Err err
-
-fn mandelbrot_button_preview_rect %fn i32 GuiRect \grid_height:
-    let y %i32 add grid_height 14
-    gui_rect_new 14 y 104 32
-
-fn mandelbrot_button_hd_rect %fn i32 GuiRect \grid_height:
-    let y %i32 add grid_height 14
-    gui_rect_new 130 y 96 32
-
-fn mandelbrot_button_detail_rect %fn i32 GuiRect \grid_height:
-    let y %i32 add grid_height 14
-    gui_rect_new 238 y 112 32
-
-fn mandelbrot_present_button %impure fn GuiRect impure fn ActionId impure fn str impure fn Rgba8888 Result unit GuiError \rect\action\label\color:
-    let config %GuiWebButtonConfig gui_web_button_config rect action label color mandelbrot_color_text 12 9
-    gui_web_stdout_button config
-
-fn mandelbrot_present_status %impure fn MandelbrotModel Result unit GuiError \model:
-    let grid_height %i32 mandelbrot_grid_height &model
-    let y %i32 add grid_height 54
-    let origin_mode %GuiPoint gui_point_new 68 y
-    let mode %MandelbrotMode mandelbrot_model_mode &model
-    let mode_code %i32 mandelbrot_mode_debug_code mode
-    match text origin_mode 12 GuiWebTextAlign::Center mandelbrot_color_text mode_code:
-        Result::Ok _:
-            let origin_width %GuiPoint gui_point_new 156 y
-            match text origin_width 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_width &model:
-                Result::Ok _:
-                    let origin_height %GuiPoint gui_point_new 230 y
-                    text origin_height 12 GuiWebTextAlign::Center mandelbrot_color_text mandelbrot_model_sample_height &model
-                Result::Err err:
-                    Result::Err err
-        Result::Err err:
-            Result::Err err
-
-fn mandelbrot_present_controls %impure fn MandelbrotModel Result unit GuiError \model:
-    let grid_height %i32 mandelbrot_grid_height &model
-    let preview_rect %GuiRect mandelbrot_button_preview_rect grid_height
-    let hd_rect %GuiRect mandelbrot_button_hd_rect grid_height
-    let detail_rect %GuiRect mandelbrot_button_detail_rect grid_height
-    match mandelbrot_present_button preview_rect mandelbrot_preview_action "Preview" mandelbrot_color_button:
-        Result::Ok _:
-            match mandelbrot_present_button hd_rect mandelbrot_hd_action "HD" mandelbrot_color_button_alt:
-                Result::Ok _:
-                    match mandelbrot_present_button detail_rect mandelbrot_detail_action "Detail" mandelbrot_color_button:
-                        Result::Ok _:
-                            mandelbrot_present_status model
-                        Result::Err err:
-                            Result::Err err
-                Result::Err err:
-                    Result::Err err
-        Result::Err err:
-            Result::Err err
-
-fn mandelbrot_present_frame %impure fn MandelbrotModel Result unit GuiError \model:
-    let width %i32 mandelbrot_frame_width &model
-    let height %i32 mandelbrot_frame_height &model
-    match gui_web_stdout_frame_begin main_window width height "NEPLg2 Mandelbrot":
-        Result::Ok _:
-            let background %GuiRect gui_rect_new 0 0 width height
-            match gui_web_stdout_fill_rect background mandelbrot_color_background:
-                Result::Ok _:
-                    match mandelbrot_present_rows 0 model:
-                        Result::Ok _:
-                            match mandelbrot_present_controls model:
-                                Result::Ok _:
-                                    gui_web_stdout_frame_end
-                                Result::Err err:
-                                    Result::Err err
-                        Result::Err err:
-                            Result::Err err
-                Result::Err err:
-                    Result::Err err
-        Result::Err err:
-            Result::Err err
+                            if gui_rect_contains_point &detail point:
+                                then some pointer_target widget_id 3 mandelbrot_detail_action
+                                else none
+        _: none
 
 fn mandelbrot_inside_cell %fn i32 fn i32 fn MandelbrotModel i32 \x\y\model:
     let iter %i32 mandelbrot_cell_iter x y model
@@ -954,10 +458,6 @@ fn mandelbrot_inside_rows %fn i32 fn MandelbrotModel i32 \y\model:
             let row %i32 mandelbrot_inside_row 0 y model
             add row rest
 
-fn mandelbrot_command_count %fn &MandelbrotModel i32 \model:
-    let sample_height %i32 mandelbrot_model_sample_height model
-    add sample_height 10
-
 fn mandelbrot_update_action %fn MandelbrotModel fn ActionId MandelbrotModel \model\action:
     let typed %MandelbrotAction mandelbrot_decode_action action
     match typed:
@@ -970,7 +470,7 @@ fn mandelbrot_update_action %fn MandelbrotModel fn ActionId MandelbrotModel \mod
         MandelbrotAction::Unknown:
             model
 
-fn mandelbrot_update_window %fn MandelbrotModel fn WindowEvent MandelbrotModel \model\window:
+pub fn mandelbrot_update_window %fn MandelbrotModel fn WindowEvent MandelbrotModel \model\window:
     match window_event_kind &window:
         WindowEventKind::Resized:
             let size %GuiSize window_event_size &window
@@ -983,17 +483,6 @@ fn mandelbrot_update_window %fn MandelbrotModel fn WindowEvent MandelbrotModel \
             model
         WindowEventKind::CloseRequested:
             model
-
-fn mandelbrot_update_event %fn MandelbrotModel fn GuiWebEvent MandelbrotModel \model\web_event:
-    match gui_web_event_action &web_event:
-        Option::Some action:
-            mandelbrot_update_action model action
-        Option::None:
-            match gui_web_event_window &web_event:
-                Option::Some window:
-                    mandelbrot_update_window model window
-                Option::None:
-                    model
 
 fn mandelbrot_has_flag_loop %impure fn str impure fn i32 impure fn i32 bool \flag\idx\count:
     if:
@@ -1014,7 +503,7 @@ fn mandelbrot_has_flag_loop %impure fn str impure fn i32 impure fn i32 bool \fla
                     let next_idx %i32 add idx 1
                     mandelbrot_has_flag_loop flag next_idx count
 
-fn mandelbrot_has_flag %impure fn str bool \flag:
+pub fn mandelbrot_has_flag %impure fn str bool \flag:
     let count %i32 cliarg_count
     mandelbrot_has_flag_loop flag 1 count
 
@@ -1051,6 +540,13 @@ fn mandelbrot_has_video_memory_contract_flag %impure fn void bool \void:
 fn mandelbrot_has_responsive_contract_flag %impure fn void bool \void:
     mandelbrot_has_flag "--test-responsive-contract"
 
+fn mandelbrot_frame_bytes %fn &MandelbrotModel i32 \model:
+    let w mandelbrot_frame_width model
+    let h mandelbrot_frame_height model
+    match gui_rgba8888_software_surface_shape w h:
+        Result::Err _: 0
+        Result::Ok shape: gui_rgba8888_software_surface_shape_byte_len &shape
+
 fn mandelbrot_hd_contract_ok %fn void bool \void:
     let model %MandelbrotModel mandelbrot_model_hd
     let width_ok %bool eq mandelbrot_frame_width &model 1280
@@ -1058,10 +554,10 @@ fn mandelbrot_hd_contract_ok %fn void bool \void:
     let sample_width_ok %bool eq mandelbrot_model_sample_width &model 1280
     let sample_height_ok %bool eq mandelbrot_model_sample_height &model 648
     let cell_size_ok %bool eq mandelbrot_model_cell_size &model 1
-    let row_command_count_ok %bool eq mandelbrot_command_count &model 658
+    let bytes_ok %bool eq mandelbrot_frame_bytes &model 3686400
     let size_ok %bool and width_ok height_ok
     let sample_ok %bool and sample_width_ok sample_height_ok
-    let pixel_ok %bool and cell_size_ok row_command_count_ok
+    let pixel_ok %bool and cell_size_ok bytes_ok
     let size_and_sample_ok %bool and size_ok sample_ok
     and size_and_sample_ok pixel_ok
 
@@ -1085,15 +581,15 @@ fn mandelbrot_responsive_model_contract_ok %fn void bool \void:
     let sample_height_ok %bool eq mandelbrot_model_sample_height &model 1008
     let cell_size_ok %bool eq mandelbrot_model_cell_size &model 1
     let limit_ok %bool eq mandelbrot_model_iteration_limit &model 64
-    let command_count_ok %bool eq mandelbrot_command_count &model 1018
+    let bytes_ok %bool eq mandelbrot_frame_bytes &model 8294400
     let mode %MandelbrotMode mandelbrot_model_mode &model
     let mode_ok %bool eq mandelbrot_mode_debug_code mode 4
     let size_ok %bool and width_ok height_ok
     let sample_ok %bool and sample_width_ok sample_height_ok
     let render_ok %bool and cell_size_ok limit_ok
-    let command_and_mode_ok %bool and command_count_ok mode_ok
+    let bytes_and_mode_ok %bool and bytes_ok mode_ok
     let primary_ok %bool and size_ok sample_ok
-    let secondary_ok %bool and render_ok command_and_mode_ok
+    let secondary_ok %bool and render_ok bytes_and_mode_ok
     and primary_ok secondary_ok
 
 fn mandelbrot_responsive_minimum_contract_ok %fn void bool \void:
@@ -1107,24 +603,20 @@ fn mandelbrot_responsive_minimum_contract_ok %fn void bool \void:
     and sample_ok frame_ok
 
 fn mandelbrot_responsive_event_contract_ok %fn void bool \void:
-    match window_id_result main_window:
-        Result::Ok host_window:
-            let point %GuiPoint gui_point_new 0 0
-            let size %GuiSize gui_size_new 1920 1080
-            let window %WindowEvent window_event_new WindowEventKind::Resized size
-            let web_event %GuiWebEvent GuiWebEvent host_window point gui_event_window window
-            let start %MandelbrotModel mandelbrot_model_preview
-            let updated %MandelbrotModel mandelbrot_update_event start web_event
-            let width_ok %bool eq mandelbrot_model_sample_width &updated 1920
-            let height_ok %bool eq mandelbrot_model_sample_height &updated 1008
-            let frame_ok %bool eq mandelbrot_frame_height &updated 1080
-            let mode %MandelbrotMode mandelbrot_model_mode &updated
-            let mode_ok %bool eq mandelbrot_mode_debug_code mode 4
-            let sample_ok %bool and width_ok height_ok
-            let output_ok %bool and frame_ok mode_ok
-            and sample_ok output_ok
-        Result::Err _:
-            false
+    let size gui_size_new 1920 1080
+    let window window_event_new WindowEventKind::Resized size
+    let event gui_event_window window
+    let start mandelbrot_model_preview
+    let step pointer_step PointerCapture::Idle event mandelbrot_hit &start event
+    let updated mandelbrot_update_event start event &step
+    let width_ok eq mandelbrot_model_sample_width &updated 1920
+    let height_ok eq mandelbrot_model_sample_height &updated 1008
+    let frame_ok eq mandelbrot_frame_height &updated 1080
+    let mode mandelbrot_model_mode &updated
+    let mode_ok eq mandelbrot_mode_debug_code mode 4
+    let sample_ok and width_ok height_ok
+    let output_ok and frame_ok mode_ok
+    and sample_ok output_ok
 
 fn mandelbrot_responsive_contract_ok %fn void bool \void:
     let model_ok %bool mandelbrot_responsive_model_contract_ok
@@ -1159,8 +651,7 @@ fn mandelbrot_run_responsive_contract_test %impure fn void unit \void:
 
 fn mandelbrot_print_status %impure fn MandelbrotModel unit \model:
     print "mandelbrot commands = "
-    let command_count %i32 mandelbrot_command_count &model
-    println command_count
+    println 1
     print "mandelbrot inside = "
     let inside_count %i32 mandelbrot_inside_rows 0 model
     println inside_count
@@ -1171,140 +662,260 @@ fn mandelbrot_print_status %impure fn MandelbrotModel unit \model:
     let height %i32 mandelbrot_grid_height &model
     println height
 
-fn mandelbrot_run_once %impure fn MandelbrotModel unit \model:
-    match mandelbrot_present_frame model:
-        Result::Ok _:
-            mandelbrot_print_status model
-        Result::Err _:
-            println "mandelbrot gui protocol error"
+fn mandelbrot_update_event %fn MandelbrotModel fn GuiEvent fn &PointerStep MandelbrotModel \model\event\step:
+    match event:
+        GuiEvent::Window window: mandelbrot_update_window model window
+        GuiEvent::Action action: mandelbrot_update_action model action
+        _:
+            match pointer_action step:
+                Option::Some action: mandelbrot_update_action model action
+                Option::None: model
 
-fn mandelbrot_run_video_memory_once %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_present_model model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory protocol error"
+fn mandelbrot_changed %fn &MandelbrotModel fn &MandelbrotModel bool \current\next:
+    let size_changed or ne mandelbrot_model_sample_width current mandelbrot_model_sample_width next ne mandelbrot_model_sample_height current mandelbrot_model_sample_height next
+    let mode_changed ne mandelbrot_mode_debug_code mandelbrot_model_mode current mandelbrot_mode_debug_code mandelbrot_model_mode next
+    or size_changed mode_changed
 
-fn mandelbrot_run_video_memory_resize_once %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_resize_once model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory resize protocol error"
+fn mandelbrot_closed %fn GuiEvent bool \event:
+    match event:
+        GuiEvent::Window window:
+            match window_event_kind &window:
+                WindowEventKind::CloseRequested: true
+                _: false
+        GuiEvent::Lifecycle lifecycle:
+            match lifecycle:
+                LifecycleEvent::Stopped: true
+                _: false
+        _: false
 
-fn mandelbrot_run_video_memory_loop %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_event_loop model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory loop protocol error"
-
-fn mandelbrot_run_video_memory_loop_test %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_loop_test model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory loop test protocol error"
-
-fn mandelbrot_run_video_memory_progressive_once %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_present_model_progressive model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory progressive protocol error"
-
-fn mandelbrot_run_video_memory_progressive_test %impure fn MandelbrotModel unit \model:
-    mandelbrot_run_video_memory_progressive_once model
-
-fn mandelbrot_run_video_memory_progressive_loop_test %impure fn MandelbrotModel unit \model:
-    match mandelbrot_video_memory_progressive_loop_test model:
-        Result::Ok _:
-            unit
-        Result::Err _:
-            println "mandelbrot video memory progressive loop test protocol error"
-
-fn mandelbrot_event_loop %impure fn MandelbrotModel unit \initial_model:
-    let mut model %MandelbrotModel initial_model
-    let mut running %bool true
+//: ## イベント処理
+//: ボタンの押下と解放が同じ操作を指す場合に表示モードを更新する。
+//: ポインターの移動、フォーカスの変更、同じモードの再選択では再描画しない。
+fn mandelbrot_event_loop %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn MandelbrotModel Result unit GuiError \window\face\initial:
+    let mut model initial
+    let mut capture PointerCapture::Idle
+    let mut status %Result unit GuiError Result::Ok unit
+    let mut running true
     while running:
         do:
-            match next_window_event main_window:
-                Result::Ok event_result:
-                    match event_result:
-                        Option::Some web_event:
-                            let next_model %MandelbrotModel mandelbrot_update_event model web_event
-                            match mandelbrot_present_frame next_model:
-                                Result::Ok _:
-                                    set model next_model
-                                Result::Err _:
-                                    println "mandelbrot gui protocol error";
-                                    set running false
-                        Option::None:
-                            set running false
-                Result::Err _:
-                    println "mandelbrot gui input unsupported";
+            match wait window 60000:
+                Result::Err error:
+                    set status Result::Err error
                     set running false
+                Result::Ok pending:
+                    match pending:
+                        Option::None: unit
+                        Option::Some event:
+                            if mandelbrot_closed event:
+                                then set running false
+                                else:
+                                    let step pointer_step capture event mandelbrot_hit &model event
+                                    let next mandelbrot_update_event model event &step
+                                    set capture pointer_capture &step
+                                    if mandelbrot_changed &model &next:
+                                        then:
+                                            set status mandelbrot_present_frame window face &next
+                                            set running is_ok &status
+                                            set model next
+                                            set capture PointerCapture::Idle
+                                        else unit
+    status
 
-fn main %impure fn void unit \void:
-    let model0 %MandelbrotModel mandelbrot_model_preview
-    let video_memory_model %MandelbrotModel mandelbrot_video_memory_model
-    if:
-        mandelbrot_has_hd_contract_flag
+fn mandelbrot_run %impure fn WindowId impure fn MandelbrotModel impure fn bool Result unit GuiError \window\model\once:
+    match font:
+        Result::Err error: Result::Err error
+        Result::Ok face:
+            let status %Result unit GuiError match mandelbrot_present_frame window &face &model:
+                Result::Err error: Result::Err error
+                Result::Ok _:
+                    if once:
+                        then:
+                            mandelbrot_print_status model
+                            Result::Ok unit
+                        else mandelbrot_event_loop window &face model
+            gui_font_registered_face_free face
+            status
+
+//: ## 画像だけの転送
+//: 操作部を省略した表示でも、同じ標本関数、画素面、転送機器を使用する。
+fn mandelbrot_video_frame %impure fn WindowId impure fn &MandelbrotModel Result unit GuiError \window\model:
+    match mandelbrot_render model none:
+        Result::Err error: Result::Err error
+        Result::Ok frame: present window DirtyRegion::Full frame
+
+fn mandelbrot_video_loop %impure fn WindowId impure fn MandelbrotModel impure fn i32 Result unit GuiError \window\initial\limit:
+    let mut model initial
+    let mut status mandelbrot_video_frame window &model
+    let mut remaining limit
+    let mut running is_ok &status
+    while and running ne remaining 0:
+        do:
+            if gt remaining 0 then set remaining sub remaining 1 else unit
+            match wait window 60000:
+                Result::Err error:
+                    set status Result::Err error
+                    set running false
+                Result::Ok pending:
+                    match pending:
+                        Option::None: unit
+                        Option::Some event:
+                            if mandelbrot_closed event:
+                                then set running false
+                                else:
+                                    match event:
+                                        GuiEvent::Window changed:
+                                            let next mandelbrot_update_window model changed
+                                            if mandelbrot_changed &model &next:
+                                                then:
+                                                    set status mandelbrot_video_frame window &next
+                                                    set running is_ok &status
+                                                    set model next
+                                                else unit
+                                        _: unit
+    status
+
+//: ## 段階的な更新
+//: 1 回の処理で先頭行から最大 4 行を計算する。未更新の行は表示先の値を保持する。
+//: 最初の転送で背景を確定し、以後は更新した行だけを送る。
+struct MandelbrotRows:
+    model %MandelbrotModel
+    first %i32
+
+fn mandelbrot_rows_sample %fn &MandelbrotRows fn i32 fn i32 Rgba8888 \rows\column\row:
+    let first %i32 *field::get_ref rows "first"
+    mandelbrot_sample field::get_ref rows "model" column add first row
+
+fn mandelbrot_tick %fn GuiEvent bool \event:
+    match event:
+        GuiEvent::Timer tick: eq timer_event_timer_id &tick 1
+        _: false
+
+//: 自動進行では待機せず、タイマーの検査では合計 8 回まで入力を待つ。
+//: 1 行以上の残りがある場合だけ次の標本を計算する。
+fn mandelbrot_next %impure fn WindowId impure fn i32 Result i32 GuiError \window\remaining:
+    if le remaining 0:
+        then Result::Ok remaining
+        else:
+            match wait window 16:
+                Result::Err error: Result::Err error
+                Result::Ok pending:
+                    match pending:
+                        Option::None: Result::Ok remaining
+                        Option::Some event:
+                            if mandelbrot_closed event:
+                                then Result::Ok 0
+                                else:
+                                    if mandelbrot_tick event:
+                                        then Result::Ok remaining
+                                        else mandelbrot_next window sub remaining 1
+
+fn mandelbrot_dispose %fn GuiRgba8888SoftwareSurfaceOwner fn Result unit GuiError Result unit GuiError \surface\status:
+    match gui_rgba8888_software_surface_free surface:
+        Result::Err _: Result::Err GuiError::BackendFailure
+        Result::Ok _: status
+
+fn mandelbrot_rows %impure fn WindowId impure fn &MandelbrotModel impure fn GuiRgba8888SoftwareSurfaceOwner impure fn i32 impure fn i32 Result unit GuiError \window\model\surface\first\remaining:
+    let w mandelbrot_frame_width model
+    let h mandelbrot_grid_height model
+    if ge first h:
+        then mandelbrot_dispose surface Result::Ok unit
+        else:
+            match mandelbrot_next window remaining:
+                Result::Err error: mandelbrot_dispose surface Result::Err error
+                Result::Ok budget:
+                    if eq budget 0:
+                        then mandelbrot_dispose surface Result::Ok unit
+                        else:
+                            let count min 4 sub h first
+                            let area gui_rect_new 0 first w count
+                            let source MandelbrotRows *model first
+                            match rasterize surface area gui_size_new 1 1 &source mandelbrot_rows_sample:
+                                Result::Err error: Result::Err error
+                                Result::Ok frame:
+                                    match transfer window &frame DirtyRegion::Rect area:
+                                        Result::Err error: mandelbrot_dispose frame Result::Err error
+                                        Result::Ok _:
+                                            let next if lt budget 0 budget sub budget 1
+                                            mandelbrot_rows window model frame add first count next
+
+fn mandelbrot_progressive %impure fn WindowId impure fn &MandelbrotModel impure fn bool Result unit GuiError \window\model\timed:
+    let w mandelbrot_frame_width model
+    let h mandelbrot_grid_height model
+    match gui_rgba8888_software_surface_create w h:
+        Result::Err _: Result::Err GuiError::ResourceExhausted
+        Result::Ok surface:
+            match fill surface gui_rect_new 0 0 w h mandelbrot_color_background:
+                Result::Err error: Result::Err error
+                Result::Ok frame:
+                    match transfer window &frame DirtyRegion::Full:
+                        Result::Err error: mandelbrot_dispose frame Result::Err error
+                        Result::Ok _:
+                            let remaining if timed 8 -1
+                            mandelbrot_rows window model frame 0 remaining
+
+fn mandelbrot_video %impure fn WindowId impure fn MandelbrotModel Result unit GuiError \window\model:
+    let timed mandelbrot_has_video_memory_progressive_loop_test_flag
+    let progressive or mandelbrot_has_video_memory_progressive_once_flag mandelbrot_has_video_memory_progressive_test_flag
+    if or timed progressive:
+        then mandelbrot_progressive window &model timed
+        else:
+            let mut limit 0
+            if mandelbrot_has_video_memory_resize_once_flag then set limit 1 else unit
+            if mandelbrot_has_video_memory_loop_flag then set limit -1 else unit
+            if mandelbrot_has_video_memory_loop_test_flag then set limit 5 else unit
+            mandelbrot_video_loop window model limit
+
+fn mandelbrot_has_video_flag %impure fn void bool \void:
+    let frame or mandelbrot_has_video_memory_once_flag mandelbrot_has_video_memory_resize_once_flag
+    let looping or mandelbrot_has_video_memory_loop_flag mandelbrot_has_video_memory_loop_test_flag
+    let progressive or mandelbrot_has_video_memory_progressive_once_flag mandelbrot_has_video_memory_progressive_test_flag
+    let stepped or progressive mandelbrot_has_video_memory_progressive_loop_test_flag
+    let regular or frame looping
+    or regular stepped
+
+fn mandelbrot_start %impure fn void Result unit GuiError \void:
+    let video mandelbrot_has_video_flag
+    let model if video mandelbrot_video_memory_model mandelbrot_model_preview
+    let h if video mandelbrot_grid_height &model mandelbrot_frame_height &model
+    let title if video "NEPLg2 Mandelbrot Video Memory" "NEPLg2 Mandelbrot"
+    match open mandelbrot_frame_width &model h title:
+        Result::Err error: Result::Err error
+        Result::Ok window:
+            let status %Result unit GuiError if video:
+                then mandelbrot_video window model
+                else mandelbrot_run window model mandelbrot_has_once_flag
+            let closed close window
+            match status:
+                Result::Ok _: closed
+                Result::Err error: Result::Err error
+
+fn mandelbrot_main %impure fn void i32 \void:
+    match mandelbrot_start:
+        Result::Ok _: 0
+        Result::Err error:
+            match error:
+                GuiError::Unsupported: println "mandelbrot gui unsupported"
+                GuiError::MissingCapability: println "mandelbrot gui missing capability"
+                GuiError::ResourceExhausted: println "mandelbrot gui resource exhausted"
+                GuiError::InvalidGeometry: println "mandelbrot gui invalid geometry"
+                GuiError::InvalidColor: println "mandelbrot gui invalid color"
+                GuiError::InvalidCommand: println "mandelbrot gui invalid command"
+                GuiError::BackendFailure: println "mandelbrot gui backend failure"
+            1
+
+fn main %impure fn void i32 \void:
+    if mandelbrot_has_hd_contract_flag:
         then:
             mandelbrot_run_hd_contract_test
+            0
         else:
-            if:
-                mandelbrot_has_responsive_contract_flag
+            if mandelbrot_has_responsive_contract_flag:
                 then:
                     mandelbrot_run_responsive_contract_test
+                    0
                 else:
-                    if:
-                        mandelbrot_has_video_memory_contract_flag
+                    if mandelbrot_has_video_memory_contract_flag:
                         then:
                             mandelbrot_run_video_memory_contract_test
-                        else:
-                            if:
-                                mandelbrot_has_video_memory_loop_test_flag
-                                then:
-                                    mandelbrot_run_video_memory_loop_test video_memory_model
-                                else:
-                                    if:
-                                        mandelbrot_has_video_memory_progressive_loop_test_flag
-                                        then:
-                                            mandelbrot_run_video_memory_progressive_loop_test video_memory_model
-                                        else:
-                                            if:
-                                                mandelbrot_has_video_memory_progressive_test_flag
-                                                then:
-                                                    mandelbrot_run_video_memory_progressive_test video_memory_model
-                                                else:
-                                                    if:
-                                                        mandelbrot_has_video_memory_progressive_once_flag
-                                                        then:
-                                                            mandelbrot_run_video_memory_progressive_once video_memory_model
-                                                        else:
-                                                            if:
-                                                                mandelbrot_has_video_memory_loop_flag
-                                                                then:
-                                                                    mandelbrot_run_video_memory_loop video_memory_model
-                                                                else:
-                                                                    if:
-                                                                        mandelbrot_has_video_memory_resize_once_flag
-                                                                        then:
-                                                                            mandelbrot_run_video_memory_resize_once video_memory_model
-                                                                        else:
-                                                                            if:
-                                                                                mandelbrot_has_video_memory_once_flag
-                                                                                then:
-                                                                                    mandelbrot_run_video_memory_once video_memory_model
-                                                                                else:
-                                                                                    if:
-                                                                                        mandelbrot_has_once_flag
-                                                                                        then:
-                                                                                            mandelbrot_run_once model0
-                                                                                        else:
-                                                                                            match mandelbrot_present_frame model0:
-                                                                                                Result::Ok _:
-                                                                                                    mandelbrot_event_loop model0
-                                                                                                Result::Err _:
-                                                                                                    println "mandelbrot gui protocol error"
+                            0
+                        else mandelbrot_main

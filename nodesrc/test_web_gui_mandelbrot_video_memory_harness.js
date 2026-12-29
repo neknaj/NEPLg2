@@ -25,21 +25,22 @@ function sourceBetween(source, startNeedle, endNeedle) {
 }
 
 async function runWebGuiMandelbrotVideoMemoryHarnessRegression() {
-    const source = readRepoFile("examples", "gui_mandelbrot.nepl");
+    const source = readRepoFile("tests", "fixtures", "gui_web_video_memory.nepl");
     assert.match(source, /--video-memory-once/);
-    assert.match(source, /--test-video-memory-contract/);
-    assert.match(source, /fn mandelbrot_video_memory_model[\s\S]*mandelbrot_model_new 32 18 1 24 MandelbrotMode::Preview/);
+    const example = readRepoFile("examples", "gui_mandelbrot.nepl");
+    assert.match(example, /--test-video-memory-contract/);
+    assert.match(example, /fn mandelbrot_video_memory_model[\s\S]*mandelbrot_model_new 32 18 1 24 MandelbrotMode::Preview/);
     assert.match(source, /gui_web_video_memory_create_surface/);
     assert.match(source, /gui_web_video_memory_write_rgba8888_row/);
     assert.match(source, /gui_web_video_memory_publish_full/);
     assert.match(source, /gui_web_video_memory_present_surface/);
     assert.match(source, /gui_web_video_memory_close_surface/);
 
-    const videoMemorySlice = sourceBetween(source, "fn mandelbrot_video_memory_slot_count", "fn mandelbrot_present_row_pixel");
+    const videoMemorySlice = sourceBetween(source, "fn mandelbrot_push_rgba_byte", "fn mandelbrot_run_video_memory_once");
     assert.doesNotMatch(videoMemorySlice, /gui_web_stdout_/);
     assert.doesNotMatch(videoMemorySlice, /mandelbrot_present_frame/);
 
-    const runSlice = sourceBetween(source, "fn mandelbrot_run_video_memory_once", "fn mandelbrot_event_loop");
+    const runSlice = sourceBetween(source, "fn mandelbrot_run_video_memory_once", "fn main %");
     assert.doesNotMatch(runSlice, /mandelbrot_run_once|mandelbrot_present_frame|gui_web_stdout_/);
 
     const fakeHost = createGuiVideoMemoryFakeHost({
@@ -51,9 +52,9 @@ async function runWebGuiMandelbrotVideoMemoryHarnessRegression() {
         expectedRgbaRow: createExpectedMandelbrotRgbaRow(MANDELBROT_WIDTH, MANDELBROT_HEIGHT, MANDELBROT_ITERATION_LIMIT),
     });
     const result = await runSingle({
-        id: "examples/gui_mandelbrot.nepl/video-memory-once",
+        id: "tests/fixtures/gui_web_video_memory.nepl/video-memory-once",
         source,
-        file: path.resolve(__dirname, "..", "examples", "gui_mandelbrot.nepl"),
+        file: path.resolve(__dirname, "..", "tests", "fixtures", "gui_web_video_memory.nepl"),
         argv: ["--video-memory-once"],
         distHint: path.resolve(__dirname, "..", "web", "dist"),
         forceStdlibVfs: true,

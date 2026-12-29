@@ -18,6 +18,7 @@
 
 #import "core/field" as field
 #import "core/math" as *
+#import "core/option" as *
 #import "core/traits/copy" as *
 
 //: GuiPoint: 2 次元[位置/いち]
@@ -188,14 +189,37 @@ pub fn gui_rect_translate %fn GuiRect fn GuiPoint GuiRect \r\delta:
         width &r
         height &r
 
-//: gui_rect_contains_point: rect が point を[含/ふく]むか[判定/はんてい]する
-//:
-//: [注意/ちゅうい]:
-//: - [右端/みぎはし]と[下端/したはし]は half-open として[含/ふく]みません。
+//: 始点を含み、終点を含まない範囲を判定する。
+//: 二つの i32 の差は i64 で表せる。始点と長さの和が i32 の上限を超える場合も判定できる。
+fn contains_coordinate %fn i32 fn i32 fn i32 bool \origin\extent\coordinate:
+    let offset %i64 sub extend_s coordinate extend_s origin
+    and ge coordinate origin lt offset extend_s extent
+
+//: 左端と上端を含み、右端と下端を除く。幅または高さが 0 以下の矩形は空である。
 pub fn gui_rect_contains_point %fn &GuiRect fn GuiPoint bool \r\p:
     and:
-        and ge x &p x r lt x &p gui_rect_right r
-        and ge y &p y r lt y &p gui_rect_bottom r
+        contains_coordinate x r width r x &p
+        contains_coordinate y r height r y &p
+
+//: 有効な表示範囲の中で、距離を画像の画素番号に変換する。
+//: 距離は表示寸法未満なので、積は i64、商は 0 以上かつ画像寸法未満の i32 に収まる。
+fn image_coordinate %fn i32 fn i32 fn i32 i32 \offset\extent\pixels:
+    let scaled %i64 mul extend_s offset extend_s pixels
+    wrap div_s scaled extend_s extent
+
+//: 表示位置を画像の画素座標に変換する。位置と表示矩形は同じ単位で渡す。
+//: 例えば両方をミリ画素で表すと、画素境界の直前まで小数部を保持できる。
+//: 表示範囲外、空の表示矩形、画像寸法が 0 以下の場合は値を返さない。
+pub fn gui_point_to_image %fn GuiPoint fn GuiRect fn GuiSize Option GuiPoint \point\placement\image:
+    let valid %bool and gt width &image 0 gt height &image 0
+    if and valid gui_rect_contains_point &placement point:
+        then:
+            let dx %i32 sub x &point x &placement
+            let dy %i32 sub y &point y &placement
+            let ix %i32 image_coordinate dx width &placement width &image
+            let iy %i32 image_coordinate dy height &placement height &image
+            some gui_point_new ix iy
+        else none
 
 //: gui_insets_new: insets を[作/つく]る
 pub fn gui_insets_new %fn i32 fn i32 fn i32 fn i32 GuiInsets \left\top\right\bottom:

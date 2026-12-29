@@ -44,6 +44,7 @@ export type GuiWebInputEvent =
         pointerId: number;
         button: GuiWebPointerButton;
         point: GuiWebInputPoint;
+        displayMilli?: GuiWebInputSize;
     }
     | {
         kind: 'keyboard';
@@ -254,10 +255,14 @@ function decodeGuiWebPointerInputEvent(event: UnknownRecord): GuiWebInputResult<
     if (point.kind === 'err') {
         return point;
     }
+    const display = event.displayMilli === undefined
+        ? undefined : readSize(event, 'displayMilli', '$.displayMilli', 'invalid-pointer-event');
+    if (display?.kind === 'err') return display;
     return {
         kind: 'ok',
         value: {
             kind: 'pointer',
+            ...(display ? { displayMilli: display.value } : {}),
             windowId: windowId.value,
             pointerKind: pointerKind.value,
             pointerId: pointerId.value,
@@ -315,6 +320,12 @@ function decodeGuiWebTextInputEvent(event: UnknownRecord): GuiWebInputResult<Gui
     };
 }
 
+// 閉鎖を要求した時点で表示領域が消失している場合がある。
+// 画素面の寸法と、ポインター座標の換算に用いる表示寸法は常に正とする。
+export function guiWebWindowSizeMinimum(kind: GuiWebWindowEventKind): 0 | 1 {
+    return kind === 'close-requested' ? 0 : 1;
+}
+
 function decodeGuiWebWindowInputEvent(event: UnknownRecord): GuiWebInputResult<GuiWebInputEvent> {
     const windowId = readPositiveInteger(event, 'windowId', '$.windowId', 'invalid-window-event');
     if (windowId.kind === 'err') {
@@ -324,7 +335,7 @@ function decodeGuiWebWindowInputEvent(event: UnknownRecord): GuiWebInputResult<G
     if (windowKind.kind === 'err') {
         return windowKind;
     }
-    const size = readSize(event, 'size', '$.size', 'invalid-window-event');
+    const size = readSize(event, 'size', '$.size', 'invalid-window-event', guiWebWindowSizeMinimum(windowKind.value));
     if (size.kind === 'err') {
         return size;
     }
@@ -369,19 +380,25 @@ function notifyGuiWebInputEventListeners(event: GuiWebInputEvent) {
     }
 }
 
-function readSize(record: UnknownRecord, name: string, path: string, kind: GuiWebInputErrorKind): GuiWebInputResult<GuiWebInputSize> {
+function readSize(
+    record: UnknownRecord, name: string, path: string, kind: GuiWebInputErrorKind, minimum: 0 | 1 = 1,
+): GuiWebInputResult<GuiWebInputSize> {
     const size = readRecord(record, name, path, kind);
     if (size.kind === 'err') {
         return size;
     }
-    const width = readPositiveInteger(size.value, 'width', `${path}.width`, kind);
+    // 共有キューの i32 に収まらない値が 0 に切り詰められるのを防ぐ。
+    const read = minimum === 0 ? readNonNegativeInteger : readPositiveInteger;
+    const width = read(size.value, 'width', `${path}.width`, kind);
     if (width.kind === 'err') {
         return width;
     }
-    const height = readPositiveInteger(size.value, 'height', `${path}.height`, kind);
+    if (width.value > 0x7fffffff) return err(kind, `${path}.width`, 'i32', String(width.value));
+    const height = read(size.value, 'height', `${path}.height`, kind);
     if (height.kind === 'err') {
         return height;
     }
+    if (height.value > 0x7fffffff) return err(kind, `${path}.height`, 'i32', String(height.value));
     return {
         kind: 'ok',
         value: {

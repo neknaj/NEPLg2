@@ -1,0 +1,120 @@
+//: # 円と長方形の連続衝突判定
+//:
+//: 1 ステップ内を等速で移動する円と、静止した軸平行な長方形の最初の接触を求める。
+//: 始点と終点の間を調べるため、移動量が長方形の厚さを超える場合にも使える。
+//: 各操作の計算時間と追加領域は一定である。
+
+#indent 4
+#import "core/cast" as *
+#import "core/gui/geometry" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/traits/copy" as *
+
+//: ## Motion
+//: 始点の座標と 1 ステップ当たりの変位を保持する。
+pub struct Motion:
+    px %f32
+    py %f32
+    vx %f32
+    vy %f32
+
+impl Clone for Motion:
+    fn clone %fn &Motion Motion \motion:
+        *motion
+
+impl Copy for Motion:
+    fn copy_mark %fn Motion Motion \motion:
+        motion
+
+//: ## Contact
+//: 接触時刻と、長方形から円の中心を向く単位法線を保持する。
+pub struct Contact:
+    time %f32
+    nx %f32
+    ny %f32
+
+impl Clone for Contact:
+    fn clone %fn &Contact Contact \contact:
+        *contact
+
+impl Copy for Contact:
+    fn copy_mark %fn Contact Contact \contact:
+        contact
+
+//: ## advance
+//: 変位に時間を乗じて位置を更新する。速度は保つ。
+pub fn advance %fn Motion fn f32 Motion \m\time:
+    Motion add m.px mul m.vx time add m.py mul m.vy time m.vx m.vy
+
+//: ## reflect
+//: 法線成分を反転し、接線成分を保つ。移動を再開する位置は呼び出し側で指定する。
+//: 複数の法線の和も利用できる。法線が零ベクトルの場合は入力を保つ。
+pub fn reflect %fn Motion fn Contact Motion \m\contact:
+    let nx contact.nx
+    let ny contact.ny
+    let normal2 add mul nx nx mul ny ny
+    if gt normal2 0.0:
+        then:
+            let dot add mul m.vx nx mul m.vy ny
+            let factor div mul 2.0 dot normal2
+            Motion m.px m.py sub m.vx mul factor nx sub m.vy mul factor ny
+        else m
+
+//: 軸ごとに、ボールの中心が半径分広げた範囲に入る時刻を求める。
+//: 範囲内なら 0、進行方向に範囲がなければ 1 ステップを超える値を返す。
+fn arrival %fn f32 fn f32 fn f32 fn f32 f32 \position\velocity\low\high:
+    if lt position low:
+        then:
+            if gt velocity 0.0:
+                then div sub low position velocity
+                else 2.0
+        else if gt position high:
+            then:
+                if lt velocity 0.0:
+                    then div sub high position velocity
+                    else 2.0
+            else 0.0
+
+//: 角の近傍では、角から中心までの距離が半径に等しくなる最初の時刻を求める。
+//: 近い方の解は二次方程式の分子を有理化して求め、桁落ちを抑える。
+fn contact_at %fn Motion fn f32 fn f32 fn f32 fn f32 Option Contact \m\radius\time\dx\dy:
+    let dot add mul dx m.vx mul dy m.vy
+    let gap sub add mul dx dx mul dy dy mul radius radius
+    let speed2 add mul m.vx m.vx mul m.vy m.vy
+    let disc sub mul dot dot mul gap speed2
+    if or ge dot 0.0 le disc 0.0:
+        then none
+        else:
+            let dt div max 0.0 gap sub sqrt disc dot
+            let hit add time dt
+            if le hit 1.0:
+                then:
+                    let nx add dx mul m.vx dt
+                    let ny add dy mul m.vy dt
+                    let length sqrt add mul nx nx mul ny ny
+                    some Contact hit div nx length div ny length
+                else none
+
+//: ## sweep
+//: 円の中心が半径分広げた矩形に入る時刻を求め、最近点からの距離で辺と角を区別する。
+//: 始点を 0、終点を 1 とし、接線方向や遠ざかる接触は除く。円の中心は矩形外に置く。
+//: 座標、変位、半径には計算中の積が f32 の範囲に収まる有限値を用いる。
+//: 半径、幅、高さが正のときだけ接触を判定する。
+pub fn sweep %fn Motion fn f32 fn GuiRect Option Contact \m\radius\rect:
+    let left %f32 cast x &rect
+    let top %f32 cast y &rect
+    let right add left %f32 cast width &rect
+    let bottom add top %f32 cast height &rect
+    let tx arrival m.px m.vx sub left radius add right radius
+    let ty arrival m.py m.vy sub top radius add bottom radius
+    let time max tx ty
+    let valid and gt radius 0.0 and gt right left gt bottom top
+    if and valid le time 1.0:
+        then:
+            let px add m.px mul m.vx time
+            let py add m.py mul m.vy time
+            let dx sub px min right max left px
+            let dy sub py min bottom max top py
+            contact_at m radius time dx dy
+        else none

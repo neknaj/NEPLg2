@@ -1,0 +1,24 @@
+//: # ホストの応答
+//:
+//: 入出力に失敗した場合に返る負の整数を分類する。
+//: 成功時の値は呼び出した操作の型に従う。
+
+#indent 4
+#import "core/gui/error" as *
+#import "core/result" as *
+
+//: ホストが未知の値を返した場合は通信に失敗したものとする。
+pub fn failure %fn i32 GuiError \code:
+    match code:
+        -1: GuiError::Unsupported
+        -2: GuiError::InvalidGeometry
+        -3: GuiError::InvalidCommand
+        -4: GuiError::ResourceExhausted
+        -6: GuiError::MissingCapability
+        _: GuiError::BackendFailure
+
+//: 返り値を伴わない要求は 0 で成功を示す。
+pub fn outcome %fn i32 Result unit GuiError \code:
+    match code:
+        0: Result::Ok unit
+        _: Result::Err failure code

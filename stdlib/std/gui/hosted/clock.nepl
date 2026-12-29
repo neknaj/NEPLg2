@@ -1,0 +1,24 @@
+//: # GUI の経過時間
+//: アプリケーション内で共通の単調時計を参照する。時刻の原点は実行環境が定める。
+//: 異なる実行環境や起動時点の値を直接比較することはできない。
+
+#indent 4
+#import "core/gui/error" as *
+#import "core/math" as *
+#import "core/result" as *
+
+#extern "nepl_gui" "monotonic_clock_ms" fn sample %impure fn void i64
+
+//: ## now
+//: 経過時間をミリ秒単位で返す。同じミリ秒内の呼び出しは同じ値を返し得る。
+//: 更新の期限を二つの時刻の差で判定すると、連続した入力で待機が中断されても
+//: 更新間隔を維持できる。時計が利用できない場合は Unsupported、
+//: 取得した値が範囲外の場合は BackendFailure を返す。計算量と追加領域は一定である。
+pub fn now %impure fn void Result i64 GuiError \void:
+    let tick sample
+    if ge tick extend_s 0:
+        then: Result::Ok tick
+        else:
+            if eq tick extend_s -1:
+                then: Result::Err GuiError::Unsupported
+                else: Result::Err GuiError::BackendFailure

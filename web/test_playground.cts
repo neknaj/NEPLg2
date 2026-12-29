@@ -176,7 +176,7 @@ async function checkSplitSelection(page: Page) {
     assert.deepEqual(result.commands, Array(2).fill("right neplg2 run -i " + result.original));
 }
 
-async function checkRunReplacement(page: Page) {
+async function checkParallelRun(page: Page) {
     // 同じタスクで Stop を押し、フォント取得の継続処理からの実行を禁止する。
     const before = await terminalText(page);
     await page.evaluate(() => {
@@ -185,7 +185,16 @@ async function checkRunReplacement(page: Page) {
     });
     assert.equal(await terminalText(page), before);
     const probe = await page.evaluateHandle(() => {
-        const manager = window.panelManager;
+        type Destination = { leafId: string; terminal: { shell: { isRunning: boolean } } };
+        const manager = window.panelManager as typeof window.panelManager & {
+            getFocusedTerminalRuntime(): Destination;
+            setFocusedLeaf(id: string): void;
+            closePanel(id: string): void;
+        };
+        const current = () => manager.getFocusedTerminalRuntime() as Destination;
+        const original = current();
+        const added = new Set<string>();
+        let resident: Destination;
         const { vfs } = manager.getFocusedTerminalRuntime().terminal.shell;
         const button = document.querySelector<HTMLButtonElement>("#run-button")!;
         const post = Worker.prototype.postMessage;
@@ -215,6 +224,8 @@ async function checkRunReplacement(page: Page) {
                 // 二つ目の文書は、終了を通知しない常駐プログラムと同じ状態にする。
                 if (!running) {
                     running = this;
+                    resident = current();
+                    if (resident !== original) added.add(resident.leafId);
                     return;
                 }
                 this.addEventListener("message", ({ data }) => {
@@ -233,8 +244,18 @@ async function checkRunReplacement(page: Page) {
             waiting: () => !!analyzing,
             executing: () => !!running,
             finished: () => exit !== undefined,
-            result: () => ({ events, exit }),
+            result() {
+                const selected = current();
+                if (selected !== original) added.add(selected.leafId);
+                return { events, exit, separate: selected !== resident, alive: resident.terminal.shell.isRunning };
+            },
+            stop() {
+                manager.setFocusedLeaf(resident.leafId);
+                document.querySelector<HTMLButtonElement>("#stop-button")!.click();
+            },
             restore() {
+                for (const id of added) manager.closePanel(id);
+                manager.setFocusedLeaf(original.leafId);
                 Worker.prototype.postMessage = post;
                 Worker.prototype.terminate = terminate;
             },
@@ -246,15 +267,24 @@ async function checkRunReplacement(page: Page) {
         assert.match(await terminalText(page), /Preparing Wasm with the editor/);
         await probe.evaluate(p => p.run(2));
         await page.waitForFunction(p => p.executing(), probe);
+        const terminals = page.locator(".terminal-content .xterm");
+        const beforeRun = await terminals.count();
         await probe.evaluate(p => p.run(3));
         await page.waitForFunction(p => p.finished(), probe);
-        const { events, exit } = await probe.evaluate(p => p.result());
+        assert.equal(await terminals.count(), beforeRun + 1);
+        const { events, exit, separate, alive } = await probe.evaluate(p => p.result());
+        assert.ok(separate && alive);
         assert.equal(exit, 3);
         assert.deepEqual(events, [
             "analyze /work/switch_1.nepl", "stop analysis",
-            "analyze /work/switch_2.nepl", "prepared", "stop execution",
+            "analyze /work/switch_2.nepl", "prepared",
             "analyze /work/switch_3.nepl", "prepared",
         ]);
+        await page.locator("#stop-button").click();
+        assert.ok(await probe.evaluate(p => p.result().alive));
+        await probe.evaluate(p => p.stop());
+        await page.waitForFunction(p => !p.result().alive, probe);
+        assert.deepEqual((await probe.evaluate(p => p.result())).events, [...events, "stop execution"]);
     } finally {
         await probe.evaluate(p => p.restore());
         await probe.dispose();
@@ -741,6 +771,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     page.on("pageerror", error => errors.push(error.message));
     await t.test("delayed compiler startup mounts the initial document once", async () => {
         await openPlayground(page, url);
+        assert.ok(await page.evaluate(() => crossOriginIsolated && typeof SharedArrayBuffer === "function"));
         assert.equal(await page.locator(".terminal-content .xterm").count(), 1);
         assert.ok(await page.evaluate(() =>
             window.panelManager.getFirstEditorRuntime().editor.getRawEditor().text.length > 0));
@@ -783,7 +814,7 @@ test("Playground in Chrome", { timeout: 128000 }, async t => {
     await t.test("WASI exit status is distinct from a trap", () => checkCommandExit(page));
     await t.test("output and cursor match tmux", () => compareTerminal(page));
     await t.test("Run reuses a prepared unsaved edit and rejects stale code", t => checkPreparedRun(page, t));
-    await t.test("Run cancels stale preparation and replaces a running program", () => checkRunReplacement(page));
+    await t.test("Run cancels stale preparation and preserves an active program in its own terminal", () => checkParallelRun(page));
     await t.test("overload diagnostics include the failing argument, declaration and help", () => checkOverloadDiagnostic(page));
     await t.test("Run preserves the selected editor and terminal across split panels", () => checkSplitSelection(page));
     assert.deepEqual(errors, []);

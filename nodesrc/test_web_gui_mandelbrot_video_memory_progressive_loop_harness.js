@@ -49,7 +49,7 @@ function createExpectedProgressiveFrames() {
 }
 
 async function runWebGuiMandelbrotVideoMemoryProgressiveLoopHarnessRegression() {
-    const source = readRepoFile("examples", "gui_mandelbrot.nepl");
+    const source = readRepoFile("tests", "fixtures", "gui_web_video_memory.nepl");
     assert.match(source, /--video-memory-progressive-loop-test/);
     assert.match(source, /fn mandelbrot_video_memory_progressive_event_is_tick[\s\S]*gui_web_event_timer[\s\S]*timer_event_timer_id/);
     assert.match(source, /fn mandelbrot_video_memory_progressive_request_timer[\s\S]*timer_request[\s\S]*gui_web_request_timer/);
@@ -59,7 +59,7 @@ async function runWebGuiMandelbrotVideoMemoryProgressiveLoopHarnessRegression() 
     const progressiveLoopSlice = sourceBetween(
         source,
         "fn mandelbrot_video_memory_progressive_event_is_tick",
-        "fn mandelbrot_present_row_pixel",
+        "fn mandelbrot_run_video_memory_once",
     );
     assert.match(progressiveLoopSlice, /gui_web_event_timer/);
     assert.match(progressiveLoopSlice, /timer_event_timer_id/);
@@ -104,9 +104,9 @@ async function runWebGuiMandelbrotVideoMemoryProgressiveLoopHarnessRegression() 
         ],
     });
     const result = await runSingle({
-        id: "examples/gui_mandelbrot.nepl/video-memory-progressive-loop-test",
+        id: "tests/fixtures/gui_web_video_memory.nepl/video-memory-progressive-loop-test",
         source,
-        file: path.resolve(__dirname, "..", "examples", "gui_mandelbrot.nepl"),
+        file: path.resolve(__dirname, "..", "tests", "fixtures", "gui_web_video_memory.nepl"),
         argv: ["--video-memory-progressive-loop-test"],
         distHint: path.resolve(__dirname, "..", "web", "dist"),
         forceStdlibVfs: true,

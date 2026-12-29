@@ -47,13 +47,10 @@ function runWebGuiExampleButtonHelperContractRegression() {
     assert.doesNotMatch(stdoutSource, /CanvasRenderingContext2D|HTMLCanvasElement|document\.|window\./);
 
     for (const [label, source] of [
-        ["counter", counterSource],
         ["life", lifeSource],
-        ["mandelbrot", mandelbrotSource],
         ["calculator", calculatorSource],
         ["scientific calculator", scientificSource],
         ["paint", paintSource],
-        ["breakout", breakoutSource],
     ]) {
         assertSharedButtonCall(source, label);
     }
@@ -70,15 +67,29 @@ function runWebGuiExampleButtonHelperContractRegression() {
         sliceBetween(lifeSource, /fn life_present_button\b/, /fn life_present_status\b/),
         "life_present_button",
     );
-    assertNoLocalButtonEmission(
-        sliceBetween(mandelbrotSource, /fn mandelbrot_present_button\b/, /fn mandelbrot_present_status\b/),
-        "mandelbrot_present_button",
-    );
-    assertNoLocalButtonEmission(
-        sliceBetween(breakoutSource, /fn breakout_present_control\b/, /fn breakout_present_controls\b/),
-        "breakout_present_control",
-    );
+    const controls = sliceBetween(mandelbrotSource, /^fn mandelbrot_controls\b/m, /^fn mandelbrot_render\b/m);
+    const hit = sliceBetween(mandelbrotSource, /^fn mandelbrot_hit\b/m, /^fn mandelbrot_inside_cell\b/m);
+    for (const action of ["preview", "hd", "detail"]) {
+        const rect = "mandelbrot_" + action + "_rect model";
+        assert.ok(controls.includes(rect) && hit.includes(rect), "painting and input must share " + rect);
+    }
+    assert.match(hit, /gui_rect_contains_point/);
+    assert.doesNotMatch(mandelbrotSource, /gui_web_stdout_|GuiWebButtonConfig/);
+    const pointerTargets = sliceBetween(breakoutSource, /^fn target_at\b/m, /^fn paddle_position\b/m);
+    const buttons = sliceBetween(breakoutSource, /^fn button\b/m, /^fn hud\b/m);
+    assert.match(pointerTargets, /command_rect layout false/);
+    assert.match(pointerTargets, /command_rect layout true/);
+    assert.match(pointerTargets, /gui_rect_contains_point/);
+    assert.match(buttons, /command_rect layout reset/);
+    assert.doesNotMatch(breakoutSource, /gui_web_stdout_|GuiWebButtonConfig/);
 
+    assert.match(counterSource, /^#import "alloc\/gui\/button_panel"/m);
+    assert.match(counterSource, /ButtonPanel 1 @increment/);
+    assert.match(counterSource, /\bbutton_config\b.*"Increment".*\baction_id\b/);
+    assert.match(counterSource, /\bstep\b.*\bcapture event/);
+    assert.match(counterSource, /place view item.rect/);
+    assert.match(counterSource, /button_config_text field::get_ref &item "config"/);
+    assert.doesNotMatch(counterSource, /\bgui_web_stdout_|NEPLG2_GUI_/);
     assert.doesNotMatch(counterSource, /fn counter_present_action_rect\b/);
     assert.doesNotMatch(counterSource, /fn counter_present_button_label\b/);
     assert.match(paintSource, /let clear_config %GuiWebButtonConfig/);
@@ -88,7 +99,8 @@ function runWebGuiExampleButtonHelperContractRegression() {
         ok: true,
         checks: [
             "Web stdout protocol exposes a typed button helper",
-            "GUI examples use shared button presentation instead of hand-rolled fill/text/action emission",
+            "Web command examples use the shared button presentation helper",
+            "Counter uses one button configuration and rectangle for rasterization and hit testing",
             "Button helper keeps Canvas and DOM details out of NEPL stdout protocol",
         ],
     };

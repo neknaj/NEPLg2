@@ -320,6 +320,29 @@ fn collect_match_variant_path(
     ) {
         return;
     }
+    // 返却された列挙子を検査して得た長さの下限を、その枝に限って
+    // 引き継ぐ。値の変化しない整数の仮引数に直接成立する条件だけを使う。
+    let inherited = path_conditions.len();
+    for (index, param) in params.iter().enumerate() {
+        if !param.mutable && engine.types.resolve_id(param.place.ty) == engine.types.i32()
+            && path_aliases.i32_condition_is_known_true(
+                &param.place, super::model::I32ValueCondition::NonNegative,
+            )
+            && !raw_aliases.i32_condition_is_known_true(
+                &param.place, super::model::I32ValueCondition::NonNegative,
+            )
+        {
+            let bound = RawCellInitializationVariantValueCondition {
+                param_index: index,
+                suffix: Vec::new(),
+                ty: param.place.ty,
+                condition: super::initialized_summary_condition::RawCellValueCondition::NonNegative,
+            };
+            if !path_conditions.contains(&bound) {
+                path_conditions.push(bound);
+            }
+        }
+    }
     collect_variant_param_initialized_raw_cells_from_path(
         facts,
         &path_engine,
@@ -335,6 +358,7 @@ fn collect_match_variant_path(
         &arm.value,
         variant_return_origin(&arm.ops, &arm.value),
     );
+    path_conditions.truncate(inherited);
 }
 
 #[allow(clippy::too_many_arguments)]

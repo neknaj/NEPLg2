@@ -7,7 +7,7 @@
 //: - DOM event、terminal raw input、OS message は[扱/あつか]わず、platform boundary で変換済みの data だけを[扱/あつか]います。
 //:
 //: ### [現状/げんじょう]
-//: - bounded root + 2 child tree を[対象/たいしょう]にした O(1) pointer / focus routing です。
+//: - `route_pointer_event` は固定長の木とアリーナに対応する。押下と解放で同じ対象を選択した場合だけ操作を返す。
 //:
 //: neplg2:test[stdio, normalize_newlines]
 //: stdout: "test_report name=\"alloc_gui_routing_doc1\" count=1 failed=0\nassertion index=0 status=ok kind=eq_i32 label=\"return value\" expected=\"7\" actual=\"7\" message=\"\"\n"
@@ -60,3 +60,4 @@
 
 pub #import "alloc/gui/routing/types" as *
 pub #import "alloc/gui/routing/focus" as *
+pub #import "alloc/gui/routing/pointer" as *

@@ -56,6 +56,58 @@ test("Web の合成結果は輪郭から独立に算出した RGBA8888 と一致
     assert.deepEqual(draw(m, [cover, sample]), draw(m, [sample]));
 });
 
+test("2×2 の白マスクを任意の背景に一度ずつ合成し、繰り返し使用できる", async () => {
+    const { font, buffer } = await loadGuiPreviewBitmapModules();
+    const mask = { kind: "mask" as const, left: 1, top: 1, width: 5, height: 256,
+        alpha: Uint8Array.from({ length: 5 * 256 }, (_, i) => Math.floor((i % 5) * 255 / 4)) };
+    const saved = mask.alpha.slice();
+    const target = buffer.createGuiPreviewBitmapBuffer(7, 258, background);
+    for (let y = 0; y < 256; y++) {
+        for (let x = 1; x <= 5; x++) target.pixels[4 * ((y + 1) * target.width + x) + 3] = y;
+    }
+    const original = target.pixels.slice();
+    const expected = target.pixels.slice();
+    for (let alpha = 0; alpha < 256; alpha++) {
+        const color = { ...foreground, alpha };
+        target.pixels.set(original);
+        expected.set(original);
+        assert.equal(font.composite(target, mask, color), undefined);
+        for (let y = 0; y < 256; y++) {
+            for (let x = 0; x < 5; x++) {
+                const at = 4 * ((y + 1) * target.width + x + 1);
+                buffer.writeGuiPreviewBitmapColor(expected, at, color, Math.floor(alpha * x / 4));
+            }
+        }
+        assert.deepEqual(target.pixels, expected, "alpha " + alpha);
+    }
+    const second = { ...background, alpha: 128 };
+    assert.equal(font.composite(target, mask, second), undefined);
+    for (let i = 0; i < saved.length; i++) {
+        const x = i % 5;
+        const at = 4 * ((Math.floor(i / 5) + 1) * target.width + x + 1);
+        buffer.writeGuiPreviewBitmapColor(expected, at, second, Math.floor(second.alpha * x / 4));
+    }
+    assert.deepEqual(target.pixels, expected);
+    assert.deepEqual(mask.alpha, saved);
+});
+
+test("不正な転送範囲は画素を更新する前に棄却する", async () => {
+    const { font } = await loadGuiPreviewBitmapModules();
+    const target = image(5, 1);
+    const before = target.pixels.slice();
+    const mask = { kind: "mask" as const, left: 2, top: 32, width: 3, height: 2, alpha: new Uint8Array(6).fill(255) };
+    for (const change of [{ left: -1 }, { left: 3 }, { top: 33 }, { width: 0 },
+        { width: 1.5 }, { height: 3 }, { alpha: new Uint8Array(5) }, { alpha: new Uint8Array(7) }]) {
+        assert.equal(font.composite(target, { ...mask, ...change }, foreground), "text-transfer");
+        assert.deepEqual(target.pixels, before);
+    }
+    const short = { ...target, pixels: target.pixels.subarray(1) };
+    assert.equal(font.composite(short, mask, foreground), "text-transfer");
+    assert.deepEqual(target.pixels, before);
+    assert.equal(font.composite(target, mask, foreground), undefined);
+    assert.notDeepEqual(target.pixels, before);
+});
+
 test("縦書きの改行は左へ、横書きの改行は下へ 1 em 進む", async () => {
     const m = await loadGuiPreviewBitmapModules();
     for (const writingMode of ["horizontal-tb", "vertical-rl"] as const) {

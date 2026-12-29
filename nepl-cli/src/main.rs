@@ -28,6 +28,7 @@ mod bundled_checks;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
 mod check_cache;
 mod codegen_llvm;
+mod gui_device;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
 mod proof_cache;
 #[cfg(any(unix, windows))]
@@ -69,6 +70,7 @@ struct AllocState {
     stdout_buf: Vec<u8>,
     stdout_last_flush: Instant,
     native_font_resources: NativeFontResourceHost,
+    devices: gui_device::Devices,
     #[cfg(unix)]
     tty_saved: bool,
     #[cfg(unix)]
@@ -1263,6 +1265,26 @@ fn run_wasm_bytes(
     #[cfg(any(unix, windows))]
     directories: &wasi_fs::DirectoryOptions,
 ) -> Result<i32> {
+    run_wasm_with_devices(
+        wasm,
+        target,
+        args,
+        gui_font_resource_root,
+        #[cfg(any(unix, windows))]
+        directories,
+        gui_device::Devices::default(),
+    )
+}
+
+fn run_wasm_with_devices(
+    wasm: &[u8],
+    target: CompileTarget,
+    args: Vec<String>,
+    gui_font_resource_root: Option<&Path>,
+    #[cfg(any(unix, windows))]
+    directories: &wasi_fs::DirectoryOptions,
+    devices: gui_device::Devices,
+) -> Result<i32> {
     let engine = Engine::default();
     let module = Module::new(&engine, wasm).context("failed to compile wasm artifact")?;
     let args_bytes: Vec<Vec<u8>> = args
@@ -1281,9 +1303,10 @@ fn run_wasm_bytes(
                 if import.module() != "wasi_snapshot_preview1"
                     && import.module() != "wasix_32v1"
                     && import.module() != "nepl_gui_native"
+                    && import.module() != "nepl_gui"
                 {
                     return Err(anyhow::anyhow!(
-                        "unsupported import {}::{} (only wasi_snapshot_preview1, wasix_32v1, or nepl_gui_native are allowed for wasi/wasix targets)",
+                        "unsupported import {}::{} (only wasi_snapshot_preview1, wasix_32v1, nepl_gui_native, or nepl_gui are allowed for wasi/wasix targets)",
                         import.module(),
                         import.name()
                     ));
@@ -1306,6 +1329,7 @@ fn run_wasm_bytes(
         }
     }
     if matches!(target, CompileTarget::Wasi | CompileTarget::Wasix) {
+        gui_device::register(&mut linker)?;
         linker.func_wrap(
             "wasi_snapshot_preview1",
             "proc_exit",
@@ -1836,6 +1860,7 @@ fn run_wasm_bytes(
             stdout_buf: Vec::new(),
             stdout_last_flush: Instant::now(),
             native_font_resources,
+            devices,
             #[cfg(unix)]
             tty_saved: false,
             #[cfg(unix)]

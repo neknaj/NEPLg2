@@ -35,6 +35,17 @@ export class GuiWindowIds {
         }
     }
 
+    close(guest: number, release: (host: number) => boolean): boolean {
+        const host = this.hostByGuest.get(guest);
+        // 表示前に解放した場合、ページには対応するウィンドウが存在しない。
+        if (host === undefined) return true;
+        if (!release(host)) return false;
+        this.hostByGuest.delete(guest);
+        this.guestByHost.delete(host);
+        inUse.delete(host);
+        return true;
+    }
+
     closeAll(close: (host: number) => void) {
         for (const host of this.guestByHost.keys()) {
             close(host);

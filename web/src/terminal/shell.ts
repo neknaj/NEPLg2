@@ -1,3 +1,4 @@
+import type { GuiWindowCloseMessage } from '../runtime/gui-device.js';
 import type { PlaygroundTerminal } from './terminal.js';
 import { resolveCompilerAssets, type CompilerAssetUrls } from '../runtime/compiler-assets.js';
 import { VFS } from '../runtime/vfs.js';
@@ -75,6 +76,7 @@ type WorkerMessage =
     | WorkerExitMessage
     | WorkerErrorMessage
     | WorkerGuiVideoMemoryPresentMessage
+    | GuiWindowCloseMessage
     | WorkerGuiTimerRequestMessage
     | { type: 'stdin_request' };
 
@@ -751,6 +753,9 @@ export class Shell {
                         this.handleGuiStdoutProtocolEvents(this.guiStdoutProtocolParser.beforeInput());
                         this.stdin?.request();
                         break;
+                    case 'gui_window_close':
+                        this.closeGuiRuntimeWindow(message);
+                        break;
                     case 'gui_video_memory_present':
                         this.handleGuiVideoMemoryPresentMessage(message);
                         break;
@@ -1077,6 +1082,26 @@ export class Shell {
         }
         this.executionWorkers.detach();
         unregisterGuiWebInputEventListener(this.guiInputListener);
+    }
+
+    private closeGuiRuntimeWindow(message: GuiWindowCloseMessage) {
+        let status = GUI_VIDEO_MEMORY_HOST_STATUS_BACKEND_FAILURE;
+        try {
+            if (!this.guiRuntimeInputActive) {
+                status = GUI_VIDEO_MEMORY_HOST_STATUS_UNSUPPORTED;
+                return;
+            }
+            const closed = this.guiRuntimeInputWindowIds.close(message.windowId, windowId =>
+                closeGuiWebRuntimeHostFrameWindow({ windowId }).kind === 'ok');
+            if (closed) {
+                for (const [key, timer] of this.guiRuntimeTimers) {
+                    if (timer.windowId === message.windowId) this.clearGuiRuntimeTimer(key);
+                }
+                status = GUI_VIDEO_MEMORY_HOST_STATUS_OK;
+            }
+        } finally {
+            resolveGuiVideoMemoryHostAck(message.ack, status);
+        }
     }
 
     private closeGuiRuntimeWindows() {

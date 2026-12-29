@@ -1,0 +1,65 @@
+//: # 標本数に基づく被覆マスクの合成
+//: 白いマスクに記録した被覆率から画素内の標本数を復元する。
+//: 文字色の不透明度を標本数に掛け、共通の SourceOver で背景に重ねる。
+
+#indent 4
+
+#import "alloc/gui/render2d/composite" as { packed, source_over }
+#import "alloc/io/bytebuf" as { ByteBuf, byte_at_or, len, word_at_or, write_word }
+#import "core/cast" as *
+#import "core/gui/color" as *
+#import "core/gui/error" as { GuiError }
+#import "core/math" as *
+#import "core/result" as *
+
+//: 8 ビットに切り捨てた白マスクの被覆率から、元の標本数を切り上げ除算で復元する。
+//: 1 から 255 の標本総数であれば、すべての標本数を一意に復元できる。
+//: samples と value は呼び出し側で検査済みの値を渡す。
+pub fn covered %fn i32 fn i32 i32 \value\samples:
+    div_s add mul value samples 254 255
+
+//: マスクの各標本を読み、画素列に合成する。実効 alpha が 0 の画素は変更しない。
+//: 完全に被覆した不透明色は背景を参照しない。標本数の復元には切り上げ除算を用いる。
+fn apply_mask %fn &ByteBuf fn i32 fn i32 fn i32 fn &ByteBuf fn i32 fn i32 fn i32 Result unit GuiError \storage\start\count\word\mask\first\step\samples:
+    let opacity shr_u word 24
+    let rgb and word 16777215
+    let mut i 0
+    let mut valid true
+    while and valid lt i count:
+        do:
+            let value byte_at_or mask add first mul i step -1
+            if lt value 0:
+                then: set valid false
+                else:
+                    let hits covered value samples
+                    let alpha div_s mul hits opacity samples
+                    if gt alpha 0:
+                        then:
+                            let offset add start mul i 4
+                            let source or rgb shl alpha 24
+                            let output if eq alpha 255:
+                                then: source
+                                else: source_over source word_at_or storage offset 0
+                            set valid write_word storage offset output
+                        else: unit
+            set i add i 1
+    if valid Result::Ok unit Result::Err GuiError::BackendFailure
+
+//: 連続する count 画素を合成する。start、first、step はバイト単位である。
+//: 画素列の範囲とマスクの最終位置を乗算前に検査する。実効 alpha が 0 の画素は変更しない。
+//: 標本数は 1 から 255 とし、8 ビットに切り捨てた被覆率から切り上げ除算で復元する。
+//: 時間は画素数に比例し、追加領域は一定である。
+pub fn blend %fn &ByteBuf fn i32 fn i32 fn Rgba8888 fn &ByteBuf fn i32 fn i32 fn i32 Result unit GuiError \storage\start\count\color\mask\first\step\samples:
+    let invalid or or lt start 0 lt first 0 or lt count 0 le step 0
+    if or invalid or lt samples 1 gt samples 255:
+        then: Result::Err GuiError::InvalidGeometry
+        else:
+            if eq count 0:
+                then: Result::Ok unit
+                else:
+                    let available sub len storage start
+                    let bytes sub len mask first
+                    if or gt count div_s available 4 or le bytes 0 gt sub count 1 div_s sub bytes 1 step:
+                        then: Result::Err GuiError::InvalidGeometry
+                        else:
+                            apply_mask storage start count packed &color mask first step samples

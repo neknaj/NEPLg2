@@ -30,14 +30,14 @@ function sourceBetween(source, startNeedle, endNeedle) {
 }
 
 async function runWebGuiMandelbrotVideoMemoryResizeHarnessRegression() {
-    const source = readRepoFile("examples", "gui_mandelbrot.nepl");
+    const source = readRepoFile("tests", "fixtures", "gui_web_video_memory.nepl");
     assert.match(source, /--video-memory-resize-once/);
     assert.match(source, /fn mandelbrot_video_memory_open_rendered_surface/);
     assert.match(source, /fn mandelbrot_video_memory_close_and_open_next/);
     assert.match(source, /fn mandelbrot_video_memory_resize_once[\s\S]*gui_web_wait_event_result/);
     assert.match(source, /fn mandelbrot_video_memory_resize_once_event[\s\S]*WindowEventKind::Resized[\s\S]*mandelbrot_update_window[\s\S]*WindowEventKind::Focused:[\s\S]*WindowEventKind::Unfocused:[\s\S]*WindowEventKind::CloseRequested:/);
 
-    const resizeSlice = sourceBetween(source, "fn mandelbrot_video_memory_resize_once_event", "fn mandelbrot_present_row_pixel");
+    const resizeSlice = sourceBetween(source, "fn mandelbrot_video_memory_resize_once_event", "fn mandelbrot_run_video_memory_once");
     assert.doesNotMatch(resizeSlice, /mandelbrot_present_frame|gui_web_stdout_|gui_web_stdout_frame|presentCommands|command-frame/);
     assert.doesNotMatch(resizeSlice, /gui_web_video_memory_write_frame_bytes/);
 
@@ -78,9 +78,9 @@ async function runWebGuiMandelbrotVideoMemoryResizeHarnessRegression() {
     });
 
     const result = await runSingle({
-        id: "examples/gui_mandelbrot.nepl/video-memory-resize-once",
+        id: "tests/fixtures/gui_web_video_memory.nepl/video-memory-resize-once",
         source,
-        file: path.resolve(__dirname, "..", "examples", "gui_mandelbrot.nepl"),
+        file: path.resolve(__dirname, "..", "tests", "fixtures", "gui_web_video_memory.nepl"),
         argv: ["--video-memory-resize-once"],
         distHint: path.resolve(__dirname, "..", "web", "dist"),
         forceStdlibVfs: true,

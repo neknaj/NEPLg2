@@ -9,6 +9,7 @@
 //: - `core/gui/geometry` は[座標/ざひょう]、[矩形/くけい]、[余白/よはく]を[扱/あつか]います。
 //: - `core/gui/color` と `core/gui/pixel` は pixel backend [向/む]けの[軽量/けいりょう] value を[扱/あつか]います。
 //: - `core/gui/capability` は backend [差異/さい]を enum と struct で[表/あらわ]します。
+//: - `core/gui/interaction` は押下と解放の対象を照合し、操作の確定と取消を判定する。
 //: - `core/gui/event`、`core/gui/render_command`、`core/gui/dirty_region`、`core/gui/dirty_region_set` は GUI/TUI [共通/きょうつう]の input/output と no_alloc [再描画/さいびょうが][境界/きょうかい]を[定義/ていぎ]します。
 //: - `core/gui/draw_target`、`render_target`、`text_measure` は backend [実装/じっそう]を[注入/ちゅうにゅう]する contract を[定義/ていぎ]します。
 //:
@@ -33,6 +34,7 @@ pub #import "./gui/pixel" as @merge
 pub #import "./gui/capability" as @merge
 pub #import "./gui/error" as @merge
 pub #import "./gui/event" as @merge
+pub #import "./gui/interaction" as @merge
 pub #import "./gui/render_command" as @merge
 pub #import "./gui/font" as @merge
 pub #import "./gui/render_style" as @merge

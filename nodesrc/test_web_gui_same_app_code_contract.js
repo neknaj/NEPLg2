@@ -23,6 +23,7 @@ const stdSurface = withoutComments(stdSurfaceSource);
 const stdGuiFacade = withoutComments(read("stdlib/std/gui.nepl"));
 const allocApp = withoutComments(read("stdlib/alloc/gui/app/types.nepl"));
 const stdRuntime = withoutComments(read("stdlib/std/gui/runtime.nepl"));
+const stdOffscreen = withoutComments(read("stdlib/std/gui/offscreen.nepl"));
 const webSurfaceSource = read("stdlib/platforms/gui/web/surface.nepl");
 const webSurface = withoutComments(webSurfaceSource);
 const webFacade = withoutComments(read("stdlib/platforms/gui/web.nepl"));
@@ -61,8 +62,23 @@ assert.match(
 );
 assert.match(
     stdSurface,
-    /gui_rgba8888_stride_is_valid[\s\S]*ge\s+stride_bytes\s+mul\s+width\s+4[\s\S]*gui_stride_is_word_aligned[\s\S]*rem_s\s+stride_bytes\s+4/,
-    "std/gui/surface must require Rgba8888 stride to be 4-byte aligned",
+    /match\s+checked::mul\s+width\s+4:[\s\S]*Option::None:\s*false[\s\S]*Option::Some\s+row_bytes:[\s\S]*ge\s+stride_bytes\s+row_bytes/,
+    "a row of RGBA8888 pixels must fit both the stride and the signed byte count",
+);
+assert.match(
+    stdSurface,
+    /gui_stride_is_word_aligned\s+stride_bytes\s+is_some\s+checked::mul\s+stride_bytes\s+height[\s\S]*eq\s+0\s+rem_s\s+stride_bytes\s+4/,
+    "the full buffer size must include each aligned row's padding and fit i32",
+);
+assert.match(
+    stdSurface,
+    /gui_pixel_buffer_descriptor\s+%fn\s+&GuiCapabilities[\s\S]*surface_kind_has_pixel_buffer[\s\S]*gui_capabilities_color_format\s+capabilities:[\s\S]*ColorFormat::FormatRgba8888:/,
+    "a host must accept RGBA8888 pixel frames before the descriptor can be used for display",
+);
+assert.match(
+    stdSurface,
+    /within_limit\s+width\s+max_width\s+within_limit\s+height\s+max_height:[\s\S]*gui_pixel_buffer_descriptor\s+surface\s+width\s+height\s+stride_bytes\s+format[\s\S]*GuiError::InvalidGeometry/,
+    "the host-specific constructor must enforce both axis limits and the common pixel layout",
 );
 assert.match(
     stdSurface,
@@ -96,13 +112,18 @@ assert.match(
 );
 assert.match(
     stdRuntime,
-    /GuiEffect::PresentSurface\s+payload:[\s\S]*gui_runtime_can_present_surface\s+host[\s\S]*gui_runtime_present_command_from_effect\s+payload[\s\S]*GuiError::Unsupported/,
+    /GuiEffect::PresentSurface\s+payload:[\s\S]*gui_runtime_can_present_surface\s+host[\s\S]*gui_runtime_present_command_from_effect\s+payload\s+host[\s\S]*GuiError::Unsupported/,
     "runtime must capability-gate PresentSurface and return typed unsupported errors",
 );
 assert.match(
     stdRuntime,
-    /surface_id_result\s+surface_raw[\s\S]*frame_id_result\s+frame_raw[\s\S]*gui_pixel_buffer_descriptor\s+surface\s+width\s+height\s+stride_bytes\s+format[\s\S]*GuiRuntimeCommand::PresentSurface/,
-    "runtime must validate request ids and pixel descriptor before producing PresentSurface",
+    /surface_id_result\s+surface_raw[\s\S]*frame_id_result\s+frame_raw[\s\S]*gui_host_capabilities\s+host[\s\S]*gui_pixel_buffer_descriptor\s+&capabilities\s+surface\s+width\s+height\s+stride_bytes\s+format[\s\S]*GuiRuntimeCommand::PresentSurface/,
+    "runtime must validate request ids and pixel layout for this host before producing PresentSurface",
+);
+assert.match(
+    stdOffscreen,
+    /gui_host_capabilities\s+host[\s\S]*match\s+gui_pixel_buffer_descriptor\s+&capabilities\s+surface\s+width\s+height\s+stride_bytes\s+format:[\s\S]*Result::Ok\s+_:[\s\S]*gui_offscreen_snapshot\s+surface/,
+    "an offscreen snapshot must validate the received descriptor against its own host",
 );
 
 assert.match(

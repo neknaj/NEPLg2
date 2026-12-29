@@ -1,73 +1,70 @@
-//: # ブロック崩しの動作例
-//: `Left` と `Right` でパドルを動かし、`Step` でボールを 1 ステップ進める。
-//: `Animate` で自動更新を切り替え、`Reset` で初期状態に戻す。
-//: `--once` を指定すると、初期状態から 1 ステップ進めた画面を出力して終了する。
+//: # ブロック崩し
 //:
-//: neplg2:test[gui_breakout, normalize_newlines]
+//: パドルで球を打ち返し、30 個のブロックをすべて消すとクリアとなる。
+//: 球が盤面の下に落ちると残機が 1 減る。残機が 0 になるとゲームが終了する。
+//:
+//: ## 操作
+//:
+//: - 左右の矢印キーまたは `A` と `D` でパドルを動かす。ポインターの移動やドラッグでも操作できる。
+//: - `Space` または `Enter` で発射、一時停止、再開を切り替える。盤面のタップで発射と再開ができる。
+//: - `P` で一時停止と再開を切り替える。`R` で初期状態に戻す。
+//: - 発射前と一時停止中に `N` を押すと、1 コマ分だけ進めて停止する。
+//: - フォーカスを失うと一時停止する。表示寸法の変更で得点や球の位置は変化しない。
+//:
+//: ## 起動時の検査
+//:
+//: `--once` を指定すると、発射後の 1 ステップ分を描画し、球の中心の x 座標と消去数を出力する。
+//:
+//: neplg2:test[gui_breakout, gui_offscreen, normalize_newlines]
 //: argv: ["--once"]
+//: stdout: "breakout ball x = 322\nbreakout destroyed = 0\n"
 #entry main
 #indent 4
 #target std
+#no_prelude
 
-#import "alloc/gui/app" as *
+#import "alloc/gui/font/paint" as *
+#import "alloc/gui/font/registered_face" as { GuiFontRegisteredFace, gui_font_registered_face_free }
+#import "alloc/gui/render2d/software_surface" as *
+#import "alloc/string/integer/format" as { format_radix }
 #import "core/cast" as *
 #import "core/field" as field
 #import "core/gui" as *
+#import "core/gui/collision" as *
+#import "core/gui/viewport" as *
 #import "core/math" as *
 #import "core/option" as *
 #import "core/result" as *
 #import "core/str" as { eq }
 #import "core/traits/copy" as *
-#import "platforms/gui/web/input" as *
-#import "platforms/gui/web/stdout_protocol" as *
 #import "std/env/cliarg" as *
+#import "std/gui/hosted" as *
 #import "std/stdio/print" as *
 
-fn main_window %fn void i32 \void:
-    13
+//: ## ゲームの状態
+//: 発射前はボールをパドルに載せる。落球すると残機が 1 減り、次の発射を待つ。
+//: ブロックは 1 個につき 10 点とし、消去済みのブロックは衝突判定から除く。
+pub enum BreakoutPhase:
+    Ready
+    Playing
+    Paused
+    Cleared
+    GameOver
 
-//: ## BreakoutDirection
-//: 水平・垂直の各軸に沿ったボールの進行方向を表す。`Positive` は座標の増加方向、`Negative` は減少方向を示す。
-enum BreakoutDirection:
-    Negative
-    Positive
+impl Clone for BreakoutPhase:
+    fn clone %fn &BreakoutPhase BreakoutPhase \phase:
+        *phase
 
-impl Clone for BreakoutDirection:
-    fn clone %fn &BreakoutDirection BreakoutDirection \direction:
-        *direction
+impl Copy for BreakoutPhase:
+    fn copy_mark %fn BreakoutPhase BreakoutPhase \phase:
+        phase
 
-impl Copy for BreakoutDirection:
-    fn copy_mark %fn BreakoutDirection BreakoutDirection \direction:
-        direction
-
-//: ## BreakoutAction
-//: 左右への移動、1 ステップの実行、自動更新の切り替え、初期化を区別する。未登録の `ActionId` は `Unknown` とし、現在の状態を維持する。
-enum BreakoutAction:
-    Left
-    Right
-    Step
-    Animate
-    Reset
-    Unknown
-
-impl Clone for BreakoutAction:
-    fn clone %fn &BreakoutAction BreakoutAction \action:
-        *action
-
-impl Copy for BreakoutAction:
-    fn copy_mark %fn BreakoutAction BreakoutAction \action:
-        action
-
-//: ## BreakoutModel
-//: パドルの位置、ボールの座標と進行方向、消去したブロックの数、自動更新の有無を保持する。
-struct BreakoutModel:
+pub struct BreakoutModel:
+    phase %BreakoutPhase
     paddle %i32
-    ball_x %i32
-    ball_y %i32
-    vx %BreakoutDirection
-    vy %BreakoutDirection
-    destroyed %i32
-    animate %bool
+    ball %Motion
+    bricks %i32
+    lives %i32
 
 impl Clone for BreakoutModel:
     fn clone %fn &BreakoutModel BreakoutModel \model:
@@ -77,518 +74,936 @@ impl Copy for BreakoutModel:
     fn copy_mark %fn BreakoutModel BreakoutModel \model:
         model
 
-fn breakout_model_new %fn i32 fn i32 fn i32 fn BreakoutDirection fn BreakoutDirection fn i32 fn bool BreakoutModel \paddle\ball_x\ball_y\vx\vy\destroyed\animate:
-    BreakoutModel paddle ball_x ball_y vx vy destroyed animate
+fn breakout_width %fn void i32 \void:
+    640
 
-fn breakout_init %fn void BreakoutModel \void:
-    breakout_model_new 42 48 42 BreakoutDirection::Positive BreakoutDirection::Negative 0 false
+fn breakout_height %fn void i32 \void:
+    400
 
-fn breakout_paddle %fn &BreakoutModel i32 \model:
-    *field::get_ref model "paddle"
+fn breakout_radius %fn void i32 \void:
+    6
+
+fn breakout_columns %fn void i32 \void:
+    10
+
+fn breakout_brick_count %fn void i32 \void:
+    mul 3 breakout_columns
+
+fn breakout_phase %fn &BreakoutModel BreakoutPhase \model:
+    *field::get_ref model "phase"
+
+fn breakout_lives %fn &BreakoutModel i32 \model:
+    *field::get_ref model "lives"
+
+//: 盤面の左上から行順に下位 30 ビットを割り当てる。得点も同じ集合から求める。
+fn breakout_destroyed %fn &BreakoutModel i32 \model:
+    let bricks %i32 *field::get_ref model "bricks"
+    sub breakout_brick_count popcnt bricks
+
+pub fn breakout_score %fn &BreakoutModel i32 \model:
+    mul 10 breakout_destroyed model
+
+pub fn breakout_visible %fn &BreakoutModel fn i32 bool \model\index:
+    let bricks %i32 *field::get_ref model "bricks"
+    if lt_u index breakout_brick_count:
+        then ne and bricks shl 1 index 0
+        else false
+
+pub fn breakout_brick %fn i32 GuiRect \index:
+    let column rem_s index breakout_columns
+    let row div_s index breakout_columns
+    gui_rect_new add 13 mul column 62 add 36 mul row 28 56 22
+
+fn paddle_half %fn void i32 \void:
+    54
+
+fn paddle_top %fn void i32 \void:
+    sub breakout_height 34
+
+pub fn breakout_paddle %fn &BreakoutModel GuiRect \model:
+    let center %i32 *field::get_ref model "paddle"
+    gui_rect_new sub center paddle_half paddle_top mul 2 paddle_half 12
 
 fn breakout_ball_x %fn &BreakoutModel i32 \model:
-    *field::get_ref model "ball_x"
+    let ball %Motion *field::get_ref model "ball"
+    cast nearest ball.px
 
 fn breakout_ball_y %fn &BreakoutModel i32 \model:
-    *field::get_ref model "ball_y"
+    let ball %Motion *field::get_ref model "ball"
+    cast nearest ball.py
 
-fn breakout_vx %fn &BreakoutModel BreakoutDirection \model:
-    *field::get_ref model "vx"
+fn serve %fn i32 Motion \center:
+    let px %f32 cast center
+    let py %f32 cast sub paddle_top breakout_radius
+    Motion px py 2.5 -4.5
 
-fn breakout_vy %fn &BreakoutModel BreakoutDirection \model:
-    *field::get_ref model "vy"
+pub fn breakout_init %fn void BreakoutModel \void:
+    let center div_s breakout_width 2
+    let all_bricks sub shl 1 breakout_brick_count 1
+    BreakoutModel BreakoutPhase::Ready center serve center all_bricks 3
 
-fn breakout_destroyed %fn &BreakoutModel i32 \model:
-    *field::get_ref model "destroyed"
+//: ## 操作
+//: 開始と再開には同じ操作を使う。一時停止中は位置と速度を保つ。
+fn start_round %fn BreakoutModel BreakoutModel \model:
+    let phase match model.phase:
+        BreakoutPhase::Playing: BreakoutPhase::Paused
+        _: BreakoutPhase::Playing
+    BreakoutModel phase model.paddle model.ball model.bricks model.lives
 
-fn breakout_animate %fn &BreakoutModel bool \model:
-    *field::get_ref model "animate"
+pub fn breakout_toggle %fn BreakoutModel BreakoutModel \model:
+    match model.phase:
+        BreakoutPhase::Cleared: start_round breakout_init
+        BreakoutPhase::GameOver: start_round breakout_init
+        _: start_round model
 
-fn breakout_action_left %fn void ActionId \void:
-    action_id 1
+pub fn breakout_place %fn BreakoutModel fn i32 BreakoutModel \model\requested:
+    let center max paddle_half min requested sub breakout_width paddle_half
+    match model.phase:
+        BreakoutPhase::Ready: BreakoutModel model.phase center serve center model.bricks model.lives
+        BreakoutPhase::Playing: BreakoutModel model.phase center model.ball model.bricks model.lives
+        _: model
 
-fn breakout_action_right %fn void ActionId \void:
-    action_id 2
+//: ## 衝突の選択
+//: 最初に接触した面だけを採用する。同時に 2 枚の角に当たる場合は
+//: 両方を消し、法線の和で反射する。
+struct Hit:
+    contact %Contact
+    bricks %i32
+    paddle %bool
 
-fn breakout_action_step %fn void ActionId \void:
-    action_id 3
+impl Clone for Hit:
+    fn clone %fn &Hit Hit \hit:
+        *hit
 
-fn breakout_action_animate %fn void ActionId \void:
-    action_id 4
+impl Copy for Hit:
+    fn copy_mark %fn Hit Hit \hit:
+        hit
 
-fn breakout_action_reset %fn void ActionId \void:
-    action_id 5
+fn earlier %fn Hit fn Contact fn i32 fn bool Hit \best\candidate\mask\paddle:
+    let old best.contact
+    let t candidate.time
+    if lt t -0.00001:
+        then best
+        else if lt abs sub old.time t 0.00001:
+            then:
+                let contact Contact min old.time t add old.nx candidate.nx add old.ny candidate.ny
+                Hit contact or best.bricks mask or best.paddle paddle
+            else if lt t old.time:
+                then Hit candidate mask paddle
+                else best
 
-fn breakout_animation_timer_id %fn void i32 \void:
-    1
-
-fn breakout_animation_interval_ms %fn void i32 \void:
-    33
-
-fn breakout_action_raw %fn ActionId i32 \action:
-    action_id_value action
-
-fn breakout_decode_action %fn ActionId BreakoutAction \action:
-    let raw %i32 breakout_action_raw action
-    match raw:
-        1:
-            BreakoutAction::Left
-        2:
-            BreakoutAction::Right
-        3:
-            BreakoutAction::Step
-        4:
-            BreakoutAction::Animate
-        5:
-            BreakoutAction::Reset
-        _:
-            BreakoutAction::Unknown
-
-fn breakout_encode_action %fn BreakoutAction ActionId \action:
-    match action:
-        BreakoutAction::Left:
-            breakout_action_left
-        BreakoutAction::Right:
-            breakout_action_right
-        BreakoutAction::Step:
-            breakout_action_step
-        BreakoutAction::Animate:
-            breakout_action_animate
-        BreakoutAction::Reset:
-            breakout_action_reset
-        BreakoutAction::Unknown:
-            action_id 0
-
-fn breakout_clamp_paddle %fn i32 i32 \paddle:
-    if:
-        lt paddle 0
+//: 左右と上の壁、パドルの上面、残存ブロックを対象とする。
+//: 下端は開放し、パドルの下から上昇するボールを打ち返さない。
+fn next_contact %fn BreakoutModel fn Motion Hit \model\ball:
+    let radius %f32 cast breakout_radius
+    let right %f32 cast sub breakout_width breakout_radius
+    let mut best Hit Contact 2.0 0.0 0.0 0 false
+    if lt ball.vx 0.0:
+        then set best earlier best Contact div sub radius ball.px ball.vx 1.0 0.0 0 false
+        else if gt ball.vx 0.0:
+            then set best earlier best Contact div sub right ball.px ball.vx -1.0 0.0 0 false
+            else unit
+    if lt ball.vy 0.0:
+        then set best earlier best Contact div sub radius ball.py ball.vy 0.0 1.0 0 false
+        else if gt ball.vy 0.0:
+            then:
+                match sweep ball radius breakout_paddle &model:
+                    Option::Some hit:
+                        if lt hit.ny 0.0 then set best earlier best hit 0 true else unit
+                    Option::None: unit
+            else unit
+    let last breakout_brick sub breakout_brick_count 1
+    let limit %f32 cast add gui_rect_bottom &last breakout_radius
+    if le min ball.py add ball.py ball.vy limit:
         then:
-            0
-        else:
-            if:
-                gt paddle 80
-                then:
-                    80
-                else:
-                    paddle
-
-fn breakout_delta_from_direction %fn BreakoutDirection i32 \direction:
-    match direction:
-        BreakoutDirection::Negative:
-            -2
-        BreakoutDirection::Positive:
-            2
-
-fn breakout_next_vx %fn i32 fn BreakoutDirection BreakoutDirection \ball_x\vx:
-    if:
-        le ball_x 2
-        then:
-            BreakoutDirection::Positive
-        else:
-            if:
-                ge ball_x 94
-                then:
-                    BreakoutDirection::Negative
-                else:
-                    vx
-
-fn breakout_next_vy %fn i32 fn i32 fn i32 fn BreakoutDirection BreakoutDirection \ball_y\ball_x\paddle\vy:
-    if:
-        le ball_y 8
-        then:
-            BreakoutDirection::Positive
-        else:
-            if:
-                ge ball_y 58
-                then:
-                    let paddle_right %i32 add paddle 16
-                    let inside_left %bool ge ball_x paddle
-                    let inside_right %bool le ball_x paddle_right
-                    let hits_paddle %bool and inside_left inside_right
-                    if:
-                        hits_paddle
+            let mut index 0
+            while lt index breakout_brick_count:
+                do:
+                    if breakout_visible &model index:
                         then:
-                            BreakoutDirection::Negative
-                        else:
-                            BreakoutDirection::Negative
-                else:
-                    vy
+                            match sweep ball radius breakout_brick index:
+                                Option::Some hit: set best earlier best hit shl 1 index false
+                                Option::None: unit
+                        else unit
+                    set index add index 1
+        else unit
+    best
 
-fn breakout_next_destroyed %fn i32 fn i32 i32 \ball_y\destroyed:
-    if:
-        le ball_y 8
+//: パドルの端ほど横方向の速度を大きくする。速さは消去済みのブロック数で決める。
+fn rebound %fn BreakoutModel fn Motion fn Hit Motion \model\ball\hit:
+    if hit.paddle:
         then:
-            if:
-                ge destroyed 8
+            let offset sub ball.px %f32 cast model.paddle
+            let ratio min 0.85 max -0.85 mul 0.85 div offset %f32 cast paddle_half
+            let speed add 5.2 mul 0.06 %f32 cast breakout_destroyed &model
+            let vx mul speed ratio
+            let vy neg sqrt sub mul speed speed mul vx vx
+            Motion ball.px ball.py vx vy
+        else reflect ball hit.contact
+
+//: ## 時間の積分
+//: 接触時刻まで進め、反射後は残りの時間で次の衝突を探す。
+//: 接触時刻が丸めで 0 に近づく場合にも、1 ステップの処理量に上限を設ける。
+fn simulate %fn BreakoutModel fn f32 fn i32 BreakoutModel \model\remaining\budget:
+    let hit next_contact model model.ball
+    let time max 0.0 hit.contact.time
+    if gt time remaining:
+        then:
+            let ball advance model.ball remaining
+            if ge ball.py %f32 cast add breakout_height breakout_radius:
                 then:
-                    destroyed
-                else:
-                    add destroyed 1
+                    let lives sub model.lives 1
+                    if eq lives 0:
+                        then BreakoutModel BreakoutPhase::GameOver model.paddle ball model.bricks 0
+                        else BreakoutModel BreakoutPhase::Ready model.paddle serve model.paddle model.bricks lives
+                else BreakoutModel model.phase model.paddle ball model.bricks model.lives
         else:
-            destroyed
+            let bricks xor model.bricks hit.bricks
+            let ball rebound model advance model.ball time hit
+            let phase if eq bricks 0 BreakoutPhase::Cleared model.phase
+            let next BreakoutModel phase model.paddle ball bricks model.lives
+            if and gt budget 1 and ne bricks 0 lt time remaining:
+                then simulate next sub remaining time sub budget 1
+                else next
 
-//: ## breakout_tick
-//: 次の位置で進行方向を判定し、反射後の方向を使ってボールの座標を更新する。
-//:
-//: ### [注意/ちゅうい]
-//: この例では下端に達するとパドルの位置にかかわらず反射する。上端に達するたびに、横位置にかかわらずブロックの消去数を最大 8 個まで増やす。
-fn breakout_tick %fn BreakoutModel BreakoutModel \model:
-    let paddle %i32 breakout_paddle &model
-    let ball_x %i32 breakout_ball_x &model
-    let ball_y %i32 breakout_ball_y &model
-    let vx %BreakoutDirection breakout_vx &model
-    let vy %BreakoutDirection breakout_vy &model
-    let destroyed %i32 breakout_destroyed &model
-    let animate %bool breakout_animate &model
-    let dx %i32 breakout_delta_from_direction vx
-    let dy %i32 breakout_delta_from_direction vy
-    let moved_x %i32 add ball_x dx
-    let moved_y %i32 add ball_y dy
-    let next_vx %BreakoutDirection breakout_next_vx moved_x vx
-    let next_vy %BreakoutDirection breakout_next_vy moved_y moved_x paddle vy
-    let next_destroyed %i32 breakout_next_destroyed moved_y destroyed
-    let final_dx %i32 breakout_delta_from_direction next_vx
-    let final_dy %i32 breakout_delta_from_direction next_vy
-    let final_x %i32 add ball_x final_dx
-    let final_y %i32 add ball_y final_dy
-    breakout_model_new paddle final_x final_y next_vx next_vy next_destroyed animate
+//: 1 ステップは 1/60 秒である。左右のキーを同時に押した場合の方向は 0 とする。
+pub fn breakout_tick %fn BreakoutModel fn i32 BreakoutModel \model\direction:
+    let moved breakout_place model add model.paddle mul 8 min 1 max -1 direction
+    match moved.phase:
+        BreakoutPhase::Playing: simulate moved 1.0 8
+        _: moved
 
-fn breakout_move_left %fn BreakoutModel BreakoutModel \model:
-    let paddle %i32 breakout_paddle &model
-    let next_paddle %i32 breakout_clamp_paddle sub paddle 4
-    breakout_model_new next_paddle breakout_ball_x &model breakout_ball_y &model breakout_vx &model breakout_vy &model breakout_destroyed &model breakout_animate &model
+//: ## 表示領域
+//: 盤面の縦横比を保ち、狭い縦長の画面では操作ボタンを盤面の下に移す。
+//: 左右の余白と上下の余白をそれぞれ等分する。描画と入力の判定に同じ変換を用いる。
+struct Layout:
+    view %Viewport
+    offset %GuiPoint
+    stacked %bool
 
-fn breakout_move_right %fn BreakoutModel BreakoutModel \model:
-    let paddle %i32 breakout_paddle &model
-    let next_raw %i32 add paddle 4
-    let next_paddle %i32 breakout_clamp_paddle next_raw
-    breakout_model_new next_paddle breakout_ball_x &model breakout_ball_y &model breakout_vx &model breakout_vy &model breakout_destroyed &model breakout_animate &model
+impl Clone for Layout:
+    fn clone %fn &Layout Layout \layout:
+        *layout
 
-fn breakout_toggle_animate %fn BreakoutModel BreakoutModel \model:
-    let next_animate %bool not breakout_animate &model
-    breakout_model_new breakout_paddle &model breakout_ball_x &model breakout_ball_y &model breakout_vx &model breakout_vy &model breakout_destroyed &model next_animate
+impl Copy for Layout:
+    fn copy_mark %fn Layout Layout \layout:
+        layout
 
-fn breakout_update_action %fn BreakoutModel fn ActionId BreakoutModel \model\action:
-    let typed %BreakoutAction breakout_decode_action action
-    match typed:
-        BreakoutAction::Left:
-            breakout_move_left model
-        BreakoutAction::Right:
-            breakout_move_right model
-        BreakoutAction::Step:
-            breakout_tick model
-        BreakoutAction::Animate:
-            breakout_toggle_animate model
-        BreakoutAction::Reset:
-            breakout_init
-        BreakoutAction::Unknown:
-            model
+fn initial_size %fn void GuiSize \void:
+    gui_size_new 672 512
 
-//: ## breakout_update_timer
-//: 自動更新が有効で、受信したタイマーの識別子がアニメーション用の識別子と一致する場合に限り、1 ステップ進める。
-fn breakout_update_timer %fn BreakoutModel fn TimerEvent BreakoutModel \model\timer:
-    let timer_id %i32 timer_event_timer_id &timer
-    let is_animation_timer %bool eq timer_id breakout_animation_timer_id
-    let should_tick %bool and is_animation_timer breakout_animate &model
-    if:
-        should_tick
+fn layout_for %fn GuiSize Layout \size:
+    let w %i64 extend_s width &size
+    let h %i64 extend_s height &size
+    let dw %i64 extend_s 672
+    let stacked ge mul h dw mul w extend_s 600
+    let dh %i64 extend_s if stacked 600 512
+    let cw %i32 max 1 wrap min w div_s mul h dw dh
+    let ch %i32 max 1 wrap min h div_s mul w dh dw
+    let view viewport gui_size_new wrap dw wrap dh gui_size_new cw ch
+    let left div_s sub width &size cw 2
+    let top div_s sub height &size ch 2
+    Layout view gui_point_new left top stacked
+
+fn frame_rect %fn &Layout fn GuiRect GuiRect \layout\rect:
+    let scaled %GuiRect place field::get_ref layout "view" rect
+    gui_rect_translate scaled *field::get_ref layout "offset"
+
+fn board_rect %fn &Layout fn GuiRect GuiRect \layout\rect:
+    frame_rect layout gui_rect_translate rect gui_point_new 16 64
+
+fn board_bounds %fn void GuiRect \void:
+    gui_rect_new 16 64 breakout_width breakout_height
+
+fn command_rect %fn &Layout fn bool GuiRect \layout\reset:
+    if *field::get_ref layout "stacked":
+        then: gui_rect_new if reset 352 16 480 304 64
+        else: gui_rect_new if reset 557 440 12 99 36
+
+fn logical_point %fn &Layout fn GuiPoint Option GuiPoint \layout\point:
+    let delta gui_point_sub point *field::get_ref layout "offset"
+    unproject field::get_ref layout "view" delta
+
+fn phase_id %fn &BreakoutModel i32 \game:
+    match breakout_phase game:
+        BreakoutPhase::Playing: 1
+        BreakoutPhase::Paused: 2
+        BreakoutPhase::Cleared: 3
+        BreakoutPhase::GameOver: 4
+        BreakoutPhase::Ready: 0
+
+fn playing %fn &BreakoutModel bool \game:
+    match breakout_phase game:
+        BreakoutPhase::Playing: true
+        _: false
+
+//: ## キーボードとポインター
+//: 同じ操作に複数のキーを割り当てるため、押下中のキーを個別に記録する。
+//: 左右を同時に押すと静止し、片方を離すと残りの方向に動く。
+struct Controls:
+    game %BreakoutModel
+    keys %i32
+    capture %PointerCapture
+
+impl Clone for Controls:
+    fn clone %fn &Controls Controls \state:
+        *state
+
+impl Copy for Controls:
+    fn copy_mark %fn Controls Controls \state:
+        state
+
+fn key_mask %fn i32 i32 \code:
+    match code:
+        1004: 1
+        65: 2
+        1003: 4
+        68: 8
+        32: 16
+        13: 32
+        80: 64
+        82: 128
+        78: 256
+        _: 0
+
+fn direction %fn &Controls i32 \state:
+    let keys %i32 *field::get_ref state "keys"
+    let left if ne and keys 3 0 then 1 else 0
+    let right if ne and keys 12 0 then 1 else 0
+    sub right left
+
+//: 発射前と一時停止中の 1 コマ送りにも、通常の 1 ステップと同じ衝突判定を適用する。
+fn step_once %fn BreakoutModel fn i32 BreakoutModel \game\motion:
+    let can_step match breakout_phase &game:
+        BreakoutPhase::Ready: true
+        BreakoutPhase::Paused: true
+        _: false
+    if can_step:
         then:
-            breakout_tick model
-        else:
-            model
+            let next breakout_tick breakout_toggle game motion
+            if playing &next then breakout_toggle next else next
+        else game
 
-fn breakout_update_event %fn BreakoutModel fn GuiWebEvent BreakoutModel \model\web_event:
-    match gui_web_event_action &web_event:
+//: 移動は毎ステップ、発射や一時停止は押下の瞬間だけ適用する。
+fn keyboard %fn Controls fn KeyboardEvent Controls \state\key:
+    let code %i32 *field::get_ref &key "key_code"
+    let flag key_mask code
+    let keys %i32 *field::get_ref &state "keys"
+    let modifiers key_modifiers_bits field::get_ref &key "modifiers"
+    let mut next state
+    match keyboard_event_kind &key:
+        KeyboardEventKind::KeyUp:
+            field::put next "keys" and keys xor flag -1
+        KeyboardEventKind::KeyDown:
+            if and eq and modifiers 14 0 eq and keys flag 0:
+                then:
+                    field::put next "keys" or keys flag
+                    let game %BreakoutModel *field::get_ref &state "game"
+                    let changed %BreakoutModel match code:
+                        32: breakout_toggle game
+                        13: breakout_toggle game
+                        80:
+                            match breakout_phase &game:
+                                BreakoutPhase::Playing: breakout_toggle game
+                                BreakoutPhase::Paused: breakout_toggle game
+                                _: game
+                        82: breakout_init
+                        78: step_once game direction &state
+                        _: game
+                    field::put next "game" changed
+                else unit
+    next
+
+//: ボタンの押下と解放が同じ操作を指すことを確認する。
+//: 盤面上の操作は、押下時の状態が変化しても勝手に次の球を発射しない。
+fn target_at %fn &Layout fn &BreakoutModel fn Option GuiPoint Option PointerTarget \layout\game\point:
+    match point:
+        Option::None: none
+        Option::Some pos:
+            let toggle command_rect layout false
+            let reset command_rect layout true
+            let field_rect board_bounds
+            let action %i32 if gui_rect_contains_point &toggle pos:
+                then 1
+                else if gui_rect_contains_point &reset pos:
+                    then 2
+                    else if gui_rect_contains_point &field_rect pos:
+                        then 3
+                        else 0
+            if eq action 0:
+                then none
+                else:
+                    let target add mul 4 phase_id game action
+                    some pointer_target widget_id_new target action_id_new action
+
+fn paddle_position %fn BreakoutModel fn &PointerEvent fn Option GuiPoint BreakoutModel \game\pointer\point:
+    let eligible match pointer_event_kind pointer:
+        PointerEventKind::Move: true
+        PointerEventKind::Down:
+            match pointer_event_button pointer:
+                PointerButton::Primary: true
+                _: false
+        _: false
+    match point:
+        Option::None: game
+        Option::Some pos:
+            let rect board_bounds
+            if and eligible gui_rect_contains_point &rect pos:
+                then breakout_place game sub x &pos x &rect
+                else game
+
+fn pointer_input %fn &Layout fn Controls fn PointerEvent Controls \layout\state\pointer:
+    let game %BreakoutModel *field::get_ref &state "game"
+    let capture %PointerCapture *field::get_ref &state "capture"
+    let point logical_point layout pointer_event_position &pointer
+    let hit target_at layout &game point
+    let step pointer_step capture gui_event_pointer pointer hit
+    let tracks %bool match capture:
+        PointerCapture::Idle: true
+        PointerCapture::Pressed press:
+            let id %i32 *field::get_ref &press "pointer_id"
+            let action action_id_raw field::get_ref field::get_ref &press "target" "action"
+            and eq id pointer_event_pointer_id &pointer eq action 3
+    let moved %BreakoutModel if tracks then paddle_position game &pointer point else game
+    let changed %BreakoutModel match pointer_action &step:
+        Option::None: moved
         Option::Some action:
-            breakout_update_action model action
-        Option::None:
-            match gui_web_event_timer &web_event:
-                Option::Some timer:
-                    breakout_update_timer model timer
-                Option::None:
-                    model
+            match action_id_raw &action:
+                1: breakout_toggle moved
+                2: breakout_init
+                _: if playing &moved then moved else breakout_toggle moved
+    Controls changed *field::get_ref &state "keys" pointer_capture &step
 
-fn breakout_color_background %fn void Rgba8888 \void:
-    let r %u8 cast 8
-    let g %u8 cast 12
-    let b %u8 cast 18
-    let a %u8 cast 255
-    rgba8888_new r g b a
+//: フォーカスを失うと入力を解除して進行を止める。復帰時は明示的な再開を待つ。
+fn unfocused %fn Controls Controls \state:
+    let game %BreakoutModel *field::get_ref &state "game"
+    let changed %BreakoutModel if playing &game then breakout_toggle game else game
+    Controls changed 0 PointerCapture::Idle
 
-fn breakout_color_playfield %fn void Rgba8888 \void:
-    let r %u8 cast 13
-    let g %u8 cast 20
-    let b %u8 cast 28
-    let a %u8 cast 255
-    rgba8888_new r g b a
+fn handle_event %fn &Layout fn Controls fn GuiEvent Controls \layout\state\event:
+    match event:
+        GuiEvent::Keyboard key: keyboard state key
+        GuiEvent::Pointer pointer: pointer_input layout state pointer
+        GuiEvent::Window window:
+            match window_event_kind &window:
+                WindowEventKind::Unfocused: unfocused state
+                WindowEventKind::Resized:
+                    let mut next state
+                    field::put next "capture" PointerCapture::Idle
+                    next
+                _: state
+        GuiEvent::Lifecycle lifecycle:
+            match lifecycle:
+                LifecycleEvent::Suspended: unfocused state
+                _: state
+        _: state
 
-fn breakout_color_paddle %fn void Rgba8888 \void:
-    let r %u8 cast 66
-    let g %u8 cast 190
-    let b %u8 cast 170
-    let a %u8 cast 255
-    rgba8888_new r g b a
+//: ## 配色と文字
+//: 文字のサイズには表示領域の短辺側の倍率を適用し、書体の輪郭からラベルを再生成する。
+fn ink %fn i32 fn i32 fn i32 Rgba8888 \r\g\b:
+    rgba8888_new cast r cast g cast b cast 255
 
-fn breakout_color_ball %fn void Rgba8888 \void:
-    let r %u8 cast 245
-    let g %u8 cast 230
-    let b %u8 cast 96
-    let a %u8 cast 255
-    rgba8888_new r g b a
+fn ground %fn void Rgba8888 \void:
+    ink 15 21 34
 
-fn breakout_color_brick %fn i32 Rgba8888 \index:
-    let a %u8 cast 255
-    let r_i32 %i32 add 90 mul index 16
-    let g_i32 %i32 add 70 mul index 9
-    let b_i32 %i32 sub 210 mul index 10
-    let r %u8 cast r_i32
-    let g %u8 cast g_i32
-    let b %u8 cast b_i32
-    rgba8888_new r g b a
+fn track %fn void Rgba8888 \void:
+    ink 6 11 21
 
-fn breakout_color_button %fn void Rgba8888 \void:
-    let r %u8 cast 35
-    let g %u8 cast 61
-    let b %u8 cast 86
-    let a %u8 cast 255
-    rgba8888_new r g b a
+fn bright %fn void Rgba8888 \void:
+    ink 246 248 255
 
-fn breakout_color_text %fn void Rgba8888 \void:
-    let r %u8 cast 238
-    let g %u8 cast 244
-    let b %u8 cast 241
-    let a %u8 cast 255
-    rgba8888_new r g b a
+fn soft %fn void Rgba8888 \void:
+    ink 166 183 208
 
-fn breakout_present_brick %impure fn BreakoutModel impure fn i32 Result unit GuiError \model\index:
-    let destroyed %i32 breakout_destroyed &model
-    if:
-        lt index destroyed
-        then:
-            Result::Ok unit
-        else:
-            let x_offset %i32 mul index 58
-            let x %i32 add 22 x_offset
-            let rect %GuiRect gui_rect_new x 24 48 20
-            let color %Rgba8888 breakout_color_brick index
-            gui_web_stdout_fill_rect rect color
+fn accent %fn void Rgba8888 \void:
+    ink 109 244 201
 
-fn breakout_present_bricks %impure fn BreakoutModel impure fn i32 Result unit GuiError \model\index:
-    if:
-        ge index 8
-        then:
-            Result::Ok unit
-        else:
-            match breakout_present_brick model index:
-                Result::Ok _:
-                    let next %i32 add index 1
-                    breakout_present_bricks model next
-                Result::Err error:
-                    Result::Err error
+fn text_at %fn &Layout fn GuiPoint fn str fn i32 fn TextAlign fn Rgba8888 Label \layout\point\text\em\align\color:
+    let view field::get_ref layout "view"
+    let scaled %GuiPoint place view point
+    let origin gui_point_add scaled *field::get_ref layout "offset"
+    let em_px min 1024 font_size view em
+    Label origin text em_px align GuiWritingMode::HorizontalLtr color
 
-fn breakout_present_paddle %impure fn BreakoutModel Result unit GuiError \model:
-    let paddle %i32 breakout_paddle &model
-    let x %i32 mul paddle 5
-    let rect %GuiRect gui_rect_new x 290 80 14
-    gui_web_stdout_fill_rect rect breakout_color_paddle
+fn caption %fn &Layout fn str fn i32 fn i32 fn Rgba8888 Label \layout\text\em\top\color:
+    text_at layout gui_point_new 336 top text em TextAlign::Center color
 
-fn breakout_present_ball %impure fn BreakoutModel Result unit GuiError \model:
-    let ball_x %i32 breakout_ball_x &model
-    let ball_y %i32 breakout_ball_y &model
-    let x %i32 mul ball_x 5
-    let y %i32 mul ball_y 5
-    let rect %GuiRect gui_rect_new x y 12 12
-    gui_web_stdout_fill_rect rect breakout_color_ball
+fn action_text %fn &BreakoutModel str \game:
+    match breakout_phase game:
+        BreakoutPhase::Playing: "PAUSE"
+        BreakoutPhase::Paused: "RESUME"
+        BreakoutPhase::Ready: "LAUNCH"
+        _: "REPLAY"
 
-fn breakout_control_rect %fn i32 GuiRect \index:
-    let x_offset %i32 mul index 92
-    let x %i32 add 16 x_offset
-    gui_rect_new x 340 82 34
+fn banner_text %fn &BreakoutModel str \game:
+    match breakout_phase game:
+        BreakoutPhase::Ready: "READY"
+        BreakoutPhase::Cleared: "ALL CLEAR"
+        BreakoutPhase::GameOver: "GAME OVER"
+        _: ""
 
-fn breakout_control_action_model %fn i32 BreakoutAction \index:
-    match index:
-        0:
-            BreakoutAction::Left
-        1:
-            BreakoutAction::Right
-        2:
-            BreakoutAction::Step
-        3:
-            BreakoutAction::Animate
-        4:
-            BreakoutAction::Reset
-        _:
-            BreakoutAction::Unknown
+fn call_to_action %fn &BreakoutModel str \game:
+    match breakout_phase game:
+        BreakoutPhase::Ready: "Space or tap to launch"
+        _: "Space or tap to play again"
 
-fn breakout_control_action %fn i32 ActionId \index:
-    let action %BreakoutAction breakout_control_action_model index
-    breakout_encode_action action
+//: ## 得点と操作ボタン
+//: 更新する文字の領域を明示し、得点だけが変化した場合はその領域だけを描き直す。
+fn score_rect %fn &Layout GuiRect \layout:
+    frame_rect layout gui_rect_new 231 11 68 40
 
-fn breakout_control_label %fn i32 str \index:
-    let action %BreakoutAction breakout_control_action_model index
-    match action:
-        BreakoutAction::Left:
-            "Left"
-        BreakoutAction::Right:
-            "Right"
-        BreakoutAction::Step:
-            "Step"
-        BreakoutAction::Animate:
-            "Animate"
-        BreakoutAction::Reset:
-            "Reset"
-        BreakoutAction::Unknown:
-            "?"
-
-fn breakout_present_control %impure fn i32 Result unit GuiError \index:
-    let rect %GuiRect breakout_control_rect index
-    let label %str breakout_control_label index
-    let action %ActionId breakout_control_action index
-    let config %GuiWebButtonConfig gui_web_button_config rect action label breakout_color_button breakout_color_text 12 10
-    gui_web_stdout_button config
-
-fn breakout_present_controls %impure fn i32 Result unit GuiError \index:
-    if:
-        ge index 5
-        then:
-            Result::Ok unit
-        else:
-            match breakout_present_control index:
-                Result::Ok _:
-                    let next %i32 add index 1
-                    breakout_present_controls next
-                Result::Err error:
-                    Result::Err error
-
-fn breakout_present_status %impure fn BreakoutModel Result unit GuiError \model:
-    let origin %GuiPoint gui_point_new 462 392
-    text origin 13 GuiWebTextAlign::Center breakout_color_text breakout_destroyed &model
-
-fn breakout_timer_interval_for_model %fn &BreakoutModel i32 \model:
-    if:
-        breakout_animate model
-        then:
-            breakout_animation_interval_ms
-        else:
-            0
-
-fn breakout_present_timer %impure fn BreakoutModel Result unit GuiError \model:
-    let interval_ms %i32 breakout_timer_interval_for_model &model
-    gui_web_stdout_animation_timer main_window breakout_animation_timer_id interval_ms
-
-//: ## breakout_present_frame
-//: ブロック、パドル、ボール、操作ボタンと現在の状態を描く。フレームの送信が完了してからタイマーを設定する。自動更新時の指定間隔は 33 ミリ秒である。
-fn breakout_present_frame %impure fn BreakoutModel Result unit GuiError \model:
-    match gui_web_stdout_frame_begin main_window 494 420 "NEPLg2 Breakout":
+fn score_panel %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\face\layout\game:
+    let rect score_rect layout
+    match fill &mut *surface rect ground:
+        Result::Err error: Result::Err error
         Result::Ok _:
-            let background %GuiRect gui_rect_new 0 0 494 420
-            match gui_web_stdout_fill_rect background breakout_color_background:
-                Result::Ok _:
-                    let playfield %GuiRect gui_rect_new 0 0 494 320
-                    match gui_web_stdout_fill_rect playfield breakout_color_playfield:
-                        Result::Ok _:
-                            match breakout_present_bricks model 0:
-                                Result::Ok _:
-                                    match breakout_present_paddle model:
-                                        Result::Ok _:
-                                            match breakout_present_ball model:
-                                                Result::Ok _:
-                                                    match breakout_present_controls 0:
-                                                        Result::Ok _:
-                                                            match breakout_present_status model:
-                                                                Result::Ok _:
-                                                                    match gui_web_stdout_frame_end:
-                                                                        Result::Ok _:
-                                                                            breakout_present_timer model
-                                                                        Result::Err error:
-                                                                            Result::Err error
-                                                                Result::Err error:
-                                                                    Result::Err error
-                                                        Result::Err error:
-                                                            Result::Err error
-                                                Result::Err error:
-                                                    Result::Err error
-                                        Result::Err error:
-                                            Result::Err error
-                                Result::Err error:
-                                    Result::Err error
-                        Result::Err error:
-                            Result::Err error
-                Result::Err error:
-                    Result::Err error
-        Result::Err error:
-            Result::Err error
+            match format_radix breakout_score game 10:
+                Result::Err _: Result::Err GuiError::ResourceExhausted
+                Result::Ok digits:
+                    let label text_at layout gui_point_new 292 16 digits 26 TextAlign::Right accent
+                    draw surface face label
 
-fn breakout_has_once_flag_loop %impure fn i32 impure fn i32 bool \idx\count:
-    if:
-        ge idx count
+fn button %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel impure fn bool Result unit GuiError \surface\face\layout\game\reset:
+    let rect command_rect layout reset
+    let normal or reset playing game
+    let background if normal then ink 34 47 69 else accent
+    let foreground if normal then bright else track
+    let text if reset then "RESET" else action_text game
+    let em if *field::get_ref layout "stacked" then 28 else 16
+    let cx add x &rect div_s width &rect 2
+    let top add y &rect div_s sub height &rect em 2
+    let label text_at layout gui_point_new cx top text em TextAlign::Center foreground
+    match fill &mut *surface frame_rect layout rect background:
+        Result::Err error: Result::Err error
+        Result::Ok _: draw surface face label
+
+fn hud %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\face\layout\game:
+    let paused match breakout_phase game:
+        BreakoutPhase::Paused: true
+        _: false
+    let heading if paused then "PAUSED" else "BREAKOUT"
+    let title text_at layout gui_point_new 16 16 heading 26 TextAlign::Left bright
+    let points text_at layout gui_point_new 184 23 "SCORE" 16 TextAlign::Left soft
+    let lives text_at layout gui_point_new 320 23 "LIVES" 16 TextAlign::Left soft
+    let mut status draw &mut *surface face title
+    if is_ok &status then set status draw &mut *surface face points else unit
+    if is_ok &status then set status score_panel &mut *surface face layout game else unit
+    if is_ok &status then set status draw &mut *surface face lives else unit
+    let mut i 0
+    while and lt i 3 is_ok &status:
+        do:
+            let color if lt i breakout_lives game then ink 255 117 131 else ink 54 64 84
+            let mark gui_rect_new add 376 mul 16 i 22 10 16
+            set status fill &mut *surface frame_rect layout mark color
+            set i add i 1
+    if is_ok &status then set status button &mut *surface face layout game false else unit
+    if is_ok &status then set status button &mut *surface face layout game true else unit
+    let stacked %bool *field::get_ref layout "stacked"
+    let guide if paused:
         then:
-            false
+            if stacked:
+                then caption layout "Tap to resume    N  Step" 22 559 soft
+                else caption layout "Space  Resume     N  Step     R  Reset" 16 480 soft
         else:
-            match cliarg_get idx:
-                Option::Some arg:
-                    if:
-                        eq arg "--once"
+            if stacked:
+                then caption layout "Drag to move   /   Tap to launch" 22 559 soft
+                else caption layout "Move  A D  /  Arrow keys  /  Pointer     Space  Play or pause     R  Reset" 16 480 soft
+    match status:
+        Result::Err error: Result::Err error
+        Result::Ok _: draw surface face guide
+
+//: 発射前と終了時に次の操作を示す。一時停止中は球とブロックの位置を見える状態に保つ。
+fn banner %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\face\layout\game:
+    let quiet match breakout_phase game:
+        BreakoutPhase::Playing: true
+        BreakoutPhase::Paused: true
+        _: false
+    if quiet:
+        then Result::Ok unit
+        else:
+            let title caption layout banner_text game 44 248 bright
+            let hint caption layout call_to_action game 22 306 accent
+            match draw &mut *surface face title:
+                Result::Err error: Result::Err error
+                Result::Ok _: draw surface face hint
+
+//: ## 盤面
+//: 衝突判定と同じ矩形からブロックを描く。各段の色と上端の明度を変え、段の境界を示す。
+fn brick %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &Layout impure fn i32 Result unit GuiError \surface\layout\index:
+    let row div_s index breakout_columns
+    let color match row:
+        0: ink 246 94 119
+        1: ink 255 176 83
+        _: ink 52 197 182
+    let rim match row:
+        0: ink 255 153 162
+        1: ink 255 215 145
+        _: ink 129 240 215
+    let rect breakout_brick index
+    let edge gui_rect_new x &rect y &rect width &rect 3
+    match fill &mut *surface board_rect layout rect color:
+        Result::Err error: Result::Err error
+        Result::Ok _: fill surface board_rect layout edge rim
+
+fn paddle %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\layout\game:
+    let rect breakout_paddle game
+    let left add x &rect 7
+    let strip gui_rect_new left y &rect sub width &rect 14 height &rect
+    match fill &mut *surface board_rect layout rect accent:
+        Result::Err error: Result::Err error
+        Result::Ok _: fill surface board_rect layout strip bright
+
+fn ball_bounds %fn &Layout fn &BreakoutModel GuiRect \layout\game:
+    let diameter mul 2 breakout_radius
+    let left sub breakout_ball_x game breakout_radius
+    let top sub breakout_ball_y game breakout_radius
+    board_rect layout gui_rect_new left top diameter diameter
+
+fn ball_rect %fn &Layout fn &BreakoutModel GuiRect \layout\game:
+    let bounds ball_bounds layout game
+    let field_rect frame_rect layout board_bounds
+    let bottom min gui_rect_bottom &bounds gui_rect_bottom &field_rect
+    gui_rect_new x &bounds y &bounds width &bounds max 0 sub bottom y &bounds
+
+//: ボールの中心と半径を画素に換算し、各走査線と円の交点から塗る範囲を求める。
+//: 直径が 1 画素に満たない軸では矩形は空となる。
+fn ball %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\layout\game:
+    let bounds ball_bounds layout game
+    let visible ball_rect layout game
+    let w width &bounds
+    let h height &bounds
+    let mut status %Result unit GuiError Result::Ok unit
+    let mut row 0
+    while and lt row height &visible is_ok &status:
+        do:
+            let dy %f32 div %f32 cast sub add mul row 2 1 h %f32 cast h
+            let fraction sqrt max 0.0 sub 1.0 mul dy dy
+            let padding %i32 cast nearest mul mul 0.5 %f32 cast w sub 1.0 fraction
+            let span gui_rect_new add x &bounds padding add y &bounds row max 0 sub w mul 2 padding 1
+            set status fill &mut *surface span ink 255 247 188
+            set row add row 1
+    status
+
+fn actors %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\layout\game:
+    match paddle &mut *surface layout game:
+        Result::Err error: Result::Err error
+        Result::Ok _: ball surface layout game
+
+fn full_frame %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel Result unit GuiError \surface\face\layout\game:
+    let w gui_rgba8888_software_surface_width &*surface
+    let h gui_rgba8888_software_surface_height &*surface
+    let mut status fill &mut *surface gui_rect_new 0 0 w h ground
+    if is_ok &status then set status hud &mut *surface face layout game else unit
+    let field_rect frame_rect layout board_bounds
+    if is_ok &status then set status fill &mut *surface field_rect track else unit
+    let mut i 0
+    while and lt i breakout_brick_count is_ok &status:
+        do:
+            if breakout_visible game i then set status brick &mut *surface layout i else unit
+            set i add i 1
+    if is_ok &status then set status banner &mut *surface face layout game else unit
+    if is_ok &status then set status actors &mut *surface layout game else unit
+    status
+
+//: ## 差分描画
+//: 前後の球と移動したパドル、消えたブロック、変更した得点の外接矩形を転送する。
+//: 円を囲む矩形の隅で隣のブロックまで消去した場合は、ブロックの色を復元する。
+fn overlaps %fn &GuiRect fn &GuiRect bool \a\b:
+    let horizontal and lt x a gui_rect_right b lt x b gui_rect_right a
+    let vertical and lt y a gui_rect_bottom b lt y b gui_rect_bottom a
+    and horizontal vertical
+
+fn include %fn DirtyRegion fn GuiRect DirtyRegion \region\rect:
+    dirty_region_merge region DirtyRegion::Rect rect
+
+fn update_frame %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel impure fn &BreakoutModel Result DirtyRegion GuiError \surface\face\layout\before\game:
+    let last ball_rect layout before
+    let next ball_rect layout game
+    let old_bar board_rect layout breakout_paddle before
+    let bar board_rect layout breakout_paddle game
+    let moved ne x &old_bar x &bar
+    let mut area include DirtyRegion::Rect last next
+    let mut status fill &mut *surface last track
+    if and moved is_ok &status:
+        then:
+            set area include include area old_bar bar
+            set status fill &mut *surface old_bar track
+        else unit
+    let points ne breakout_score before breakout_score game
+    if and points is_ok &status:
+        then:
+            set area include area score_rect layout
+            set status score_panel &mut *surface face layout game
+        else unit
+    let mut i 0
+    while and lt i breakout_brick_count is_ok &status:
+        do:
+            let rect board_rect layout breakout_brick i
+            if breakout_visible game i:
+                then:
+                    if overlaps &last &rect then set status brick &mut *surface layout i else unit
+                else:
+                    if breakout_visible before i:
                         then:
-                            true
-                        else:
-                            let next_idx %i32 add idx 1
-                            breakout_has_once_flag_loop next_idx count
-                Option::None:
-                    let next_idx %i32 add idx 1
-                    breakout_has_once_flag_loop next_idx count
+                            set status fill &mut *surface rect track
+                            set area include area rect
+                        else unit
+            set i add i 1
+    if and is_ok &status or moved overlaps &last &bar:
+        then set status paddle &mut *surface layout game
+        else unit
+    if is_ok &status then set status ball &mut *surface layout game else unit
+    match status:
+        Result::Err error: Result::Err error
+        Result::Ok _: Result::Ok area
 
-fn breakout_has_once_flag %impure fn void bool \void:
-    let count %i32 cliarg_count
-    breakout_has_once_flag_loop 1 count
+fn changed %fn &BreakoutModel fn &BreakoutModel bool \a\b:
+    let ball_moved or ne breakout_ball_x a breakout_ball_x b ne breakout_ball_y a breakout_ball_y b
+    let old_paddle breakout_paddle a
+    let new_paddle breakout_paddle b
+    let slider ne x &old_paddle x &new_paddle
+    or ball_moved or slider ne breakout_score a breakout_score b
 
-fn breakout_print_status %impure fn BreakoutModel unit \model:
-    print "breakout ball x = "
-    let ball_x %i32 breakout_ball_x &model
-    println ball_x
-    print "breakout destroyed = "
-    let destroyed %i32 breakout_destroyed &model
-    println destroyed
+fn display %impure fn WindowId impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn &BreakoutModel impure fn &BreakoutModel impure fn bool Result unit GuiError \window\surface\face\layout\before\game\initial:
+    let rebuild or initial or ne phase_id before phase_id game ne breakout_lives before breakout_lives game
+    if rebuild:
+        then:
+            match full_frame &mut *surface face layout game:
+                Result::Err error: Result::Err error
+                Result::Ok _: transfer window &*surface DirtyRegion::Full
+        else:
+            if changed before game:
+                then:
+                    match update_frame &mut *surface face layout before game:
+                        Result::Err error: Result::Err error
+                        Result::Ok region: transfer window &*surface region
+                else Result::Ok unit
 
-fn breakout_run_once %impure fn BreakoutModel unit \model:
-    let stepped %BreakoutModel breakout_tick model
-    match breakout_present_frame stepped:
-        Result::Ok _:
-            breakout_print_status stepped
-        Result::Err _:
-            println "breakout gui protocol error"
+//: ## 時刻と入力待機
+//: 60 Hz の固定ステップで物理計算を進める。ミリ秒の差に 60 を掛け、
+//: 1000 に達するたびに 1 ステップ実行する。端数を繰り越すため、
+//: 16 ms と 17 ms の待機が累積してもステップ数は経過時間に対応する。
+//: 長い停止の後にゲームが急進することを防ぐため、一度の追従は最大 100 ms とする。
+struct Clock:
+    time %i64
+    remainder %i32
 
-fn breakout_event_loop %impure fn BreakoutModel unit \initial_model:
-    let mut model %BreakoutModel initial_model
-    let mut running %bool true
+impl Clone for Clock:
+    fn clone %fn &Clock Clock \clock:
+        *clock
+
+impl Copy for Clock:
+    fn copy_mark %fn Clock Clock \clock:
+        clock
+
+struct Turn:
+    clock %Clock
+    steps %i32
+    input %Option GuiEvent
+
+fn ticking %fn &Controls bool \state:
+    match breakout_phase field::get_ref state "game":
+        BreakoutPhase::Playing: true
+        BreakoutPhase::Ready: ne direction state 0
+        _: false
+
+fn elapsed %fn &Clock fn i64 i32 \clock\time:
+    let millis sub time *field::get_ref clock "time"
+    wrap min extend_s 100 max extend_s 0 millis
+
+fn credit %fn &Clock fn i64 i32 \clock\time:
+    add *field::get_ref clock "remainder" mul 60 elapsed clock time
+
+fn turn %impure fn WindowId impure fn &Clock impure fn bool Result Turn GuiError \window\clock\active:
+    match now:
+        Result::Err error: Result::Err error
+        Result::Ok before:
+            let remaining max 0 sub 1000 credit clock before
+            let timeout if active then div_s add remaining 59 60 else 60000
+            match wait window timeout:
+                Result::Err error: Result::Err error
+                Result::Ok input:
+                    match now:
+                        Result::Err error: Result::Err error
+                        Result::Ok after:
+                            let total if active then credit clock after else 0
+                            let next Clock after rem_s total 1000
+                            Result::Ok Turn next div_s total 1000 input
+
+//: イベントの到着時刻まで以前の入力で更新し、次のステップから新しい入力を適用する。
+fn advance_controls %fn Controls fn i32 Controls \state\count:
+    let motion direction &state
+    let mut game %BreakoutModel *field::get_ref &state "game"
+    let mut i 0
+    while lt i count:
+        do:
+            set game breakout_tick game motion
+            set i add i 1
+    let mut next state
+    field::put next "game" game
+    next
+
+struct Session:
+    controls %Controls
+    size %GuiSize
+
+impl Clone for Session:
+    fn clone %fn &Session Session \session:
+        *session
+
+impl Copy for Session:
+    fn copy_mark %fn Session Session \session:
+        session
+
+fn same_size %fn &GuiSize fn &GuiSize bool \a\b:
+    and eq width a width b eq height a height b
+
+fn apply_turn %fn &Layout fn Session fn Turn Option Session \layout\session\update:
+    let controls %Controls *field::get_ref &session "controls"
+    let size %GuiSize *field::get_ref &session "size"
+    let next advance_controls controls *field::get_ref &update "steps"
+    match update.input:
+        Option::None: some Session next size
+        Option::Some event:
+            match resize size event:
+                Option::None: none
+                Option::Some pixels: some Session handle_event layout next event pixels
+
+//: ポインターの移動が頻発しても、進行中の描画回数はステップ数を上限とする。
+//: 一時停止や発射などの状態変化は次のステップを待たずに反映する。
+fn render_due %fn &BreakoutModel fn &BreakoutModel fn i32 bool \shown\current\steps:
+    or gt steps 0 or not playing current ne phase_id shown phase_id current
+
+//: ## 表示面の寿命
+//: 同じ寸法の間は画素面を保持し、寸法変更時にはゲームの状態を次の面へ引き継ぐ。
+//: 閉鎖要求と入力エラーを区別し、どちらの場合も画素面、書体、ウィンドウの順で解放する。
+fn interact %impure fn WindowId impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn &Layout impure fn Session impure fn i64 Result Option Session GuiError \window\surface\face\layout\initial\time:
+    let mut session initial
+    let size %GuiSize *field::get_ref &initial "size"
+    let mut shown %BreakoutModel *field::get_ref field::get_ref &initial "controls" "game"
+    let mut clock Clock time 0
+    let mut running true
+    let mut result %Result Option Session GuiError Result::Ok Option::None
     while running:
         do:
-            match next_window_event main_window:
-                Result::Ok event_result:
-                    match event_result:
-                        Option::Some web_event:
-                            set model breakout_update_event model web_event
-                            match breakout_present_frame model:
-                                Result::Ok _:
-                                    unit
-                                Result::Err _:
-                                    println "breakout gui protocol error";
-                                    set running false
-                        Option::None:
-                            set running false
-                Result::Err _:
-                    println "breakout gui input unsupported";
+            let active ticking field::get_ref &session "controls"
+            match turn window &clock active:
+                Result::Err error:
                     set running false
+                    set result Result::Err error
+                Result::Ok sample:
+                    set clock *field::get_ref &sample "clock"
+                    let count %i32 *field::get_ref &sample "steps"
+                    match apply_turn layout session sample:
+                        Option::None: set running false
+                        Option::Some next:
+                            set session next
+                            if same_size &size field::get_ref &next "size":
+                                then:
+                                    let current %BreakoutModel *field::get_ref field::get_ref &next "controls" "game"
+                                    if render_due &shown &current count:
+                                        then:
+                                            match display window &mut *surface face layout &shown &current false:
+                                                Result::Ok _: set shown current
+                                                Result::Err error:
+                                                    set running false
+                                                    set result Result::Err error
+                                        else unit
+                                else:
+                                    set result Result::Ok Option::Some next
+                                    set running false
+    result
 
-fn main %impure fn void unit \void:
-    let model0 %BreakoutModel breakout_init
-    if:
-        breakout_has_once_flag
-        then:
-            breakout_run_once model0
-        else:
-            match breakout_present_frame model0:
-                Result::Ok _:
-                    breakout_event_loop model0
-                Result::Err _:
-                    println "breakout gui protocol error"
+fn play_size %impure fn WindowId impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn Session impure fn bool Result Option Session GuiError \window\surface\face\session\once:
+    let game field::get_ref field::get_ref &session "controls" "game"
+    let layout layout_for *field::get_ref &session "size"
+    match display window &mut *surface face &layout game game true:
+        Result::Err error: Result::Err error
+        Result::Ok _:
+            if once:
+                then:
+                    print "breakout ball x = "
+                    println breakout_ball_x game
+                    print "breakout destroyed = "
+                    println breakout_destroyed game
+                    Result::Ok Option::None
+                else:
+                    match now:
+                        Result::Err error: Result::Err error
+                        Result::Ok time: interact window surface face &layout session time
+
+fn play_session %impure fn WindowId impure fn &GuiFontRegisteredFace impure fn Session impure fn bool Result Option Session GuiError \window\face\session\once:
+    let size field::get_ref &session "size"
+    match gui_rgba8888_software_surface_create width size height size:
+        Result::Err failure:
+            match gui_rgba8888_software_surface_create_error_kind &failure:
+                GuiRgba8888SoftwareSurfaceErrorKind::OutOfMemory: Result::Err GuiError::ResourceExhausted
+                _: Result::Err GuiError::InvalidGeometry
+        Result::Ok raw:
+            let mut surface raw
+            let result play_size window &mut surface face session once
+            match gui_rgba8888_software_surface_free surface:
+                Result::Err _: Result::Err GuiError::BackendFailure
+                Result::Ok _: result
+
+fn breakout_has_once_flag %impure fn void bool \void:
+    let count cliarg_count
+    let mut i 1
+    let mut once false
+    while lt i count:
+        do:
+            match cliarg_get i:
+                Option::Some arg:
+                    if eq arg "--once" then set once true else unit
+                Option::None: unit
+            set i add i 1
+    once
+
+fn run %impure fn WindowId impure fn &GuiFontRegisteredFace Result unit GuiError \window\face:
+    let once breakout_has_once_flag
+    let game if once then breakout_tick breakout_toggle breakout_init 0 else breakout_init
+    let initial Controls game 0 PointerCapture::Idle
+    let mut session Session initial initial_size
+    let mut status %Result unit GuiError Result::Ok unit
+    let mut running true
+    while running:
+        do:
+            match play_session window face session once:
+                Result::Err error:
+                    set running false
+                    set status Result::Err error
+                Result::Ok next:
+                    match next:
+                        Option::Some active: set session active
+                        Option::None: set running false
+    status
+
+fn open_game %impure fn void Result unit GuiError \void:
+    let size initial_size
+    match open width &size height &size "NEPLg2 Breakout":
+        Result::Err error: Result::Err error
+        Result::Ok window:
+            let status %Result unit GuiError match font:
+                Result::Err error: Result::Err error
+                Result::Ok face:
+                    let played run window &face
+                    gui_font_registered_face_free face
+                    played
+            let closed close window
+            match status:
+                Result::Err error: Result::Err error
+                Result::Ok _: closed
+
+fn main %impure fn void i32 \void:
+    match open_game:
+        Result::Ok _: 0
+        Result::Err error:
+            match error:
+                GuiError::Unsupported: println "breakout gui unsupported"
+                GuiError::MissingCapability: println "breakout gui missing capability"
+                GuiError::ResourceExhausted: println "breakout gui resource exhausted"
+                GuiError::InvalidGeometry: println "breakout gui invalid geometry"
+                GuiError::InvalidColor: println "breakout gui invalid color"
+                GuiError::InvalidCommand: println "breakout gui invalid command"
+                GuiError::BackendFailure: println "breakout gui backend failure"
+            1

@@ -1,0 +1,206 @@
+//: # 登録済み書体によるラベルの描画
+//: 組方向に沿って文字列を配置し、表示面と交差する範囲だけに白いマスクを生成する。
+//: 書体の取得と描画結果の転送は呼び出し元が担当する。座標と寸法の単位は画素である。
+
+#indent 4
+
+#import "./measure" as { measure, GuiFontRasterMeasure }
+#import "./raster" as { rasterize, GuiFontRasterStyle, GuiFontRasterText, GuiFontRasterError }
+#import "./registered_face" as { GuiFontRegisteredFace }
+#import "alloc/gui/render2d/software_surface" as { GuiRgba8888SoftwareSurfaceOwner, gui_rgba8888_software_surface_width, gui_rgba8888_software_surface_height, gui_rgba8888_software_surface_free, blend }
+#import "alloc/io/bytebuf" as { ByteBuf, free }
+#import "core/cast" as *
+#import "core/field" as field
+#import "core/gui/color" as { Rgba8888, rgba8888_new }
+#import "core/gui/error" as { GuiError }
+#import "core/gui/font" as { GuiWritingMode }
+#import "core/gui/geometry" as { GuiPoint, GuiSize, GuiRect }
+#import "core/gui/geometry" as geometry
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/str" as { len }
+#import "core/traits/copy" as *
+
+//: 文字の進行方向について、原点に合わせる位置を先頭、中央、末尾から選択する。
+//: 縦書きでは順に上端、中央、下端に対応する。
+pub enum TextAlign:
+    Left
+    Center
+    Right
+
+impl Clone for TextAlign:
+    fn clone %fn &TextAlign TextAlign \self:
+        *self
+
+impl Copy for TextAlign:
+    fn copy_mark %fn TextAlign TextAlign \self:
+        self
+
+//: 横書きでは原点の y 座標を先頭行の上端とする。縦書きでは x 座標を右端の列の左端とする。
+//: em は 1 から 1024 までとし、文字色は合成時に適用する。
+pub struct Label:
+    origin %GuiPoint
+    text %str
+    em %i32
+    align %TextAlign
+    mode %GuiWritingMode
+    color %Rgba8888
+
+//: 描画先の矩形と、その左上を原点とするラスタライズ条件を保持する。
+struct TextPlacement:
+    rect %GuiRect
+    style %GuiFontRasterStyle
+
+//: 画素列は矩形の幅を 4 倍したバイト数ごとに次の行へ進む。各画素の第 4 バイトが被覆率を表す。
+pub struct LabelMask:
+    rect %GuiRect
+    pixels %ByteBuf
+
+//: マスクの画素列を取り出す。使用後の解放は呼び出し元が担当する。
+pub fn into_pixels %fn LabelMask ByteBuf \tile:
+    tile.pixels
+
+//: 文字の進行方向について、指定した位置に先頭、中央、末尾を合わせる。
+fn displacement %fn TextAlign fn i64 i64 \align\extent:
+    match align:
+        TextAlign::Left: %i64 cast 0
+        TextAlign::Center: div_s extent %i64 cast 2
+        TextAlign::Right: extent
+
+//: 座標と寸法の差を i64 で求める。画面内に収まる部分だけを描画する。
+//: 縦書きでは最初の列が右端にあり、改行ごとに 1 em 左に移動する。
+fn placement %fn &Label fn &GuiSize fn &GuiFontRasterMeasure Result Option TextPlacement GuiFontRasterError \label\screen\extent:
+    let em *field::get_ref label "em"
+    let vertical match *field::get_ref label "mode":
+        GuiWritingMode::VerticalRl: true
+        _: false
+    let align *field::get_ref label "align"
+    let origin field::get_ref label "origin"
+    let x %i64 cast geometry::x origin
+    let y %i64 cast geometry::y origin
+    let screen_width %i64 cast geometry::width screen
+    let screen_height %i64 cast geometry::height screen
+    let width *field::get_ref extent "width"
+    let height *field::get_ref extent "height"
+    let zero %i64 cast 0
+    let start_x if vertical x sub x displacement align width
+    let start_y if vertical sub y displacement align height y
+    let edge if vertical add start_x %i64 cast em add start_x width
+    let baseline add start_y *field::get_ref extent "baseline"
+    //: 字形の輪郭の張り出しと縦組の句読点の移動に半角分の余白を設ける。
+    let padding %i64 cast div_s add em 1 2
+    let left max zero sub sub edge width padding
+    let top max zero sub start_y padding
+    let right min screen_width add edge padding
+    let bottom min screen_height add add start_y height padding
+    let w sub right left
+    let h sub bottom top
+    let origin_x sub start_x left
+    let origin_y sub baseline top
+    let limit %i64 cast 8192
+    let lower sub zero limit
+    let visible and gt w zero gt h zero
+    let x_ok and ge origin_x lower le origin_x limit
+    let y_ok and ge origin_y lower le origin_y limit
+    if or not visible eq height zero:
+        then: Result::Ok Option::None
+        else:
+            if and and x_ok y_ok and le w limit le h limit:
+                then:
+                    let image_width %i32 cast w
+                    let image_height %i32 cast h
+                    let white %u8 cast 255
+                    let clear %u8 cast 0
+                    let foreground rgba8888_new white white white white
+                    let background rgba8888_new clear clear clear clear
+                    let style GuiFontRasterStyle image_width image_height cast origin_x cast origin_y em foreground background
+                    let rect geometry::gui_rect_new cast left cast top image_width image_height
+                    Result::Ok Option::Some TextPlacement rect style
+                else: Result::Err GuiFontRasterError::InvalidCoordinate
+
+//: 寸法と組方向を検査し、本文を一度走査して配置を求める。空文字列や面積のない表示面では画素を確保しない。
+fn layout %fn &GuiFontRegisteredFace fn &GuiSize fn &Label fn &GuiFontRasterText Result Option TextPlacement GuiFontRasterError \face\screen\label\run:
+    let em *field::get_ref label "em"
+    let width geometry::width screen
+    let height geometry::height screen
+    if or lt width 0 lt height 0:
+        then: Result::Err GuiFontRasterError::InvalidCoordinate
+        else:
+            if or le em 0 gt em 1024:
+                then: Result::Err GuiFontRasterError::InvalidStyle
+                else:
+                    if or eq len *field::get_ref label "text" 0 or eq width 0 eq height 0:
+                        then: Result::Ok Option::None
+                        else:
+                            match measure face run em:
+                                Result::Err e: Result::Err e
+                                Result::Ok extent: placement label screen &extent
+
+//: 表示面に収まる部分を透明な背景に白で描画する。表示面外または空の文字列には空の結果を返す。
+//: 文字色はマスクの被覆率に含めない。出力に必要な領域は描画矩形の面積の 4 倍である。
+pub fn mask %fn &GuiFontRegisteredFace fn GuiSize fn &Label Result Option LabelMask GuiFontRasterError \face\screen\label:
+    let run GuiFontRasterText *field::get_ref label "text" *field::get_ref label "mode"
+    match layout face &screen label &run:
+        Result::Err e: Result::Err e
+        Result::Ok output:
+            match output:
+                Option::None: Result::Ok Option::None
+                Option::Some placed:
+                    let rect *field::get_ref &placed "rect"
+                    match rasterize face run field::get_ref &placed "style":
+                        Result::Err e: Result::Err e
+                        Result::Ok pixels: Result::Ok Option::Some LabelMask rect pixels
+
+//: ラスタライズの失敗を描画 API の分類に対応付ける。詳細が必要な場合は mask で元の診断を取得できる。
+fn paint_error %fn GuiFontRasterError GuiError \error:
+    match error:
+        GuiFontRasterError::InvalidStyle: GuiError::InvalidGeometry
+        GuiFontRasterError::InvalidCoordinate: GuiError::InvalidGeometry
+        GuiFontRasterError::InvalidText: GuiError::InvalidCommand
+        GuiFontRasterError::UnsupportedWritingMode: GuiError::Unsupported
+        GuiFontRasterError::Font _: GuiError::Unsupported
+        GuiFontRasterError::Storage: GuiError::ResourceExhausted
+        GuiFontRasterError::Composite: GuiError::BackendFailure
+
+//: ラベルを指定色で合成し、成功時は画素面の所有権を返す。空のマスクでは画素面をそのまま返す。
+//: 失敗時は画素面を解放する。書体の借用は呼び出しの終了時に終わる。
+//: 合成に要する時間は表示面と交差する描画矩形の面積に比例する。
+pub fn draw %fn GuiRgba8888SoftwareSurfaceOwner fn &GuiFontRegisteredFace fn Label Result GuiRgba8888SoftwareSurfaceOwner GuiError \surface\face\label:
+    let width gui_rgba8888_software_surface_width &surface
+    let height gui_rgba8888_software_surface_height &surface
+    let screen geometry::gui_size_new width height
+    match mask face screen &label:
+        Result::Err failure:
+            match gui_rgba8888_software_surface_free surface:
+                Result::Ok _: Result::Err paint_error failure
+                Result::Err _: Result::Err GuiError::BackendFailure
+        Result::Ok output:
+            match output:
+                Option::None: Result::Ok surface
+                Option::Some tile:
+                    let rect tile.rect
+                    let pixels into_pixels tile
+                    let result blend 4 surface rect label.color &pixels
+                    free pixels
+                    result
+
+//: ## 画素面の排他借用
+//: 既存の面にラベルを合成する。成功時も失敗時も画素面の所有権は呼び出し元に残る。
+//: マスクを生成できない場合は書き込みを行わない。合成中の失敗では画素が部分的に変化し得る。
+//: 一時領域の大きさと合成時間は、面に含まれる描画矩形の面積に比例する。
+pub fn draw %impure fn &mut GuiRgba8888SoftwareSurfaceOwner impure fn &GuiFontRegisteredFace impure fn Label Result unit GuiError \surface\face\label:
+    let width gui_rgba8888_software_surface_width &*surface
+    let height gui_rgba8888_software_surface_height &*surface
+    let screen geometry::gui_size_new width height
+    match mask face screen &label:
+        Result::Err failure: Result::Err paint_error failure
+        Result::Ok output:
+            match output:
+                Option::None: Result::Ok unit
+                Option::Some tile:
+                    let rect tile.rect
+                    let pixels into_pixels tile
+                    let result blend 4 surface rect label.color &pixels
+                    free pixels
+                    result

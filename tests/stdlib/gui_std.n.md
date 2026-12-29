@@ -871,3 +871,139 @@ fn main %impure fn void i32 \void:
     let shown test_report_print_stdout checks
     test_report_exit_code shown
 ```
+
+## 画素配列の行間隔とバイト数の上限
+
+1 行分と全行分のバイト数が i32 で表せる最大の寸法を検査する。余白のある行では、最後の行の余白も含めて上限と比較する。
+
+neplg2:test
+case: gui_pixel_buffer_size_boundaries
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "core/gui" as *
+#import "core/math" as *
+#import "core/result" as *
+#import "std/gui/surface" as *
+#import "std/gui/window" as *
+
+fn rejected %fn SurfaceId fn i32 fn i32 fn i32 bool \surface\width\height\stride:
+    match gui_pixel_buffer_descriptor surface width height stride ColorFormat::FormatRgba8888:
+        Result::Err error:
+            match error:
+                GuiError::InvalidGeometry:
+                    true
+                _:
+                    false
+        Result::Ok _:
+            false
+
+fn main %fn void i32 \void:
+    let surface unwrap_ok surface_id_result 1
+    let widest unwrap_ok gui_pixel_buffer_descriptor surface 536870911 1 2147483644 ColorFormat::FormatRgba8888
+    let padded unwrap_ok gui_pixel_buffer_descriptor surface 1 268435455 8 ColorFormat::FormatRgba8888
+    let width_ok eq 536870911 gui_pixel_buffer_width &widest
+    let padding_ok eq 8 gui_pixel_buffer_stride_bytes &padded
+    let row_ok and rejected surface 536870912 1 4 rejected surface 1073741824 1 0
+    let total_ok and rejected surface 1 536870912 4 rejected surface 1 268435456 8
+    let stride_ok and rejected surface 2 1 4 rejected surface 2 1 9
+    let width_rejected and rejected surface 0 1 4 rejected surface -1 1 4
+    let height_rejected and rejected surface 1 0 4 rejected surface 1 -1 4
+    let positive and width_rejected height_rejected
+    if and width_ok padding_ok:
+        then:
+            if row_ok:
+                then:
+                    if total_ok:
+                        then:
+                            if and stride_ok positive 0 4
+                        else 3
+                else 2
+        else 1
+```
+
+## 表示先の色形式と寸法の制約
+
+表示先が宣言した色形式と各軸の上限を検査する。上限のない機器で受理した命令を別の描画先へ渡す場合も、受信側で寸法を照合する。記述子から直接作成した命令には、行間隔と色形式の検査を適用する。
+
+neplg2:test
+case: gui_pixel_surface_capabilities
+ret: 0
+```neplg2
+#entry main
+#target core
+#no_prelude
+#import "alloc/gui/app" as *
+#import "core/gui" as *
+#import "core/math" as *
+#import "core/option" as *
+#import "core/result" as *
+#import "core/traits/copy" as *
+#import "std/gui/host" as *
+#import "std/gui/offscreen" as *
+#import "std/gui/runtime" as *
+#import "std/gui/surface" as *
+#import "std/gui/window" as *
+
+fn invalid_geometry <.T: Copy> %fn Result .T GuiError bool \result:
+    match result:
+        Result::Err error:
+            match error:
+                GuiError::InvalidGeometry:
+                    true
+                _:
+                    false
+        Result::Ok _:
+            false
+
+fn unsupported <.T: Copy> %fn Result .T GuiError bool \result:
+    match result:
+        Result::Err error:
+            gui_error_is_unsupported error
+        Result::Ok _:
+            false
+
+fn present %fn GuiPixelBufferDescriptor GuiRuntimeCommand \descriptor:
+    let frame unwrap_ok frame_id_result 2
+    let surface_frame gui_surface_frame frame descriptor dirty_region_full
+    GuiRuntimeCommand::PresentSurface gui_surface_present_pixel_frame surface_frame
+
+fn main %fn void i32 \void:
+    let device gui_host_new gui_capabilities_device_pixel ColorFormat::FormatRgba8888 true none
+    let rgb gui_host_new gui_capabilities_device_pixel ColorFormat::FormatRgb565 true none
+    let window gui_host_new gui_capabilities_window_pixel 3 2 none
+    let small gui_host_new gui_capabilities_offscreen_pixel 2 2 none
+    let target gui_host_new gui_capabilities_offscreen_pixel 3 2 none
+    let frame present_surface 1 2 3 2 16 ColorFormat::FormatRgba8888 dirty_region_full
+    let taller present_surface 1 2 3 3 16 ColorFormat::FormatRgba8888 dirty_region_full
+    let native_frame present_surface 1 2 3 2 8 ColorFormat::FormatRgb565 dirty_region_full
+    let command unwrap_ok gui_runtime_interpret_effect &device frame
+    let exact is_ok gui_runtime_interpret_effect &window frame
+    let wrong_color unsupported gui_runtime_interpret_effect &rgb frame
+    let unsupported_format unsupported gui_runtime_interpret_effect &rgb native_frame
+    let over_width invalid_geometry gui_runtime_interpret_effect &small frame
+    let over_height invalid_geometry gui_runtime_interpret_effect &window taller
+    let captured unwrap_ok gui_offscreen_snapshot_from_runtime_command &target command 37
+    let exact_snapshot eq 37 gui_offscreen_snapshot_pixel_hash &captured
+    let oversized_snapshot invalid_geometry gui_offscreen_snapshot_from_runtime_command &small command 37
+    let surface unwrap_ok surface_id_result 1
+    let headless gui_capabilities_headless
+    let no_output unsupported gui_pixel_buffer_descriptor &headless surface 3 2 16 ColorFormat::FormatRgba8888
+    let short_row GuiPixelBufferDescriptor surface 3 2 4 ColorFormat::FormatRgba8888
+    let odd_format GuiPixelBufferDescriptor surface 3 2 16 ColorFormat::FormatRgb565
+    let row_error invalid_geometry gui_offscreen_snapshot_from_runtime_command &target present short_row 37
+    let color_error unsupported gui_offscreen_snapshot_from_runtime_command &target present odd_format 37
+    let raw_errors and row_error color_error
+    if and exact exact_snapshot:
+        then:
+            if and wrong_color unsupported_format:
+                then:
+                    if and over_width over_height:
+                        then:
+                            if and oversized_snapshot and no_output raw_errors 0 4
+                        else 3
+                else 2
+        else 1
+```

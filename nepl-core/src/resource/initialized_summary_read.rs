@@ -247,6 +247,12 @@ pub(super) fn record_param_read(
                 if variant.is_none() && !source.as_ref().is_some_and(|s| s.recursive) {
                     read.capture_related_length(types, params, aliases);
                 }
+                if let Some(ReadByteCount::Value(term)) = read.byte_count.as_ref() {
+                    let original = read.byte_count.replace(ReadByteCount::OwnedPrefix(term.clone()));
+                    if read.owned_prefix(types, params).is_none() {
+                        read.byte_count = original;
+                    }
+                }
                 if matches!(read.byte_count, Some(ReadByteCount::Unknown)) {
                     if let Some(count) = source.as_ref().filter(|s| !s.recursive).and_then(|s| {
                         s.requirement.input_prefix_for_update(types, s.args, params, &read, &path)

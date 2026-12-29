@@ -70,6 +70,8 @@ mod memory_definitions;
 mod nested_fields;
 #[path = "resource_ir/owner_discard.rs"]
 mod owner_discard;
+#[path = "resource_ir/owner_borrowed_prefix.rs"]
+mod owner_borrowed_prefix;
 #[path = "resource_ir/owner_prefix.rs"]
 mod owner_prefix;
 #[path = "resource_ir/owner_prefix_contract.rs"]
