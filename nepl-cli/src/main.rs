@@ -10,26 +10,25 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use check_cache::ExactCheckCacheProbe;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use nepl_core::{
     check_module_with_source_map,
-    check_module_with_source_map_resource_summary_value_cache_and_neplproof,
     compile_module_with_source_map_and_artifact_options,
     diagnostic::{render_diagnostic, Diagnostic, DiagnosticStyle},
     error::CoreError,
     loader::{Loader, SourceMap},
-    resource::ResourceSummaryValueCache,
     BuildProfile, CompilationArtifact, CompilationArtifactOptions, CompileOptions, CompileTarget,
 };
 use nepl_gui_native::NativeFontResourceHost;
-use proof_cache::ResourceProofCacheProbe;
 use wasmi::{Caller, Engine, Linker, Module, Store};
 use wasmprinter::print_bytes;
 
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
 mod bundled_checks;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
 mod check_cache;
 mod codegen_llvm;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
 mod proof_cache;
 #[cfg(any(unix, windows))]
 mod wasi_fs;
@@ -462,31 +461,35 @@ fn execute_inner(cli: Cli) -> Result<i32> {
     let active_profile = profile.unwrap_or(BuildProfile::default_source_profile());
     let program_name = cli.input.clone().unwrap_or_else(|| "<stdin>".to_string());
     let input_path = cli.input.clone();
-    let stage = cli_stage_start();
-    let exact_check_cache = if cli.check && !cli.llvm_test_entry && !cli.llvm_library {
-        input_path.as_ref().and_then(|path| {
-            ExactCheckCacheProbe::for_input(
-                Path::new(path),
-                &std_root,
-                target_override,
-                profile,
-                cli.test_mode,
-            )
-        })
-    } else {
-        None
-    };
-    cli_stage_finish("exact_check_path_probe", stage);
-    if let Some(cache) = exact_check_cache.as_ref() {
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+    let exact_check_cache = {
         let stage = cli_stage_start();
-        if cache.hit() {
+        let exact_check_cache = if cli.check && !cli.llvm_test_entry && !cli.llvm_library {
+            input_path.as_ref().and_then(|path| {
+                check_cache::ExactCheckCacheProbe::for_input(
+                    Path::new(path),
+                    &std_root,
+                    target_override,
+                    profile,
+                    cli.test_mode,
+                )
+            })
+        } else {
+            None
+        };
+        cli_stage_finish("exact_check_path_probe", stage);
+        if let Some(cache) = exact_check_cache.as_ref() {
+            let stage = cli_stage_start();
+            if cache.hit() {
+                cli_stage_finish("exact_check_preload_hit_probe", stage);
+                cli_verbose!(cli.verbose, "DEBUG: pre-load exact --check cache hit");
+                println!("Check successful");
+                return Ok(0);
+            }
             cli_stage_finish("exact_check_preload_hit_probe", stage);
-            cli_verbose!(cli.verbose, "DEBUG: pre-load exact --check cache hit");
-            println!("Check successful");
-            return Ok(0);
         }
-        cli_stage_finish("exact_check_preload_hit_probe", stage);
-    }
+        exact_check_cache
+    };
     let stage = cli_stage_start();
     let mut loader = compiler_loader(std_root.clone());
     let module = match &cli.input {
@@ -556,16 +559,24 @@ fn execute_inner(cli: Cli) -> Result<i32> {
         profile,
         test_mode: cli.test_mode,
     };
-    if is_check {
-        let store_check_success = || {
-            if let Some(cache) = &exact_check_cache {
-                let stage = cli_stage_start();
-                if let Err(err) = cache.store_success(&loader) {
-                    cli_verbose!(cli.verbose, "DEBUG: could not store .neplcheck: {err}");
-                }
-                cli_stage_finish("exact_check_store", stage);
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+    let store_check_success = || {
+        if let Some(cache) = &exact_check_cache {
+            let stage = cli_stage_start();
+            if let Err(err) = cache.store_success(&loader) {
+                cli_verbose!(cli.verbose, "DEBUG: could not store .neplcheck: {err}");
             }
+            cli_stage_finish("exact_check_store", stage);
+        }
+    };
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+    if is_check {
+        use nepl_core::{
+            check_module_with_source_map_resource_summary_value_cache_and_neplproof,
+            resource::ResourceSummaryValueCache,
         };
+        use proof_cache::ResourceProofCacheProbe;
+
         let stage = cli_stage_start();
         let proof_cache = input_path.as_ref().and_then(|path| {
             ResourceProofCacheProbe::new(
@@ -636,11 +647,14 @@ fn execute_inner(cli: Cli) -> Result<i32> {
                 }
             }
         }
+    }
+    if is_check {
         let stage = cli_stage_start();
         let check_result = check_module_with_source_map(module, Some(source_map), options);
         cli_stage_finish("check_pipeline", stage);
         match check_result {
             Ok(()) => {
+                #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
                 store_check_success();
                 println!("Check successful");
                 return Ok(0);
@@ -706,17 +720,16 @@ fn execute_inner(cli: Cli) -> Result<i32> {
     }
 
     cli_verbose!(cli.verbose, "DEBUG: Calling compile_module");
-    let include_wat_comments = emits.contains(&Emit::Wat);
-    let artifact = match bundled_checks::compile(
-        &loader,
-        &std_root,
-        module,
-        run_target,
-        options,
-        CompilationArtifactOptions {
-            include_wat_comments,
-        },
-    ) {
+    let artifacts = CompilationArtifactOptions {
+        include_wat_comments: emits.contains(&Emit::Wat),
+    };
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "none")))]
+    let compiled = bundled_checks::compile(&loader, &std_root, module, run_target, options, artifacts);
+    #[cfg(any(target_arch = "wasm32", target_os = "none"))]
+    let compiled = compile_module_with_source_map_and_artifact_options(
+        module, Some(source_map), options, artifacts,
+    );
+    let artifact = match compiled {
         Ok(a) => {
             cli_verbose!(cli.verbose, "DEBUG: compile_module returned Ok");
             a
