@@ -712,16 +712,15 @@ fn summary_offset_operand_for_params(
     raw_aliases: Option<&RawCellAddressAliases>,
     place: &Place,
 ) -> Option<SummaryPlace> {
-    if let Some(summary) = summary_place_for_params(params, place) {
-        return Some(summary);
-    }
-    let Some(raw_aliases) = raw_aliases else {
-        return None;
+    // アドレスに変位を加えた別名は、添字を格納するフィールドを表さない。
+    // 数値の加減算は、演算から得た i32 の関係を使って変位に反映する。
+    let operand = |value: &Place| {
+        if matches!(value.projections.last(), Some(PlaceProjection::StorageOffset(_))) {
+            return None;
+        }
+        summary_place_for_params(params, value)
     };
-    raw_aliases
-        .scalar_aliases_for_value(place)
-        .into_iter()
-        .find_map(|alias| summary_place_for_params(params, &alias))
+    operand(place).or_else(|| raw_aliases?.scalar_aliases_for_value(place).iter().find_map(operand))
 }
 
 fn summary_offset_from_place(place: SummaryPlace, scale: usize, offset: i64) -> SummaryOffset {

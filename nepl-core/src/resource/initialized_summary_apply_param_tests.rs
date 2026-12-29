@@ -21,6 +21,56 @@ use super::model::{CellState, Place, PlaceProjection, ResourceOffset};
 use super::summary_projection::{SummaryOffset, SummaryPlace, SummaryProjection};
 
 #[test]
+fn an_address_view_does_not_shadow_the_numeric_offset_of_an_index() {
+    use super::model::ResourceLocal;
+    use super::summary_projection::summary_projection_for_params;
+
+    let types = TypeCtx::new();
+    let ty = types.i32();
+    let index = Place::local("index".to_string(), ty);
+    let shifted = Place::local("shifted".to_string(), ty);
+    let params = [ResourceLocal {
+        name: "index".to_string(), ty, mutable: false, place: index.clone(),
+    }];
+    let view = index.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(4)), ty,
+    );
+    let project = |aliases: &RawCellAddressAliases, place: &Place| {
+        let step = PlaceProjection::StorageOffset(ResourceOffset::Symbolic {
+            place: Box::new(place.clone()),
+        });
+        summary_projection_for_params(&params, Some(&types), Some(aliases), &step)
+    };
+
+    let mut facts = RawCellAddressAliases::default();
+    facts.add_i32_offset(&index, &shifted, 4);
+    facts.attach_offset_view(&view, &shifted);
+    assert_eq!(project(&facts, &shifted), Some(SummaryProjection::StorageOffset(
+        SummaryOffset::Offset {
+            place: Box::new(SummaryPlace { parameter_index: 0, suffix: vec![], ty }),
+            offset: 4,
+        },
+    )));
+
+    let mut bare = RawCellAddressAliases::default();
+    bare.attach_offset_view(&view, &shifted);
+    assert_eq!(project(&bare, &shifted), None);
+    let load = view.with_projection(PlaceProjection::Deref, ty);
+    assert_eq!(project(&bare, &load), Some(SummaryProjection::StorageOffset(
+        SummaryOffset::Symbolic {
+            place: Box::new(SummaryPlace {
+                parameter_index: 0,
+                suffix: vec![
+                    SummaryProjection::StorageOffset(SummaryOffset::Known(4)),
+                    SummaryProjection::Deref,
+                ],
+                ty,
+            }),
+        },
+    )));
+}
+
+#[test]
 fn param_cell_summary_instantiates_symbolic_offset_with_caller_argument() {
     let types = TypeCtx::new();
     let i32_ty = types.i32();

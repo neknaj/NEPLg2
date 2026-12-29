@@ -153,6 +153,20 @@ impl ReadByteCount {
             return false;
         }
         let Some(count) = self.instantiate(types, aliases, inputs, args) else {
+            // 反復ごとに置き換わる所有値は、現在の格納先と長さに対する
+            // 初期化の証明を要求する。以前の反復の定数値からは推定しない。
+            if let Self::OwnedPrefix(term) = self {
+                let Some(count) = term.instantiate(types, None, args) else {
+                    return false;
+                };
+                return aliases.i32_condition_is_known_true(&count, I32ValueCondition::NonNegative)
+                    && cells.initialized_raw_byte_ranges().iter().any(|range| {
+                        range.count == count && range.ty == ty
+                            && super::cell_state_raw_access::exact_address_suffix(
+                                &aliases.canonicalize(address), &aliases.canonicalize(&range.address),
+                            ).is_some_and(|suffix| suffix.is_empty())
+                    });
+            }
             let Self::Value(CountTerm::Direct(Operand::Parameter(index))) = self else {
                 return false;
             };
@@ -221,8 +235,37 @@ impl RawCellInitializationVariantParamRequirement {
         if self.byte_count.is_some() {
             return None;
         }
-        let [base @ .., StorageOffset(SummaryOffset::Symbolic { place }), Deref] =
-            self.suffix.as_slice() else {
+        let [address @ .., Deref] = self.suffix.as_slice() else { return None };
+        // 加算の結合順により、添字は定数変位の前に現れる場合も、
+        // 加算済みの数値として現れる場合もある。反復中に変化する添字を
+        // 初回の値で固定せず、範囲を導けない読み取りは未知のまま伝える。
+        for (at, projection) in address.iter().enumerate().rev() {
+            let StorageOffset(offset) = projection else { break };
+            let place = match offset {
+                SummaryOffset::Known(_) | SummaryOffset::Unknown => continue,
+                SummaryOffset::Symbolic { place } | SummaryOffset::Offset { place, .. }
+                | SummaryOffset::ScaledSymbolic { place, .. }
+                | SummaryOffset::ScaledOffset { place, .. } => place,
+            };
+            if !place.suffix.is_empty() || types.resolve_id(place.ty) != types.i32() {
+                continue;
+            }
+            let arg = args.get(place.parameter_index)?;
+            let Some(inputs) = inputs.filter(|f| f.repeated(arg) && f.operand(arg).is_none()) else {
+                continue;
+            };
+            if self.guards.is_empty() && storage_size_bytes(types, self.ty) == 1 {
+                if let Some(read) = inputs.literal_index_limit(arg)
+                    .and_then(|limit| self.index_range(address, at, offset, limit))
+                {
+                    return Some(read);
+                }
+            }
+            if at + 1 != address.len() || !matches!(offset, SummaryOffset::Symbolic { .. }) {
+                return Some(self.range_read(at, ReadByteCount::Unknown));
+            }
+        }
+        let [base @ .., StorageOffset(SummaryOffset::Symbolic { place })] = address else {
             return None;
         };
         if !place.suffix.is_empty() || types.resolve_id(place.ty) != types.i32() {
@@ -256,11 +299,59 @@ impl RawCellInitializationVariantParamRequirement {
             }
             _ => ReadByteCount::Unknown,
         };
+        Some(self.range_read(base.len(), byte_count))
+    }
+
+    /// 0 ≤ i < limit から、倍率を掛ける前の変位と前後の定数変位を含めた
+    /// 最初と最後の位置を求める。間隔が 1 を超える場合も全区間の初期化を要求する。
+    fn index_range(
+        &self,
+        address: &[SummaryProjection],
+        at: usize,
+        offset: &SummaryOffset,
+        limit: i32,
+    ) -> Option<Self> {
+        use SummaryOffset::{Known, Offset, ScaledOffset, ScaledSymbolic, Symbolic};
+        use SummaryProjection::StorageOffset;
+        let (shift, scale) = match offset {
+            Symbolic { .. } => (0, 1),
+            Offset { offset, .. } => (*offset, 1),
+            ScaledSymbolic { scale, .. } => (0, *scale),
+            ScaledOffset { offset, scale, .. } => (*offset, *scale),
+            _ => return None,
+        };
+        let position = |index| {
+            let ResourceOffset::Known(n) = super::summary_projection::resource_offset_from_shifted_scaled_i32(
+                index, shift, scale,
+            )? else { return None };
+            Some(n)
+        };
+        let mut start = position(0)?;
+        let width = position(limit.checked_sub(1)?)?.checked_sub(start)?.checked_add(1)?;
+        let mut base = address.len();
+        for (i, step) in address.iter().enumerate().rev() {
+            let StorageOffset(part) = step else { break };
+            base = i;
+            if i != at {
+                let Known(bytes) = part else { return None };
+                start = start.checked_add(*bytes)?;
+            }
+        }
+        i32::try_from(start.checked_add(width - 1)?).ok()?;
+        let count = CountTerm::Direct(Operand::Literal(i32::try_from(width).ok()?));
+        let mut read = self.range_read(base, ReadByteCount::Value(count));
+        if start != 0 {
+            read.suffix.insert(base, StorageOffset(Known(start)));
+        }
+        Some(read)
+    }
+
+    fn range_read(&self, base_len: usize, byte_count: ReadByteCount) -> Self {
         let mut widened = self.clone();
-        widened.suffix.truncate(base.len());
-        widened.suffix.push(Deref);
+        widened.suffix.truncate(base_len);
+        widened.suffix.push(SummaryProjection::Deref);
         widened.byte_count = Some(byte_count);
-        Some(widened)
+        widened
     }
 
     /// 範囲を証明できなかったときは、先頭 1 セルの初期化で代用しない。

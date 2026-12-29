@@ -4,11 +4,11 @@
 use super::{CellTable, I32ValueCondition, InitializedRawByteRange, InitializedRawRangeUnit};
 use super::{Place, RawCellAddressAliases, ResourceFunction, Vec};
 use crate::resource::collection_slot_owner_carrier::type_carries_collection_slot_owner;
-use crate::resource::compiler_memory_place::region_token_raw_field_place;
+use crate::resource::compiler_memory_place::{mem_ptr_raw_field_place, region_token_raw_field_place};
 use crate::resource::i32_scalar_return_facts::I32ScalarReturnAlias;
 use crate::resource::model::{CellState, PlaceProjection};
 use crate::resource::place_utils::{place_with_suffix, projection_result_type};
-use crate::resource_primitives::type_is_owner_token;
+use crate::resource_primitives::{type_is_owner_token, type_is_raw_pointer};
 use crate::types::{TypeCtx, TypeId};
 
 mod borrowed;
@@ -66,6 +66,9 @@ pub(in crate::resource) fn project_input_ranges(
     // 仮引数側に渡すのは初期化範囲だけで、使用量の定数性は仮定しない。
     project_empty_ranges(types, function, cells, aliases, args, returned, &mut out);
     borrowed::project(types, function, cells, aliases, args, &mut out);
+    // 移動元と長さの対応を確定してから、呼び出し元で範囲を発見した順序だけを除く。
+    // 検査の前提と再利用の照合に同じ順序を使う。
+    out.sort_unstable();
     out
 }
 
@@ -184,16 +187,29 @@ pub(super) fn projected_type(
     Some(types.resolve_id(ty))
 }
 
+fn raw_field_parent(types: &TypeCtx, root: &Place, address: &Place) -> Option<Place> {
+    let [prefix @ .., PlaceProjection::Field { .. }] = address.suffix_after(root)? else {
+        return None;
+    };
+    let ty = projected_type(types, root.ty, prefix)?;
+    Some(place_with_suffix(root, prefix, ty))
+}
+
 pub(in crate::resource) fn owned_raw_field(types: &TypeCtx, root: &Place, address: &Place) -> bool {
-    let Some([prefix @ .., PlaceProjection::Field { .. }]) = address.suffix_after(root) else {
-        return false;
-    };
-    let Some(ty) = projected_type(types, root.ty, prefix) else {
-        return false;
-    };
-    if !type_is_owner_token(types, ty) || type_carries_collection_slot_owner(types, ty) {
-        return false;
+    let Some(owner) = raw_field_parent(types, root, address) else { return false };
+    type_is_owner_token(types, owner.ty)
+        && !type_carries_collection_slot_owner(types, owner.ty)
+        && region_token_raw_field_place(types, &owner, types.i32()) == *address
+}
+
+/// アドレスを記録する際は借用したポインタも追跡する。所有値の
+/// 初期化範囲を返す証明では、引き続き所有者のフィールドだけを扱う。
+pub(in crate::resource) fn raw_address_field(types: &TypeCtx, root: &Place, address: &Place) -> bool {
+    let Some(holder) = raw_field_parent(types, root, address) else { return false };
+    if type_is_raw_pointer(types, holder.ty) {
+        mem_ptr_raw_field_place(types, &holder, types.i32()) == *address
+    } else {
+        type_is_owner_token(types, holder.ty)
+            && region_token_raw_field_place(types, &holder, types.i32()) == *address
     }
-    let owner = place_with_suffix(root, prefix, ty);
-    region_token_raw_field_place(types, &owner, types.i32()) == *address
 }

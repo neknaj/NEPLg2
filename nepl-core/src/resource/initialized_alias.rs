@@ -1,5 +1,6 @@
 extern crate alloc;
 
+mod loop_storage;
 mod merge;
 pub(super) use merge::common_facts;
 
@@ -318,18 +319,10 @@ impl RawCellAddressAliases {
             .collect::<Vec<_>>();
         let mut moved = ScalarFactCopies::default();
         moved.extend_from(self, source, target);
-        let projected = |groups: &[Vec<Place>]| {
-            address_groups::groups_with_replaced_prefix(groups, source, target)
-                .into_iter()
-                .filter(|group| {
-                    group
-                        .iter()
-                        .any(|place| owner_alias_place_has_raw_projection(place, target))
-                })
-                .collect::<Vec<_>>()
-        };
-        let groups = projected(&self.groups);
-        let possible = self.possible_groups.as_deref().map(projected);
+        let groups = address_groups::owner_groups(&self.groups, source, target, None);
+        let possible = self.possible_groups.as_ref().map(|aliases| {
+            address_groups::owner_groups(aliases, source, target, Some(&self.groups))
+        });
         self.clear(target);
         for group in groups {
             self.union_group(&group);

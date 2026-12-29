@@ -7,7 +7,7 @@ use crate::resource::cell_state_raw_range::{InitializedRawByteRange, Initialized
 use crate::resource::initialized_prefix_proof::owned_raw_field;
 use crate::resource::initialized_variant::PendingVariantRawCellInitializations;
 use crate::resource::model::{Place, PlaceProjection, ResourceFunction};
-use crate::resource::place_utils::place_with_suffix;
+use crate::resource::place_utils::{place_with_suffix, projection_result_type};
 use crate::resource::summary_projection::instantiate_summary_suffix_with_types;
 use crate::resource::variant_name::variant_names_match;
 
@@ -54,6 +54,47 @@ impl RawCellInitializationVariantParamRequirement {
                         && !variant_names_match(value, variant)
             )
         })
+    }
+
+    /// 更新した所有値の長さを入力の式に戻せない場合、同じ型の所有値が
+    /// 引数中に占める位置を照合し、更新前の長さを呼び出しの事前条件とする。
+    /// 更新後の読み出しは関数本体で、その時点の長さに対して別途検査する。
+    pub(in crate::resource) fn input_prefix_for_update(
+        &self,
+        types: &TypeCtx,
+        args: &[Place],
+        params: &[ResourceLocal],
+        read: &Self,
+        address_path: &[PlaceProjection],
+    ) -> Option<ReadByteCount> {
+        let ReadByteCount::OwnedPrefix(CountTerm::Projected { parameter, path }) =
+            self.byte_count.as_ref()?
+        else {
+            return None;
+        };
+        if *parameter != self.param_index || !read.suffix.ends_with(&self.suffix) {
+            return None;
+        }
+        let root = params.get(read.param_index)?;
+        let mut ty = root.place.ty;
+        let mut selectors = Vec::new();
+        for step in address_path.get(..read.suffix.len() - self.suffix.len())? {
+            selectors.push(match step {
+                PlaceProjection::Field { index, .. } => Selector::Field(*index),
+                PlaceProjection::TupleField { index, .. } => Selector::Tuple(*index),
+                PlaceProjection::EnumPayload { variant } => Selector::Payload(variant.clone()),
+                _ => return None,
+            });
+            ty = projection_result_type(types, ty, step)?;
+        }
+        if !types.same_type(ty, args.get(*parameter)?.ty) {
+            return None;
+        }
+        selectors.extend_from_slice(path);
+        Some(ReadByteCount::OwnedPrefix(CountTerm::Projected {
+            parameter: read.param_index,
+            path: selectors.into_boxed_slice(),
+        }))
     }
 
     pub(in crate::resource) fn owned_prefix(

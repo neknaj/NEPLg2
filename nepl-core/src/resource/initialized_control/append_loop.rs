@@ -34,8 +34,11 @@ pub(in crate::resource) fn certify(
     let proofs = &engine.raw_init_summaries.prefix_proofs;
     let from_call = proofs.checking(engine.function);
     let proof = prove(engine, condition, body, paths, ranges, entry, from_call);
-    if from_call && proof.is_none() {
-        proofs.reject_loop();
+    if proof.is_none() {
+        proofs.reject_nested_loop();
+        if from_call {
+            proofs.reject_loop();
+        }
     }
 }
 
@@ -83,7 +86,9 @@ fn prove(
             .add_i32_condition(&fact.count, I32ValueCondition::NonNegative);
     }
     state.cells.extend_initialized_raw_byte_ranges(facts.clone());
-    let invariant = preserved(engine, state, body, &mut facts, &owners)?;
+    let invariant = engine.raw_init_summaries.prefix_proofs.check_loop(|| {
+        preserved(engine, state, body, &mut facts, &owners)
+    })?;
     if use_invariant {
         // 初回だけの変数の値や別名を、後続の分岐の根拠にしない。
         paths.fill(invariant);
@@ -292,7 +297,10 @@ fn preserved(
         if facts.is_empty() {
             return None;
         }
-        let next = merge_resource_check_states(&ends);
+        let mut next = merge_resource_check_states(&ends);
+        if !owners.is_empty() {
+            next.raw_aliases.project_loop_storage(&next.cells);
+        }
         if next == ends[0] {
             return Some(next);
         }

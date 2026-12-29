@@ -62,11 +62,12 @@ pub(super) fn collect(inputs: &ReadInputs<'_>) -> LoopReads {
             let mut window_id = None;
             let mut changed = BTreeSet::new();
             let mut bounds = BTreeMap::new();
+            let mut condition_reads = BTreeMap::new();
             for (ops, guard) in [
                 (condition_ops, None),
                 (body_ops, condition_fact.as_ref()),
             ] {
-                visit_ops(ops, &mut |op| {
+                visit_ops_with_prefix(ops, &mut |_, op| {
                     if let Some(target) = written_local(op) {
                         changed.insert(target.clone());
                     }
@@ -75,9 +76,15 @@ pub(super) fn collect(inputs: &ReadInputs<'_>) -> LoopReads {
                     if !writes.contains(source) {
                         return;
                     }
+                    // リテラルとの比較は呼び出しに渡した一時値を参照する。
+                    // 条件部で直接読み出した変数だけを記録し、本体で同じ値が
+                    // 保たれている間だけ、その変数に比較の上限を適用する。
+                    if guard.is_none() && condition_fact.is_some() {
+                        condition_reads.insert(output, source);
+                    }
                     let bound = guard.filter(|_| !changed.contains(source)).and_then(|fact| {
                         *bounds.entry(source.clone()).or_insert_with(|| {
-                            upper_bound(inputs, fact, source, &writes, || {
+                            upper_bound(inputs, fact, source, &condition_reads, &writes, || {
                                 seeds.contains(source) && increments_once(body_ops, source)
                             })
                         })
@@ -158,21 +165,25 @@ fn upper_bound<'a>(
     inputs: &ReadInputs<'_>,
     guard: &'a ResourceConditionFact,
     source: &Place,
+    condition_reads: &BTreeMap<&Place, &Place>,
     writes: &BTreeSet<Place>,
     inductive: impl FnOnce() -> bool,
 ) -> Option<&'a Place> {
     use ResourceConditionFact::{All, I32Relation, NonNegative, Positive};
     use ResourceI32RelationOp::{Gt, Lt};
 
+    let is_index = |value: &Place| {
+        value == source || condition_reads.get(value).copied() == Some(source)
+    };
     let mut nonnegative = false;
     let mut upper = None;
     let mut stack = alloc::vec![guard];
     while let Some(fact) = stack.pop() {
         match fact {
             All(parts) => stack.extend(parts),
-            NonNegative { place } | Positive { place } if place == source => nonnegative = true,
+            NonNegative { place } | Positive { place } if is_index(place) => nonnegative = true,
             I32Relation { left: index, op: Lt, right: limit }
-            | I32Relation { left: limit, op: Gt, right: index } if index == source => {
+            | I32Relation { left: limit, op: Gt, right: index } if is_index(index) => {
                 // 呼び出し側に渡せる上限を優先する。局所値が上限なら
                 // 条件部と本体で変更されない場合に限って関数内の証明に使う。
                 if inputs.operand(limit).is_some()

@@ -147,7 +147,7 @@ impl ParamAccessRequirements<'_> {
                     &place,
                     inputs,
                     None,
-                    recursive.then_some(source.suffix.as_slice()),
+                    Some(CallReadSource { requirement: source, args, recursive }),
                     &ReadGuard::substitute(inputs, args, &source.guards),
                     source.byte_count.as_ref().map(|count| {
                         count.substitute(engine, params, inputs, aliases, args, recursive)
@@ -157,6 +157,12 @@ impl ParamAccessRequirements<'_> {
         );
         self.discharge_slot_read(types, output, start);
     }
+}
+
+pub(super) struct CallReadSource<'a> {
+    requirement: &'a RawCellInitializationVariantParamRequirement,
+    args: &'a [Place],
+    recursive: bool,
 }
 
 /// 事前条件は可能な読み出し位置の和集合である。局所変数依存の位置は未知として
@@ -169,7 +175,7 @@ pub(super) fn record_param_read(
     cell: &Place,
     inputs: Option<&ReadInputs<'_>>,
     variant: Option<&str>,
-    recursive_source: Option<&[SummaryProjection]>,
+    source: Option<CallReadSource<'_>>,
     inherited: &[ReadGuard],
     byte_count: Option<ReadByteCount>,
 ) {
@@ -210,8 +216,8 @@ pub(super) fn record_param_read(
                     summary_projection_for_params(params, Some(types), Some(aliases), projection)
                         .unwrap_or(SummaryProjection::StorageOffset(SummaryOffset::Unknown))
                 }).collect::<Vec<_>>();
-                if let Some(source) = recursive_source {
-                    widen_recursive_access(source, &mut suffix);
+                if let Some(source) = source.as_ref().filter(|s| s.recursive) {
+                    widen_recursive_access(&source.requirement.suffix, &mut suffix);
                 }
                 if let Some(ReadByteCount::Value(term)) = &mut count {
                     term.prefer_read_parameter(types, params, aliases, param_index);
@@ -233,6 +239,13 @@ pub(super) fn record_param_read(
                     suffix,
                     ty: cell.ty,
                 };
+                if matches!(read.byte_count, Some(ReadByteCount::Unknown)) {
+                    if let Some(count) = source.as_ref().filter(|s| !s.recursive).and_then(|s| {
+                        s.requirement.input_prefix_for_update(types, s.args, params, &read, &path)
+                    }) {
+                        read.byte_count = Some(count);
+                    }
+                }
                 if matches!(read.byte_count, Some(ReadByteCount::OwnedPrefix(_)))
                     && read.owned_prefix(types, params).is_none()
                 {

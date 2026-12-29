@@ -278,6 +278,54 @@ fn main %impure fn void i32 \void:
 }
 
 #[test]
+fn an_index_borrowed_before_a_builder_move_cannot_extend_the_initialized_range() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "core/field" as field
+#import "core/result" as *
+#import "core/str" as text
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "alloc/io/bytebuilder" as b
+#import "alloc/string/builder" as s
+#import "alloc/string/builder" as { StringBuilder }
+
+struct Request:
+    builder %StringBuilder
+    index %i32
+
+fn extend %fn StringBuilder fn i32 StringBuilder \input\start:
+    let mut out input
+    let mut i start
+    while lt i 3:
+        do:
+            set out s::sb_append out "x"
+            set i add i 1
+    out
+
+fn main %impure fn void i32 \void:
+    let empty s::string_builder_from_byte_builder unwrap_ok b::byte_builder_with_capacity 8
+    let request Request s::sb_append empty "s" 0
+    let start add *field::get_ref &request "index" 1
+    let out extend field::get request "builder" start
+    text::len s::sb_build out
+"#;
+    compile_resource_source_with_target(source, CompileTarget::Wasm)
+        .expect("the initial byte and the two appended bytes are initialized");
+    let gap = source.replace(
+        "    text::len s::sb_build out",
+        r#"    let raw s::string_builder_into_byte_builder out
+    let invalid s::string_builder_from_byte_builder b::byte_builder_with_len raw 4
+    text::len s::sb_build invalid"#,
+    );
+    assert_ne!(source, gap);
+    assert_compile_resource_source_reports_code(
+        &gap, CompileTarget::Wasm, "resource.cell.uninit",
+    );
+}
+
+#[test]
 fn a_scalar_callback_can_append_to_an_incoming_success_payload() {
     let source = r#"#entry main
 #target core

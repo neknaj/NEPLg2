@@ -55,7 +55,6 @@ pub(super) fn candidates(
                 supported &= effect.is_proof_pure();
             }
             ResourceOp::IndirectCall { .. }
-            | ResourceOp::Loop { .. }
             | ResourceOp::Borrow { kind: BorrowKind::Unique, .. }
             | ResourceOp::RawMemory { .. } | ResourceOp::CollectionStorageRelocate { .. }
             | ResourceOp::CollectionSlotLifecycle { .. }
@@ -89,7 +88,7 @@ fn read_only_condition(engine: &ResourceCheckEngine<'_>, ops: &[ResourceOp]) -> 
             effect.is_proof_pure() && (target.scalar().is_some() || matches!(
                 target,
                 ResourceCallTarget::User { name, .. }
-                    if engine.types.resolve_id(output.ty) == engine.types.bool()
+                    if [engine.types.bool(), engine.types.i32()].contains(&engine.types.resolve_id(output.ty))
                         && args.iter().all(|arg| engine.types.is_copy(arg.ty)
                             && !type_can_carry_checked_pointer_input(engine.types, arg.ty))
                         && engine.raw_init_summaries.get(name).is_none_or(|summary| {

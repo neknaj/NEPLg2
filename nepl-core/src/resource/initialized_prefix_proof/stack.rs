@@ -22,6 +22,7 @@ struct ProofState {
     active: Vec<Frame>,
     completed: Vec<Completed>,
     rejected: bool,
+    loops: LoopChecks,
 }
 
 #[derive(Debug)]
@@ -29,6 +30,25 @@ struct Frame {
     name: String,
     dependencies: Dependencies,
     unproven_loop: bool,
+    loops: LoopChecks,
+}
+
+/// 呼び出しをまたいでループの不変条件を共有しない。内側のループで
+/// 証明に失敗した場合は、同じ関数の外側の反復でその結果を利用できない。
+#[derive(Debug, Default)]
+struct LoopChecks {
+    depth: usize,
+    checks: usize,
+    failed: bool,
+}
+
+impl ProofState {
+    fn loops(&mut self) -> &mut LoopChecks {
+        match self.active.last_mut() {
+            Some(frame) => &mut frame.loops,
+            None => &mut self.loops,
+        }
+    }
 }
 
 struct Completed {
@@ -46,17 +66,21 @@ impl ProofState {
         // 再帰を形成し得るのは、再利用する検査の経路上にある呼び出しだけである。
         // 完了済みの別の枝で検査した同名関数は、この判定に含めない。
         self.completed.iter().enumerate().find_map(|(index, entry)| {
-            if entry.name != name || entry.answer.ranges.is_empty()
-                || entry.assumptions.as_slice() != assumptions
+            if entry.name != name
                 || entry.address_params.as_slice() != address_params
+                || entry.assumptions.as_slice() != assumptions
             {
                 return None;
             }
-            let cyclic = self.completed[..index].iter().enumerate().any(|(i, child)| {
-                entry.dependencies & (1 << i) != 0
-                    && self.active.iter().any(|frame| frame.name == child.name)
-            });
-            (!cyclic).then(|| (entry.dependencies | (1 << index), entry.answer.clone()))
+            let mut pending = entry.dependencies;
+            while pending != 0 {
+                let child = &self.completed[pending.trailing_zeros() as usize];
+                if self.active.iter().any(|frame| frame.name == child.name) {
+                    return None;
+                }
+                pending &= pending - 1;
+            }
+            Some((entry.dependencies | (1 << index), entry.answer.clone()))
         })
     }
 }
@@ -65,6 +89,37 @@ impl ProofStack {
     /// 呼び出しごとの再検査では、最初の反復だけで得た範囲を返さない。
     pub(in crate::resource) fn checking(&self, name: &str) -> bool {
         self.0.borrow().active.last().is_some_and(|frame| frame.name == name)
+    }
+
+    pub(in crate::resource) fn check_loop<T>(&self, check: impl FnOnce() -> Option<T>) -> Option<T> {
+        {
+            let mut state = self.0.borrow_mut();
+            let loops = state.loops();
+            if loops.failed || loops.depth >= MAX_DEPTH || loops.checks >= MAX_CHECKS {
+                loops.failed = true;
+                return None;
+            }
+            loops.depth += 1;
+            loops.checks += 1;
+        }
+        let answer = check();
+        let mut state = self.0.borrow_mut();
+        let loops = state.loops();
+        loops.depth -= 1;
+        loops.failed |= answer.is_none();
+        let failed = loops.failed;
+        if loops.depth == 0 {
+            *loops = LoopChecks::default();
+        }
+        if failed { None } else { answer }
+    }
+
+    pub(in crate::resource) fn reject_nested_loop(&self) {
+        let mut state = self.0.borrow_mut();
+        let loops = state.loops();
+        if loops.depth > 0 {
+            loops.failed = true;
+        }
     }
 
     pub(in crate::resource) fn reject_loop(&self) {
@@ -100,11 +155,12 @@ impl ProofStack {
             }
             state.active.push(Frame {
                 name: String::from(name), dependencies: 0, unproven_loop: false,
+                loops: LoopChecks::default(),
             });
         }
         let result = check();
         let mut state = self.0.borrow_mut();
-        let Frame { name, dependencies, unproven_loop } =
+        let Frame { name, dependencies, unproven_loop, .. } =
             state.active.pop().expect("active prefix proof");
         let result = if unproven_loop { ProvenRanges::default() } else { result };
         let rejected = state.rejected;
@@ -116,12 +172,13 @@ impl ProofStack {
             if let Some(parent) = state.active.last_mut() {
                 parent.dependencies |= dependencies | (1 << index);
             }
-            // 保証のない呼び出しも完了順と検査回数に含める。
+            // 範囲を証明できなかった場合も前提と依存先を保持する。
+            // 再帰や上限超過で中断した検査はここに到達しない。
             state.completed.push(Completed {
                 name,
                 dependencies,
-                assumptions: if result.ranges.is_empty() { Vec::new() } else { assumptions.to_vec() },
-                address_params: if result.ranges.is_empty() { Vec::new() } else { address_params.to_vec() },
+                assumptions: assumptions.to_vec(),
+                address_params: address_params.to_vec(),
                 answer: result.clone(),
             });
         }

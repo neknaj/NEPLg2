@@ -18,6 +18,82 @@ fn unknown_offset(base: &Place) -> Place {
     )
 }
 
+fn first_field(base: &Place) -> Place {
+    base.clone().with_projection(
+        PlaceProjection::Field {
+            index: 0,
+            offset_bytes: 0,
+        },
+        base.ty,
+    )
+}
+
+#[test]
+fn returning_a_payload_preserves_conditional_field_origins_and_retires_the_source() {
+    let input = local("builder");
+    let argument = Place::temporary(ResourceId(1), input.ty);
+    let payload = local("result").with_projection(
+        PlaceProjection::EnumPayload {
+            variant: "Ok".into(),
+        },
+        input.ty,
+    );
+    let output = local("output");
+    let origin = first_field(&input);
+    let old = first_field(&payload);
+    let field = first_field(&output);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.mark(&input);
+    aliases.copy_alias_if_tracked(&input, &argument);
+    aliases.copy_possible_return_aliases(&[(&first_field(&argument), &old)]);
+    assert!(aliases.conditional_aliases_for(&old).contains(&origin));
+    let mut retired = alloc::vec::Vec::new();
+    aliases.move_returned_owner_aliases(&payload, &output, &mut retired);
+    for place in &retired {
+        aliases.clear_scalar_facts(place);
+    }
+
+    assert!(aliases.conditional_aliases_for(&field).contains(&origin));
+    assert!(!aliases.aliases_for(&field).contains(&origin));
+    assert!(!aliases.possible_aliases_for(&field).contains(&old));
+    assert!(!aliases.possible_aliases_for(&origin).contains(&old));
+    let address = |base: &Place| {
+        first_field(base).with_projection(
+            PlaceProjection::StorageOffset(ResourceOffset::Known(0)),
+            base.ty,
+        )
+    };
+    assert!(aliases
+        .conditional_aliases_for(&address(&output))
+        .contains(&address(&input)));
+}
+
+#[test]
+fn unrelated_conditional_aliases_do_not_change_a_definite_field_transfer() {
+    let input = first_field(&local("input"));
+    let source = local("source");
+    let field = first_field(&source);
+    let output = local("output");
+    let target = first_field(&output);
+    for unrelated in [false, true] {
+        let mut aliases = RawCellAddressAliases::default();
+        aliases.mark(&input);
+        aliases.copy_alias_if_tracked(&input, &field);
+        if unrelated {
+            let other = local("other");
+            let candidate = local("candidate");
+            aliases.mark(&other);
+            aliases.copy_possible_return_aliases(&[(&other, &candidate)]);
+            assert!(aliases.conditional_aliases_for(&candidate).contains(&other));
+        }
+        assert!(aliases.aliases_for(&field).contains(&input));
+        aliases.move_returned_owner_aliases(&source, &output, &mut alloc::vec::Vec::new());
+        assert!(!aliases.aliases_for(&target).contains(&input));
+        assert!(aliases.conditional_aliases_for(&target).is_empty());
+        assert!(!aliases.possible_aliases_for(&target).contains(&field));
+    }
+}
+
 #[test]
 fn unknown_displacements_remain_distinct_after_overwriting_the_base_and_a_result() {
     let base = local("base");

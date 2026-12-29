@@ -135,6 +135,120 @@ fn main %fn i32 i32 \base:
     }
 }
 
+#[test]
+fn byte_reads_use_the_same_range_for_each_grouping_of_index_and_header() {
+    for expression in [
+        "add address s add 4 idx",
+        "add address s add idx 4",
+        "add add address s 4 idx",
+        "add add address s idx 4",
+    ] {
+        let program = format!(r#"#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+#import "core/mem/raw" as raw
+
+fn address %fn str i32 \s:
+    #intrinsic "str_addr" s
+
+fn read %fn str fn i32 i32 \s\idx:
+    raw::load_u8 {expression}
+
+fn main %fn void i32 \void:
+    let htext "ab"
+    let _ read htext 0
+    let _ read htext 1
+    let _ read htext -1
+    let _ read htext 2
+    read htext 2147483647
+"#);
+        assert_byte_read_diagnostics(&program, &["read htext -1", "read htext 2\n", "read htext 2147483647"]);
+    }
+}
+
+#[test]
+fn shifted_and_scaled_reads_cannot_reuse_the_first_loop_index() {
+    let program = r#"#entry main
+#target core
+#no_prelude
+#import "core/math/i32/arith" as *
+#import "core/math/i32/compare" as *
+#import "core/mem/raw" as raw
+
+fn address %fn str i32 \s:
+    #intrinsic "str_addr" s
+
+fn grouped %fn str fn i32 i32 \s\idx:
+    raw::load_u8 add address s add 4 idx
+
+fn trailing %fn str fn i32 i32 \s\idx:
+    raw::load_u8 add add address s idx 4
+
+fn doubled %fn str fn i32 i32 \s\idx:
+    raw::load_u8 add add address s 4 mul 2 idx
+
+fn shifted %fn str fn i32 i32 \s\idx:
+    let lower -4
+    raw::load_u8 add address s sub idx lower
+
+fn main %fn void i32 \void:
+    let htext "ab"
+    let mut i 0
+    while lt i 3:
+        do:
+            let _ grouped htext 1
+            let _ trailing htext 1
+            let _ doubled htext 0
+            let _ shifted htext 1
+            let _ grouped htext i
+            let _ trailing htext i
+            let _ doubled htext i
+            let _ shifted htext i
+            set i add i 1
+    0
+"#;
+    let indexed = ["grouped htext i", "trailing htext i", "doubled htext i", "shifted htext i"];
+    assert_byte_read_diagnostics(program, &indexed);
+    let two = program.replace("while lt i 3", "while lt i 2");
+    assert_byte_read_diagnostics(&two, &["doubled htext i"]);
+    assert_byte_read_diagnostics(&two.replace("\"ab\"", "\"abc\""), &[]);
+    let reversed = two.replace("while lt i 2", "while gt 2 i");
+    assert_byte_read_diagnostics(&reversed, &["doubled htext i"]);
+    let computed = two.replace("while lt i 2", "while lt sub i 1 2");
+    assert_byte_read_diagnostics(&computed, &indexed);
+    let negative = two.replace("let mut i 0", "let mut i -1");
+    assert_byte_read_diagnostics(&negative, &indexed);
+    let advanced = two.replace("            set i add i 1\n", "")
+        .replace("        do:\n", "        do:\n            set i add i 1\n");
+    assert_byte_read_diagnostics(&advanced, &indexed);
+    let overflow = program.replace("while lt i 3", "while lt i 2147483647");
+    assert_byte_read_diagnostics(&overflow, &indexed);
+}
+
+fn assert_byte_read_diagnostics(program: &str, calls: &[&str]) {
+    let expected: Vec<_> = calls.iter().map(|call| program.find(*call).unwrap()).collect();
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        let (hir, types) = monomorphize_resource_source_with_target(program, target);
+        let ir = lower_hir_module(&hir, &types);
+        let report = check_resource_initialized_moves(&ir, &types);
+        let mut rejected = Vec::new();
+        for diagnostic in &report.diagnostics {
+            match diagnostic {
+                ResourceCheckDiagnostic::CellUnavailable {
+                    operation: ResourceCheckOperation::RawMemoryLoadCell,
+                    state: CellState::Uninit,
+                    span,
+                    ..
+                } if span.file_id == FileId(0) => rejected.push(span.start as usize),
+                other => panic!("{target:?} {program}: {other:#?}"),
+            }
+        }
+        rejected.sort_unstable();
+        assert_eq!(rejected, expected, "{target:?} {program}");
+    }
+}
+
 const BULK: &str = include_str!("../../../stdlib/core/mem/pointer/bulk.nepl");
 
 fn zero_transfer_facts(bulk: &str, target: CompileTarget) -> Vec<(RawMemoryOp, bool)> {

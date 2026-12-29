@@ -6,6 +6,8 @@ use crate::source_map::CompilerMemoryType;
 use crate::span::Span;
 use crate::types::{TypeCtx, TypeId, TypeKind};
 
+mod address_argument;
+
 fn packet_types() -> (TypeCtx, TypeId, TypeId) {
     let mut types = TypeCtx::new();
     let integer = types.i32();
@@ -197,10 +199,15 @@ fn zero_arguments_only_supplement_a_proved_field_when_stored_in_the_result() {
         scalar_ty: types.i32(),
     };
     assert_eq!(project(&cells, &[returned]), vec![field.clone(), external.clone()]);
-    cells.extend_initialized_raw_byte_ranges(vec![InitializedRawByteRange {
-        count: args[1].clone(), ..actual
-    }]);
-    assert_eq!(project(&cells, &[]), vec![field, external]);
+    let second = InitializedRawByteRange { count: args[1].clone(), ..actual.clone() };
+    cells.extend_initialized_raw_byte_ranges(vec![second.clone()]);
+    let forward = project(&cells, &[]);
+    assert_eq!(forward, vec![field, external]);
+    let mut reversed = CellTable::default();
+    reversed.set_state(&args[0], CellState::Moved);
+    reversed.mark_initialized(&args[1]);
+    reversed.extend_initialized_raw_byte_ranges(vec![second, actual]);
+    assert_eq!(project(&reversed, &[]), forward);
 }
 
 #[test]
@@ -688,9 +695,69 @@ fn recursive_proofs_discard_the_entire_call_chain() {
     assert!(answer.ranges.is_empty());
 
     let answer = proofs.evaluate("outer", &input, &[], || {
-        for _ in 0..stack::MAX_CHECKS {
-            proofs.evaluate("no_guarantee", &input, &[], ProvenRanges::default);
+        for index in 0..stack::MAX_CHECKS {
+            proofs.evaluate(&alloc::format!("branch{index}"), &input, &[], ProvenRanges::default);
         }
+        result.clone()
+    });
+    assert!(answer.ranges.is_empty());
+}
+
+#[test]
+fn repeated_empty_answers_consume_one_check_per_distinct_premise() {
+    let (types, ty, owner) = packet_types();
+    let value = Place::local("packet".into(), ty);
+    let input = [packet_range(&types, &value, owner)];
+    let other = [packet_range(&types, &Place::local("other".into(), ty), owner)];
+    let result = packet_proof(&types, &value, &input[0]);
+    let proofs = ProofStack::default();
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        let mut checks = 0;
+        for _ in 0..stack::MAX_CHECKS * 2 {
+            let empty = proofs.evaluate("branch", &input, &[1], || {
+                checks += 1;
+                proofs.reject_loop();
+                result.clone()
+            });
+            assert!(empty.ranges.is_empty());
+        }
+        assert_eq!(checks, 1);
+        for (ranges, addresses) in [(&other, [1]), (&input, [2])] {
+            let checked = proofs.evaluate("branch", ranges, &addresses, || result.clone());
+            assert_eq!(checked.ranges, result.ranges);
+        }
+        result.clone()
+    });
+    assert_eq!(answer.ranges, result.ranges);
+    let fresh = proofs.evaluate("branch", &input, &[1], || result.clone());
+    assert_eq!(fresh.ranges, result.ranges);
+}
+
+#[test]
+fn a_cached_empty_answer_does_not_hide_a_transitive_cycle() {
+    let (types, ty, owner) = packet_types();
+    let value = Place::local("packet".into(), ty);
+    let input = [packet_range(&types, &value, owner)];
+    let result = packet_proof(&types, &value, &input[0]);
+    let proofs = ProofStack::default();
+    let answer = proofs.evaluate("outer", &input, &[], || {
+        // 関係のない枝を先に完了し、依存先をビット列の上位側に置く。
+        for index in 0..stack::MAX_CHECKS / 2 {
+            proofs.evaluate(&alloc::format!("sibling{index}"), &input, &[], ProvenRanges::default);
+        }
+        proofs.evaluate("A", &input, &[], || {
+            proofs.evaluate("B", &input, &[], ProvenRanges::default)
+        });
+        proofs.evaluate("C", &input, &[], || {
+            proofs.evaluate("A", &input, &[], || panic!("already checked"))
+        });
+        proofs.evaluate("B", &input, &[1], || {
+            proofs.evaluate("C", &input, &[], || {
+                proofs.evaluate("A", &input, &[], || {
+                    proofs.evaluate("B", &input, &[], || panic!("recursive proof"))
+                })
+            })
+        });
         result.clone()
     });
     assert!(answer.ranges.is_empty());
@@ -725,4 +792,44 @@ fn proof_depth_is_independent_of_the_number_of_completed_branches() {
         result.clone()
     });
     assert_eq!(answer.ranges, result.ranges);
+}
+
+#[test]
+fn loop_guarantees_require_all_nested_checks_in_the_same_function() {
+    let proofs = ProofStack::default();
+    assert!(proofs.check_loop(|| {
+        proofs.reject_nested_loop();
+        Some(())
+    }).is_none());
+    assert!(proofs.check_loop(|| {
+        proofs.evaluate("other", &[], &[], || {
+            proofs.reject_nested_loop();
+            proofs.reject_loop();
+            ProvenRanges::default()
+        });
+        Some(())
+    }).is_some());
+    assert!(proofs.check_loop(|| {
+        let _ = proofs.check_loop(|| None::<()>);
+        Some(())
+    }).is_none());
+    assert_eq!(proofs.check_loop(|| Some(17)), Some(17));
+}
+
+#[test]
+fn loop_checks_bound_replay_and_reset_for_the_next_independent_loop() {
+    fn descend(proofs: &ProofStack, depth: usize) -> Option<()> {
+        if depth == 0 { return Some(()); }
+        proofs.check_loop(|| descend(proofs, depth - 1))
+    }
+    let proofs = ProofStack::default();
+    assert!(descend(&proofs, stack::MAX_DEPTH).is_some());
+    assert!(descend(&proofs, stack::MAX_DEPTH + 1).is_none());
+    assert!(proofs.check_loop(|| {
+        for _ in 0..stack::MAX_CHECKS {
+            let _ = proofs.check_loop(|| Some(()));
+        }
+        Some(())
+    }).is_none());
+    assert!(descend(&proofs, stack::MAX_DEPTH).is_some());
 }

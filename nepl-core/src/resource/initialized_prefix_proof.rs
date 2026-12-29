@@ -32,7 +32,7 @@ mod returned;
 mod stack;
 #[cfg(test)]
 mod tests;
-pub(super) use arguments::{owned_raw_field, project_input_ranges};
+pub(super) use arguments::{owned_raw_field, project_input_ranges, raw_address_field};
 pub(super) use callback::scalar_callback;
 pub(super) use count::ProvenRanges;
 pub(super) use join::{preserve_returned_ranges, range_is_in_output};
@@ -107,14 +107,20 @@ pub(super) fn returned_ranges_for_call(
     // 再検査では、実引数の指す領域と別名が存在する位置だけを引き継ぐ。
     let mut address_params = Vec::new();
     for (index, arg) in args.iter().enumerate() {
-        if engine.types.resolve_id(arg.ty) == engine.types.i32()
-            && (engine.raw_address_view_source_is_known(cells, aliases, arg)
-                || !aliases.conditional_aliases_for(arg).is_empty())
-        {
+        if address_argument(engine.types, cells, aliases, arg) {
             address_params.push(index);
         }
     }
     prove_returned_ranges(engine, function, &assumptions, &address_params)
+}
+
+fn address_argument(
+    types: &crate::types::TypeCtx,
+    cells: &CellTable,
+    aliases: &RawCellAddressAliases,
+    arg: &Place,
+) -> bool {
+    types.resolve_id(arg.ty) == types.i32() && aliases.has_storage_origin(types, cells, arg)
 }
 
 /// 各反復で所有者を入れ替える場合、引数から戻り値への固定した対応が

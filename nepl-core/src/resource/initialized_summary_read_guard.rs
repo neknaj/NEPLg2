@@ -54,6 +54,14 @@ impl<'a> ReadInputs<'a> {
         self.loop_read(place).map(|(offset, _)| offset)
     }
 
+    /// 同じ反復で添字以外の数値や基底が書き換わる場合、初回の基底へ範囲を適用しない。
+    pub(super) fn literal_index_limit(&self, place: &Place) -> Option<i32> {
+        match self.loop_read(place)? {
+            (LoopOffset::Below(Operand::Literal(limit)), Some(_)) if limit > 0 => Some(limit),
+            _ => None,
+        }
+    }
+
     fn loop_read(&self, place: &Place) -> Option<(LoopOffset, Option<&loop_window::LoopWindow>)> {
         let PlaceRoot::Temporary(id) = place.root else { return None };
         if !place.projections.is_empty() || !self.repeated(place) {

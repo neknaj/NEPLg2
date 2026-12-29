@@ -2,7 +2,9 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use super::initialized_alias::RawCellAddressAliases;
-use super::initialized_alias_rank::prefer_stable_canonical;
+use super::initialized_alias_rank::{
+    owner_alias_place_has_raw_projection, prefer_stable_canonical,
+};
 use super::initialized_alias_utils::groups_overlap;
 use super::model::{Place, PlaceProjection};
 use super::place_utils::{place_with_suffix, push_unique_place, replace_place_prefix};
@@ -144,42 +146,113 @@ pub(super) fn groups_with_replaced_prefix(
     source: &Place,
     target: &Place,
 ) -> Vec<Vec<Place>> {
-    let mut out = Vec::new();
-    for group in groups {
-        let mut mapped = Vec::new();
-        let mut replaces_group_member = false;
-        for place in group {
-            if let Some(replacement) = replace_place_prefix(place, source, target) {
-                push_unique_place(&mut mapped, &replacement);
-                replaces_group_member = true;
-            }
-        }
-        if mapped.is_empty() {
-            extend_group(&mut mapped, group, source);
-            if !mapped.is_empty() {
-                push_unique_place(&mut mapped, target);
-            }
-        }
-        if mapped.is_empty() {
-            continue;
-        }
+    groups
+        .iter()
+        .filter_map(|group| group_with_replaced_prefix(group, source, target))
+        .collect()
+}
 
-        if !replaces_group_member {
+fn fixed_field(place: &Place, base: &Place) -> bool {
+    place.suffix_after(base).is_some_and(|path| {
+        !path.is_empty()
+            && path.iter().all(|step| {
+                matches!(
+                    step,
+                    PlaceProjection::Field { .. }
+                        | PlaceProjection::TupleField { .. }
+                        | PlaceProjection::EnumPayload { .. }
+                )
+            })
+    })
+}
+
+fn group_with_replaced_prefix(
+    group: &[Place],
+    source: &Place,
+    target: &Place,
+) -> Option<Vec<Place>> {
+    let mut mapped = Vec::new();
+    for place in group {
+        if let Some(replacement) = replace_place_prefix(place, source, target) {
+            // 空でない固定射影の接尾辞と終点の型は置換後も変わらない。
+            // 根の型や変位内の変数を置換したときだけ異なる位置が一致し得る。
+            if fixed_field(place, source) {
+                mapped.push(replacement);
+            } else {
+                push_unique_place(&mut mapped, &replacement);
+            }
+        }
+    }
+    if mapped.is_empty() {
+        extend_group(&mut mapped, group, source);
+        if mapped.is_empty() {
+            return None;
+        }
+        push_unique_place(&mut mapped, target);
+        return Some(mapped);
+    }
+    // 置換先を除いた後の組と、置換先を起点とする組は交わらない。
+    let mut merged: Vec<Place> = group
+        .iter()
+        .filter(|place| place.suffix_after(target).is_none())
+        .cloned()
+        .collect();
+    merged.extend(mapped);
+    Some(merged)
+}
+
+/// 所有者の移動では、後から変位を加えて読むフィールドの供給元も追跡する。
+/// 置換前の各位置は高々一つの確定した組に属する。候補がその組を越える場合に
+/// 限り、固定射影を条件付きの対応として引き継ぐ。
+pub(super) fn owner_groups(
+    groups: &[Vec<Place>],
+    source: &Place,
+    target: &Place,
+    definite: Option<&[Vec<Place>]>,
+) -> Vec<Vec<Place>> {
+    let mut out = Vec::new();
+    let mut membership: Option<BTreeMap<&Place, usize>> = None;
+    for group in groups {
+        let Some(mapped) = group_with_replaced_prefix(group, source, target) else {
+            continue;
+        };
+        if mapped
+            .iter()
+            .any(|p| owner_alias_place_has_raw_projection(p, target))
+        {
             out.push(mapped);
             continue;
         }
-
-        let mut merged: Vec<Place> = group
+        let Some(known) = definite else { continue };
+        let Some(field) = group.iter().find(|p| fixed_field(p, source)) else {
+            continue;
+        };
+        // 置換先にだけ属する位置は上書きで失効する。
+        let mut others = group
             .iter()
-            .filter(|place| place.suffix_after(target).is_none())
-            .cloned()
-            .collect();
-        for place in &mapped {
-            push_unique_place(&mut merged, place);
+            .filter(|p| {
+                *p != field
+                    && (p.suffix_after(target).is_none() || p.suffix_after(source).is_some())
+            })
+            .peekable();
+        if others.peek().is_none() {
+            continue;
         }
-        out.push(merged);
+        let index = membership.get_or_insert_with(|| {
+            known
+                .iter()
+                .enumerate()
+                .filter(|(_, group)| group.iter().any(|p| fixed_field(p, source)))
+                .flat_map(|(i, group)| group.iter().map(move |p| (p, i)))
+                .collect()
+        });
+        if index
+            .get(field)
+            .is_none_or(|id| others.any(|p| index.get(p) != Some(id)))
+        {
+            out.push(mapped);
+        }
     }
-
     out
 }
 
@@ -229,6 +302,55 @@ mod tests {
 
     fn temp(i: usize) -> Place {
         Place::temporary(ResourceId(i), TypeId(0))
+    }
+
+    #[test]
+    fn owner_transfer_preserves_only_the_conditional_field_in_many_groups() {
+        let field = |base, index| {
+            temp(base).with_projection(
+                PlaceProjection::Field {
+                    index,
+                    offset_bytes: 4 * index,
+                },
+                TypeId(1),
+            )
+        };
+        let definite = (0..256)
+            .map(|i| Vec::from([field(0, i), field(1, i)]))
+            .collect::<Vec<_>>();
+        let mut possible = definite.clone();
+        possible[31].reverse();
+        possible[64].push(field(2, 64));
+        possible[127].push(field(3, 127));
+        let transferred = owner_groups(&possible, &temp(0), &temp(2), Some(&definite));
+        assert_eq!(transferred.len(), 1);
+        assert_eq!(
+            transferred[0],
+            [field(0, 127), field(1, 127), field(3, 127), field(2, 127)]
+        );
+    }
+
+    #[test]
+    fn owner_transfer_distinguishes_typed_fields_and_excludes_whole_values() {
+        let field = |base| {
+            temp(base).with_projection(
+                PlaceProjection::TupleField {
+                    index: 0,
+                    offset_bytes: 0,
+                },
+                TypeId(1),
+            )
+        };
+        let mut other_type = field(1);
+        other_type.ty = TypeId(2);
+        let definite = [Vec::from([field(0), field(1)])];
+        let possible = [
+            Vec::from([temp(0), temp(4)]),
+            Vec::from([field(0), field(1), other_type.clone()]),
+        ];
+        let transferred = owner_groups(&possible, &temp(0), &temp(2), Some(&definite));
+        assert_eq!(transferred.len(), 1);
+        assert_eq!(transferred[0], [field(0), field(1), other_type, field(2)]);
     }
 
     #[test]
