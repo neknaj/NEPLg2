@@ -234,6 +234,11 @@ impl ResourceCheckEngine<'_> {
                     seed_str_storage_layout(self.types, cells, raw_aliases, &target);
                     pending_reallocs.clear_result(output);
                     variant_initializations.clear_result(output);
+                    if *kind == super::model::BorrowKind::Shared {
+                        variant_initializations.record_shared_borrow(
+                            self.types, source, output, &target,
+                        );
+                    }
                 }
             }
             ResourceOp::Move {

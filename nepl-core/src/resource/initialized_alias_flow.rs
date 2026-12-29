@@ -151,7 +151,7 @@ pub(super) fn compute_raw_cell_address_return_summaries_with_recomputations(
     // 独立した計算量の上限であり、収束には再検査の完了を要求する。
     worklist.reserve_propagation(|index| module.functions[index].params.len().saturating_mul(3));
     let mut summary_name_index = SummaryNameIndex::from_entries(&summaries);
-    let variants = ReturnedVariants::new(module);
+    let variants = ReturnedVariants::new(module, types);
     while let Some(function_index) = worklist.try_pop()? {
         let function = &module.functions[function_index];
         let started = super::timing::ResourceFunctionTimer::start();

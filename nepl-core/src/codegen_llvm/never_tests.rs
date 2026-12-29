@@ -70,17 +70,25 @@ fn a_diverging_condition_or_argument_ends_the_current_path() {
 }
 
 #[test]
-fn indirect_call_does_not_confuse_never_with_unit() {
-    let ir = lower(r#"fn touch %fn i32 unit \_: unit
+fn known_and_indirect_calls_distinguish_never_from_unit() {
+    let source = r#"fn touch %fn i32 unit \_: unit
 fn invoke %fn fn i32 never fn i32 never \f\x:
     f x
 fn main %fn void i32 \void:
     touch 9
-    invoke @stop 4"#);
-    assert!(ir.contains("calli_case"), "{ir}");
-    assert!(!ir.contains("calli_end"), "{ir}");
-    assert_eq!(ir.lines().filter(|l| l.contains("call void") && l.contains("touch")).count(), 1, "{ir}");
-    assert!(ir.lines().any(|l| l.contains("call void") && l.contains("stop")), "{ir}");
+    invoke @stop 4"#;
+    let dynamic = source.replace(
+        "invoke @stop 4",
+        "let mut halt %fn i32 never @stop\n    invoke halt 4",
+    );
+    for (program, indirect) in [(source, false), (dynamic.as_str(), true)] {
+        let ir = lower(program);
+        assert_eq!(ir.contains("calli_case"), indirect, "{ir}");
+        assert!(!ir.contains("calli_end"), "{ir}");
+        assert_eq!(ir.lines().filter(|l| l.contains("call void") && l.contains("touch")).count(), 1, "{ir}");
+        assert!(ir.lines().any(|l| l.contains("call void") && l.contains("stop")), "{ir}");
+        assert!(ir.lines().filter(|l| l.trim() == "unreachable").count() >= 3, "{ir}");
+    }
 }
 
 #[test]

@@ -51,6 +51,236 @@ fn assert_uninitialized_load_positions(source: &str, expected: &[usize]) {
 }
 
 #[test]
+fn a_parameter_match_selects_only_the_returned_tag_of_the_taken_arm() {
+    let mut source = String::from(r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Job:
+    Run %ByteBuf
+    Skip %i32
+
+enum Packet:
+    Content %ByteBuf
+    Empty %i32
+
+fn unread %fn ByteBuf Packet \bytes:
+    free bytes
+    match io_bytebuf_alloc_region 1:
+        Result::Err _: Packet::Empty 1
+        Result::Ok region: Packet::Content io_bytebuf_finish_region region 1
+
+fn stopped %fn i32 Packet \code:
+    Packet::Empty code
+
+fn select %fn fn ByteBuf Packet fn Job Packet \f\job:
+    match job:
+        Job::Run bytes: f bytes
+        Job::Skip code: stopped code
+
+fn fallback %fn fn ByteBuf Packet fn Job Packet \f\job:
+    match job:
+        Job::Run bytes: f bytes
+        _: Packet::Empty 1
+
+fn later %fn bool Job \omit:
+    if omit:
+        then: Job::Skip 1
+        else: Job::Run empty
+"#);
+    let mut calls = String::new();
+    let mut expected = Vec::new();
+    for (name, expression, reject) in [
+        ("skip", "select @unread Job::Skip 7", false),
+        ("run", "select @unread Job::Run empty", true),
+        ("unused", "fallback @unread Job::Skip 7", false),
+        ("active", "fallback @unread Job::Run empty", true),
+        ("unknown", "select @unread later false", true),
+    ] {
+        let check = format!(r#"
+fn {name} %fn void i32 \void:
+    let built {expression}
+    match built:
+        Packet::Empty code: code
+        Packet::Content bytes:
+            match from_utf8 bytes:
+                Result::Err _: 2
+                Result::Ok _: 0
+"#);
+        if reject {
+            expected.push(source.len() + check.find("from_utf8 bytes").unwrap());
+        }
+        source.push_str(&check);
+        calls.push_str(&format!("    let _ {name}\n"));
+    }
+    source.push_str(r#"
+fn main %fn void i32 \void:
+"#);
+    source.push_str(&calls);
+    source.push_str("    0\n");
+    assert_uninitialized_load_positions(&source, &expected);
+}
+
+#[test]
+fn a_returned_tag_excludes_only_its_absent_payload_from_byte_reads() {
+    let mut source = String::from(r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Packet:
+    Content %ByteBuf
+    Empty %i32
+
+fn absent %fn void Packet \void:
+    Packet::Empty 7
+
+fn forward %fn void Packet \void:
+    absent
+
+fn unread %fn void ByteBuf \void:
+    match io_bytebuf_alloc_region 1:
+        Result::Err _: empty
+        Result::Ok region: io_bytebuf_finish_region region 1
+
+fn unwritten %fn void Packet \void:
+    Packet::Content unread
+
+fn choose %fn bool Packet \skip:
+    if skip:
+        then: absent
+        else: unwritten
+"#);
+    let mut calls = String::new();
+    let mut expected = Vec::new();
+    for (name, input, reject) in [
+        ("local", "let built Packet::Empty 7\n    match built", false),
+        ("bound", "let built absent\n    match built", false),
+        ("temporary", "match absent", false),
+        ("forwarded", "let built forward\n    match built", false),
+        ("active", "let built unwritten\n    match built", true),
+        ("choice", "let built choose false\n    match built", true),
+        ("reassigned", "let mut built absent\n    set built unwritten\n    match built", true),
+    ] {
+        let check = format!(r#"
+fn {name} %fn void i32 \void:
+    {input}:
+        Packet::Empty code: code
+        Packet::Content bytes:
+            match from_utf8 bytes:
+                Result::Err _: 2
+                Result::Ok _: 0
+"#);
+        if reject {
+            expected.push(source.len() + check.find("from_utf8 bytes").unwrap());
+        }
+        source.push_str(&check);
+        calls.push_str(&format!("    let _ {name}\n"));
+    }
+    source.push_str(r#"
+fn main %fn void i32 \void:
+"#);
+    source.push_str(&calls);
+    source.push_str("    0\n");
+    assert_uninitialized_load_positions(&source, &expected);
+}
+
+#[test]
+fn borrowed_payload_reads_retain_the_returned_range_tag() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Packet:
+    Content %ByteBuf
+    Empty %i32
+
+fn absent %fn void Packet \void:
+    Packet::Empty 7
+
+fn active %fn void Packet \void:
+    match io_bytebuf_alloc_region 1:
+        Result::Err _: Packet::Empty 1
+        Result::Ok region: Packet::Content io_bytebuf_finish_region region 1
+
+fn inspect %fn void i32 \void:
+    match absent:
+        Packet::Empty code: code
+        Packet::Content bytes:
+            let result from_utf8 &bytes 0 len &bytes
+            free bytes
+            match result:
+                Result::Err _: 2
+                Result::Ok _: 0
+
+fn main %fn void i32 \void:
+    let _ inspect
+    let packet absent
+    let code match &packet:
+        Packet::Empty value: *value
+        Packet::Content bytes:
+            match from_utf8 bytes 0 len bytes:
+                Result::Err _: 2
+                Result::Ok _: 0
+    match packet:
+        Packet::Empty _: code
+        Packet::Content bytes:
+            free bytes
+            code
+"#;
+    assert_uninitialized_load_positions(source, &[]);
+    let active = source.replace("match absent:", "match active:")
+        .replace("let packet absent", "let packet active");
+    let positions: Vec<_> = active.match_indices("from_utf8").map(|(i, _)| i).collect();
+    assert_eq!(positions.len(), 2);
+    assert_uninitialized_load_positions(&active, &positions);
+}
+
+#[test]
+fn an_absent_payload_preserves_moves_and_unrelated_read_requirements() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/io/bytebuf" as *
+#import "core/result" as *
+
+enum Packet:
+    Content %ByteBuf
+    Empty %i32
+
+fn absent %fn void Packet \void:
+    Packet::Empty 7
+
+fn unread %fn void ByteBuf \void:
+    match io_bytebuf_alloc_region 1:
+        Result::Err _: empty
+        Result::Ok region: io_bytebuf_finish_region region 1
+
+fn main %fn void i32 \void:
+    match absent:
+        Packet::Empty code: code
+        Packet::Content bytes:
+            let mut current bytes
+            free current
+            set current unread
+            match from_utf8 current:
+                Result::Err _: 2
+                Result::Ok _: 0
+"#;
+    let (prefix, _) = source.split_once("            set current unread").unwrap();
+    let moved = format!("{prefix}            free current\n            0\n");
+    for target in [CompileTarget::Wasm, CompileTarget::Llvm] {
+        assert_compile_resource_source_reports_code(source, target, "resource.cell.uninit");
+        assert_compile_resource_source_reports_code(&moved, target, "resource.cell.moved");
+    }
+}
+
+#[test]
 fn aggregate_moves_preserve_exactly_the_cells_written_before_construction() {
     let mut source = String::from(r#"#entry main
 #target core
@@ -440,6 +670,46 @@ fn a_loop_checks_the_whole_guarded_interval_and_preserves_single_cell_reads() {
     let fixed = incomplete.replace("inspect source limit index", "inspect source limit 0");
     compile_resource_source_with_target(&fixed, CompileTarget::Wasm)
         .expect("a literal index in a loop does not require the adjacent cells");
+}
+
+#[test]
+fn an_indexed_loop_requires_all_initialized_elements_of_the_correct_width() {
+    let source = |initialization: &str, expression: &str| {
+        bounded_read_loop(initialization, expression)
+            .replace("RegionToken u8", "RegionToken i32")
+            .replace("MemPtr u8", "MemPtr i32")
+            .replace("region_ptr_at source index", "region_ptr_at source mul index 4")
+    };
+    let fill = "unwrap_ok fill region_ptr &region 3 65";
+    let tail = concat!(
+        "let last %MemPtr i32 unwrap_ok region_ptr_at &region 8\n",
+        "    unwrap_ok store last 65",
+    );
+    let gap = format!("unwrap_ok store region_ptr &region 65\n    {tail}");
+    let written = format!(
+        "{gap}\n    let middle %MemPtr i32 unwrap_ok region_ptr_at &region 4\n    unwrap_ok store middle 65"
+    );
+    let complete = source(fill, "scan &region 3");
+    for valid in [
+        source("", "scan &region 0"),
+        source(tail, "inspect &region 3 2"),
+        source(&written, "scan &region 3"),
+        complete.clone(),
+    ] {
+        compile_resource_source_with_target(&valid, CompileTarget::Wasm)
+            .expect("every accessed element has the required type and width");
+    }
+
+    for invalid in [
+        source(&gap, "scan &region 3"),
+        source("unwrap_ok fill region_ptr &region 2 65", "scan &region 3"),
+        source(fill, "scan &region 1073741825"),
+        complete.replace("mul index 4", "mul index 8"),
+        complete.replace("mul index 4", "mul index 2"),
+        complete.replace("mul index 4", "mul add index 1 4"),
+    ] {
+        assert_compile_resource_source_reports_code(&invalid, CompileTarget::Wasm, "resource.cell.uninit");
+    }
 }
 
 #[test]
@@ -2502,4 +2772,28 @@ fn main %impure fn void i32 \void:
             &invalid, CompileTarget::Wasm, "resource.cell.uninit",
         );
     }
+}
+
+#[test]
+fn a_pointer_bound_from_a_view_reads_only_the_written_slot() {
+    let source = r#"#entry main
+#target core
+#no_prelude
+#import "alloc/collections/vec" as *
+#import "core/mem" as *
+#import "core/result" as *
+#import "core/option" as *
+
+fn main %impure fn void i32 \void:
+    let v %Vec i32 unwrap_ok push unwrap_ok with_capacity 3 42
+    let result %i32 match data_mem_view &v:
+        VecDataView::Empty: 0
+        VecDataView::Invalid _: 0
+        VecDataView::Data data: unwrap load data
+    free v
+    result
+"#;
+    assert_uninitialized_load_positions(source, &[]);
+    let empty = source.replace("unwrap_ok push unwrap_ok with_capacity 3 42", "unwrap_ok with_capacity 3");
+    assert_uninitialized_load_positions(&empty, &[empty.find("load data").unwrap()]);
 }

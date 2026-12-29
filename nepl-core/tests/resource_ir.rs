@@ -44,6 +44,8 @@ use std::path::PathBuf;
 mod alias_paths;
 #[path = "resource_ir/byte_write_loop.rs"]
 mod byte_write_loop;
+#[path = "resource_ir/callback_prefix.rs"]
+mod callback_prefix;
 #[path = "resource_ir/realloc_range.rs"]
 mod realloc_range;
 #[path = "resource_ir/checked_returns.rs"]
@@ -202,6 +204,25 @@ fn compile_resource_source_with_path(
     let loaded = loader
         .load_inline(path, source.to_string())
         .expect("load source with stdlib");
+    if target == CompileTarget::Llvm {
+        use nepl_core::ast::{Directive, Stmt};
+        let block = &loaded.module.root;
+        let entries = nepl_core::target_precheck::active_stmt_indices(block, target, BuildProfile::Debug)
+            .into_iter()
+            .filter_map(|i| match &block.items[i] {
+                Stmt::Directive(Directive::Entry { name }) => Some(name.name.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        return nepl_core::compiler::prepare_module_for_llvm_codegen_with_source_map(
+            &loaded.module,
+            target,
+            BuildProfile::Debug,
+            &entries,
+            Some(&loaded.source_map),
+        )
+        .map(|_| ());
+    }
     nepl_core::compile_module_with_source_map(
         loaded.module,
         Some(&loaded.source_map),

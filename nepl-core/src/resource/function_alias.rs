@@ -59,6 +59,26 @@ impl FunctionAliasTable {
         out
     }
 
+    /// 実引数に到達した関数値だけを、呼び出し先の仮引数に結び付ける。
+    /// 再代入前の候補や別の呼び出しで選ばれた候補は引き継がない。
+    pub(super) fn call_bindings(
+        &self,
+        params: &[super::model::ResourceLocal],
+        args: &[Place],
+    ) -> Option<Self> {
+        if self.entries.is_empty() || params.len() != args.len() {
+            return None;
+        }
+        let mut bindings = Self::default();
+        for (param, arg) in params.iter().zip(args) {
+            let values = self.functions(arg);
+            if !values.is_empty() {
+                bindings.set_functions(&param.place, values.to_vec());
+            }
+        }
+        (!bindings.entries.is_empty()).then_some(bindings)
+    }
+
     pub(super) fn set_alias(
         &mut self,
         place: &Place,

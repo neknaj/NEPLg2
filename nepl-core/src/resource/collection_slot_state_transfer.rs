@@ -71,7 +71,7 @@ impl CollectionSlotStateTable {
         }
         let source_candidates = storage_transfer_alias_candidates(source, raw_aliases);
         if !should_track(target) {
-            self.clear_storage_prefixes(&source_candidates);
+            self.clear_storage_prefixes(&source_candidates, None);
             return Ok(());
         }
         self.require_transfer_target_vacant_with_sources(&source_candidates, target)?;
@@ -108,7 +108,7 @@ impl CollectionSlotStateTable {
             raw_aliases,
         );
         let inputs = self.transferred_storage_inputs(&source_candidates, target);
-        self.clear_storage_prefixes(&source_candidates);
+        self.clear_storage_prefixes(&source_candidates, None);
         self.storage_inputs = inputs;
         self.input_requirements.extend(requirements);
         for entry in moved_entries {
@@ -163,45 +163,26 @@ impl CollectionSlotStateTable {
         &mut self,
         storage: &Place,
         raw_aliases: &RawCellAddressAliases,
+        retained: Option<&Place>,
     ) {
         let storage_candidates = storage_transfer_alias_candidates(storage, raw_aliases);
-        self.clear_storage_prefixes(&storage_candidates);
+        self.clear_storage_prefixes(&storage_candidates, retained);
     }
 
-    fn clear_storage_prefixes(&mut self, storages: &[Place]) {
-        self.storage_inputs.retain(|(place, _)| {
-            !storages.iter().any(|storage| place_covers_slot(place, storage))
-        });
-        self.input_requirements.retain(|entry| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(&entry.slot, storage))
-        });
-        self.slots.retain(|entry| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(&entry.slot, storage))
-        });
-        self.initialized_ranges.retain(|entry| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(&entry.storage, storage))
-        });
-        self.maybe_initialized_ranges.retain(|entry| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(&entry.storage, storage))
-        });
-        self.released_storage.retain(|released| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(released, storage))
-        });
-        self.maybe_released_storage.retain(|released| {
-            !storages
-                .iter()
-                .any(|storage| place_covers_slot(released, storage))
-        });
+    fn clear_storage_prefixes(&mut self, storages: &[Place], retained: Option<&Place>) {
+        // 保持するのは移動先の射影に限る。別名にまで広げると、移動元に
+        // 所有権や初期化済み範囲の重複した記録が残る。
+        let keep = |place: &Place| {
+            retained.is_some_and(|target| place_covers_slot(place, target))
+                || !storages.iter().any(|storage| place_covers_slot(place, storage))
+        };
+        self.storage_inputs.retain(|(place, _)| keep(place));
+        self.input_requirements.retain(|entry| keep(&entry.slot));
+        self.slots.retain(|entry| keep(&entry.slot));
+        self.initialized_ranges.retain(|entry| keep(&entry.storage));
+        self.maybe_initialized_ranges.retain(|entry| keep(&entry.storage));
+        self.released_storage.retain(&keep);
+        self.maybe_released_storage.retain(keep);
     }
 
     fn require_transfer_target_vacant(

@@ -36,7 +36,8 @@ use super::model::{
     CellState, Place, PlaceProjection, ResourceBlockId, ResourceCallTarget, ResourceConditionFact,
     ResourceLocal, ResourceMatchArm, ResourceOp,
 };
-use super::place_utils::{match_bind_payload_place, projected_place_with_concrete_type};
+use super::owner_extent_summary::instantiate_summary_type;
+use super::place_utils::match_bind_payload_place;
 use super::raw_realloc::PendingRawReallocs;
 use super::report::ResourceCheckOperation;
 
@@ -748,6 +749,7 @@ fn collect_param_access_requirements_from_op(
         }
         ResourceOp::Call { target, output, args, .. } => {
             if let ResourceCallTarget::User { name, type_args, .. } = target {
+                let reads = engine.callback_read_summary(name, args, function_aliases);
                 out.record_call(
                     engine,
                     cells,
@@ -756,7 +758,7 @@ fn collect_param_access_requirements_from_op(
                     output,
                     args,
                     type_args,
-                    raw_init_summaries.get(name),
+                    reads.as_deref().or_else(|| raw_init_summaries.get(name)),
                 );
             }
             collect_call_release_requirements(
@@ -779,6 +781,7 @@ fn collect_param_access_requirements_from_op(
         } => {
             let functions = function_aliases.function_symbols(callee);
             for function in &functions {
+                let reads = engine.callback_read_summary(function, args, function_aliases);
                 out.record_call(
                     engine,
                     cells,
@@ -787,12 +790,13 @@ fn collect_param_access_requirements_from_op(
                     output,
                     args,
                     &[],
-                    raw_init_summaries.get(*function),
+                    reads.as_deref().or_else(|| raw_init_summaries.get(*function)),
                 );
                 collect_function_summary_release_requirements(
                     out.releases,
                     engine,
                     args,
+                    &[],
                     raw_aliases,
                     params,
                     raw_init_summaries.get(*function),
@@ -1019,13 +1023,14 @@ fn collect_call_release_requirements(
     params: &[ResourceLocal],
     raw_init_summaries: &RawCellInitializationFunctionSummaryIndex<'_>,
 ) {
-    let ResourceCallTarget::User { name, .. } = target else {
+    let ResourceCallTarget::User { name, type_args, .. } = target else {
         return;
     };
     collect_function_summary_release_requirements(
         out,
         engine,
         args,
+        type_args,
         raw_aliases,
         params,
         raw_init_summaries.get(name),
@@ -1036,6 +1041,7 @@ fn collect_function_summary_release_requirements(
     out: &mut Vec<RawCellReleaseParamRequirement>,
     engine: &ResourceCheckEngine<'_>,
     args: &[Place],
+    type_args: &[crate::types::TypeId],
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
     summary: Option<&RawCellInitializationFunctionSummary>,
@@ -1048,16 +1054,18 @@ fn collect_function_summary_release_requirements(
         let Some(arg) = args.get(requirement.param_index) else {
             continue;
         };
-        let address = projected_place_with_concrete_type(
-            engine.types,
-            arg,
-            &requirement.suffix,
-            requirement.ty,
+        let address = requirement.address(
+            engine.types, raw_aliases, args, &summary.type_params, type_args, arg,
         );
         collect_address_release_requirements_with_param_alias_index(
             out,
+            engine.types,
+            params,
             &address,
             requirement.kind,
+            requirement.access_ty.map(|ty| {
+                instantiate_summary_type(&summary.type_params, type_args, ty)
+            }),
             raw_aliases,
             &param_alias_index,
         );
@@ -1069,14 +1077,18 @@ pub(super) fn collect_address_release_requirements(
     types: &crate::types::TypeCtx,
     address: &Place,
     kind: RawCellReleaseRequirementKind,
+    access_ty: Option<crate::types::TypeId>,
     raw_aliases: &RawCellAddressAliases,
     params: &[ResourceLocal],
 ) {
     let param_alias_index = RawCellReleaseParamAliasIndex::new(types, raw_aliases, params);
     collect_address_release_requirements_with_param_alias_index(
         out,
+        types,
+        params,
         address,
         kind,
+        access_ty,
         raw_aliases,
         &param_alias_index,
     );
@@ -1084,8 +1096,11 @@ pub(super) fn collect_address_release_requirements(
 
 fn collect_address_release_requirements_with_param_alias_index(
     out: &mut Vec<RawCellReleaseParamRequirement>,
+    types: &crate::types::TypeCtx,
+    params: &[ResourceLocal],
     address: &Place,
     kind: RawCellReleaseRequirementKind,
+    access_ty: Option<crate::types::TypeId>,
     raw_aliases: &RawCellAddressAliases,
     param_alias_index: &RawCellReleaseParamAliasIndex,
 ) {
@@ -1099,9 +1114,12 @@ fn collect_address_release_requirements_with_param_alias_index(
                 out,
                 RawCellReleaseParamRequirement {
                     param_index: param_alias.param_index,
-                    suffix,
+                    suffix: super::initialized_summary_release_model::release_suffix(
+                        types, params, raw_aliases, suffix, access_ty.is_some(),
+                    ),
                     ty: address_alias.ty,
                     kind,
+                    access_ty,
                 },
             );
         }
@@ -1119,7 +1137,7 @@ struct RawCellReleaseParamAliasEntry {
 }
 
 impl RawCellReleaseParamAliasEntry {
-    fn address_suffix(&self, address: &Place) -> Option<Vec<PlaceProjection>> {
+    fn address_suffix<'a>(&self, address: &'a Place) -> Option<&'a [PlaceProjection]> {
         let suffix = address_suffix(address, &self.alias)?;
         // 借用引数の先頭の間接参照は呼び出し元の格納先を表す。
         // 格納済みのポインタを読み出してたどる操作とは区別する。
@@ -1127,7 +1145,7 @@ impl RawCellReleaseParamAliasEntry {
             [PlaceProjection::Deref, rest @ ..] if self.borrowed => rest,
             _ => suffix,
         };
-        (!rest.contains(&PlaceProjection::Deref)).then(|| suffix.to_vec())
+        (!rest.contains(&PlaceProjection::Deref)).then_some(suffix)
     }
 }
 

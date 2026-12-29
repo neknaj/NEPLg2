@@ -8,6 +8,8 @@ use alloc::vec::Vec;
 use super::model::{EffectOp, ResourceCallTarget, ResourceFunction, ResourceModule, ResourceOp};
 use super::summary_worklist_order::summary_order_from_dependencies;
 
+mod callback;
+
 /// Resource summary の固定点計算で共有する関数依存グラフ。
 ///
 /// 初期化、effect、所有権の各検査が同一の ResourceModule の呼び出し関係を参照する。
@@ -418,6 +420,12 @@ fn collect_function_op_inventory(function: &ResourceFunction) -> ResourceFunctio
     for block in &function.blocks {
         collect_ops_op_inventory(&block.ops, &mut inventory);
     }
+    if !inventory.has_indirect_call
+        && !inventory.function_value_candidate_names.is_empty()
+        && !inventory.owner_call_dependency_names.is_empty()
+    {
+        callback::argument_targets(function, &mut inventory.owner_call_dependency_names);
+    }
     inventory
 }
 
@@ -758,6 +766,32 @@ mod tests {
 
         assert_eq!(graph.raw_alias_dependencies(), &[vec![1], vec![]]);
         assert_eq!(graph.raw_alias_dependents(), &[vec![], vec![0]]);
+    }
+
+    #[test]
+    fn raw_init_tracks_a_callback_passed_to_another_function() {
+        for (arg, expected) in [("forwarded", vec![1, 2]), ("unrelated", vec![1])] {
+            let mut invoke = call("invoke");
+            let ResourceOp::Call { args, .. } = &mut invoke else { unreachable!() };
+            args.push(place(arg));
+            let forward = ResourceOp::Read {
+                source: place("function_value"),
+                output: place("forwarded"),
+                span: Span::dummy(),
+            };
+            let module = ResourceModule {
+                functions: vec![
+                    function_with_ops("caller", vec![function_value("read"), forward, invoke]),
+                    function_with_ops("invoke", vec![indirect_call("parameter")]),
+                    function_with_ops("read", vec![]),
+                ],
+                entry: None,
+                string_literals: vec![],
+            };
+            let graph = ResourceSummaryDependencyGraph::build(&module);
+            assert_eq!(graph.raw_init_dependencies()[0], expected);
+            assert_eq!(graph.direct_call_dependencies()[0], vec![1]);
+        }
     }
 
     #[test]

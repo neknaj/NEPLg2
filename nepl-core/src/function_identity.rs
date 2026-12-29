@@ -13,7 +13,7 @@ use crate::types::TypeId;
 /// backend symbol だけでは、同名 overload、generic instantiation、effect、定義元を
 /// 区別できない。`memo_call` の private cache namespace と purity proof は、source
 /// program から観測できる関数名ではなく、型検査後の関数 identity に結び付ける。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FunctionValueIdentity {
     pub symbol: String,
     pub def_id: Option<DefId>,

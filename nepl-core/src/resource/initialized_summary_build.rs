@@ -243,6 +243,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
                 &raw_init_summary_index,
                 &collection_slot_summaries,
                 &dependency_graph.recursive_targets(module, function_index),
+                None,
             )
         };
         function_start.log("raw_init_summary", function);
@@ -298,7 +299,7 @@ fn compute_raw_cell_initialization_function_summaries_with_recomputations_inner(
     Ok((summaries, recomputations))
 }
 
-fn function_raw_cell_initialization_summary(
+pub(super) fn function_raw_cell_initialization_summary(
     function: &ResourceFunction,
     types: &TypeCtx,
     raw_alias_summaries: &RawCellAddressReturnSummaryIndex<'_>,
@@ -306,6 +307,7 @@ fn function_raw_cell_initialization_summary(
     raw_init_summaries: &RawCellInitializationFunctionSummaryIndex<'_>,
     collection_slot_summaries: &CollectionSlotLifecycleFunctionSummaryIndex<'_>,
     recursive_targets: &[&str],
+    callback_bindings: Option<FunctionAliasTable>,
 ) -> RawCellInitializationFunctionSummary {
     let engine = ResourceCheckEngine {
         function: function.name.as_str(),
@@ -323,7 +325,8 @@ fn function_raw_cell_initialization_summary(
     let mut cells = CellTable::default();
     let mut raw_aliases = RawCellAddressAliases::default();
     let mut collection_slots = CollectionSlotStateTable::new();
-    let mut function_aliases = FunctionAliasTable::default();
+    let reads_only = callback_bindings.is_some();
+    let mut function_aliases = callback_bindings.unwrap_or_default();
     let mut pending_reallocs = PendingRawReallocs::default();
     for param in &function.params {
         seed_summary_input_place(types, &mut cells, &mut raw_aliases, &param.place);
@@ -392,6 +395,9 @@ fn function_raw_cell_initialization_summary(
         );
         #[cfg(all(not(target_os = "none"), not(target_arch = "wasm32")))]
         raw_init_timing.finish("release_requirements", release_start);
+        if reads_only {
+            continue;
+        }
         if let ResourceTerminator::Return { value, .. } = &block.terminator {
             let mut path_return_cells = Vec::new();
             if let Some(value) = value {
@@ -485,6 +491,21 @@ fn function_raw_cell_initialization_summary(
                 variant_facts.record_unknown_return();
             }
         }
+    }
+    if reads_only {
+        // 関数値に応じて追加されるのは読み出しの必要条件だけである。
+        // ある候補による書き込みを別の候補の初期化の根拠にしない。
+        out.param_release_requirements.clear();
+        if let Some(base) = raw_init_summaries.get(&function.name) {
+            out = base.clone();
+        }
+        for read in variant_facts.requirements {
+            if !out.variant_required_param_cells.contains(&read) {
+                out.variant_required_param_cells.push(read);
+            }
+        }
+        out.variant_required_param_cells.sort_unstable();
+        return out;
     }
     out.return_byte_ranges = guaranteed_return_byte_ranges.unwrap_or_default();
     out.return_cells = guaranteed_return_cells.unwrap_or_default();

@@ -102,9 +102,15 @@ fn apply %fn fn i32 fn i32 i32 i32 \f:
 fn main %fn i32 fn i32 i32 \a\b:
     combine combine a b apply @combine
 "#;
-    let bytes = compile_src(source);
-    assert_eq!(calls(&bytes), (1, 1));
-    assert_eq!(run(&bytes, 47, 2).unwrap(), 3);
+    let dynamic = source.replace(
+        "    combine combine a b apply @combine",
+        "    let mut operation %fn i32 fn i32 i32 @combine\n    combine combine a b apply operation",
+    );
+    for (input, indirect) in [(source, 0), (dynamic.as_str(), 1)] {
+        let bytes = compile_src(input);
+        assert_eq!(calls(&bytes), (1, indirect));
+        assert_eq!(run(&bytes, 47, 2).unwrap(), 3);
+    }
 }
 
 #[test]

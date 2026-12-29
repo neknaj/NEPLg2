@@ -8,7 +8,7 @@ use crate::span::FileId;
 use crate::span::Span;
 
 /// Effect of a function.
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
     Pure,
     Impure,

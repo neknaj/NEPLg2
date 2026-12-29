@@ -10,6 +10,7 @@ use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::RawCellReleaseRequirementKind;
 use super::initialized_summary_build::compute_raw_cell_initialization_function_summaries;
 use super::initialized_summary_release_build::collect_address_release_requirements;
+use super::summary_projection::{SummaryOffset, SummaryProjection};
 use super::model::{
     Place, PlaceProjection, RawAddressViewKind, ResourceBlock, ResourceBlockId, ResourceExprKind,
     ResourceFunction, ResourceId, ResourceLocal, ResourceMatchArm, ResourceMatchPattern,
@@ -74,7 +75,7 @@ fn release_summary_keeps_requirements_for_registered_raw_pointer_fields() {
                 && requirement.kind == RawCellReleaseRequirementKind::BulkSource
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -205,7 +206,7 @@ fn branch_release_summary_uses_merged_branch_output_alias() {
                 && requirement.kind == RawCellReleaseRequirementKind::Dealloc
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -352,7 +353,7 @@ fn match_release_summary_uses_merged_match_output_alias() {
                 && requirement.kind == RawCellReleaseRequirementKind::Dealloc
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -463,7 +464,7 @@ fn loop_release_summary_collects_body_release_requirement() {
                 && requirement.kind == RawCellReleaseRequirementKind::Dealloc
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -573,7 +574,7 @@ fn loop_release_summary_steps_condition_alias_before_body_release() {
                 && requirement.kind == RawCellReleaseRequirementKind::Dealloc
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -717,7 +718,7 @@ fn loop_release_summary_uses_merged_body_alias_after_loop() {
                 && requirement.kind == RawCellReleaseRequirementKind::Dealloc
                 && matches!(
                     requirement.suffix.as_slice(),
-                    [PlaceProjection::Field {
+                    [SummaryProjection::Field {
                         index: 0,
                         offset_bytes: 0
                     }]
@@ -750,20 +751,52 @@ fn release_requirements_project_a_borrow_without_following_stored_pointers() {
             let mut requirements = Vec::new();
             let aliases = RawCellAddressAliases::default();
             collect_address_release_requirements(
-                &mut requirements, &types, &indirect, kind, &aliases, &params,
+                &mut requirements, &types, &indirect, kind, None, &aliases, &params,
             );
             assert!(requirements.is_empty());
             collect_address_release_requirements(
-                &mut requirements, &types, &address, kind, &aliases, &params,
+                &mut requirements, &types, &address, kind, None, &aliases, &params,
             );
             assert_eq!(requirements.len(), usize::from(expected));
             if let [entry] = requirements.as_slice() {
                 assert_eq!(entry.param_index, 0);
                 assert_eq!(entry.kind, kind);
-                assert_eq!(entry.suffix, [PlaceProjection::Deref, field.clone()]);
+                assert_eq!(entry.suffix, [
+                    SummaryProjection::Deref,
+                    SummaryProjection::Field { index: 0, offset_bytes: 0 },
+                ]);
             }
         }
     }
+}
+
+#[test]
+fn only_a_typed_store_can_specialize_an_immutable_offset() {
+    let types = TypeCtx::new();
+    let operand = Place::local("offset".to_string(), types.i32());
+    let projection = PlaceProjection::StorageOffset(ResourceOffset::Symbolic {
+        place: alloc::boxed::Box::new(operand.clone()),
+    });
+    let mut param = ResourceLocal {
+        name: "offset".to_string(),
+        ty: types.i32(),
+        mutable: false,
+        place: operand,
+    };
+    let aliases = RawCellAddressAliases::default();
+    let offset = |param: &ResourceLocal, typed| {
+        super::initialized_summary_release_model::release_suffix(
+            &types, core::slice::from_ref(param), &aliases, core::slice::from_ref(&projection), typed,
+        )
+    };
+    assert!(matches!(offset(&param, true).as_slice(),
+        [SummaryProjection::StorageOffset(SummaryOffset::Symbolic { place })]
+            if place.parameter_index == 0 && place.suffix.is_empty()
+    ));
+    let unknown = [SummaryProjection::StorageOffset(SummaryOffset::Unknown)];
+    assert_eq!(offset(&param, false), unknown);
+    param.mutable = true;
+    assert_eq!(offset(&param, true), unknown);
 }
 
 #[test]
@@ -794,6 +827,7 @@ fn release_requirement_param_alias_index_deduplicates_equivalent_alias_pairs() {
         &types,
         &raw_address,
         RawCellReleaseRequirementKind::Dealloc,
+        None,
         &raw_aliases,
         &params,
     );
@@ -808,7 +842,7 @@ fn release_requirement_param_alias_index_deduplicates_equivalent_alias_pairs() {
     assert_eq!(requirement.kind, RawCellReleaseRequirementKind::Dealloc);
     assert!(matches!(
         requirement.suffix.as_slice(),
-        [PlaceProjection::Field {
+        [SummaryProjection::Field {
             index: 0,
             offset_bytes: 0
         }]

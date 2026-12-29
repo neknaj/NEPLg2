@@ -35,7 +35,7 @@ use super::report::ResourceCheckOperation;
 use super::summary_projection::{
     instantiate_summary_suffix_on_base_with_types, instantiate_summary_suffix_with_types,
 };
-use super::variant_name::{match_pattern_variant_name, normalize_variant_name};
+use super::variant_name::{match_pattern_variant_name, normalize_variant_name, variant_names_match};
 use crate::types::TypeCtx;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,10 +77,17 @@ struct PendingUnreachableVariant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingConcreteVariant {
     result: Place,
-    variant: String,
-    // 呼び出し先の本体から得た列挙子は、返却範囲の合流にだけ使う。
-    // 呼び出し側の移動検査は、宣言された型に含まれる全ての分岐を検査する。
-    range_only: bool,
+    fact: VariantFact,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum VariantFact {
+    Constructed(String),
+    // 通常復帰時の列挙子は初期化範囲の判定に用いる。呼び出し側の
+    // 移動と解放は宣言された型に含まれるすべての分岐で検査する。
+    Returned(String),
+    // 実際の戻り値に存在しない列挙子から束縛した値には読み取り領域がない。
+    AbsentPayload,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,37 +324,51 @@ impl PendingVariantRawCellInitializations {
             let Some(arg) = args.get(cell.param_index) else {
                 continue;
             };
+            if self.absent_payload(arg) {
+                continue;
+            }
             let arg = raw_aliases.canonicalize(arg);
             let cell_ty = instantiate_summary_type(&summary.type_params, type_args, cell.ty);
-            let Some(suffix) = instantiate_summary_suffix_with_types(
-                types,
-                args,
-                Some(raw_aliases),
-                arg.ty,
-                &cell.suffix,
-                cell_ty,
-            ) else {
-                continue;
+            let project = |read: &RawCellInitializationVariantParamRequirement| {
+                let suffix = instantiate_summary_suffix_with_types(
+                    types, args, Some(raw_aliases), arg.ty, &read.suffix, cell_ty,
+                )?;
+                let place = projected_place_with_concrete_type(types, &arg, &suffix, cell_ty);
+                Some(raw_aliases.resolve_nonzero_read(raw_aliases.canonicalize_cell(&place)))
             };
-            let place = projected_place_with_concrete_type(types, &arg, &suffix, cell_ty);
-            let place = raw_aliases.canonicalize_cell(&place);
-            let place = raw_aliases.resolve_nonzero_read(place);
+            let Some(place) = project(cell) else { continue };
             if let Some((address, _)) = RawCellAddressAliases::cell_address_and_suffix(&place) {
                 let address = raw_aliases.canonicalize(&address);
-                let initialized = match &cell.byte_count {
+                let initialized = |at: &Place| match &cell.byte_count {
                     Some(count) => count.covered(
-                        types, cells, raw_aliases, inputs, args, &address, cell_ty,
+                        types, cells, raw_aliases, inputs, args, at, cell_ty,
                     ),
                     None => cells.raw_cell_initialized_by_byte_range(
-                        &address, cell_ty, raw_aliases, types,
+                        at, cell_ty, raw_aliases, types,
                     ) || raw_memory_load_reads_zero_initialized_runtime_cell(
-                        cells, raw_aliases, &address, cell_ty, types,
+                        cells, raw_aliases, at, cell_ty, types,
                     ),
                 };
-                if initialized || raw_aliases.aliases_for(&address).iter()
-                    .any(|alias| cells.raw_cell_is_untracked_external(alias))
+                // 列挙子から取り出したポインタや値引数へ写した範囲は、
+                // 別名の代表と異なる起点を持つ。同一性が確定した位置だけを照合する。
+                if initialized(&address) || raw_aliases.aliases_for(&address).iter()
+                    .any(|alias| cells.raw_cell_is_untracked_external(alias)
+                        || (alias != &address && initialized(alias)))
                 {
                     continue;
+                }
+            }
+            // 正確な区間を直接証明できないときだけ、同じ基底から上限までを照合する。
+            if let Some(prefix) = cell.enclosing_read() {
+                if let (Some(base), Some(limit)) = (project(&prefix), &prefix.byte_count) {
+                    if let Some((address, _)) = RawCellAddressAliases::cell_address_and_suffix(&base) {
+                        if limit.covered(
+                            types, cells, raw_aliases, inputs, args,
+                            &raw_aliases.canonicalize(&address), cell_ty,
+                        ) {
+                            continue;
+                        }
+                    }
                 }
             }
             visit(place, cell);
@@ -368,7 +389,7 @@ impl PendingVariantRawCellInitializations {
     /// 値を取り出した枝では、検査に使う長さをその枝の局所変数から参照する。
     /// 直接 match した一時値には永続的な由来を設定できない。
     pub(super) fn apply_bound_arm(
-        &self,
+        &mut self,
         types: &TypeCtx,
         cells: &mut CellTable,
         raw_aliases: &mut RawCellAddressAliases,
@@ -378,6 +399,14 @@ impl PendingVariantRawCellInitializations {
         let binding = arm.bind_local.as_ref().filter(|_| {
             !matches!(arm.bind_mode, Some(super::model::ResourceMatchBindMode::Borrowed { .. }))
         });
+        if let (Some(bound), ResourceMatchPattern::Variant(selected)) = (binding, &arm.pattern) {
+            let absent = self.absent_payload(scrutinee) || self.range_variants().any(|(known, tag)| {
+                known == scrutinee && !variant_names_match(tag, selected)
+            });
+            if absent {
+                self.record_variant(bound, VariantFact::AbsentPayload);
+            }
+        }
         self.apply_variant(types, cells, raw_aliases, scrutinee, &arm.pattern, binding);
     }
 
@@ -499,30 +528,69 @@ impl PendingVariantRawCellInitializations {
     }
 
     pub(super) fn concrete_results(&self) -> impl Iterator<Item = (&Place, &str)> {
-        self.concrete_variants.iter().filter(|entry| !entry.range_only)
-            .map(|entry| (&entry.result, entry.variant.as_str()))
+        self.concrete_variants.iter().filter_map(|entry| match &entry.fact {
+            VariantFact::Constructed(tag) => Some((&entry.result, tag.as_str())),
+            _ => None,
+        })
     }
 
     pub(super) fn range_variants(&self) -> impl Iterator<Item = (&Place, &str)> {
-        self.concrete_variants.iter().map(|entry| (&entry.result, entry.variant.as_str()))
+        self.concrete_variants.iter().filter_map(|entry| match &entry.fact {
+            VariantFact::Constructed(tag) | VariantFact::Returned(tag) => {
+                Some((&entry.result, tag.as_str()))
+            }
+            VariantFact::AbsentPayload => None,
+        })
+    }
+
+    fn absent_payload(&self, argument: &Place) -> bool {
+        self.concrete_variants.iter().any(|entry| {
+            matches!(entry.fact, VariantFact::AbsentPayload) && entry.result == *argument
+        })
     }
 
     pub(super) fn record_concrete_variant(&mut self, result: &Place, variant: &str) {
-        self.record_variant(result, variant, false);
+        self.record_variant(result, VariantFact::Constructed(normalize_variant_name(variant)));
     }
 
     pub(super) fn record_returned_range_variant(&mut self, result: &Place, variant: &str) {
-        self.record_variant(result, variant, true);
+        self.record_variant(result, VariantFact::Returned(normalize_variant_name(variant)));
     }
 
-    fn record_variant(&mut self, result: &Place, variant: &str, range_only: bool) {
-        self.concrete_variants
-            .retain(|entry| entry.result != *result);
-        self.push_unique_concrete(PendingConcreteVariant {
-            result: result.clone(),
-            variant: normalize_variant_name(variant),
-            range_only,
+    /// 共有借用の間は列挙子が変わらない。参照先の情報は範囲の判定に限定し、
+    /// 元の値の移動可否や書き込みの記録は参照へ複製しない。
+    pub(super) fn record_shared_borrow(
+        &mut self,
+        types: &TypeCtx,
+        source: &Place,
+        reference: &Place,
+        target: &Place,
+    ) {
+        if self.concrete_variants.is_empty() || !types.same_type(source.ty, target.ty) {
+            return;
+        }
+        use super::model::PlaceProjection::EnumPayload;
+        use VariantFact::{AbsentPayload, Constructed, Returned};
+        let fact = self.concrete_variants.iter().find_map(|entry| {
+            match (source.suffix_after(&entry.result)?, &entry.fact) {
+                ([], Constructed(tag) | Returned(tag)) => Some(Returned(tag.clone())),
+                ([], AbsentPayload) | ([EnumPayload { .. }], AbsentPayload) => Some(AbsentPayload),
+                ([EnumPayload { variant }], Constructed(tag) | Returned(tag))
+                    if !variant_names_match(variant, tag) => Some(AbsentPayload),
+                _ => None,
+            }
         });
+        if let Some(fact) = fact {
+            if matches!(fact, AbsentPayload) {
+                self.record_variant(reference, AbsentPayload);
+            }
+            self.record_variant(target, fact);
+        }
+    }
+
+    fn record_variant(&mut self, result: &Place, fact: VariantFact) {
+        self.concrete_variants.retain(|entry| entry.result != *result);
+        self.push_unique_concrete(PendingConcreteVariant { result: result.clone(), fact });
     }
 
     pub(super) fn copy_result(&mut self, source: &Place, target: &Place) {
@@ -582,11 +650,7 @@ impl PendingVariantRawCellInitializations {
             .iter()
             .filter_map(|entry| {
                 let result = replace_place_prefix(&entry.result, source, target)?;
-                Some(PendingConcreteVariant {
-                    result,
-                    variant: entry.variant.clone(),
-                    range_only: entry.range_only,
-                })
+                Some(PendingConcreteVariant { result, fact: entry.fact.clone() })
             })
             .collect::<Vec<_>>();
         let value_condition_copies = self

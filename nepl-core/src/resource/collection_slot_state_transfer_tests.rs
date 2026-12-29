@@ -190,6 +190,35 @@ fn storage_transfer_preserves_historical_index_when_new_len_is_offset() {
 }
 
 #[test]
+fn clearing_an_argument_preserves_only_the_transferred_payload() {
+    let (_, ty) = test_types();
+    let source = source_storage(ty);
+    let output = temporary_storage(9, ty);
+    let payload = output.clone().with_projection(
+        PlaceProjection::EnumPayload { variant: String::from("Err") }, ty,
+    );
+    let other = target_storage(ty);
+    let mut aliases = RawCellAddressAliases::default();
+    aliases.copy_explicit_raw_address_alias(&source, &other);
+    aliases.copy_explicit_raw_address_alias(&source, &payload);
+    assert!(aliases.raw_address_aliases_for_value(&source).contains(&payload));
+    let returned = payload.clone().with_projection(
+        PlaceProjection::StorageOffset(ResourceOffset::Known(4)), ty,
+    );
+    let first = source_slot(ty, 4, ty);
+    let alias = target_slot(ty, 4, ty);
+    let mut slots = CollectionSlotStateTable::new();
+    for slot in [&first, &alias, &returned] {
+        slots.set_slot_state(slot, CollectionSlotState::Initialized(ty));
+    }
+    slots.clear_storage_prefix_with_aliases(&source, &aliases, Some(&output));
+    assert_eq!(slots.state(&first), CollectionSlotState::Uninitialized);
+    assert_eq!(slots.state(&alias), CollectionSlotState::Uninitialized);
+    assert_eq!(slots.state(&returned), CollectionSlotState::Initialized(ty));
+    assert!(slots.release_storage(&payload).is_err());
+}
+
+#[test]
 fn owner_projection_survives_two_moves_without_proving_an_address_or_a_live_slot() {
     use super::model::ResourceLocal;
     use super::summary_projection::{SummaryOffset, SummaryPlace, SummaryProjection};
@@ -271,7 +300,7 @@ fn conditional_storage_provenance_cannot_satisfy_a_traversal_requirement() {
     let joined = CollectionSlotStateTable::merge_paths(&[path(0), ambiguous]);
     assert!(input(&joined).is_none());
     let mut cleared = path(0);
-    cleared.clear_storage_prefix_with_aliases(&target, &aliases);
+    cleared.clear_storage_prefix_with_aliases(&target, &aliases, None);
     assert!(input(&cleared).is_none());
 
     // match の束縛先は移動元と同じ領域を指す。移動元を除くときに

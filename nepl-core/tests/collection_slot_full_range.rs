@@ -3,7 +3,7 @@ use nepl_core::hir::HirModule;
 use nepl_core::loader::Loader;
 use nepl_core::resource::{
     check_resource_initialized_moves, lower_hir_module, CollectionSlotLifecycleRefutation,
-    CollectionSlotState, ResourceCheckDiagnostic,
+    CollectionSlotState, ResourceCheckDiagnostic, ResourceCheckOperation,
 };
 use nepl_core::types::TypeCtx;
 use nepl_core::{BuildProfile, CompileTarget};
@@ -185,6 +185,91 @@ fn source_loop_non_copy_load_only_does_not_certify_drop_traversal_range() {
         report.diagnostics,
         resource.dump_text()
     );
+}
+
+#[test]
+fn borrowed_storage_checks_the_overlapping_bytes_of_each_store() {
+    let (declarations, _) = public_owner_collection_api_source()
+        .split_once("    #intrinsic \"collection_slot_initialize_empty\"")
+        .expect("the fixture declares a raw store before the slot event");
+    for (first, second, overlap) in [
+        ("0", "4", false),
+        ("4", "0", false),
+        ("0", "0", true),
+        ("0", "3", true),
+        ("4", "1", true),
+        ("0", "offset", true),
+    ] {
+        // 要素の状態を宣言しない raw 書き込みだけで、二つの関数境界を通る
+        // バイト変位と格納幅を検査する。転送先では引数順を変える。
+        let source = format!(r#"{declarations}
+fn forward %impure fn i32 impure fn &RegionToken LocalOwner impure fn LocalOwner unit \off\storage\item:
+    store_initialized storage off item
+
+pub fn write_pair %impure fn &OwnerCollection impure fn i32 impure fn LocalOwner impure fn LocalOwner i32 \collection\offset\a\b:
+    let storage %&RegionToken LocalOwner field::get_ref collection "storage"
+    store_initialized storage {first} a
+    forward {second} storage b
+    0
+"#);
+        let (module, types) = typecheck_stdlib_source(
+            &source, "alloc/collections/vec/borrowed_store_offset.nepl",
+        );
+        let resource = lower_hir_module(&module, &types);
+        let report = check_resource_initialized_moves(&resource, &types);
+        if overlap {
+            assert!(report.diagnostics.iter().any(|diagnostic| matches!(diagnostic,
+                ResourceCheckDiagnostic::CellUnavailable {
+                    function, operation: ResourceCheckOperation::RawMemoryStoreCell, ..
+                } if function.starts_with("write_pair__")
+            )), "{first} -> {second}: {:#?}", report.diagnostics);
+        } else {
+            assert!(report.diagnostics.is_empty(), "{first} -> {second}: {:#?}", report.diagnostics);
+        }
+    }
+}
+
+#[test]
+fn release_requires_every_live_element_to_be_dropped_before_deallocation() {
+    let (before, after) = public_owner_collection_error_recovery_source()
+        .split_once("    cleanup_all storage 2\n    release_storage storage")
+        .expect("the cleanup helper drops the entire initialized range before release");
+    let invalid_order = [
+        "    cleanup_all storage 1\n    release_storage storage",
+        "    if:\n        eq 0 region_size storage\n        then:\n            cleanup_all storage 2\n        else:\n            0\n    release_storage storage",
+        "    release_storage storage\n    cleanup_all storage 2",
+        "    release_storage storage\n    cleanup_all storage 2\n    release_storage storage",
+    ].map(|operations| format!("{before}{operations}{after}"));
+    let original = public_owner_collection_error_recovery_source();
+    let duplicate = original.replace(
+        "    allocator::dealloc_raw raw total_size",
+        "    allocator::dealloc_raw raw total_size\n    allocator::dealloc_raw raw total_size",
+    );
+    let unregistered = original.replace(
+        "    #intrinsic \"collection_slot_initialize_empty\" <LocalOwner> storage byte_off",
+        "",
+    );
+    let different_storage = original
+        .replace("pub struct OwnerCollection:\n", "pub struct OwnerCollection:\n    other %RegionToken LocalOwner\n")
+        .replace(
+            "    cleanup_all storage 2",
+            "    let other %&RegionToken LocalOwner field::get_ref &collection \"other\"\n    cleanup_all other 2",
+        );
+    let invalid = invalid_order.into_iter().chain([duplicate, unregistered, different_storage]);
+    for (case, source) in invalid.enumerate() {
+        let (module, types) = typecheck_stdlib_source(
+            &source, "alloc/collections/vec/invalid_release_order.nepl",
+        );
+        let resource = lower_hir_module(&module, &types);
+        let report = check_resource_initialized_moves(&resource, &types);
+        for caller in ["maybe_cleanup__", "caller_recovers_collection__"] {
+            assert!(report.diagnostics.iter().any(|diagnostic| matches!(diagnostic,
+                ResourceCheckDiagnostic::CellUnavailable {
+                    function, operation: ResourceCheckOperation::RawMemoryDeallocCell, ..
+                } if function.starts_with(caller)
+            )), "{caller}, case {case}: {:#?}", report.diagnostics);
+        }
+    }
 }
 
 #[test]

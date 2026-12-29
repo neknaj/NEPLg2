@@ -189,6 +189,7 @@ fn raw_init_complete_leaf_summary_for(
             suffix: Vec::new(),
             ty,
             kind: RawCellReleaseRequirementKind::Store,
+            access_ty: Some(ty),
         }],
         variant_param_cells: vec![RawCellInitializationVariantParamCell {
             variant: String::from("Ready"),

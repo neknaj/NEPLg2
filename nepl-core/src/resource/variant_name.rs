@@ -2,6 +2,7 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::types::{TypeCtx, TypeId};
 
@@ -11,12 +12,13 @@ use super::model::{
 };
 use super::place_utils::place_is_never;
 
-/// 一時値を生成した構築式から列挙子を求める。再代入を伴う局所変数には適用しない。
-fn constructed_variant<'a>(
-    ops: &'a [ResourceOp],
-    value: &Place,
-    from_call: impl Fn(&str) -> Option<&'a str>,
-) -> Option<&'a str> {
+enum VariantSource<'a> {
+    Constructor(&'a str),
+    Call(&'a str),
+}
+
+/// 最終値を作る一時値を確認する。再代入のある局所変数や分岐結果は追跡しない。
+fn variant_source<'a>(ops: &'a [ResourceOp], value: &Place) -> Option<VariantSource<'a>> {
     if !matches!(value.root, super::model::PlaceRoot::Temporary(_)) {
         return None;
     }
@@ -25,33 +27,62 @@ fn constructed_variant<'a>(
             output,
             kind: AggregateKind::Enum { variant, .. },
             ..
-        } if output == value => Some(variant.as_str()),
+        } if output == value => Some(VariantSource::Constructor(variant)),
         ResourceOp::Call {
             output,
             target: ResourceCallTarget::User { name, .. },
             effect,
             ..
-        } if output == value && effect.is_proof_pure() => from_call(name),
+        } if output == value && effect.is_proof_pure() => Some(VariantSource::Call(name)),
         _ => None,
     })
 }
 
-/// すべての通常復帰で同じ列挙子を直接構築する関数を記録する。
-/// 分岐した値を返す関数や、別の関数を経由する構築はこの索引に含めない。
+/// 通常復帰時に列挙子を直接構築する関数と、その値をそのまま返す関数の索引。
 pub(super) struct ReturnedVariants<'a> {
     tags: BTreeMap<&'a str, (&'a str, TypeId)>,
 }
 
 impl<'a> ReturnedVariants<'a> {
-    pub(super) fn new(module: &'a ResourceModule) -> Self {
-        let tags = module.functions.iter().filter_map(|function| {
-            let [block] = function.blocks.as_slice() else { return None };
+    pub(super) fn new(module: &'a ResourceModule, types: &TypeCtx) -> Self {
+        let mut tags = BTreeMap::new();
+        let mut callers = BTreeMap::<_, Vec<_>>::new();
+        for function in &module.functions {
+            let [block] = function.blocks.as_slice() else { continue };
             let ResourceTerminator::Return { value: Some(value), .. } = &block.terminator else {
-                return None;
+                continue;
             };
-            let tag = constructed_variant(&block.ops, value, |_| None)?;
-            Some((function.name.as_str(), (tag, function.result)))
-        }).collect();
+            if !super::initialized_summary_variant_type::return_type_may_have_variant_param_summary(
+                types, function.result,
+            ) {
+                continue;
+            }
+            let name = function.name.as_str();
+            match variant_source(&block.ops, value) {
+                Some(VariantSource::Constructor(tag)) => {
+                    tags.insert(name, (tag, function.result));
+                }
+                Some(VariantSource::Call(callee)) if types.same_type(value.ty, function.result) => {
+                    callers.entry(callee).or_default().push((name, function.result));
+                }
+                _ => {}
+            }
+        }
+        // 構築式から呼び出し側へ各辺を一度だけたどる。構築式に到達しない
+        // 相互再帰には、宣言順にかかわらず列挙子を割り当てない。
+        if !callers.is_empty() {
+            let mut work: Vec<_> = tags.keys().copied().collect();
+            while let Some(name) = work.pop() {
+                let Some(destinations) = callers.remove(name) else { continue };
+                let (tag, ty) = tags[name];
+                for (caller, declared) in destinations {
+                    if types.same_type(ty, declared) {
+                        tags.insert(caller, (tag, declared));
+                        work.push(caller);
+                    }
+                }
+            }
+        }
         Self { tags }
     }
 
@@ -70,7 +101,10 @@ impl<'a> ReturnedVariants<'a> {
         ops: &'b [ResourceOp],
         value: &Place,
     ) -> Option<&'b str> {
-        constructed_variant(ops, value, |name| self.get(types, name, value.ty))
+        match variant_source(ops, value)? {
+            VariantSource::Constructor(tag) => Some(tag),
+            VariantSource::Call(name) => self.get(types, name, value.ty),
+        }
     }
 }
 

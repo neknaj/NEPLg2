@@ -2,7 +2,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use crate::types::TypeCtx;
+use crate::types::{TypeCtx, TypeId};
 
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::{RawCellReleaseParamRequirement, RawCellReleaseRequirementKind};
@@ -21,7 +21,21 @@ pub(super) fn collect_raw_memory_release_requirements(
         let Some(address) = args.get(*arg_index) else {
             continue;
         };
-        collect_address_release_requirements(out, types, address, *kind, raw_aliases, params);
+        collect_address_release_requirements(
+            out, types, address, *kind, store_type(types, operation, args), raw_aliases, params,
+        );
+    }
+}
+
+pub(super) fn store_type(
+    types: &TypeCtx,
+    operation: &RawMemoryOp,
+    args: &[Place],
+) -> Option<TypeId> {
+    match operation {
+        RawMemoryOp::Store => args.get(1).map(|value| value.ty),
+        RawMemoryOp::StoreU8 => Some(types.u8()),
+        _ => None,
     }
 }
 

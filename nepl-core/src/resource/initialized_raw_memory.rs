@@ -77,11 +77,9 @@ impl ResourceCheckEngine<'_> {
             }
             RawMemoryOp::Store | RawMemoryOp::StoreU8 => {
                 pending_reallocs.clear_result(output);
-                let cell_ty = match operation {
-                    RawMemoryOp::Store => args.get(1).map(|value| value.ty),
-                    RawMemoryOp::StoreU8 => Some(self.types.u8()),
-                    _ => unreachable!("store branch contains only raw store operations"),
-                };
+                let cell_ty = super::initialized_summary_raw_release::store_type(
+                    self.types, operation, args,
+                );
                 self.check_raw_memory_store(cells, raw_aliases, output, args, cell_ty, span);
             }
             RawMemoryOp::Dealloc => {

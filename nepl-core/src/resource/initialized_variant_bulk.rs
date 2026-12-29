@@ -12,6 +12,9 @@ use crate::resource::initialized_summary::{
 };
 use crate::resource::model::{CellState, EffectOp, Place, PlaceProjection, ResourceOffset};
 use crate::resource::place_utils::projected_place_with_concrete_type;
+use crate::resource::summary_projection::{
+    instantiate_summary_suffix_on_base_with_types, SummaryOffset, SummaryProjection,
+};
 use crate::types::TypeCtx;
 
 use super::{
@@ -47,18 +50,16 @@ impl PendingVariantRawCellInitializations {
             let mut matches = summary.param_release_requirements.iter().filter(|r| r.kind == which);
             let requirement = matches.next()?;
             if matches.next().is_some() || requirement.suffix.iter().any(|step| {
-                matches!(step, PlaceProjection::StorageOffset(offset)
-                    if !matches!(offset, ResourceOffset::Known(_)))
+                matches!(step, SummaryProjection::StorageOffset(offset)
+                    if !matches!(offset, SummaryOffset::Known(_)))
             }) {
                 return None;
             }
             let arg = aliases.canonicalize(args.get(requirement.param_index)?);
-            Some(aliases.canonicalize(&projected_place_with_concrete_type(
-                types,
-                &arg,
-                &requirement.suffix,
-                requirement.ty,
-            )))
+            let projected = instantiate_summary_suffix_on_base_with_types(
+                types, args, Some(aliases), &arg, &requirement.suffix, requirement.ty,
+            )?;
+            Some(aliases.canonicalize(&projected))
         };
         let (Some(transfer), Some(source), Some(destination)) = (
             CheckedTransfer::at_call(types, index, &summary.function, effect, args),
@@ -71,11 +72,8 @@ impl PendingVariantRawCellInitializations {
                     continue;
                 }
                 let Some(arg) = args.get(requirement.param_index) else { continue };
-                let address = projected_place_with_concrete_type(
-                    types,
-                    &aliases.canonicalize(arg),
-                    &requirement.suffix,
-                    requirement.ty,
+                let address = requirement.address(
+                    types, aliases, args, &summary.type_params, &[], &aliases.canonicalize(arg),
                 );
                 let mut destination = aliases.canonicalize(&address);
                 while matches!(

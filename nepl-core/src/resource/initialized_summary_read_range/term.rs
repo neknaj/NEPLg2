@@ -106,33 +106,48 @@ impl CountTerm {
         Some(Self::Projected { parameter: index, path: path.into_boxed_slice() })
     }
 
-    /// 同じフィールドから得た二つの不変な長さが、この読み出しに至る経路で等しい場合、
-    /// 読み出す引数自身の長さで範囲を表す。呼び出し元では各引数が独立した
-    /// 初期化範囲を持ち、関数内の比較で得た等式は利用できない。
-    pub(in crate::resource) fn prefer_read_parameter(
-        &mut self,
+    /// 不変引数から読み取った長さを、読み出し先の引数の射影と照合する。
+    /// 文字列の長さと構造体のフィールドなど、射影の形が異なる場合も
+    /// 現在の経路で成立する関係だけを使用する。
+    pub(super) fn related_length(
+        &self,
         types: &TypeCtx,
         params: &[ResourceLocal],
         aliases: &RawCellAddressAliases,
         read_parameter: usize,
-    ) {
-        let Self::Projected { parameter, path } = self else { return };
-        if *parameter == read_parameter || !aliases.i32_relations.has_facts() {
-            return;
+        op: ResourceI32RelationOp,
+    ) -> Option<Self> {
+        if !aliases.i32_relations.has_facts() {
+            return None;
         }
-        let length = |index: usize| {
-            let param = params.get(index)?;
-            if param.mutable {
-                return None;
+        let param = params.get(read_parameter).filter(|p| !p.mutable)?;
+        let source = match self {
+            Self::Direct(Operand::Parameter(i)) => params.get(*i)?.place.clone(),
+            Self::Projected { parameter, path } => {
+                let place = project(types, &params.get(*parameter)?.place, path)?;
+                if let Some(target) = project(types, &param.place, path) {
+                    if aliases.i32_relation_truth(&place, op, &target) == Some(true) {
+                        return Some(Self::Projected { parameter: read_parameter, path: path.clone() });
+                    }
+                }
+                place
             }
-            project(types, &param.place, path)
+            _ => return None,
         };
-        let (Some(source), Some(target)) = (length(*parameter), length(read_parameter)) else {
-            return;
-        };
-        if aliases.i32_relation_truth(&source, ResourceI32RelationOp::Eq, &target) == Some(true) {
-            *parameter = read_parameter;
-        }
+        let mut result = None;
+        let sources = aliases.scalar_aliases_for_value(&source);
+        aliases.i32_relations.for_each_neighbor(&sources, |_, target| {
+            if result.is_some() {
+                return;
+            }
+            let Some(term @ Self::Projected { .. }) =
+                Self::from_alias(types, read_parameter, param, target)
+            else { return };
+            if aliases.i32_relation_truth(&source, op, target) == Some(true) {
+                result = Some(term);
+            }
+        });
+        result
     }
 
     pub(super) fn valid(&self, types: &TypeCtx, params: &[ResourceLocal]) -> bool {
@@ -168,34 +183,34 @@ impl CountTerm {
         }
         for alias in aliases.scalar_aliases_for_value(place) {
             for (parameter, param) in params.iter().enumerate().filter(|(_, p)| !p.mutable) {
-                let Some(suffix) = alias.suffix_after(&param.place) else {
-                    continue;
-                };
-                let Some(path) = suffix
-                    .iter()
-                    .map(|projection| match projection {
-                        PlaceProjection::Deref => Some(Selector::Shared),
-                        PlaceProjection::Field { index, .. } => Some(Selector::Field(*index)),
-                        PlaceProjection::TupleField { index, .. } => Some(Selector::Tuple(*index)),
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    continue;
-                };
-                if project(types, &param.place, &path).as_ref() == Some(&alias) {
-                    return Some(if path.is_empty() {
-                        Self::Direct(Operand::Parameter(parameter))
-                    } else {
-                        Self::Projected {
-                            parameter,
-                            path: path.into_boxed_slice(),
-                        }
-                    });
+                if let Some(term) = Self::from_alias(types, parameter, param, &alias) {
+                    return Some(term);
                 }
             }
         }
         None
+    }
+
+    fn from_alias(
+        types: &TypeCtx,
+        parameter: usize,
+        param: &ResourceLocal,
+        alias: &Place,
+    ) -> Option<Self> {
+        let path = alias.suffix_after(&param.place)?.iter().map(|projection| match projection {
+            PlaceProjection::Deref => Some(Selector::Shared),
+            PlaceProjection::Field { index, .. } => Some(Selector::Field(*index)),
+            PlaceProjection::TupleField { index, .. } => Some(Selector::Tuple(*index)),
+            _ => None,
+        }).collect::<Option<Vec<_>>>()?;
+        if project(types, &param.place, &path).as_ref() != Some(alias) {
+            return None;
+        }
+        Some(if path.is_empty() {
+            Self::Direct(Operand::Parameter(parameter))
+        } else {
+            Self::Projected { parameter, path: path.into_boxed_slice() }
+        })
     }
 
     pub(super) fn substitute(

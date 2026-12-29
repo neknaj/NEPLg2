@@ -29,6 +29,7 @@ pub(super) fn collect_unknown_indirect_call_release_requirements(
             types,
             &address,
             RawCellReleaseRequirementKind::Store,
+            None,
             raw_aliases,
             params,
         );

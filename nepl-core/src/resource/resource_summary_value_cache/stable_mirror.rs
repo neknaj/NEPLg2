@@ -926,9 +926,10 @@ struct ResourceSummaryStableRawInitVariantValueCondition {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ResourceSummaryStableRawCellReleaseParamRequirement {
     param_index: usize,
-    suffix: Vec<ResourceSummaryStablePlaceProjection>,
+    suffix: Vec<ResourceSummaryStableProjection>,
     ty: ResourceSummaryStableTypeKey,
     kind: ResourceSummaryStableRawCellReleaseRequirementKind,
+    access_ty: Option<ResourceSummaryStableTypeKey>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -2175,7 +2176,7 @@ fn reproject_resource_place_root_base_type(
 
 pub(super) fn stable_raw_init_complete_leaf_entry(
     types: &TypeCtx,
-    function: &ResourceFunction,
+    _function: &ResourceFunction,
     summary: &RawCellInitializationFunctionSummary,
 ) -> Result<
     ResourceSummaryStableRawInitCompleteLeafEntry,
@@ -2204,9 +2205,7 @@ pub(super) fn stable_raw_init_complete_leaf_entry(
     let param_release_requirements = summary
         .param_release_requirements
         .iter()
-        .map(|requirement| {
-            stable_raw_cell_release_param_requirement(types, &function.params, requirement)
-        })
+        .map(|requirement| stable_raw_cell_release_param_requirement(types, requirement))
         .collect::<Result<Vec<_>, _>>()?;
     let variant_param_cells = summary
         .variant_param_cells
@@ -2989,17 +2988,13 @@ fn stable_raw_init_variant_value_condition(
 
 fn stable_raw_cell_release_param_requirement(
     types: &TypeCtx,
-    params: &[ResourceLocal],
     requirement: &RawCellReleaseParamRequirement,
 ) -> Result<
     ResourceSummaryStableRawCellReleaseParamRequirement,
     ResourceSummaryStableRawInitCompleteLeafEntryReject,
 > {
-    let suffix = requirement
-        .suffix
-        .iter()
-        .map(|projection| stable_place_projection(types, params, projection))
-        .collect::<Result<Vec<_>, _>>()?;
+    let suffix = stable_summary_suffix(types, &requirement.suffix)
+        .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamCellProjection)?;
     let ty = ResourceSummaryStableTypeKey::from_type(types, requirement.ty)
         .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamReleaseRequirementType)?;
     Ok(ResourceSummaryStableRawCellReleaseParamRequirement {
@@ -3007,6 +3002,10 @@ fn stable_raw_cell_release_param_requirement(
         suffix,
         ty,
         kind: stable_raw_cell_release_requirement_kind(requirement.kind),
+        access_ty: requirement.access_ty.map(|ty| {
+            ResourceSummaryStableTypeKey::from_type(types, ty)
+                .ok_or(ResourceSummaryStableRawInitCompleteLeafEntryReject::ParamReleaseRequirementType)
+        }).transpose()?,
     })
 }
 
@@ -4019,7 +4018,7 @@ fn reproject_raw_init_variant_param_requirement(
         &cell.suffix,
     )?;
     if !cell.guards.iter().all(|guard| guard.valid(ctx.types, &ctx.function.params))
-        || cell.byte_count.as_ref().is_some_and(|count| !count.valid(ctx.types, &ctx.function.params))
+        || cell.byte_count.as_ref().is_some_and(|count| !count.valid(ctx.types, &ctx.function.params, ty))
     {
         return Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamCellProjection);
     }
@@ -4099,19 +4098,35 @@ fn reproject_raw_cell_release_param_requirement(
             ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamReleaseRequirementProjection,
         )?
         .ty;
-    let (suffix, ty) = reproject_place_projection_suffix(ctx, base, &requirement.suffix).ok_or(
-        ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamReleaseRequirementProjection,
-    )?;
+    use ResourceSummaryRawInitCompleteLeafEntryReprojectionReject as Reject;
+    let mut suffix = Vec::with_capacity(requirement.suffix.len());
+    let mut ty = base;
+    for projection in &requirement.suffix {
+        let projection = reproject_summary_projection(ctx, projection)
+            .ok_or(Reject::ParamReleaseRequirementProjection)?;
+        ty = summary_projection_result_type(ctx.types, ty, &projection)
+            .ok_or(Reject::ParamReleaseRequirementProjection)?;
+        suffix.push(projection);
+    }
     if !requirement.ty.matches_type(ctx.types, ty) {
         return Err(
             ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamReleaseRequirementType,
         );
     }
+    let kind = reproject_raw_cell_release_requirement_kind(requirement.kind);
+    let access_ty = match &requirement.access_ty {
+        Some(key) if kind == RawCellReleaseRequirementKind::Store => {
+            Some(ctx.reproject_type(key).ok_or(Reject::ParamReleaseRequirementType)?)
+        }
+        Some(_) => return Err(Reject::ParamReleaseRequirementType),
+        None => None,
+    };
     Ok(RawCellReleaseParamRequirement {
         param_index: requirement.param_index,
         suffix,
         ty,
-        kind: reproject_raw_cell_release_requirement_kind(requirement.kind),
+        kind,
+        access_ty,
     })
 }
 
@@ -6343,17 +6358,18 @@ mod tests {
             .param_release_requirements
             .push(RawCellReleaseParamRequirement {
                 param_index: 0,
-                suffix: vec![PlaceProjection::Field {
+                suffix: vec![SummaryProjection::Field {
                     index: 0,
                     offset_bytes: 0,
                 }],
                 ty: field,
                 kind: RawCellReleaseRequirementKind::Store,
+                access_ty: Some(types.i32()),
             });
         let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
             .expect("valid release requirement should convert before corruption");
         entry.param_release_requirements[0].suffix[0] =
-            ResourceSummaryStablePlaceProjection::Field {
+            ResourceSummaryStableProjection::Field {
                 index: 0,
                 offset_bytes: 4,
             };
@@ -6382,6 +6398,7 @@ mod tests {
                 suffix: Vec::new(),
                 ty: types.i32(),
                 kind: RawCellReleaseRequirementKind::Store,
+                access_ty: None,
             });
         let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
             .expect("valid release requirement should convert before corruption");
@@ -6402,15 +6419,43 @@ mod tests {
     }
 
     #[test]
+    fn stable_release_cannot_use_a_store_width_for_an_allocation_release() {
+        let types = TypeCtx::new();
+        let function = function_with_param(types.i32());
+        let mut summary = empty_raw_init_summary(&function);
+        summary.param_release_requirements.push(RawCellReleaseParamRequirement {
+            param_index: 0,
+            suffix: Vec::new(),
+            ty: types.i32(),
+            kind: RawCellReleaseRequirementKind::Store,
+            access_ty: Some(types.u8()),
+        });
+        let mut entry = stable_raw_init_complete_leaf_entry(&types, &function, &summary)
+            .expect("a byte store has a stable type");
+        entry.param_release_requirements[0].kind =
+            ResourceSummaryStableRawCellReleaseRequirementKind::Dealloc;
+        let ctx = ResourceSummaryTypeReprojection::new(&types, &function, &[])
+            .expect("the function signature must be reprojectable");
+        assert!(matches!(
+            reproject_raw_init_complete_leaf_entry_result(&ctx, &function.name, &entry),
+            Err(ResourceSummaryRawInitCompleteLeafEntryReprojectionReject::ParamReleaseRequirementType)
+        ));
+    }
+
+    #[test]
     fn stable_raw_init_release_requirement_reprojects_scaled_symbolic_storage_offset() {
         let types = TypeCtx::new();
         let function = function_with_params(
             vec![("storage", types.i32()), ("index", types.i32())],
             types.unit(),
         );
-        let suffix = vec![PlaceProjection::StorageOffset(
-            ResourceOffset::ScaledOffset {
-                place: Box::new(Place::local("index".to_string(), types.i32())),
+        let suffix = vec![SummaryProjection::StorageOffset(
+            SummaryOffset::ScaledOffset {
+                place: Box::new(SummaryPlace {
+                    parameter_index: 1,
+                    suffix: Vec::new(),
+                    ty: types.i32(),
+                }),
                 offset: 4,
                 scale: 4,
             },
@@ -6427,6 +6472,7 @@ mod tests {
                 suffix: suffix.clone(),
                 ty: types.i32(),
                 kind: RawCellReleaseRequirementKind::Store,
+                access_ty: Some(types.u8()),
             }],
             variant_param_cells: Vec::new(),
             variant_param_byte_ranges: Vec::new(),
@@ -6457,9 +6503,10 @@ mod tests {
             param_byte_ranges: Vec::new(),
             param_release_requirements: vec![RawCellReleaseParamRequirement {
                 param_index: 0,
-                suffix: vec![PlaceProjection::StorageOffset(ResourceOffset::Unknown)],
+                suffix: vec![SummaryProjection::StorageOffset(SummaryOffset::Unknown)],
                 ty: types.i32(),
                 kind: RawCellReleaseRequirementKind::Store,
+                access_ty: None,
             }],
             variant_param_cells: Vec::new(),
             variant_param_byte_ranges: Vec::new(),
@@ -6490,15 +6537,20 @@ mod tests {
             param_byte_ranges: Vec::new(),
             param_release_requirements: vec![RawCellReleaseParamRequirement {
                 param_index: 0,
-                suffix: vec![PlaceProjection::StorageOffset(
-                    ResourceOffset::ScaledOffset {
+                suffix: crate::resource::initialized_summary_release_model::release_suffix(
+                    &types,
+                    &function.params,
+                    &Default::default(),
+                    &[PlaceProjection::StorageOffset(ResourceOffset::ScaledOffset {
                         place: Box::new(Place::local("local_index".to_string(), types.i32())),
                         offset: 4,
                         scale: 4,
-                    },
-                )],
+                    })],
+                    true,
+                ),
                 ty: types.i32(),
                 kind: RawCellReleaseRequirementKind::Store,
+                access_ty: Some(types.i32()),
             }],
             variant_param_cells: Vec::new(),
             variant_param_byte_ranges: Vec::new(),
@@ -6515,7 +6567,7 @@ mod tests {
 
         assert_eq!(
             reprojected.param_release_requirements[0].suffix,
-            vec![PlaceProjection::StorageOffset(ResourceOffset::Unknown)]
+            vec![SummaryProjection::StorageOffset(SummaryOffset::Unknown)]
         );
     }
 

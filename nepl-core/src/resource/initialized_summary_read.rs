@@ -26,6 +26,9 @@ use super::summary_recursion::widen_recursive_access;
 use super::summary_projection::{summary_projection_for_params, SummaryOffset, SummaryProjection};
 use super::variant_name::normalize_variant_name;
 
+mod callback;
+pub(super) use callback::CallbackReads;
+
 /// 読み出しと解放の事前条件は同じ命令順で求める。書き込みは後続の命令だけに作用する。
 pub(super) struct ParamAccessRequirements<'a> {
     /// ループ本体で観測した記号変位。初期化を保証するには全経路の検査を要する。
@@ -200,12 +203,17 @@ pub(super) fn record_param_read(
                 };
                 let mut count = byte_count.clone();
                 // 繰り返し更新される添字を、初回の定数へ変換する前に検査する。
-                if let [.., PlaceProjection::StorageOffset(ResourceOffset::Symbolic { place }),
-                    PlaceProjection::Deref] = path.as_slice()
-                {
+                let indexed = match path.as_slice() {
+                    [.., PlaceProjection::StorageOffset(ResourceOffset::Symbolic { place }),
+                        PlaceProjection::Deref] => Some((place, 1)),
+                    [.., PlaceProjection::StorageOffset(ResourceOffset::ScaledSymbolic { place, scale }),
+                        PlaceProjection::Deref] => Some((place, *scale)),
+                    _ => None,
+                };
+                if let Some((place, stride)) = indexed {
                     if let Some(offset) = inputs.and_then(|f| f.loop_offset(place)) {
                         count = Some(if count.is_none() {
-                            ReadByteCount::from_loop_offset(types, params, offset, cell.ty)
+                            ReadByteCount::from_loop_offset(types, params, offset, cell.ty, stride)
                         } else {
                             ReadByteCount::Unknown
                         });
@@ -218,9 +226,6 @@ pub(super) fn record_param_read(
                 }).collect::<Vec<_>>();
                 if let Some(source) = source.as_ref().filter(|s| s.recursive) {
                     widen_recursive_access(&source.requirement.suffix, &mut suffix);
-                }
-                if let Some(ReadByteCount::Value(term)) = &mut count {
-                    term.prefer_read_parameter(types, params, aliases, param_index);
                 }
                 let conditions = guards.get_or_insert_with(|| {
                     // 戻り値の列挙子を選んだ時点で判明した事実は、それ以前の
@@ -239,6 +244,9 @@ pub(super) fn record_param_read(
                     suffix,
                     ty: cell.ty,
                 };
+                if variant.is_none() && !source.as_ref().is_some_and(|s| s.recursive) {
+                    read.capture_related_length(types, params, aliases);
+                }
                 if matches!(read.byte_count, Some(ReadByteCount::Unknown)) {
                     if let Some(count) = source.as_ref().filter(|s| !s.recursive).and_then(|s| {
                         s.requirement.input_prefix_for_update(types, s.args, params, &read, &path)

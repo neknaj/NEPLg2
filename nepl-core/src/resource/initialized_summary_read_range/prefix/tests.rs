@@ -114,8 +114,8 @@ fn an_owned_read_pairs_the_length_with_the_same_payload() {
     assert!(!value.inactive_owned_prefix(&types, &args, &variants));
     variants.record_concrete_variant(&args[0], "Other");
     assert!(value.inactive_owned_prefix(&types, &args, &variants));
-    assert!(!ReadByteCount::Value(count.clone()).valid(&types, &params));
-    assert!(!ReadByteCount::Difference(count.clone(), count).valid(&types, &params));
+    assert!(!ReadByteCount::Value(count.clone()).valid(&types, &params, types.u8()));
+    assert!(!ReadByteCount::Difference(count.clone(), count).valid(&types, &params, types.u8()));
     value.suffix[0] = SummaryProjection::EnumPayload { variant: "Other".into() };
     assert!(value.owned_prefix(&types, &params).is_none());
     assert!(!value.inactive_owned_prefix(&types, &args, &variants));
@@ -144,4 +144,18 @@ fn a_conditional_read_or_different_projection_is_not_an_entry_assumption() {
     assert!(offset.owned_prefix(&types, &params).is_none());
     params[0].mutable = true;
     assert!(base.owned_prefix(&types, &params).is_none());
+}
+
+#[test]
+fn a_reused_element_count_requires_the_same_layout_and_an_immutable_count() {
+    let (types, mut params) = fixture();
+    let count = CountTerm::Direct(Operand::Parameter(0));
+    let term = ReadByteCount::Elements { count, stride: 4 };
+    assert!(!term.valid(&types, &params, types.i32()));
+    params[0].ty = types.i32();
+    params[0].place.ty = types.i32();
+    assert!(term.valid(&types, &params, types.i32()));
+    assert!(!term.valid(&types, &params, types.u8()));
+    params[0].mutable = true;
+    assert!(!term.valid(&types, &params, types.i32()));
 }

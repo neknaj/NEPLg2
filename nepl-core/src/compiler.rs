@@ -25,6 +25,7 @@ use crate::typecheck;
 use wasmparser::{Imports, Parser, Payload, TypeRef, Validator};
 
 mod function_values;
+mod specialize_known;
 mod resource_read_extent;
 use function_values::{Bindings as KnownFunctionValueBindings, KnownValue};
 
@@ -1289,7 +1290,7 @@ const RESOURCE_SUMMARY_PROOF_HEADER_HASH_VERSION: &str = "neplg2-resource-summar
 const RESOURCE_SUMMARY_PROOF_COMPILER_IDENTITY_INPUT: &str = concat!(
     "neplg2-compiler:",
     env!("CARGO_PKG_VERSION"),
-    ":resource-summary-proof-v14"
+    ":resource-summary-proof-v15"
 );
 const RESOURCE_SUMMARY_PRIVATE_EFFECT_POLICY_VERSION: &str = "neplg2-private-effect-policy-v2";
 
@@ -5232,6 +5233,7 @@ fn prepare_module_for_codegen_with_source_map_dependency_public_surface_hash_and
     log_compile_stage_timing("resource_reachable_prune", stage_start);
     stage_recorder.finish("resource_reachable_prune", stage_start_ms);
     prune_result?;
+    specialize_known::specialize(&mut hir_module, &types);
     // ファイルからの proof の復元と外部の検査結果の取り込みは、通常の検査経路を通す。
     // 同梱した検査結果とセッションの照合には、依存先と権限が確定したヘッダを用いる。
     // 単発のコンパイルは照合だけを行い、次の世代へ渡す HIR や検査結果を保持しない。

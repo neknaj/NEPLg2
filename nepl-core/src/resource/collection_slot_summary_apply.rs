@@ -26,12 +26,12 @@ impl ResourceCheckEngine<'_> {
     ) -> Option<Vec<CollectionSlotReturnPathState>> {
         let ResourceCallTarget::User { name, type_args, .. } = target else {
             collection_slots.clear_storage_prefix(output);
-            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
+            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args, output);
             return None;
         };
         let Some(summary) = self.collection_slot_summaries.get(name) else {
             collection_slots.clear_storage_prefix(output);
-            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
+            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args, output);
             return None;
         };
         self.apply_collection_slot_lifecycle_function_summary(
@@ -94,7 +94,7 @@ impl ResourceCheckEngine<'_> {
                 type_args,
                 &summary.return_ranges,
             );
-            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
+            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args, output);
             None
         } else {
             Some(self.apply_collection_slot_return_paths(
@@ -117,15 +117,15 @@ impl ResourceCheckEngine<'_> {
         collection_slots: &mut CollectionSlotStateTable,
         raw_aliases: &RawCellAddressAliases,
         args: &[Place],
+        output: &Place,
     ) {
-        // 値渡し call argument は通常の resource cell と同じく callee 側へ所有権が移る。
-        // collection slot state も caller に残すと、summary を持たない eliminator や
-        // callback 境界の後で、すでに消費された一時値が storage owner として残ってしまう。
+        // 値渡しで消費した引数とその別名を除く。戻り値は同じ領域を指し得るため、
+        // 呼び出しの直前に初期状態を消去し、返却経路で再構成した位置は保持する。
         for arg in args {
             if !self.types.is_copy(arg.ty)
                 && type_can_carry_collection_slot_storage(self.types, arg.ty)
             {
-                collection_slots.clear_storage_prefix_with_aliases(arg, raw_aliases);
+                collection_slots.clear_storage_prefix_with_aliases(arg, raw_aliases, Some(output));
             }
         }
     }

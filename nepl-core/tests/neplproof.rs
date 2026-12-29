@@ -214,13 +214,13 @@ fn a_previous_success_cannot_hide_a_move_or_change_its_location() {
 
 #[test]
 fn obsolete_initialization_rules_recheck_even_identical_functions() {
-    // NEPLg2 0.1.0 の resource-summary-proof-v13 は旧規則で初期化範囲を検査する。
-    const V13_COMPILER_IDENTITY: u64 = 14_261_719_136_174_098_981;
+    // NEPLg2 0.1.0 の resource-summary-proof-v14 は旧規則で初期化範囲を検査する。
+    const V14_COMPILER_IDENTITY: u64 = 14_258_849_410_825_035_946;
     let recorded = run(ARITHMETIC, Mode::Record);
     let proof = recorded.proof();
     assert!(proof.counts().initialized_function_check_entries > 0);
     let mut header = proof.header();
-    header.compiler_identity_hash = V13_COMPILER_IDENTITY;
+    header.compiler_identity_hash = V14_COMPILER_IDENTITY;
     let stale = Proof::new(header, proof.snapshot().clone());
     let mut cache = Cache::new();
     assert_eq!(

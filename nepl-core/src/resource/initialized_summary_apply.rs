@@ -1,4 +1,6 @@
 use super::cell_state::CellTable;
+use super::collection_slot_state_table::CollectionSlotStateTable;
+use super::function_alias::FunctionAliasTable;
 use super::initialized::ResourceCheckEngine;
 use super::initialized_alias::RawCellAddressAliases;
 use super::initialized_summary::RawCellInitializationFunctionSummary;
@@ -11,7 +13,9 @@ impl ResourceCheckEngine<'_> {
     pub(super) fn apply_call_raw_cell_initialization_summary(
         &mut self,
         cells: &mut CellTable,
+        collection_slots: &CollectionSlotStateTable,
         raw_aliases: &mut RawCellAddressAliases,
+        function_aliases: &FunctionAliasTable,
         variant_initializations: &mut PendingVariantRawCellInitializations,
         output: &Place,
         target: &ResourceCallTarget,
@@ -44,9 +48,11 @@ impl ResourceCheckEngine<'_> {
                 }
             }
         }
-        if let Some(summary) = self.raw_init_summaries.get(name) {
+        let reads = self.callback_read_summary(name, args, function_aliases);
+        if let Some(summary) = reads.as_deref().or_else(|| self.raw_init_summaries.get(name)) {
             if !self.apply_raw_cell_initialization_function_summary(
                 cells,
+                collection_slots,
                 raw_aliases,
                 variant_initializations,
                 output,
@@ -65,7 +71,7 @@ impl ResourceCheckEngine<'_> {
             self.types, output.ty,
         ) {
             if let Some(variant) = self.raw_init_summaries.returned_variant(
-                self.types, name, output.ty,
+                self.types, name, output.ty, args, variant_initializations,
             ) {
                 variant_initializations.record_returned_range_variant(output, variant);
             }
@@ -76,6 +82,7 @@ impl ResourceCheckEngine<'_> {
     fn apply_raw_cell_initialization_function_summary(
         &mut self,
         cells: &mut CellTable,
+        collection_slots: &CollectionSlotStateTable,
         raw_aliases: &mut RawCellAddressAliases,
         variant_initializations: &mut PendingVariantRawCellInitializations,
         output: &Place,
@@ -87,6 +94,7 @@ impl ResourceCheckEngine<'_> {
     ) -> bool {
         let release_requirements_ok = self.apply_raw_cell_release_requirements(
             cells,
+            collection_slots,
             raw_aliases,
             args,
             type_args,

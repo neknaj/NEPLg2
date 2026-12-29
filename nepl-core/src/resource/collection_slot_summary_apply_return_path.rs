@@ -188,7 +188,7 @@ impl ResourceCheckEngine<'_> {
                 type_args,
                 &path.return_ranges,
             );
-            self.clear_consumed_collection_slot_args(&mut slots, &aliases, args);
+            self.clear_consumed_collection_slot_args(&mut slots, &aliases, args, output);
             if let Some(variant) = &path.return_variant {
                 // top-level enum の return path は、後続の match が実際に到達可能な
                 // variant だけを検査できるように concrete variant として保持する。

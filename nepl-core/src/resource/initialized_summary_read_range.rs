@@ -1,6 +1,6 @@
 //! 反復で変化する添字の初回の値を読み出し位置として固定しない。
-//! 1 バイトの読み出しに対して 0 ≦ i < n が成立するとき、必要な範囲は
-//! 基底から高々 n バイトである。幅や倍率が異なる場合はこの等式を使わない。
+//! 0 ≦ i < n が成立し、変位が i と格納幅の積なら、基底から n 要素分の
+//! 初期化を要求する。実際の読み出し幅と変位の倍率が違う場合は適用しない。
 use alloc::borrow::Cow;
 use crate::layout::storage_size_bytes;
 use crate::types::TypeCtx;
@@ -22,6 +22,7 @@ mod bound;
 pub(super) use bound::payload_limit;
 mod constructed;
 mod prefix;
+mod slice;
 pub(super) use prefix::seed_owned_prefixes;
 mod term;
 use term::CountTerm;
@@ -33,30 +34,54 @@ pub(super) enum ReadByteCount {
     Unknown,
     /// 所有する領域の先頭から、非負の長さまでの初期化を呼び出し側に要求する。
     OwnedPrefix(CountTerm),
+    /// 0 ≦ start ≦ end ≦ limit が成立する区間。呼び出し元で実際の
+    /// 区間を直接証明できる場合は、先頭から limit までの初期化を要求しない。
+    BoundedSlice { end: Operand, start: Operand, limit: CountTerm },
+    /// 読み出しを行う経路上で等しい二つの長さ。どちらの長さからも
+    /// 同じ区間を証明できるため、呼び出し元で両方の候補を照合する。
+    Equal(CountTerm, CountTerm),
+    /// 要素数をバイト数と区別し、呼び出し元でも読み出し型と倍率を照合する。
+    Elements { count: CountTerm, stride: usize },
 }
 
 impl ReadByteCount {
-    /// 条件を満たす添字の上限を 1 バイトの読み出しだけに適用する。
+    fn indexed(types: &TypeCtx, ty: crate::types::TypeId, upper: Operand, stride: usize) -> Self {
+        if stride == 0 || storage_size_bytes(types, ty) != stride {
+            return Self::Unknown;
+        }
+        let count = CountTerm::Direct(upper);
+        if stride == 1 { Self::Value(count) } else { Self::Elements { count, stride } }
+    }
+
+    /// 上限の出所が不変の仮引数か定数であるときに限り、繰り返し範囲を転送する。
     pub(super) fn from_loop_offset(
         types: &TypeCtx,
         params: &[ResourceLocal],
         offset: LoopOffset,
         ty: crate::types::TypeId,
+        stride: usize,
     ) -> Self {
         match offset {
-            LoopOffset::Below(n) if n.valid(types, params) && storage_size_bytes(types, ty) == 1 => {
-                Self::Value(CountTerm::Direct(n))
-            }
+            LoopOffset::Below(n) if n.valid(types, params) => Self::indexed(types, ty, n, stride),
             _ => Self::Unknown,
         }
     }
 
-    pub(super) fn valid(&self, types: &TypeCtx, params: &[ResourceLocal]) -> bool {
+    pub(super) fn valid(
+        &self, types: &TypeCtx, params: &[ResourceLocal], ty: crate::types::TypeId,
+    ) -> bool {
         match self {
+            Self::Elements { count, stride } => *stride > 1
+                && storage_size_bytes(types, ty) == *stride
+                && !count.selects_payload() && count.valid(types, params),
             Self::OwnedPrefix(value) => value.valid(types, params),
             Self::Value(value) => !value.selects_payload() && value.valid(types, params),
-            Self::Difference(end, start) => !end.selects_payload() && !start.selects_payload()
+            Self::Difference(end, start) | Self::Equal(end, start) =>
+                !end.selects_payload() && !start.selects_payload()
                 && end.valid(types, params) && start.valid(types, params),
+            Self::BoundedSlice { end, start, limit } => end.valid(types, params)
+                && start.valid(types, params) && !limit.selects_payload()
+                && matches!(limit, CountTerm::Projected { .. }) && limit.valid(types, params),
             Self::Unknown => true,
         }
     }
@@ -99,6 +124,27 @@ impl ReadByteCount {
             Self::Difference(end, start) => map(end)
                 .zip(map(start))
                 .map_or(Self::Unknown, |(end, start)| Self::Difference(end, start)),
+            Self::Equal(length, original) => {
+                let mapped = |term: &CountTerm| {
+                    Self::Value(term.clone()).substitute(engine, params, inputs, aliases, args, recursive)
+                };
+                match (mapped(length), mapped(original)) {
+                    (Self::Value(a), Self::Value(b)) if !recursive && a != b => Self::Equal(a, b),
+                    (Self::Unknown, b) => b,
+                    (a, _) => a,
+                }
+            }
+            Self::BoundedSlice { end, start, limit } => {
+                match (map(&CountTerm::Direct(*end)), map(&CountTerm::Direct(*start)), map(limit)) {
+                    (Some(CountTerm::Direct(end)), Some(CountTerm::Direct(start)),
+                        Some(limit @ CountTerm::Projected { .. })) if !recursive =>
+                        Self::BoundedSlice { end, start, limit },
+                    (Some(end), Some(start), _) => Self::Difference(end, start),
+                    _ => Self::Unknown,
+                }
+            }
+            Self::Elements { count, stride } => map(count)
+                .map_or(Self::Unknown, |count| Self::Elements { count, stride: *stride }),
             Self::OwnedPrefix(term) => map(term).map_or(Self::Unknown, Self::OwnedPrefix),
             Self::Unknown => Self::Unknown,
         };
@@ -118,7 +164,13 @@ impl ReadByteCount {
         args: &[Place],
     ) -> Option<Place> {
         match self {
-            Self::Value(value) | Self::OwnedPrefix(value) => value.instantiate(types, inputs, args),
+            Self::Elements { count, .. } => count.instantiate(types, inputs, args),
+            Self::Value(value) | Self::Equal(value, _) | Self::OwnedPrefix(value) =>
+                value.instantiate(types, inputs, args),
+            Self::BoundedSlice { end, start, .. } => {
+                Self::Difference(CountTerm::Direct(*end), CountTerm::Direct(*start))
+                    .instantiate(types, aliases, inputs, args)
+            }
             Self::Difference(end, start) => {
                 let end = end.instantiate(types, inputs, args)?;
                 let start = start.instantiate(types, inputs, args)?;
@@ -149,10 +201,36 @@ impl ReadByteCount {
         address: &Place,
         ty: crate::types::TypeId,
     ) -> bool {
+        if let Self::Elements { stride, .. } = self {
+            if *stride <= 1 || storage_size_bytes(types, ty) != *stride {
+                return false;
+            }
+            return self.instantiate(types, aliases, inputs, args).is_some_and(|count| {
+                Self::range_initialized(types, cells, aliases, address, ty, &count, *stride)
+            });
+        }
         if storage_size_bytes(types, ty) != 1 {
             return false;
         }
-        let Some(count) = self.instantiate(types, aliases, inputs, args) else {
+        let initialized = |count: &Place| Self::range_initialized(
+            types, cells, aliases, address, ty, count, 1,
+        );
+        let loop_interval = |value: &CountTerm| {
+            let CountTerm::Direct(Operand::Parameter(index)) = value else { return false };
+            inputs.zip(args.get(*index)).is_some_and(|(inputs, count)| {
+                inputs.loop_interval_is_initialized(cells, aliases, address, count, ty)
+            })
+        };
+        if let Some(count) = self.instantiate(types, aliases, inputs, args) {
+            if matches!(self, Self::OwnedPrefix(_))
+                && !aliases.i32_condition_is_known_true(&count, I32ValueCondition::NonNegative)
+            {
+                return false;
+            }
+            if initialized(&count) {
+                return true;
+            }
+        } else {
             // 反復ごとに置き換わる所有値は、現在の格納先と長さに対する
             // 初期化の証明を要求する。以前の反復の定数値からは推定しない。
             if let Self::OwnedPrefix(term) = self {
@@ -167,42 +245,71 @@ impl ReadByteCount {
                             ).is_some_and(|suffix| suffix.is_empty())
                     });
             }
-            let Self::Value(CountTerm::Direct(Operand::Parameter(index))) = self else {
-                return false;
-            };
-            return inputs.zip(args.get(*index)).is_some_and(|(inputs, count)| {
-                inputs.loop_interval_is_initialized(cells, aliases, address, count, ty)
-            });
-        };
-        if matches!(self, Self::OwnedPrefix(_))
-            && !aliases.i32_condition_is_known_true(&count, I32ValueCondition::NonNegative)
-        {
-            return false;
+            if let Self::Value(term) | Self::Equal(term, _) = self {
+                if loop_interval(term) {
+                    return true;
+                }
+            }
         }
-        if cells.raw_range_initialized_for_count(address, &count, ty, aliases) {
-            return true;
+        let Self::Equal(_, other) = self else { return false };
+        match other.instantiate(types, inputs, args) {
+            Some(count) => initialized(&count),
+            None => loop_interval(other),
         }
-        let Some(n) = aliases.i32_value(&count) else {
+    }
+
+    fn range_initialized(
+        types: &TypeCtx,
+        cells: &CellTable,
+        aliases: &RawCellAddressAliases,
+        address: &Place,
+        ty: crate::types::TypeId,
+        count: &Place,
+        stride: usize,
+    ) -> bool {
+        if stride == 1 {
+            if cells.raw_range_initialized_for_count(address, count, ty, aliases) {
+                return true;
+            }
+        } else {
+            // 実行時の i32 の乗算が折り返す可能性があれば、先頭からの連続範囲を仮定しない。
+            let bounds = aliases.i32_bounds_with_context(count, &mut Default::default());
+            if bounds.min > bounds.max { return false; }
+            if bounds.max <= 0 { return true; }
+            if bounds.min < 0 || !bounds.scaled_fits(stride) { return false; }
+            if cells.initialized_raw_byte_ranges().iter().any(|range| {
+                range.covers_typed_source(types, aliases, address, count, ty, stride)
+            }) {
+                return true;
+            }
+        }
+        let Some(n) = aliases.i32_value(count) else {
             return false;
         };
         if n <= 0 {
             return true;
         }
         let n = n as usize;
+        if n.checked_mul(stride).and_then(|bytes| i32::try_from(bytes).ok()).is_none() {
+            return false;
+        }
         let at = |i| {
             if i == 0 {
                 address.clone()
             } else {
                 address.clone().with_projection(
-                    PlaceProjection::StorageOffset(ResourceOffset::Known(i)), address.ty,
+                    PlaceProjection::StorageOffset(ResourceOffset::Known(i * stride)), address.ty,
                 )
             }
         };
         let last = at(n - 1);
         if cells.initialized_raw_byte_ranges().iter().any(|range| {
             range.ty == ty
-                && raw_byte_range_address_covers(range, address, aliases, 1)
-                && raw_byte_range_address_covers(range, &last, aliases, 1)
+                && (stride == 1 || matches!(range.unit(),
+                    super::cell_state_raw_range::InitializedRawRangeUnit::Elements { stride: width }
+                        if width == stride))
+                && raw_byte_range_address_covers(range, address, aliases, stride)
+                && raw_byte_range_address_covers(range, &last, aliases, stride)
         }) {
             return true;
         }
@@ -261,12 +368,17 @@ impl RawCellInitializationVariantParamRequirement {
                     return Some(read);
                 }
             }
-            if at + 1 != address.len() || !matches!(offset, SummaryOffset::Symbolic { .. }) {
+            if at + 1 != address.len() || !matches!(offset,
+                SummaryOffset::Symbolic { .. } | SummaryOffset::ScaledSymbolic { .. })
+            {
                 return Some(self.range_read(at, ReadByteCount::Unknown));
             }
         }
-        let [base @ .., StorageOffset(SummaryOffset::Symbolic { place })] = address else {
-            return None;
+        let (base, place, stride) = match address {
+            [base @ .., StorageOffset(SummaryOffset::Symbolic { place })] => (base, place, 1),
+            [base @ .., StorageOffset(SummaryOffset::ScaledSymbolic { place, scale })] =>
+                (base, place, *scale),
+            _ => return None,
         };
         if !place.suffix.is_empty() || types.resolve_id(place.ty) != types.i32() {
             return None;
@@ -294,9 +406,7 @@ impl RawCellInitializationVariantParamRequirement {
             return None;
         }
         let byte_count = match bound {
-            Some(n) if nonnegative && storage_size_bytes(types, self.ty) == 1 => {
-                ReadByteCount::Value(CountTerm::Direct(n))
-            }
+            Some(n) if nonnegative => ReadByteCount::indexed(types, self.ty, n, stride),
             _ => ReadByteCount::Unknown,
         };
         Some(self.range_read(base.len(), byte_count))

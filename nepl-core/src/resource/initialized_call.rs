@@ -216,7 +216,9 @@ impl ResourceCheckEngine<'_> {
         }
         let release_requirements_ok = self.apply_call_raw_cell_initialization_summary(
             cells,
+            collection_slots,
             raw_aliases,
+            function_aliases,
             variant_initializations,
             output,
             target,
@@ -471,7 +473,7 @@ impl ResourceCheckEngine<'_> {
             cells.mark_initialized(output);
             raw_aliases.clear(output);
             collection_slots.clear_storage_prefix(output);
-            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args);
+            self.clear_consumed_collection_slot_args(collection_slots, raw_aliases, args, output);
             variant_initializations.clear_result(output);
             seed_str_storage_layout(self.types, cells, raw_aliases, output);
             pending_reallocs.clear_result(output);
